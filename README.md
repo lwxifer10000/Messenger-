@@ -1,6 +1,8 @@
 # Messenger 0.64.3
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](../../releases/tag/v0.64.3) · [Licență AGPLv3](LICENSE)
+Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele celor patru versiuni Android de test.
+
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.64.3) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.64.3 a trecut 512 teste Flutter. Conectarea la stații fizice și instalarea APK-ului pe telefon rămân de verificat.
 
