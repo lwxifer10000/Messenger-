@@ -119,15 +119,17 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     }
 
     fun wake() {
-        // Foreground events may start a due attempt but never bypass the cooldown.
-        if (running && session == null) tickImpl()
+        if (running && session == null) maintain(foreground = true)
     }
+
+    private fun profile() = engine.power.let { RadioSearch.choose(it.effective(), it.screenOn, it.charging) }
 
     private fun enabled() = own() != null || auto()
     private fun current(generation: Long) = running && generation == recovery.generation
 
     private fun reset(active: Boolean): LoraSession? {
         recovery.reset()
+        recovery.adapt(profile())
         lastError = ""
         scanNote = ""
         state = if (active && enabled()) "scanning" else "off"
@@ -142,9 +144,19 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         synchronized(recovery) { reset(false) }?.end()
     }
 
-    override fun tickImpl() {
+    override fun tickImpl() = maintain(foreground = false)
+
+    private fun maintain(foreground: Boolean) {
+        val mode = profile()
+        if (synchronized(recovery) { running && recovery.adapt(mode) } && enabled()) changed()
         val s = session
         if (s != null) {
+            // The mesh engine may have retired the bridge independently of
+            // the physical station. Never retain a connected but unusable link.
+            if (s.ready && state == "connected" && link?.alive?.get() == false) {
+                s.end()
+                return
+            }
             val timeout = synchronized(recovery) {
                 if (!running || session !== s) return
                 val r = radio
@@ -155,7 +167,11 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             return
         }
         val generation = synchronized(recovery) {
-            if (!running || busy || session != null || !enabled() || !recovery.due(elapsed())) return
+            if (!running || busy || session != null || !enabled()) return
+            val now = elapsed()
+            if (!recovery.due(now) && !recovery.bluetoothRestored(now, foreground) {
+                own()?.startsWith("ble:") == true && scan.bluetoothIssue() == null
+            }) return
             busy = true
             state = "scanning"
             recovery.begin()
@@ -164,7 +180,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         changed()
         Thread({
             try {
-                attempt(generation)
+                attempt(generation, mode)
             } catch (e: Exception) {
                 Diag.w("lora discovery failed: ${e.javaClass.simpleName}")
                 synchronized(recovery) {
@@ -183,12 +199,12 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         lastError = reason
     }
 
-    private fun attempt(generation: Long) {
+    private fun attempt(generation: Long, mode: RadioSearch) {
         val selected = synchronized(recovery) {
             if (!current(generation)) return
             own()
         }
-        val (found, reason) = pick(selected)
+        val (found, reason) = pick(selected, mode)
         if (found == null) {
             synchronized(recovery) { if (current(generation)) waitForRadio(reason) }
             return
@@ -221,7 +237,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
                 open(found, s)
             } catch (e: IOException) {
                 if (!synchronized(recovery) { current(generation) && session === s }) throw e
-                fallback(found, s, generation) ?: throw e
+                fallback(found, s, generation, mode) ?: throw e
             }
             opened = r
             synchronized(recovery) {
@@ -251,10 +267,10 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         }
     }
 
-    private fun pick(own: String?): Pair<LoraFound?, String> {
+    private fun pick(own: String?, mode: RadioSearch): Pair<LoraFound?, String> {
         val missing = "radio_not_found"
         if (own == null) {
-            val wifi = scan.lan(3000)
+            val wifi = scan.lan(3000, profile = mode)
             val now = elapsed()
             failed.entries.removeIf { it.value <= now }
             surveyRadios = wifi
@@ -271,7 +287,8 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         if (!tcp && bleIssue == null) {
             // Paired radios can be opened by address without a high-power discovery sweep.
             scan.bonded().firstOrNull { it.id == own }?.let { return it to "" }
-            ble = if (elapsed() - surveyBleAt in 0 until 20000L && surveyBleAt > 0) surveyBle else scan.ble(6000)
+            val recent = surveyBleAt > 0 && elapsed() - surveyBleAt in 0 until 20000L
+            ble = if (recent && surveyBle.any { it.id == own }) surveyBle else scan.ble(6000, own, mode)
             noteScan()
             scannedAt = System.currentTimeMillis()
             seenRadios = ble
@@ -281,7 +298,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         if (!tcp && tail.isNullOrBlank()) {
             return null to (bleIssue ?: if (scan.scanError.isEmpty()) missing else "radio_scan_failed")
         }
-        val lan = scan.lan(3000)
+        val lan = scan.lan(3000, profile = mode)
         seenRadios = ble + lan
         surveyRadios = seenRadios
         surveyAt = System.currentTimeMillis()
@@ -309,10 +326,10 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         return LoraTcp.connect(hostPort.substringBeforeLast(":"), hostPort.substringAfterLast(":").toInt(), s)
     }
 
-    private fun fallback(f: LoraFound, s: LoraSession, generation: Long): LoraRadio? {
+    private fun fallback(f: LoraFound, s: LoraSession, generation: Long, mode: RadioSearch): LoraRadio? {
         if (f.link != "ble") return null
         val tail = f.name.takeLast(4).lowercase()
-        val lan = scan.lan(3000)
+        val lan = scan.lan(3000, profile = mode)
         val match = lan.firstOrNull { it.name.lowercase().contains(tail) } ?: return null
         if (!synchronized(recovery) { current(generation) && session === s }) return null
         Diag.i("lora radio busy over ble, trying wi-fi")
@@ -352,6 +369,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         synchronized(recovery) {
             if (session !== s) return
             val connected = link != null
+            val wasBle = radio?.link == "ble"
             if (connected) announce(0)
             link?.close()
             link = null
@@ -361,6 +379,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             if (current(generation)) {
                 val reason = when {
                     s.timedOut -> "radio_handshake_timeout"
+                    connected && wasBle -> scan.bluetoothIssue() ?: "radio_dropped"
                     connected -> "radio_dropped"
                     lastError.isNotEmpty() -> lastError
                     else -> "radio_connect_failed"
@@ -376,6 +395,15 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
 
     private fun changed() {
         engine.loraChanged()
+    }
+
+    fun pauseConnection(ticket: Long): Boolean {
+        synchronized(recovery) {
+            if (!running || !enabled() || session != null || state != "waiting" ||
+                !recovery.pause(ticket, elapsed())) return false
+        }
+        changed()
+        return true
     }
 
     fun retryConnection(ticket: Long): Boolean {
@@ -396,6 +424,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             reset(running)
         }?.end()
         changed()
+        wake()
     }
 
     fun disconnect() {

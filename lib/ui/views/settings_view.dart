@@ -972,7 +972,9 @@ class _SettingsViewState extends State<SettingsView> {
               on
                   ? (l.link == null ? '' : _radioLink(l.link))
                   : l.state == 'waiting' && l.health.retryAt > 0
-                  ? t('radioRetryAt', {'time': _clock(l.health.retryAt)})
+                  ? t(l.health.paused ? 'radioPausedUntil' : 'radioRetryAt', {
+                      'time': _clock(l.health.retryAt),
+                    })
                   : stateText,
             ),
             if (on) _Chip(t('loraConnected'), kind: RChipKind.ok),
@@ -1026,7 +1028,12 @@ class _SettingsViewState extends State<SettingsView> {
             onTap: () => _loraSheet(
               t('radioHealth'),
               t('radioHealthInfo'),
-              body: RadioHealthView(native, native.retryConnection, l),
+              body: RadioHealthView(
+                native,
+                native.retryConnection,
+                l,
+                pause: native.pauseConnection,
+              ),
             ),
           ),
         if (!on && l.selected)

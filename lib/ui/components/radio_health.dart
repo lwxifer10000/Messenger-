@@ -10,9 +10,16 @@ String radioIssue(String code) {
 }
 
 class RadioHealthView extends StatefulWidget {
-  const RadioHealthView(this.mesh, this.retry, this.initial, {super.key});
+  const RadioHealthView(
+    this.mesh,
+    this.retry,
+    this.initial, {
+    super.key,
+    this.pause,
+  });
   final Mesh mesh;
   final Future<bool> Function(String) retry;
+  final Future<bool> Function(String)? pause;
   final LoraStatus initial;
 
   @override
@@ -41,8 +48,12 @@ class _RadioHealthState extends State<RadioHealthView> {
 
   Future<void> _refresh() async {
     final before = status;
-    final next = await widget.mesh.loraStatus();
-    if (mounted && identical(before, status)) setState(() => status = next);
+    try {
+      final next = await widget.mesh.loraStatus();
+      if (mounted && identical(before, status)) setState(() => status = next);
+    } catch (_) {
+      if (mounted && identical(before, status)) setState(() => rejected = true);
+    }
   }
 
   @override
@@ -51,18 +62,26 @@ class _RadioHealthState extends State<RadioHealthView> {
     super.dispose();
   }
 
-  Future<void> _retry() async {
+  Future<void> _act(Future<bool> Function(String) action) async {
     if (pending || status.state != 'waiting') return;
     final ticket = status.health.ticket;
     if (ticket.isEmpty) return;
-    setState(() => pending = true);
-    final accepted = await widget.retry(ticket);
+    setState(() {
+      pending = true;
+      rejected = false;
+    });
+    var accepted = false;
+    try {
+      accepted = await action(ticket);
+    } catch (_) {
+      accepted = false;
+    }
     if (!mounted) return;
-    await _refresh();
+    if (status.health.ticket == ticket) await _refresh();
     if (!mounted) return;
     setState(() {
       pending = false;
-      rejected = !accepted && status.health.ticket == ticket;
+      rejected = rejected || (!accepted && status.health.ticket == ticket);
     });
   }
 
@@ -78,6 +97,11 @@ class _RadioHealthState extends State<RadioHealthView> {
     final data = status.health;
     final waiting = status.state == 'waiting';
     final online = status.state == 'connected';
+    final paused = waiting && data.paused;
+    final bluetooth = const [
+      'bluetooth_off',
+      'ble_permission',
+    ].contains(data.lastIssue);
     final title = t(switch (status.state) {
       'connected' => 'loraConnected',
       'waiting' => 'radioWaiting',
@@ -106,7 +130,7 @@ class _RadioHealthState extends State<RadioHealthView> {
           children: [
             RRow(
               children: [
-                RIconFrame(LucideIcons.waves),
+                RIconFrame(paused ? LucideIcons.pause : LucideIcons.waves),
                 Expanded(
                   child: RLabel(
                     title,
@@ -117,7 +141,11 @@ class _RadioHealthState extends State<RadioHealthView> {
             ),
             if (online && data.onlineSince > 0)
               metric('radioOnlineSince', _stamp(data.onlineSince)),
+            if (data.searchProfile.isNotEmpty && (online || waiting))
+              metric('radioProfile', t('radioProfile_${data.searchProfile}')),
             metric('radioDrops', '${data.drops}'),
+            if (data.searchProfile.isNotEmpty && data.drops > 0)
+              metric('radioRestored', '${data.reconnects}'),
             if (!online) metric('radioStreak', '${data.failures}'),
           ],
         ),
@@ -134,20 +162,40 @@ class _RadioHealthState extends State<RadioHealthView> {
           const SizedBox(height: 20),
           if (data.retryAt > 0)
             RLabel(
-              t('radioRetryAt', {
+              t(paused ? 'radioPausedUntil' : 'radioRetryAt', {
                 'time': _stamp(data.retryAt, clockOnly: true),
               }),
             ),
           const SizedBox(height: 12),
           if (data.ticket.isNotEmpty)
             RBtn(
-              icon: LucideIcons.refreshCw,
-              text: t('radioTryNow'),
-              onTap: pending ? null : _retry,
+              icon: paused ? LucideIcons.play : LucideIcons.refreshCw,
+              text: t(paused ? 'radioResume' : 'radioTryNow'),
+              onTap: pending ? null : () => _act(widget.retry),
             ),
+          if (!paused &&
+              data.ticket.isNotEmpty &&
+              widget.pause != null &&
+              data.searchProfile.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            RBtn(
+              kind: RBtnKind.ghost,
+              icon: LucideIcons.pause,
+              text: t('radioPause'),
+              onTap: pending ? null : () => _act(widget.pause!),
+            ),
+          ],
           if (rejected) RSheetText(t('radioTryChanged')),
           const SizedBox(height: 12),
-          RSheetText(t('radioCool')),
+          RSheetText(
+            t(
+              paused
+                  ? 'radioPauseHint'
+                  : bluetooth && data.searchProfile.isNotEmpty
+                  ? 'radioBluetoothHint'
+                  : 'radioCool',
+            ),
+          ),
         ],
         const SizedBox(height: 16),
       ],

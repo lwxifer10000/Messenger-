@@ -86,15 +86,19 @@ internal class LoraScan(private val ctx: Context) {
         return out
     }
 
-    private fun sweep(scanner: android.bluetooth.le.BluetoothLeScanner, filters: List<ScanFilter>, ms: Long, all: MutableSet<String>, found: MutableMap<String, LoraFound>) {
+    private fun sweep(scanner: android.bluetooth.le.BluetoothLeScanner, filters: List<ScanFilter>, ms: Long,
+                      all: MutableSet<String>, found: MutableMap<String, LoraFound>,
+                      target: String?, profile: RadioSearch) {
+        val complete = CountDownLatch(1)
         val add = { r: ScanResult ->
             val a = r.device.address
             val hit = r.scanRecord?.serviceUuids?.any { it.uuid == LoraBle.SERVICE } == true
             synchronized(found) {
                 all.add(a)
-                if (hit || filters.isNotEmpty()) {
+                if ((target == null || target == "ble:$a") && (hit || filters.isNotEmpty())) {
                     val n = r.scanRecord?.deviceName ?: try { r.device.name } catch (e: Exception) { null }
                     found[a] = LoraFound("ble:$a", n ?: a, "ble")
+                    if (target != null) complete.countDown()
                 }
             }
         }
@@ -110,14 +114,20 @@ internal class LoraScan(private val ctx: Context) {
             override fun onScanFailed(code: Int) {
                 Diag.w("lora ble scan failed $code")
                 scanError = "scan failed $code"
+                complete.countDown()
                 Diag.stage("lora", "", "failed", "ble scan errorCode=$code")
             }
         }
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        val mode = when (profile) {
+            RadioSearch.NORMAL -> ScanSettings.SCAN_MODE_LOW_LATENCY
+            RadioSearch.QUIET -> ScanSettings.SCAN_MODE_BALANCED
+            RadioSearch.SAVER -> ScanSettings.SCAN_MODE_LOW_POWER
+        }
+        val settings = ScanSettings.Builder().setScanMode(mode).build()
         awaitSlot()
         scanner.startScan(filters, settings, cb)
         try {
-            Thread.sleep(ms)
+            complete.await(ms, TimeUnit.MILLISECONDS)
         } finally {
             try {
                 scanner.stopScan(cb)
@@ -126,7 +136,7 @@ internal class LoraScan(private val ctx: Context) {
         }
     }
 
-    fun ble(ms: Long): List<LoraFound> = synchronized(scanLock) {
+    fun ble(ms: Long, target: String? = null, profile: RadioSearch = RadioSearch.NORMAL): List<LoraFound> = synchronized(scanLock) {
         val found = LinkedHashMap<String, LoraFound>()
         val all = HashSet<String>()
         scanError = ""
@@ -141,16 +151,25 @@ internal class LoraScan(private val ctx: Context) {
                 return@synchronized emptyList()
             }
             val scanner = adapter.bluetoothLeScanner ?: return@synchronized emptyList()
-            val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(LoraBle.SERVICE)).build()
-            sweep(scanner, listOf(filter), ms / 2, all, found)
-            if (found.isEmpty()) sweep(scanner, emptyList(), ms / 2, all, found)
+            if (target != null) {
+                // A selected BLE radio needs just one address-filtered scan.
+                // The GATT connection still validates the Meshtastic service.
+                val filter = ScanFilter.Builder().setDeviceAddress(target.removePrefix("ble:")).build()
+                sweep(scanner, listOf(filter), ms, all, found, target, profile)
+            } else {
+                val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(LoraBle.SERVICE)).build()
+                sweep(scanner, listOf(filter), ms / 2, all, found, null, profile)
+                if (synchronized(found) { found.isEmpty() } && scanError.isEmpty()) {
+                    sweep(scanner, emptyList(), ms / 2, all, found, null, profile)
+                }
+            }
         } catch (e: Exception) {
             Diag.w("lora ble scan error $e")
             scanError = "scan error ${e.message}"
         }
-        seenBle = all.size
+        seenBle = synchronized(found) { all.size }
         val out = synchronized(found) { found.values.toList() }
-        Diag.i("lora ble scan: ${all.size} devices, ${out.size} meshtastic" + out.joinToString("") { " [${it.name} ${it.id}]" })
+        Diag.i("lora ble scan: $seenBle devices, ${out.size} meshtastic" + out.joinToString("") { " [${it.name} ${it.id}]" })
         out
     }
 
@@ -183,12 +202,13 @@ internal class LoraScan(private val ctx: Context) {
 
     private val broadSearch = RadioSearchBudget()
 
-    fun lan(ms: Long, askKnown: Boolean = true, manual: Boolean = false): List<LoraFound> = synchronized(lanLock) {
+    fun lan(ms: Long, askKnown: Boolean = true, manual: Boolean = false, profile: RadioSearch = RadioSearch.NORMAL): List<LoraFound> = synchronized(lanLock) {
         val net = wifiNet()
+        if (net == null && !manual && profile != RadioSearch.NORMAL) return@synchronized emptyList()
         val out = LinkedHashMap<String, LoraFound>()
         for (f in mdns(maxOf(ms, 5000L))) out.putIfAbsent(f.id, f)
         if (out.isEmpty() && askKnown) remembered(net)?.let { out[it.id] = it }
-        if (out.isEmpty() && askKnown && net != null &&
+        if (out.isEmpty() && askKnown && net != null && profile == RadioSearch.NORMAL &&
             broadSearch.allow(android.os.SystemClock.elapsedRealtime(), manual)) {
             for (f in probe(net)) out.putIfAbsent(f.id, f)
         }

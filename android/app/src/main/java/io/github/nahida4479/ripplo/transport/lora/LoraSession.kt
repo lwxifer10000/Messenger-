@@ -176,6 +176,11 @@ internal class LoraSession(
         val r = radio ?: return
         try {
             r.write(message)
+        } catch (_: SecurityException) {
+            // Android can revoke nearby device access during an active link.
+            // A thrown periodic task would otherwise silently stop the heartbeat.
+            Diag.w("lora radio permission revoked")
+            end()
         } catch (e: IOException) {
             Diag.w("lora write failed: $e")
             end()

@@ -48,6 +48,9 @@ class LoraRadio {
 @immutable
 class RadioHealth {
   const RadioHealth({
+    this.reconnects = 0,
+    this.searchProfile = '',
+    this.paused = false,
     this.failures = 0,
     this.drops = 0,
     this.lastIssue = '',
@@ -56,7 +59,9 @@ class RadioHealth {
     this.retryAt = 0,
     this.ticket = '',
   });
-  final int failures, drops, issueAt, onlineSince, retryAt;
+  final bool paused;
+  final String searchProfile;
+  final int reconnects, failures, drops, issueAt, onlineSince, retryAt;
   final String lastIssue, ticket;
 
   factory RadioHealth.parse(Object? raw) {
@@ -69,6 +74,14 @@ class RadioHealth {
     final ticket = raw['ticket'];
     final issue = raw['lastIssue'];
     return RadioHealth(
+      reconnects: number('reconnects'),
+      searchProfile: switch (raw['searchProfile']) {
+        'normal' => 'normal',
+        'quiet' => 'quiet',
+        'saver' => 'saver',
+        _ => '',
+      },
+      paused: raw['paused'] == true && number('retryAt') > 0,
       failures: number('failures'),
       drops: number('drops'),
       issueAt: number('issueAt'),
@@ -679,12 +692,16 @@ class MeshBridge
     return result is Map ? result['geojson'] as String? : null;
   }
 
-  Future<bool> retryConnection(String ticket) async {
+  Future<bool> pauseConnection(String ticket) =>
+      _changeRetry('loraPauseConnection', ticket);
+
+  Future<bool> retryConnection(String ticket) =>
+      _changeRetry('loraRetryConnection', ticket);
+
+  Future<bool> _changeRetry(String method, String ticket) async {
+    if ((int.tryParse(ticket) ?? 0) <= 0) return false;
     try {
-      return _map(
-            await _call('loraRetryConnection', {'ticket': ticket}),
-          )['accepted'] ==
-          true;
+      return _map(await _call(method, {'ticket': ticket}))['accepted'] == true;
     } catch (_) {
       return false;
     }

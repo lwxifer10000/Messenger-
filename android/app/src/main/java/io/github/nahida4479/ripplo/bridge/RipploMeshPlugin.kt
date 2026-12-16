@@ -147,6 +147,7 @@ class RipploMeshPlugin :
         "clearRadioArchive" to ::clearRadioArchive,
         "editChannel" to ::editChannel,
         "loraRetryConnection" to ::loraRetryConnection,
+        "loraPauseConnection" to ::loraPauseConnection,
         "loraConnect" to ::loraConnect,
         "loraDisconnect" to ::loraDisconnect,
         "loraAuto" to ::loraAuto,
@@ -650,6 +651,11 @@ class RipploMeshPlugin :
         val r = JSONObject()
         r.put("radios", engine.lora()?.scanRadios() ?: JSONArray())
         call.resolve(r)
+    }
+
+    private fun loraPauseConnection(call: Call) {
+        val ticket = call.getString("ticket")?.toLongOrNull() ?: return call.reject("ticket")
+        call.resolve(JSONObject().put("accepted", engine.lora()?.pauseConnection(ticket) == true))
     }
 
     private fun loraRetryConnection(call: Call) {

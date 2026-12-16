@@ -24,6 +24,18 @@ def verify(root):
     for field in ['"retryAt"', '"lastIssue"', '"drops"', '"failures"']:
         if field not in recovery:
             raise ValueError(f"Missing radio diagnostics field {field}")
+    for feature in ["->adapt(", "->bluetoothRestored(", "->pause(", " pauseConnection("]:
+        if feature not in transport:
+            raise ValueError(f"Missing radio power operation {feature}")
+    for field in ['"reconnects"', '"searchProfile"', '"paused"']:
+        if field not in recovery:
+            raise ValueError(f"Missing recovery state {field}")
+    scan = files[0].with_name("LoraScan.smali").read_text()
+    if "->setDeviceAddress(" not in scan or "->setScanMode(" not in scan:
+        raise ValueError("Missing selected-device BLE search or power control")
+    plugin = (files[0].parents[2] / "bridge" / "RipploMeshPlugin.smali").read_text()
+    if "loraPauseConnection" not in plugin:
+        raise ValueError("Missing radio pause bridge")
     history = files[0].with_name("RadioHistory.smali").read_text()
     for feature in ["Shared;->seal(", "Shared;->open("]:
         if feature not in history:
