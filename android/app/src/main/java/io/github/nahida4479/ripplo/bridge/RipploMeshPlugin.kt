@@ -139,6 +139,7 @@ class RipploMeshPlugin :
         "loraScan" to ::loraScan,
         "meshtasticText" to ::meshtasticText,
         "radioRetry" to ::radioRetry,
+        "radioPhoto" to ::radioPhoto,
         "radioPoint" to ::radioPoint,
         "radioArchive" to ::radioArchive,
         "clearRadioArchive" to ::clearRadioArchive,
@@ -579,6 +580,16 @@ class RipploMeshPlugin :
         val to = call.getString("to")?.toLongOrNull() ?: return call.reject("to")
         val id = call.getString("id")?.toLongOrNull() ?: return call.reject("id")
         if (engine.lora()?.retryText(token, channel, to, id) == true) call.resolve()
+        else call.reject("radio_unavailable")
+    }
+
+    private fun radioPhoto(call: Call) {
+        val token = call.getString("session") ?: return call.reject("session")
+        val channel = call.getString("channel")?.toIntOrNull() ?: return call.reject("channel")
+        val to = call.getString("to")?.toLongOrNull() ?: return call.reject("to")
+        val action = call.getString("action") ?: return call.reject("action")
+        if (engine.lora()?.photo(token,channel,to,action,call.getString("id").orEmpty(),
+            call.getString("data").orEmpty(),call.getString("original").orEmpty()) == true) call.resolve()
         else call.reject("radio_unavailable")
     }
 

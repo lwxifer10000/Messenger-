@@ -18,6 +18,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         const val ANNOUNCE_MS = 60000L
     }
 
+    private val photoPacer = PhotoPacer()
     private val history = RadioHistory(java.io.File(ctx.noBackupFilesDir, "meshtastic-v1")) {
         io.github.nahida4479.ripplo.mesh.Shared.dbKey(ctx)
     }
@@ -84,6 +85,9 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
 
     fun retryText(token: String, channel: Int, to: Long, id: Long) =
         session?.retryText(token, channel, to, id) == true
+
+    fun photo(token: String, channel: Int, peer: Long, action: String, id: String, data: String, original: String) =
+        linked() && radio?.id == own() && session?.photo(token, channel, peer, action, id, data, original) == true
 
     fun sendPoint(token: String, channel: Int, to: Long, lat: Int, lon: Int) =
         session?.sendPoint(token, channel, to, lat, lon) == true
@@ -200,7 +204,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
                     rx.incrementAndGet()
                     it.fromAir(p)
                 }
-            }, { ended(generation, s) }, { if (session === s) changed() }, history)
+            }, { ended(generation, s) }, { if (session === s) changed() }, history, photoPacer = photoPacer)
             handshakeStarted = elapsed()
             session = s
         }

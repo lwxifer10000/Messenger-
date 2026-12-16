@@ -1,4 +1,10 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show compute, Uint8List;
+import 'package:image_picker/image_picker.dart';
+import '../../util/byte_encoding.dart';
+import '../../util/radio_photo.dart';
+import '../../core/app_instances.dart' as api;
+import 'radio_photo_card.dart';
 
 import 'package:material_ui/material_ui.dart';
 import '../../mesh/meshtastic.dart';
@@ -28,7 +34,7 @@ class _RadioChatState extends State<RadioChat> {
   int target = broadcast;
   bool busy = false, reading = false, refreshAgain = false, loaded = false;
   bool picking = false, review = false;
-  String query = '', error = '';
+  String query = '', error = '', notice = '';
   int limit = 12;
 
   @override
@@ -101,7 +107,7 @@ class _RadioChatState extends State<RadioChat> {
       target = to;
       selected = index;
       picking = review = false;
-      query = error = '';
+      query = error = notice = '';
       limit = 12;
     });
   }
@@ -245,6 +251,207 @@ class _RadioChatState extends State<RadioChat> {
       );
     } catch (_) {
       if (mounted) setState(() => error = t('radioSendFail'));
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+        await refresh();
+      }
+    }
+  }
+
+  Future<bool> confirmPhoto(
+    String title,
+    String detail, {
+    String? preview,
+  }) async =>
+      await panel<bool>(
+        (ctx) => RSheet(
+          onDismiss: () => Navigator.pop(ctx, false),
+          children: [
+            RSheetTitle(title),
+            if (preview != null) Center(child: PhotoTile(preview, width: 208)),
+            RSheetText(detail),
+            RSheetActions(
+              children: [
+                RBtn(
+                  text: t('cancel'),
+                  kind: RBtnKind.ghost,
+                  onTap: () => Navigator.pop(ctx, false),
+                ),
+                RBtn(text: t('confirm'), onTap: () => Navigator.pop(ctx, true)),
+              ],
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
+  Future<Uint8List?> pickPhoto() async {
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      requestFullMetadata: false,
+    );
+    if (file == null) return null;
+    if (await file.length() > api.maxFile) throw const FormatException('size');
+    return file.readAsBytes();
+  }
+
+  bool fastContact(Contact c) {
+    if (c.ik == null ||
+        c.conflict ||
+        c.verification == 'none' ||
+        !api.core.consented(c) ||
+        (c.addedVia != 'incoming' && !c.cardAck)) {
+      return false;
+    }
+    final link = api.core.neighborOf(c.id, api.nodeOf(c.id));
+    return link != null &&
+        !link.bridge &&
+        const {'wifi-aware', 'wifi-direct', 'lan'}.contains(link.medium);
+  }
+
+  Future<void> sendFull(RadioPhoto p) async {
+    final contacts = [
+      for (final id in api.state.contacts.keys)
+        if (api.state.contact(id) case final c? when fastContact(c)) c,
+    ];
+    if (contacts.isEmpty) {
+      setState(() => error = t('picFast'));
+      return;
+    }
+    final chosen = await panel<Contact>(
+      (ctx) => RSheet(
+        onDismiss: () => Navigator.pop(ctx),
+        children: [
+          RSheetTitle(t('picSendFull')),
+          RSheetText(t('picCheckId', {'id': radioId(p.peer)})),
+          for (final c in contacts)
+            RListRow(
+              onTap: () => Navigator.pop(ctx, c),
+              children: [Expanded(child: Text('${c.name}\n${c.id}'))],
+            ),
+        ],
+      ),
+    );
+    if (!mounted || chosen == null) return;
+    final key = chosen.ik;
+    final id = chosen.id;
+    final bytes = await pickPhoto();
+    if (bytes == null || !mounted) return;
+    final hash = await compute(originalHash, bytes);
+    if (!mounted) return;
+    if (hash != p.original) {
+      setState(() => error = t('picWrong'));
+      return;
+    }
+    final yes = await confirmPhoto(
+      t('picSendFull'),
+      t('picMeta', {'name': '${chosen.name} · $id', 'n': bytes.length}),
+      preview: p.data,
+    );
+    if (!mounted || !yes) return;
+    final contact = api.state.contact(id);
+    if (contact == null || contact.ik != key || !fastContact(contact)) {
+      setState(() => error = t('picFast'));
+      return;
+    }
+    await api.sendAttachment(
+      id,
+      (bytes: bytes, type: originalMime(bytes), duration: null),
+      'image',
+      caption: 'Meshtastic · ${p.id.substring(0, 8)}',
+    );
+    if (mounted) setState(() => notice = t('picOutbox'));
+  }
+
+  Future<void> photoAction(
+    RadioSnapshot current,
+    MeshChannel channel,
+    String op, [
+    RadioPhoto? p,
+  ]) async {
+    if (busy || review || target == broadcast) return;
+    notice = '';
+    final peer = target;
+    final who = current.nodes[peer]?.label ?? radioId(peer);
+    final address = '${channel.label} / $who';
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      if (op == 'sendFull') {
+        await sendFull(p!);
+        return;
+      }
+      var data = '', original = '';
+      if (op == 'start') {
+        final bytes = await pickPhoto();
+        if (bytes == null || !mounted) return;
+        final node = current.nodes[peer];
+        final weak = (node?.snr ?? 0) < -8 || (node?.hops ?? 0) > 1;
+        final load = current.nodes[current.self]?.utilization;
+        final edge = weak || (load ?? 0) >= 15
+            ? 48
+            : (node?.snr ?? -10) >= 0
+            ? 80
+            : 64;
+        final pic = await compute(preparePhoto, (bytes: bytes, edge: edge));
+        if (!mounted) return;
+        data = hex(pic.pixels);
+        original = pic.original;
+        final n = photoFragments(pic.pixels.length);
+        if (!await confirmPhoto(
+          t('picTitle'),
+          [
+            address,
+            '${pic.pixels[0]} × ${pic.pixels[1]} px · ${pic.pixels.length} B',
+            t('picTiming', {'n': n, 's': (n - 1) * 30}),
+            t('picPrivacy'),
+            if (channel.uplink) t('radioUplink'),
+          ].join('\n'),
+          preview: data,
+        )) {
+          return;
+        }
+      } else if (op != 'pause') {
+        final label = switch (op) {
+          'resume' => 'picResume',
+          'repair' => p!.missing > 0 ? 'picRepair' : 'picRepeat',
+          'report' => p!.data.isEmpty ? 'picRecover' : 'picConfirm',
+          'original' => 'picAskFull',
+          _ => 'delete',
+        };
+        if (!await confirmPhoto(
+          t(label),
+          [
+            address,
+            if (op == 'remove')
+              t('picRemove')
+            else ...[
+              if (op == 'original') t('picRequestInfo'),
+              t('picPrivacy'),
+              if (channel.uplink) t('radioUplink'),
+            ],
+          ].join('\n'),
+        )) {
+          return;
+        }
+      }
+      if (!mounted || radio?.session != current.session) return;
+      await (widget.mesh as PhotoRadio).radioPhoto(
+        current.session,
+        channel.index,
+        peer,
+        op,
+        id: p?.id ?? '',
+        data: data,
+        original: original,
+      );
+    } on FormatException {
+      if (mounted) setState(() => error = t('picFormat'));
+    } catch (_) {
+      if (mounted) setState(() => error = t('radioRecheck'));
     } finally {
       if (mounted) {
         setState(() => busy = false);
@@ -410,7 +617,11 @@ class _RadioChatState extends State<RadioChat> {
     final recipient = target == broadcast
         ? t('radioEveryone')
         : data.nodes[target]?.label ?? radioId(target);
+    final photos = data.photos.reversed
+        .where((p) => p.channel == selected && p.peer == target)
+        .toList();
     final direct = <(int, int)>{
+      for (final p in data.photos.reversed) (p.channel, p.peer),
       for (final m in data.messages.reversed)
         if (m.to == data.self && data.channels.any((c) => c.index == m.channel))
           (m.channel, m.from),
@@ -511,7 +722,7 @@ class _RadioChatState extends State<RadioChat> {
               direct.isNotEmpty) ...[
             const SizedBox(height: 10),
             RSection(t('radioDirect')),
-            for (final (index, id) in direct.take(3))
+            for (final (index, id) in direct.take(data.photos.isEmpty ? 3 : 15))
               RListRow(
                 onTap: () => choose(index, id),
                 children: [
@@ -609,13 +820,47 @@ class _RadioChatState extends State<RadioChat> {
                 ),
               ],
             ),
+            if (!review &&
+                target != broadcast &&
+                widget.mesh is PhotoRadio &&
+                draft.text.isEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: RBtn(
+                  text: t('picTitle'),
+                  sm: true,
+                  kind: RBtnKind.ghost,
+                  onTap:
+                      busy ||
+                          data.historyError ||
+                          data.photos.any((p) => p.active)
+                      ? null
+                      : () => photoAction(data, channel, 'start'),
+                ),
+              ),
+            if (notice.isNotEmpty)
+              Text(
+                notice,
+                style: rs(context, RipploText.sub, context.rc.accent),
+              ),
             if (error.isNotEmpty)
               Text(
                 error,
                 style: rs(context, RipploText.sub, context.rc.danger),
               ),
             const SizedBox(height: 10),
-            if (rows.isEmpty) RSheetText(t('radioEmpty')),
+            for (final p in photos)
+              RadioPhotoCard(
+                p,
+                key: ValueKey(p.id),
+                congested: data.congested,
+                locked:
+                    busy ||
+                    review ||
+                    (!p.active && data.photos.any((v) => v.active)),
+                action: (op) => photoAction(data, channel, op, p),
+              ),
+            if (rows.isEmpty && photos.isEmpty) RSheetText(t('radioEmpty')),
             for (final row in rows) line(data, row),
           ],
         ],

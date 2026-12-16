@@ -14,6 +14,7 @@ internal class LoraSession(
     private val onNodes: () -> Unit = {},
     private val history: RadioHistory? = null,
     private val configId: Long = SecureRandom().nextInt(Int.MAX_VALUE - 1).toLong() + 1,
+    private val photoPacer: PhotoPacer = PhotoPacer(),
 ) : LoraRadioListener {
     companion object {
         const val PACE_MS = 1500L
@@ -110,6 +111,7 @@ internal class LoraSession(
                     if (!ended) {
                         write(LoraProto.heartbeat(rng.nextInt().toLong()))
                         if (inbox.expire()) onNodes()
+                        pumpPhoto()
                     }
                 }, BEAT_MS, BEAT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
                 onReady()
@@ -141,6 +143,13 @@ internal class LoraSession(
     private fun packet(m: LoraProto.InPacket) {
         if (m.port == LoraProto.PORT_ADMIN) {
             editor.receive(m)
+            return
+        }
+        if (m.port == LoraProto.PORT_APP && RadioPhotos.matches(m.payload)) {
+            if (!m.viaMqtt && chatAllowed && ready && m.to == myNode && m.from != myNode) {
+                inbox.receive(m, myNode, System.currentTimeMillis())
+                note(m.from,System.currentTimeMillis())
+            }
             return
         }
         if (!m.viaMqtt) {
@@ -239,6 +248,33 @@ internal class LoraSession(
         val packet = LoraProto.userPacket(channel, to, id, LoraProto.PORT_POSITION, position, hops())
         inbox.enqueue(token, myNode, to, channel, id, requireNotNull(LoraProto.coordinates(position)), true)
         return queue(token, id, packet)
+    }
+
+    @Synchronized
+    fun photo(token: String, channel: Int, peer: Long, action: String, id: String, data: String, original: String): Boolean {
+        if (!ready || !chatAllowed || editing != null) return false
+        val ok = inbox.photo(token,channel,peer,action,id,data,original)
+        onNodes()
+        return ok
+    }
+
+    // One frame per free slot, never a burst of queued fragments. Re-read state on
+    // the sender thread so a pause, channel edit or disconnect invalidates work.
+    @Synchronized private fun pumpPhoto() {
+        if (!available() || queued.get() != 0 || inbox.nextPhoto() == null) return
+        queued.incrementAndGet()
+        sender.execute {
+            try {
+                if (!ready || queued.get() != 1) return@execute
+                val frame = inbox.nextPhoto() ?: return@execute
+                if (!photoPacer.take(System.nanoTime()/1_000_000L)) return@execute
+                write(LoraProto.userPacket(frame.channel, frame.peer, messageId(), LoraProto.PORT_APP, frame.bytes, hops()))
+                if (ready) {
+                    inbox.photoWritten(frame)
+                    onNodes()
+                }
+            } finally { queued.decrementAndGet() }
+        }
     }
 
     private fun queue(token: String, id: Long, packet: ByteArray): Boolean {

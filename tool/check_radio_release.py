@@ -31,6 +31,9 @@ def verify(root):
     for feature in ["->restore(", "->retry(", "->positionBytes("]:
         if feature not in session:
             raise ValueError(f"Missing radio history or GPS operation {feature}")
+    for feature in ["->pumpPhoto(", "->nextPhoto(", "->photoWritten(", "PhotoPacer;->take("]:
+        if feature not in session:
+            raise ValueError(f"Missing photo operation {feature}")
     editor = files[0].with_name("ChannelEditor.smali").read_text()
     for feature in ["->readChannel(", "->reviseSecondary(", "->writeChannel(", "->channelReply("]:
         if feature not in editor:

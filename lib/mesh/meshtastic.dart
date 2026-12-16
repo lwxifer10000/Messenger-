@@ -18,6 +18,44 @@ abstract interface class RadioTools {
   Future<void> clearRadioArchive(int node);
 }
 
+abstract interface class PhotoRadio {
+  Future<void> radioPhoto(
+    String session,
+    int channel,
+    int to,
+    String action, {
+    String id = '',
+    String data = '',
+    String original = '',
+  });
+}
+
+int _bits(int mask) => mask.toRadixString(2).replaceAll('0', '').length;
+
+class RadioPhoto {
+  RadioPhoto(Map m)
+    : id = m['id'] as String,
+      peer = m['peer'] as int,
+      channel = m['channel'] as int,
+      size = m['size'] as int,
+      original = m['original'] as String,
+      data = m['data'] as String,
+      have = _bits(m['have'] as int),
+      missing = _bits(m['missing'] as int),
+      retries = m['retries'] as int,
+      reports = m['reports'] as int,
+      confirmed = m['confirmed'] == true,
+      requested = m['requested'] == true,
+      active = m['active'] == true,
+      corrupt = m['corrupt'] == true,
+      time = DateTime.fromMillisecondsSinceEpoch(m['time'] as int);
+  final String id, original, data;
+  final int peer, channel, have, size, missing, retries, reports;
+  final bool confirmed, requested, active, corrupt;
+  final DateTime time;
+  bool get outgoing => original.isNotEmpty;
+}
+
 abstract interface class TextRadio {
   Future<void> sendRadioText(String session, int channel, int to, String text);
 }
@@ -131,6 +169,7 @@ class RadioSnapshot {
   RadioSnapshot(Map raw)
     : session = raw['session'] as String,
       self = raw['self'] as int,
+      congested = raw['congested'] == true,
       historyError = raw['historyError'] == true,
       canEdit = raw['canEdit'] == true,
       enabled = raw['enabled'] == true {
@@ -160,6 +199,10 @@ class RadioSnapshot {
       }
     }
     if (enabled) {
+      final transfers = raw['photos'];
+      if (transfers is List) {
+        photos.addAll(transfers.whereType<Map>().take(12).map(RadioPhoto.new));
+      }
       messages.addAll(
         (raw['messages'] as List).whereType<Map>().map(RadioLine.new),
       );
@@ -168,7 +211,8 @@ class RadioSnapshot {
 
   final String session;
   final int self;
-  final bool enabled, canEdit, historyError;
+  final bool enabled, canEdit, historyError, congested;
+  final photos = <RadioPhoto>[];
   final nodes = <int, MeshNode>{};
   final channels = <MeshChannel>[];
   final messages = <RadioLine>[];

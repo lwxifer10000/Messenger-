@@ -296,14 +296,15 @@ internal object LoraProto {
 
     fun userPacket(channel: Int, to: Long, id: Long, port: Int, bytes: ByteArray, hops: Int): ByteArray {
         require(channel in 0..7 && to in 1..BROADCAST && id in 1..BROADCAST && hops in 0..7)
-        require(port == PORT_TEXT || port == PORT_POSITION)
+        require(port == PORT_TEXT || port == PORT_POSITION ||
+            (port == PORT_APP && to != BROADCAST && RadioPhotos.matches(bytes)))
         val packet = Writer()
         packet.f32(2, to)
         packet.v(3, channel.toLong())
         packet.b(4, data(port, bytes, false))
         packet.f32(6, id)
         if (hops > 0) packet.v(9, hops.toLong())
-        if (to != BROADCAST) packet.v(10, 1)
+        if (to != BROADCAST && port != PORT_APP) packet.v(10, 1)
         return Writer().apply { b(1, packet.out()) }.out()
     }
 

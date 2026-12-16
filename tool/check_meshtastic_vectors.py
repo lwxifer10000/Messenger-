@@ -144,3 +144,24 @@ air.environment_metrics.temperature = -2.5
 air.environment_metrics.relative_humidity = 58.5
 air.environment_metrics.barometric_pressure = 942.25
 show('environment',air)
+
+# Private MP1 payload inside a standard direct PRIVATE_APP envelope.
+# Firmware does not need to understand the contents.
+from hashlib import sha256
+test = Path("android/app/src/test/java/io/github/nahida4479/ripplo/transport/lora/RadioPhotosTest.kt").read_text(encoding="utf-8")
+nonce = bytes(range(8))
+pixels = bytes([2, 2]) + bytes(range(48)) + b"\x01\x23"
+header = b"MP1\x00" + len(pixels).to_bytes(2, "big") + nonce + sha256(nonce + pixels).digest()[:12]
+out = mesh.ToRadio()
+p = out.packet
+p.to = 43
+p.channel = 1
+p.id = 1234
+p.hop_limit = 3
+p.decoded.portnum = 256
+p.decoded.payload = header + pixels
+show("sendPhoto", out)
+frame = mesh.FromRadio()
+frame.packet.CopyFrom(p)
+setattr(frame.packet, "from", 42)
+show("receivePhoto", frame)

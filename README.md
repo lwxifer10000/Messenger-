@@ -1,12 +1,13 @@
-# Messenger 0.65.4
+# Messenger 0.65.5
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.65.4) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.65.5) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.65.4 include o hartă de orientare, pozițiile raportate de noduri, grafice de semnal și date de la senzori. Testele au folosit stații simulate. Instalarea și comunicarea pe dispozitive fizice rămân de verificat.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.65.5 adaugă fotografii în conversațiile directe Meshtastic, cu progres, reluare și recuperarea fragmentelor lipsă. Testele au folosit stații simulate. Instalarea și comunicarea pe dispozitive fizice rămân de verificat.
 
 <p>
+<img src="test/goldens/meshtastic-photos-dark.png" width="270" alt="Fotografii prin Meshtastic cu date simulate">
 <img src="test/goldens/meshtastic-atlas-dark.png" width="270" alt="Hartă cu noduri simulate în zona Brașov">
 <img src="test/goldens/meshtastic-metrics-dark.png" width="270" alt="Semnal și baterie cu date simulate">
 <img src="test/goldens/meshtastic-compass-dark.png" width="270" alt="Busola către un punct de test">
@@ -14,13 +15,17 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.65.4](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.65.4/Messenger-v0.65.4.apk) · [Ghidul versiunii](VERSIUNE-0.65.4.md)
+[Descarcă APK-ul 0.65.5](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.65.5/Messenger-v0.65.5.apk) · [Ghidul versiunii](VERSIUNE-0.65.5.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Fotografii prin Meshtastic
+
+În **Setări → LoRa → Chat Meshtastic**, alege un nod și apasă **Fotografie prin Meshtastic**. Imaginea radio poate avea până la 80 × 60 de pixeli în format 4∶3. Ambele telefoane au nevoie de Messenger compatibil. Originalul poate fi cerut separat, cu acordul expeditorului, printr-o conversație Messenger cu un contact verificat. Vezi [timpii, confidențialitatea și limitele](VERSIUNE-0.65.5.md).
 
 ## Hartă și telemetrie
 

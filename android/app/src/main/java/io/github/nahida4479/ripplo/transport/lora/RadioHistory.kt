@@ -61,7 +61,9 @@ internal class RadioHistory(private val dir: File, private val secret: () -> Byt
             try {
                 val data = read(f)
                 val count = data.getJSONArray("messages").length()
-                if (count > 0) items.put(JSONObject().put("self", data.getLong("self")).put("count", count))
+                val photos = data.optJSONArray("photos")?.length() ?: 0
+                if (count + photos > 0) items.put(JSONObject().put("self", data.getLong("self"))
+                    .put("count", count).put("photos", photos))
             } catch (_: Exception) {
                 unavailable = true
             }
@@ -71,6 +73,8 @@ internal class RadioHistory(private val dir: File, private val secret: () -> Byt
 
     @Synchronized fun messages(node: Long): JSONObject {
         val data = load(node) ?: return JSONObject().put("messages", JSONArray())
-        return JSONObject().put("messages", data.getJSONArray("messages"))
+        val photos = RadioPhotos()
+        photos.restore(data.optJSONArray("photos") ?: JSONArray()) { true }
+        return JSONObject().put("messages", data.getJSONArray("messages")).put("photos", photos.snapshot(false))
     }
 }

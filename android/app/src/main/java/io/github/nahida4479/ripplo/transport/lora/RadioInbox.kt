@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/** Only the text inbox is persisted. Position packets stay in memory. */
+/** Text and bounded photo transfers are persisted. Position packets stay in memory. */
 internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
     private class Node {
         var name = ""
@@ -71,6 +71,7 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
     private val reported = mutableSetOf<Int>()
     private val channels = sortedMapOf<Int, LoraProto.InChannel>()
     private val rows = ArrayList<Row>()
+    private val photos = RadioPhotos()
     private val positions = ArrayList<Row>()
     private var history: RadioHistory? = null
     private var self = 0L
@@ -86,12 +87,21 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         try {
             val data = store.load(me)
             val saved = data?.getJSONArray("messages") ?: JSONArray()
+            val transfers = data?.optJSONArray("photos") ?: JSONArray()
+            if ((0 until transfers.length()).any { transfers.getJSONObject(it).getInt("channel") !in reported }) {
+                historyError = true
+                return
+            }
             // A partial handshake must never replace a previously readable archive.
             if (channels.isEmpty() || (0 until saved.length()).any {
                     saved.getJSONObject(it).getInt("channel") !in reported
                 }) {
                 historyError = true
                 return
+            }
+            photos.restore(transfers) { index ->
+                val c = channels[index]
+                c != null && data?.getJSONObject("channels")?.optString(index.toString()) == fingerprint(c)
             }
             val current = rows.toList()
             val old = ArrayList<Row>()
@@ -118,7 +128,7 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
             rows.clear()
             rows.addAll((old + current).takeLast(100))
             history = store
-            if (current.isNotEmpty() || old.size != saved.length()) persist()
+            if (current.isNotEmpty() || old.size != saved.length() || photos.snapshot(true).length() != transfers.length()) persist()
         } catch (_: Exception) {
             historyError = true // Never overwrite an unreadable archive.
         }
@@ -127,12 +137,13 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
     private fun persist() {
         val store = history ?: return
         try {
-            if (rows.isEmpty()) store.clear(self) else {
+            val transfers = photos.snapshot(true)
+            if (rows.isEmpty() && transfers.length() == 0) store.clear(self) else {
                 val signatures = JSONObject()
                 for (c in channels.values) signatures.put(c.index.toString(), fingerprint(c))
                 val saved = JSONArray()
                 for (r in rows) saved.put(r.json())
-                store.save(self, JSONObject().put("self", self).put("channels", signatures).put("messages", saved))
+                store.save(self, JSONObject().put("self", self).put("channels", signatures).put("messages", saved).put("photos",transfers))
             }
             historyError = false
         } catch (_: Exception) { historyError = true }
@@ -143,6 +154,7 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         store.clear(me)
         rows.clear()
         positions.clear()
+        photos.clear()
         clearFixes()
         history = store
         historyError = false
@@ -163,6 +175,7 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
             session = UUID.randomUUID().toString()
             rows.removeAll { it.channel == c.index }
             positions.removeAll { it.channel == c.index }
+            photos.clear(c.index)
             clearFixes()
         }
         if (c.role == 0) channels.remove(c.index) else channels[c.index] = c
@@ -216,6 +229,10 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         val at = (m.received * 1000).takeIf { it in LoraSession.MIN_VALID_MS..now } ?: now
         if (m.from != me) n.sample(m, at)
         when (m.port) {
+            LoraProto.PORT_APP -> {
+                if (history != null && me == self && m.to == me && m.from != me && m.channel in channels &&
+                    photos.receive(m.from, m.channel, m.payload, now)) persist()
+            }
             LoraProto.PORT_USER -> LoraProto.userName(m.payload).takeIf { it.isNotBlank() }?.let { n.name = it }
             LoraProto.PORT_TELEMETRY -> {
                 if (m.to != me && m.to != LoraProto.BROADCAST) return
@@ -283,6 +300,28 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         return row.text
     }
 
+    @Synchronized fun photo(token: String, channel: Int, peer: Long, action: String,
+                            id: String, data: String, original: String): Boolean {
+        if (history == null || token != session || channel !in channels || peer == self ||
+            peer !in 1 until LoraProto.BROADCAST || (action == "start" && peer !in nodes)) return false
+        if (!photos.action(peer, channel, action, id, data, original)) return false
+        persist()
+        return !historyError
+    }
+
+    private fun congested(): Boolean {
+        val n = nodes[self] ?: return false
+        if (System.currentTimeMillis() - n.metricsAt !in 0L..600000L) return false
+        return (n.metrics?.utilization ?: 0f) >= 25f || (n.metrics?.airTx ?: 0f) >= 5f
+    }
+
+    @Synchronized fun nextPhoto(): RadioPhotos.Frame? =
+        if (history == null || historyError || congested()) null else photos.next()
+
+    @Synchronized fun photoWritten(frame: RadioPhotos.Frame) {
+        if (photos.written(frame)) persist()
+    }
+
     @Synchronized fun current(token: String) = token == session
 
     @Synchronized fun sending(id: Long): Boolean {
@@ -336,6 +375,9 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         result.put("channels", active)
         val messages = JSONArray()
         if (enabled && !atlas) for (row in (rows + positions).sortedBy { it.time }) messages.put(row.json())
+        if (enabled && !atlas) {
+            result.put("photos", photos.snapshot(false)).put("congested",congested())
+        }
         result.put("historyError", historyError)
         return result.put("messages", messages)
     }

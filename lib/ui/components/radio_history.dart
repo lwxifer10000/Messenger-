@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../mesh/meshtastic.dart';
+import 'radio_photo_card.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
 
@@ -15,7 +16,8 @@ class _HistoryState extends State<RadioHistoryView> {
   int? selected;
   bool busy = true, deleting = false;
   String? error;
-  List<(int, int)> radios = [];
+  List<RadioPhoto> photos = [];
+  List<(int, int, int)> radios = [];
   List<RadioLine> lines = [];
   int limit = 15;
 
@@ -33,6 +35,7 @@ class _HistoryState extends State<RadioHistoryView> {
       error = null;
       limit = 15;
       lines = [];
+      photos = [];
       radios = [];
     });
     try {
@@ -41,10 +44,23 @@ class _HistoryState extends State<RadioHistoryView> {
       if (node == null) {
         radios = [
           for (final entry in (result['items'] as List).whereType<Map>())
-            (entry['self'] as int, entry['count'] as int),
+            (
+              entry['self'] as int,
+              entry['count'] as int,
+              entry['photos'] as int? ?? 0,
+            ),
         ];
         if (result['unavailable'] == true) error = 'archiveError';
       } else {
+        final transfers = result['photos'];
+        if (transfers is List) {
+          photos = transfers
+              .whereType<Map>()
+              .map(RadioPhoto.new)
+              .toList()
+              .reversed
+              .toList();
+        }
         lines = (result['messages'] as List)
             .whereType<Map>()
             .map(RadioLine.new)
@@ -112,7 +128,7 @@ class _HistoryState extends State<RadioHistoryView> {
         if (error != null) RSheetText(t(error!)),
         if (node == null) ...[
           if (radios.isEmpty && error == null) RSheetText(t('archiveEmpty')),
-          for (final (id, count) in radios)
+          for (final (id, count, n) in radios)
             RListRow(
               onTap: () => load(id),
               children: [
@@ -123,7 +139,8 @@ class _HistoryState extends State<RadioHistoryView> {
                     children: [
                       Text(radioId(id), style: monoStyle(context)),
                       Text(
-                        t('archiveCount', {'n': count}),
+                        t('archiveCount', {'n': count}) +
+                            (n > 0 ? ' · ${t('picArchive', {'n': n})}' : ''),
                         style: rs(context, RipploText.sub, context.rc.text2),
                       ),
                     ],
@@ -169,7 +186,9 @@ class _HistoryState extends State<RadioHistoryView> {
               ),
             ],
           ),
-          if (lines.isEmpty && error == null) RSheetText(t('archiveEmpty')),
+          for (final p in photos) RadioPhotoCard(p),
+          if (photos.isEmpty && lines.isEmpty && error == null)
+            RSheetText(t('archiveEmpty')),
           for (final m in lines.take(limit)) line(node, m),
           if (lines.length > limit)
             RBtn(
@@ -177,7 +196,7 @@ class _HistoryState extends State<RadioHistoryView> {
               kind: RBtnKind.ghost,
               onTap: () => setState(() => limit += 15),
             ),
-          if (lines.isNotEmpty)
+          if (lines.isNotEmpty || photos.isNotEmpty)
             RBtn(
               text: t('archiveDelete'),
               kind: RBtnKind.danger,

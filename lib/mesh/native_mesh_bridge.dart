@@ -321,7 +321,13 @@ Map<String, Object?> _inbound(Map<String, Object?> e) => {
 };
 
 class MeshBridge
-    implements Mesh, TextRadio, ChannelRadio, RadioTools, AtlasRadio {
+    implements
+        Mesh,
+        TextRadio,
+        ChannelRadio,
+        RadioTools,
+        AtlasRadio,
+        PhotoRadio {
   MeshBridge({MethodChannel? channel, EventChannel? events})
     : _ch = channel ?? const MethodChannel('ripplo/mesh', JSONMethodCodec()),
       _events =
@@ -554,6 +560,27 @@ class MeshBridge
       'channel': '$index',
       'to': '$to',
       'id': '$id',
+    });
+  }
+
+  @override
+  Future<void> radioPhoto(
+    String session,
+    int channel,
+    int to,
+    String action, {
+    String id = '',
+    String data = '',
+    String original = '',
+  }) async {
+    await _call('radioPhoto', {
+      'session': session,
+      'channel': '$channel',
+      'to': '$to',
+      'action': action,
+      'id': id,
+      'data': data,
+      'original': original,
     });
   }
 
