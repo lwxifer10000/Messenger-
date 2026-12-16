@@ -9,15 +9,16 @@ import '../util/byte_encoding.dart';
 import '../util/js_compat.dart' as js;
 import 'call_audio_engine.dart';
 import 'app_state.dart';
+import 'call_video.dart';
 
 const _defaultTiming = <String, int>{
   'ring': 45000,
-  'silence': 6000,
+  'silence': 15000,
   'first': 30000,
   'hold': 2500,
   'stale': 120000,
   'warn': 4,
-  'gone': 8000,
+  'gone': 15000,
 };
 const _quiet = 0.003;
 const _idLen = 8;
@@ -45,7 +46,17 @@ class _Call {
   bool live = false;
   bool done = false;
   bool heard = false;
-  final Replay replay = createReplay();
+  int lastSeq = -1;
+  int videoSeq = 0;
+  bool videoCapable = false;
+  CallVideo? video;
+  bool reconnecting = false;
+  int lost = 0;
+  int received = 0;
+  int slowTicks = 0;
+  int stable = 0;
+  int bitrate = 0;
+  int muteGeneration = 0;
   int lastRx = 0;
   int liveAt = 0;
   Timer? ringTimer;
@@ -69,6 +80,8 @@ class Calls {
     required this.notify,
     required this.log,
     this.ensureMic = _noMic,
+    this.camera,
+    this.path,
     Map<String, int> timing = const {},
   }) : _t = {..._defaultTiming, ...timing};
 
@@ -83,6 +96,9 @@ class Calls {
   final void Function(String peer, String reason, int ms) log;
   final Map<String, int> _t;
   _Call? _cur;
+  final CallCamera? camera;
+  final CallPath? Function(String peer, String? node)? path;
+  CallVideo? get video => _cur?.video;
 
   static Future<void> _noMic() async {}
 
@@ -94,6 +110,8 @@ class Calls {
   void _finish(_Call c, String reason, String? tell) {
     if (c.done) return;
     c.done = true;
+    c.live = false;
+    c.video?.close();
     c.ringTimer?.cancel();
     c.watch?.cancel();
     if (tell != null) {
@@ -106,7 +124,7 @@ class Calls {
     if (identical(_cur, c)) _cur = null;
     Timer(Duration(milliseconds: _t['hold']!), () {
       final cur = state.call;
-      if (cur != null && cur.status == 'ended' && cur.peer == c.peer) {
+      if (cur != null && cur.status == 'ended' && cur.id == c.idB64) {
         state.call = null;
       }
     });
@@ -117,6 +135,7 @@ class Calls {
     _set({'status': 'connecting'});
     try {
       await ensureMic();
+      if (c.done) return;
       c.audio = await newAudio();
       if (c.done) {
         c.audio!.stop();
@@ -134,15 +153,31 @@ class Calls {
       c.audio!.stop();
       return;
     }
+    if (state.call?.muted == true) c.audio!.setMuted(true);
     c.live = true;
+    if (c.videoCapable) {
+      c.video = CallVideo(
+        camera!,
+        _set,
+        (image, token) => _sendVideo(c, image, token),
+        () => _quality(c).level,
+      );
+    }
     c.lastRx = js.now();
     c.liveAt = js.now();
-    _set({'status': 'active', 'startedAt': js.now()});
+    _set({
+      'status': 'active',
+      'startedAt': js.now(),
+      'videoCapable': c.videoCapable,
+    });
+    _adapt(c);
     c.watch = Timer.periodic(const Duration(seconds: 1), (_) => _tick(c));
   }
 
   Future<void> _sendFrames(_Call c, List<Uint8List> frames) async {
     if (!identical(_cur, c) || c.done || !c.live) return;
+    if (!hasNeighbor(c.peer, c.node)) return;
+    final generation = c.muteGeneration;
     final packet = await sealFrame(
       c.key!,
       c.id,
@@ -150,10 +185,85 @@ class Calls {
       c.seq++,
       packFrames(frames),
     );
-    sendMedia(c.peer, packet, c.node);
+    if (c.live && generation == c.muteGeneration) {
+      sendMedia(c.peer, packet, c.node);
+    }
+  }
+
+  Future<void> _sendVideo(_Call c, Uint8List image, int token) async {
+    if (!c.live || !c.videoCapable) return;
+    // Keep AES-GCM nonce spaces separate: audio 0/1, video 2/3.
+    final sealed = await sealFrame(
+      c.key!,
+      c.id,
+      2 + c.role,
+      c.videoSeq++,
+      image,
+    );
+    if (!c.live || c.video?.generation != token || _quality(c).level == 0) {
+      return;
+    }
+    sendMedia(
+      c.peer,
+      concat([
+        Uint8List.fromList([videoTag]),
+        sealed,
+      ]),
+      c.node,
+    );
+  }
+
+  ({int bitrate, int level}) _quality(_Call c) => callQuality(
+    path?.call(c.peer, c.node),
+    c.reconnecting || c.slowTicks > 0 || !hasNeighbor(c.peer, c.node),
+  );
+
+  void _adapt(_Call c) {
+    final q = _quality(c);
+    // Step down immediately. Wait for three healthy samples before stepping up.
+    if (c.bitrate != 0 && q.bitrate > c.bitrate && ++c.stable < 3) {
+      final video = c.video;
+      if (video != null) video.tick(video.level);
+      return;
+    }
+    c.stable = 0;
+    c.bitrate = q.bitrate;
+    final audio = c.audio;
+    if (audio is AdaptiveAudio) (audio as AdaptiveAudio).setBitrate(q.bitrate);
+    c.video?.tick(q.level);
+    _set({
+      'audioRate': q.bitrate,
+      'videoLevel': q.level,
+      if (q.level > 0 && state.call?['videoProblem'] == 'callVideoNetwork')
+        'videoProblem': null,
+    });
   }
 
   void _tick(_Call c) {
+    if (!c.live) return;
+    final now = js.now();
+    final present = hasNeighbor(c.peer, c.node);
+    if (!present && c.goneAt == 0) c.goneAt = now;
+    if (now - c.lastRx >= (c.heard ? _t['silence']! : _t['first']!) ||
+        c.goneAt != 0 && now - c.goneAt >= _t['gone']!) {
+      _finish(c, 'lost', 'end');
+      return;
+    }
+    if (!present || c.heard && now - c.lastRx >= 2000) {
+      c.reconnecting = true;
+    }
+    if (c.lost >= 2 && c.lost * 10 >= c.received + c.lost) {
+      c.slowTicks = 3;
+    } else if (c.slowTicks > 0) {
+      c.slowTicks--;
+    }
+    c.lost = c.received = 0;
+    _adapt(c);
+    if (c.reconnecting) {
+      c.micQuiet = c.outQuiet = 0;
+      _set({'reconnecting': true, 'warn': ''});
+      return;
+    }
     final audio = c.audio!;
     final st = audio.stats();
     final mic = (st['mic'] as num?) ?? 0;
@@ -176,16 +286,6 @@ class Calls {
         ? 'none'
         : '';
     _set({'stats': st, 'warn': warn});
-    if (hasNeighbor(c.peer, c.node)) {
-      c.goneAt = 0;
-    } else if (c.goneAt == 0) {
-      c.goneAt = js.now();
-    }
-    final limit = c.heard ? _t['silence']! : _t['first']!;
-    if (js.now() - c.lastRx > limit ||
-        (c.goneAt != 0 && js.now() - c.goneAt > _t['gone']!)) {
-      _finish(c, 'lost', 'end');
-    }
   }
 
   Future<void> start(String peer) async {
@@ -196,6 +296,7 @@ class Calls {
     } catch (_) {
       throw RipploError('call_mic');
     }
+    if (_cur != null) throw RipploError('call_busy');
     if (!hasNeighbor(peer, null)) throw RipploError('call_no_link');
     final raw = random(_keyLen);
     final c = _Call(peer, 0, random(_idLen));
@@ -218,6 +319,7 @@ class Calls {
       signal(peer, {
         't': 'call',
         'k': 'offer',
+        if (camera != null) 'video': 1,
         'id': c.idB64,
         'key': b64(raw),
         'ts': js.now(),
@@ -242,6 +344,7 @@ class Calls {
       return;
     }
     final c = _Call(f, 1, id);
+    c.videoCapable = camera != null && msg['video'] == 1;
     _cur = c;
     state.call = {
       'peer': f,
@@ -265,6 +368,7 @@ class Calls {
     final c = _cur;
     if (c == null || c.peer != f || msg['id'] != c.idB64) return;
     if (k == 'accept' && c.role == 0 && _ringing) {
+      c.videoCapable = camera != null && msg['video'] == 1;
       await _begin(c);
     } else if (k == 'decline') {
       _finish(c, msg['r'] == 'busy' ? 'busy' : 'declined', null);
@@ -277,7 +381,14 @@ class Calls {
     final c = _cur;
     if (c == null || c.role != 1 || !_ringing) return;
     c.ringTimer?.cancel();
-    js.fire(signal(c.peer, {'t': 'call', 'k': 'accept', 'id': c.idB64}));
+    js.fire(
+      signal(c.peer, {
+        't': 'call',
+        'k': 'accept',
+        'id': c.idB64,
+        if (c.videoCapable) 'video': 1,
+      }),
+    );
     await _begin(c);
   }
 
@@ -295,13 +406,26 @@ class Calls {
   Future<void> onMedia(Uint8List bytes, String? node) async {
     final c = _cur;
     if (c == null || !c.live) return;
+    if (bytes.isNotEmpty && bytes.first == videoTag) {
+      if (!c.videoCapable || bytes.length > 60030) return;
+      try {
+        final image = await openFrame(
+          c.key!,
+          c.id,
+          3 - c.role,
+          Uint8List.sublistView(bytes, 1),
+        );
+        if (c.live) c.video?.receive(image.seq, image.plain);
+      } catch (_) {}
+      return;
+    }
     ({int seq, Uint8List plain}) opened;
     try {
       opened = await openFrame(c.key!, c.id, 1 - c.role, bytes);
     } catch (_) {
       return;
     }
-    if (!identical(_cur, c) || !c.replay.accept(opened.seq)) return;
+    if (!identical(_cur, c) || opened.seq <= c.lastSeq) return;
     List<Uint8List> frames;
     try {
       frames = unpackFrames(opened.plain);
@@ -309,7 +433,15 @@ class Calls {
       return;
     }
     c.lastRx = js.now();
+    if (c.heard) c.lost += opened.seq - c.lastSeq - 1;
+    c.received++;
+    c.lastSeq = opened.seq;
     c.heard = true;
+    c.goneAt = 0;
+    if (c.reconnecting) {
+      c.reconnecting = false;
+      _set({'reconnecting': false});
+    }
     if (node != null && node.isNotEmpty) c.node = node;
     c.audio!.play(frames);
   }
@@ -317,6 +449,7 @@ class Calls {
   void setMuted(bool muted) {
     final c = _cur;
     if (c == null) return;
+    c.muteGeneration++;
     c.audio?.setMuted(muted);
     _set({'muted': muted});
   }

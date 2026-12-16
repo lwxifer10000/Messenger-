@@ -23,6 +23,7 @@ import '../util/mesh_thumbnail.dart';
 import '../util/document_name.dart';
 import 'call_audio_engine.dart';
 import 'call_manager.dart';
+import 'call_video.dart';
 import 'diagnostic_log.dart';
 import 'observable_collections.dart';
 import 'app_state.dart';
@@ -193,7 +194,30 @@ abstract class _Base {
     this.notifier =
         notifier ?? (n) => fire(mesh.notify(n.title, n.body, n.chatId));
     if (mesh.isNative) setDiagSink(mesh.usbLog);
+    Neighbor? callLink(String id, String? node) {
+      final n = neighborOf(id, node);
+      if (n == null ||
+          n.bridge ||
+          n.medium == 'lora' ||
+          bridges.contains(n.node) ||
+          internet.radioOnly) {
+        return null;
+      }
+      return n;
+    }
+
     calls = Calls(
+      camera: mesh.isNative && Platform.isAndroid ? AndroidCallCamera() : null,
+      path: (id, node) {
+        final n = callLink(id, node);
+        return n == null
+            ? null
+            : (
+                medium: n.medium,
+                kbps: n.kbps.toInt(),
+                rttMs: n.rttMs?.toInt() ?? 0,
+              );
+      },
       state: this.state,
       timing: {
         for (final e in const {
@@ -208,9 +232,9 @@ abstract class _Base {
       supported: audio.supported,
       newAudio: audio.create,
       ensureMic: audio.ensureMic ?? _ensureMic,
-      hasNeighbor: (id, node) => neighborOf(id, node) != null,
+      hasNeighbor: (id, node) => callLink(id, node) != null,
       sendMedia: (id, bytes, node) {
-        final nb = neighborOf(id, node);
+        final nb = callLink(id, node);
         if (nb == null) return false;
         fire(mesh.sendApp(nb.node, bytes));
         return true;
@@ -219,7 +243,11 @@ abstract class _Base {
         final c = contactOf(id);
         if (c == null || truthy(c.request)) return false;
         try {
-          return (await transmit(await buildPacket(c, body))).ok;
+          return (await transmit(
+            await buildPacket(c, body),
+            null,
+            callLink(id, null)?.node ?? 'local',
+          )).ok;
         } catch (_) {
           return false;
         }
@@ -306,7 +334,7 @@ abstract class _Base {
   Contact? contactOf(String? id) => id == null ? null : state.contact(id);
 
   bool isFrame(Uint8List payload) =>
-      payload.isNotEmpty && payload[0] == frameTag;
+      payload.isNotEmpty && (payload[0] == frameTag || payload[0] == videoTag);
 
   bool validAvatar(Object? av) => av == '' || isAvatar(av);
 
@@ -686,6 +714,7 @@ abstract class _Base {
   }
 
   Future<void> close() async {
+    calls.hangup();
     _delivery.close();
     internet.close();
     logTimer?.cancel();
@@ -783,6 +812,7 @@ abstract class _Base {
             cur.medium == medium &&
             fresh?['medium'] == medium) {
           cur['links'] = fresh!['links'];
+          if (fresh['rttMs'] is num) cur['rttMs'] = fresh['rttMs'];
           if (fresh['name'] is String) cur['name'] = fresh['name'];
         }
       }),

@@ -7,6 +7,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LinkFramesTest {
+    @Test fun onlyOnePendingVideoFrameAndVoiceGoesFirst() {
+        val q = LinkFrames()
+        val video = ByteArray(Packet.HEADER + 5).apply { this[1] = Packet.APP.toByte(); this[Packet.HEADER] = 4 }
+        val voice = video.clone().apply { this[Packet.HEADER] = 1 }
+        assertTrue(q.offer(video))
+        assertFalse(q.offer(video))
+        assertTrue(q.offer(voice))
+        assertEquals(1, q.take()!![Packet.HEADER + 4].toInt())
+        assertEquals(4, q.take()!![Packet.HEADER + 4].toInt())
+        assertTrue(q.offer(video))
+    }
+
     @Test fun queuedFramesAreCopiedAndPrioritizeSmallMessages() {
         val q = LinkFrames()
         val bulk = ByteArray(4097).also { it[1] = Packet.DATA.toByte() }

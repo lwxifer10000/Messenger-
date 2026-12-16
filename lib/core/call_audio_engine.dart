@@ -69,14 +69,30 @@ typedef _EncodeD =
 typedef _DestroyC = Void Function(Pointer<Void>);
 typedef _DestroyD = void Function(Pointer<Void>);
 
-class _NativeEnc implements OpusEnc {
+abstract interface class AdaptiveAudio {
+  void setBitrate(int value);
+}
+
+class _NativeEnc implements OpusEnc, AdaptiveAudio {
+  late final _CtlD _ctl;
+  int _bitrate = 0;
+
+  @override
+  void setBitrate(int value) {
+    if (!_dead &&
+        value != _bitrate &&
+        _ctl(_enc, _opusSetBitrate, value) == 0) {
+      _bitrate = value;
+    }
+  }
+
   _NativeEnc(DynamicLibrary lib) {
     final libc = DynamicLibrary.process();
     final malloc = libc.lookupFunction<_MallocC, _MallocD>('malloc');
     _free = libc.lookupFunction<_FreeC, _FreeD>('free');
     _encode = lib.lookupFunction<_EncodeC, _EncodeD>('opus_encode');
     _destroy = lib.lookupFunction<_DestroyC, _DestroyD>('opus_encoder_destroy');
-    final ctl = lib.lookupFunction<_CtlC, _CtlD>('opus_encoder_ctl');
+    _ctl = lib.lookupFunction<_CtlC, _CtlD>('opus_encoder_ctl');
     final create = lib.lookupFunction<_CreateC, _CreateD>(
       'opus_encoder_create',
     );
@@ -86,7 +102,7 @@ class _NativeEnc implements OpusEnc {
     _free(err.cast());
     if (code != 0 || enc.address == 0) throw StateError('opus_create_$code');
     _enc = enc;
-    ctl(_enc, _opusSetBitrate, callBitrate);
+    setBitrate(callBitrate);
     _in = malloc(callFrameBytes).cast<Int16>();
     _out = malloc(_maxPacket).cast<Uint8>();
   }
@@ -204,7 +220,16 @@ double _peak(Int16List s) {
   return top / 32768;
 }
 
-class OpusCallAudio implements CallAudio {
+class OpusCallAudio implements CallAudio, AdaptiveAudio {
+  int _target = callBitrate;
+
+  @override
+  void setBitrate(int value) {
+    _target = value;
+    final encoder = _enc;
+    if (encoder is AdaptiveAudio) (encoder as AdaptiveAudio).setBitrate(value);
+  }
+
   OpusCallAudio(this._backend, {OpusCodecs? codecs, int Function()? clockMs})
     : _codecs = codecs ?? _loadedOrThrow(),
       _clockMs = clockMs ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -258,6 +283,7 @@ class OpusCallAudio implements CallAudio {
       _enc?.destroy();
     } catch (_) {}
     _enc = _codecs.encoder();
+    setBitrate(_target);
   }
 
   void _makeDecoder() {
@@ -363,6 +389,7 @@ class OpusCallAudio implements CallAudio {
   @override
   void setMuted(bool muted) {
     _muted = muted;
+    if (muted) _pending.clear();
     _backend.setMuted(muted).catchError((Object _) {});
   }
 

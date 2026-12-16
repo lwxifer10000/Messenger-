@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+import '../../core/call_video.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -11,9 +14,16 @@ import 'app_icon.dart';
 import '../../util/js_compat.dart' as js;
 
 class CallOverlay extends StatefulWidget {
-  const CallOverlay({super.key, this.state, this.onRing, this.onKeepAwake});
+  const CallOverlay({
+    super.key,
+    this.state,
+    this.video,
+    this.onRing,
+    this.onKeepAwake,
+  });
 
   final RipploState? state;
+  final CallVideo? video;
   final ValueChanged<bool>? onRing;
   final ValueChanged<bool>? onKeepAwake;
 
@@ -22,6 +32,16 @@ class CallOverlay extends StatefulWidget {
 }
 
 class _CallOverlayState extends State<CallOverlay> {
+  late final AppLifecycleListener _lifecycle;
+  CallVideo? _video;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onPause: () => _video?.stop());
+  }
+
+  bool _details = false;
   bool? _ringing;
   bool? _awake;
 
@@ -29,6 +49,8 @@ class _CallOverlayState extends State<CallOverlay> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    _video?.stop();
     _ring(false);
     _awake = null;
     _keepAwake(false);
@@ -102,6 +124,216 @@ class _CallOverlayState extends State<CallOverlay> {
       final grey = rs(context, body.copyWith(fontSize: 16), rc.text2);
       final stats = c.stats;
       final warn = c.warn;
+      _video = c.status == 'active' && c['videoCapable'] == true
+          ? widget.video ?? api.core.calls.video
+          : null;
+      final video = _video;
+      if (video != null) {
+        final cameraOn = c['cameraOn'] == true;
+        final requested = cameraOn || c['cameraPending'] == true;
+        final warning = c['reconnecting'] == true
+            ? 'callReconnecting'
+            : c['videoProblem'] as String? ??
+                  (warn != null && warn != '' && warn != false
+                      ? 'callWarn_$warn'
+                      : null);
+        return Semantics(
+          container: true,
+          scopesRoute: true,
+          explicitChildNodes: true,
+          namesRoute: true,
+          label: peer?.name,
+          child: ColoredBox(
+            color: rc.bg,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      peer?.name ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: rs(context, RipploText.h1.copyWith(fontSize: 22)),
+                    ),
+                    const SizedBox(height: 4),
+                    Pressable(
+                      onTap: () => setState(() => _details = !_details),
+                      label: t('callAudioDetails'),
+                      toggled: _details,
+                      radius: 12,
+                      builder: (_, _) => Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _CallClock(c, grey),
+                              if (c['audioRate'] is int)
+                                Text(
+                                  "   ·   ${t('callAudioRate', {'rate': (c['audioRate'] as int) ~/ 1000})}",
+                                  style: grey,
+                                ),
+                              const SizedBox(width: 6),
+                              Lucide(
+                                LucideIcons.pulse,
+                                size: 15,
+                                color: rc.text2,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_details && stats != null)
+                      Text(
+                        t('callStats', {...stats}),
+                        style: grey.copyWith(fontSize: 12),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                      ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: ValueListenableBuilder<Uint8List?>(
+                          valueListenable: video.remote,
+                          builder: (_, remote, _) => Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (remote != null)
+                                _Frame(remote, key: const ValueKey('peer')),
+                              ValueListenableBuilder<Uint8List?>(
+                                valueListenable: video.local,
+                                builder: (_, local, _) {
+                                  if (local == null) {
+                                    return remote == null
+                                        ? Center(
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Avatar(
+                                                name: peer?.name,
+                                                photo: peer?.avatar,
+                                                size: 112,
+                                              ),
+                                            ),
+                                          )
+                                        : const SizedBox.shrink();
+                                  }
+                                  if (remote == null) {
+                                    return _Frame(
+                                      local,
+                                      key: const ValueKey('self'),
+                                    );
+                                  }
+                                  return Align(
+                                    alignment: Alignment.bottomRight,
+                                    child: FractionallySizedBox(
+                                      widthFactor: 0.29,
+                                      heightFactor: 0.29,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(14),
+                                        child: ColoredBox(
+                                          color: rc.surface2,
+                                          child: _Frame(local),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (warning != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            t(warning),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: grey,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 14),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: gapped([
+                          _round(
+                            context,
+                            icon: c.muted
+                                ? LucideIcons.micOff
+                                : LucideIcons.mic,
+                            size: 26,
+                            bg: c.muted ? rc.text : rc.surface2,
+                            fg: c.muted ? rc.bg : rc.text,
+                            label: t(c.muted ? 'callUnmute' : 'callMute'),
+                            toggled: c.muted,
+                            onTap: () => api.setMuted(!c.muted),
+                          ),
+                          _round(
+                            context,
+                            icon: _cameraIcon,
+                            size: 26,
+                            bg: requested ? rc.accent : rc.surface2,
+                            fg: requested
+                                ? rc.bg
+                                : c['videoLevel'] == 0
+                                ? rc.text2
+                                : rc.text,
+                            label: t(
+                              requested ? 'callCameraOff' : 'callCameraOn',
+                            ),
+                            toggled: requested,
+                            onTap: video.toggle,
+                          ),
+                          if (cameraOn)
+                            _round(
+                              context,
+                              icon: LucideIcons.refreshCw,
+                              size: 24,
+                              bg: rc.surface2,
+                              fg: rc.text,
+                              label: t('callCameraSwitch'),
+                              onTap: video.switchCamera,
+                            ),
+                          _round(
+                            context,
+                            icon: LucideIcons.phoneOff,
+                            size: 28,
+                            bg: rc.danger,
+                            fg: const Color(0xFFFFFFFF),
+                            label: t('callEnd'),
+                            onTap: () => api.hangUp(),
+                          ),
+                        ], 16),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
       return Semantics(
         container: true,
         scopesRoute: true,
@@ -144,7 +376,9 @@ class _CallOverlayState extends State<CallOverlay> {
                           child: Nudge(
                             -1,
                             child: c.status == 'active'
-                                ? _CallClock(c, grey)
+                                ? c['reconnecting'] == true
+                                      ? Text(t('callReconnecting'), style: grey)
+                                      : _CallClock(c, grey)
                                 : Text(_status(c), style: grey),
                           ),
                         ),
@@ -298,4 +532,100 @@ class _CallClockState extends State<_CallClock> {
   @override
   Widget build(BuildContext context) =>
       Text(_clock(widget.call), style: widget.style);
+}
+
+const _cameraIcon = LucideData('CallVideo', [
+  7,
+  2,
+  6,
+  13,
+  12,
+  2,
+  2,
+  0,
+  15,
+  10,
+  1,
+  22,
+  6,
+  1,
+  22,
+  18,
+  1,
+  15,
+  14,
+]);
+
+// Decode at most one frame at a time without retaining private call images in
+// Flutter's global image cache. Never mirror either camera.
+class _Frame extends StatefulWidget {
+  const _Frame(this.bytes, {super.key});
+  final Uint8List bytes;
+
+  @override
+  State<_Frame> createState() => _FrameState();
+}
+
+class _FrameState extends State<_Frame> {
+  ui.Image? image;
+  int turns = 0;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _decode();
+  }
+
+  @override
+  void didUpdateWidget(_Frame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!busy && oldWidget.bytes != widget.bytes) _decode();
+  }
+
+  Future<void> _decode() async {
+    busy = true;
+    final bytes = widget.bytes;
+    ui.ImmutableBuffer? buffer;
+    ui.ImageDescriptor? descriptor;
+    ui.Codec? codec;
+    try {
+      buffer = await ui.ImmutableBuffer.fromUint8List(
+        Uint8List.sublistView(bytes, 1),
+      );
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      if (descriptor.width > 640 || descriptor.height > 480) return;
+      codec = await descriptor.instantiateCodec();
+      final frame = await codec.getNextFrame();
+      if (!mounted) {
+        frame.image.dispose();
+        return;
+      }
+      setState(() {
+        image?.dispose();
+        image = frame.image;
+        turns = bytes.first;
+      });
+    } catch (_) {
+      // Ignore a malformed frame without interrupting audio.
+    } finally {
+      codec?.dispose();
+      descriptor?.dispose();
+      buffer?.dispose();
+      busy = false;
+      if (mounted && widget.bytes != bytes) unawaited(_decode());
+    }
+  }
+
+  @override
+  void dispose() {
+    image?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RotatedBox(
+    quarterTurns: turns,
+    child: RawImage(image: image, fit: BoxFit.contain),
+  );
 }

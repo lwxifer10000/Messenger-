@@ -8,9 +8,9 @@ import kotlin.concurrent.withLock
 
 /** One writer per link. The byte budget includes the frame being written. */
 internal class LinkFrames(private val limit: Long = Link.QUEUE_CAP) {
-    private class Frame(val bulk: Boolean, val seq: Long, val bytes: ByteArray) : Comparable<Frame> {
+    private class Frame(val priority: Int, val seq: Long, val bytes: ByteArray) : Comparable<Frame> {
         override fun compareTo(other: Frame): Int =
-            if (bulk != other.bulk) bulk.compareTo(other.bulk) else seq.compareTo(other.seq)
+            if (priority != other.priority) priority.compareTo(other.priority) else seq.compareTo(other.seq)
     }
 
     private val lock = ReentrantLock()
@@ -18,14 +18,18 @@ internal class LinkFrames(private val limit: Long = Link.QUEUE_CAP) {
     private val frames = PriorityQueue<Frame>()
     private var bytes = 0L
     private var seq = 0L
+    private var videoQueued = false
     private var closed = false
 
     fun offer(packet: ByteArray): Boolean = lock.withLock {
         val n = packet.size
         if (closed || bytes + n + 4 > limit) return false
         val bulk = n > Link.BULK_BYTES && packet[1].toInt() == Packet.DATA
+        val video = n > Packet.HEADER && packet[1].toInt() == Packet.APP && packet[Packet.HEADER].toInt() == 4
+        if (video && videoQueued) return false
+        if (video) videoQueued = true
         val frame = ByteBuffer.allocate(n + 4).putInt(n).put(packet).array()
-        frames.add(Frame(bulk, seq++, frame))
+        frames.add(Frame(if (bulk) 2 else if (video) 1 else 0, seq++, frame))
         bytes += frame.size
         ready.signal()
         true
@@ -33,7 +37,7 @@ internal class LinkFrames(private val limit: Long = Link.QUEUE_CAP) {
 
     fun take(): ByteArray? = lock.withLock {
         while (!closed && frames.isEmpty()) ready.await()
-        if (closed) null else frames.remove().bytes
+        if (closed) null else frames.remove().also { if (it.priority == 1) videoQueued = false }.bytes
     }
 
     fun written(size: Int) = lock.withLock {

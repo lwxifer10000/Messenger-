@@ -119,6 +119,7 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
     @Suppress("DEPRECATION")
     private fun start(raw: Boolean) {
         stopAll()
+        muted = false
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             throw SecurityException("mic_denied")
         }

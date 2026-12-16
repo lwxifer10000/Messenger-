@@ -32,6 +32,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
 import io.github.nahida4479.ripplo.calls.CallAudio
+import io.github.nahida4479.ripplo.calls.VideoCamera
 import io.github.nahida4479.ripplo.calls.Ringer
 import io.github.nahida4479.ripplo.crypto.SignalCore
 import io.github.nahida4479.ripplo.crypto.SignalFileStore
@@ -99,6 +100,7 @@ class RipploMeshPlugin :
     private var methods: MethodChannel? = null
     private var events: EventChannel? = null
     private var callAudio: CallAudio? = null
+    private var videoCamera: VideoCamera? = null
 
     @Volatile
     private var sink: EventChannel.EventSink? = null
@@ -217,6 +219,7 @@ class RipploMeshPlugin :
         val ca = CallAudio(context, binding.binaryMessenger)
         ca.attach()
         callAudio = ca
+        videoCamera = VideoCamera(binding.binaryMessenger) { if (foreground) activity else null }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -228,6 +231,8 @@ class RipploMeshPlugin :
         sink = null
         callAudio?.detach()
         callAudio = null
+        videoCamera?.detach()
+        videoCamera = null
         if (live !== this) return
         live = null
         Diag.sink = null
@@ -264,6 +269,7 @@ class RipploMeshPlugin :
     }
 
     private fun unbind() {
+        videoCamera?.stop()
         val b = binding
         if (b != null) {
             b.removeActivityResultListener(this)
@@ -428,11 +434,13 @@ class RipploMeshPlugin :
 
     fun onHostPause() {
         foreground = false
+        videoCamera?.stop()
         if (::engine.isInitialized) engine.setJsAttached(false)
     }
 
     fun onHostResume() {
         foreground = true
+        videoCamera?.resume()
         if (!::engine.isInitialized) return
         engine.onForeground()
         onLora()
@@ -1326,6 +1334,7 @@ class RipploMeshPlugin :
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray): Boolean {
+        if (videoCamera?.permissionResult(requestCode, grantResults) == true) return true
         if (requestCode != REQ_PERMS) return false
         val call = pending.remove(REQ_PERMS) ?: return false
         call.resolve(states())
