@@ -104,7 +104,9 @@ class ChatVideoViewer extends StatefulWidget {
   State<ChatVideoViewer> createState() => _ChatVideoViewerState();
 }
 
-class _ChatVideoViewerState extends State<ChatVideoViewer> {
+class _ChatVideoViewerState extends State<ChatVideoViewer>
+    with WidgetsBindingObserver {
+  bool _resumeWhenActive = false;
   _ChatPlayer? _player;
   String? _path;
   String? _error;
@@ -121,7 +123,57 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_open());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final player = _player;
+    if (player == null || !player.value.isInitialized) return;
+    if (state == AppLifecycleState.resumed) {
+      if (_resumeWhenActive) {
+        _resumeWhenActive = false;
+        unawaited(_resume(player));
+      }
+    } else if (player.value.isPlaying) {
+      // Pause on loss of focus, before video_player remembers its own
+      // playback state on Android's later "paused" notification.
+      _resumeWhenActive = !_pausedByUser;
+      unawaited(_pause(player));
+    }
+  }
+
+  Future<void> _pause(_ChatPlayer player) async {
+    try {
+      await player.pause();
+    } catch (_) {
+      if (mounted && identical(_player, player)) _failed();
+    }
+  }
+
+  Future<void> _resume(_ChatPlayer player) async {
+    try {
+      await player.waitForStop();
+      if (!_scrubbing) await _playWhenActive(player);
+    } catch (_) {
+      if (mounted && identical(_player, player)) _failed();
+    }
+  }
+
+  // Initialization and seeking can finish after the viewer loses focus.
+  // Never send a play command until it is visible again.
+  Future<void> _playWhenActive(_ChatPlayer player) async {
+    if (!mounted ||
+        !identical(_player, player) ||
+        _pausedByUser ||
+        player.value.isPlaying ||
+        player.value.isCompleted) {
+      return;
+    }
+    final state = WidgetsBinding.instance.lifecycleState;
+    _resumeWhenActive = state != null && state != AppLifecycleState.resumed;
+    if (!_resumeWhenActive) await player.play();
   }
 
   Future<void> _open() async {
@@ -145,7 +197,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
       await player.initialize();
       if (!mounted) return;
       setState(() {});
-      await player.play();
+      await _playWhenActive(player);
     } catch (_) {
       if (mounted) _failed();
     }
@@ -167,8 +219,14 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
         await player.pause();
       } else {
         await player.waitForStop();
-        if (mounted && identical(_player, player) && !_scrubbing) {
-          await player.play();
+        if (!mounted || !identical(_player, player) || _scrubbing) return;
+        // The plugin implicitly seeks to zero on replay. Use the same
+        // foreground and cancellation checks as a rewind from the slider.
+        if (player.value.isCompleted ||
+            player.value.position == player.value.duration) {
+          await _seek(player, 0);
+        } else {
+          await _playWhenActive(player);
         }
       }
     } catch (_) {
@@ -178,12 +236,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
 
   Future<void> _hold(_ChatPlayer player, double fraction) async {
     setState(() => _drag = fraction);
-    if (!player.value.isPlaying) return;
-    try {
-      await player.pause();
-    } catch (_) {
-      if (mounted && identical(_player, player)) _failed();
-    }
+    if (player.value.isPlaying) await _pause(player);
   }
 
   Future<void> _seek(_ChatPlayer player, double fraction) async {
@@ -206,13 +259,8 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
         _pendingSeek = null;
         await player.seekTo(target);
         if (!mounted || !identical(_player, player)) return;
-        final lifecycle = WidgetsBinding.instance.lifecycleState;
-        if (_pendingSeek == null &&
-            _drag == null &&
-            !_pausedByUser &&
-            target < duration &&
-            (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
-          await player.play();
+        if (_pendingSeek == null && _drag == null && target < duration) {
+          await _playWhenActive(player);
         }
       }
     } catch (_) {
@@ -272,6 +320,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_release());
     super.dispose();
   }

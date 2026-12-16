@@ -355,21 +355,175 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a pending rewind cannot start audio in the background', (
+  void leave(WidgetTester tester) {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+  }
+
+  void returnToApp(WidgetTester tester) {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  }
+
+  testWidgets('a pending rewind only resumes on returning to the app', (
     tester,
   ) async {
     await open(tester);
     final gate = player.seekGate = Completer<void>();
     await rewind(tester);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    leave(tester);
     gate.complete();
     await tester.pump();
     expect(player.playing, isFalse);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    returnToApp(tester);
+    await tester.pump();
+    expect(player.playing, isTrue);
+    expect(player.playCalls, 2);
+    expect(player.seeks, hasLength(1));
+    await close(tester);
+  });
+
+  testWidgets('initialization in the background defers autoplay', (
+    tester,
+  ) async {
+    player.defer = true;
+    await open(tester);
+    leave(tester);
+    player.events.add(
+      VideoEvent(
+        eventType: VideoEventType.initialized,
+        size: player.size,
+        duration: const Duration(seconds: 20),
+      ),
+    );
+    await tester.pump();
+    final callsWhileAway = player.playCalls;
+    returnToApp(tester);
+    await tester.pump();
+    expect(callsWhileAway, 0);
+    expect(player.playCalls, 1);
+    expect(player.playing, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('replay from the last frame waits for the app to return', (
+    tester,
+  ) async {
+    await open(tester, sent: true);
+    await finish(tester);
+    final gate = player.seekGate = Completer<void>();
+    await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+    await tester.pump();
+    expect(player.seekInProgress, isTrue);
+    leave(tester);
+    gate.complete();
+    await tester.pump();
+    final callsWhileAway = player.playCalls;
+    returnToApp(tester);
+    await tester.pump();
+    expect(callsWhileAway, 1);
+    expect(player.playCalls, 2);
+    expect(player.position, Duration.zero);
+    expect(player.playing, isTrue);
+    await close(tester);
+  });
+
+  testWidgets(
+    'pause survives a quick switch and a second trip to the background',
+    (tester) async {
+      await open(tester);
+      leave(tester);
+      await tester.pump();
+      expect(player.playing, isFalse);
+      returnToApp(tester);
+      await tester.pump();
+      expect(player.playCalls, 2);
+      await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(player.playing, isFalse);
+      leave(tester);
+      returnToApp(tester);
+      await tester.pump();
+      expect(player.playCalls, 2);
+      expect(player.playing, isFalse);
+      await close(tester);
+    },
+  );
+
+  testWidgets('returning before a pending seek finishes waits for the target', (
+    tester,
+  ) async {
+    await open(tester);
+    final gate = player.seekGate = Completer<void>();
+    await rewind(tester);
+    leave(tester);
+    returnToApp(tester);
+    await tester.pump();
+    expect(player.playCalls, 1);
+    gate.complete();
+    await tester.pump();
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    expect(player.playCalls, 2);
+    await close(tester);
+  });
+
+  testWidgets('a finished clip stays at the end after switching apps', (
+    tester,
+  ) async {
+    await open(tester);
+    await finish(tester);
+    leave(tester);
+    returnToApp(tester);
+    await tester.pump();
+    expect(player.playCalls, 1);
+    expect(player.playing, isFalse);
+    expect(player.position, const Duration(seconds: 20));
+    await close(tester);
+  });
+
+  testWidgets('closing the viewer cancels a delayed return to playback', (
+    tester,
+  ) async {
+    await open(tester);
+    final gate = player.pauseGate = Completer<void>();
+    leave(tester);
+    returnToApp(tester);
+    await tester.pump();
+    expect(player.playCalls, 1);
+    await close(tester);
+    gate.complete();
+    await tester.pump();
+    expect(player.playing, isFalse);
+    expect(player.playCalls, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a manual pause during a seek survives leaving the app', (
+    tester,
+  ) async {
+    await open(tester, sent: true);
+    final gate = player.seekGate = Completer<void>();
+    await rewind(tester);
+    await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+    await tester.pump();
+    leave(tester);
+    gate.complete();
+    await tester.pump();
+    returnToApp(tester);
+    await tester.pump();
+    expect(player.playCalls, 1);
+    expect(player.playing, isFalse);
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+    await tester.pump();
+    expect(player.playCalls, 2);
+    expect(player.seeks, hasLength(1));
     await close(tester);
   });
 
