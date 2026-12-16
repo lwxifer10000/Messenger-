@@ -7,9 +7,13 @@ import '../../core/app_state.dart';
 import '../../translations.dart';
 import '../qr_code_encoder.dart';
 import '../components/contact_internet.dart';
+import '../components/chat_media_viewer.dart';
+import '../components/chat_video.dart';
 import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../../util/js_compat.dart';
+import '../../util/document_name.dart';
+import '../components/chat_document.dart' show fileSizeLabel;
 
 String _date(int ms) {
   final d = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -103,8 +107,11 @@ class _ContactViewState extends State<ContactView> {
     final list = [
       for (final m in _state.msgs(widget.id) ?? const <Msg>[])
         if (m.att case final a?
-            when (a.kind == 'image' || a.kind == 'video') &&
-                (a.bytes != null || truthy(a.path) || a.attId != null))
+            when !m.unsent &&
+                (a.kind == 'image' || chatVideoMime(a) != null) &&
+                (a.bytes != null ||
+                    a.attId != null ||
+                    (a.kind == 'image' && truthy(a.path))))
           m,
     ];
     list.sort((a, b) => b.ts.compareTo(a.ts));
@@ -300,7 +307,11 @@ class _ContactViewState extends State<ContactView> {
               ],
             ),
           ),
-          if (_viewing != null) _viewer(context, mq),
+          if (_viewing case final m?)
+            ChatMediaViewer(
+              message: m,
+              close: () => setState(() => _viewing = null),
+            ),
         ],
       );
     },
@@ -471,13 +482,26 @@ class _ContactViewState extends State<ContactView> {
           ? Image.file(File(a.path!), fit: BoxFit.cover, gaplessPlayback: true)
           : Center(child: Text(t('photoMessage')));
     } else {
-      inner = Center(
-        child: Lucide(
-          LucideIcons.play,
-          size: 22,
-          strokeWidth: 2,
-          color: const Color(0xFFFFFFFF),
-        ),
+      inner = Stack(
+        alignment: Alignment.center,
+        children: [
+          Lucide(LucideIcons.play, size: 22, strokeWidth: 2, color: rc.text),
+          if (a.kind == 'file' || a.size > 0)
+            Positioned(
+              bottom: 6,
+              left: 6,
+              right: 6,
+              child: Text(
+                a.kind == 'file'
+                    ? documentName(a['name'])
+                    : fileSizeLabel(a.size),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: rs(context, RipploText.sub, rc.text2),
+              ),
+            ),
+        ],
       );
     }
     return Pressable(
@@ -493,7 +517,7 @@ class _ContactViewState extends State<ContactView> {
         }
         setState(() => _viewing = m);
       },
-      label: t(a.kind == 'video' ? 'videoMessage' : 'photoMessage'),
+      label: t(a.kind == 'image' ? 'photoMessage' : 'videoMessage'),
       builder: (_, _) => ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: ColoredBox(
@@ -517,57 +541,4 @@ class _ContactViewState extends State<ContactView> {
       );
     },
   );
-
-  Widget _viewer(BuildContext context, EdgeInsets pad) {
-    final a = _viewing!.att!;
-    return Positioned.fill(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _viewing = null),
-        child: ColoredBox(
-          color: const Color(0xEB000000),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  12,
-                  pad.top + 56,
-                  12,
-                  pad.bottom + 12,
-                ),
-                child: Center(
-                  child: a.kind == 'image'
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: a.bytes != null
-                              ? Image.memory(a.bytes!, fit: BoxFit.contain)
-                              : Image.file(File(a.path!), fit: BoxFit.contain),
-                        )
-                      : Lucide(
-                          LucideIcons.play,
-                          size: 48,
-                          strokeWidth: 2,
-                          color: const Color(0xFFFFFFFF),
-                        ),
-                ),
-              ),
-              Positioned(
-                top: pad.top + 8,
-                right: 8,
-                child: RIconBtn(
-                  icon: LucideIcons.x,
-                  size: 24,
-                  stroke: 2,
-                  color: const Color(0xFFFFFFFF),
-                  label: t('close'),
-                  onTap: () => setState(() => _viewing = null),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

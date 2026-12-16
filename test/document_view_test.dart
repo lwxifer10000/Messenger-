@@ -119,4 +119,65 @@ void main() {
     );
     expect((exported.single.arguments as Map)['bytes'], bytes);
   });
+
+  for (final theme in Brightness.values) {
+    testWidgets('video document actions ${theme.name}', (tester) async {
+      final sc = scene('chat-empty');
+      final id = sc.id!;
+      final s = sc.state;
+      s.devCrypto = false;
+      s.neighbors = [
+        {
+          'card': {'id': id},
+          'medium': 'l2cap',
+        },
+      ];
+      s.contact(id)!.verification = 'qr';
+      s.chats.firstWhere((x) => x.id == id).name = 'Mara';
+      s.messages[id] = s.list<Msg>([
+        {
+          'id': 'trail',
+          'chatId': id,
+          'from': id,
+          'ts': sc.nowMs - 300000,
+          'status': 'received',
+          'text': 'Uite cum se vede cascada de pe pod.',
+          'att': {
+            'name': 'Cascada.mp4',
+            'kind': 'file',
+            'attId': 'a',
+            'size': 8765432,
+          },
+        },
+        {
+          'id': 'return',
+          'chatId': id,
+          'from': 'me',
+          'ts': sc.nowMs - 120000,
+          'status': 'delivered',
+          'delivered': 1,
+          'total': 1,
+          'text': 'Eu am filmat de pe potecă.',
+          'att': {
+            'name': 'Spre cabană.mov',
+            'kind': 'file',
+            'attId': 'b',
+            'size': 5123456,
+          },
+        },
+      ]);
+      await pumpScreen(
+        tester,
+        ChatView(id: id, state: s, live: false),
+        theme: theme,
+        scene: sc,
+      );
+      expect(find.textContaining('· Redă'), findsNWidgets(2));
+      await expectGolden(tester, 'messenger', 'video-documents', theme);
+      tester.view.physicalSize = const Size(640, 1280);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

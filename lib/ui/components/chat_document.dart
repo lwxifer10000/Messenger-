@@ -80,13 +80,18 @@ class ChatDocuments {
     return (name: documentName(raw['name']), bytes: bytes);
   }
 
-  static Future<bool> save(Att att) async {
+  static Future<Uint8List?> read(Att att) async {
     final bytes = att.bytes ?? await api.core.readMedia(att);
-    if (bytes == null ||
-        bytes.length != att.size ||
-        bytes.length > api.maxFile) {
+    if (bytes == null) return null;
+    if (bytes.length != att.size || bytes.length > api.maxFile) {
       throw const FormatException();
     }
+    return bytes;
+  }
+
+  static Future<bool> save(Att att) async {
+    final bytes = await read(att);
+    if (bytes == null) throw const FormatException();
     return saveBytes(att['name'], bytes);
   }
 
@@ -101,53 +106,85 @@ class ChatDocuments {
 }
 
 class DocumentBubble extends StatelessWidget {
-  const DocumentBubble(this.att, this.fg, this.save, {super.key});
+  const DocumentBubble(this.att, this.fg, this.save, {this.play, super.key});
   final Att att;
   final Color fg;
   final VoidCallback save;
+  final VoidCallback? play;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: SizedBox(
-      width: 230,
-      child: Pressable(
-        label: t('documentSave'),
-        onTap: save,
-        radius: 12,
-        builder: (context, pressed) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-          decoration: BoxDecoration(
-            color: fg.withValues(alpha: pressed ? 0.16 : 0.08),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              Lucide(fileIcon, size: 27, color: fg),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      documentName(att['name']),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: rs(context, RipploText.rowLabel, fg),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${fileSizeLabel(att.size)} · ${t('documentSave')}',
-                      style: rs(context, RipploText.sub, fg),
-                    ),
-                  ],
-                ),
+  Widget build(BuildContext context) {
+    final action = t(play == null ? 'documentSave' : 'play');
+    final main = Pressable(
+      label: action,
+      onTap: play ?? save,
+      radius: 12,
+      builder: (context, pressed) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        decoration: BoxDecoration(
+          color: pressed ? fg.withValues(alpha: .08) : null,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Lucide(
+              play == null ? fileIcon : LucideIcons.play,
+              size: 27,
+              color: fg,
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    documentName(att['name']),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: rs(context, RipploText.rowLabel, fg),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${fileSizeLabel(att.size)} · $action',
+                    style: rs(context, RipploText.sub, fg),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
-    ),
-  );
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Container(
+        width: 230,
+        decoration: BoxDecoration(
+          color: fg.withValues(alpha: .08),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: play == null
+            ? main
+            : Row(
+                children: [
+                  Expanded(child: main),
+                  Container(
+                    width: 1,
+                    height: 26,
+                    color: fg.withValues(alpha: .2),
+                  ),
+                  RIconBtn(
+                    icon: LucideIcons.download,
+                    size: 20,
+                    color: fg,
+                    label: t('documentSave'),
+                    onTap: save,
+                  ),
+                  const SizedBox(width: 3),
+                ],
+              ),
+      ),
+    );
+  }
 }

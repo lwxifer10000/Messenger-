@@ -25,6 +25,7 @@ import '../components/location_sheet.dart';
 import '../components/contact_internet.dart' show routeName;
 import '../components/chat_document.dart';
 import '../components/chat_video.dart';
+import '../components/chat_media_viewer.dart';
 import '../components/chat_tools.dart';
 import '../components/radar.dart';
 import '../shared_widgets.dart';
@@ -811,15 +812,6 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
-  static const Map<String, String> _videoExt = {
-    'mp4': 'video/mp4',
-    'mov': 'video/quicktime',
-    'webm': 'video/webm',
-    '3gp': 'video/3gpp',
-    'mkv': 'video/x-matroska',
-    'm4v': 'video/mp4',
-  };
-
   Future<void> sendPoint(ChatPoint point) async {
     final reply = replyTo;
     setState(() {
@@ -952,7 +944,7 @@ class ChatViewState extends State<ChatView> {
           : '';
       final mime =
           f.mimeType ??
-          _videoExt[ext] ??
+          videoMimeForName(f.path) ??
           (ext == 'png' ? 'image/png' : 'image/jpeg');
       next.add(
         StagedMedia(
@@ -1037,7 +1029,7 @@ class ChatViewState extends State<ChatView> {
   void openMedia(Msg m) {
     if (swiped || m.unsent || viewer != null) return;
     focus.unfocus();
-    if (m.att?.kind == 'video') fire(stopAudio());
+    if (m.att?.kind != 'image') fire(stopAudio());
     setState(() => viewer = m);
   }
 
@@ -1218,7 +1210,6 @@ class ChatViewState extends State<ChatView> {
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
-    final pad = MediaQuery.paddingOf(context);
     final page = RPage(
       full: true,
       children: [
@@ -1239,7 +1230,11 @@ class ChatViewState extends State<ChatView> {
       fit: StackFit.expand,
       children: [
         page,
-        if (viewer != null) _viewer(context, pad),
+        if (viewer case final m?)
+          ChatMediaViewer(
+            message: m,
+            close: () => setState(() => viewer = null),
+          ),
         if (tool?.startsWith('radar:') == true)
           ChatRadar(msgs, st, tool!.substring(6), () => showTool(null)),
         if (tool == 'search') _searchSheet(),
@@ -2001,7 +1996,14 @@ class ChatViewState extends State<ChatView> {
     }
     final att = m.att;
     if (att != null && att.kind == 'file') {
-      kids.add(DocumentBubble(att, fg, () => fire(saveDocument(att))));
+      kids.add(
+        DocumentBubble(
+          att,
+          fg,
+          () => fire(saveDocument(att)),
+          play: chatVideoMime(att) == null ? null : () => openMedia(m),
+        ),
+      );
     } else if (att != null && att.kind == 'image' && att.bytes != null) {
       kids.add(
         Align(
@@ -2200,72 +2202,6 @@ class ChatViewState extends State<ChatView> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: gapped(kids, 3),
-        ),
-      ),
-    );
-  }
-
-  Widget _viewer(BuildContext context, EdgeInsets pad) {
-    final att = viewer!.att!;
-    final video = att.kind == 'video';
-    void close() => setState(() => viewer = null);
-    return Positioned.fill(
-      child: PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !ui.hasSheet) close();
-        },
-        child: Semantics(
-          scopesRoute: true,
-          explicitChildNodes: true,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (video)
-                ChatVideoViewer(attachment: att)
-              else
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: close,
-                  child: Container(
-                    color: const Color(0xEB000000),
-                    padding: EdgeInsets.fromLTRB(
-                      12,
-                      pad.top + 56,
-                      12,
-                      pad.bottom + 12,
-                    ),
-                    alignment: Alignment.center,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.memory(
-                        att.bytes!,
-                        fit: BoxFit.contain,
-                        gaplessPlayback: true,
-                      ),
-                    ),
-                  ),
-                ),
-              Positioned(
-                top: pad.top + 8,
-                right: pad.right + 8,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: video ? const Color(0x99000000) : null,
-                  ),
-                  child: RIconBtn(
-                    icon: LucideIcons.x,
-                    size: 24,
-                    stroke: 2,
-                    color: const Color(0xFFFFFFFF),
-                    label: t('close'),
-                    onTap: close,
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

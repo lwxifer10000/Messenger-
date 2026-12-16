@@ -8,10 +8,35 @@ import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../data/attachment_file_cache.dart';
 import '../../translations.dart';
+import '../../util/document_name.dart';
+import 'chat_document.dart';
 import '../shared_widgets.dart';
 
 const _white = Color(0xFFFFFFFF);
 const _black = Color(0xFF000000);
+
+const Map<String, String> _videoExt = {
+  'mp4': 'video/mp4',
+  'mov': 'video/quicktime',
+  'webm': 'video/webm',
+  '3gp': 'video/3gpp',
+  'mkv': 'video/x-matroska',
+  'm4v': 'video/mp4',
+};
+
+String? videoMimeForName(String name) {
+  final dot = name.lastIndexOf('.');
+  if (dot < 0) return null;
+  return _videoExt[name.substring(dot + 1).toLowerCase()];
+}
+
+// Documents keep their original name and generic MIME on the wire. The
+// extension is a playback hint only, never a path for the temporary file.
+String? chatVideoMime(Att att) => switch (att.kind) {
+  'video' => att.mime,
+  'file' => videoMimeForName(documentName(att['name'])),
+  _ => null,
+};
 
 class VideoBubble extends StatelessWidget {
   const VideoBubble({super.key, required this.onTap});
@@ -41,9 +66,14 @@ class VideoBubble extends StatelessWidget {
 /// Own the player in the viewer so scrolling or recycling a message cannot
 /// interrupt playback. Only the open video needs a decoder and a cache file.
 class ChatVideoViewer extends StatefulWidget {
-  const ChatVideoViewer({super.key, required this.attachment});
+  const ChatVideoViewer({
+    super.key,
+    required this.attachment,
+    required this.mime,
+  });
 
   final Att attachment;
+  final String mime;
 
   @override
   State<ChatVideoViewer> createState() => _ChatVideoViewerState();
@@ -63,13 +93,15 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
   Future<void> _open() async {
     try {
       final att = widget.attachment;
-      final bytes = await api.core.readMedia(att);
+      final bytes = att.kind == 'file'
+          ? await ChatDocuments.read(att)
+          : await api.core.readMedia(att);
       if (!mounted) return;
       if (bytes == null) {
         setState(() => _error = 'mediaMissing');
         return;
       }
-      final path = await writeMedia(bytes, att.mime);
+      final path = await writeMedia(bytes, widget.mime);
       if (!mounted) {
         await deleteMedia(path);
         return;
