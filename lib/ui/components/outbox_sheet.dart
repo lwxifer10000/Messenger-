@@ -40,6 +40,7 @@ class _OutboxSheetState extends State<OutboxSheet> {
   }
 
   String preview(Msg m) => switch (m.att?.kind) {
+    'file' => m.att?['name'] as String? ?? t('documentLabel'),
     'voice' => t('voiceMessage'),
     'video' => t('videoMessage'),
     'image' => t('photoMessage'),

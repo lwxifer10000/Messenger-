@@ -1,0 +1,122 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/core/app_state.dart';
+import 'package:ripplo/translations.dart';
+import 'package:ripplo/ui/components/chat_document.dart';
+import 'package:ripplo/ui/components/location_sheet.dart';
+import 'package:ripplo/ui/views/conversation_view.dart';
+import 'support/fixtures.dart';
+import 'support/pump_screen.dart';
+
+void main() {
+  setUpAll(setUpGoldens);
+  setUp(() => locale.value = 'ro');
+  testWidgets('picker preserves binary data and handles cancellation', (
+    tester,
+  ) async {
+    final bytes = Uint8List.fromList([0, 255, 1, 7]);
+    final bridge = tester.binding.defaultBinaryMessenger;
+    bridge.setMockMethodCallHandler(ChatDocuments.channel, (call) async {
+      expect(call.method, 'pick');
+      return {'name': '../plan.bin', 'bytes': bytes};
+    });
+    final result = await ChatDocuments.pick();
+    expect(result!.name, 'plan.bin');
+    expect(result.bytes, bytes);
+    bridge.setMockMethodCallHandler(ChatDocuments.channel, (_) async => null);
+    expect(await ChatDocuments.pick(), isNull);
+    expect(fileSizeLabel(20 * 1024 * 1024), '20,0 MiB');
+  });
+
+  testWidgets('file picker is hidden for radio routes', (tester) async {
+    int taps = 0;
+    for (final warning in [null, 'LoRa']) {
+      await pumpScreen(
+        tester,
+        AttachmentSheet(
+          recipient: 'Ana',
+          dismiss: () {},
+          pickMedia: () {},
+          pickDocument: () {
+            taps++;
+          },
+          radioWarning: warning,
+          sendPoint: (_) {},
+        ),
+        theme: Brightness.light,
+      );
+      final pick = find.text(t('documentPick'));
+      if (warning == null) {
+        await tester.tap(pick);
+        expect(taps, 1);
+      } else {
+        expect(pick, findsNothing);
+      }
+    }
+  });
+
+  testWidgets('save a copy only after tapping a document', (tester) async {
+    final sc = scene('chat-empty');
+    final id = sc.id!;
+    final s = sc.state;
+    // Model the Android bridge and a contact verified by QR.
+    s.devCrypto = false;
+    s.contact(id)!.verification = 'qr';
+    s.chats.firstWhere((x) => x.id == id).name = 'Mara';
+    final bytes = Uint8List(45216);
+    s.messages[id] = s.list<Msg>([
+      {
+        'id': 'first',
+        'chatId': id,
+        'from': id,
+        'ts': sc.nowMs - 300000,
+        'status': 'received',
+        'text': 'Am pus aici traseul pentru mâine.',
+        'att': {
+          'name': 'Traseu spre cabană.gpx',
+          'kind': 'file',
+          'size': bytes.length,
+          'bytes': bytes,
+        },
+      },
+      {
+        'id': 'second',
+        'chatId': id,
+        'from': 'me',
+        'ts': sc.nowMs - 120000,
+        'status': 'delivered',
+        'delivered': 1,
+        'total': 1,
+        'reusedChunks': 4,
+        'att': {'name': 'Hartă Bucegi.pdf', 'kind': 'file', 'size': 2516582},
+        'text': 'Și harta pentru drum.',
+      },
+    ]);
+    final exported = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      ChatDocuments.channel,
+      (call) async {
+        exported.add(call);
+        return false;
+      },
+    );
+    await pumpScreen(
+      tester,
+      ChatView(id: id, state: s, live: false, typingFreeze: Duration.zero),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    expect(find.textContaining('Salvează o copie'), findsNWidgets(2));
+    expect(find.text('Transfer reluat · 4 fragmente păstrate'), findsOneWidget);
+    expect(exported, isEmpty);
+    await expectGolden(tester, 'messenger', 'documents', Brightness.dark);
+    await tester.tap(find.text('Traseu spre cabană.gpx'));
+    await tester.pump();
+    expect(exported.single.method, 'save');
+    expect(
+      (exported.single.arguments as Map)['name'],
+      'Traseu spre cabană.gpx',
+    );
+    expect((exported.single.arguments as Map)['bytes'], bytes);
+  });
+}

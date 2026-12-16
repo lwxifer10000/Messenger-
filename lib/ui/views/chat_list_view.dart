@@ -245,6 +245,8 @@ class _ChatsViewState extends State<ChatsView> {
     final kind = c.lastKind;
     final prev = c['draft'] is String
         ? [Text('${t("draftLabel")} · ${c["draft"]}')]
+        : kind == 'file'
+        ? [Text(t('documentLabel'))]
         : kind == 'voice'
         ? [Lucide(LucideIcons.mic, size: 14), Text(t('voiceMessage'))]
         : kind != null

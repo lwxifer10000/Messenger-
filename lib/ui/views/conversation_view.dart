@@ -20,6 +20,7 @@ import '../../translations.dart';
 import '../../data/attachment_file_cache.dart';
 import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
+import '../components/chat_document.dart';
 import '../components/chat_tools.dart';
 import '../components/radar.dart';
 import '../shared_widgets.dart';
@@ -158,10 +159,17 @@ List<double> voiceBars(Msg m) {
 }
 
 class StagedMedia {
-  StagedMedia({this.bytes, this.path, required this.kind, required this.type});
+  StagedMedia({
+    this.bytes,
+    this.path,
+    this.name,
+    required this.kind,
+    required this.type,
+  });
 
   final Uint8List? bytes;
   final String? path;
+  final String? name;
   final String kind;
   final String type;
 
@@ -596,7 +604,9 @@ class ChatViewState extends State<ChatView> {
   }
 
   String kindLabel(Object? kind) => t(
-    kind == 'video'
+    kind == 'file'
+        ? 'documentLabel'
+        : kind == 'video'
         ? 'videoMessage'
         : kind == 'voice'
         ? 'voiceMessage'
@@ -668,6 +678,8 @@ class ChatViewState extends State<ChatView> {
     if ((v.isEmpty && staged.isEmpty) || v.length > api.maxText) return;
     if (staged.isNotEmpty && _loraBlocksAttachments()) return;
     final items = staged;
+    var queued = 0;
+    final recipient = id;
     final to = replyTo?.id;
     setState(() {
       staged = [];
@@ -689,16 +701,22 @@ class ChatViewState extends State<ChatView> {
           type = z.type;
         }
         await api.sendAttachment(
-          id,
+          recipient,
           (bytes: bytes, type: type, duration: null),
           items[i].kind,
+          name: items[i].name,
           caption: last && v.isNotEmpty ? v : null,
           replyTo: i == 0 ? to : null,
         );
+        queued++;
       }
     } catch (e) {
-      if (mounted && text.text.isEmpty && v.isNotEmpty) text.text = v;
-      if (mounted) fail(e);
+      if (!mounted || recipient != id) return;
+      if (queued < items.length) {
+        setState(() => staged = [...items.skip(queued), ...staged]);
+      }
+      if (text.text.isEmpty && v.isNotEmpty) text.text = v;
+      fail(e);
     }
   }
 
@@ -766,6 +784,56 @@ class ChatViewState extends State<ChatView> {
       if (mounted) fail(e);
     } finally {
       if (mounted) setState(() => tinyBusy = false);
+    }
+  }
+
+  Future<void> pickDocument() async {
+    if (mediaLocked) {
+      toast(t('err_media_locked'));
+      return;
+    }
+    if (_loraBlocksAttachments() || staged.length >= _maxStaged) return;
+    final recipient = id;
+    try {
+      final doc = await ChatDocuments.pick();
+      if (!mounted ||
+          recipient != id ||
+          doc == null ||
+          staged.length >= _maxStaged) {
+        return;
+      }
+      stageMedia([
+        StagedMedia(
+          bytes: doc.bytes,
+          kind: 'file',
+          type: 'application/octet-stream',
+          name: doc.name,
+        ),
+      ]);
+    } catch (e) {
+      if (mounted) {
+        toast(
+          t(
+            e is PlatformException && e.code == 'too_big'
+                ? 'fileTooBig'
+                : 'documentError',
+          ),
+        );
+      }
+    }
+  }
+
+  bool exporting = false;
+  Future<void> saveDocument(Att att) async {
+    if (exporting) return;
+    exporting = true;
+    try {
+      final saved = await ChatDocuments.save(att);
+      if (saved && mounted) toast(t('documentSaved'));
+    } catch (_) {
+      if (mounted) toast(t('saveFailed'));
+    } finally {
+      exporting = false;
     }
   }
 
@@ -1122,6 +1190,16 @@ class ChatViewState extends State<ChatView> {
                     setState(() => choosingAttachment = false);
                     fire(pickTiny());
                   },
+            pickDocument:
+                Platform.isAndroid &&
+                    !_onlyViaLora() &&
+                    staged.length < _maxStaged &&
+                    !staged.any((item) => item.kind == 'file')
+                ? () {
+                    setState(() => choosingAttachment = false);
+                    fire(pickDocument());
+                  }
+                : null,
             pickMedia: () {
               setState(() => choosingAttachment = false);
               fire(pickFiles());
@@ -1553,7 +1631,9 @@ class ChatViewState extends State<ChatView> {
                 child: _u(
                   0.5,
                   Text(
-                    status == 'failed'
+                    m.att?.kind == 'file' && m.total == 1
+                        ? t('documentPending')
+                        : status == 'failed'
                         ? t('status_failed')
                         : (groupLabel(m) ?? t('outOfMeshRange')),
                     style: _s(context, 11, c.danger),
@@ -1794,7 +1874,9 @@ class ChatViewState extends State<ChatView> {
       );
     }
     final att = m.att;
-    if (att != null && att.kind == 'image' && att.bytes != null) {
+    if (att != null && att.kind == 'file') {
+      kids.add(DocumentBubble(att, fg, () => fire(saveDocument(att))));
+    } else if (att != null && att.kind == 'image' && att.bytes != null) {
       kids.add(
         Align(
           alignment: Alignment.centerLeft,
@@ -1911,6 +1993,14 @@ class ChatViewState extends State<ChatView> {
               _u(1, Text(dur(att.duration), style: _s(context, 12.5, fg))),
             ],
           ),
+        ),
+      );
+    }
+    if (att != null && out && m['reusedChunks'] is int) {
+      kids.add(
+        Text(
+          t('documentResumed', {'n': m['reusedChunks']}),
+          style: _s(context, 11, fg),
         ),
       );
     }
@@ -2102,7 +2192,7 @@ class ChatViewState extends State<ChatView> {
             for (var i = 0; i < staged.length; i++)
               SizedBox(
                 key: ObjectKey(staged[i]),
-                width: 64,
+                width: staged[i].kind == 'file' ? 234 : 64,
                 height: 64,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
@@ -2110,7 +2200,44 @@ class ChatViewState extends State<ChatView> {
                     fit: StackFit.expand,
                     children: [
                       ColoredBox(color: c.surface2),
-                      _thumb(staged[i]),
+                      if (staged[i].kind == 'file')
+                        Padding(
+                          padding: const EdgeInsets.only(left: 10, right: 29),
+                          child: Row(
+                            children: [
+                              Lucide(fileIcon, size: 24, color: c.accent),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      staged[i].name ?? t('documentLabel'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: rs(
+                                        context,
+                                        RipploText.rowLabel,
+                                        c.text,
+                                      ),
+                                    ),
+                                    Text(
+                                      fileSizeLabel(staged[i].bytes!.length),
+                                      style: rs(
+                                        context,
+                                        RipploText.sub,
+                                        c.text2,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        _thumb(staged[i]),
                       Positioned(
                         top: 3,
                         right: 3,

@@ -20,10 +20,15 @@ class _DeliveryQueue {
   final timers = <String, Timer>{};
   final radioAt = <String, int>{};
   final sending = <String, Future<void>>{};
+  final checks = <String, Completer<_TransferReply?>>{};
   bool closed = false;
 
   void close() {
     closed = true;
+    for (final check in checks.values) {
+      if (!check.isCompleted) check.complete(null);
+    }
+    checks.clear();
     for (final timer in timers.values) {
       timer.cancel();
     }
@@ -87,6 +92,18 @@ mixin _Msgs on _Base {
             if (m.unsent || session.closed || contactOf(rid) == null) return;
             if (directOnly && !_direct(rid)) return;
             r = await transmit(packet);
+            // Transport ACK precedes reassembly. For documents require a
+            // separate, authenticated receipt for the saved message.
+            if (r.ok && body['t'] == 'att' && body['kind'] == 'file') {
+              final check = await _checkTransfer(
+                m,
+                rid,
+                body['attId'] as String,
+                body['chunks'] as int,
+                directOnly: directOnly,
+              );
+              if (check?.complete != true) r = txFail;
+            }
           } catch (_) {
             r = txError;
           }
@@ -275,6 +292,7 @@ mixin _Msgs on _Base {
     String chatId,
     AttFile file,
     String kind, {
+    String? name,
     num? duration,
     List<Object?>? wave,
     Object? caption,
@@ -296,10 +314,11 @@ mixin _Msgs on _Base {
     await db.putBin('blobs', attId, bytes);
     final att = <String, Object?>{
       'kind': kind,
-      'mime': safeMime(file.type),
+      'mime': kind == 'file' ? 'application/octet-stream' : safeMime(file.type),
+      if (kind == 'file') 'name': documentName(name),
       'size': bytes.length,
       'attId': attId,
-      'bytes': bytes,
+      if (kind != 'file') 'bytes': bytes,
     };
     final dur = duration ?? file.duration;
     if (dur != null && isFiniteNum(dur) && dur > 0) {
@@ -315,7 +334,13 @@ mixin _Msgs on _Base {
       'text': ?cap,
       're': ?re,
     });
-    touchChat(chatId, cap ?? '', o.m.ts, 0, kind);
+    touchChat(
+      chatId,
+      cap ?? (kind == 'file' ? documentName(name) : ''),
+      o.m.ts,
+      0,
+      kind,
+    );
     await db.waitForMessage(o.m.id);
     if (o.m.unsent) return o.m;
     fire(_track(o.m, runAttachment(o.m, bytes, o.recips)));
@@ -333,10 +358,13 @@ mixin _Msgs on _Base {
     if (m.unsent || session.closed) return;
     m.status = 'encrypting';
     m.progress = 0;
-    final enc = await encryptFile(bytes);
-    if (m.unsent || session.closed) return;
+    final enc = await _prepare(m, bytes);
+    if (enc == null || m.unsent || session.closed) return;
     final ct = enc.ct;
-    final attId = newId();
+    final attId = enc.id;
+    final aid = hex(attId);
+    final document = m.att?.kind == 'file';
+    m.remove('reusedChunks');
     final total = chunkCount(ct);
     final all = total * recips.length;
     var acked = 0;
@@ -346,6 +374,29 @@ mixin _Msgs on _Base {
       for (final rid in recips)
         () async {
           final dest = tagOf(contactOf(rid)!);
+          final check = enc.resumed || document
+              ? await _checkTransfer(m, rid, aid, total, directOnly: directOnly)
+              : null;
+          if (m.unsent || session.closed) return;
+          if (document && check == null) return;
+          if (check?.complete == true) {
+            m.undelivered = [
+              for (final x in m.undelivered ?? const [])
+                if (x != rid) x,
+            ];
+            m.delivered = m.total - m.undelivered!.length;
+            acked += total;
+            m.progress = acked / all;
+            if (m.undelivered!.isNotEmpty) fire(persistMsg(m));
+            return;
+          }
+          final stored = check?.stored ?? const <int>{};
+          if (stored.isNotEmpty) {
+            acked += stored.length;
+            m['reusedChunks'] =
+                (m['reusedChunks'] as int? ?? 0) + stored.length;
+            m.progress = acked / all;
+          }
           var next = 0;
           var failed = false;
           Future<bool> sendChunk(int i) async {
@@ -371,6 +422,7 @@ mixin _Msgs on _Base {
           Future<void> worker() async {
             while (!failed && next < total) {
               final i = next++;
+              if (stored.contains(i)) continue;
               if (!await sendChunk(i)) {
                 failed = true;
                 return;
@@ -400,7 +452,8 @@ mixin _Msgs on _Base {
     final body = <String, Object?>{
       't': 'att',
       'id': m.id,
-      'attId': hex(attId),
+      'attId': aid,
+      if (document) 'name': att['name'],
       'kind': att.kind,
       'mime': att.mime,
       'size': att.size,
@@ -418,6 +471,10 @@ mixin _Msgs on _Base {
       if (re != null) 're': wireRe(re),
     };
     await fanout(m, body, okRecips, directOnly: directOnly);
+    if (m.status == 'delivered' && !session.closed) {
+      await db.waitForMessage(m.id);
+      await db.del('transfers', 'send/${m.id}');
+    }
   }
 
   @override
@@ -494,14 +551,6 @@ mixin _Msgs on _Base {
           : attachment(),
       automatic: only != null,
     );
-  }
-
-  bool _direct(String id) {
-    final n = neighborOf(id, nodeOf(id));
-    return n != null &&
-        !n.bridge &&
-        n.medium != 'lora' &&
-        !bridges.contains(n.node);
   }
 
   bool _eligible(Msg m, String id, bool radio) =>
@@ -721,6 +770,10 @@ mixin _Msgs on _Base {
         if (key is! String ||
             unb64(key).length != 32 ||
             routeChat(f, m) == null) {
+          return;
+        }
+        if (unsent.contains('$f.$id') || await db.hasMsg('$f.$id')) {
+          if (pending.containsKey(aid)) await discard(aid);
           return;
         }
         await db.put('kv', 'ptr/$aid', {'f': f, 'msg': m, 'silent': silentNow});
@@ -1161,14 +1214,18 @@ mixin _Msgs on _Base {
       }
       final plain = await decryptFile(ct, unb64(msg['key'] as String));
       if (plain.length != msg['size']) throw StateError('size');
-      final mime = safeMime(msg['mime']);
+      final document = msg['kind'] == 'file';
+      final mime = document
+          ? 'application/octet-stream'
+          : safeMime(msg['mime']);
       await db.putBin('blobs', aid, plain);
       final att = <String, Object?>{
         'kind': msg['kind'],
         'mime': mime,
         'size': plain.length,
         'attId': aid,
-        'bytes': plain,
+        if (!document) 'bytes': plain,
+        if (document) 'name': documentName(msg['name']),
       };
       final dur = msg['duration'];
       if (isFiniteNum(dur) && (dur as num) > 0) {
@@ -1190,7 +1247,7 @@ mixin _Msgs on _Base {
           'text': ?caption,
           're': ?re,
         },
-        caption ?? '',
+        caption ?? (document ? documentName(msg['name']) : ''),
         '${t(msg['kind'] == 'image' ? 'notifPhoto' : 'notifAttachment')}${caption != null ? ': $caption' : ''}',
       );
     } catch (_) {

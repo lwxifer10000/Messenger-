@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../translations.dart';
 import '../shared_widgets.dart';
+import 'chat_document.dart';
 import '../ui_request_state.dart';
 
 /// Only a latitude/longitude pair. Never launch arbitrary text from a message.
@@ -171,12 +172,13 @@ class AttachmentSheet extends StatefulWidget {
     required this.pickMedia,
     this.radioWarning,
     this.pickTiny,
+    this.pickDocument,
     required this.sendPoint,
   });
   final String recipient;
   final String? radioWarning;
   final VoidCallback dismiss, pickMedia;
-  final VoidCallback? pickTiny;
+  final VoidCallback? pickTiny, pickDocument;
   final ValueChanged<ChatPoint> sendPoint;
 
   @override
@@ -309,6 +311,15 @@ class _AttachmentSheetState extends State<AttachmentSheet>
               onTap: widget.pickMedia,
             ),
           const SizedBox(height: 10),
+          if (widget.pickDocument != null && widget.radioWarning == null) ...[
+            RBtn(
+              text: t('documentPick'),
+              icon: fileIcon,
+              kind: RBtnKind.ghost,
+              onTap: widget.pickDocument,
+            ),
+            const SizedBox(height: 10),
+          ],
           if (widget.pickTiny != null) ...[
             RBtn(
               text: t('meshPhoto'),

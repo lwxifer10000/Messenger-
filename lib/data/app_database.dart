@@ -295,6 +295,7 @@ class Db {
 
   Future<void> delMsg(String id) => _ordered(id, () async {
     await _raw.del('messages', id);
+    await _raw.del('transfers', 'send/$id');
     await del('kv', '$_prefix/$id');
   });
 

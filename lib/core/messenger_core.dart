@@ -18,6 +18,7 @@ import '../util/avatar_image_processing.dart';
 import '../util/byte_encoding.dart';
 import '../util/js_compat.dart';
 import '../util/mesh_thumbnail.dart';
+import '../util/document_name.dart';
 import 'call_audio_engine.dart';
 import 'call_manager.dart';
 import 'diagnostic_log.dart';
@@ -25,6 +26,7 @@ import 'observable_collections.dart';
 import 'app_state.dart';
 
 part 'messenger_messages.dart';
+part 'messenger_transfers.dart';
 part 'messenger_contacts.dart';
 
 const maxText = 1000;
@@ -47,13 +49,14 @@ const maxHellos = 64;
 const chunkWindow = 4;
 final idRe = RegExp(r'^[0-9A-HJKMNP-TV-Z]{16}$');
 final wireIdRe = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
-const kinds = ['image', 'video', 'voice'];
+const kinds = ['image', 'video', 'voice', 'file'];
 const resetGap = 10 * 60 * 1000;
 const typingTag = 2;
 const dlogBodyMax = 45000;
 const defaultTiming = <String, int>{
   'ack': 60000,
   'chunkAck': 20000,
+  'fileCheck': 12000,
   'tries': 4,
   'retry': 2000,
   'resend': 15000,
@@ -608,6 +611,11 @@ abstract class _Base {
       state.msgs(id)!.add(m);
       state.outbox[m.id] = m;
     }
+    for (final path in await db.keysByPrefix('transfers', 'send')) {
+      if (!state.outbox.containsKey(path.substring(5))) {
+        await db.del('transfers', path);
+      }
+    }
   }
 
   Future<void> start() async {
@@ -764,7 +772,9 @@ abstract class _Base {
         seenIds.add(id);
         if (seenIds.length > 2000) seenIds.remove(seenIds.first);
         if (p.payload.isEmpty) return;
-        if (p.payload[0] == 2) {
+        if (p.payload[0] == _transferTag) {
+          if (!isLoraNode(from)) enqueue(() => _onTransfer(p.payload));
+        } else if (p.payload[0] == 2) {
           enqueue(() => onChunk(p));
         } else if (p.payload[0] == 1 ||
             (mesh.devCrypto && p.payload[0] == 0xee)) {
@@ -1104,6 +1114,7 @@ abstract class _Base {
     String chatId,
     AttFile file,
     String kind, {
+    String? name,
     num? duration,
     List<Object?>? wave,
     Object? caption,

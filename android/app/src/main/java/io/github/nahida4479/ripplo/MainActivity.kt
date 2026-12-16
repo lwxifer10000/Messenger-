@@ -40,6 +40,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(mesh)
         flutterEngine.plugins.add(ChatLocationPlugin())
+        flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.ChatDocuments())
     }
 
     override fun onPause() {
