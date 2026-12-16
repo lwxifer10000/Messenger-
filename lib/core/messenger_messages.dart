@@ -51,8 +51,10 @@ mixin _Msgs on _Base {
   Future<void> fanout(
     Msg m,
     Map<String, Object?> body,
-    List<String> recips,
-  ) async {
+    List<String> recips, {
+    bool radio = false,
+  }) async {
+    if (m.unsent) return;
     m.status = 'sending';
     fire(persistMsg(m));
     await Future.wait([
@@ -60,10 +62,13 @@ mixin _Msgs on _Base {
         () async {
           TxResult r;
           try {
-            r = await transmit(await buildPacket(contactOf(rid)!, body));
+            final packet = await buildPacket(contactOf(rid)!, body, radio);
+            if (m.unsent || contactOf(rid) == null) return;
+            r = await transmit(packet);
           } catch (_) {
             r = txError;
           }
+          if (m.unsent) return;
           if (r.ok) {
             m.undelivered = [
               for (final x in m.undelivered ?? const [])
@@ -71,11 +76,14 @@ mixin _Msgs on _Base {
             ];
             m.delivered = m.total - (m.undelivered?.length ?? 0);
             m.put('hops', r.hops);
+            // Keep each successful group delivery across a restart.
+            if (m.total > 1 && m.undelivered!.isNotEmpty) fire(persistMsg(m));
           } else if (r.error) {
             m.errored = true;
           }
           if (!r.ok) {
-            final c = contactOf(rid)!;
+            final c = contactOf(rid);
+            if (c == null) return;
             c.avSent = c.nameSent = c.vfSent = '?';
           }
         }(),
@@ -255,6 +263,11 @@ mixin _Msgs on _Base {
     if (peer != null && peer.addedVia != 'incoming' && !peer.cardAck) {
       throw RipploError('media_locked');
     }
+    if (truthy(caption) && captionOf(caption) == null) {
+      throw RipploError('too_long');
+    }
+    final cap = captionOf(caption);
+    recipientsOf(chatId);
     final bytes = file.bytes;
     final attId = hex(random(16));
     await db.putBin('blobs', attId, bytes);
@@ -272,10 +285,6 @@ mixin _Msgs on _Base {
     if (wave != null && wave.length <= maxWave) {
       att['wave'] = [for (final v in wave) toInt32(v).clamp(0, 255)];
     }
-    if (truthy(caption) && captionOf(caption) == null) {
-      throw RipploError('too_long');
-    }
-    final cap = captionOf(caption);
     final re = truthy(replyTo) ? localRef(chatId, replyTo!) : null;
     final o = newOutgoing(chatId, {
       'att': att,
@@ -303,6 +312,7 @@ mixin _Msgs on _Base {
     m.status = 'encrypting';
     m.progress = 0;
     final enc = await encryptFile(bytes);
+    if (m.unsent) return;
     final ct = enc.ct;
     final attId = newId();
     final total = chunkCount(ct);
@@ -318,6 +328,7 @@ mixin _Msgs on _Base {
           var failed = false;
           Future<bool> sendChunk(int i) async {
             for (var k = 0; k < tm('tries'); k++) {
+              if (m.unsent || contactOf(rid) == null) return false;
               final r = await transmit(
                 encodePacket(
                   type: PacketType.data,
@@ -355,6 +366,7 @@ mixin _Msgs on _Base {
           if (!failed) okRecips.add(rid);
         }(),
     ]);
+    if (m.unsent) return;
     final g = groupOf(m.chatId);
     final att = m.att!;
     final dur = att.duration;
@@ -392,7 +404,11 @@ mixin _Msgs on _Base {
         break;
       }
     }
-    if (m == null ||
+    if (m != null) await _retryMessage(m);
+  }
+
+  Future<void> _retryMessage(Msg m, {String? only}) async {
+    if (m.unsent ||
         m.from != 'me' ||
         !const ['out_of_range', 'failed'].contains(m.status)) {
       return;
@@ -402,14 +418,21 @@ mixin _Msgs on _Base {
     final recips = un.isNotEmpty
         ? [
             for (final x in un)
-              if (allowed.contains(x) && contactOf(x as String) != null) x,
+              if (x is String &&
+                  (only == null || only == x) &&
+                  allowed.contains(x) &&
+                  contactOf(x) != null)
+                x,
           ]
         : allowed;
     if (recips.isEmpty) return;
+    m.remove('manualRetryOnly');
     m.errored = false;
     final att = m.att;
     if (att == null) {
-      fire(fanout(m, textBody(m, groupOf(m.chatId)), recips));
+      fire(
+        fanout(m, textBody(m, groupOf(m.chatId)), recips, radio: only != null),
+      );
       return;
     }
     final target = m;
@@ -428,16 +451,37 @@ mixin _Msgs on _Base {
   }
 
   @override
-  void resendFor(String id) {
-    if (now() - (lastResend[id] ?? 0) < tm('resend')) return;
-    lastResend[id] = now();
-    for (final m in _msgAll()) {
-      if (m.from == 'me' &&
-          const ['out_of_range', 'failed'].contains(m.status) &&
-          (m.undelivered?.contains(id) ?? false)) {
-        fire(retry(m.id));
-      }
+  void resendFor(String id, {bool radio = false}) {
+    final key = radio ? 'radio/$id' : id;
+    if (now() - (lastResend[key] ?? 0) < tm('resend')) return;
+    lastResend[key] = now();
+    final pending =
+        _msgAll()
+            .where(
+              (m) =>
+                  m.from == 'me' &&
+                  !m.unsent &&
+                  m['manualRetryOnly'] != true &&
+                  const ['out_of_range', 'failed'].contains(m.status) &&
+                  (m.undelivered?.contains(id) ?? false) &&
+                  (!radio ||
+                      (m.att == null &&
+                          m.text != null &&
+                          meshPixels(m.text!) == null)),
+            )
+            .toList()
+          ..sort((a, b) => a.ts.compareTo(b.ts));
+    // A positive radio ACK is not a general-purpose high bandwidth link.
+    // Retry one text for that contact, never a whole group or attachments.
+    if (radio && pending.length > 1) pending.length = 1;
+    for (final m in pending) {
+      fire(_retryQueued(m, radio ? id : null));
     }
+  }
+
+  Future<void> _retryQueued(Msg m, String? only) async {
+    if (!await db.isQueued(m.id)) return;
+    await _retryMessage(m, only: only);
   }
 
   @override

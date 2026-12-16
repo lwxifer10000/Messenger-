@@ -9,7 +9,7 @@ import 'sec_mesh.dart';
 
 final hex = 'a' * 64;
 const apk =
-    'https://github.com/Nahida4479/Ripplo/releases/download/v1.2.3/Messenger-v1.2.3.apk';
+    'https://github.com/lwxifer10000/Messenger-/releases/download/v1.2.3/Messenger-v1.2.3.apk';
 
 Map<String, Object?> release({
   String? digest,
@@ -17,7 +17,7 @@ Map<String, Object?> release({
   String url = apk,
 }) => {
   'tag_name': 'v1.2.3',
-  'html_url': 'https://github.com/Nahida4479/Ripplo/releases/tag/v1.2.3',
+  'html_url': 'https://github.com/lwxifer10000/Messenger-/releases/tag/v1.2.3',
   'body': body,
   'assets': [
     {
@@ -42,7 +42,10 @@ void main() {
     state: state,
     ui: ui,
     native: native,
-    getJson: (url, {maxAge}) async => respond(url),
+    getJson: (url, {maxAge}) async {
+      final result = respond(url);
+      return url.contains('?per_page') && result is Map ? [result] : result;
+    },
     currentVersion: () async => version,
     online: () => online,
     minCheck: Duration.zero,
@@ -112,12 +115,14 @@ void main() {
   Map<String, Object?> devRelease(int n, {bool pre = true}) => {
     'tag_name': 'dev-$n',
     'prerelease': pre,
-    'html_url': 'https://github.com/Nahida4479/Ripplo/releases/tag/dev-$n',
+    'html_url':
+        'https://github.com/lwxifer10000/Messenger-/releases/tag/dev-$n',
     'body': '',
     'assets': [
       {
         'name': 'Messenger-dev-$n.apk',
-        'browser_download_url': 'https://github.com/x/Messenger-dev-$n.apk',
+        'browser_download_url':
+            '$projectUrl/releases/download/dev-$n/Messenger-dev-$n.apk',
         'digest': 'sha256:$hex',
       },
     ],
@@ -128,7 +133,10 @@ void main() {
     state: state,
     ui: ui,
     native: true,
-    getJson: (url, {maxAge}) async => respond(url),
+    getJson: (url, {maxAge}) async {
+      final result = respond(url);
+      return url.contains('?per_page') && result is Map ? [result] : result;
+    },
     currentVersion: () async => '1.0.0',
     isDev: () async => true,
     currentBuild: () async => build,
@@ -152,7 +160,10 @@ void main() {
     expect(urls.single, contains('per_page'));
     expect(state.update.latest, 'dev-40');
     expect(state.update.available, isTrue);
-    expect(state.update.apkUrl, 'https://github.com/x/Messenger-dev-40.apk');
+    expect(
+      state.update.apkUrl,
+      '$projectUrl/releases/download/dev-40/Messenger-dev-40.apk',
+    );
   });
 
   test('dev build ignores main release and equal build', () async {
@@ -171,9 +182,100 @@ void main() {
       return release(digest: 'sha256:$hex');
     };
     await make().checkUpdate();
-    expect(urls.single, endsWith('/releases/latest'));
+    expect(
+      urls.single,
+      'https://api.github.com/repos/lwxifer10000/Messenger-/releases?per_page=30',
+    );
     expect(devBuild('dev-7'), 7);
     expect(devBuild('v1.2.3'), -1);
+  });
+
+  const raw =
+      'https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/1.2.3/Messenger-v1.2.3.apk';
+  Map<String, Object?> branchRelease() => {
+    ...release(body: '[APK]($raw)\n${hex.toUpperCase()}  Messenger-v1.2.3.apk'),
+    'assets': [],
+    'prerelease': true,
+  };
+
+  test(
+    'test versions offer the single APK, stable installs ignore previews',
+    () async {
+      respond = (_) => [branchRelease()];
+      await make().checkUpdate();
+      expect(state.update.available, isFalse);
+      respond = (_) => [
+        branchRelease(),
+        {'tag_name': 'v1.0.0', 'prerelease': true},
+      ];
+      final updater = make();
+      await updater.checkUpdate();
+      expect(state.update.available, isTrue);
+      expect(state.update.apkUrl, raw);
+      await ui.confirm!.onOk();
+      expect(mesh.installs.single, (raw, hex, true));
+      mesh.hash = hex;
+      respond = (_) => branchRelease();
+      await make(version: '1.2.3').checkIntegrity();
+      expect(state.integrity.status, 'ok');
+    },
+  );
+
+  test(
+    'other repositories, wrong versions, drafts and incomplete APKs are skipped',
+    () async {
+      respond = (_) => [
+        release(
+          digest: 'sha256:$hex',
+          url: apk.replaceAll('lwxifer10000', 'other'),
+        ),
+        release(digest: 'sha256:$hex', url: apk.replaceFirst('1.2.3', '2.3.4')),
+        {...release(digest: 'sha256:$hex'), 'draft': true},
+        {
+          ...branchRelease(),
+          'prerelease': false,
+          'body': '[APK]($raw.001)\n$hex  Messenger-v1.2.3.apk',
+        },
+        release(),
+      ];
+      await make().checkUpdate();
+      expect(state.update.available, isFalse);
+      expect(state.update.apkUrl, isNull);
+      expect(ui.confirm, isNull);
+    },
+  );
+
+  test('empty feed revokes a previous offer and its open prompt', () async {
+    final updater = make();
+    await updater.checkUpdate();
+    respond = (_) => [];
+    await updater.checkUpdate();
+    expect(state.update.available, isFalse);
+    await ui.confirm!.onOk();
+    expect(mesh.installs, isEmpty);
+  });
+
+  test('no reference hash is not evidence that the APK was modified', () async {
+    mesh.hash = hex;
+    respond = (_) => release();
+    await make(version: '1.2.3').checkIntegrity();
+    expect(state.integrity.status, 'unsupported');
+  });
+
+  test('disabled automatic checks make no requests at startup', () async {
+    state.settings.autoUpdate = false;
+    final requests = <String>[];
+    respond = (url) {
+      requests.add(url);
+      return [];
+    };
+    final updater = make();
+    await updater.start();
+    await Future<void>.delayed(Duration.zero);
+    expect(requests, isEmpty);
+    await updater.checkUpdate(true);
+    expect(requests, isNotEmpty);
+    updater.dispose();
   });
 
   test('no update when current is latest', () async {
@@ -242,7 +344,10 @@ void main() {
       state: state,
       ui: ui,
       native: false,
-      getJson: (url, {maxAge}) async => respond(url),
+      getJson: (url, {maxAge}) async {
+        final result = respond(url);
+        return url.contains('?per_page') && result is Map ? [result] : result;
+      },
       currentVersion: () async => '1.0.0',
       openUrl: opened.add,
       minCheck: Duration.zero,
@@ -265,6 +370,7 @@ void main() {
     respond = (_) => throw GhError('rate', code: 'rate', until: 1);
     await u.checkIntegrity();
     expect(state.integrity.status, 'offline');
+    respond = (_) => release(digest: 'sha256:$hex');
     mesh.hash = null;
     await u.checkIntegrity();
     expect(state.integrity.status, 'unsupported');

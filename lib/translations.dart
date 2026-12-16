@@ -94,6 +94,7 @@ const Map<String, String> _en = {
   'onboardHint': 'Your keys are created on this phone and never leave it.',
   'yourName': 'Your name',
   'generateIdentity': 'Generate identity',
+  'updateOffline': 'Connect to the internet to check for updates.',
   'updateFound': 'Update {version} available',
   'updateAsk': 'A new version of Messenger was found. Update now?',
   'updateAskWeb':
@@ -588,6 +589,7 @@ const Map<String, String> _ro = {
       'Cheile tale sunt create pe acest telefon și nu îl părăsesc niciodată.',
   'yourName': 'Numele tău',
   'generateIdentity': 'Generează identitatea',
+  'updateOffline': 'Conectează-te la internet pentru a verifica actualizările.',
   'updateFound': 'Versiunea {version} este disponibilă',
   'updateAsk': 'Este disponibilă o nouă versiune Messenger. Actualizezi acum?',
   'updateAskWeb':

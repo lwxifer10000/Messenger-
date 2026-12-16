@@ -217,6 +217,7 @@ class Db {
   static bool _pending(Map m) =>
       m['from'] == 'me' &&
       m['unsent'] != true &&
+      m['manualRetryOnly'] != true &&
       const {
         'encrypting',
         'sending',
@@ -241,6 +242,11 @@ class Db {
     await _writes[id];
   }
 
+  Future<bool> isQueued(String id) async {
+    await waitForMessage(id);
+    return has('kv', '$_prefix/$id');
+  }
+
   Future<List<Map<String, dynamic>>> pendingMessages({
     bool reset = false,
   }) async {
@@ -248,9 +254,16 @@ class Db {
     final rows = <Map<String, dynamic>>[];
     for (final key in await keysByPrefix('kv', _prefix)) {
       final id = key.substring(_prefix.length + 1);
-      final row = reset ? null : await get('messages', id);
+      final row = await get('messages', id);
       if (row is Map<String, dynamic> && row['id'] == id && _pending(row)) {
-        rows.add(row);
+        if (reset) {
+          // A restored history may be opened later, after the index was cleared.
+          row['status'] = 'failed';
+          row['manualRetryOnly'] = true;
+          await putMsg(row);
+        } else {
+          rows.add(row);
+        }
       } else {
         await del('kv', key);
       }

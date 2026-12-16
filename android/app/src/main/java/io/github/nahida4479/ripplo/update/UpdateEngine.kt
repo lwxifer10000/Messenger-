@@ -28,7 +28,7 @@ internal object UpdateEngine {
     const val ACTION_INSTALL = "io.github.nahida4479.ripplo.INSTALL_RESULT"
     const val PREFS = "ripplo_update"
     val busy = AtomicBoolean()
-    private const val RELEASES = "https://api.github.com/repos/Nahida4479/Ripplo/releases"
+    private const val RELEASES = "https://api.github.com/repos/lwxifer10000/Messenger-/releases"
     private const val LATEST = "$RELEASES/latest"
     private const val DEV_LIST = "$RELEASES?per_page=30"
     private const val MAX_FAILS = 3
@@ -134,6 +134,7 @@ internal object UpdateEngine {
                 digest = a.optString("digest", null)
             }
         }
+        apkUrl = ReleaseSource.resolve(tag, apkUrl, j.optString("body", ""))
         val sha = if (digest != null && digest.startsWith("sha256:")) {
             digest.substring(7).lowercase(Locale.getDefault())
         } else {
@@ -154,6 +155,7 @@ internal object UpdateEngine {
     fun apply(ctx: Context, url: String?, sha: String?, progress: Progress?, call: Call?) {
         val apk = File(ctx.cacheDir, "update.apk")
         try {
+            ReleaseSource.validate(url)
             download(url, apk, sha, progress)
             verifyCerts(ctx, apk)
             if (call == null && RipploMeshPlugin.foreground) throw Exception("foreground")

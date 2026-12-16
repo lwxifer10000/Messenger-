@@ -17,6 +17,7 @@ import '../../core/app_instances.dart' as api;
 import '../../core/diagnostic_log.dart';
 import '../../core/app_state.dart';
 import '../../crypto/contact_card_codec.dart' show RipploError;
+import '../../services/app_updater.dart' show projectUrl;
 import '../../services/power_mode.dart';
 import '../../translations.dart';
 import '../../mesh/native_mesh_bridge.dart' as bridge;
@@ -28,8 +29,6 @@ import '../../util/avatar_image_processing.dart' show settingsInitials;
 import '../../util/js_compat.dart' as js;
 import '../../util/coded_link_check.dart';
 
-const String _repo = 'https://github.com/Nahida4479/Ripplo';
-const String _devLogRecipient = '3Q3S2MaMMZ5MKRWP';
 const List<String> _specs = [
   'lan',
   'wifi-direct',
@@ -302,9 +301,7 @@ class _SettingsViewState extends State<SettingsView> {
             near: _isNearby(c.id),
           ),
     ]..sort((a, b) => a.near == b.near ? 0 : (a.near ? -1 : 1));
-    String? sel = people.any((p) => p.id == _devLogRecipient)
-        ? _devLogRecipient
-        : null;
+    String? sel;
     return showDialog<String>(
       context: context,
       builder: (ctx) => Dialog(
@@ -1303,7 +1300,7 @@ class _SettingsViewState extends State<SettingsView> {
           children: [_twoLine(context, 'Messenger', t('tagline')), _val(cur)],
         ),
         RRow(
-          onTap: () => _open(_repo),
+          onTap: () => _open(projectUrl),
           children: [
             Expanded(child: _lbl('GitHub')),
             Lucide(LucideIcons.externalLink, size: 18),

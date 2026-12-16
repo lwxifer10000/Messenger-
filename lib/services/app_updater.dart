@@ -13,7 +13,12 @@ import '../ui/ui_request_state.dart';
 import '../data/github_api_cache.dart';
 import '../util/js_compat.dart' as js;
 
-const releasesUrl = 'https://api.github.com/repos/Nahida4479/Ripplo/releases';
+const _repository = 'lwxifer10000/Messenger-';
+const projectUrl = 'https://github.com/$_repository';
+const releasesUrl = 'https://api.github.com/repos/$_repository/releases';
+const _raw = 'https://raw.githubusercontent.com/$_repository/downloads';
+final _versionTag = RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+$');
+
 const _fallbackVersion = String.fromEnvironment(
   'RIPPLO_VERSION',
   defaultValue: '0.0.0',
@@ -46,24 +51,50 @@ String? hashOf(Map rel, String name) {
   for (final a in assets) {
     if (a is Map && a['name'] == name) {
       final d = a['digest'];
-      if (d is String && d.startsWith('sha256:')) return d.substring(7);
+      if (d is String && d.startsWith('sha256:')) {
+        final hash = d.substring(7);
+        return _sha.hasMatch(hash) ? hash.toLowerCase() : null;
+      }
       break;
     }
   }
   for (final l in '${rel['body'] ?? ''}'.split('\n')) {
     final p = l.trim().split(RegExp(r'\s+'));
-    if (p.length >= 2 && p[1] == name && _sha.hasMatch(p[0])) return p[0];
+    if (p.length == 2 && p[1] == name && _sha.hasMatch(p[0])) {
+      return p[0].toLowerCase();
+    }
   }
   return null;
 }
 
+String _assetUrl(String tag) =>
+    '$projectUrl/releases/download/$tag/Messenger-$tag.apk';
+String _rawUrl(String tag) => '$_raw/${tag.substring(1)}/Messenger-$tag.apk';
+
 bool validInstall(String? url, String? sha) {
-  final u = url == null ? null : Uri.tryParse(url);
-  return u != null &&
-      u.scheme == 'https' &&
-      u.host.isNotEmpty &&
-      sha != null &&
-      _sha.hasMatch(sha);
+  if (url == null || sha == null || !_sha.hasMatch(sha)) return false;
+  final tag = RegExp(
+    r'/Messenger-(v[0-9]+\.[0-9]+\.[0-9]+|dev-[0-9]+)\.apk$',
+  ).firstMatch(url)?.group(1);
+  return tag != null &&
+      (url == _assetUrl(tag) ||
+          (_versionTag.hasMatch(tag) && url == _rawUrl(tag)));
+}
+
+String? _download(Map release, String tag) {
+  final assets = release['assets'];
+  if (assets is! List) return null;
+  for (final asset in assets.whereType<Map>()) {
+    if (asset['name'] == 'Messenger-$tag.apk') {
+      return asset['browser_download_url'] == _assetUrl(tag)
+          ? _assetUrl(tag)
+          : null;
+    }
+  }
+  // GitHub may publish the full APK on the downloads branch instead.
+  if (!_versionTag.hasMatch(tag)) return null;
+  final raw = _rawUrl(tag);
+  return '${release['body']}'.contains(']($raw)') ? raw : null;
 }
 
 class PrefsGhStorage implements GhStorage {
@@ -76,21 +107,32 @@ class PrefsGhStorage implements GhStorage {
 }
 
 Future<GhResponse> httpGhFetch(String url, Map<String, String> headers) async {
-  final c = HttpClient();
+  final c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
     final req = await c.getUrl(Uri.parse(url));
     headers.forEach(req.headers.set);
-    final res = await req.close();
+    final res = await req.close().timeout(const Duration(seconds: 30));
     final h = <String, String>{};
     res.headers.forEach((k, v) => h[k.toLowerCase()] = v.join(','));
-    final text = await res.transform(utf8.decoder).join();
+    var length = 0;
+    final text = await res
+        .timeout(const Duration(seconds: 30))
+        .map((bytes) {
+          length += bytes.length;
+          if (length > 4 * 1024 * 1024) {
+            throw const FormatException('GitHub response too large');
+          }
+          return bytes;
+        })
+        .transform(utf8.decoder)
+        .join();
     return GhResponse(
       res.statusCode,
       headers: h,
       json: () async => jsonDecode(text),
     );
   } finally {
-    c.close();
+    c.close(force: true);
   }
 }
 
@@ -167,34 +209,57 @@ class Updater {
   Future<void> checkUpdate([bool manual = false]) async {
     final u = state.update;
     final cur = await version();
-    if (!online() || u.checking) return;
+    if (u.checking || u.installing) return;
+    if (!online()) {
+      if (manual) u.error = t('updateOffline');
+      return;
+    }
     u.checking = true;
     u.error = null;
     final t0 = _now();
     try {
       final dev = native && await isDev();
-      final Map? rel = dev
-          ? await _latestDev(manual)
-          : await _latestMain(manual);
-      if (rel == null) {
-        u.checkedAt = _now();
-        return;
+      final url = '$releasesUrl?per_page=30';
+      final releases =
+          (await getJson(url, maxAge: manual ? 60000 : null) as List)
+              .whereType<Map>()
+              .where((r) => r['draft'] != true)
+              .toList();
+      // Only a test build can offer a newer test release. Android's
+      // unattended updater continues to use the stable /latest endpoint.
+      final testing = releases.any(
+        (r) => r['tag_name'] == 'v$cur' && r['prerelease'] == true,
+      );
+      String? tag, download, hash;
+      for (final r in releases) {
+        final candidate = r['tag_name'];
+        if (candidate is! String) continue;
+        if (dev) {
+          if (r['prerelease'] != true ||
+              devBuild(candidate) <= devBuild(tag ?? '')) {
+            continue;
+          }
+        } else {
+          if (!_versionTag.hasMatch(candidate) ||
+              (!testing && r['prerelease'] == true) ||
+              (tag != null && !newer(candidate, tag))) {
+            continue;
+          }
+        }
+        final apk = _download(r, candidate);
+        final sha = hashOf(r, 'Messenger-$candidate.apk');
+        if (!validInstall(apk, sha)) continue;
+        tag = candidate;
+        download = apk;
+        hash = sha;
       }
-      final tag = '${rel['tag_name']}';
-      u.latest = tag.replaceFirst(RegExp(r'^v'), '');
-      u.url = rel['html_url'] as String?;
-      u.available = dev
-          ? devBuild(tag) > await currentBuild()
-          : newer(u.latest!, cur);
-      final name = 'Messenger-$tag.apk';
-      final assets = rel['assets'] as List;
-      final apk = assets
-          .cast<Map>()
-          .where((a) => a['name'] == name)
-          .firstOrNull;
-      u.apkUrl = apk?['browser_download_url'] as String?;
-      if (u.apkUrl == null) u.available = false;
-      u.sha256 = hashOf(rel, name);
+      u.latest = tag?.replaceFirst(RegExp(r'^v'), '');
+      u.url = tag == null ? null : '$projectUrl/releases/tag/$tag';
+      u.apkUrl = download;
+      u.sha256 = hash;
+      u.available =
+          tag != null &&
+          (dev ? devBuild(tag) > await currentBuild() : newer(tag, cur));
       u.checkedAt = _now();
       if (u.available) promptUpdate();
     } catch (e) {
@@ -206,41 +271,20 @@ class Updater {
     }
   }
 
-  Future<Map> _latestMain(bool manual) async =>
-      (manual
-              ? await getJson('$releasesUrl/latest', maxAge: 60000)
-              : await getJson('$releasesUrl/latest'))
-          as Map;
-
-  Future<Map?> _latestDev(bool manual) async {
-    final url = '$releasesUrl?per_page=30';
-    final list =
-        (manual ? await getJson(url, maxAge: 60000) : await getJson(url))
-            as List;
-    Map? best;
-    var top = -1;
-    for (final r in list) {
-      if (r is! Map || r['prerelease'] != true) continue;
-      final n = devBuild('${r['tag_name']}');
-      if (n > top) {
-        top = n;
-        best = r;
-      }
-    }
-    return best;
-  }
-
   void promptUpdate() {
     final u = state.update;
     if (ui.confirm != null || _now() - u.promptedAt < _promptGap) return;
     u.promptedAt = _now();
+    final offered = u.apkUrl;
+    final checksum = u.sha256;
     final direct = native && validInstall(u.apkUrl, u.sha256);
     ui.confirm = ConfirmRequest(
       title: t('updateFound', {'version': u.latest}),
       text: t(direct ? 'updateAsk' : 'updateAskWeb'),
       ok: t(direct ? 'updateNow' : 'openRelease'),
       cancel: t('later'),
-      onOk: () {
+      onOk: () async {
+        if (!u.available || u.apkUrl != offered || u.sha256 != checksum) return;
         if (direct) {
           return install();
         }
@@ -254,7 +298,7 @@ class Updater {
     final u = state.update;
     if (u.installing) return;
     final url = u.apkUrl, sha = u.sha256;
-    if (!validInstall(url, sha)) {
+    if (!u.available || !validInstall(url, sha)) {
       u.error = 'invalid_update';
       return;
     }
@@ -285,11 +329,6 @@ class Updater {
         i.checkedAt = _now();
         return;
       }
-      final mine = await mesh.selfHash();
-      if (mine == null || mine.isEmpty) {
-        i.status = 'unsupported';
-        return;
-      }
       if (!online()) {
         i.status = 'offline';
         return;
@@ -299,8 +338,16 @@ class Updater {
           : 'v${await version()}';
       final rel = await getJson('$releasesUrl/tags/$tag', maxAge: _day) as Map;
       final hash = hashOf(rel, 'Messenger-$tag.apk');
-      final ok = hash != null && hash.toLowerCase() == mine.toLowerCase();
-      i.status = ok ? 'ok' : 'mismatch';
+      if (rel['tag_name'] != tag || hash == null) {
+        i.status = 'unsupported';
+      } else {
+        final mine = await mesh.selfHash();
+        i.status = mine == null || !_sha.hasMatch(mine)
+            ? 'unsupported'
+            : hash == mine.toLowerCase()
+            ? 'ok'
+            : 'mismatch';
+      }
       i.checkedAt = _now();
     } catch (_) {
       i.status = 'offline';
@@ -308,6 +355,7 @@ class Updater {
   }
 
   void _run() {
+    if (!state.settings.autoUpdate) return;
     js.fire(checkUpdate());
     js.fire(checkIntegrity());
   }
@@ -332,6 +380,7 @@ class Updater {
       _playAt = _now();
       return;
     }
+    js.fire(version());
     _run();
     _timer = Timer.periodic(const Duration(hours: 6), (_) => _run());
     _lifecycle = AppLifecycleListener(

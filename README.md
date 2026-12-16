@@ -1,14 +1,16 @@
-# Messenger 0.64.3
+# Messenger 0.64.4
 
-Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele celor patru versiuni Android de test.
+Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.64.3) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.64.4) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.64.3 a trecut 512 teste Flutter. Conectarea la stații fizice și instalarea APK-ului pe telefon rămân de verificat.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.64.4 repară actualizările și reluarea trimiterii mesajelor. Conectarea la stații fizice și instalarea APK-ului pe telefon rămân de verificat.
 
 ![Panoul Meshtastic cu date de test](docs/meshtastic.png)
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
+
+[Descarcă APK-ul 0.64.4](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.64.4/Messenger-v0.64.4.apk) · [Ce s-a remediat și cum instalezi](VERSIUNE-0.64.4.md)
 
 Vezi [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
@@ -44,10 +46,12 @@ TZ=Europe/Warsaw flutter test
 flutter build apk --release --flavor full
 ```
 
-Pentru o distribuție proprie configurează semnarea prin variabilele din `android/app/build.gradle`. Folosește aceeași cheie privată pentru actualizările viitoare. Nu include cheia în arhiva surselor. Configurează depozitul de versiuni în `lib/services/app_updater.dart` și în `UpdateEngine.kt` înainte de publicare. Pachetele așteptate au nume precum `Messenger-v0.64.0.apk`. Depozitul original nu publică aceste pachete, iar verificarea față de Ripplo poate indica o versiune modificată.
+Pentru o distribuție proprie configurează semnarea prin variabilele din `android/app/build.gradle`. Folosește aceeași cheie privată pentru actualizările viitoare. Nu include cheia în arhiva surselor. Pentru un fork modifică depozitul de actualizări în `lib/services/app_updater.dart`, `UpdateEngine.kt` și `ReleaseSource.java`. Formatul metadatelor este descris în [ghidul versiunii 0.64.4](VERSIUNE-0.64.4.md).
 
 ## APK de test
 
 Pentru a evita acceptarea licenței SDK Android în mediul de lucru, APK-ul de test combină codul Flutter compilat local pentru ARMv7, ARM64 și x86-64 cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
-Pentru versiunile 0.64.1–0.64.3 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, am aliniat bibliotecile native la 16 KiB și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
+Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
+
+În 0.64.4 am compilat și `ReleaseSource.java` în `classes7.dex` și am adaptat apelurile native din `UpdateEngine` pentru verificarea adreselor de descărcare.

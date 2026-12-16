@@ -725,6 +725,7 @@ abstract class _Base {
       final c = Contact(v as ObsMap);
       if (truthy(c.ik) && hex(tagOf(c)) == tag) {
         c['loraAt'] = now();
+        if (!truthy(c.request) && c.cardAck) resendFor(c.id, radio: true);
         return;
       }
     }
@@ -1064,7 +1065,12 @@ abstract class _Base {
     String chatId,
     Map<String, Object?> extra,
   );
-  Future<void> fanout(Msg m, Map<String, Object?> body, List<String> recips);
+  Future<void> fanout(
+    Msg m,
+    Map<String, Object?> body,
+    List<String> recips, {
+    bool radio = false,
+  });
   Map<String, Object?> textBody(Msg m, String? group);
   Map<String, Object?>? localRef(String chatId, String localId);
   Map<String, Object?>? parseRe(Object? raw);
@@ -1085,7 +1091,7 @@ abstract class _Base {
   });
   Future<void> runAttachment(Msg m, Uint8List bytes, List<String> recips);
   Future<void> retry(String msgId);
-  void resendFor(String id);
+  void resendFor(String id, {bool radio = false});
   void clearTyping(String chatId, String from);
   void onTyping(Contact c, Map<String, Object?> msg);
   Future<void> sendTyping(String chatId);
