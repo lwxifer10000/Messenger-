@@ -17,6 +17,7 @@ import '../../crypto/contact_card_codec.dart';
 import '../../translations.dart';
 import '../../data/attachment_file_cache.dart';
 import '../ui_request_state.dart';
+import '../components/location_sheet.dart';
 import '../shared_widgets.dart';
 import '../../util/js_compat.dart' as js;
 import '../../util/coded_link_check.dart';
@@ -208,6 +209,7 @@ class ChatViewState extends State<ChatView> {
   Msg? replyTo;
   List<StagedMedia> staged = [];
   Msg? viewer;
+  bool choosingAttachment = false;
   String? shown;
   String? flashId;
   int flashSeq = 0;
@@ -600,6 +602,21 @@ class ChatViewState extends State<ChatView> {
     'm4v': 'video/mp4',
   };
 
+  Future<void> sendPoint(ChatPoint point) async {
+    final reply = replyTo;
+    setState(() {
+      choosingAttachment = false;
+      replyTo = null;
+    });
+    try {
+      await api.sendText(id, point.message, reply?.id);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => replyTo ??= reply);
+      fail(e);
+    }
+  }
+
   Future<void> pickFiles() async {
     if (mediaLocked) {
       toast(t('err_media_locked'));
@@ -891,7 +908,21 @@ class ChatViewState extends State<ChatView> {
     );
     return Stack(
       fit: StackFit.expand,
-      children: [page, if (viewer != null) _viewer(context, pad)],
+      children: [
+        page,
+        if (viewer != null) _viewer(context, pad),
+        if (choosingAttachment)
+          AttachmentSheet(
+            key: ValueKey(id),
+            recipient: name,
+            dismiss: () => setState(() => choosingAttachment = false),
+            pickMedia: () {
+              setState(() => choosingAttachment = false);
+              fire(pickFiles());
+            },
+            sendPoint: (point) => fire(sendPoint(point)),
+          ),
+      ],
     );
   }
 
@@ -1605,7 +1636,9 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     }
-    final txt = m.text;
+    final point = m.att == null ? ChatPoint.parse(m.text) : null;
+    if (point != null) kids.add(LocationBubble(point, fg));
+    final txt = point == null ? m.text : null;
     kids.add(
       _Trail(
         span: txt != null && txt.isNotEmpty
@@ -1910,8 +1943,11 @@ class ChatViewState extends State<ChatView> {
             icon: LucideIcons.plus,
             size: 22,
             stroke: 2,
-            label: t('attach'),
-            onTap: () => fire(pickFiles()),
+            label: t('attachments'),
+            onTap: () {
+              focus.unfocus();
+              setState(() => choosingAttachment = true);
+            },
           ),
           Expanded(child: _box(context, c, len)),
           if (has)

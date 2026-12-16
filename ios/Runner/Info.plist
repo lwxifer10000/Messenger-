@@ -51,6 +51,8 @@
 	<string>Messenger uses Face ID to unlock the app and to protect your recovery code and backups.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Messenger uses the local network to exchange encrypted messages with nearby phones on the same Wi-Fi.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Messenger uses your location to preview a point you choose to share in a chat.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Messenger uses the microphone to record voice messages.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

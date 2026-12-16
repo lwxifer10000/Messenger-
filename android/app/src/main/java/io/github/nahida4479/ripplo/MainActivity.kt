@@ -39,6 +39,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(mesh)
+        flutterEngine.plugins.add(ChatLocationPlugin())
     }
 
     override fun onPause() {

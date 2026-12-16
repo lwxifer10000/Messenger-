@@ -1,6 +1,16 @@
-# Messenger 0.64.0
+# Messenger 0.64.1
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Locație în chat
+
+Într-o conversație individuală sau de grup apasă **+ → Locația mea actuală**. Acordă acces la locația precisă în timpul utilizării sau alege **Lipește coordonate** și folosește un punct în formatul `44.42680, 26.10250`. Verifică destinatarul și poziția, apoi apasă **Trimite**. Anularea nu trimite nimic. Mesajele începute și fotografiile selectate rămân în editor.
+
+Pe Android, Messenger cere o singură poziție GPS nouă și oprește căutarea după cel mult 45 de secunde de la pornirea receptorului. Nu solicită acces la locație în fundal. Prima localizare poate dura mai mult în interior sau fără internet. Pe iOS, sursele folosesc Core Location. Nu s-a compilat aplicația iOS în acest mediu.
+
+Coordonatele rămân în istoric ca mesaj text `geo:latitudine,longitudine`, inclusiv pe versiunile care nu afișează butonul pentru hartă. Se aplică aceleași reguli de livrare și notificare ca la mesajele text. Destinatarii văd poziția trimisă, fără actualizări în timp real. Acest format nu implică interoperabilitate automată cu aplicația oficială Meshtastic.
+
+Pe Android, **Deschide harta** transmite punctul către aplicația aleasă pentru linkuri geo. Pentru hărți libere, fără internet, poți folosi Organic Maps cu regiunea descărcată. Pe iOS, opțiunea deschide OpenStreetMap în browser. Coordonatele se transmit aplicației externe sau site-ului doar când alegi această acțiune. **Copiază** plasează coordonatele în clipboardul sistemului.
 
 ## Utilizare pe Android
 
@@ -26,4 +36,4 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 Pentru a evita acceptarea licenței SDK Android în mediul de lucru, APK-ul de test combină codul Flutter compilat local pentru ARMv7, ARM64 și x86-64 cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
-Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, am aliniat bibliotecile native la 16 KiB și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
+Pentru 0.64.1 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, am aliniat bibliotecile native la 16 KiB și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
