@@ -601,6 +601,8 @@ abstract class _Base {
       await dropExpired();
       final restored = await db.get('kv', 'needsSessionReset') != null;
       await recoverOutbox(reset: restored);
+      // Serialize local recovery with incoming chunks, without waiting for a peer.
+      if (!restored) enqueue(_recoverTransfers);
       await start();
       if (restored) {
         for (final id in state.contacts.keys.toList()) {

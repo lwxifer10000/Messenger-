@@ -13,7 +13,7 @@ class InboxTest {
     private val file by lazy { File(folder.root, "mesh_inbox.bin") }
     private val inbox by lazy { Inbox(file) }
     private fun bytes(n: Int) = ByteArray(80) { n.toByte() }
-    private fun text(n: Int) = assertTrue(inbox.addOpened(bytes(n), null, text = true))
+    private fun text(n: Int) = assertTrue(inbox.addOpened(bytes(n), null, retain = true))
 
     @Test fun killedAfterDrainBeforeHistoryCommit() {
         text(1)
@@ -81,7 +81,7 @@ class InboxTest {
             it.writeByte(7)
         }
         val restarted = Inbox(file)
-        assertTrue(restarted.addOpened(bytes(2), null, text = true))
+        assertTrue(restarted.addOpened(bytes(2), null, retain = true))
         assertEquals(listOf(1, 2), Inbox(file).drain().map { it.packet[0].toInt() })
     }
 
@@ -99,7 +99,7 @@ class InboxTest {
     @Test fun fullInboxKeepsOnlyUnconfirmedRecordsAfterRestart() {
         repeat(Inbox.MAX) { text(it) }
         assertFalse(inbox.hasRoom())
-        assertFalse(inbox.addOpened(bytes(7), null, text = true))
+        assertFalse(inbox.addOpened(bytes(7), null, retain = true))
         val batch = inbox.drain()
         assertEquals(Inbox.MAX, batch.size)
         assertFalse(inbox.hasRoom())

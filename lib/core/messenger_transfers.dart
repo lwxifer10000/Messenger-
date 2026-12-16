@@ -110,6 +110,101 @@ extension _Transfers on _Base {
     }
   }
 
+  // The fragment and its counter are separate vault writes. Rebuild stale
+  // counters from authenticated rows instead of discarding a whole transfer.
+  Future<Set<int>> _storedParts(String aid, int total) async {
+    final meta = pending[aid];
+    if (meta != null && meta['total'] != total) return {};
+    final paths = await db.keysByPrefix('chunks', aid);
+    final indices = <int>{};
+    for (final path in paths) {
+      final i = int.tryParse(path.substring(aid.length + 1));
+      if (i != null && i >= 0 && i < total && path == '$aid/$i') {
+        indices.add(i);
+      }
+    }
+    if (meta == null && indices.isEmpty) return {};
+    if (meta?['count'] == indices.length && indices.length == paths.length) {
+      return indices;
+    }
+    var bytes = 0;
+    for (final i in indices.toList()) {
+      final row = await _readPart(aid, i);
+      if (row == null) {
+        indices.remove(i);
+      } else {
+        bytes += row.length;
+      }
+    }
+    final used = pendingBytes() - (meta?['bytes'] as int? ?? 0);
+    if (used + bytes > maxPending) return {};
+    pending[aid] = {
+      'ts': meta?['ts'] ?? now(),
+      'total': total,
+      'count': indices.length,
+      'bytes': bytes,
+    };
+    await db.put('kv', 'pending', pending);
+    return indices;
+  }
+
+  Future<Uint8List?> _readPart(String aid, int index) async {
+    final path = '$aid/$index';
+    try {
+      final bytes = await db.getBin('chunks', path);
+      if (bytes == null || (bytes.isNotEmpty && bytes.length <= chunkSize)) {
+        return bytes;
+      }
+    } on RipploError catch (e) {
+      if (e.code != 'decrypt_failed') rethrow;
+    }
+    // A broken vault record must not be offered as a reusable fragment.
+    await db.del('chunks', path);
+    return null;
+  }
+
+  Future<void> _recoverTransfers() async {
+    final session = _delivery;
+    for (final path in await db.keysByPrefix('kv', 'ptr')) {
+      if (session.closed) return;
+      final aid = path.substring(4);
+      if (!_msgAttIdRe.hasMatch(aid)) continue;
+      try {
+        final ptr = await db.get('kv', path);
+        if (ptr is! Map || ptr['msg'] is! Map) continue;
+        final msg = Map<String, Object?>.from(ptr['msg'] as Map);
+        final total = msg['chunks'];
+        final from = ptr['f'];
+        if (from is! String ||
+            !consented(contactOf(from)) ||
+            msg['attId'] != aid ||
+            !_msgWireId(msg['id']) ||
+            total is! int ||
+            total < 1 ||
+            total > maxChunks ||
+            (ptr['ts'] is int && (ptr['ts'] as int) < now() - pendingTtl)) {
+          await discard(aid);
+          continue;
+        }
+        final chat = routeChat(from, msg);
+        final mid = '$from.${msg['id']}';
+        if (chat == null ||
+            chatOf(chat) == null ||
+            unsent.contains(mid) ||
+            await db.hasMsg(mid)) {
+          await discard(aid);
+          continue;
+        }
+        if ((await _storedParts(aid, total)).length == total &&
+            !session.closed) {
+          await tryFinish(aid);
+        }
+      } catch (_) {
+        // Leave an unreadable transfer for a later attempt. Others can finish.
+      }
+    }
+  }
+
   Future<void> _onTransfer(Uint8List payload) async {
     final q = _delivery;
     if (q.closed || payload.length < 2) return;
@@ -168,21 +263,8 @@ extension _Transfers on _Base {
     final flags = Uint8List((total + 7) ~/ 8);
     await dropExpired();
     if (!complete) {
-      // A shutdown may have interrupted the two writes in onChunk.
-      // Never advertise parts that can no longer be reassembled.
-      final meta = pending[aid];
-      final paths = await db.keysByPrefix('chunks', aid);
-      if (meta != null &&
-          meta['total'] == total &&
-          meta['count'] == paths.length) {
-        for (final path in paths) {
-          final index = int.tryParse(path.substring(aid.length + 1));
-          if (index != null && index >= 0 && index < total) {
-            flags[index >> 3] |= 1 << (index & 7);
-          }
-        }
-      } else if (meta == null ? paths.isNotEmpty : meta['total'] == total) {
-        await discard(aid);
+      for (final index in await _storedParts(aid, total)) {
+        flags[index >> 3] |= 1 << (index & 7);
       }
     }
     if (q.closed || !identical(contactOf(f), peer)) return;

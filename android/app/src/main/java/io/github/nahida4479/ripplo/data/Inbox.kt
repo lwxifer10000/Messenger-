@@ -15,7 +15,7 @@ internal class Inbox(private val file: File) {
 
     class Item(val packet: ByteArray, val from: String) {
         fun opened(): Boolean = from.startsWith(OPENED)
-        val receipt: String? = if (from.startsWith(TEXT)) from.substring(TEXT.length) else null
+        val receipt: String? = if (from.startsWith(RETAINED)) from.substring(RETAINED.length) else null
     }
 
     companion object {
@@ -25,7 +25,7 @@ internal class Inbox(private val file: File) {
         // Preserve the existing UTF / length / encrypted bytes format. Neither
         // '!' nor '.' can start the standard Base64 call IDs used by Opener.
         const val OPENED = "~"
-        private const val TEXT = "~!"
+        private const val RETAINED = "~!"
         private const val DONE = "~."
     }
 
@@ -106,7 +106,7 @@ internal class Inbox(private val file: File) {
 
     @Synchronized
     fun requeue(item: Item): Boolean {
-        // A retained text is already on disk. Only release the delivery lease.
+        // A retained record is already on disk. Only release the delivery lease.
         item.receipt?.let { return leased.remove(it) }
         return append(item.packet, item.from, MAX)
     }
@@ -115,8 +115,8 @@ internal class Inbox(private val file: File) {
     fun hasRoom(): Boolean = load() && count < MAX
 
     @Synchronized
-    fun addOpened(sealedPacket: ByteArray, callId: String?, text: Boolean = false): Boolean {
-        val from = if (text) TEXT + UUID.randomUUID() else OPENED + callId.orEmpty()
+    fun addOpened(sealedPacket: ByteArray, callId: String?, retain: Boolean = false): Boolean {
+        val from = if (retain) RETAINED + UUID.randomUUID() else OPENED + callId.orEmpty()
         return append(sealedPacket, from, MAX)
     }
 
@@ -161,7 +161,7 @@ internal class Inbox(private val file: File) {
     }
 
     // Mark one record in place instead of rewriting the full inbox per message.
-    // Unconfirmed texts survive process death. A replay after a history commit
+    // Unconfirmed records survive process death. A replay after a history commit
     // is deduplicated by sender + message id in the encrypted Dart database.
     @Synchronized
     fun confirm(receipt: String): Boolean {

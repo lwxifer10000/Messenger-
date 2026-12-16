@@ -96,7 +96,7 @@ void main() {
     a.mesh.sendHook = null;
     await a.core.retry(m.id);
     expect(m.status, 'delivered');
-    expect(m['reusedChunks'], isNull);
+    expect(m['reusedChunks'], 2);
     expect(await b.core.readMedia(withAtt(b, a.id)!.att!), data);
   });
   test('only missing fragments are sent after outbox recovery', () async {

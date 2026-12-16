@@ -28,7 +28,7 @@ internal object Opener {
     private var ringingToken: String? = null
     private var ringingAt = 0L
 
-    class Result(val sealed: ByteArray, val callId: String?, val text: Boolean)
+    class Result(val sealed: ByteArray, val callId: String?, val retain: Boolean)
 
     @Synchronized
     fun forgetRinging() {
@@ -58,13 +58,18 @@ internal object Opener {
         } catch (e: Exception) {
             return null
         }
-        var text = false
+        var retain = false
         var notified = false
         var callId: String? = null
         try {
             val msg = JSONObject(String(o.plaintext, StandardCharsets.UTF_8))
-            text = msg.optString("t") == "msg" && WIRE_ID.matcher(msg.optString("id")).matches() &&
-                (msg.opt("text") as? String)?.let { it.length <= MAX_TEXT } == true
+            // The final attachment descriptor contains the key and hash. Retain
+            // it until Dart has stored the pointer, even if chunks arrive later.
+            retain = WIRE_ID.matcher(msg.optString("id")).matches() && when (msg.optString("t")) {
+                "msg" -> (msg.opt("text") as? String)?.let { it.length <= MAX_TEXT } == true
+                "att" -> msg.optString("attId").length == 32
+                else -> false
+            }
             val r = announce(ctx, key, o, msg)
             notified = r[0] != null
             callId = r[1]
@@ -76,7 +81,7 @@ internal object Opener {
                 .put("ik", Base64.encodeToString(o.ik, Base64.NO_WRAP))
                 .put("plaintext", Base64.encodeToString(o.plaintext, Base64.NO_WRAP))
                 .put("notified", notified)
-            Result(Shared.seal(key, rec.toString().toByteArray(StandardCharsets.UTF_8), "inbox"), callId, text)
+            Result(Shared.seal(key, rec.toString().toByteArray(StandardCharsets.UTF_8), "inbox"), callId, retain)
         } catch (e: Exception) {
             null
         }

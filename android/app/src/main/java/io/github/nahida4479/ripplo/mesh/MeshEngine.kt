@@ -530,7 +530,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         if (p.payload.isNotEmpty() && p.payload[0].toInt() == 1) {
             if (!inbox.hasRoom()) return false
             val r = Opener.process(ctx, p.payload)
-            if (r != null) return inbox.addOpened(r.sealed, r.callId, r.text)
+            if (r != null) return inbox.addOpened(r.sealed, r.callId, r.retain)
         }
         if (!inbox.add(p.encode(), from)) return false
         if (p.payload.isNotEmpty() && p.payload[0].toInt() == 1) Notifier.newMessage(ctx)

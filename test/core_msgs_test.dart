@@ -350,7 +350,7 @@ void main() {
     });
 
     test('drops a media pointer from a stranger who wrote first until you reply', () async {
-      final a = await user('Alice'), b = await user('Bob');
+      final a = await user('Alice', {...timing, 'fileCheck': 350}), b = await user('Bob');
       final burner = await user('Burner');
       await burner.core.addContactFromLink(b.link);
       await burner.core.sendText(b.id, 'x');
@@ -361,7 +361,8 @@ void main() {
       a.state.contact(b.id)!.cardAck = true;
       final blob = file(random(300), 'image/png');
       final m = await a.core.sendAttachment(b.id, blob, 'image');
-      await waitFor(() => m.status == 'delivered', 8000);
+      await waitFor(() => m.waiting, 8000);
+      expect(m.delivered, 0);
       await pause(200);
       expect((b.state.msgs(a.id) ?? const <Msg>[]).any((x) => x.att != null), false);
       await b.core.sendText(a.id, 'ok');

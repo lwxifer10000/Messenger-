@@ -99,9 +99,9 @@ mixin _Msgs on _Base {
               radio: radio,
               automatic: directOnly || radio,
             );
-            // Transport ACK precedes reassembly. For documents require a
-            // separate, authenticated receipt for the saved message.
-            if (r.ok && body['t'] == 'att' && body['kind'] == 'file') {
+            // A transport ACK can precede assembly or even a failed disk write.
+            // Every attachment needs an authenticated storage receipt.
+            if (r.ok && body['t'] == 'att') {
               final check = await _checkTransfer(
                 m,
                 rid,
@@ -385,7 +385,7 @@ mixin _Msgs on _Base {
               ? await _checkTransfer(m, rid, aid, total, directOnly: directOnly)
               : null;
           if (m.unsent || session.closed) return;
-          if (document && check == null) return;
+          if ((document || enc.resumed) && check == null) return;
           if (check?.complete == true) {
             m.undelivered = [
               for (final x in m.undelivered ?? const [])
@@ -855,16 +855,23 @@ mixin _Msgs on _Base {
             chunks > maxChunks) {
           return;
         }
-        if (key is! String ||
-            unb64(key).length != 32 ||
-            routeChat(f, m) == null) {
+        if (key is! String || routeChat(f, m) == null) return;
+        try {
+          if (unb64(key).length != 32) return;
+        } on FormatException {
+          // A malformed descriptor cannot be fixed by replaying the inbox.
           return;
         }
         if (unsent.contains('$f.$id') || await db.hasMsg('$f.$id')) {
           if (pending.containsKey(aid)) await discard(aid);
           return;
         }
-        await db.put('kv', 'ptr/$aid', {'f': f, 'msg': m, 'silent': silentNow});
+        await db.put('kv', 'ptr/$aid', {
+          'f': f,
+          'msg': m,
+          'silent': silentNow,
+          'ts': now(),
+        });
         await tryFinish(aid);
       case 'unsend':
         if (!_msgWireId(id)) return;
@@ -918,15 +925,12 @@ mixin _Msgs on _Base {
     final msg = addMsg({...m, 'ts': now(), 'status': 'received'});
     final chatId = m['chatId'] as String, from = m['from'] as String;
     final att = m['att'];
-    if (att == null) {
-      // addMsg queues the encrypted write. Its failure must reach handleOpened
-      // before Android discards the retained record or the UI counts a retry.
-      try {
-        await db.waitForMessage(mid);
-      } catch (_) {
-        state.msgs(chatId)?.removeWhere((item) => item.id == mid);
-        rethrow;
-      }
+    // The local receipt and attachment cleanup both depend on this write.
+    try {
+      await db.waitForMessage(mid);
+    } catch (_) {
+      state.msgs(chatId)?.removeWhere((item) => item.id == mid);
+      rethrow;
     }
     clearTyping(chatId, from);
     touchChat(
@@ -1281,6 +1285,11 @@ mixin _Msgs on _Base {
         pendingBytes() + bytes.length > maxPending) {
       return;
     }
+    if (!pending.containsKey(aid)) {
+      // Preserve the total and expiry even if the first counter write is lost.
+      pending[aid] = meta;
+      await db.put('kv', 'pending', pending);
+    }
     await db.putBin('chunks', key, bytes);
     meta['count'] = (meta['count'] as int) + 1;
     meta['bytes'] = (meta['bytes'] as int) + bytes.length;
@@ -1301,18 +1310,47 @@ mixin _Msgs on _Base {
     final f = ptr['f'] as String;
     final msg = Map<String, Object?>.from(ptr['msg'] as Map);
     final silent = ptr['silent'];
+    final mid = '$f.${msg['id']}';
+    final chatId = routeChat(f, msg);
+    if (meta['total'] != msg['chunks'] ||
+        !consented(contactOf(f)) ||
+        chatId == null ||
+        chatOf(chatId) == null ||
+        unsent.contains(mid) ||
+        await db.hasMsg(mid)) {
+      return discard(aid);
+    }
+    final parts = <Uint8List>[];
+    for (var i = 0; i < (meta['total'] as int); i++) {
+      final part = await _readPart(aid, i);
+      if (part == null) {
+        await _storedParts(aid, meta['total'] as int);
+        return;
+      }
+      parts.add(part);
+    }
+    final ct = concat(parts);
+    if (!equal(c.sha256.convert(ct).bytes, unhex(msg['sha256'] as String))) {
+      return discard(aid);
+    }
+    Uint8List plain;
     try {
-      if (meta['total'] != msg['chunks']) throw StateError('chunk count');
-      final parts = <Uint8List>[];
-      for (var i = 0; i < (meta['total'] as int); i++) {
-        parts.add((await db.getBin('chunks', '$aid/$i'))!);
-      }
-      final ct = concat(parts);
-      if (!equal(c.sha256.convert(ct).bytes, unhex(msg['sha256'] as String))) {
-        throw StateError('hash');
-      }
-      final plain = await decryptFile(ct, unb64(msg['key'] as String));
-      if (plain.length != msg['size']) throw StateError('size');
+      plain = await decryptFile(ct, unb64(msg['key'] as String));
+    } on RipploError catch (e) {
+      if (e.code == 'decrypt_failed') return discard(aid);
+      rethrow;
+    }
+    if (plain.length != msg['size']) return discard(aid);
+    // Keep the pointer and parts on a transient blob/history storage failure.
+    if (_delivery.closed) return;
+    if (chatOf(chatId) == null ||
+        routeChat(f, msg) != chatId ||
+        !consented(contactOf(f)) ||
+        unsent.contains(mid)) {
+      return discard(aid);
+    }
+    final previousSilent = silentNow;
+    try {
       final document = msg['kind'] == 'file';
       final mime = document
           ? 'application/octet-stream'
@@ -1332,15 +1370,19 @@ mixin _Msgs on _Base {
       }
       final wave = msg['wave'];
       if (wave is String && wave.length <= 96 && _msgWaveRe.hasMatch(wave)) {
-        att['wave'] = unb64(wave).toList();
+        try {
+          att['wave'] = unb64(wave).toList();
+        } on FormatException {
+          // The optional waveform should not prevent saving the recording.
+        }
       }
       final caption = captionOf(msg['text']);
       final re = parseRe(msg['re']);
       silentNow = truthy(silent);
       await receive(
         {
-          'id': '$f.${msg['id']}',
-          'chatId': truthy(msg['g']) ? msg['g'] : f,
+          'id': mid,
+          'chatId': chatId,
           'from': f,
           'att': att,
           'text': ?caption,
@@ -1349,11 +1391,9 @@ mixin _Msgs on _Base {
         caption ?? (document ? documentName(msg['name']) : ''),
         '${t(msg['kind'] == 'image' ? 'notifPhoto' : 'notifAttachment')}${caption != null ? ': $caption' : ''}',
       );
-    } catch (_) {
-      silentNow = false;
-      return discard(aid);
+    } finally {
+      silentNow = previousSilent;
     }
-    silentNow = false;
     await discard(aid);
   }
 }

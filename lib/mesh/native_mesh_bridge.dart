@@ -336,7 +336,7 @@ Map<String, Object?> _inbound(Map<String, Object?> e) => {
   'from': e['from'],
 };
 
-/// Android supplies an opaque receipt only for retained, opened chat texts.
+/// Android supplies an opaque receipt for retained texts and attachment descriptors.
 abstract interface class InboxReceipts {
   Future<void> confirmInbox(String receipt);
 }
