@@ -17,8 +17,14 @@ def verify(root):
     for feature in ["->sendText(", "LoraUsb;->open(", "LoraUsb;->request("]:
         if feature not in transport:
             raise ValueError(f"Missing Meshtastic integration {feature}")
+    editor = files[0].with_name("ChannelEditor.smali").read_text()
+    for feature in ["->readChannel(", "->reviseSecondary(", "->writeChannel(", "->channelReply("]:
+        if feature not in editor:
+            raise ValueError(f"Missing explicit channel editor operation {feature}")
     for path in files[0].parent.glob("*.smali"):
         content = path.read_text()
+        if "->writeChannel(" in content and path.name != "ChannelEditor.smali":
+            raise ValueError(f"Unexpected channel write outside editor in {path.name}")
         for method in ["->adminSetLora(", "->adminGetLora(", "->enforce("]:
             if method in content:
                 raise ValueError(f"Unexpected radio configuration call in {path.name}: {method}")

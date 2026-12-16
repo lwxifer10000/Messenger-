@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Separate, session-local state for Meshtastic. No contact cards, keys or GPS data. */
-internal class RadioInbox {
+internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
     private class Node {
         var name = ""
         var snr: Float? = null
@@ -15,7 +15,10 @@ internal class RadioInbox {
     }
 
     private class Row(val id: Long, val from: Long, val to: Long, val channel: Int,
-                      val text: String, val time: Long, var state: String)
+                      val text: String, val time: Long, var state: String) {
+        var sentAt: Long? = null
+        var ackMs: Long? = null
+    }
 
     private val nodes = LinkedHashMap<Long, Node>()
     private val channels = sortedMapOf<Int, LoraProto.InChannel>()
@@ -33,6 +36,21 @@ internal class RadioInbox {
             rows.removeAll { it.channel == c.index }
         }
         if (c.role == 0) channels.remove(c.index) else channels[c.index] = c
+    }
+
+    @Synchronized fun editable(token: String, index: Int, name: String, stopUplink: Boolean): LoraProto.InChannel? {
+        val c = channels[index] ?: return null
+        if (token != session || index !in 1..7 || c.role != 2 || !LoraProto.validName(name) ||
+            c.name.equals("admin", true) || name.equals("admin", true) ||
+            (c.name == name && !(stopUplink && c.uplink)) ||
+            channels.values.any { it.index != index && it.name.equals(name, true) }) return null
+        return c
+    }
+
+    @Synchronized fun commit(token: String, value: LoraProto.InChannel): Boolean {
+        if (token != session) return false
+        channel(value, true)
+        return true
     }
 
     @Synchronized fun remember(m: LoraProto.InNode) {
@@ -69,7 +87,11 @@ internal class RadioInbox {
                 if (m.requestId == 0L || m.to != me) return
                 val row = rows.lastOrNull { it.from == me && it.id == m.requestId && it.to != LoraProto.BROADCAST } ?: return
                 val error = LoraProto.routingError(m.payload) ?: return
-                if (m.from == row.to && error == 0L) row.state = "ack"
+                if (row.state == "ack" || row.sentAt == null) return
+                if (m.from == row.to && error == 0L) {
+                    row.state = "ack"
+                    row.ackMs = (clockMs() - row.sentAt!!).coerceAtLeast(0)
+                }
                 else if (error != 0L && (m.from == me || m.from == row.to)) row.state = "failed"
             }
         }
@@ -83,8 +105,27 @@ internal class RadioInbox {
 
     @Synchronized fun current(token: String) = token == session
 
+    @Synchronized fun sending(id: Long) {
+        rows.lastOrNull { it.id == id && it.state == "queued" }?.sentAt = clockMs()
+    }
+
+    @Synchronized fun expire(): Boolean {
+        val now = clockMs()
+        var changed = false
+        for (row in rows) {
+            val at = row.sentAt ?: continue
+            if (row.to != LoraProto.BROADCAST && row.state == "radio" && now - at >= 120_000L) {
+                row.state = "unconfirmed"
+                changed = true
+            }
+        }
+        return changed
+    }
+
     @Synchronized fun written(id: Long, ok: Boolean) {
-        rows.lastOrNull { it.id == id && it.state == "queued" }?.state = if (ok) "radio" else "failed"
+        val row = rows.lastOrNull { it.id == id && it.state == "queued" } ?: return
+        if (ok && row.sentAt == null) row.sentAt = clockMs()
+        row.state = if (ok) "radio" else "failed"
     }
 
     @Synchronized fun snapshot(me: Long, enabled: Boolean): JSONObject {
@@ -111,7 +152,7 @@ internal class RadioInbox {
         val messages = JSONArray()
         if (enabled) for (row in rows) messages.put(JSONObject().put("id", row.id).put("from", row.from)
             .put("to", row.to).put("channel", row.channel).put("text", row.text)
-            .put("time", row.time).put("state", row.state))
+            .put("time", row.time).put("state", row.state).put("ackMs", row.ackMs))
         return result.put("messages", messages)
     }
 }

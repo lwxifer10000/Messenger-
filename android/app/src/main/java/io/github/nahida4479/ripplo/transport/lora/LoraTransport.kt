@@ -70,6 +70,9 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             .also { session?.addSurvey(it) }
     }
 
+    fun editChannel(token: String, index: Int, name: String, stopUplink: Boolean, callback: (String) -> Unit) =
+        linked() && radio?.id == own() && session?.editChannel(token, index, name, stopUplink, callback) == true
+
     fun sendText(token: String, channel: Int, to: Long, text: String) =
         session?.sendText(token, channel, to, text) == true
 

@@ -4,14 +4,29 @@ import 'package:ripplo/mesh/native_mesh_bridge.dart';
 import 'package:ripplo/mesh/meshtastic.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/radio_survey.dart';
+import 'package:ripplo/ui/components/radio_channels.dart';
 import 'package:ripplo/ui/components/radio_chat.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import 'support/pump_screen.dart';
 import 'support/fonts.dart';
 
-class _Station implements Mesh, TextRadio {
+class _Station implements Mesh, TextRadio, ChannelRadio {
+  final edits = <(String, int, String, bool)>[];
+  String outcome = 'verified';
+  @override
+  Future<String> editChannel(
+    String token,
+    int index,
+    String name,
+    bool stopUplink,
+  ) async {
+    edits.add((token, index, name, stopUplink));
+    return token == session ? outcome : 'unchanged';
+  }
+
   String session = 'station-1';
   bool own = true;
+  int? delayMs;
   final sent = <(String, int, int, String)>[];
   void Function(Map<String, Object?>)? radioEvent;
   @override
@@ -43,6 +58,7 @@ class _Station implements Mesh, TextRadio {
       'meshtastic': {
         'self': 42,
         'enabled': own,
+        'canEdit': own,
         'session': session,
         'channels': [
           {'index': 0, 'name': 'Munte', 'primary': true},
@@ -90,6 +106,15 @@ class _Station implements Mesh, TextRadio {
             'time': time,
             'text': 'Mesaj direct',
           },
+          {
+            'channel': 0,
+            'from': 42,
+            'to': 123,
+            'state': delayMs == null ? 'unconfirmed' : 'ack',
+            'ackMs': delayMs,
+            'time': time,
+            'text': 'Recepție A',
+          },
         ],
       },
     });
@@ -102,6 +127,7 @@ class _Station implements Mesh, TextRadio {
 Future<_Station> _open(
   WidgetTester tester, {
   bool survey = false,
+  bool channels = false,
   bool own = true,
 }) async {
   locale.value = 'ro';
@@ -111,9 +137,28 @@ Future<_Station> _open(
     RSheet(
       onDismiss: () {},
       children: [
-        RSheetTitle(survey ? 'Meshtastic' : t('radioChat')),
-        RSheetText(t(survey ? 'nodeHint' : 'radioPrivacy')),
-        if (survey) RadioSurvey(mesh) else RadioChat(mesh),
+        RSheetTitle(
+          channels
+              ? t('channelsTitle')
+              : survey
+              ? 'Meshtastic'
+              : t('radioChat'),
+        ),
+        RSheetText(
+          t(
+            channels
+                ? 'channelsInfo'
+                : survey
+                ? 'nodeHint'
+                : 'radioPrivacy',
+          ),
+        ),
+        if (channels)
+          RadioChannels(mesh)
+        else if (survey)
+          RadioSurvey(mesh)
+        else
+          RadioChat(mesh),
       ],
     ),
     theme: Brightness.dark,
@@ -131,6 +176,56 @@ Future<void> tap(WidgetTester tester, String label) async {
 void main() {
   setUpAll(setUpGoldens);
   setUpAll(loadRadioTestFont);
+
+  testWidgets('secondary change requires review and explicit save', (
+    tester,
+  ) async {
+    final radio = await _open(tester, channels: true);
+    await tap(tester, '#0 · Munte');
+    expect(find.byType(TextField), findsNothing);
+    await tap(tester, '#2 · Prieteni');
+    for (final n in ['Munte', 'admin', 'ș' * 6]) {
+      await tester.enterText(find.byType(TextField), n);
+      await tester.pumpAndSettle();
+      await tap(tester, t('continue'));
+      expect(find.text(t('save')), findsNothing);
+    }
+    await tester.enterText(find.byType(TextField), 'Potecă');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(RSwitch));
+    await tester.pumpAndSettle();
+    await tap(tester, t('continue'));
+    expect(radio.edits, isEmpty);
+    expect(find.text(t('channelStop')), findsOneWidget);
+    expect(find.text(t('channelRisk')), findsOneWidget);
+    await expectGolden(tester, 'meshtastic', 'channels', Brightness.dark);
+    await tap(tester, t('back'));
+    expect(radio.edits, isEmpty);
+    await tap(tester, t('continue'));
+    await tap(tester, t('save'));
+    expect(radio.edits, [('station-1', 2, 'Potecă', true)]);
+    expect(find.text(t('channelOK')), findsOneWidget);
+  });
+
+  testWidgets('uncertain write is not reported as success', (tester) async {
+    final radio = await _open(tester, channels: true);
+    radio.outcome = 'unverified';
+    await tap(tester, '#2 · Prieteni');
+    await tester.tap(find.byType(RSwitch));
+    await tester.pumpAndSettle();
+    await tap(tester, t('continue'));
+    await tap(tester, t('save'));
+    expect(find.text(t('channelUnknown')), findsOneWidget);
+    expect(radio.edits, [('station-1', 2, 'Prieteni', true)]);
+    expect(find.text(t('save')), findsNothing);
+  });
+
+  testWidgets('automatic radio is read only', (tester) async {
+    await _open(tester, channels: true, own: false);
+    expect(find.text(t('channelRead')), findsOneWidget);
+    await tap(tester, '#2 · Prieteni');
+    expect(find.byType(TextField), findsNothing);
+  });
   test('text size uses UTF-8 bytes after trim', () {
     expect(radioBytes('  țară '), 6);
     expect(radioBytes('🌲' * 50), radioTextLimit);
@@ -178,6 +273,21 @@ void main() {
     expect(find.text(t('send')), findsNothing);
     expect(radio.sent, isEmpty);
   });
+  testWidgets('late ACK replaces timeout with elapsed milliseconds', (
+    tester,
+  ) async {
+    final radio = await _open(tester);
+    await tap(tester, '#0  /  Ioana · !0000007b');
+    expect(find.text(t('radioTimeout')), findsOneWidget);
+    radio.delayMs = 121077;
+    radio.radioEvent!({});
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text(t('radioTimeout')), findsNothing);
+    expect(find.text('${t("radioAck")} · 121077 ms'), findsOneWidget);
+    expect(radio.sent, isEmpty);
+  });
+
   testWidgets('automatic connection hides radio chat', (tester) async {
     await _open(tester, own: false);
     expect(find.text(t('radioOwn')), findsOneWidget);

@@ -136,6 +136,7 @@ class RipploMeshPlugin :
         "loraInfo" to ::loraInfo,
         "loraScan" to ::loraScan,
         "meshtasticText" to ::meshtasticText,
+        "editChannel" to ::editChannel,
         "loraConnect" to ::loraConnect,
         "loraDisconnect" to ::loraDisconnect,
         "loraAuto" to ::loraAuto,
@@ -513,6 +514,17 @@ class RipploMeshPlugin :
 
     private fun loraInfo(call: Call) {
         call.resolve(engine.lora()?.info() ?: JSONObject().put("state", "off").put("permitted", false).put("scannedAt", 0).put("seen", JSONArray()).put("error", "").put("tx", 0).put("rx", 0))
+    }
+
+    private fun editChannel(call: Call) {
+        val token = call.getString("session") ?: return call.reject("session")
+        val channel = call.getString("channel")?.toIntOrNull() ?: return call.reject("channel")
+        val name = call.getString("name") ?: return call.reject("name")
+        val stop = call.getBoolean("stopUplink", false)
+        val accepted = engine.lora()?.editChannel(token, channel, name, stop) { status ->
+            call.resolve(JSONObject().put("status", status))
+        }
+        if (accepted != true) call.resolve(JSONObject().put("status", "unchanged"))
     }
 
     private fun meshtasticText(call: Call) {

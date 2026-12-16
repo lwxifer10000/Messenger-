@@ -12,6 +12,7 @@ import '../components/backup_card.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
 import '../components/radio_chat.dart';
+import '../components/radio_channels.dart';
 import '../components/fractional_text_and_section_head.dart';
 import '../../contributor_logins.dart';
 import '../../core/app_instances.dart' as api;
@@ -1015,6 +1016,16 @@ class _SettingsViewState extends State<SettingsView> {
                 t('radioChat'),
                 t('radioPrivacy'),
                 body: RadioChat(_mesh),
+              ),
+            ),
+          if (on && _mesh is bridge.MeshBridge)
+            RBtn(
+              kind: RBtnKind.ghost,
+              text: t('channelsTitle'),
+              onTap: () => _loraSheet(
+                t('channelsTitle'),
+                t('channelsInfo'),
+                body: RadioChannels(_mesh),
               ),
             ),
           if (on)

@@ -77,6 +77,29 @@ void main() {
     },
   );
 
+  test(
+    'channel changes use only the selected session and explicit options',
+    () async {
+      handler = (_) => {'status': 'verified'};
+      expect(
+        await MeshBridge().editChannel('test', 1, 'Vârf', true),
+        'verified',
+      );
+      expect(calls.single.method, 'editChannel');
+      expect(calls.single.arguments, {
+        'session': 'test',
+        'channel': '1',
+        'name': 'Vârf',
+        'stopUplink': true,
+      });
+      handler = (_) => <String, Object?>{};
+      expect(
+        await MeshBridge().editChannel('test', 1, 'Vârf', false),
+        'unverified',
+      );
+    },
+  );
+
   test('loraStatus parses', () async {
     handler = (_) => {
       'state': 'connected',

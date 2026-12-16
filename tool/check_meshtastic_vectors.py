@@ -11,7 +11,7 @@ test = Path("android/app/src/test/java/io/github/nahida4479/ripplo/transport/lor
 def show(name, message):
     encoded = message.SerializeToString().hex()
     if f'hex("{encoded}")' not in test:
-        raise ValueError(f"{name} does not match RadioInteropTest")
+        raise ValueError(f"{name} does not match the Kotlin fixtures")
     print(name, "OK")
 
 
@@ -70,3 +70,38 @@ p.want_ack=True
 p.decoded.portnum=1
 p.decoded.payload='Bună!'.encode()
 show('out',out)
+
+test = Path("android/app/src/test/java/io/github/nahida4479/ripplo/transport/lora/RadioFieldTest.kt").read_text(encoding="utf-8")
+from meshtastic.protobuf import admin_pb2 as admin
+config = admin.AdminMessage()
+config.session_passkey = b"temporary"
+entry = config.get_channel_response
+entry.index = 1
+entry.role = 2
+entry.settings.psk = b"x"*16
+entry.settings.name = "Cort"
+entry.settings.uplink_enabled = True
+entry.settings.downlink_enabled = True
+entry.settings.module_settings.position_precision = 13
+report = mesh.FromRadio()
+report.channel.CopyFrom(entry)
+show("report", report)
+show("before", config)
+command = mesh.ToRadio()
+command.packet.to = 42
+command.packet.want_ack = True
+command.packet.id = 1234
+command.packet.decoded.portnum = 6
+command.packet.decoded.want_response = True
+request = admin.AdminMessage()
+request.get_channel_request = 2
+command.packet.decoded.payload = request.SerializeToString()
+show("read", command)
+entry.settings.name = "Potecă"
+entry.settings.uplink_enabled = False
+show("after", config)
+request.set_channel.CopyFrom(entry)
+request.session_passkey = config.session_passkey
+command.packet.decoded.want_response = False
+command.packet.decoded.payload = request.SerializeToString()
+show("write", command)

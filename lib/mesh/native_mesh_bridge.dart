@@ -279,7 +279,7 @@ Map<String, Object?> _inbound(Map<String, Object?> e) => {
   'from': e['from'],
 };
 
-class MeshBridge implements Mesh, TextRadio {
+class MeshBridge implements Mesh, TextRadio, ChannelRadio {
   MeshBridge({MethodChannel? channel, EventChannel? events})
     : _ch = channel ?? const MethodChannel('ripplo/mesh', JSONMethodCodec()),
       _events =
@@ -503,6 +503,24 @@ class MeshBridge implements Mesh, TextRadio {
     } catch (_) {
       return [];
     }
+  }
+
+  @override
+  Future<String> editChannel(
+    String session,
+    int index,
+    String name,
+    bool stopUplink,
+  ) async {
+    final r = _map(
+      await _call('editChannel', {
+        'session': session,
+        'channel': '$index',
+        'name': name,
+        'stopUplink': stopUplink,
+      }).timeout(const Duration(seconds: 35)),
+    );
+    return r['status'] as String? ?? 'unverified';
   }
 
   @override

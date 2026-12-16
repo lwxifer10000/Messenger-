@@ -9,6 +9,15 @@ abstract interface class TextRadio {
   Future<void> sendRadioText(String session, int channel, int to, String text);
 }
 
+abstract interface class ChannelRadio {
+  Future<String> editChannel(
+    String session,
+    int index,
+    String name,
+    bool stopUplink,
+  );
+}
+
 class MeshChannel {
   const MeshChannel(this.index, this.name, this.primary, this.uplink);
   final int index;
@@ -41,10 +50,12 @@ class RadioLine {
       to = m['to'] as int,
       channel = m['channel'] as int,
       text = m['text'] as String,
+      ackMs = m['ackMs'] as int?,
       state = m['state'] as String,
       time = DateTime.fromMillisecondsSinceEpoch(m['time'] as int);
   final int from, to, channel;
   final String text, state;
+  final int? ackMs;
   final DateTime time;
   bool matches(int selected, int peer, int self) {
     if (channel != selected) return false;
@@ -57,6 +68,7 @@ class RadioSnapshot {
   RadioSnapshot(Map raw)
     : session = raw['session'] as String,
       self = raw['self'] as int,
+      canEdit = raw['canEdit'] == true,
       enabled = raw['enabled'] == true {
     final details = raw['nodes'];
     if (details is Map) {
@@ -92,7 +104,7 @@ class RadioSnapshot {
 
   final String session;
   final int self;
-  final bool enabled;
+  final bool enabled, canEdit;
   final nodes = <int, MeshNode>{};
   final channels = <MeshChannel>[];
   final messages = <RadioLine>[];

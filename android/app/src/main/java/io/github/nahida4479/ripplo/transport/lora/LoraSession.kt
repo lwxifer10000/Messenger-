@@ -22,6 +22,8 @@ internal class LoraSession(
     }
 
     private val inbox = RadioInbox()
+    private val editor = ChannelEditor()
+    @Volatile private var editing: ((String) -> Unit)? = null
     private val nodes = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     @Volatile var nodesAt = 0L
         private set
@@ -80,6 +82,10 @@ internal class LoraSession(
     private fun accept(m: LoraProto.In?) {
         when (m) {
             is LoraProto.InMyNode -> {
+                if (done && myNode != m.num) {
+                    end()
+                    return
+                }
                 myNode = m.num
                 nodes.remove(myNode)
                 Diag.i("lora handshake: radio node ${java.lang.Long.toHexString(m.num)}")
@@ -92,7 +98,12 @@ internal class LoraSession(
             is LoraProto.InDone -> if (!done) {
                 done = true
                 Diag.i("lora handshake: complete, ${nodes.size} other nodes in the radio's node list")
-                beat.scheduleWithFixedDelay({ if (!ended) write(LoraProto.heartbeat(rng.nextInt().toLong())) }, BEAT_MS, BEAT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                beat.scheduleWithFixedDelay({
+                    if (!ended) {
+                        write(LoraProto.heartbeat(rng.nextInt().toLong()))
+                        if (inbox.expire()) onNodes()
+                    }
+                }, BEAT_MS, BEAT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
                 onReady()
             }
             is LoraProto.InChannel -> {
@@ -113,14 +124,19 @@ internal class LoraSession(
         val known = org.json.JSONObject()
         for ((num, heard) in nodes) known.put(num.toString(), heard)
         result.put("nodeTimes", known)
-        result.put("meshtastic", inbox.snapshot(myNode, chatAllowed && ready))
+        result.put("meshtastic", inbox.snapshot(myNode, chatAllowed && ready).put("canEdit", canEdit()))
         lora?.let { result.put("radioHops", LoraProto.hopLimit(it)) }
     }
 
     private fun packet(m: LoraProto.InPacket) {
+        if (m.port == LoraProto.PORT_ADMIN) {
+            editor.receive(m)
+            return
+        }
         if (!m.viaMqtt) {
             if (chatAllowed || m.port != LoraProto.PORT_TEXT) inbox.receive(m, myNode, System.currentTimeMillis())
             if (m.from != 0L && m.from != myNode) note(m.from, System.currentTimeMillis())
+            else if (done && m.port == LoraProto.PORT_ROUTING) onNodes()
         }
         when {
             m.port == LoraProto.PORT_APP && m.from != myNode -> {
@@ -146,9 +162,38 @@ internal class LoraSession(
         }
     }
 
+    private fun canEdit() = chatAllowed && ready && radio?.link in setOf("ble", "usb") &&
+        myNode in 1 until LoraProto.BROADCAST && editing == null
+
+    @Synchronized
+    fun editChannel(token: String, index: Int, name: String, stopUplink: Boolean, callback: (String) -> Unit): Boolean {
+        val local = radio ?: return false
+        if (!canEdit() || queued.get() != 0) return false
+        val old = inbox.editable(token, index, name, stopUplink) ?: return false
+        val self = myNode
+        editing = callback
+        sender.execute {
+            var result = "unverified"
+            try {
+                result = editor.edit(local, self, old, name, stopUplink,
+                    { ready && chatAllowed && self == myNode && local === radio && inbox.current(token) },
+                    { inbox.commit(token, it) })
+            } finally {
+                synchronized(this) {
+                    val reply = editing
+                    editing = null
+                    if (result == "unverified") end()
+                    reply?.invoke(result)
+                }
+                if (ready) onNodes()
+            }
+        }
+        return true
+    }
+
     @Synchronized
     fun sendText(token: String, channel: Int, to: Long, text: String): Boolean {
-        if (!chatAllowed || !ready || queued.get() >= QUEUE_MAX) return false
+        if (!chatAllowed || !ready || editing != null || queued.get() >= QUEUE_MAX) return false
         val id = (rng.nextInt().toLong() and 0xffffffffL).coerceAtLeast(1L)
         val hops = lora?.let { LoraProto.hopLimit(it).coerceIn(0, 7).toInt() } ?: 0
         val packet = LoraProto.textPacket(channel, to, id, text, hops)
@@ -162,6 +207,7 @@ internal class LoraSession(
                     onNodes()
                     return@execute
                 }
+                inbox.sending(id)
                 write(packet)
                 inbox.written(id, ready)
                 onNodes()
@@ -177,7 +223,7 @@ internal class LoraSession(
 
     @Synchronized
     fun send(packet: ByteArray): Boolean {
-        if (!ready) return false
+        if (!ready || editing != null) return false
         val frags = LoraFragments.split(packet, rng.nextInt()) ?: run {
             Diag.w("lora tx dropped: ${packet.size}B packet does not fit the LoRa fragment limit")
             return false
@@ -212,6 +258,8 @@ internal class LoraSession(
     fun end() {
         if (ended) return
         ended = true
+        editing?.invoke("unverified")
+        editing = null
         Diag.i("lora session ended (handshake done=$done, own=$own, ready=$done) from ${Thread.currentThread().name}")
         sender.shutdownNow()
         beat.shutdownNow()

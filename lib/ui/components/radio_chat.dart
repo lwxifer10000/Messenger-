@@ -141,7 +141,11 @@ class _RadioChatState extends State<RadioChat> {
     final status = switch (row.state) {
       'queued' => t('radioQueued'),
       'radio' => t('radioWritten'),
-      'ack' => t('radioAck'),
+      'ack' =>
+        row.ackMs == null
+            ? t('radioAck')
+            : '${t("radioAck")} · ${row.ackMs} ms',
+      'unconfirmed' => t('radioTimeout'),
       'failed' => t('status_failed'),
       _ => '',
     };

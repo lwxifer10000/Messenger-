@@ -29,7 +29,7 @@ internal object LoraProto {
     class InPacket(val from: Long, val port: Int, val payload: ByteArray,
         val to: Long, val channel: Int, val id: Long, val snr: Float?, val rssi: Int?,
         val viaMqtt: Boolean, val requestId: Long, val received: Long) : In()
-    class InChannel(val index: Int, val role: Int, val name: String, val uplink: Boolean) : In()
+    class InChannel(val index: Int, val role: Int, val name: String, val uplink: Boolean, val digest: ByteArray) : In()
     class Metrics(val battery: Int?, val voltage: Float?, val utilization: Float?, val airTx: Float?)
     class InMyNode(val num: Long) : In()
     class InLora(val raw: ByteArray) : In()
@@ -197,6 +197,73 @@ internal object LoraProto {
 
     fun passkey(admin: ByteArray): ByteArray? = fields(admin).firstOrNull { it.num == ADMIN_PASSKEY && it.wire == 2 }?.bytes
 
+    fun channelInfo(raw: ByteArray): InChannel {
+        val c = fields(raw)
+        val index = c.number(1) ?: 0L
+        val role = c.number(3) ?: 0L
+        require(index in 0..7 && role in 0..2)
+        val settings = c.blob(2)?.let { fields(it) }.orEmpty()
+        // Retain a fingerprint to detect external changes without keeping the PSK.
+        return InChannel(index.toInt(), role.toInt(), label(settings.blob(3)), settings.number(5) == 1L,
+            java.security.MessageDigest.getInstance("SHA-256").digest(raw))
+    }
+
+    private fun localAdmin(self: Long, id: Long, payload: ByteArray, response: Boolean): ByteArray {
+        require(self in 1 until BROADCAST && id in 1..BROADCAST && payload.size <= 233)
+        val packet = Writer().apply {
+            f32(2, self)
+            b(4, data(PORT_ADMIN, payload, response))
+            f32(6, id)
+            v(10, 1)
+        }
+        return Writer().apply { b(1, packet.out()) }.out()
+    }
+
+    fun readChannel(self: Long, id: Long, index: Int): ByteArray {
+        require(index in 1..7)
+        val request = Writer().apply { v(1, index + 1L) }
+        return localAdmin(self, id, request.out(), true)
+    }
+
+    fun channelReply(reply: ByteArray): ByteArray =
+        fields(reply).singleOrNull { it.num == 2 && it.wire == 2 }?.bytes ?: throw IllegalArgumentException("channel")
+
+    fun validName(name: String) = name.isNotBlank() && name == name.trim() &&
+        name.toByteArray().size <= 11 && name.all { it.isLetterOrDigit() || it in " _-" }
+
+    fun reviseSecondary(reply: ByteArray, old: InChannel, name: String, stopUplink: Boolean): ByteArray {
+        val raw = channelReply(reply)
+        val channel = channelInfo(raw)
+        require(old.digest.contentEquals(channel.digest) && old.index == channel.index &&
+            channel.index in 1..7 && channel.role == 2 && old.role == 2)
+        require(name != old.name || (stopUplink && channel.uplink))
+        require(validName(name) && !name.equals("admin", true) && !old.name.equals("admin", true))
+        val outer = fields(raw)
+        require(outer.map { it.num }.distinct().size == outer.size)
+        val inner = fields(requireNotNull(outer.blob(2)))
+        require(inner.map { it.num }.distinct().size == inner.size)
+        val settings = Writer()
+        for (f in inner) when {
+            f.num == 3 -> settings.b(3, name.toByteArray())
+            f.num == 5 && stopUplink -> Unit
+            else -> settings.raw(f)
+        }
+        if (inner.none { it.num == 3 }) settings.b(3, name.toByteArray())
+        return Writer().apply {
+            for (f in outer) if (f.num == 2) b(2, settings.out()) else raw(f)
+        }.out()
+    }
+
+    fun writeChannel(self: Long, id: Long, raw: ByteArray, pass: ByteArray?): ByteArray {
+        val c = channelInfo(raw)
+        require(c.index in 1..7 && c.role == 2)
+        val admin = Writer().apply {
+            b(33, raw)
+            if (pass != null && pass.isNotEmpty()) b(ADMIN_PASSKEY, pass)
+        }
+        return localAdmin(self, id, admin.out(), false)
+    }
+
     fun textPacket(channel: Int, to: Long, id: Long, text: String, hops: Int): ByteArray {
         val bytes = text.toByteArray(Charsets.UTF_8)
         require(channel in 0..7 && to in 1..BROADCAST && id in 1..BROADCAST && hops in 0..7)
@@ -256,15 +323,7 @@ internal object LoraProto {
                     return InNode(num, heard, mqtt, n.blob(2)?.let { userName(it) } ?: "",
                         n.float(4), n.blob(6)?.let { metrics(it) }, n.number(9)?.takeIf { it in 0..7 }?.toInt())
                 }
-                f.num == 10 && f.wire == 2 -> {
-                    val c = fields(f.bytes)
-                    val index = c.number(1) ?: 0L
-                    val role = c.number(3) ?: 0L
-                    if (index !in 0..7 || role !in 0..2) return null
-                    // Never retain or export the channel key.
-                    val settings = c.blob(2)?.let { fields(it) }.orEmpty()
-                    return InChannel(index.toInt(), role.toInt(), label(settings.blob(3)), settings.number(5) == 1L)
-                }
+                f.num == 10 && f.wire == 2 -> return channelInfo(f.bytes)
                 f.num == 7 && f.wire == 0 -> return InDone(f.value)
             }
         }
