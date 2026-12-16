@@ -762,6 +762,93 @@ void main() {
     await close(tester);
   });
 
+  for (final paused in [false, true]) {
+    testWidgets(
+      'a late completion during rewind preserves the target (paused=$paused)',
+      (tester) async {
+        await open(tester, sent: paused);
+        player.position = const Duration(milliseconds: 19900);
+        await tester.pump(const Duration(milliseconds: 120));
+        if (paused) {
+          await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+          await tester.pump();
+        }
+        final gate = player.seekGate = Completer<void>();
+        await rewind(tester);
+        expect(player.seekInProgress, isTrue);
+        player.events.add(VideoEvent(eventType: VideoEventType.completed));
+        await tester.pump();
+        gate.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        final selected = progress(tester);
+        final resumed = player.playing;
+        await close(tester);
+        expect(selected, closeTo(.25, .003));
+        expect(resumed, !paused);
+        expect(player.seeks, hasLength(1));
+      },
+    );
+  }
+
+  testWidgets(
+    'a delayed completion pause cannot seek past the latest of three rewinds',
+    (tester) async {
+      await open(tester);
+      final firstSeek = player.seekGate = Completer<void>();
+      await tester.tapAt(bar(tester, .95));
+      await tester.pump();
+      final latePause = player.pauseGate = Completer<void>();
+      player.events.add(VideoEvent(eventType: VideoEventType.completed));
+      await tester.pump();
+      await tester.tapAt(bar(tester, .65));
+      await tester.tapAt(bar(tester, .25));
+      await tester.pump();
+      firstSeek.complete();
+      await tester.pump();
+      final startedEarly = player.playing;
+      latePause.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      final resumed = player.playing;
+      final selected = progress(tester);
+      await close(tester);
+      expect(startedEarly, isFalse);
+      expect(resumed, isTrue);
+      expect(selected, closeTo(.25, .003));
+      expect(player.seeks, hasLength(2));
+      expect(player.playCalls, 2);
+    },
+  );
+
+  testWidgets(
+    'late completion pause waits for focus and cannot override rewind',
+    (tester) async {
+      await open(tester);
+      final seek = player.seekGate = Completer<void>();
+      await rewind(tester);
+      final pause = player.pauseGate = Completer<void>();
+      player.events.add(VideoEvent(eventType: VideoEventType.completed));
+      await tester.pump();
+      leave(tester);
+      seek.complete();
+      await tester.pump();
+      returnToApp(tester);
+      await tester.pump();
+      final startedEarly = player.playing;
+      pause.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      final resumed = player.playing;
+      final selected = progress(tester);
+      await close(tester);
+      expect(startedEarly, isFalse);
+      expect(resumed, isTrue);
+      expect(selected, closeTo(.25, .003));
+      expect(player.seeks, hasLength(1));
+    },
+  );
+
   Finder retryButton() => find.descendant(
     of: find.byType(ChatVideoViewer),
     matching: find.textContaining(t('retry')),
@@ -781,6 +868,45 @@ void main() {
     expect(find.byType(ChatVideoViewer), findsOneWidget);
     expect(retryButton(), findsNothing);
   }
+
+  testWidgets('a real end after a rewind still stops at the last frame', (
+    tester,
+  ) async {
+    await open(tester);
+    await rewind(tester);
+    await finish(tester);
+    await tester.pump();
+    expect(progress(tester), 1);
+    await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+    await tester.pump();
+    expect(player.position, Duration.zero);
+    expect(player.playing, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('a completion pause timeout keeps the rewind target on retry', (
+    tester,
+  ) async {
+    await open(tester);
+    final seek = player.seekGate = Completer<void>();
+    await rewind(tester);
+    final pause = player.pauseGate = Completer<void>();
+    player.events.add(VideoEvent(eventType: VideoEventType.completed));
+    await tester.pump();
+    seek.complete();
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pump();
+    expect(find.text('Reîncearcă de la 0:05'), findsOneWidget);
+    player.pauseGate = null;
+    player.seekGate = null;
+    await retry(tester);
+    pause.complete();
+    await tester.pump();
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    expect(player.playing, isTrue);
+    expect(player.seeks, hasLength(2));
+    await close(tester);
+  });
 
   testWidgets('a decoder failure can be retried inside the viewer', (
     tester,

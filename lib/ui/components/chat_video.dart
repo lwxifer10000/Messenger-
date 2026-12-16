@@ -149,8 +149,28 @@ class _ChatPlayer extends VideoPlayerController {
     return _lastStop = _watch(super.pause());
   }
 
+  // The decoder can report completion *during* a rewind. Its automatic
+  // end seek belongs to the old position, even if the completion pause
+  // resolves after the user's seek. Keep the guard up through that pause.
+  bool _timelineSeek = false;
+
+  Future<void> seekFromTimeline(Duration position) async {
+    _timelineSeek = true;
+    try {
+      await _moveTo(position);
+      await waitForStop();
+    } finally {
+      _timelineSeek = false;
+    }
+  }
+
   @override
   Future<void> seekTo(Duration position) {
+    if (_timelineSeek && position == value.duration) return Future.value();
+    return _moveTo(position);
+  }
+
+  Future<void> _moveTo(Duration position) {
     _cancelRead();
     if (_closed) return Future.value();
     return _lastStop = _watch(super.seekTo(position));
@@ -441,7 +461,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
         if (!mounted || !identical(_player, player)) return;
         final target = _pendingSeek!;
         _pendingSeek = null;
-        await player.seekTo(target);
+        await player.seekFromTimeline(target);
         if (!mounted || !identical(_player, player)) return;
         if (_pendingSeek == null && _drag == null && target < duration) {
           await _playWhenActive(player);
