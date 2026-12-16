@@ -218,6 +218,9 @@ class _ContactViewState extends State<ContactView> {
             radioOnly: api.core.internet.radioOnly,
             endpoints: api.core.internet.addresses(c.id),
             apply: (list) => api.core.setInternetRelays(c.id, list),
+            callsEnabled: api.core.internet.callsEnabled(c.id),
+            callsReady: api.core.internet.callReady(c.id),
+            onCallsChanged: (enabled) => api.core.setInternetCalls(c.id,enabled),
           ),
         _Sec(media.isEmpty ? t('media') : '${t('media')} · ${media.length}'),
         RCard(

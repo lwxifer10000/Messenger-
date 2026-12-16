@@ -672,6 +672,7 @@ class ChatViewState extends State<ChatView> {
       final status = routes.status(c.id);
       if (status == RelayStatus.switching) return t('net_switching');
       if (status == RelayStatus.online) {
+        if (routes.callReady(c.id)) return t('netCallsReady');
         final path = routeName(routes.path.name);
         return path == null ? t('netVia') : t('routeText', {'path': path});
       }
@@ -719,6 +720,7 @@ class ChatViewState extends State<ChatView> {
   Future<void> call() async {
     if (simAvailable &&
         _neighborHit() == null &&
+        !(widget.live && Platform.isAndroid && api.core.internet.callReady(id)) &&
         offerDial('err_call_no_link')) {
       return;
     }

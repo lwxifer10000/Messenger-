@@ -33,4 +33,4 @@ mosquitto -c "$work/test.conf" > "$work/mqtt.log" 2>&1 &
 broker_pid=$!
 sleep 1
 kill -0 "$broker_pid" || { cat "$work/mqtt.log"; exit 1; }
-MESSENGER_TEST_CA="$work/cert.pem" flutter test --no-pub test/internet_routes_test.dart -r expanded
+MESSENGER_TEST_CA="$work/cert.pem" flutter test --no-pub test/internet_routes_test.dart test/internet_calls_test.dart -r expanded

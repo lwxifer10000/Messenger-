@@ -122,6 +122,11 @@ class _CallOverlayState extends State<CallOverlay> {
       final pad = MediaQuery.paddingOf(context);
       final body = RipploText.body;
       final grey = rs(context, body.copyWith(fontSize: 16), rc.text2);
+      final route = switch (c['internetPath']) {
+        'mobile' => t('routeMobile'),
+        'internet' => t('callInternet'),
+        _ => null,
+      };
       final stats = c.stats;
       final warn = c.warn;
       _video = c.status == 'active' && c['videoCapable'] == true
@@ -176,6 +181,11 @@ class _CallOverlayState extends State<CallOverlay> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               _CallClock(c, grey),
+                              if (route != null)
+                                Text(
+                                  '   ·   $route',
+                                  style: grey.copyWith(color: rc.accent),
+                                ),
                               if (c['audioRate'] is int)
                                 Text(
                                   "   ·   ${t('callAudioRate', {'rate': (c['audioRate'] as int) ~/ 1000})}",
@@ -393,6 +403,8 @@ class _CallOverlayState extends State<CallOverlay> {
                                 : Text(_status(c), style: grey),
                           ),
                         ),
+                        if (route != null && c.status != 'ended')
+                          Text(route, style: grey.copyWith(color: rc.accent)),
                         if (warn != null && warn != false && warn != '')
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 290),

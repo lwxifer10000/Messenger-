@@ -187,6 +187,7 @@ abstract class _Base {
     Notifier? notifier,
     Map<String, int> timing = const {},
     this.audio = defaultAudio,
+    CallCamera? camera,
     this.raw,
     this.relayDial,
   }) : state = state ?? RipploState(),
@@ -196,6 +197,14 @@ abstract class _Base {
     if (mesh.isNative) setDiagSink(mesh.usbLog);
     Neighbor? callLink(String id, String? node) {
       final n = neighborOf(id, node);
+      // Once both people opt in, retain video on Internet instead of dropping
+      // to voice-only Bluetooth when the local Wi-Fi link disappears.
+      if (internet.callReady(id) &&
+          (calls.prefersRelay(id) ||
+              n?.medium == 'ble' ||
+              n?.medium == 'l2cap')) {
+        return null;
+      }
       if (n == null ||
           n.bridge ||
           n.medium == 'lora' ||
@@ -207,16 +216,27 @@ abstract class _Base {
     }
 
     calls = Calls(
-      camera: mesh.isNative && Platform.isAndroid ? AndroidCallCamera() : null,
+      camera:
+          camera ??
+          (mesh.isNative && Platform.isAndroid ? AndroidCallCamera() : null),
       path: (id, node) {
         final n = callLink(id, node);
-        return n == null
-            ? null
-            : (
-                medium: n.medium,
-                kbps: n.kbps.toInt(),
-                rttMs: n.rttMs?.toInt() ?? 0,
-              );
+        if (n == null) {
+          if (!internet.callReady(id)) return null;
+          // These are pacing budgets, not a measured cellular link speed.
+          return (
+            medium: internet.path == InternetPath.mobile
+                ? 'mobile'
+                : 'internet',
+            kbps: 2000,
+            rttMs: 0,
+          );
+        }
+        return (
+          medium: n.medium,
+          kbps: n.kbps.toInt(),
+          rttMs: n.rttMs?.toInt() ?? 0,
+        );
       },
       state: this.state,
       timing: {
@@ -232,15 +252,21 @@ abstract class _Base {
       supported: audio.supported,
       newAudio: audio.create,
       ensureMic: audio.ensureMic ?? _ensureMic,
-      hasNeighbor: (id, node) => callLink(id, node) != null,
+      hasNeighbor: (id, node) =>
+          callLink(id, node) != null || internet.callReady(id),
+      onStall: (id) => internet.switchCallRelay(id),
       sendVideo: (id, bytes, node) async {
         final n = callLink(id, node);
-        if (n == null) return false;
+        if (n == null) return internet.sendMedia(id, bytes);
         return AndroidCallCamera.transmit(n.node, bytes);
       },
       sendMedia: (id, bytes, node) {
         final nb = callLink(id, node);
-        if (nb == null) return false;
+        if (nb == null) {
+          if (!internet.callReady(id)) return false;
+          fire(internet.sendMedia(id, bytes));
+          return true;
+        }
         fire(mesh.sendApp(nb.node, bytes));
         return true;
       },
@@ -248,11 +274,27 @@ abstract class _Base {
         final c = contactOf(id);
         if (c == null || truthy(c.request)) return false;
         try {
-          return (await transmit(
-            await buildPacket(c, body),
-            null,
-            callLink(id, null)?.node ?? 'local',
-          )).ok;
+          bool valid() =>
+              !_delivery.closed &&
+              identical(c, contactOf(id)) &&
+              canCall(c) &&
+              (body['k'] != 'offer' && body['k'] != 'accept' ||
+                  this.state.call?.id == body['id'] &&
+                      this.state.call?.status != 'ended');
+          final local = callLink(id, null);
+          if (local != null) {
+            final packet = await buildPacket(c, body);
+            if (!valid()) return false;
+            if ((await transmit(packet, 2500, local.node)).ok) return true;
+          }
+          if (!valid() || !internet.callReady(id)) return false;
+          final packet = await buildPacket(c, body, true);
+          if (!valid()) return false;
+          return await internet.sendCall(
+            id,
+            decodePacket(packet).payload,
+            valid: valid,
+          );
         } catch (_) {
           return false;
         }
@@ -286,8 +328,30 @@ abstract class _Base {
 
   final RelayDial? relayDial;
   late InternetRoutes internet;
-  Future<void> setInternetRelays(String id, List<String> addresses) =>
-      _configure(id, addresses);
+  Future<void> setInternetRelays(String id, List<String> addresses) async {
+    final current = internet.addresses(id);
+    final names = addresses
+        .map((s) => RelayAddress.parse(s).toString())
+        .toList();
+    final same =
+        names.length == current.length &&
+        names.asMap().entries.every((e) => current[e.key] == e.value);
+    await _configure(
+      id,
+      addresses,
+      callsEnabled: same && internet.callsEnabled(id),
+    );
+  }
+
+  Future<void> setInternetCalls(String id, bool enabled) async {
+    final endpoints = internet.addresses(id);
+    if (endpoints.isEmpty || !canCall(contactOf(id))) {
+      throw StateError('unavailable');
+    }
+    if (enabled == internet.callsEnabled(id)) return;
+    await _configure(id, endpoints, callsEnabled: enabled);
+  }
+
   final Mesh mesh;
   final String dbName;
   final RipploState state;
@@ -570,6 +634,8 @@ abstract class _Base {
       dial: relayDial ?? MqttRelay.connect,
       receiptTimeout: Duration(milliseconds: tm('netAck')),
       receive: _relayInput,
+      receiveCall: _relayCall,
+      receiveMedia: _relayMedia,
       switchDelay: Duration(milliseconds: tm('switchDelay')),
       changed: _routesChanged,
       wake: (id) {
@@ -1160,6 +1226,7 @@ abstract class _Base {
   }
 
   Future<void> deleteContact(String id) async {
+    if (state.call?.peer == id) calls.hangup();
     internet.remove(id);
     await db.del('relays', id);
     await deleteChat(id);
@@ -1310,6 +1377,7 @@ class Core extends _Base with _Msgs, _Contacts {
     super.notifier,
     super.timing,
     super.audio,
+    super.camera,
     super.raw,
     super.relayDial,
   });

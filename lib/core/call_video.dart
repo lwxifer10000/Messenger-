@@ -8,9 +8,13 @@ import '../util/js_compat.dart' as js;
 const videoTag = 4;
 typedef CallPath = ({String medium, int kbps, int rttMs});
 
+bool isInternetCall(CallPath? path) =>
+    path?.medium == 'mobile' || path?.medium == 'internet';
+
 ({int bitrate, int level}) callQuality(CallPath? path, bool unstable) {
   if (unstable) return (bitrate: 12000, level: 0);
   if (path == null) return (bitrate: 16000, level: 0);
+  if (isInternetCall(path)) return (bitrate: 24000, level: 2);
   final wifi = const {'lan', 'wifi-aware', 'wifi-direct'}.contains(path.medium);
   final speed = path.kbps;
   if (path.medium == 'ble' || path.rttMs >= 350 || speed > 0 && speed < 100) {
@@ -95,9 +99,18 @@ class CallVideo {
     this.pathLevel, {
     required this.hd,
     required this.speed,
+    this.internet,
   });
 
   final bool hd;
+  final String? Function()? internet;
+  String? _onRelay;
+  void _syncRoute() {
+    final current = internet?.call();
+    if (current != null && current != _onRelay) _economy = true;
+    _onRelay = current;
+  }
+
   final int Function() speed;
   bool _economy = false;
   bool get economy => _economy;
@@ -111,6 +124,7 @@ class CallVideo {
   }
 
   int get captureLevel {
+    _syncRoute();
     final cap = _economy ? 1 : (hd ? 3 : 2);
     final limit = js.now() < _congestedUntil ? _ceiling : 3;
     return pathLevel().clamp(0, level).clamp(0, cap).clamp(0, limit);
@@ -133,6 +147,7 @@ class CallVideo {
   bool _requested = false;
 
   void tick(int quality) {
+    _syncRoute();
     level = quality;
     if (level == 0 && _requested) stop(problem: 'callVideoNetwork');
     if (level == 0 || js.now() - _lastRx >= 3000) remote.value = null;
@@ -214,7 +229,12 @@ class CallVideo {
             _congestedUntil = js.now() + 4000;
           }
         }
-        final interval = frameIntervalMs(quality, frame.length, speed());
+        final budget = speed();
+        final interval = frameIntervalMs(
+          quality,
+          frame.length,
+          _onRelay != null && _economy ? budget.clamp(1, 600) : budget,
+        );
         final remaining = interval - clock.elapsedMilliseconds;
         await Future<void>.delayed(
           Duration(milliseconds: remaining > 0 ? remaining : 0),

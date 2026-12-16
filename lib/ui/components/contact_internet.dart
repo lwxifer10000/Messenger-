@@ -23,12 +23,17 @@ class ContactInternet extends StatefulWidget {
     this.radioOnly = false,
     required this.endpoints,
     required this.apply,
+    this.callsEnabled = false,
+    this.callsReady = false,
+    this.onCallsChanged,
   });
   final RelayStatus status;
   final InternetPath path;
   final bool radioOnly;
   final List<String> endpoints;
   final Future<void> Function(List<String>) apply;
+  final bool callsEnabled, callsReady;
+  final Future<void> Function(bool)? onCallsChanged;
   @override
   State<ContactInternet> createState() => _ContactInternetState();
 }
@@ -42,6 +47,21 @@ class _ContactInternetState extends State<ContactInternet> {
     primary.dispose();
     backup.dispose();
     super.dispose();
+  }
+
+  Future<void> _toggleCalls(bool value) async {
+    if (busy || widget.onCallsChanged == null) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await widget.onCallsChanged!(value);
+    } catch (_) {
+      if (mounted) setState(() => error = 'netFailed');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   void edit() {
@@ -128,6 +148,28 @@ class _ContactInternetState extends State<ContactInternet> {
                     RMono(addr, color: c.text2),
                 if (active && !widget.radioOnly) RHint(t('netHandover')),
                 if (!active) RHint(t('netSummary')),
+                if (active && widget.onCallsChanged != null) ...[
+                  REntry(
+                    LucideIcons.phone,
+                    t('netCalls'),
+                    subtitle: RHint(
+                      t(
+                        !widget.callsEnabled
+                            ? 'netCallsOff'
+                            : widget.callsReady
+                            ? 'netCallsReady'
+                            : 'netCallsWaiting',
+                      ),
+                      color: widget.callsReady ? c.ok : c.text2,
+                    ),
+                    trailing: RSwitch(
+                      value: widget.callsEnabled,
+                      label: t('netCalls'),
+                      onChanged: busy ? null : _toggleCalls,
+                    ),
+                  ),
+                  RHint(t('netCallsHint')),
+                ],
                 RBtn(
                   block: true,
                   kind: RBtnKind.ghost,

@@ -10,6 +10,7 @@ extension _Internet on _Base {
     String id,
     List<String> addresses, {
     bool restoring = false,
+    bool callsEnabled = false,
   }) async {
     final current = internet;
     final contact = contactOf(id);
@@ -49,9 +50,17 @@ extension _Internet on _Base {
         internet == current &&
         identical(contactOf(id), contact);
     if (seed.length != 32 || !active()) throw StateError('contact');
-    if (!restoring) await db.put('relays', id, names);
+    if (!restoring) {
+      // Preserve the text-only record for earlier versions. A new endpoint
+      // needs explicit consent before carrying live audio or video.
+      await db.put(
+        'relays',
+        id,
+        callsEnabled ? {'addresses': names, 'calls': true} : names,
+      );
+    }
     if (!active()) return;
-    current.configure(id, endpoints, seed, first: first);
+    current.configure(id, endpoints, seed, first: first, calls: callsEnabled);
   }
 
   Future<void> _loadRelays(bool restored) async {
@@ -61,14 +70,86 @@ extension _Internet on _Base {
         continue;
       }
       try {
-        final list = await db.get('relays', id);
+        final record = await db.get('relays', id);
+        final list = record is Map ? record['addresses'] : record;
         if (list is List) {
-          await _configure(id, list.cast<String>(), restoring: true);
+          await _configure(
+            id,
+            list.cast<String>(),
+            restoring: true,
+            callsEnabled: record is Map && record['calls'] == true,
+          );
         }
       } catch (_) {
         // Keep local messaging available if a saved route is unusable.
       }
     }
+  }
+
+  // Call control uses the contact's Signal identity and an authenticated
+  // relay session. A call must never enter chat storage or the offline outbox.
+  Future<bool> _relayCall(
+    String id,
+    Uint8List payload,
+    bool Function() active,
+  ) async {
+    final contact = contactOf(id);
+    final owner = internet;
+    bool enabled() =>
+        !_delivery.closed &&
+        owner == internet &&
+        active() &&
+        owner.callReady(id) &&
+        identical(contact, contactOf(id)) &&
+        canCall(contact);
+    var accepted = false;
+    enqueue(() async {
+      if (!enabled() ||
+          payload.isEmpty ||
+          (!mesh.devCrypto && payload.first != 1)) {
+        return;
+      }
+      final r = await mesh.signalOpen(payload);
+      if (!enabled() || !equal(r.ik, unb64(contact!.ik!))) return;
+      final sender = deriveIds(r.ik);
+      if (sender.ripploId != id || hex(sender.tag) != r.tag) return;
+      final body = jsonDecode(unutf8(r.plaintext));
+      if (body is! Map<String, dynamic> ||
+          body['t'] != 'call' ||
+          !const {'offer', 'accept', 'decline', 'end'}.contains(body['k']) ||
+          body['id'] is! String ||
+          unb64(body['id'] as String).length != 8) {
+        return;
+      }
+      if (body['k'] == 'offer') {
+        final ts = body['ts'];
+        if (ts is! int ||
+            (now() - ts).abs() > 45000 ||
+            body['key'] is! String ||
+            unb64(body['key'] as String).length != 32) {
+          return;
+        }
+      }
+      // Do not block subsequent audio on microphone permission or startup.
+      fire(calls.onSignal(id, body, viaRelay: true));
+      accepted = true;
+    });
+    await queue;
+    return accepted;
+  }
+
+  Future<void> _relayMedia(
+    String id,
+    Uint8List packet,
+    bool Function() active,
+  ) async {
+    if (_delivery.closed ||
+        !active() ||
+        !canCall(contactOf(id)) ||
+        !internet.callReady(id)) {
+      return;
+    }
+    await calls.onMedia(packet, null, relayPeer: id, active: active);
   }
 
   Future<bool> _relayInput(
@@ -84,7 +165,9 @@ extension _Internet on _Base {
         contactOf(id) != null &&
         !truthy(contactOf(id)?.request);
     enqueue(() async {
-      if (!enabled() || payload.isEmpty || (!mesh.devCrypto && payload[0] != 1)) {
+      if (!enabled() ||
+          payload.isEmpty ||
+          (!mesh.devCrypto && payload[0] != 1)) {
         return;
       }
       final r = await mesh.signalOpen(payload);

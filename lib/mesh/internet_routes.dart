@@ -22,6 +22,8 @@ enum InternetPath { unknown, none, wifi, mobile, vpn, other }
 class InternetRoutes {
   InternetRoutes({
     required this.receive,
+    this.receiveCall,
+    this.receiveMedia,
     required this.wake,
     required this.changed,
     this.dial = MqttRelay.connect,
@@ -29,11 +31,19 @@ class InternetRoutes {
     this.receiptTimeout = const Duration(seconds: 12),
   });
   final RelayReceiver receive;
+  final RelayReceiver? receiveCall;
+  final Future<void> Function(
+    String id,
+    Uint8List packet,
+    bool Function() active,
+  )?
+  receiveMedia;
   final void Function(String) wake;
   final void Function() changed;
   final RelayDial dial;
   final Duration receiptTimeout;
   final _brokers = <String, _Broker>{};
+  final _preferred = <String, _Peer>{};
   final _routes = <String, List<_Peer>>{};
   bool _closed = false;
   final Duration switchDelay;
@@ -65,6 +75,7 @@ class InternetRoutes {
   }
 
   void _rebind() {
+    _preferred.clear();
     _switch?.cancel();
     _switch = null;
     for (final broker in _brokers.values) {
@@ -108,8 +119,10 @@ class InternetRoutes {
     List<RelayAddress> endpoints,
     Uint8List seed, {
     required bool first,
+    bool calls = false,
   }) {
     if (_closed) return;
+    _preferred.remove(id);
     final changedBrokers = <_Broker>{};
     for (final peer in _routes.remove(id) ?? const <_Peer>[]) {
       final broker = peer.broker;
@@ -122,7 +135,7 @@ class InternetRoutes {
         address.toString(),
         () => _Broker(this, address),
       );
-      final p = _Peer(id, broker, seed, first);
+      final p = _Peer(id, broker, seed, first, calls);
       broker.peers[p.inTopic] = p;
       (_routes[id] ??= []).add(p);
       changedBrokers.add(broker);
@@ -138,6 +151,46 @@ class InternetRoutes {
     changed();
   }
 
+  bool callsEnabled(String id) => _routes[id]?.firstOrNull?.calls == true;
+  bool callReady(String id) =>
+      _ready && (_routes[id]?.any((p) => p.callReady) ?? false);
+
+  Iterable<_Peer> _callPaths(String id) sync* {
+    final best = _preferred[id];
+    if (best != null && best.callReady) yield best;
+    for (final p in _routes[id] ?? const <_Peer>[]) {
+      if (p != best && p.callReady) yield p;
+    }
+  }
+
+  void switchCallRelay(String id) {
+    final paths = _callPaths(id).toList();
+    if (paths.length > 1) _preferred[id] = paths[1];
+  }
+
+  Future<bool> sendCall(
+    String id,
+    Uint8List envelope, {
+    required bool Function() valid,
+  }) async {
+    if (!_ready) return false;
+    for (final p in _callPaths(id).toList()) {
+      if (!valid()) return false;
+      if (p.callReady && await p.send(envelope, call: true)) {
+        if (p.callReady) _preferred[id] = p;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Never wait for a receipt, save, fan out or retry a live media frame.
+  Future<bool> sendMedia(String id, Uint8List packet) async {
+    if (!_ready || !_validMedia(packet)) return false;
+    final peer = _callPaths(id).firstOrNull;
+    return peer != null && await peer.media(packet);
+  }
+
   void remove(String id) => configure(id, [], Uint8List(0), first: false);
 
   Future<bool> send(String id, Uint8List envelope) async {
@@ -151,6 +204,7 @@ class InternetRoutes {
 
   void close() {
     _closed = true;
+    _preferred.clear();
     _switch?.cancel();
     for (final b in _brokers.values) {
       b.stop();
@@ -228,9 +282,18 @@ class _Broker {
 }
 
 const _hello = 1, _reply = 2, _message = 3, _ack = 4;
+const _callSupport = 5, _callSignal = 6, _callMedia = 7;
+
+bool _validMedia(Uint8List packet) =>
+    packet.length >= 30 &&
+    (packet[0] == 1 && packet.length <= 11000 ||
+        packet[0] == 4 &&
+            packet.length >= 31 &&
+            packet.length <= 60030 &&
+            packet[1] == 1);
 
 class _Peer {
-  _Peer(this.id, this.broker, Uint8List seed, bool first) {
+  _Peer(this.id, this.broker, Uint8List seed, bool first, this.calls) {
     Uint8List derive(String label, bool direction) => Uint8List.fromList(
       c.Hmac(
         c.sha256,
@@ -244,6 +307,20 @@ class _Peer {
     _tx = derive('key', first);
   }
   final String id;
+  final bool calls;
+  Uint8List? _callSession;
+  bool get callReady =>
+      calls && online && _callSession != null && equal(_remote!, _callSession!);
+
+  Future<bool> media(Uint8List frame) async {
+    if (!callReady) return false;
+    return _write(
+      _callMedia,
+      concat([_remote!, _session, frame]),
+      video: frame.first == 4,
+    );
+  }
+
   final _Broker broker;
   late final String inTopic, outTopic;
   late final Uint8List _tx, _rx;
@@ -257,8 +334,9 @@ class _Peer {
   Future<void> _serial = Future.value();
   bool get online => _remote != null && broker.wire != null;
   void reset() {
+    if (broker.owner._preferred[id] == this) broker.owner._preferred.remove(id);
     _session = random(16);
-    _remote = _challenge = null;
+    _remote = _challenge = _callSession = null;
     _expiry?.cancel();
     _answered = false;
     _seen.clear();
@@ -268,7 +346,8 @@ class _Peer {
     _waiting.clear();
   }
 
-  Future<bool> _write(int kind, List<int> bytes) async {
+  Future<bool> _write(int kind, List<int> bytes, {bool video = false}) async {
+    final remote = _remote;
     final wire = broker.wire;
     final session = _session;
     if (wire == null) return false;
@@ -284,7 +363,16 @@ class _Peer {
         ]),
       );
       if (session != _session || wire != broker.wire) return false;
-      wire.publish(outTopic, concat([nonce, box]));
+      final packet = concat([nonce, box]);
+      if (kind == _callMedia || kind == _callSignal) {
+        if (!callReady || remote == null || !equal(remote, _remote!)) {
+          return false;
+        }
+        if (kind == _callMedia && wire is MqttRelay) {
+          return wire.publishLive(outTopic, packet, video);
+        }
+      }
+      wire.publish(outTopic, packet);
       return true;
     } catch (_) {
       return false;
@@ -297,7 +385,7 @@ class _Peer {
     unawaited(_write(_hello, concat([_challenge!, _session])));
   }
 
-  Future<bool> send(Uint8List envelope) async {
+  Future<bool> send(Uint8List envelope, {bool call = false}) async {
     final remote = _remote;
     if (remote == null || envelope.isEmpty || envelope.length > 65536) {
       return false;
@@ -307,11 +395,16 @@ class _Peer {
     final done = Completer<bool>();
     _waiting[key] = done;
     try {
-      if (!await _write(_message, concat([remote, token, envelope]))) {
+      if (!await _write(
+        call ? _callSignal : _message,
+        concat([remote, token, if (call) _session, envelope]),
+      )) {
         return false;
       }
       return await done.future.timeout(
-        broker.owner.receiptTimeout,
+        call && broker.owner.receiptTimeout > const Duration(seconds: 4)
+            ? const Duration(seconds: 4)
+            : broker.owner.receiptTimeout,
         onTimeout: () => false,
       );
     } finally {
@@ -363,6 +456,10 @@ class _Peer {
             }
             _challenge = null;
             _remote = clear.sublist(17);
+            // Separate capability message leaves v1 text-only handshakes intact.
+            if (calls) {
+              unawaited(_write(_callSupport, concat([_remote!, session])));
+            }
             _expiry?.cancel();
             _expiry = Timer(const Duration(seconds: 85), () {
               _remote = null;
@@ -370,12 +467,52 @@ class _Peer {
             });
             broker.owner.changed();
             broker.owner.wake(id);
-          case _message:
-            if (clear.length <= 33 || !equal(arg, session)) return;
-            final ok = await broker.owner.receive(
+          case _callSupport:
+            if (!calls || clear.length != 33 || !equal(arg, session)) return;
+            final wasReady = callReady;
+            _callSession = clear.sublist(17);
+            if (callReady != wasReady) broker.owner.changed();
+          case _callMedia:
+            if (!callReady ||
+                clear.length <= 33 ||
+                !equal(arg, session) ||
+                !equal(clear.sublist(17, 33), _remote!)) {
+              return;
+            }
+            final frame = Uint8List.sublistView(clear, 33);
+            if (!_validMedia(frame)) return;
+            final origin = _remote!;
+            await broker.owner.receiveMedia?.call(
               id,
-              Uint8List.sublistView(clear, 33),
-              () => session == _session,
+              frame,
+              () => session == _session && callReady && equal(origin, _remote!),
+            );
+          case _callSignal:
+          case _message:
+            final call = clear[0] == _callSignal;
+            if (clear.length <= 33 ||
+                !equal(arg, session) ||
+                (call && !callReady)) {
+              return;
+            }
+            if (call) {
+              if (clear.length <= 49 ||
+                  !equal(clear.sublist(33, 49), _remote!)) {
+                return;
+              }
+              broker.owner._preferred[id] = this;
+            }
+            final origin = _remote;
+            final receive = call
+                ? broker.owner.receiveCall
+                : broker.owner.receive;
+            if (receive == null) return;
+            final ok = await receive(
+              id,
+              Uint8List.sublistView(clear, call ? 49 : 33),
+              () =>
+                  session == _session &&
+                  (!call || (callReady && equal(origin!, _remote!))),
             );
             if (ok && session == _session) {
               await _write(_ack, clear.sublist(17, 33));

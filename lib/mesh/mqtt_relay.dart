@@ -111,6 +111,40 @@ class MqttFrames {
 /// One clean session per endpoint. No retained messages or broker-side queue.
 /// A successful SUBACK is connectivity only, never a delivery receipt.
 class MqttRelay implements RelayWire {
+  int _audioWrites = 0;
+  bool _videoWrite = false;
+
+  // QoS 0, no retain. Never grow the TLS write buffer indefinitely if Android
+  // has just lost its default network. Voice can pass a pending video write.
+  bool publishLive(String topic, Uint8List payload, bool video) {
+    if (_closed ||
+        (video ? _videoWrite || _audioWrites > 1 : _audioWrites >= 4)) {
+      return false;
+    }
+    publish(topic, payload);
+    if (video) {
+      _videoWrite = true;
+    } else {
+      _audioWrites++;
+    }
+    unawaited(_drain(video));
+    return true;
+  }
+
+  Future<void> _drain(bool video) async {
+    try {
+      await socket.flush().timeout(const Duration(seconds: 3));
+    } catch (_) {
+      close();
+    } finally {
+      if (video) {
+        _videoWrite = false;
+      } else {
+        _audioWrites--;
+      }
+    }
+  }
+
   MqttRelay._(this.socket, this.topics, this.input, this.disconnected);
   final SecureSocket socket;
   final List<String> topics;

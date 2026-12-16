@@ -1,0 +1,395 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:ripplo/core/call_audio_engine.dart';
+import 'package:ripplo/core/call_video.dart';
+import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/data/app_database.dart';
+import 'package:ripplo/mesh/internet_routes.dart';
+import 'package:ripplo/mesh/mqtt_relay.dart';
+
+import 'core_msgs_test.dart' hide main;
+import 'internet_routes_test.dart' show Bus, StableMesh;
+import 'support/fixtures.dart' show fixturePng;
+
+class _Audio implements CallAudio {
+  late void Function(List<Uint8List>) capture;
+  final played = <int>[];
+  @override
+  Future<void> start(void Function(List<Uint8List>) callback) async =>
+      capture = callback;
+  void say(int value) => capture([
+    Uint8List.fromList([value, 1, 2]),
+  ]);
+  @override
+  void play(List<Uint8List> frames) => played.add(frames.first.first);
+  @override
+  void stop() {}
+  @override
+  Future<void> fallback() async {}
+  @override
+  void setMuted(bool muted) {}
+  @override
+  Map<String, Object?> stats() => {'mic': 1, 'out': 1, 'recv': played.length};
+}
+
+final _frame = Uint8List.fromList([
+  1,
+  ...img.encodeJpg(img.decodePng(fixturePng(320, 180))!, quality: 52),
+]);
+
+class _Camera implements CallCamera {
+  int starts = 0;
+  int stops = 0;
+  int? quality;
+  @override
+  Future<bool> permission() async => true;
+  @override
+  Future<void> start(bool front, {required bool hd}) async {
+    starts++;
+  }
+
+  @override
+  Future<Uint8List?> next(int level) async {
+    quality = level;
+    return _frame;
+  }
+
+  @override
+  Future<void> stop() async {
+    stops++;
+  }
+}
+
+void main() {
+  late Bus bus;
+  late User a, b;
+  late _Audio voiceA, voiceB;
+  late _Camera cameraA, cameraB;
+  final cores = <Core>[];
+  setUp(() {
+    nodes.clear();
+    cores.clear();
+    bus = Bus();
+    voiceA = _Audio();
+    voiceB = _Audio();
+    cameraA = _Camera();
+    cameraB = _Camera();
+  });
+  tearDown(() async {
+    for (final core in cores) {
+      await core.close();
+    }
+  });
+
+  Future<User> make(
+    String name,
+    _Audio voice,
+    _Camera camera,
+    RelayDial dial,
+  ) async {
+    final mesh = StableMesh();
+    final core = Core(
+      mesh: mesh,
+      raw: MemoryRawStore(),
+      notifier: (_) {},
+      timing: {
+        ...timing,
+        'netAck': 500,
+        'switchDelay': 35,
+        'callHold': 300,
+        'callRing': 8000,
+      },
+      relayDial: dial,
+      camera: camera,
+      audio: CoreAudio(
+        supported: () => true,
+        create: () async => voice,
+        ensureMic: () async {},
+      ),
+    );
+    cores.add(core);
+    await core.init();
+    await core.createProfile(name);
+    return User(mesh, core, core.state.profile!.ripploId, core.myInviteLink());
+  }
+
+  bool ready() =>
+      a.core.internet.callReady(b.id) && b.core.internet.callReady(a.id);
+  void network(User user, String kind, int generation) =>
+      user.mesh.emit('networkRoute', {'kind': kind, 'generation': generation});
+
+  Future<void> prepare({
+    RelayDial? dial,
+    bool enable = true,
+    List<String> addresses = const ['one.example:8883'],
+  }) async {
+    a = await make('Mara', voiceA, cameraA, dial ?? bus.dial);
+    b = await make('Ana', voiceB, cameraB, dial ?? bus.dial);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    a.mesh.offline = b.mesh.offline = true;
+    network(a, 'mobile', 1);
+    network(b, 'wifi', 1);
+    await a.core.setInternetRelays(b.id, addresses);
+    await b.core.setInternetRelays(a.id, addresses);
+    if (enable) {
+      await a.core.setInternetCalls(b.id, true);
+      await b.core.setInternetCalls(a.id, true);
+      await waitFor(ready, 5000);
+    } else {
+      await waitFor(
+        () =>
+            a.core.internet.status(b.id) == RelayStatus.online &&
+            b.core.internet.status(a.id) == RelayStatus.online,
+        5000,
+      );
+    }
+  }
+
+  Future<void> call() async {
+    await a.core.startCall(b.id);
+    await waitFor(() => b.state.call?.status == 'ringing', 3000);
+    expect(b.state.call!.dir, 'in');
+    await b.core.acceptCall();
+    await waitFor(
+      () =>
+          a.state.call?.status == 'active' && b.state.call?.status == 'active',
+      3000,
+    );
+  }
+
+  Future<void> exchange() async {
+    await call();
+    expect(a.state.call!['internetPath'], 'mobile');
+    expect(b.state.call!['internetPath'], 'internet');
+    expect(cameraA.starts + cameraB.starts, 0);
+    voiceA.say(7);
+    voiceB.say(8);
+    await waitFor(
+      () => voiceA.played.contains(8) && voiceB.played.contains(7),
+      3000,
+    );
+    a.core.calls.video!.toggle();
+    await waitFor(() => b.core.calls.video!.remote.value != null, 3000);
+    expect(b.core.calls.video!.remote.value, _frame);
+    expect(cameraA.quality, 1);
+    expect(cameraB.starts, 0);
+    b.core.calls.video!.toggle();
+    await waitFor(() => a.core.calls.video!.remote.value != null, 3000);
+    expect(a.core.calls.video!.remote.value, _frame);
+    a.core.calls.video!.toggleEconomy();
+    await waitFor(() => cameraA.quality == 2, 3000);
+    final id = b.state.call!.id;
+    network(b, 'mobile', 2);
+    await waitFor(
+      () => b.core.internet.path == InternetPath.mobile && ready(),
+      5000,
+    );
+    voiceB.say(9);
+    voiceA.say(10);
+    await waitFor(
+      () => voiceA.played.contains(9) && voiceB.played.contains(10),
+      3000,
+    );
+    expect(b.state.call!.id, id);
+    expect(a.state.outbox, isEmpty);
+    expect(b.state.outbox, isEmpty);
+    a.core.hangUp();
+    await waitFor(() => b.state.call?.status == 'ended', 2000);
+    expect(b.state.call?.reason, 'ended');
+    expect(cameraA.stops, 1);
+    expect(cameraB.stops, 1);
+  }
+
+  test('configured text relays need both call permissions', () async {
+    await prepare(enable: false);
+    expect(await codeOf(a.core.startCall(b.id)), 'call_no_link');
+    await a.core.setInternetCalls(b.id, true);
+    await waitFor(
+      () => a.core.internet.status(b.id) == RelayStatus.online,
+      3000,
+    );
+    expect(ready(), false);
+    expect(await codeOf(a.core.startCall(b.id)), 'call_no_link');
+    await b.core.setInternetCalls(a.id, true);
+    await waitFor(ready, 3000);
+    expect((await a.core.db.get('relays', b.id) as Map)['calls'], true);
+    await a.core.setInternetCalls(b.id, false);
+    await waitFor(
+      () => a.core.internet.status(b.id) == RelayStatus.online,
+      3000,
+    );
+    expect(ready(), false);
+    expect(await a.core.db.get('relays', b.id), ['one.example:8883']);
+    final text = await a.core.sendText(b.id, 'Text only');
+    await waitFor(() => text.status == 'delivered', 3000);
+  });
+
+  test(
+    'two-way media and hangup survive a network generation change',
+    () async {
+      await prepare();
+      await exchange();
+    },
+  );
+
+  test(
+    'forged, replayed and previous session frames cannot restart playback',
+    () async {
+      await prepare();
+      await call();
+      await pause(40);
+      bus.packets.clear();
+      bus.duplicate = true;
+      voiceA.say(21);
+      await waitFor(() => voiceB.played.isNotEmpty, 2000);
+      final old = bus.packets.first;
+      bus.duplicate = false;
+      bus.tamper = true;
+      voiceA.say(22);
+      await pause(60);
+      bus.tamper = false;
+      expect(voiceB.played, [21]);
+      network(b, 'none', 2);
+      await waitFor(
+        () => b.core.internet.status(a.id) == RelayStatus.offline,
+        1000,
+      );
+      network(b, 'mobile', 3);
+      await waitFor(ready, 4000);
+      bus.clients
+          .firstWhere((w) => w.topics.contains(old.topic))
+          .input(old.topic, old.body);
+      voiceA.say(23);
+      await waitFor(() => voiceB.played.contains(23), 2000);
+      expect(voiceB.played, [21, 23]);
+      b.core.internet.restrictToRadio(true);
+      voiceA.say(24);
+      await pause(80);
+      expect(voiceB.played, [21, 23]);
+      expect(b.core.internet.callReady(a.id), false);
+    },
+  );
+
+  test(
+    'direct call continues over relay after losing the local neighbor',
+    () async {
+      await prepare();
+      a.mesh.offline = b.mesh.offline = false;
+      connect(a.mesh, b.mesh);
+      await waitFor(
+        () =>
+            a.core.neighborOf(b.id, null) != null &&
+            b.core.neighborOf(a.id, null) != null,
+        3000,
+      );
+      await call();
+      expect(a.state.call!['internetPath'], isNull);
+      final callId = a.state.call!.id;
+      voiceA.say(42);
+      await waitFor(() => voiceB.played.contains(42), 2000);
+      a.mesh.offline = b.mesh.offline = true;
+      for (final pair in [(a, b), (b, a)]) {
+        pair.$1.mesh.neighbors.clear();
+        pair.$1.core.onNeighbor({
+          'node': pair.$2.mesh.node,
+          'medium': 'lan',
+          'up': false,
+          'kbps': 0,
+        });
+      }
+      voiceB.say(44);
+      voiceA.say(45);
+      await waitFor(
+        () => voiceA.played.contains(44) && voiceB.played.contains(45),
+        2500,
+      );
+      await waitFor(() => a.state.call?['internetPath'] == 'mobile', 2000);
+      expect(a.state.call!.id, callId);
+      expect(a.core.calls.video!.economy, true);
+    },
+  );
+
+  test(
+    'backup relay carries media when the primary silently drops the offer',
+    () async {
+      await prepare(addresses: ['one.example:8883', 'two.example:8883']);
+      await pause(80);
+      bus.drop.add('one.example:8883');
+      await call();
+      bus.packets.clear();
+      voiceA.say(33);
+      voiceB.say(34);
+      await waitFor(
+        () => voiceA.played.contains(34) && voiceB.played.contains(33),
+        2000,
+      );
+      expect(bus.packets.map((packet) => packet.address).toSet(), {
+        'two.example:8883',
+      });
+    },
+  );
+
+  test(
+    'enabled Internet video takes precedence over Bluetooth and stops in radio-only mode',
+    () async {
+      await prepare();
+      for (final pair in [(a, b), (b, a)]) {
+        pair.$1.core.onNeighbor({
+          'node': pair.$1.core.nodeOf(pair.$2.id),
+          'medium': 'l2cap',
+          'up': true,
+          'kbps': 300,
+        });
+      }
+      await call();
+      expect(a.state.call!['internetPath'], 'mobile');
+      a.core.calls.video!.toggle();
+      await waitFor(() => b.core.calls.video!.remote.value != null, 2000);
+      a.core.internet.restrictToRadio(true);
+      await waitFor(() => cameraA.stops == 1, 2000);
+      expect(a.core.internet.callReady(b.id), false);
+    },
+  );
+
+  test(
+    'saving unchanged addresses preserves consent but replacing them clears it',
+    () async {
+      await prepare();
+      await a.core.setInternetRelays(b.id, ['ONE.example']);
+      expect(a.core.internet.callsEnabled(b.id), true);
+      await a.core.setInternetRelays(b.id, ['different.example']);
+      expect(a.core.internet.callsEnabled(b.id), false);
+      expect(await a.core.db.get('relays', b.id), ['different.example:8883']);
+    },
+  );
+
+  test('a declined internet call never starts media', () async {
+    await prepare();
+    await a.core.startCall(b.id);
+    await waitFor(() => b.state.call?.status == 'ringing', 3000);
+    b.core.hangUp();
+    await waitFor(() => a.state.call?.reason == 'declined', 1500);
+    expect(cameraA.starts + cameraB.starts, 0);
+  });
+
+  final ca = Platform.environment['MESSENGER_TEST_CA'];
+  if (ca != null) {
+    test(
+      'real local Mosquitto TLS carries both media streams and reconnects',
+      () async {
+        final context = SecurityContext(withTrustedRoots: false)
+          ..setTrustedCertificates(ca);
+        await prepare(
+          dial: (addr, topics, input, down) =>
+              MqttRelay.connect(addr, topics, input, down, context: context),
+          addresses: ['127.0.0.1:18660'],
+        );
+        await exchange();
+      },
+    );
+  }
+}

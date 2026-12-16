@@ -68,6 +68,7 @@ class _Call {
   bool fellBack = false;
   String? node;
   int goneAt = 0;
+  int preferRelayUntil = 0;
 }
 
 class Calls {
@@ -83,6 +84,7 @@ class Calls {
     this.ensureMic = _noMic,
     this.camera,
     this.sendVideo,
+    this.onStall,
     this.path,
     Map<String, int> timing = const {},
   }) : _t = {..._defaultTiming, ...timing};
@@ -99,10 +101,22 @@ class Calls {
   final Map<String, int> _t;
   _Call? _cur;
   final CallCamera? camera;
+  final void Function(String peer)? onStall;
   final Future<bool> Function(String peer, Uint8List packet, String? node)?
   sendVideo;
   final CallPath? Function(String peer, String? node)? path;
   CallVideo? get video => _cur?.video;
+  final _recentOffers = <String, int>{};
+
+  bool prefersRelay(String id) {
+    final c = _cur;
+    return c != null && c.peer == id && js.now() < c.preferRelayUntil;
+  }
+
+  String? _internetPath(_Call c) {
+    final link = path?.call(c.peer, c.node);
+    return isInternetCall(link) ? link!.medium : null;
+  }
 
   static Future<void> _noMic() async {}
 
@@ -159,6 +173,7 @@ class Calls {
     }
     if (state.call?.muted == true) c.audio!.setMuted(true);
     c.live = true;
+    if (c.preferRelayUntil > 0) c.preferRelayUntil = js.now() + 6000;
     if (c.videoCapable) {
       c.video = CallVideo(
         camera!,
@@ -167,6 +182,7 @@ class Calls {
         () => _quality(c).level,
         hd: c.hd,
         speed: () => path?.call(c.peer, c.node)?.kbps ?? 0,
+        internet: () => _internetPath(c),
       );
     }
     c.lastRx = js.now();
@@ -235,6 +251,7 @@ class Calls {
     if (c.bitrate != 0 && improving && ++c.stable < 3) {
       final video = c.video;
       if (video != null) video.tick(video.level);
+      _set({'internetPath': _internetPath(c)});
       return;
     }
     c.stable = 0;
@@ -245,6 +262,7 @@ class Calls {
     _set({
       'audioRate': q.bitrate,
       'videoLevel': q.level,
+      'internetPath': _internetPath(c),
       if (q.level > 0 && state.call?['videoProblem'] == 'callVideoNetwork')
         'videoProblem': null,
     });
@@ -253,6 +271,11 @@ class Calls {
   void _tick(_Call c) {
     if (!c.live) return;
     final now = js.now();
+    // Android may leave a stale LAN neighbor visible for a few seconds.
+    if (now - c.lastRx >= 2000 && now >= c.preferRelayUntil) {
+      if (_internetPath(c) != null) onStall?.call(c.peer);
+      c.preferRelayUntil = now + 6000;
+    }
     final present = hasNeighbor(c.peer, c.node);
     if (!present && c.goneAt == 0) c.goneAt = now;
     if (now - c.lastRx >= (c.heard ? _t['silence']! : _t['first']!) ||
@@ -316,6 +339,7 @@ class Calls {
       'peer': peer,
       'dir': 'out',
       'status': 'ringing',
+      'internetPath': _internetPath(c),
       'muted': false,
       'startedAt': 0,
       'id': c.idB64,
@@ -341,7 +365,11 @@ class Calls {
     );
   }
 
-  Future<void> _onOffer(String f, Map<String, Object?> msg) async {
+  Future<void> _onOffer(
+    String f,
+    Map<String, Object?> msg,
+    bool viaRelay,
+  ) async {
     final id = _decode(msg['id'], _idLen);
     final raw = _decode(msg['key'], _keyLen);
     if (id == null || raw == null) return;
@@ -349,6 +377,14 @@ class Calls {
     if (js.isFiniteNum(ts) && js.now() - (ts as num) > _t['stale']!) return;
     final cur = _cur;
     if (cur != null && msg['id'] == cur.idB64) return;
+    final now = js.now();
+    _recentOffers.removeWhere((_, at) => now - at > _t['stale']!);
+    final token = '$f.${b64(id)}';
+    if (_recentOffers.containsKey(token)) return;
+    if (_recentOffers.length >= 128) {
+      _recentOffers.remove(_recentOffers.keys.first);
+    }
+    _recentOffers[token] = now;
     if (cur != null || !supported()) {
       js.fire(
         signal(f, {'t': 'call', 'k': 'decline', 'id': msg['id'], 'r': 'busy'}),
@@ -356,6 +392,7 @@ class Calls {
       return;
     }
     final c = _Call(f, 1, id);
+    if (viaRelay) c.preferRelayUntil = js.now() + 60000;
     c.videoCapable = camera != null && msg['video'] == 1;
     c.hd = c.videoCapable && msg['hd'] == 1;
     _cur = c;
@@ -363,6 +400,7 @@ class Calls {
       'peer': f,
       'dir': 'in',
       'status': 'ringing',
+      'internetPath': _internetPath(c),
       'muted': false,
       'startedAt': 0,
       'id': c.idB64,
@@ -375,12 +413,17 @@ class Calls {
     );
   }
 
-  Future<void> onSignal(String f, Map<String, Object?> msg) async {
+  Future<void> onSignal(
+    String f,
+    Map<String, Object?> msg, {
+    bool viaRelay = false,
+  }) async {
     final k = msg['k'];
-    if (k == 'offer') return _onOffer(f, msg);
+    if (k == 'offer') return _onOffer(f, msg, viaRelay);
     final c = _cur;
     if (c == null || c.peer != f || msg['id'] != c.idB64) return;
     if (k == 'accept' && c.role == 0 && _ringing) {
+      if (viaRelay) c.preferRelayUntil = js.now() + 6000;
       c.videoCapable = camera != null && msg['video'] == 1;
       c.hd = c.videoCapable && msg['hd'] == 1;
       await _begin(c);
@@ -418,9 +461,16 @@ class Calls {
     }
   }
 
-  Future<void> onMedia(Uint8List bytes, String? node) async {
+  Future<void> onMedia(
+    Uint8List bytes,
+    String? node, {
+    String? relayPeer,
+    bool Function()? active,
+  }) async {
     final c = _cur;
-    if (c == null || !c.live) return;
+    if (c == null || !c.live || (relayPeer != null && relayPeer != c.peer)) {
+      return;
+    }
     if (bytes.isNotEmpty && bytes.first == videoTag) {
       if (!c.videoCapable || bytes.length > 60030) return;
       try {
@@ -430,7 +480,9 @@ class Calls {
           3 - c.role,
           Uint8List.sublistView(bytes, 1),
         );
-        if (c.live) c.video?.receive(image.seq, image.plain);
+        if (c.live && active?.call() != false) {
+          c.video?.receive(image.seq, image.plain);
+        }
       } catch (_) {}
       return;
     }
@@ -440,7 +492,11 @@ class Calls {
     } catch (_) {
       return;
     }
-    if (!identical(_cur, c) || opened.seq <= c.lastSeq) return;
+    if (!identical(_cur, c) ||
+        active?.call() == false ||
+        opened.seq <= c.lastSeq) {
+      return;
+    }
     List<Uint8List> frames;
     try {
       frames = unpackFrames(opened.plain);

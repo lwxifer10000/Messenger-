@@ -9,9 +9,11 @@ import 'support/pump_screen.dart';
 void main() {
   setUpAll(setUpGoldens);
   final saved = <List<String>>[];
+  final calls = <bool>[];
   setUp(() {
     locale.value = 'ro';
     saved.clear();
+    calls.clear();
   });
   Future<void> panel(WidgetTester tester, {bool active = false}) async {
     await pumpScreen(
@@ -26,6 +28,7 @@ void main() {
               ContactInternet(
                 status: active ? RelayStatus.online : RelayStatus.off,
                 endpoints: active ? ['relay.example.org:8883'] : [],
+                onCallsChanged: (v) async => calls.add(v),
                 apply: (v) async {
                   saved.add(v);
                 },
@@ -73,6 +76,18 @@ void main() {
     await tester.pump();
     expect(saved.single, ['host.example:8883', 'backup.example:8886']);
   });
+  testWidgets('active text relays require a separate call opt-in', (
+    tester,
+  ) async {
+    await panel(tester, active: true);
+    expect(find.text(t('netCallsOff')), findsOneWidget);
+    expect(calls, isEmpty);
+    await tester.tap(find.byType(RSwitch));
+    await tester.pump();
+    expect(calls, [true]);
+    expect(saved, isEmpty);
+  });
+
   testWidgets('can disable and forget configured endpoints', (tester) async {
     await panel(tester, active: true);
     expect(find.text(t('net_online')), findsOneWidget);
