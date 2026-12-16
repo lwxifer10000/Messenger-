@@ -88,6 +88,7 @@ class RipploMeshPlugin :
     private var backupEngine: BackupEngine? = null
     private lateinit var engine: MeshEngine
     private lateinit var context: Context
+    private lateinit var routeWatch: DefaultRouteWatch
 
     @Volatile
     private var drained = false
@@ -190,6 +191,10 @@ class RipploMeshPlugin :
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
         live = this
+        routeWatch = DefaultRouteWatch(context) { generation, kind, validated ->
+            emit("networkRoute", JSONObject().put("generation", generation)
+                .put("kind", kind).put("validated", validated))
+        }
         engine = MeshEngine.get(context)
         engine.setListener(this)
         Diag.sink = Diag.StageSink { medium, node, stage, detail ->
@@ -214,6 +219,7 @@ class RipploMeshPlugin :
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        routeWatch.stop()
         methods?.setMethodCallHandler(null)
         methods = null
         events?.setStreamHandler(null)
@@ -269,11 +275,13 @@ class RipploMeshPlugin :
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         sink = events
+        routeWatch.start()
         if (pendingOpen != null) emit("open", JSONObject())
         if (pendingShare != null) emit("share", JSONObject())
     }
 
     override fun onCancel(arguments: Any?) {
+        routeWatch.stop()
         sink = null
     }
 
@@ -698,6 +706,7 @@ class RipploMeshPlugin :
 
     private fun setLoraOnly(call: Call) {
         engine.setLoraOnly(call.getBoolean("enabled", false))
+        emit("radioOnly", JSONObject().put("enabled", engine.loraOnly()))
         call.resolve()
     }
 
@@ -709,6 +718,8 @@ class RipploMeshPlugin :
                 return
             }
             engine.start(self, call.getBoolean("background", true), true)
+            routeWatch.start()
+            emit("radioOnly", JSONObject().put("enabled", engine.loraOnly()))
             val r = JSONObject()
             r.put("nodeTag", engine.nodeTag())
             call.resolve(r)
@@ -724,7 +735,7 @@ class RipploMeshPlugin :
 
     private fun send(call: Call) {
         try {
-            val n = engine.sendFromJs(b64(call.getString("packet", "")))
+            val n = engine.sendFromJs(b64(call.getString("packet", "")), call.getString("via"))
             val r = JSONObject()
             r.put("neighbors", n)
             call.resolve(r)

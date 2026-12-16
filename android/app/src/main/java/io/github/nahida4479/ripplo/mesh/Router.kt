@@ -1,5 +1,7 @@
 package io.github.nahida4479.ripplo.mesh
 
+import io.github.nahida4479.ripplo.transport.lora.LoraLink
+
 internal class Router(private val host: Host, private val selfTag: ByteArray) {
     interface Host {
         fun send(to: String, p: Packet): Boolean
@@ -20,6 +22,7 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
 
     companion object {
         const val SELF = "self"
+        private val RADIO = Packet.hex(LoraLink.TAG)
         private const val EXPIRY_MS = 10 * 60 * 1000L
         private const val SEEN_CAP = 20000
     }
@@ -34,7 +37,7 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
     }
 
     @Synchronized
-    fun onPacket(p: Packet, from: String): Int {
+    fun onPacket(p: Packet, from: String, via: String? = null): Int {
         expire()
         val id = Packet.hex(p.id)
         val dest = Packet.hex(p.dest)
@@ -69,8 +72,23 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
                 val q = p.copy()
                 if (!fromSelf) q.hops = minOf(p.hops + 1, 255)
                 val route = if (p.type == Packet.DATA) routes[dest] else null
-                val nb = host.neighbors()
-                val only = if (fromSelf && p.type == Packet.DATA) host.onlyVia() else null
+                // A local direct choice overrides an old learned route. Never
+                // fan out a pinned send if its link vanished during encryption.
+                val outgoing = fromSelf && p.type == Packet.DATA
+                val choice = if (outgoing) via else null
+                val forced = if (outgoing) host.onlyVia() else null
+                // A concurrent switch to radio-only must not redirect local
+                // data (especially file chunks) onto the radio.
+                if (forced != null && choice != null && choice != "radio") {
+                    deadEnd(id)
+                    return 0
+                }
+                val only = forced ?: when (choice) {
+                    "local", null -> null
+                    "radio" -> RADIO
+                    else -> choice
+                }
+                val nb = host.neighbors().filter { only != null || choice != "local" || it != RADIO }
                 val targets = when {
                     only != null -> nb.filter { it == only }
                     route != null && nb.contains(route.n) && route.n != from -> listOf(route.n)

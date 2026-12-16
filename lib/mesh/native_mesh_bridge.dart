@@ -336,8 +336,14 @@ Map<String, Object?> _inbound(Map<String, Object?> e) => {
   'from': e['from'],
 };
 
+/// Restricts the first hop to a known neighbor, the local mesh, or the radio.
+abstract interface class RoutedMesh {
+  Future<int> sendVia(Uint8List packet, String via);
+}
+
 class MeshBridge
     implements
+        RoutedMesh,
         Mesh,
         TextRadio,
         ChannelRadio,
@@ -451,6 +457,14 @@ class MeshBridge
   Future<String> start(Uint8List selfTag) async =>
       _map(await _call('start', {'selfTag': b64(selfTag)}))['nodeTag']
           as String;
+
+  @override
+  Future<int> sendVia(Uint8List packet, String via) async =>
+      (_map(
+                await _call('send', {'packet': b64(packet), 'via': via}),
+              )['neighbors']
+              as num)
+          .toInt();
 
   @override
   Future<int> send(Uint8List packet) async =>

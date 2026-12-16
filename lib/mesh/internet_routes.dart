@@ -13,7 +13,9 @@ typedef RelayReceiver =
       bool Function() active,
     );
 
-enum RelayStatus { off, connecting, retry, waiting, online }
+enum RelayStatus { off, offline, switching, connecting, retry, waiting, online }
+
+enum InternetPath { unknown, none, wifi, mobile, vpn, other }
 
 /// A TLS socket is shared only by contacts on the same configured endpoint.
 /// Each contact and direction uses a separate opaque topic and envelope key.
@@ -23,6 +25,7 @@ class InternetRoutes {
     required this.wake,
     required this.changed,
     this.dial = MqttRelay.connect,
+    this.switchDelay = const Duration(milliseconds: 650),
     this.receiptTimeout = const Duration(seconds: 12),
   });
   final RelayReceiver receive;
@@ -33,6 +36,58 @@ class InternetRoutes {
   final _brokers = <String, _Broker>{};
   final _routes = <String, List<_Peer>>{};
   bool _closed = false;
+  final Duration switchDelay;
+  Timer? _switch;
+  int _generation = -1;
+  InternetPath _path = InternetPath.unknown;
+  InternetPath get path => _path;
+  bool _radioOnly = false;
+  bool get radioOnly => _radioOnly;
+  bool get _offline => _radioOnly || _path == InternetPath.none;
+  bool get _ready => !_closed && !_offline && _switch == null;
+
+  // Android can replace one Wi-Fi network with another of the same kind.
+  // Never reuse sockets, presence or receipts across these generations.
+  void networkChanged(Map<String, Object?> event) {
+    final g = event['generation'], kind = event['kind'];
+    if (_closed || g is! int || g <= _generation) return;
+    final path = InternetPath.values.where((k) => k.name == kind).firstOrNull;
+    if (path == null) return;
+    _generation = g;
+    _path = path;
+    _rebind();
+  }
+
+  void restrictToRadio(bool enabled) {
+    if (_closed || _radioOnly == enabled) return;
+    _radioOnly = enabled;
+    _rebind();
+  }
+
+  void _rebind() {
+    _switch?.cancel();
+    _switch = null;
+    for (final broker in _brokers.values) {
+      broker.stop();
+      broker._failures = 0;
+    }
+    if (!_offline && _brokers.isNotEmpty) {
+      _switch = Timer(switchDelay, () {
+        _switch = null;
+        if (!_ready) return;
+        for (final broker in _brokers.values) {
+          broker.schedule();
+        }
+        changed();
+      });
+    }
+    changed();
+  }
+
+  Set<String> get onlineContacts => {
+    for (final id in _routes.keys)
+      if (status(id) == RelayStatus.online) id,
+  };
 
   List<String> addresses(String id) => [
     for (final p in _routes[id] ?? const <_Peer>[]) p.broker.address.toString(),
@@ -40,6 +95,8 @@ class InternetRoutes {
   RelayStatus status(String id) {
     final paths = _routes[id];
     if (paths == null) return RelayStatus.off;
+    if (_offline) return RelayStatus.offline;
+    if (_switch != null) return RelayStatus.switching;
     if (paths.any((p) => p.online)) return RelayStatus.online;
     if (paths.any((p) => p.broker.wire != null)) return RelayStatus.waiting;
     if (paths.any((p) => p.broker.retry != null)) return RelayStatus.retry;
@@ -94,6 +151,7 @@ class InternetRoutes {
 
   void close() {
     _closed = true;
+    _switch?.cancel();
     for (final b in _brokers.values) {
       b.stop();
     }
@@ -124,7 +182,8 @@ class _Broker {
   }
 
   void schedule() {
-    scheduled = Timer(Duration.zero, _connect);
+    scheduled?.cancel();
+    if (owner._ready) scheduled = Timer(Duration.zero, _connect);
   }
 
   void _down(int gen) {
@@ -137,6 +196,7 @@ class _Broker {
 
   Future<void> _connect() async {
     retry = null;
+    if (!owner._ready) return;
     final gen = ++_epoch;
     owner.changed();
     try {

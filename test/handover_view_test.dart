@@ -1,0 +1,93 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/core/app_state.dart';
+import 'package:ripplo/mesh/internet_routes.dart';
+import 'package:ripplo/translations.dart';
+import 'package:ripplo/ui/components/contact_internet.dart';
+import 'package:ripplo/ui/views/conversation_view.dart';
+import 'support/fixtures.dart';
+import 'support/pump_screen.dart';
+
+void main() {
+  setUpAll(setUpGoldens);
+  setUp(() => locale.value = 'ro');
+  testWidgets('relay panel distinguishes a switch, offline and radio only', (
+    tester,
+  ) async {
+    for (final (status, path, only, label) in [
+      (RelayStatus.switching, InternetPath.mobile, false, 'net_switching'),
+      (RelayStatus.online, InternetPath.wifi, false, 'net_online'),
+      (RelayStatus.offline, InternetPath.none, false, 'net_offline'),
+      (RelayStatus.offline, InternetPath.mobile, true, 'netRadioOnly'),
+    ]) {
+      await pumpScreen(
+        tester,
+        ContactInternet(
+          status: status,
+          path: path,
+          radioOnly: only,
+          endpoints: const ['relay.example.org:8883'],
+          apply: (_) async {},
+        ),
+        theme: Brightness.dark,
+      );
+      expect(find.text(t(label)), findsOneWidget);
+      expect(
+        find.textContaining('Rețea · '),
+        only || path == InternetPath.none ? findsNothing : findsOneWidget,
+      );
+    }
+  });
+  testWidgets('individual messages retain the successful route', (
+    tester,
+  ) async {
+    final sc = scene('chat-empty');
+    final id = sc.id!;
+    final s = sc.state;
+    s.devCrypto = false;
+    s.contact(id)!.verification = 'qr';
+    s.chats.firstWhere((x) => x.id == id).name = 'Mara';
+    s.neighbors.add(
+      Neighbor(
+        s.map({
+          'node': 'test-peer',
+          'medium': 'ble',
+          'card': {'id': id},
+        }),
+      ),
+    );
+    final rows = [
+      ('wifi', 'Am luat harta. Pornim?'),
+      (null, 'Da, te aștept la pod.'),
+      ('mobile', 'Am ieșit din cabană.'),
+      ('radio', 'Sunt pe potecă, lângă izvor.'),
+      (null, 'Te văd!'),
+      ('bluetooth', 'Vin spre tine.'),
+    ];
+    s.messages[id] = s.list<Msg>([
+      for (final (i, (route, text)) in rows.indexed)
+        {
+          'id': 'example-$i',
+          'chatId': id,
+          'from': route == null ? id : 'me',
+          'ts': sc.nowMs - (rows.length - i) * 120000,
+          'status': route == null ? 'received' : 'delivered',
+          'delivered': 1,
+          'total': 1,
+          'deliveryRoute': route,
+          'text': text,
+        },
+    ]);
+    await pumpScreen(
+      tester,
+      ChatView(id: id, state: s, live: false, typingFreeze: Duration.zero),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    expect(find.text('Verificat · Bluetooth'), findsOneWidget);
+    for (final path in ['Wi-Fi', 'date mobile', 'LoRa', 'Bluetooth']) {
+      expect(find.text('Livrat prin $path'), findsOneWidget);
+    }
+    await expectGolden(tester, 'messenger', 'handover', Brightness.dark);
+  });
+}

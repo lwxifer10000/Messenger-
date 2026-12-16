@@ -4,15 +4,29 @@ import '../../mesh/mqtt_relay.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
 
+String? routeName(Object? code) => switch (code) {
+  'mobile' => t('routeMobile'),
+  'wifi' => t('routeWifi'),
+  'vpn' => t('routeVpn'),
+  'bluetooth' => t('routeBluetooth'),
+  'localWifi' => t('routeLocalWifi'),
+  'radio' => t('routeRadio'),
+  _ => null,
+};
+
 /// Editing a form never initiates traffic. Only Apply saves an endpoint.
 class ContactInternet extends StatefulWidget {
   const ContactInternet({
     super.key,
     required this.status,
+    this.path = InternetPath.unknown,
+    this.radioOnly = false,
     required this.endpoints,
     required this.apply,
   });
   final RelayStatus status;
+  final InternetPath path;
+  final bool radioOnly;
   final List<String> endpoints;
   final Future<void> Function(List<String>) apply;
   @override
@@ -71,6 +85,7 @@ class _ContactInternetState extends State<ContactInternet> {
   Widget build(BuildContext context) {
     final c = context.rc;
     final active = widget.status != RelayStatus.off;
+    final path = routeName(widget.path.name);
     final tint = switch (widget.status) {
       RelayStatus.online => c.ok,
       RelayStatus.retry => c.warn,
@@ -94,7 +109,14 @@ class _ContactInternetState extends State<ContactInternet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         RLabel(t('netTitle')),
-                        RHint(t('net_${widget.status.name}'), color: tint),
+                        RHint(
+                          active && widget.radioOnly
+                              ? t('netRadioOnly')
+                              : t('net_${widget.status.name}'),
+                          color: tint,
+                        ),
+                        if (active && !widget.radioOnly && path != null)
+                          RHint(t('routeCurrent', {'path': path})),
                       ],
                     ),
                   ),
@@ -104,6 +126,7 @@ class _ContactInternetState extends State<ContactInternet> {
                 if (active)
                   for (final addr in widget.endpoints)
                     RMono(addr, color: c.text2),
+                if (active && !widget.radioOnly) RHint(t('netHandover')),
                 if (!active) RHint(t('netSummary')),
                 RBtn(
                   block: true,

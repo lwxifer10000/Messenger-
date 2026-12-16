@@ -21,6 +21,7 @@ import '../../translations.dart';
 import '../../data/attachment_file_cache.dart';
 import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
+import '../components/contact_internet.dart' show routeName;
 import '../components/chat_document.dart';
 import '../components/chat_tools.dart';
 import '../components/radar.dart';
@@ -545,18 +546,25 @@ class ChatViewState extends State<ChatView> {
           : <Object?>[hit];
       final out = <String>[];
       for (final l in list) {
+        final medium = l is Map ? l['medium'] : null;
         final s = isCodedLink(l)
             ? 'BLE Coded'
-            : '${l is Map ? l['medium'] : null}'.toUpperCase();
+            : switch (medium) {
+                'ble' || 'l2cap' => t('routeBluetooth'),
+                _ => '$medium'.toUpperCase(),
+              };
         if (!out.contains(s)) out.add(s);
       }
       return out.join(' + ');
     }
-    if (widget.live &&
-        Platform.isAndroid &&
-        c != null &&
-        api.core.internet.status(c.id) == RelayStatus.online) {
-      return t('netVia');
+    if (widget.live && Platform.isAndroid && c != null) {
+      final routes = api.core.internet;
+      final status = routes.status(c.id);
+      if (status == RelayStatus.switching) return t('net_switching');
+      if (status == RelayStatus.online) {
+        final path = routeName(routes.path.name);
+        return path == null ? t('netVia') : t('routeText', {'path': path});
+      }
     }
     if (c != null && c.loraAt > 0 && js.now() - c.loraAt < 30 * 60000) {
       return t('viaLora');
@@ -583,7 +591,12 @@ class ChatViewState extends State<ChatView> {
     if (isGroup) return t('members', {'n': (chat?.members?.length ?? 0) + 1});
     final c = contact;
     final ok = c != null && c.verification != 'none';
-    return '${ok ? '✓ ${t('verified')}' : '⚠ ${t('notVerified')}'} · ${routeLine() ?? t('outOfRange')}';
+    final route = routeLine();
+    // Keep longer connection names readable in the narrow header.
+    if (ok && route != null && route.length > 8) {
+      return '${t('verified')} · $route';
+    }
+    return '${ok ? '✓ ${t('verified')}' : '⚠ ${t('notVerified')}'} · ${route ?? t('outOfRange')}';
   }
 
   String? get banner {
@@ -641,8 +654,10 @@ class ChatViewState extends State<ChatView> {
     if (g != null && (m.status == 'delivered' || m.status == 'out_of_range')) {
       return g;
     }
-    if (m.status == 'delivered' && m['viaInternet'] == true) {
-      return t('netDelivered');
+    if (m.status == 'delivered' && !isGroup) {
+      final path = routeName(m['deliveryRoute']);
+      if (path != null) return t('routeDelivered', {'path': path});
+      if (m['viaInternet'] == true) return t('netDelivered');
     }
     final hops = (m['hops'] as num?) ?? 0;
     return m.status == 'delivered' && hops > 1

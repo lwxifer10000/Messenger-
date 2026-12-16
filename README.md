@@ -1,12 +1,13 @@
-# Messenger 0.66.0
+# Messenger 0.66.1
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.0) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.1) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.66.0 adaugă o rută opțională prin internet pentru texte și locații, cu relee MQTT alese pentru fiecare contact. Testele au folosit contacte și stații simulate. Instalarea și comunicarea pe dispozitive fizice rămân de verificat.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.66.1 reia trimiterea când se schimbă conexiunea și afișează ruta de livrare în conversațiile individuale. Testele au folosit contacte și stații simulate. Instalarea și comunicarea pe dispozitive fizice rămân de verificat.
 
 <p>
+<img src="test/goldens/messenger-handover-dark.png" width="270" alt="Mesaje de test livrate prin Wi-Fi, date mobile, LoRa și Bluetooth">
 <img src="test/goldens/messenger-relays-dark.png" width="270" alt="Activarea opțională a releelor pentru un contact de test">
 <img src="test/goldens/messenger-documents-dark.png" width="270" alt="Transfer de documente într-o conversație simulată">
 <img src="test/goldens/meshtastic-power-dark.png" width="270" alt="Reconectare Meshtastic și căutare economică cu date simulate">
@@ -21,13 +22,17 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.0](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.0/Messenger-v0.66.0.apk) · [Ghidul versiunii](VERSIUNE-0.66.0.md)
+[Descarcă APK-ul 0.66.1](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.1/Messenger-v0.66.1.apk) · [Ghidul versiunii](VERSIUNE-0.66.1.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Schimbarea conexiunii în timpul conversației
+
+Messenger preferă legătura directă. Dacă ai configurat relee pentru contact, aplicația le reconectează când Android trece de pe Wi-Fi pe date mobile sau invers. Când revine stația Meshtastic, aplicația poate reîncerca un text către un contact confirmat și văzut recent prin LoRa. Vezi [cum se alege ruta și ce se întâmplă cu mesajele în curs](VERSIUNE-0.66.1.md).
 
 ## Internet prin Wi-Fi și date mobile
 

@@ -29,6 +29,7 @@ import 'app_state.dart';
 
 part 'messenger_messages.dart';
 part 'messenger_internet.dart';
+part 'messenger_handover.dart';
 part 'messenger_transfers.dart';
 part 'messenger_contacts.dart';
 
@@ -61,6 +62,9 @@ const defaultTiming = <String, int>{
   'chunkAck': 20000,
   'fileCheck': 12000,
   'netAck': 12000,
+  'switchDelay': 650,
+  'localAck': 6000,
+  'radioGrace': 3500,
   'tries': 4,
   'retry': 2000,
   'resend': 15000,
@@ -281,6 +285,7 @@ abstract class _Base {
   ObsList<Person>? peopleBase;
   DiscoverRound? discover;
   final loaded = <String>{};
+  final _firstHops = <String, String>{};
   final waits = <String, ({Completer<TxResult> done, Timer timer})>{};
   final proofs =
       <String, ({String node, void Function(Uint8List mac) resolve})>{};
@@ -532,7 +537,8 @@ abstract class _Base {
       dial: relayDial ?? MqttRelay.connect,
       receiptTimeout: Duration(milliseconds: tm('netAck')),
       receive: _relayInput,
-      changed: state.touch,
+      switchDelay: Duration(milliseconds: tm('switchDelay')),
+      changed: _routesChanged,
       wake: (id) {
         resendFor(id);
         if (unsends.isNotEmpty) fire(flushUnsends());
@@ -646,6 +652,13 @@ abstract class _Base {
       ),
     );
     unsubs.add(mesh.on('neighbor', onNeighbor));
+    unsubs.add(mesh.on('networkRoute', internet.networkChanged));
+    unsubs.add(
+      mesh.on(
+        'radioOnly',
+        (e) => internet.restrictToRadio(e['enabled'] == true),
+      ),
+    );
     unsubs.add(mesh.on('loraReach', (e) => onLoraReach('${e['dest']}')));
     unsubs.add(mesh.on('opened', (rec) => enqueue(() => handleOpened(rec))));
     await mesh.start(me.tag);
@@ -679,10 +692,9 @@ abstract class _Base {
       u();
     }
     unsubs = [];
-    for (final w in waits.values) {
-      w.timer.cancel();
+    for (final id in waits.keys.toList()) {
+      settle(id, txFail);
     }
-    waits.clear();
     for (final tt in typingTimers.values) {
       tt.cancel();
     }
@@ -698,8 +710,13 @@ abstract class _Base {
       'neighbor ${up ? 'up ' : 'down '}${cut(node, 0, 8)} $medium ${kbps}kbps',
     );
     final i = state.neighbors.indexWhere((n) => n.node == node);
+    final previous = i >= 0 ? state.neighbors[i] : null;
+    final changed = previous != null && previous.medium != medium;
     if (!up) {
       if (i >= 0) state.neighbors.removeAt(i);
+      _releaseHop(node);
+      if (previous?.lora == true) _releaseHop('radio');
+      _considerRadio();
       helloCards.remove(node);
       greeted.remove(node);
       bridges.remove(node);
@@ -712,6 +729,13 @@ abstract class _Base {
     if (i >= 0) {
       final n = state.neighbors[i];
       n['medium'] = medium;
+      if (changed) {
+        n.remove('links');
+        _releaseHop(node);
+        final card = n['card'];
+        final id = card is Map ? card['id'] : null;
+        if (id is String && !lora) resendFor(id);
+      }
       if (lora) {
         n['lora'] = true;
         n['name'] = e['name'] as String? ?? '';
@@ -737,10 +761,12 @@ abstract class _Base {
           }),
         ),
       );
+      if (lora) _considerRadio();
       askCard(node, 0);
       fire(flushUnsends());
       fire(flushPendingLogs());
     }
+    final snapshot = state.neighbors.firstWhere((n) => n.node == node);
     fire(
       mesh.getNeighbors().then<void>((all) {
         Map<String, Object?>? fresh;
@@ -749,7 +775,11 @@ abstract class _Base {
           if (fresh != null) break;
         }
         final cur = state.neighbors.where((n) => n.node == node).firstOrNull;
-        if (fresh?['links'] != null && cur != null) {
+        if (fresh?['links'] != null &&
+            cur != null &&
+            identical(cur, snapshot) &&
+            cur.medium == medium &&
+            fresh?['medium'] == medium) {
           cur['links'] = fresh!['links'];
           if (fresh['name'] is String) cur['name'] = fresh['name'];
         }
@@ -773,7 +803,9 @@ abstract class _Base {
       final c = Contact(v as ObsMap);
       if (truthy(c.ik) && hex(tagOf(c)) == tag) {
         c['loraAt'] = now();
-        if (!truthy(c.request) && c.cardAck) resendFor(c.id, radio: true);
+        if (!truthy(c.request) && c.cardAck) {
+          resendFor(c.id, radio: !_reachable(c.id));
+        }
         return;
       }
     }
@@ -827,7 +859,7 @@ abstract class _Base {
     }
   }
 
-  Future<TxResult> transmit(Uint8List pkt, [int? ms]) {
+  Future<TxResult> transmit(Uint8List pkt, [int? ms, String? via]) {
     final id = pktId(pkt);
     final done = Completer<TxResult>();
     final timer = Timer(
@@ -835,13 +867,18 @@ abstract class _Base {
       () => settle(id, txFail),
     );
     waits[id] = (done: done, timer: timer);
-    mesh
-        .send(pkt)
-        .then<void>((_) {}, onError: (Object _) => settle(id, txError));
+    if (via != null) _firstHops[id] = via;
+    final transport = mesh;
+    Future.sync(
+      () => via != null && transport is RoutedMesh
+          ? (transport as RoutedMesh).sendVia(pkt, via)
+          : mesh.send(pkt),
+    ).then<void>((_) {}, onError: (Object _) => settle(id, txError));
     return done.future;
   }
 
   void settle(String id, TxResult result) {
+    _firstHops.remove(id);
     final w = waits.remove(id);
     if (w == null) return;
     w.timer.cancel();

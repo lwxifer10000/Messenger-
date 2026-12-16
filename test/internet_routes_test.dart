@@ -7,12 +7,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/mesh/internet_routes.dart';
+import 'package:ripplo/mesh/mesh_packet.dart';
+import 'package:ripplo/mesh/native_mesh_bridge.dart' show RoutedMesh;
 import 'package:ripplo/mesh/mqtt_relay.dart';
 import 'package:ripplo/util/byte_encoding.dart';
 
 import 'core_msgs_test.dart' hide main;
 
-class StableMesh extends FakeMesh {
+class StableMesh extends FakeMesh implements RoutedMesh {
+  final vias = <String>[];
+  @override
+  Future<int> sendVia(Uint8List packet, String via) {
+    vias.add(via);
+    return send(packet);
+  }
+
   final Uint8List key = random(32);
   @override
   Future<({Uint8List key, bool insecure})> getDbKey() async =>
@@ -23,6 +32,7 @@ class Bus {
   final clients = <Wire>[];
   final packets = <({String address, String topic, Uint8List body})>[];
   final drop = <String>{};
+  int dials = 0;
   bool tamper = false;
   bool loseReceipt = false;
   bool duplicate = false;
@@ -32,6 +42,7 @@ class Bus {
     RelayInput input,
     void Function() disconnected,
   ) async {
+    dials++;
     final w = Wire(this, endpoint.toString(), topics, input, disconnected);
     clients.add(w);
     return w;
@@ -132,6 +143,8 @@ void main() {
         ...timing,
         'netAck': dial == null ? 350 : 3000,
         'resendGap': 10,
+        'switchDelay': 55,
+        'radioGrace': 100,
         'tries': 1,
       },
       relayDial: dial ?? bus.dial,
@@ -170,6 +183,183 @@ void main() {
     for (final core in cores) {
       await core.close();
     }
+  });
+
+  void route(String kind, int generation) =>
+      a.core.internet.networkChanged({'kind': kind, 'generation': generation});
+  void link(String node, String medium, {bool up = true}) => a.core.onNeighbor({
+    'node': node,
+    'up': up,
+    'medium': medium,
+    'kbps': 100,
+  });
+  List<String> vias() => (a.mesh as StableMesh).vias;
+
+  test(
+    'Wi-Fi to cellular before receipt retries the same message only once',
+    () async {
+      await prepare();
+      route('wifi', 1);
+      await pair();
+      bus.loseReceipt = true;
+      final m = await a.core.sendText(b.id, 'pod');
+      await waitFor(() => b.state.msgs(a.id)!.last.text == m.text);
+      a.mesh.emit('networkRoute', {'kind': 'mobile', 'generation': 3});
+      await waitFor(() => a.core.internet.path == InternetPath.mobile);
+      route('none', 2);
+      route('wifi', 3);
+      bus.loseReceipt = false;
+      await waitFor(() => m.status == 'delivered', 5000);
+      expect(m['deliveryRoute'], 'mobile');
+      expect(bus.dials, 3);
+      expect(b.state.msgs(a.id)!.where((x) => x.text == m.text), hasLength(1));
+      expect(await a.core.db.isQueued(m.id), false);
+    },
+  );
+
+  test(
+    'offline suppresses dials and quick switches coalesce even on the same transport',
+    () async {
+      await prepare();
+      await pair();
+      route('none', 1);
+      expect(bus.clients, hasLength(1));
+      expect(a.core.internet.status(b.id), RelayStatus.offline);
+      final m = await a.core.sendText(b.id, 'în așteptare');
+      await waitFor(() => m.waiting);
+      await a.core.setRetryPaused(m.id, true);
+      await pause(120);
+      expect(bus.dials, 2);
+      route('mobile', 2);
+      route('wifi', 3);
+      route('wifi', 4);
+      expect(a.core.internet.status(b.id), RelayStatus.switching);
+      await waitFor(
+        () => a.core.internet.status(b.id) == RelayStatus.online,
+        2500,
+      );
+      expect(bus.dials, 3);
+      route('wifi', 5);
+      await waitFor(
+        () => a.core.internet.status(b.id) == RelayStatus.online,
+        2500,
+      );
+      expect(bus.dials, 4);
+      expect(m.waiting, isTrue);
+      await a.core.setRetryPaused(m.id, false);
+      await waitFor(() => m.status == 'delivered', 2500);
+      expect(m['deliveryRoute'], 'wifi');
+    },
+  );
+
+  test(
+    'LoRa only stops sockets across network changes until disabled',
+    () async {
+      await prepare();
+      await pair();
+      a.mesh.emit('radioOnly', {'enabled': true});
+      await waitFor(() => a.core.internet.radioOnly);
+      route('mobile', 1);
+      await pause(110);
+      expect(bus.clients, hasLength(1));
+      expect(a.core.internet.status(b.id), RelayStatus.offline);
+      a.mesh.emit('radioOnly', {'enabled': false});
+      await waitFor(
+        () => a.core.internet.status(b.id) == RelayStatus.online,
+        2500,
+      );
+      expect(bus.dials, 3);
+    },
+  );
+
+  test(
+    'LAN loss in flight retries the encrypted packet via Bluetooth with fresh id',
+    () async {
+      await prepare();
+      final node = a.core.nodeOf(b.id)!;
+      a.mesh.offline = b.mesh.offline = false;
+      link(node, 'lan');
+      final packets = <Uint8List>[];
+      vias().clear();
+      a.mesh.sendHook = (p) async {
+        if (decodePacket(p).type != PacketType.data) return null;
+        packets.add(p);
+        if (packets.length == 1) return 1;
+        return null;
+      };
+      final m = await a.core.sendText(b.id, 'salut');
+      await waitFor(() => packets.isNotEmpty);
+      link(node, 'ble');
+      await waitFor(() => m.status == 'delivered', 1200);
+      expect(m['deliveryRoute'], 'bluetooth');
+      expect(vias(), [node, node]);
+      expect(
+        decodePacket(packets.first).payload,
+        decodePacket(packets.last).payload,
+      );
+      expect(pktId(packets.first), isNot(pktId(packets.last)));
+      expect(b.state.msgs(a.id)!.where((x) => x.text == m.text), hasLength(1));
+    },
+  );
+
+  test(
+    'losing the local first hop immediately tries the authenticated relay',
+    () async {
+      await prepare();
+      route('mobile', 1);
+      await pair();
+      final node = a.core.nodeOf(b.id)!;
+      link(node, 'ble');
+      vias().clear();
+      a.mesh.sendHook = (p) async => 1;
+      final m = await a.core.sendText(b.id, 'pe drum');
+      await waitFor(() => vias().contains(node));
+      link(node, 'ble', up: false);
+      await waitFor(() => m.status == 'delivered', 1200);
+      expect(m['deliveryRoute'], 'mobile');
+      expect(vias(), [node]);
+    },
+  );
+
+  test(
+    'a station alone never drains the queue, recent reach allows one unpaused text',
+    () async {
+      await prepare();
+      final held = await a.core.sendText(b.id, 'pauză');
+      await waitFor(() => held.waiting);
+      await a.core.setRetryPaused(held.id, true);
+      final m = await a.core.sendText(b.id, 'primul');
+      await waitFor(() => m.waiting);
+      await pause(10);
+      final next = await a.core.sendText(b.id, 'următorul');
+      await waitFor(() => next.waiting);
+      vias().clear();
+      a.mesh.offline = b.mesh.offline = false;
+      final peer = a.state.contact(b.id)!;
+      peer['loraAt'] = DateTime.now().millisecondsSinceEpoch - 31 * 60000;
+      link('station', 'lora');
+      await pause(200);
+      expect(vias(), isEmpty);
+      link('station', 'lora', up: false);
+      peer['loraAt'] = DateTime.now().millisecondsSinceEpoch;
+      link('station', 'lora');
+      await waitFor(() => m.status == 'delivered', 2000);
+      await pause(150);
+      expect(m['deliveryRoute'], 'radio');
+      expect(next.waiting && held.waiting, true);
+      expect(vias(), ['radio']);
+    },
+  );
+
+  test('oversized encrypted radio packet stays queued', () async {
+    await prepare();
+    link('station', 'lora');
+    vias().clear();
+    a.mesh.sealHook = (_, _) async => Uint8List(3600);
+    final m = await a.core.sendText(b.id, 'text');
+    await waitFor(() => m.waiting);
+    expect(vias(), isEmpty);
+    expect(await a.core.db.isQueued(m.id), true);
   });
 
   test('no traffic by default, both parties must agree on a relay', () async {
@@ -420,6 +610,15 @@ void main() {
         await waitFor(() => m.status == 'delivered', 5000);
         expect(b.state.msgs(a.id)!.last.text, m.text);
         expect(m['viaInternet'], isTrue);
+        route('mobile', 1);
+        await waitFor(
+          () => a.core.internet.status(b.id) == RelayStatus.online,
+          5000,
+        );
+        final second = await a.core.sendText(b.id, 'După reconectare');
+        await waitFor(() => second.status == 'delivered', 5000);
+        expect(second['deliveryRoute'], 'mobile');
+        expect(b.state.msgs(a.id)!.last.text, second.text);
       },
     );
   }

@@ -334,7 +334,8 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     private fun sortedLinks(node: String): List<Link> {
         val out = synchronized(lock) { byNode[node]?.let { ArrayList(it) } ?: ArrayList<Link>() }
-        out.sortByDescending { it.kbps }
+        val now = System.nanoTime()
+        out.sortWith(compareBy<Link> { it.stale(now) }.thenByDescending { it.kbps })
         return out
     }
 
@@ -540,7 +541,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         inbox.requeue(it)
     }
 
-    fun sendFromJs(bytes: ByteArray): Int {
+    fun sendFromJs(bytes: ByteArray, via: String? = null): Int {
         val r = router ?: throw IllegalStateException("not started")
         val p = Packet.decode(bytes)
         if (p.type != Packet.DATA && p.type != Packet.DISCOVER && p.type != Packet.REPLY) throw IllegalArgumentException("type")
@@ -548,7 +549,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             val tag = Packet.hex(io.github.nahida4479.ripplo.transport.lora.LoraLink.TAG)
             Diag.i("lora-only send " + Packet.hex(p.id).substring(0, 8) + " lora link=" + neighbors().contains(tag))
         }
-        val n = r.onPacket(p, Router.SELF)
+        val n = r.onPacket(p, Router.SELF, via)
         return if (p.type == Packet.REPLY) neighbors().size else n
     }
 

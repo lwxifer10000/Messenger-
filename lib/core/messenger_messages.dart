@@ -18,6 +18,8 @@ class _DeliveryQueue {
   final active = <String>{};
   final wake = <String>{};
   final timers = <String, Timer>{};
+  Timer? radioGrace;
+  Set<String> online = {};
   final radioAt = <String, int>{};
   final sending = <String, Future<void>>{};
   final checks = <String, Completer<_TransferReply?>>{};
@@ -25,6 +27,7 @@ class _DeliveryQueue {
 
   void close() {
     closed = true;
+    radioGrace?.cancel();
     for (final check in checks.values) {
       if (!check.isCompleted) check.complete(null);
     }
@@ -88,24 +91,13 @@ mixin _Msgs on _Base {
         () async {
           TxResult r;
           try {
-            final packet = await buildPacket(contactOf(rid)!, body, radio);
-            if (m.unsent || session.closed || contactOf(rid) == null) return;
-            final network = !radio && body['t'] == 'msg' && _canRelay(m);
-            if (network && !_direct(rid) && _online(rid)) {
-              r = await _sendInternet(rid, packet);
-              if (r.ok) m['viaInternet'] = true;
-            } else {
-              if (directOnly && !_direct(rid)) return;
-              r = await transmit(packet);
-              if (!r.ok &&
-                  network &&
-                  !session.closed &&
-                  !m.unsent &&
-                  _online(rid)) {
-                r = await _sendInternet(rid, packet);
-                if (r.ok) m['viaInternet'] = true;
-              }
-            }
+            r = await _routeMessage(
+              m,
+              rid,
+              body,
+              radio: radio,
+              automatic: directOnly || radio,
+            );
             // Transport ACK precedes reassembly. For documents require a
             // separate, authenticated receipt for the saved message.
             if (r.ok && body['t'] == 'att' && body['kind'] == 'file') {
@@ -426,6 +418,7 @@ mixin _Msgs on _Base {
                   payload: chunkPayload(attId, ct, i, total),
                 ),
                 tm('chunkAck'),
+                _localLink(rid)?.node ?? 'local',
               );
               if (r.ok) return true;
               if (k + 1 < tm('tries')) await sleep(tm('retry'));
@@ -521,6 +514,7 @@ mixin _Msgs on _Base {
     m.put('retryPaused', paused ? true : null);
     await persistMsg(m);
     if (!paused && !m.unsent && !m.retryPaused) {
+      _considerRadio();
       for (final id in (m.undelivered ?? const []).whereType<String>()) {
         if (_reachable(id)) resendFor(id);
       }
@@ -582,7 +576,9 @@ mixin _Msgs on _Base {
         step >= 3 ||
         q.timers.containsKey(id) ||
         !_reachable(id) ||
-        !state.outbox.values.any((m) => _eligible(m, id, false))) {
+        !state.outbox.values.any(
+          (m) => _eligible(m, id, false) && (_direct(id) || _canRelay(m)),
+        )) {
       return;
     }
     q.timers[id] = Timer(Duration(milliseconds: tm('resend') << step), () {
@@ -661,7 +657,9 @@ mixin _Msgs on _Base {
       }
       // Never use a radio ACK to replay the whole queue. Stop on a failed
       // route instead of making every queued item time out in turn.
-      if (radio || _eligible(m, id, false)) return;
+      if (radio || (_eligible(m, id, false) && (_direct(id) || _canRelay(m)))) {
+        return;
+      }
       if (!identical(m, batch.last)) await sleep(tm('resendGap'));
     }
   }

@@ -1,0 +1,199 @@
+part of 'messenger_core.dart';
+
+// Match LoraFragments.BODY * MAX_FRAGMENTS, including the mesh header.
+const _radioLimit = 225 * 16;
+const _recentRadio = 30 * 60 * 1000;
+
+extension _Handover on _Base {
+  Neighbor? _localLink(String id) {
+    if (internet.radioOnly) return null;
+    final n = neighborOf(id, nodeOf(id));
+    return n == null ||
+            n.bridge ||
+            n.medium == 'lora' ||
+            bridges.contains(n.node)
+        ? null
+        : n;
+  }
+
+  void _releaseHop(String via) {
+    // End only attempts tied to the lost first hop. A late ACK cannot
+    // complete a replacement attempt, which always uses a new packet ID.
+    for (final e in _firstHops.entries.toList()) {
+      if (e.value == via) settle(e.key, txFail);
+    }
+  }
+
+  bool get _hasRadio => state.neighbors.any((n) => n.lora);
+  bool _recent(Contact c) {
+    final age = now() - c.loraAt;
+    return c.loraAt > 0 && age >= 0 && age < _recentRadio;
+  }
+
+  void _routesChanged() {
+    state.touch();
+    final online = internet.onlineContacts;
+    if (_delivery.online.any((id) => !online.contains(id))) _considerRadio();
+    _delivery.online = online;
+  }
+
+  // A station returning is not evidence that every peer is reachable.
+  // Allow one recent, confirmed contact one queued text after a grace period.
+  void _considerRadio() {
+    final q = _delivery;
+    if (q.closed ||
+        q.radioGrace != null ||
+        !_hasRadio ||
+        state.outbox.isEmpty) {
+      return;
+    }
+    q.radioGrace = Timer(Duration(milliseconds: tm('radioGrace')), () {
+      q.radioGrace = null;
+      if (q.closed || !_hasRadio) return;
+      final rows =
+          state.outbox.values
+              .where(
+                (m) =>
+                    m.waiting &&
+                    _canRelay(m) &&
+                    !m.unsent &&
+                    !m.retryPaused &&
+                    m['manualRetryOnly'] != true,
+              )
+              .toList()
+            ..sort((a, b) => a.ts.compareTo(b.ts));
+      for (final m in rows) {
+        for (final id in (m.undelivered ?? const []).whereType<String>()) {
+          final c = contactOf(id);
+          if (c == null ||
+              !c.cardAck ||
+              truthy(c.request) ||
+              !_recent(c) ||
+              _reachable(id) ||
+              q.active.contains(id) ||
+              now() - (q.radioAt[id] ?? 0) < tm('resend')) {
+            continue;
+          }
+          resendFor(id, radio: true);
+          return;
+        }
+      }
+    });
+  }
+
+  Future<TxResult> _routeMessage(
+    Msg m,
+    String rid,
+    Map<String, Object?> body, {
+    required bool radio,
+    required bool automatic,
+  }) async {
+    final session = _delivery;
+    final peer = contactOf(rid);
+    if (peer == null) return txFail;
+    bool active() =>
+        !m.unsent &&
+        !session.closed &&
+        identical(contactOf(rid), peer) &&
+        !truthy(peer.request);
+    final text = body['t'] == 'msg';
+    final relay = text && _canRelay(m);
+    Future<TxResult> byRadio() async {
+      if (!active() || !text || (!relay && automatic)) return txFail;
+      if (automatic &&
+          (!peer.cardAck || m.retryPaused || m['manualRetryOnly'] == true)) {
+        return txFail;
+      }
+      final packet = await buildPacket(peer, body, peer.cardAck);
+      if (!active() || packet.length > _radioLimit) return txFail;
+      if (automatic && _reachable(rid)) return txFail;
+      session.radioAt[rid] = now();
+      final result = await transmit(packet, null, 'radio');
+      if (result.ok) m['deliveryRoute'] = 'radio';
+      return result;
+    }
+
+    if (internet.radioOnly || (radio && !_reachable(rid))) return byRadio();
+    bool switching() =>
+        relay &&
+        (internet.status(rid) == RelayStatus.switching ||
+            internet.status(rid) == RelayStatus.connecting);
+    if (!automatic &&
+        text &&
+        !switching() &&
+        _hasRadio &&
+        !_online(rid) &&
+        !state.neighbors.any((n) => !n.lora)) {
+      return byRadio();
+    }
+
+    // Keep the original encrypted body for a relay attempt. Only the radio
+    // needs a compact descriptor without avatar or profile updates.
+    final packet = await buildPacket(peer, body);
+    if (!active()) return txFail;
+    TxResult result = txFail;
+    final tried = <String>{};
+    bool usedRelay = false;
+    bool usedMesh = false;
+    for (int pass = 0; pass < 4 && active(); pass++) {
+      final local = _localLink(rid);
+      if (local != null &&
+          tried.length < 2 &&
+          tried.add('${local.node}/${local.medium}')) {
+        final medium = local.medium;
+        final fast = relay && _online(rid);
+        final timeout = fast ? min(tm('ack'), tm('localAck')) : tm('ack');
+        result = await transmit(
+          pass == 0 ? packet : _freshPacket(packet),
+          timeout,
+          local.node,
+        );
+        if (result.ok) {
+          m['deliveryRoute'] = switch (medium) {
+            'ble' || 'l2cap' => 'bluetooth',
+            'wifi-aware' || 'wifi-direct' || 'lan' => 'localWifi',
+            _ => 'local',
+          };
+          return result;
+        }
+        continue;
+      }
+      if (relay && !usedRelay && _online(rid)) {
+        usedRelay = true;
+        final path = internet.path;
+        result = await _sendInternet(rid, packet);
+        if (result.ok) {
+          m['viaInternet'] = true;
+          m['deliveryRoute'] = path.name;
+          return result;
+        }
+        continue;
+      }
+      if (!automatic &&
+          !usedMesh &&
+          tried.isEmpty &&
+          (!usedRelay || state.neighbors.any((n) => !n.lora))) {
+        usedMesh = true;
+        result = await transmit(packet, null, 'local');
+        if (result.ok) return result;
+        continue;
+      }
+      break;
+    }
+    if (!active() || automatic || !text || !_hasRadio) return result;
+    if (!usedRelay && tried.isEmpty && !switching()) return byRadio();
+    // In-flight failures give Android time to rebind an opted-in relay.
+    // The failed attempt stays in the outbox until a compatible path wakes it.
+    if (_recent(peer) && relay) _considerRadio();
+    return result;
+  }
+
+  Uint8List _freshPacket(Uint8List original) {
+    final packet = decodePacket(original);
+    return encodePacket(
+      type: packet.type,
+      dest: packet.dest,
+      payload: packet.payload,
+    );
+  }
+}

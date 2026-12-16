@@ -208,6 +208,8 @@ class _ContactViewState extends State<ContactView> {
           ContactInternet(
             key: ValueKey(widget.id),
             status: api.core.internet.status(c.id),
+            path: api.core.internet.path,
+            radioOnly: api.core.internet.radioOnly,
             endpoints: api.core.internet.addresses(c.id),
             apply: (list) => api.core.setInternetRelays(c.id, list),
           ),

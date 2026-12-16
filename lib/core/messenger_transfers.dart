@@ -13,13 +13,7 @@ typedef _TransferData = ({
 });
 
 extension _Transfers on _Base {
-  bool _direct(String id) {
-    final n = neighborOf(id, nodeOf(id));
-    return n != null &&
-        !n.bridge &&
-        n.medium != 'lora' &&
-        !bridges.contains(n.node);
-  }
+  bool _direct(String id) => _localLink(id) != null;
 
   // Store the exact encrypted bytes before sending. Never encrypt new data
   // with an old GCM nonce. Db additionally seals this record with the vault.
@@ -97,7 +91,11 @@ extension _Transfers on _Base {
           (directOnly && !_direct(rid))) {
         return null;
       }
-      final r = await transmit(packet, tm('fileCheck'));
+      final r = await transmit(
+        packet,
+        tm('fileCheck'),
+        _localLink(rid)?.node ?? 'local',
+      );
       if (!r.ok && !answer.isCompleted) return null;
       final result = await answer.future.timeout(
         Duration(milliseconds: tm('fileCheck')),
@@ -196,7 +194,7 @@ extension _Transfers on _Base {
       'complete': complete,
     });
     if (!q.closed && identical(contactOf(f), peer)) {
-      fire(transmit(response, tm('fileCheck')));
+      fire(transmit(response, tm('fileCheck'), _localLink(f)?.node ?? 'local'));
     }
   }
 }
