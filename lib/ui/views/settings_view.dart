@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../components/backup_card.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
+import '../components/radio_layout.dart';
 import '../components/radio_atlas.dart';
 import '../components/radio_health.dart';
 import '../components/radio_chat.dart';
@@ -903,24 +904,7 @@ class _SettingsViewState extends State<SettingsView> {
         barrierDismissible: false,
         barrierColor: const Color(0x00000000),
         transitionDuration: Duration.zero,
-        pageBuilder: (ctx, _, _) => RSheet(
-          onDismiss: () => Navigator.pop(ctx),
-          label: title,
-          children: [
-            RSheetTitle(title),
-            RSheetText(text),
-            ?body,
-            RSheetActions(
-              children: [
-                RBtn(
-                  text: t('close'),
-                  kind: RBtnKind.ghost,
-                  onTap: () => Navigator.pop(ctx),
-                ),
-              ],
-            ),
-          ],
-        ),
+        pageBuilder: (_, _, _) => RadioSheet(title, text, body: body),
       );
 
   void _loraSetup() => _loraSheet(
@@ -1948,43 +1932,57 @@ class _LoraRadios extends StatefulWidget {
 }
 
 class _LoraRadiosState extends State<_LoraRadios> {
-  List<bridge.LoraRadio>? _radios;
+  List<bridge.LoraRadio> _radios = const [];
+  bool _scanning = false;
 
   @override
   void initState() {
     super.initState();
-    unawaited(
-      widget.mesh.loraScan().then((r) {
-        if (mounted) setState(() => _radios = r);
-      }),
-    );
+    unawaited(_scan());
+  }
+
+  Future<void> _scan() async {
+    if (_scanning) return;
+    setState(() => _scanning = true);
+    List<bridge.LoraRadio> results;
+    try {
+      results = await widget.mesh.loraScan();
+    } catch (_) {
+      results = const [];
+    }
+    if (!mounted) return;
+    setState(() {
+      _radios = results;
+      _scanning = false;
+    });
   }
 
   @override
-  Widget build(BuildContext context) {
-    final r = _radios;
-    final c = context.rc;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: r == null || r.isEmpty
-          ? Text(
-              t(r == null ? 'loraScanning' : 'loraNoRadios'),
-              style: rs(context, RipploText.rowHint, c.text2),
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final x in r)
-                  RBtn(
-                    text: '${x.name} · ${_radioLink(x.link)}',
-                    kind: RBtnKind.ghost,
-                    block: true,
-                    onTap: () => widget.onPick(x.id),
-                  ),
-              ],
-            ),
-    );
-  }
+  Widget build(BuildContext context) => RCard(
+    children: [
+      if (_scanning)
+        RadioEntry(
+          LucideIcons.search,
+          t('loraScanning'),
+          trailing: const RSpin(child: Lucide(LucideIcons.refreshCw, size: 18)),
+        )
+      else ...[
+        if (_radios.isEmpty) RadioEntry(LucideIcons.waves, t('loraNoRadios')),
+        for (final radio in _radios)
+          RadioEntry(
+            switch (radio.link) {
+              'usb' => LucideIcons.usbPlug,
+              'tcp' => LucideIcons.wifi,
+              _ => LucideIcons.bluetooth,
+            },
+            radio.name,
+            subtitle: RHint(_radioLink(radio.link)),
+            onTap: () => widget.onPick(radio.id),
+          ),
+        RadioEntry(LucideIcons.refreshCw, t('refresh'), onTap: _scan),
+      ],
+    ],
+  );
 }
 
 class _Chevron extends CustomPainter {

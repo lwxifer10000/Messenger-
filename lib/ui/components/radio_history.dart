@@ -3,6 +3,7 @@ import '../../mesh/meshtastic.dart';
 import 'radio_photo_card.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
+import 'radio_layout.dart';
 
 /// Offline view. Always address the selected node, never an ambient radio session.
 class RadioHistoryView extends StatefulWidget {
@@ -128,31 +129,27 @@ class _HistoryState extends State<RadioHistoryView> {
         if (error != null) RSheetText(t(error!)),
         if (node == null) ...[
           if (radios.isEmpty && error == null) RSheetText(t('archiveEmpty')),
-          for (final (id, count, n) in radios)
-            RListRow(
-              onTap: () => load(id),
-              children: [
-                const Lucide(LucideIcons.waves),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(radioId(id), style: monoStyle(context)),
-                      Text(
-                        t('archiveCount', {'n': count}) +
-                            (n > 0 ? ' · ${t('picArchive', {'n': n})}' : ''),
-                        style: rs(context, RipploText.sub, context.rc.text2),
-                      ),
-                    ],
+          if (radios.isEmpty || error != null) const SizedBox(height: 12),
+          RCard(
+            children: [
+              for (final (id, count, n) in radios)
+                RadioEntry(
+                  LucideIcons.radioTower,
+                  radioId(id),
+                  subtitle: RHint(
+                    t('archiveCount', {'n': count}) +
+                        (n > 0 ? ' · ${t('picArchive', {'n': n})}' : ''),
                   ),
+                  opens: true,
+                  onTap: () => load(id),
                 ),
-                const RotatedBox(
-                  quarterTurns: 2,
-                  child: Lucide(LucideIcons.chevronLeft, size: 17),
-                ),
-              ],
-            ),
-          RBtn(text: t('refresh'), kind: RBtnKind.ghost, onTap: () => load()),
+              RadioEntry(
+                LucideIcons.refreshCw,
+                t('refresh'),
+                onTap: () => load(),
+              ),
+            ],
+          ),
         ] else if (deleting) ...[
           RSheetText(t('archiveAsk', {'id': radioId(node)})),
           const SizedBox(height: 12),
@@ -171,18 +168,24 @@ class _HistoryState extends State<RadioHistoryView> {
             ],
           ),
         ] else ...[
-          RRow(
+          RCard(
             children: [
-              RIconBtn(
-                icon: LucideIcons.chevronLeft,
-                label: t('back'),
-                onTap: () => load(),
-              ),
-              Expanded(child: Text(radioId(node), style: monoStyle(context))),
-              RIconBtn(
-                icon: LucideIcons.refreshCw,
-                label: t('refresh'),
-                onTap: () => load(node),
+              RRow(
+                children: [
+                  RIconBtn(
+                    icon: LucideIcons.chevronLeft,
+                    label: t('back'),
+                    onTap: () => load(),
+                  ),
+                  Expanded(
+                    child: Text(radioId(node), style: monoStyle(context)),
+                  ),
+                  RIconBtn(
+                    icon: LucideIcons.refreshCw,
+                    label: t('refresh'),
+                    onTap: () => load(node),
+                  ),
+                ],
               ),
             ],
           ),
@@ -190,18 +193,25 @@ class _HistoryState extends State<RadioHistoryView> {
           if (photos.isEmpty && lines.isEmpty && error == null)
             RSheetText(t('archiveEmpty')),
           for (final m in lines.take(limit)) line(node, m),
-          if (lines.length > limit)
-            RBtn(
-              text: t('olderMessages'),
-              kind: RBtnKind.ghost,
-              onTap: () => setState(() => limit += 15),
+          if (lines.isNotEmpty || photos.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            RCard(
+              children: [
+                if (lines.length > limit)
+                  RadioEntry(
+                    LucideIcons.plus,
+                    t('olderMessages'),
+                    onTap: () => setState(() => limit += 15),
+                  ),
+                RadioEntry(
+                  LucideIcons.bin,
+                  t('archiveDelete'),
+                  color: context.rc.danger,
+                  onTap: () => setState(() => deleting = true),
+                ),
+              ],
             ),
-          if (lines.isNotEmpty || photos.isNotEmpty)
-            RBtn(
-              text: t('archiveDelete'),
-              kind: RBtnKind.danger,
-              onTap: () => setState(() => deleting = true),
-            ),
+          ],
         ],
       ],
     );

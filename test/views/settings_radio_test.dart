@@ -7,6 +7,7 @@ import 'package:ripplo/ui/components/radio_alerts.dart';
 import 'package:ripplo/ui/components/radio_atlas.dart';
 import 'package:ripplo/ui/components/radio_health.dart';
 import 'package:ripplo/ui/components/radio_history.dart';
+import 'package:ripplo/ui/components/radio_layout.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import '../support/fixtures.dart';
 import '../support/pump_screen.dart';
@@ -16,6 +17,18 @@ class _Station extends MeshBridge {
   _Station(this.status);
   final LoraStatus status;
   int disconnects = 0;
+  int scans = 0;
+  List<LoraRadio> results = const [];
+  final connections = <String>[];
+  @override
+  Future<List<LoraRadio>> loraScan() async {
+    scans++;
+    return results;
+  }
+
+  @override
+  Future<void> loraConnect(String id) async => connections.add(id);
+
   @override
   Unsub on(String event, void Function(Map<String, Object?>) cb) => () {};
   @override
@@ -177,6 +190,47 @@ void main() {
       await tester.pumpAndSettle();
     }
   });
+
+  for (final theme in Brightness.values) {
+    testWidgets('station picker refreshes without connecting, ${theme.name}', (
+      tester,
+    ) async {
+      final radio = await _show(tester, theme: theme);
+      expect(radio.scans, 0);
+      await tester.tap(find.text(t('loraSetup')));
+      await tester.pumpAndSettle();
+      expect(find.text(t('loraNoRadios')), findsOneWidget);
+      expect(radio.scans, 1);
+      radio.results = const [
+        LoraRadio(id: 'north', name: 'Cabana', link: 'ble'),
+        LoraRadio(id: 'east', name: 'Refugiu', link: 'tcp'),
+        LoraRadio(id: 'west', name: 'Stația de bază', link: 'usb'),
+      ];
+      await tester.tap(
+        find.descendant(
+          of: find.byType(RadioSheet),
+          matching: find.text(t('refresh')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(radio.scans, 2);
+      expect(radio.connections, isEmpty);
+      final entries = tester
+          .widgetList<RadioEntry>(find.byType(RadioEntry))
+          .toList();
+      expect(entries.map((r) => r.icon), [
+        LucideIcons.bluetooth,
+        LucideIcons.wifi,
+        LucideIcons.usbPlug,
+        LucideIcons.refreshCw,
+      ]);
+      await expectGolden(tester, 'meshtastic', 'setup', theme);
+      await tester.tap(find.text('Refugiu'));
+      await tester.pumpAndSettle();
+      expect(radio.connections, ['east']);
+      expect(find.byType(RadioSheet), findsNothing);
+    });
+  }
 
   testWidgets('one disconnect action while reconnecting', (tester) async {
     final radio = await _show(tester, status: _waiting);

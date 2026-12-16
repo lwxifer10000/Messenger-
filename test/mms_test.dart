@@ -11,6 +11,27 @@ import 'package:ripplo/ui/views/sms_view.dart';
 import 'radio_photo_test.dart' show scene;
 import 'support/pump_screen.dart';
 
+// The platform channel can copy the bytes. A new MemoryImage made from the
+// fixture then has a different cache key and may finish before the real frame.
+Future<void> waitForPhotos(WidgetTester tester) async {
+  final photos = find.descendant(
+    of: find.byType(MmsView),
+    matching: find.byType(Image),
+  );
+  expect(photos, findsWidgets);
+  await tester.runAsync(() async {
+    for (final element in photos.evaluate()) {
+      await precacheImage((element.widget as Image).image, element);
+    }
+  });
+  await tester.pumpAndSettle();
+  for (final image in tester.widgetList<RawImage>(
+    find.descendant(of: photos, matching: find.byType(RawImage)),
+  )) {
+    expect(image.image, isNotNull);
+  }
+}
+
 void main() {
   setUpAll(setUpGoldens);
   final photo = prepareMmsPhoto((bytes: img.encodePng(scene()), limit: 307200));
@@ -196,18 +217,7 @@ void main() {
     (tester) async {
       await start(tester, editor: true);
       await tap(tester, t('mmsAdd'));
-      await tester.runAsync(() async {
-        await precacheImage(
-          ResizeImage(
-            MemoryImage(photo),
-            width: 900,
-            height: 1200,
-            policy: ResizeImagePolicy.fit,
-          ),
-          tester.element(find.byType(MmsView)),
-        );
-      });
-      await tester.pumpAndSettle();
+      await waitForPhotos(tester);
       await expectGolden(tester, 'messenger', 'mms-compose', Brightness.dark);
       await tester.enterText(find.byType(TextField).first, '123,456');
       await tap(tester, t('mmsReview'));
@@ -294,22 +304,7 @@ void main() {
       await tap(tester, t('mmsAdd'));
       await tap(tester, t('mmsAnother'));
       expect(ops('mmsSend'), isEmpty);
-      await tester.runAsync(() async {
-        for (final image in [photo, second]) {
-          for (final wide in [false, true]) {
-            await precacheImage(
-              ResizeImage(
-                MemoryImage(image),
-                width: wide ? 900 : 120,
-                height: wide ? 1200 : 120,
-                policy: ResizeImagePolicy.fit,
-              ),
-              tester.element(find.byType(MmsView)),
-            );
-          }
-        }
-      });
-      await tester.pumpAndSettle();
+      await waitForPhotos(tester);
       await expectGolden(tester, 'messenger', 'mms-album', Brightness.dark);
       final first = find.bySemanticsLabel(t('mmsIndex', {'i': 1, 'n': 2}));
       await tester.tap(first);
@@ -366,18 +361,7 @@ void main() {
     await tap(tester, t('mmsNext'));
     expect(ops('mmsPhoto').last.arguments, {'id': 'b', 'index': 1});
     expect(ops('save'), isEmpty);
-    await tester.runAsync(() async {
-      await precacheImage(
-        ResizeImage(
-          MemoryImage(png),
-          width: 900,
-          height: 1200,
-          policy: ResizeImagePolicy.fit,
-        ),
-        tester.element(find.byType(MmsView)),
-      );
-    });
-    await tester.pumpAndSettle();
+    await waitForPhotos(tester);
     await expectGolden(tester, 'messenger', 'mms-gallery', Brightness.light);
     await tap(tester, t('documentSave'));
     expect(ops('save').single.arguments, {

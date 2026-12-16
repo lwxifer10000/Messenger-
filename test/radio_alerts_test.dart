@@ -7,6 +7,7 @@ import 'package:ripplo/navigation_stack.dart';
 import 'package:ripplo/services/notification_open_intent.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/radio_alerts.dart';
+import 'package:ripplo/ui/components/radio_layout.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import 'services/sec_mesh.dart';
 import 'support/pump_screen.dart';
@@ -91,14 +92,7 @@ Future<void> tap(WidgetTester tester, Finder f) async {
 Future<void> settings(WidgetTester tester, Station radio) async {
   await pumpScreen(
     tester,
-    RSheet(
-      onDismiss: () {},
-      children: [
-        RSheetTitle(t('raTitle')),
-        RSheetText(t('raInfo')),
-        RadioAlertSettings(radio),
-      ],
-    ),
+    RadioSheet(t('raTitle'), t('raInfo'), body: RadioAlertSettings(radio)),
     theme: Brightness.dark,
   );
   await tester.pumpAndSettle();
@@ -143,6 +137,15 @@ void main() {
     final radio = Station();
     await settings(tester, radio);
     await expectGolden(tester, 'meshtastic', 'alerts', Brightness.dark);
+    expect(find.byType(RSwitch), findsNWidgets(4));
+    expect(find.byType(RIconFrame), findsNWidgets(5));
+    final buttons = find.byType(RBtn);
+    expect(buttons, findsNWidgets(2));
+    expect(
+      tester.getTopLeft(buttons.last).dy -
+          tester.getBottomLeft(buttons.first).dy,
+      greaterThanOrEqualTo(12),
+    );
     final fields = find.byType(EditableText);
     await tester.enterText(fields.last, '22:00');
     await tap(tester, find.text(t('save')));

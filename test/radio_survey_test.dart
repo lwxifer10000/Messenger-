@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/mesh/native_mesh_bridge.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/radio_survey.dart';
+import 'package:ripplo/ui/components/radio_layout.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import 'support/pump_screen.dart';
 import 'support/fonts.dart';
@@ -68,14 +69,7 @@ void main() {
       final mesh = _Station();
       await pumpScreen(
         tester,
-        RSheet(
-          onDismiss: () {},
-          children: [
-            const RSheetTitle('Meshtastic'),
-            RSheetText(t('nodeHint')),
-            RadioSurvey(mesh),
-          ],
-        ),
+        RadioSheet('Meshtastic', t('nodeHint'), body: RadioSurvey(mesh)),
         theme: Brightness.dark,
       );
       await tester.pumpAndSettle();

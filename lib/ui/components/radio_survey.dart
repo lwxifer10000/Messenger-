@@ -4,6 +4,7 @@ import '../../mesh/meshtastic.dart';
 import '../../mesh/native_mesh_bridge.dart' as bridge;
 import '../../translations.dart';
 import '../shared_widgets.dart';
+import 'radio_layout.dart';
 import '../ui_request_state.dart';
 
 class RadioSurvey extends StatefulWidget {
@@ -57,7 +58,6 @@ class _SurveyState extends State<RadioSurvey> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(n.label, style: rs(context, RipploText.body)),
         if (values.isNotEmpty) Text(values.join(' · '), style: sub),
         if (power.isNotEmpty) Text(power.join(' · '), style: sub),
         if (values.isEmpty && power.isEmpty)
@@ -90,32 +90,50 @@ class _SurveyState extends State<RadioSurvey> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RRow(
+        RCard(
           children: [
-            Expanded(child: RLabel(t(connected ? 'loraConnected' : 'loraOff'))),
-            RIconBtn(
-              icon: LucideIcons.refreshCw,
-              label: t('refresh'),
-              spin: busy,
-              onTap: busy ? null : _refresh,
+            RadioEntry(
+              LucideIcons.radioTower,
+              t(connected ? 'loraConnected' : 'loraOff'),
+              iconColor: connected ? context.rc.ok : null,
+              subtitle: connected
+                  ? RHint(
+                      [
+                        t('devLoraCounters', {'tx': data.tx, 'rx': data.rx}),
+                        if (data.radioHops != null)
+                          '${t("stationHops")} · ${data.radioHops}',
+                      ].join('\n'),
+                    )
+                  : null,
+              trailing: RIconBtn(
+                icon: LucideIcons.refreshCw,
+                label: t('refresh'),
+                spin: busy,
+                onTap: busy ? null : _refresh,
+              ),
             ),
+            if (connected && radio != null && radio.self > 0)
+              RadioEntry(
+                LucideIcons.waves,
+                radio.nodes[radio.self]?.label ?? radioId(radio.self),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RHint(t('radioSelf')),
+                    details(
+                      radio.nodes[radio.self] ?? MeshNode(radio.self, const {}),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
         if (connected) ...[
-          RSheetText(t('devLoraCounters', {'tx': data.tx, 'rx': data.rx})),
-          if (data.radioHops != null)
-            RSheetText('${t("stationHops")} · ${data.radioHops}'),
-          if (radio != null && radio.self > 0) ...[
-            const SizedBox(height: 12),
-            RSection(t('radioSelf')),
-            const SizedBox(height: 4),
-            details(radio.nodes[radio.self] ?? MeshNode(radio.self, const {})),
-          ],
-          if (radio != null) const SizedBox(height: 12),
+          const SizedBox(height: 16),
           RSection('${t("nodeDirectory")} · ${nodes.length}'),
+          const SizedBox(height: 8),
           if (nodes.isEmpty) RSheetText(t('noHeard')),
           if (nodes.isNotEmpty) ...[
-            if (radio != null) const SizedBox(height: 6),
             RSeg<bool>(
               options: [(false, t('alertsAll')), (true, t('recentTwoHours'))],
               value: recent,
@@ -124,7 +142,7 @@ class _SurveyState extends State<RadioSurvey> {
                 limit = 12;
               }),
             ),
-            if (radio != null) const SizedBox(height: 6),
+            const SizedBox(height: 10),
             RField(
               search: true,
               hint: filter,
@@ -134,40 +152,40 @@ class _SurveyState extends State<RadioSurvey> {
                 limit = 12;
               }),
             ),
-            if (matches.isEmpty) RSheetText(t('noHeard')),
-            for (final n in matches.take(limit))
-              RListRow(
-                onTap: () async {
-                  await Clipboard.setData(ClipboardData(text: n.id));
-                  if (mounted) toast(t('nodeCopied'));
-                },
+            const SizedBox(height: 10),
+            if (matches.isEmpty)
+              RSheetText(t('noHeard'))
+            else
+              RCard(
                 children: [
-                  Lucide(
-                    LucideIcons.waves,
-                    size: 19,
-                    color: n.isRecent(now) ? context.rc.ok : context.rc.text2,
-                  ),
-                  if (node(n) case final detail?)
-                    Expanded(
-                      child: details(
-                        detail,
-                        time: n.timestampLabel(now) ?? t('unknownTime'),
-                      ),
-                    )
-                  else ...[
-                    Expanded(child: Text(n.id, style: monoStyle(context))),
-                    Text(
-                      n.timestampLabel(now) ?? t('unknownTime'),
-                      style: rs(context, RipploText.sub, context.rc.text2),
+                  for (final n in matches.take(limit))
+                    RadioEntry(
+                      LucideIcons.waves,
+                      node(n)?.label ?? n.id,
+                      iconColor: n.isRecent(now)
+                          ? context.rc.ok
+                          : context.rc.text2,
+                      subtitle: switch (node(n)) {
+                        final detail? => details(
+                          detail,
+                          time: n.timestampLabel(now) ?? t('unknownTime'),
+                        ),
+                        null => RHint(
+                          n.timestampLabel(now) ?? t('unknownTime'),
+                        ),
+                      },
+                      onTap: () async {
+                        await Clipboard.setData(ClipboardData(text: n.id));
+                        if (mounted) toast(t('nodeCopied'));
+                      },
                     ),
-                  ],
+                  if (matches.length > limit)
+                    RadioEntry(
+                      LucideIcons.plus,
+                      t('moreNodes'),
+                      onTap: () => setState(() => limit += 12),
+                    ),
                 ],
-              ),
-            if (matches.length > limit)
-              RBtn(
-                text: t('moreNodes'),
-                kind: RBtnKind.ghost,
-                onTap: () => setState(() => limit += 12),
               ),
           ],
         ],

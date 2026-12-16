@@ -10,6 +10,8 @@ import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/radio_survey.dart';
 import 'package:ripplo/ui/components/radio_channels.dart';
 import 'package:ripplo/ui/components/radio_chat.dart';
+import 'package:ripplo/ui/components/radio_layout.dart';
+import 'package:ripplo/ui/components/radar.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import 'support/pump_screen.dart';
 import 'support/fonts.dart';
@@ -203,37 +205,30 @@ Future<_Station> _open(
   bool survey = false,
   bool channels = false,
   bool own = true,
+  String language = 'ro',
 }) async {
-  locale.value = 'ro';
+  locale.value = language;
   final mesh = _Station()..own = own;
   await pumpScreen(
     tester,
-    RSheet(
-      onDismiss: () {},
-      children: [
-        RSheetTitle(
-          channels
-              ? t('channelsTitle')
-              : survey
-              ? 'Meshtastic'
-              : t('radioChat'),
-        ),
-        RSheetText(
-          t(
-            channels
-                ? 'channelsInfo'
-                : survey
-                ? 'nodeHint'
-                : 'radioPrivacy',
-          ),
-        ),
-        if (channels)
-          RadioChannels(mesh)
-        else if (survey)
-          RadioSurvey(mesh)
-        else
-          RadioChat(mesh),
-      ],
+    RadioSheet(
+      channels
+          ? t('channelsTitle')
+          : survey
+          ? 'Meshtastic'
+          : t('radioChat'),
+      t(
+        channels
+            ? 'channelsInfo'
+            : survey
+            ? 'nodeHint'
+            : 'radioPrivacy',
+      ),
+      body: channels
+          ? RadioChannels(mesh)
+          : survey
+          ? RadioSurvey(mesh)
+          : RadioChat(mesh),
     ),
     theme: Brightness.dark,
   );
@@ -279,18 +274,10 @@ void main() {
 
       await pumpScreen(
         tester,
-        RSheet(
-          onDismiss: () {},
-          children: [
-            RSheetTitle(t('radioHealth')),
-            RSheetText(t('radioHealthInfo')),
-            RadioHealthView(radio, retry, radio.status),
-            RSheetActions(
-              children: [
-                RBtn(text: t('close'), kind: RBtnKind.ghost, onTap: () {}),
-              ],
-            ),
-          ],
+        RadioSheet(
+          t('radioHealth'),
+          t('radioHealthInfo'),
+          body: RadioHealthView(radio, retry, radio.status),
         ),
         theme: Brightness.dark,
       );
@@ -327,13 +314,10 @@ void main() {
       final radio = _Station();
       await pumpScreen(
         tester,
-        RSheet(
-          onDismiss: () {},
-          children: [
-            RSheetTitle(t('archiveTitle')),
-            RSheetText(t('archiveInfo')),
-            RadioHistoryView(radio),
-          ],
+        RadioSheet(
+          t('archiveTitle'),
+          t('archiveInfo'),
+          body: RadioHistoryView(radio),
         ),
         theme: Brightness.dark,
       );
@@ -424,7 +408,15 @@ void main() {
       expect(find.text('111 m'), findsOneWidget);
       expect(radio.points, isEmpty);
       await expectGolden(tester, 'meshtastic', 'compass', Brightness.dark);
-      await tap(tester, t('close'));
+      final closeRadar = find.descendant(
+        of: find.byType(ChatRadar),
+        matching: find.text(t('close')),
+      );
+      await tester.ensureVisible(closeRadar);
+      await tester.tap(closeRadar);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatRadar), findsNothing);
+      expect(find.byType(RadioChat), findsOneWidget);
       expect(calls, ['current', 'startCompass', 'stopCompass']);
     },
   );
@@ -472,6 +464,42 @@ void main() {
     expect(find.text(t('save')), findsNothing);
   });
 
+  testWidgets('secondary channels have a chevron only when editable', (
+    tester,
+  ) async {
+    final radio = await _open(tester, channels: true);
+    final rows = tester
+        .widgetList<RadioEntry>(find.byType(RadioEntry))
+        .toList();
+    expect(rows.map((r) => r.opens), [false, false, true]);
+    expect(rows[1].onTap, isNull);
+    expect(rows[2].onTap, isNotNull);
+    await expectGolden(tester, 'meshtastic', 'channel-list', Brightness.dark);
+    expect(radio.edits, isEmpty);
+  });
+
+  for (final language in ['ro', 'en']) {
+    testWidgets(
+      'narrow radio chat, enlarged text, preview then cancel $language',
+      (tester) async {
+        final radio = await _open(tester, language: language);
+        tester.view.physicalSize = const Size(640, 1340);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+        await tester.pumpAndSettle();
+        await tap(tester, t('radioPeer'));
+        await tap(tester, 'Ioana · !0000007b');
+        await tester.enterText(find.byType(TextField), 'Salut');
+        await tester.pumpAndSettle();
+        await tap(tester, t('continue'));
+        expect(find.text(t('send')), findsOneWidget);
+        await tap(tester, t('cancel'));
+        expect(find.text('Salut'), findsOneWidget);
+        expect(radio.sent, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('automatic radio is read only', (tester) async {
     await _open(tester, channels: true, own: false);
     expect(find.text(t('channelRead')), findsOneWidget);
@@ -486,6 +514,10 @@ void main() {
     final radio = await _open(tester);
     expect(find.text('Mesaj direct'), findsNothing);
     expect(find.text(t('radioWritten')), findsOneWidget);
+    final first = tester.getCenter(find.text('#0 · Munte'));
+    final second = tester.getCenter(find.text('#2 · Prieteni'));
+    expect(first.dy, closeTo(second.dy, 1));
+    expect(first.dx, lessThan(second.dx));
     await expectGolden(tester, 'meshtastic', 'chat', Brightness.dark);
     await tap(tester, '#2 · Prieteni');
     expect(find.text(t('radioUplink')), findsOneWidget);

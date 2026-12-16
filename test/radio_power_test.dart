@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/mesh/native_mesh_bridge.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/radio_health.dart';
-import 'package:ripplo/ui/shared_widgets.dart';
+import 'package:ripplo/ui/components/radio_layout.dart';
 import 'support/pump_screen.dart';
 
 class _Station implements Mesh {
@@ -47,18 +47,10 @@ Future<void> _showHealth(
 ) async {
   await pumpScreen(
     tester,
-    RSheet(
-      onDismiss: () {},
-      children: [
-        RSheetTitle(t('radioHealth')),
-        RSheetText(t('radioHealthInfo')),
-        RadioHealthView(station, retry, station.status, pause: pause),
-        RSheetActions(
-          children: [
-            RBtn(text: t('close'), kind: RBtnKind.ghost, onTap: () {}),
-          ],
-        ),
-      ],
+    RadioSheet(
+      t('radioHealth'),
+      t('radioHealthInfo'),
+      body: RadioHealthView(station, retry, station.status, pause: pause),
     ),
     theme: Brightness.dark,
   );

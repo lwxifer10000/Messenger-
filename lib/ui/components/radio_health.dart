@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../mesh/native_mesh_bridge.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
+import 'radio_layout.dart';
 
 String radioIssue(String code) {
   final key = 'loraErr_$code';
@@ -109,17 +110,24 @@ class _RadioHealthState extends State<RadioHealthView> {
       'connecting' => 'loraConnecting',
       _ => 'loraOff',
     });
-    Widget metric(String key, String value, {bool inset = true}) => Padding(
-      padding: EdgeInsets.symmetric(vertical: 11, horizontal: inset ? 16 : 0),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        spacing: 12,
-        runSpacing: 4,
-        children: [
-          Text(t(key), style: rs(context, RipploText.body, context.rc.text2)),
-          RLabel(value),
-        ],
-      ),
+    Widget metric(String key, String value) => RRow(
+      children: [
+        Expanded(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text(
+                t(key),
+                style: rs(context, RipploText.body, context.rc.text2),
+              ),
+              RLabel(value),
+            ],
+          ),
+        ),
+      ],
     );
     final issue = data.lastIssue.isEmpty ? status.error : data.lastIssue;
     return Column(
@@ -128,16 +136,10 @@ class _RadioHealthState extends State<RadioHealthView> {
       children: [
         RCard(
           children: [
-            RRow(
-              children: [
-                RIconFrame(paused ? LucideIcons.pause : LucideIcons.waves),
-                Expanded(
-                  child: RLabel(
-                    title,
-                    color: online ? context.rc.accent : null,
-                  ),
-                ),
-              ],
+            RadioEntry(
+              paused ? LucideIcons.pause : LucideIcons.waves,
+              title,
+              iconColor: online ? context.rc.ok : null,
             ),
             if (online && data.onlineSince > 0)
               metric('radioOnlineSince', _stamp(data.onlineSince)),
@@ -151,12 +153,21 @@ class _RadioHealthState extends State<RadioHealthView> {
         ),
         if (issue.isNotEmpty) ...[
           const SizedBox(height: 12),
-          metric(
-            'radioLastIssue',
-            data.issueAt > 0 ? _stamp(data.issueAt) : '',
-            inset: false,
+          RCard(
+            children: [
+              RadioEntry(
+                LucideIcons.circleAlert,
+                t('radioLastIssue'),
+                iconColor: context.rc.warn,
+                subtitle: RHint(
+                  [
+                    radioIssue(issue),
+                    if (data.issueAt > 0) _stamp(data.issueAt),
+                  ].join('\n'),
+                ),
+              ),
+            ],
           ),
-          RSheetText(radioIssue(issue)),
         ],
         if (waiting) ...[
           const SizedBox(height: 20),
@@ -185,7 +196,10 @@ class _RadioHealthState extends State<RadioHealthView> {
               onTap: pending ? null : () => _act(widget.pause!),
             ),
           ],
-          if (rejected) RSheetText(t('radioTryChanged')),
+          if (rejected) ...[
+            const SizedBox(height: 10),
+            RSheetText(t('radioTryChanged')),
+          ],
           const SizedBox(height: 12),
           RSheetText(
             t(
@@ -197,7 +211,6 @@ class _RadioHealthState extends State<RadioHealthView> {
             ),
           ),
         ],
-        const SizedBox(height: 16),
       ],
     );
   }

@@ -3,6 +3,7 @@ import '../../mesh/meshtastic.dart';
 import '../../mesh/native_mesh_bridge.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
+import 'radio_layout.dart';
 import 'radio_chat.dart';
 import 'radio_history.dart';
 
@@ -63,17 +64,14 @@ class _Shortcut extends State<RadioShortcut> {
       ? const SizedBox.shrink()
       : RCard(
           children: [
-            RRow(
+            RadioEntry(
+              LucideIcons.messageCircle,
+              t('radioChat'),
               onTap: widget.open,
-              children: [
-                const Lucide(LucideIcons.waves),
-                Expanded(child: RLabel(t('radioChat'))),
-                if (unread > 0) RChip('$unread', kind: RChipKind.ok),
-                const RotatedBox(
-                  quarterTurns: 2,
-                  child: Lucide(LucideIcons.chevronLeft, size: 16),
-                ),
-              ],
+              opens: true,
+              trailing: unread > 0
+                  ? RChip('$unread', kind: RChipKind.ok)
+                  : null,
             ),
           ],
         );
@@ -100,29 +98,24 @@ class RadioArrivalView extends StatelessWidget {
       ),
       RSheetText(t('radioPrivacy')),
       if (mesh case final RadioTools tools)
-        RBtn(
-          kind: RBtnKind.ghost,
-          sm: true,
-          text: t('raArchive'),
-          onTap: () => showGeneralDialog<void>(
-            context: context,
-            transitionDuration: Duration.zero,
-            pageBuilder: (ctx, _, _) => RSheet(
-              onDismiss: () => Navigator.pop(ctx),
-              children: [
-                RSheetTitle(t('archiveTitle')),
-                RSheetText(t('archiveInfo')),
-                RadioHistoryView(tools),
-                RBtn(
-                  text: t('close'),
-                  kind: RBtnKind.ghost,
-                  onTap: () => Navigator.pop(ctx),
+        RCard(
+          children: [
+            RadioEntry(
+              LucideIcons.historyClock,
+              t('raArchive'),
+              opens: true,
+              onTap: () => showGeneralDialog<void>(
+                context: context,
+                transitionDuration: Duration.zero,
+                pageBuilder: (_, _, _) => RadioSheet(
+                  t('archiveTitle'),
+                  t('archiveInfo'),
+                  body: RadioHistoryView(tools),
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
-      const SizedBox(height: 12),
       RadioChat(mesh),
     ],
   );
@@ -241,20 +234,24 @@ class _Settings extends State<RadioAlertSettings> {
     }
   }
 
-  Widget toggle(String label, bool value, ValueChanged<bool> change) => RRow(
-    children: [
-      Expanded(child: RLabel(t(label))),
-      RSwitch(
-        value: value,
-        label: t(label),
-        onChanged: saving
-            ? null
-            : (v) => setState(() {
-                status = '';
-                change(v);
-              }),
-      ),
-    ],
+  Widget toggle(
+    LucideData icon,
+    String label,
+    bool value,
+    ValueChanged<bool> change,
+  ) => RadioEntry(
+    icon,
+    t(label),
+    trailing: RSwitch(
+      value: value,
+      label: t(label),
+      onChanged: saving
+          ? null
+          : (v) => setState(() {
+              status = '';
+              change(v);
+            }),
+    ),
   );
 
   Widget field(String label, TextEditingController controller) => Expanded(
@@ -283,6 +280,7 @@ class _Settings extends State<RadioAlertSettings> {
         return Column(
           children: [
             RSheetText(t(status)),
+            const SizedBox(height: 12),
             RBtn(text: t('refresh'), onTap: load),
           ],
         );
@@ -293,14 +291,23 @@ class _Settings extends State<RadioAlertSettings> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 12),
         RCard(
           children: [
-            toggle('raEnabled', enabled, (v) => enabled = v),
+            toggle(LucideIcons.bell, 'raEnabled', enabled, (v) => enabled = v),
             if (enabled) ...[
-              toggle('raChannels', channels, (v) => channels = v),
-              toggle('raPhotos', photos, (v) => photos = v),
-              toggle('raQuiet', quiet, (v) => quiet = v),
+              toggle(
+                LucideIcons.channelSliders,
+                'raChannels',
+                channels,
+                (v) => channels = v,
+              ),
+              toggle(
+                LucideIcons.picture,
+                'raPhotos',
+                photos,
+                (v) => photos = v,
+              ),
+              toggle(LucideIcons.quietMoon, 'raQuiet', quiet, (v) => quiet = v),
             ],
           ],
         ),
@@ -332,25 +339,33 @@ class _Settings extends State<RadioAlertSettings> {
               status == 'raSaved' ? context.rc.accent : context.rc.danger,
             ),
           ),
-        const SizedBox(height: 12),
-        RBtn(text: t('save'), onTap: saving ? null : save),
         if (enabled) ...[
-          const SizedBox(height: 6),
-          RBtn(
-            kind: RBtnKind.ghost,
-            sm: true,
-            text: t('raSettings'),
-            onTap: saving
-                ? null
-                : () async {
-                    try {
-                      await widget.station.radioNotificationSettings();
-                    } catch (_) {
-                      if (mounted) setState(() => status = 'raBlocked');
-                    }
-                  },
+          const SizedBox(height: 12),
+          RCard(
+            children: [
+              RadioEntry(
+                LucideIcons.settings,
+                t('raSettings'),
+                trailing: Lucide(
+                  LucideIcons.externalLink,
+                  size: 18,
+                  color: context.rc.text2,
+                ),
+                onTap: saving
+                    ? null
+                    : () async {
+                        try {
+                          await widget.station.radioNotificationSettings();
+                        } catch (_) {
+                          if (mounted) setState(() => status = 'raBlocked');
+                        }
+                      },
+              ),
+            ],
           ),
         ],
+        const SizedBox(height: 14),
+        RBtn(text: t('save'), onTap: saving ? null : save),
       ],
     );
   }

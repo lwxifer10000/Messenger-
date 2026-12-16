@@ -14,6 +14,7 @@ import 'radar.dart';
 import '../../mesh/native_mesh_bridge.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
+import 'radio_layout.dart';
 
 /// Meshtastic port 1 stays independent from the encrypted Messenger outbox.
 class RadioChat extends StatefulWidget {
@@ -627,6 +628,7 @@ class _RadioChatState extends State<RadioChat> {
                   : 'radioOwn',
             ),
           ),
+          const SizedBox(height: 12),
           RBtn(text: t('refresh'), onTap: refresh, kind: RBtnKind.ghost),
         ],
       );
@@ -670,26 +672,45 @@ class _RadioChatState extends State<RadioChat> {
             t('archiveError'),
             style: rs(context, RipploText.body, context.rc.warn),
           ),
-        RRow(
+        RCard(
           children: [
-            Expanded(child: RLabel(t('radioChannels'))),
-            RIconBtn(
-              icon: LucideIcons.refreshCw,
-              label: t('refresh'),
-              onTap: refresh,
+            RadioEntry(
+              LucideIcons.channelSliders,
+              t('radioChannels'),
+              trailing: RIconBtn(
+                icon: LucideIcons.refreshCw,
+                label: t('refresh'),
+                onTap: refresh,
+              ),
             ),
-          ],
-        ),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final c in data.channels)
-              RBtn(
-                text: c.label,
-                sm: true,
-                kind: c.index == selected ? RBtnKind.primary : RBtnKind.ghost,
-                onTap: busy || review ? null : () => choose(c.index, broadcast),
+            if (data.channels.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final c in data.channels)
+                      Semantics(
+                        selected: c.index == selected,
+                        child: IntrinsicWidth(
+                          child: RBtn(
+                            text: c.label,
+                            sm: true,
+                            icon: c.index == selected
+                                ? LucideIcons.check
+                                : null,
+                            kind: c.index == selected
+                                ? RBtnKind.primary
+                                : RBtnKind.ghost,
+                            onTap: busy || review
+                                ? null
+                                : () => choose(c.index, broadcast),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
           ],
         ),
@@ -698,25 +719,25 @@ class _RadioChatState extends State<RadioChat> {
           RSection(
             t('raNew', {'n': other.fold<int>(0, (n, e) => n + e.value.length)}),
           ),
-          for (final e in other.take(expandUnread ? other.length : 3))
-            RListRow(
-              onTap: busy ? null : () => choose(e.key.$1, e.key.$2),
-              children: [
-                Expanded(
-                  child: RListName(
-                    '#${e.key.$1}  /  ${e.key.$2 == broadcast ? t('radioEveryone') : data.nodes[e.key.$2]?.label ?? radioId(e.key.$2)}',
-                  ),
+          const SizedBox(height: 6),
+          RCard(
+            children: [
+              for (final e in other.take(expandUnread ? other.length : 3))
+                RadioEntry(
+                  LucideIcons.messageCircle,
+                  '#${e.key.$1}  /  ${e.key.$2 == broadcast ? t('radioEveryone') : data.nodes[e.key.$2]?.label ?? radioId(e.key.$2)}',
+                  onTap: busy ? null : () => choose(e.key.$1, e.key.$2),
+                  trailing: RChip('${e.value.length}', kind: RChipKind.ok),
+                  opens: true,
                 ),
-                RChip('${e.value.length}', kind: RChipKind.ok),
-              ],
-            ),
-          if (other.length > 3 && !expandUnread)
-            RBtn(
-              text: t('raMore'),
-              sm: true,
-              kind: RBtnKind.ghost,
-              onTap: () => setState(() => expandUnread = true),
-            ),
+              if (other.length > 3 && !expandUnread)
+                RadioEntry(
+                  LucideIcons.plus,
+                  t('raMore'),
+                  onTap: () => setState(() => expandUnread = true),
+                ),
+            ],
+          ),
         ],
         if (channel == null)
           RSheetText(t('radioNoChannel'))
@@ -731,73 +752,76 @@ class _RadioChatState extends State<RadioChat> {
             ),
           const SizedBox(height: 12),
           RSection(t(review ? 'radioReview' : 'radioTarget')),
-          Text(
-            '${channel.label}  /  $recipient',
-            style: rs(context, RipploText.body),
-          ),
-          if (!review &&
-              !picking &&
-              here.isNotEmpty &&
-              widget.mesh is AlertRadio)
-            RBtn(
-              text: t('raRead', {'n': here.length}),
-              kind: RBtnKind.ghost,
-              sm: true,
-              onTap: busy ? null : () => markRead(data, here),
-            ),
-          if (!review) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (target != broadcast)
-                  RBtn(
-                    text: t('radioEveryone'),
-                    sm: true,
-                    kind: RBtnKind.ghost,
-                    onTap: () => choose(channel.index, broadcast),
-                  ),
-                RBtn(
-                  text: t(picking ? 'cancel' : 'radioPeer'),
-                  sm: true,
-                  kind: RBtnKind.ghost,
-                  onTap: () => setState(() {
-                    if (draft.text.isNotEmpty) {
-                      error = t('radioDraft');
-                      return;
-                    }
-                    picking = !picking;
-                    query = '';
-                    limit = 12;
-                  }),
+          const SizedBox(height: 6),
+          RCard(
+            children: [
+              RadioEntry(
+                target == broadcast
+                    ? LucideIcons.users
+                    : LucideIcons.messageCircle,
+                '${channel.label}  /  $recipient',
+                subtitle: review
+                    ? null
+                    : RHint(
+                        t(picking ? 'cancel' : 'radioPeer'),
+                        color: context.rc.accent,
+                      ),
+                opens: !review && !picking,
+                trailing: picking
+                    ? const Lucide(LucideIcons.x, size: 18)
+                    : null,
+                onTap: review || busy
+                    ? null
+                    : () => setState(() {
+                        if (draft.text.isNotEmpty) {
+                          error = t('radioDraft');
+                          return;
+                        }
+                        picking = !picking;
+                        query = '';
+                        limit = 12;
+                      }),
+              ),
+              if (!review && target != broadcast)
+                RadioEntry(
+                  LucideIcons.users,
+                  t('radioEveryone'),
+                  onTap: busy ? null : () => choose(channel.index, broadcast),
                 ),
-              ],
-            ),
-          ],
+              if (!review &&
+                  !picking &&
+                  here.isNotEmpty &&
+                  widget.mesh is AlertRadio)
+                RadioEntry(
+                  LucideIcons.checkCheck,
+                  t('raRead', {'n': here.length}),
+                  onTap: busy ? null : () => markRead(data, here),
+                ),
+            ],
+          ),
           if (!picking &&
               !review &&
               target == broadcast &&
               direct.isNotEmpty) ...[
             const SizedBox(height: 10),
             RSection(t('radioDirect')),
-            for (final (index, id) in direct.take(data.photos.isEmpty ? 3 : 15))
-              RListRow(
-                onTap: () => choose(index, id),
-                children: [
-                  Expanded(
-                    child: Text(
-                      '#$index  /  ${data.nodes[id]?.label ?? radioId(id)}',
-                    ),
+            const SizedBox(height: 6),
+            RCard(
+              children: [
+                for (final (index, id) in direct.take(
+                  data.photos.isEmpty ? 3 : 15,
+                ))
+                  RadioEntry(
+                    LucideIcons.messageCircle,
+                    '#$index  /  ${data.nodes[id]?.label ?? radioId(id)}',
+                    opens: true,
+                    onTap: busy ? null : () => choose(index, id),
                   ),
-                  const RotatedBox(
-                    quarterTurns: 2,
-                    child: Lucide(LucideIcons.chevronLeft, size: 16),
-                  ),
-                ],
-              ),
+              ],
+            ),
           ],
           if (picking) ...[
+            const SizedBox(height: 10),
             RField(
               search: true,
               hint: t('radioSearch'),
@@ -806,17 +830,25 @@ class _RadioChatState extends State<RadioChat> {
                 limit = 12;
               }),
             ),
-            if (candidates.isEmpty) RSheetText(t('noHeard')),
-            for (final node in candidates.take(limit))
-              RListRow(
-                onTap: () => choose(channel.index, node.id),
-                children: [Expanded(child: Text(node.label))],
-              ),
-            if (candidates.length > limit)
-              RBtn(
-                text: t('moreNodes'),
-                kind: RBtnKind.ghost,
-                onTap: () => setState(() => limit += 12),
+            const SizedBox(height: 10),
+            if (candidates.isEmpty)
+              RSheetText(t('noHeard'))
+            else
+              RCard(
+                children: [
+                  for (final node in candidates.take(limit))
+                    RadioEntry(
+                      LucideIcons.waves,
+                      node.label,
+                      onTap: busy ? null : () => choose(channel.index, node.id),
+                    ),
+                  if (candidates.length > limit)
+                    RadioEntry(
+                      LucideIcons.plus,
+                      t('moreNodes'),
+                      onTap: () => setState(() => limit += 12),
+                    ),
+                ],
               ),
           ] else ...[
             const SizedBox(height: 10),
@@ -831,20 +863,40 @@ class _RadioChatState extends State<RadioChat> {
                 onChanged: (_) => setState(() => error = ''),
               ),
             const SizedBox(height: 6),
-            Row(
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: Text(
-                    '$count / $radioTextLimit B',
-                    style: rs(
-                      context,
-                      RipploText.sub,
-                      count > radioTextLimit
-                          ? context.rc.danger
-                          : context.rc.text2,
-                    ),
+                Text(
+                  '$count / $radioTextLimit B',
+                  style: rs(
+                    context,
+                    RipploText.sub,
+                    count > radioTextLimit
+                        ? context.rc.danger
+                        : context.rc.text2,
                   ),
                 ),
+                if (!review &&
+                    target != broadcast &&
+                    widget.mesh is PhotoRadio &&
+                    draft.text.isEmpty)
+                  IntrinsicWidth(
+                    child: RBtn(
+                      sm: true,
+                      kind: RBtnKind.ghost,
+                      icon: LucideIcons.picture,
+                      text: t('picTitle'),
+                      onTap:
+                          busy ||
+                              data.historyError ||
+                              data.photos.any((p) => p.active)
+                          ? null
+                          : () => photoAction(data, channel, 'start'),
+                    ),
+                  ),
                 if (!review && widget.mesh is RadioTools && draft.text.isEmpty)
                   RIconBtn(
                     icon: locationPin,
@@ -852,51 +904,36 @@ class _RadioChatState extends State<RadioChat> {
                     onTap: busy ? null : () => share(data, channel, recipient),
                   ),
                 if (review)
-                  RBtn(
-                    sm: true,
-                    kind: RBtnKind.ghost,
-                    text: t('cancel'),
-                    onTap: busy ? null : () => setState(() => review = false),
+                  IntrinsicWidth(
+                    child: RBtn(
+                      sm: true,
+                      kind: RBtnKind.ghost,
+                      text: t('cancel'),
+                      onTap: busy ? null : () => setState(() => review = false),
+                    ),
                   ),
-                const SizedBox(width: 6),
-                RBtn(
-                  sm: true,
-                  text: t(review ? 'send' : 'continue'),
-                  icon: LucideIcons.send,
-                  onTap: !valid || busy
-                      ? null
-                      : () {
-                          if (review) {
-                            unawaited(submit(data, channel));
-                          } else {
-                            FocusScope.of(context).unfocus();
-                            setState(() {
-                              error = '';
-                              review = true;
-                            });
-                          }
-                        },
+                IntrinsicWidth(
+                  child: RBtn(
+                    sm: true,
+                    text: t(review ? 'send' : 'continue'),
+                    icon: LucideIcons.send,
+                    onTap: !valid || busy
+                        ? null
+                        : () {
+                            if (review) {
+                              unawaited(submit(data, channel));
+                            } else {
+                              FocusScope.of(context).unfocus();
+                              setState(() {
+                                error = '';
+                                review = true;
+                              });
+                            }
+                          },
+                  ),
                 ),
               ],
             ),
-            if (!review &&
-                target != broadcast &&
-                widget.mesh is PhotoRadio &&
-                draft.text.isEmpty)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: RBtn(
-                  text: t('picTitle'),
-                  sm: true,
-                  kind: RBtnKind.ghost,
-                  onTap:
-                      busy ||
-                          data.historyError ||
-                          data.photos.any((p) => p.active)
-                      ? null
-                      : () => photoAction(data, channel, 'start'),
-                ),
-              ),
             if (notice.isNotEmpty)
               Text(
                 notice,

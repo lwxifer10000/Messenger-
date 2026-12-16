@@ -3,6 +3,7 @@ import '../../mesh/meshtastic.dart';
 import '../../mesh/native_mesh_bridge.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
+import 'radio_layout.dart';
 
 class RadioChannels extends StatefulWidget {
   const RadioChannels(this.mesh, {super.key});
@@ -105,6 +106,7 @@ class _ChannelState extends State<RadioChannels> {
         mainAxisSize: MainAxisSize.min,
         children: [
           RSheetText(t(result.isEmpty ? 'loraOff' : result)),
+          const SizedBox(height: 12),
           RBtn(text: t('refresh'), kind: RBtnKind.ghost, onTap: refresh),
         ],
       );
@@ -116,19 +118,23 @@ class _ChannelState extends State<RadioChannels> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          RRow(
+          RCard(
             children: [
-              Expanded(child: RLabel(station)),
-              RIconBtn(
-                icon: LucideIcons.refreshCw,
-                label: t('refresh'),
-                onTap: refresh,
+              RadioEntry(
+                LucideIcons.radioTower,
+                station,
+                trailing: RIconBtn(
+                  icon: LucideIcons.refreshCw,
+                  label: t('refresh'),
+                  onTap: refresh,
+                ),
               ),
+              for (final entry in r.channels) item(entry, canEdit),
             ],
           ),
+          if (!canEdit || r.channels.isEmpty) const SizedBox(height: 12),
           if (!canEdit) RSheetText(t('channelRead')),
           if (r.channels.isEmpty) RSheetText(t('radioNoChannel')),
-          for (final entry in r.channels) item(entry, canEdit),
         ],
       );
     }
@@ -151,13 +157,20 @@ class _ChannelState extends State<RadioChannels> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        RSection(t(review ? 'channelReview' : 'radioSelf')),
-        const SizedBox(height: 6),
-        Text(station, style: rs(context, RipploText.body)),
-        const SizedBox(height: 12),
-        RSection(t('channelSecondary')),
-        const SizedBox(height: 6),
-        Text(c.label, style: rs(context, RipploText.body)),
+        RCard(
+          children: [
+            RadioEntry(
+              LucideIcons.radioTower,
+              station,
+              subtitle: RHint(t(review ? 'channelReview' : 'radioSelf')),
+            ),
+            RadioEntry(
+              LucideIcons.channelSliders,
+              c.label,
+              subtitle: RHint(t('channelSecondary')),
+            ),
+          ],
+        ),
         const SizedBox(height: 12),
         if (review) ...[
           if (changed)
@@ -187,50 +200,53 @@ class _ChannelState extends State<RadioChannels> {
               valid && !used ? context.rc.text2 : context.rc.danger,
             ),
           ),
-          if (c.uplink)
-            RRow(
+          if (c.uplink) ...[
+            const SizedBox(height: 12),
+            RCard(
               children: [
-                Expanded(
-                  child: Text(
-                    t('channelStop'),
-                    style: rs(context, RipploText.body),
+                RadioEntry(
+                  LucideIcons.cloudOff,
+                  t('channelStop'),
+                  trailing: RSwitch(
+                    label: t('channelStop'),
+                    value: stop,
+                    onChanged: (v) => setState(() => stop = v),
                   ),
-                ),
-                RSwitch(
-                  label: t('channelStop'),
-                  value: stop,
-                  onChanged: (v) => setState(() => stop = v),
                 ),
               ],
             ),
+          ],
         ],
         const SizedBox(height: 14),
-        RBtn(
-          text: t(review ? 'save' : 'continue'),
-          block: true,
-          onTap: !allowed
-              ? null
-              : () {
-                  if (review) {
-                    save(r, c);
-                  } else {
-                    FocusScope.of(context).unfocus();
-                    setState(() => review = true);
-                  }
-                },
-        ),
-        const SizedBox(height: 8),
-        RBtn(
-          text: t(review ? 'back' : 'cancel'),
-          block: true,
-          kind: RBtnKind.ghost,
-          onTap: () {
-            if (review) {
-              setState(() => review = false);
-            } else {
-              select(null);
-            }
-          },
+        RSheetActions(
+          children: [
+            RBtn(
+              text: t(review ? 'back' : 'cancel'),
+              block: true,
+              kind: RBtnKind.ghost,
+              onTap: () {
+                if (review) {
+                  setState(() => review = false);
+                } else {
+                  select(null);
+                }
+              },
+            ),
+            RBtn(
+              text: t(review ? 'save' : 'continue'),
+              block: true,
+              onTap: !allowed
+                  ? null
+                  : () {
+                      if (review) {
+                        save(r, c);
+                      } else {
+                        FocusScope.of(context).unfocus();
+                        setState(() => review = true);
+                      }
+                    },
+            ),
+          ],
         ),
       ],
     );
@@ -239,32 +255,18 @@ class _ChannelState extends State<RadioChannels> {
   Widget item(MeshChannel c, bool canEdit) {
     final editable =
         canEdit && !c.primary && c.index > 0 && c.name.toLowerCase() != 'admin';
-    return RListRow(
+    return RadioEntry(
+      c.primary ? LucideIcons.waves : LucideIcons.channelSliders,
+      c.label,
+      opens: editable,
       onTap: editable ? () => select(c) : null,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(c.label, style: rs(context, RipploText.body)),
-              Text(
-                t(c.primary ? 'channelPrimary' : 'channelSecondary'),
-                style: rs(context, RipploText.sub, context.rc.text2),
-              ),
-              if (c.uplink)
-                Text(
-                  t('radioUplink'),
-                  style: rs(context, RipploText.sub, context.rc.warn),
-                ),
-            ],
-          ),
-        ),
-        if (editable)
-          const RotatedBox(
-            quarterTurns: 2,
-            child: Lucide(LucideIcons.chevronLeft, size: 17),
-          ),
-      ],
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          RHint(t(c.primary ? 'channelPrimary' : 'channelSecondary')),
+          if (c.uplink) RHint(t('radioUplink'), color: context.rc.warn),
+        ],
+      ),
     );
   }
 }
