@@ -85,6 +85,14 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
   String? _path;
   String? _error;
 
+  // A completed or buffering player also reports isPlaying == false. Only
+  // a deliberate pause should keep a rewind from starting playback again.
+  bool _pausedByUser = false;
+  double? _seekFraction;
+  bool get _seeking => _seekFraction != null;
+  double? _drag;
+  Duration? _pendingSeek;
+
   @override
   void initState() {
     super.initState();
@@ -124,8 +132,13 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
   }
 
   Future<void> _toggle(VideoPlayerController player) async {
+    if (_seeking && !player.value.isPlaying) {
+      setState(() => _pausedByUser = !_pausedByUser);
+      return;
+    }
+    _pausedByUser = player.value.isPlaying;
     try {
-      if (player.value.isPlaying) {
+      if (_pausedByUser) {
         await player.pause();
       } else {
         await player.play();
@@ -133,6 +146,73 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
     } catch (_) {
       if (mounted) _failed();
     }
+  }
+
+  Future<void> _seek(VideoPlayerController player, double fraction) async {
+    final duration = player.value.duration;
+    _pendingSeek = duration * fraction;
+    final busy = _seeking;
+    setState(() {
+      _drag = null;
+      _seekFraction = fraction;
+    });
+    if (busy) return;
+    try {
+      // Only one platform seek at a time. While it runs, a newer gesture
+      // replaces any intermediate target, and only the final one may play.
+      while (mounted && identical(_player, player) && _pendingSeek != null) {
+        if (player.value.isPlaying) await player.pause();
+        if (!mounted || !identical(_player, player)) return;
+        final target = _pendingSeek!;
+        _pendingSeek = null;
+        await player.seekTo(target);
+        if (!mounted || !identical(_player, player)) return;
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (_pendingSeek == null &&
+            _drag == null &&
+            !_pausedByUser &&
+            target < duration &&
+            (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
+          await player.play();
+        }
+      }
+    } catch (_) {
+      if (mounted && identical(_player, player)) _failed();
+    } finally {
+      if (mounted) setState(() => _seekFraction = null);
+    }
+  }
+
+  Widget _timeline(VideoPlayerController player, VideoPlayerValue value) {
+    final fraction =
+        _drag ??
+        _seekFraction ??
+        (value.position.inMicroseconds / value.duration.inMicroseconds).clamp(
+          0.0,
+          1.0,
+        );
+    String timestamp(double v) => videoTime((value.duration * v).inSeconds);
+    return SizedBox(
+      height: 48,
+      child: SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          trackHeight: 4,
+          trackShape: const RoundedRectSliderTrackShape(),
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        ),
+        child: Slider(
+          padding: EdgeInsets.zero,
+          activeColor: context.rc.accent,
+          inactiveColor: const Color(0x80FFFFFF),
+          value: fraction,
+          label: timestamp(fraction),
+          semanticFormatterCallback: timestamp,
+          showValueIndicator: ShowValueIndicator.onDrag,
+          onChanged: (v) => setState(() => _drag = v),
+          onChangeEnd: (v) => unawaited(_seek(player, v)),
+        ),
+      ),
+    );
   }
 
   Future<void> _release() async {
@@ -183,12 +263,13 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
                 if (!value.isInitialized) {
                   return const Center(child: CircularProgressIndicator());
                 }
+                final playing = _seeking ? !_pausedByUser : value.isPlaying;
                 return Stack(
                   fit: StackFit.expand,
                   children: [
                     Semantics(
                       button: true,
-                      label: t(value.isPlaying ? 'pause' : 'play'),
+                      label: t(playing ? 'pause' : 'play'),
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => _toggle(player),
@@ -200,7 +281,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
                         ),
                       ),
                     ),
-                    if (!value.isPlaying)
+                    if (!playing)
                       const IgnorePointer(
                         child: Center(
                           child: DecoratedBox(
@@ -226,16 +307,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
                         bottom: 0,
                         child: SafeArea(
                           top: false,
-                          child: VideoProgressIndicator(
-                            player,
-                            allowScrubbing: true,
-                            padding: const EdgeInsets.symmetric(vertical: 20),
-                            colors: VideoProgressColors(
-                              playedColor: context.rc.accent,
-                              bufferedColor: const Color(0x80FFFFFF),
-                              backgroundColor: const Color(0x55FFFFFF),
-                            ),
-                          ),
+                          child: _timeline(player, value),
                         ),
                       ),
                   ],

@@ -28,6 +28,10 @@ class _Player extends VideoPlayerPlatform {
   bool defer = false;
   bool fail = false;
   Duration position = Duration.zero;
+  Completer<void>? seekGate;
+  final seeks = <Duration>[];
+  int playCalls = 0;
+  bool seekInProgress = false;
 
   @override
   Future<void> init() async {}
@@ -60,7 +64,11 @@ class _Player extends VideoPlayerPlatform {
   }
 
   @override
-  Future<void> play(int playerId) async => playing = true;
+  Future<void> play(int playerId) async {
+    playCalls++;
+    playing = true;
+  }
+
   @override
   Future<void> pause(int playerId) async => playing = false;
   @override
@@ -72,7 +80,13 @@ class _Player extends VideoPlayerPlatform {
   @override
   Future<Duration> getPosition(int playerId) async => position;
   @override
-  Future<void> seekTo(int playerId, Duration value) async => position = value;
+  Future<void> seekTo(int playerId, Duration value) async {
+    seeks.add(value);
+    seekInProgress = true;
+    await seekGate?.future;
+    position = value;
+    seekInProgress = false;
+  }
 }
 
 // File writes in the real attachment cache run outside Flutter's fake clock.
@@ -169,7 +183,7 @@ void main() {
         await tester.tapAt(tester.getCenter(video));
         await tester.pump();
         expect(player.playing, isFalse);
-        await tester.tap(find.byType(VideoProgressIndicator));
+        await tester.tap(find.byType(Slider));
         await tester.pump();
         expect(player.position.inMilliseconds, closeTo(10000, 50));
         await tester.tapAt(tester.getCenter(video));
@@ -198,6 +212,161 @@ void main() {
       },
     );
   }
+
+  Offset bar(WidgetTester tester, double fraction) {
+    final rect = tester.getRect(find.byType(Slider));
+    return Offset(rect.left + rect.width * fraction, rect.center.dy);
+  }
+
+  Future<void> finish(WidgetTester tester) async {
+    player.events.add(VideoEvent(eventType: VideoEventType.completed));
+    await tester.pump();
+    expect(player.position, const Duration(seconds: 20));
+    expect(player.playing, isFalse);
+    player.seeks.clear();
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await _until(tester, () => player.disposed && cleared());
+  }
+
+  Future<void> rewind(WidgetTester tester) async {
+    final drag = await tester.startGesture(bar(tester, .98));
+    await drag.moveTo(bar(tester, .6));
+    await tester.pump();
+    await drag.moveTo(bar(tester, .25));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+  }
+
+  for (final tap in [true, false]) {
+    testWidgets('rewind after completion resumes by ${tap ? "tap" : "drag"}', (
+      tester,
+    ) async {
+      await open(tester, sent: tap);
+      await finish(tester);
+      if (tap) {
+        await tester.tapAt(bar(tester, .25));
+        await tester.pump();
+      } else {
+        await rewind(tester);
+      }
+      expect(player.position.inMilliseconds, closeTo(5000, 50));
+      expect(player.playing, isTrue);
+      expect(player.seeks, hasLength(1));
+      await close(tester);
+    });
+  }
+
+  testWidgets(
+    'rewind during playback waits for the final seek before resuming',
+    (tester) async {
+      await open(tester);
+      player.position = const Duration(seconds: 17);
+      await tester.pump(const Duration(milliseconds: 150));
+      final gate = player.seekGate = Completer<void>();
+      await rewind(tester);
+      expect(player.seekInProgress, isTrue);
+      expect(
+        tester.widget<Slider>(find.byType(Slider)).value,
+        closeTo(.25, .003),
+      );
+      expect(player.playing, isFalse);
+      expect(player.seeks, hasLength(1));
+      gate.complete();
+      await tester.pump();
+      expect(player.position.inMilliseconds, closeTo(5000, 50));
+      expect(player.playing, isTrue);
+      await close(tester);
+    },
+  );
+
+  testWidgets('manual pause survives rewinding until the user presses play', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+    await tester.pump();
+    await rewind(tester);
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    expect(player.playing, isFalse);
+    await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+    await tester.pump();
+    expect(player.playing, isTrue);
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    await close(tester);
+  });
+
+  testWidgets('two rapid seeks use last target without resuming in between', (
+    tester,
+  ) async {
+    await open(tester);
+    await finish(tester);
+    final gate = player.seekGate = Completer<void>();
+    await tester.tapAt(bar(tester, .6));
+    await tester.pump();
+    await tester.tapAt(bar(tester, .25));
+    await tester.pump();
+    expect(player.seeks, hasLength(1));
+    gate.complete();
+    await tester.pump();
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    expect(player.playCalls, 2);
+    expect(player.playing, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('closing during a pending rewind never restarts audio', (
+    tester,
+  ) async {
+    await open(tester);
+    await finish(tester);
+    final gate = player.seekGate = Completer<void>();
+    await tester.tapAt(bar(tester, .25));
+    await tester.pump();
+    await close(tester);
+    gate.complete();
+    await tester.pump();
+    expect(player.playCalls, 1);
+    expect(player.playing, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a pause requested while the rewind is pending wins', (
+    tester,
+  ) async {
+    await open(tester);
+    final gate = player.seekGate = Completer<void>();
+    await rewind(tester);
+    await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+    await tester.pump();
+    gate.complete();
+    await tester.pump();
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    expect(player.playing, isFalse);
+    await close(tester);
+  });
+
+  testWidgets('a pending rewind cannot start audio in the background', (
+    tester,
+  ) async {
+    await open(tester);
+    final gate = player.seekGate = Completer<void>();
+    await rewind(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    gate.complete();
+    await tester.pump();
+    expect(player.playing, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await close(tester);
+  });
 
   testWidgets('close while loading releases the player and temporary file', (
     tester,
