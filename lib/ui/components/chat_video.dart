@@ -320,8 +320,14 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
     unawaited(_release());
   }
 
-  void _retry() {
+  void _retry({bool fromStart = false}) {
     if (_error == null) return;
+    // Some local videos play normally but cannot seek. Starting a fresh
+    // decoder at zero avoids issuing the same failing seek (even to zero).
+    if (fromStart) {
+      _retryAt = Duration.zero;
+      _pausedByUser = false;
+    }
     setState(() => _error = null);
     unawaited(_open());
   }
@@ -475,10 +481,29 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
           if (key != 'mediaMissing') ...[
             const SizedBox(height: 16),
             IntrinsicWidth(
-              child: RBtn(
-                icon: LucideIcons.refreshCw,
-                text: t('retry'),
-                onTap: _retry,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  RBtn(
+                    icon: LucideIcons.refreshCw,
+                    text: _retryAt.inSeconds > 0
+                        ? t('videoRetryAt', {
+                            'time': videoTime(_retryAt.inSeconds),
+                          })
+                        : t('retry'),
+                    onTap: _retry,
+                  ),
+                  if (_retryAt > Duration.zero) ...[
+                    const SizedBox(height: 12),
+                    RBtn(
+                      kind: RBtnKind.ghost,
+                      icon: LucideIcons.play,
+                      text: t('videoFromStart'),
+                      onTap: () => _retry(fromStart: true),
+                    ),
+                  ],
+                ],
               ),
             ),
           ],

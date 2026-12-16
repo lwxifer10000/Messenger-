@@ -12,8 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 826);
-    expect(ro.length, 828);
+    expect(en.length, 828);
+    expect(ro.length, 830);
     final enBase = en.keys.map(_base).toSet();
     final roBase = ro.keys.map(_base).toSet();
     expect(roBase, enBase);
@@ -28,6 +28,10 @@ void main() {
     expect(ro['videoTimeout'], 'Playerul video nu mai răspunde.');
     expect(en['retry'], 'Retry');
     expect(ro['retry'], 'Reîncearcă');
+    expect(en['videoRetryAt'], 'Retry from {time}');
+    expect(ro['videoRetryAt'], 'Reîncearcă de la {time}');
+    expect(en['videoFromStart'], 'Play from the start');
+    expect(ro['videoFromStart'], 'Redă de la început');
   });
 
   test('only intentionally empty labels are blank', () {

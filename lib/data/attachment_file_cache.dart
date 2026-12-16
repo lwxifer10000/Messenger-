@@ -50,8 +50,15 @@ Future<String> newMediaPath([String ext = '']) async =>
 
 Future<String> writeMedia(Uint8List bytes, String mime) async {
   final path = await newMediaPath(extFor(mime));
-  await File(path).writeAsBytes(bytes, flush: true);
-  return path;
+  try {
+    await File(path).writeAsBytes(bytes, flush: true);
+    return path;
+  } catch (_) {
+    // The caller has not received the path yet. A failed write or flush
+    // can still leave part of the decrypted attachment on disk.
+    await deleteMedia(path);
+    rethrow;
+  }
 }
 
 Future<void> deleteMedia(String? path) async {
