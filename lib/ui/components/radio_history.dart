@@ -1,0 +1,190 @@
+import 'package:material_ui/material_ui.dart';
+import '../../mesh/meshtastic.dart';
+import '../../translations.dart';
+import '../shared_widgets.dart';
+
+/// Offline view. Always address the selected node, never an ambient radio session.
+class RadioHistoryView extends StatefulWidget {
+  const RadioHistoryView(this.tools, {super.key});
+  final RadioTools tools;
+  @override
+  State<RadioHistoryView> createState() => _HistoryState();
+}
+
+class _HistoryState extends State<RadioHistoryView> {
+  int? selected;
+  bool busy = true, deleting = false;
+  String? error;
+  List<(int, int)> radios = [];
+  List<RadioLine> lines = [];
+  int limit = 15;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load([int? node]) async {
+    setState(() {
+      selected = node;
+      busy = true;
+      deleting = false;
+      error = null;
+      limit = 15;
+      lines = [];
+      radios = [];
+    });
+    try {
+      final result = await widget.tools.radioArchive(node);
+      if (!mounted) return;
+      if (node == null) {
+        radios = [
+          for (final entry in (result['items'] as List).whereType<Map>())
+            (entry['self'] as int, entry['count'] as int),
+        ];
+        if (result['unavailable'] == true) error = 'archiveError';
+      } else {
+        lines = (result['messages'] as List)
+            .whereType<Map>()
+            .map(RadioLine.new)
+            .toList()
+            .reversed
+            .toList();
+      }
+    } catch (_) {
+      error = 'archiveError';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> clear(int node) async {
+    if (busy || !deleting || selected != node) return;
+    setState(() => busy = true);
+    try {
+      await widget.tools.clearRadioArchive(node);
+      if (mounted) await load();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          deleting = false;
+          error = 'archiveBusy';
+        });
+      }
+    }
+  }
+
+  Widget line(int node, RadioLine row) {
+    final address = row.from == node
+        ? t('archiveTo', {
+            'to': row.to == broadcast ? t('radioEveryone') : radioId(row.to),
+          })
+        : radioId(row.from);
+    final sub = rs(context, RipploText.sub, context.rc.text2);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '#${row.channel}  /  $address',
+            style: rs(context, RipploText.sub, context.rc.accent),
+          ),
+          Text(row.text, style: rs(context, RipploText.body)),
+          Text(row.time.toString().substring(0, 16), style: sub),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (busy) {
+      return const Center(child: RSpin(child: Lucide(LucideIcons.refreshCw)));
+    }
+    final node = selected;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (error != null) RSheetText(t(error!)),
+        if (node == null) ...[
+          if (radios.isEmpty && error == null) RSheetText(t('archiveEmpty')),
+          for (final (id, count) in radios)
+            RListRow(
+              onTap: () => load(id),
+              children: [
+                const Lucide(LucideIcons.waves),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(radioId(id), style: monoStyle(context)),
+                      Text(
+                        t('archiveCount', {'n': count}),
+                        style: rs(context, RipploText.sub, context.rc.text2),
+                      ),
+                    ],
+                  ),
+                ),
+                const RotatedBox(
+                  quarterTurns: 2,
+                  child: Lucide(LucideIcons.chevronLeft, size: 17),
+                ),
+              ],
+            ),
+          RBtn(text: t('refresh'), kind: RBtnKind.ghost, onTap: () => load()),
+        ] else if (deleting) ...[
+          RSheetText(t('archiveAsk', {'id': radioId(node)})),
+          const SizedBox(height: 12),
+          RSheetActions(
+            children: [
+              RBtn(
+                text: t('cancel'),
+                kind: RBtnKind.ghost,
+                onTap: () => setState(() => deleting = false),
+              ),
+              RBtn(
+                text: t('delete'),
+                kind: RBtnKind.danger,
+                onTap: () => clear(node),
+              ),
+            ],
+          ),
+        ] else ...[
+          RRow(
+            children: [
+              RIconBtn(
+                icon: LucideIcons.chevronLeft,
+                label: t('back'),
+                onTap: () => load(),
+              ),
+              Expanded(child: Text(radioId(node), style: monoStyle(context))),
+              RIconBtn(
+                icon: LucideIcons.refreshCw,
+                label: t('refresh'),
+                onTap: () => load(node),
+              ),
+            ],
+          ),
+          if (lines.isEmpty && error == null) RSheetText(t('archiveEmpty')),
+          for (final m in lines.take(limit)) line(node, m),
+          if (lines.length > limit)
+            RBtn(
+              text: t('olderMessages'),
+              kind: RBtnKind.ghost,
+              onTap: () => setState(() => limit += 15),
+            ),
+          if (lines.isNotEmpty)
+            RBtn(
+              text: t('archiveDelete'),
+              kind: RBtnKind.danger,
+              onTap: () => setState(() => deleting = true),
+            ),
+        ],
+      ],
+    );
+  }
+}

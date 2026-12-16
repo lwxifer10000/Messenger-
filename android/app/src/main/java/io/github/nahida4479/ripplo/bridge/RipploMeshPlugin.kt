@@ -136,6 +136,10 @@ class RipploMeshPlugin :
         "loraInfo" to ::loraInfo,
         "loraScan" to ::loraScan,
         "meshtasticText" to ::meshtasticText,
+        "radioRetry" to ::radioRetry,
+        "radioPoint" to ::radioPoint,
+        "radioArchive" to ::radioArchive,
+        "clearRadioArchive" to ::clearRadioArchive,
         "editChannel" to ::editChannel,
         "loraConnect" to ::loraConnect,
         "loraDisconnect" to ::loraDisconnect,
@@ -525,6 +529,35 @@ class RipploMeshPlugin :
             call.resolve(JSONObject().put("status", status))
         }
         if (accepted != true) call.resolve(JSONObject().put("status", "unchanged"))
+    }
+
+    private fun radioArchive(call: Call) {
+        val transport = engine.lora() ?: return call.reject("radio_unavailable")
+        call.resolve(transport.archive(call.getString("node")?.toLong()))
+    }
+
+    private fun clearRadioArchive(call: Call) {
+        val node = call.getString("node")?.toLongOrNull() ?: return call.reject("node")
+        if (engine.lora()?.clearHistory(node) == true) call.resolve() else call.reject("busy")
+    }
+
+    private fun radioRetry(call: Call) {
+        val token = call.getString("session") ?: return call.reject("session")
+        val channel = call.getString("channel")?.toIntOrNull() ?: return call.reject("channel")
+        val to = call.getString("to")?.toLongOrNull() ?: return call.reject("to")
+        val id = call.getString("id")?.toLongOrNull() ?: return call.reject("id")
+        if (engine.lora()?.retryText(token, channel, to, id) == true) call.resolve()
+        else call.reject("radio_unavailable")
+    }
+
+    private fun radioPoint(call: Call) {
+        val token = call.getString("session") ?: return call.reject("session")
+        val channel = call.getString("channel")?.toIntOrNull() ?: return call.reject("channel")
+        val to = call.getString("to")?.toLongOrNull() ?: return call.reject("to")
+        val lat = call.getString("lat")?.toIntOrNull() ?: return call.reject("lat")
+        val lon = call.getString("lon")?.toIntOrNull() ?: return call.reject("lon")
+        if (engine.lora()?.sendPoint(token, channel, to, lat, lon) == true) call.resolve()
+        else call.reject("radio_unavailable")
     }
 
     private fun meshtasticText(call: Call) {

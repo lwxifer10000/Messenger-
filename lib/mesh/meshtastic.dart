@@ -5,6 +5,19 @@ const radioTextLimit = 200;
 int radioBytes(String text) => utf8.encode(text.trim()).length;
 String radioId(int node) => '!${node.toRadixString(16).padLeft(8, '0')}';
 
+abstract interface class RadioTools {
+  Future<void> retryRadioText(String session, int index, int to, int id);
+  Future<void> sendRadioPoint(
+    String session,
+    int index,
+    int to,
+    int lat,
+    int lon,
+  );
+  Future<Map<String, Object?>> radioArchive([int? node]);
+  Future<void> clearRadioArchive(int node);
+}
+
 abstract interface class TextRadio {
   Future<void> sendRadioText(String session, int channel, int to, String text);
 }
@@ -46,14 +59,27 @@ class MeshNode {
 
 class RadioLine {
   RadioLine(Map m)
-    : from = m['from'] as int,
+    : id = m['id'] as int? ?? 0,
+      retries = m['retries'] as int? ?? 0,
+      point = m['point'] == true,
+      from = m['from'] as int,
       to = m['to'] as int,
       channel = m['channel'] as int,
       text = m['text'] as String,
       ackMs = m['ackMs'] as int?,
       state = m['state'] as String,
       time = DateTime.fromMillisecondsSinceEpoch(m['time'] as int);
-  final int from, to, channel;
+  final int id, from, to, channel, retries;
+  final bool point;
+
+  bool canRetry(int me) =>
+      from == me &&
+      to != broadcast &&
+      id > 0 &&
+      retries < 2 &&
+      (state == 'failed' || state == 'unconfirmed') &&
+      !point &&
+      !text.startsWith('geo:');
   final String text, state;
   final int? ackMs;
   final DateTime time;
@@ -68,6 +94,7 @@ class RadioSnapshot {
   RadioSnapshot(Map raw)
     : session = raw['session'] as String,
       self = raw['self'] as int,
+      historyError = raw['historyError'] == true,
       canEdit = raw['canEdit'] == true,
       enabled = raw['enabled'] == true {
     final details = raw['nodes'];
@@ -104,7 +131,7 @@ class RadioSnapshot {
 
   final String session;
   final int self;
-  final bool enabled, canEdit;
+  final bool enabled, canEdit, historyError;
   final nodes = <int, MeshNode>{};
   final channels = <MeshChannel>[];
   final messages = <RadioLine>[];

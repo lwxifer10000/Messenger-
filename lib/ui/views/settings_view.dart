@@ -12,6 +12,7 @@ import '../components/backup_card.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
 import '../components/radio_chat.dart';
+import '../components/radio_history.dart';
 import '../components/radio_channels.dart';
 import '../components/fractional_text_and_section_head.dart';
 import '../../contributor_logins.dart';
@@ -994,6 +995,16 @@ class _SettingsViewState extends State<SettingsView> {
           );
           unawaited(_mesh.loraAuto(v));
         }),
+        if (_mesh is bridge.MeshBridge)
+          RBtn(
+            kind: RBtnKind.ghost,
+            text: t('archiveTitle'),
+            onTap: () => _loraSheet(
+              t('archiveTitle'),
+              t('archiveInfo'),
+              body: RadioHistoryView(_mesh as bridge.MeshBridge),
+            ),
+          ),
         if (l.radioName == null || l.state == 'off') ...[
           _hintRow(t('loraIntro')),
           RRow(

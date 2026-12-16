@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/** Separate, session-local state for Meshtastic. No contact cards, keys or GPS data. */
+/** Only the text inbox is persisted. Position packets stay in memory. */
 internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
     private class Node {
         var name = ""
@@ -15,15 +15,99 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
     }
 
     private class Row(val id: Long, val from: Long, val to: Long, val channel: Int,
-                      val text: String, val time: Long, var state: String) {
+                      val text: String, val time: Long, var state: String,
+                      val point: Boolean = false, var retries: Int = 0) {
         var sentAt: Long? = null
         var ackMs: Long? = null
+        var restored = false
+        fun json() = JSONObject().put("id", id).put("from", from).put("to", to).put("channel", channel)
+            .put("text", text).put("time", time).put("state", state).put("ackMs", ackMs)
+            .put("point", point).put("retries", retries)
     }
 
     private val nodes = LinkedHashMap<Long, Node>()
+    private val reported = mutableSetOf<Int>()
     private val channels = sortedMapOf<Int, LoraProto.InChannel>()
     private val rows = ArrayList<Row>()
+    private val positions = ArrayList<Row>()
+    private var history: RadioHistory? = null
+    private var self = 0L
+    private var historyError = false
     private var session = UUID.randomUUID().toString()
+
+    private fun fingerprint(c: LoraProto.InChannel) =
+        c.digest.joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+
+    @Synchronized fun restore(store: RadioHistory, me: Long) {
+        if (me !in 1 until LoraProto.BROADCAST || self != 0L) return
+        self = me
+        try {
+            val data = store.load(me)
+            val saved = data?.getJSONArray("messages") ?: JSONArray()
+            // A partial handshake must never replace a previously readable archive.
+            if (channels.isEmpty() || (0 until saved.length()).any {
+                    saved.getJSONObject(it).getInt("channel") !in reported
+                }) {
+                historyError = true
+                return
+            }
+            val current = rows.toList()
+            val old = ArrayList<Row>()
+            for (i in 0 until saved.length()) {
+                val m = saved.getJSONObject(i)
+                val c = channels[m.getInt("channel")] ?: continue
+                if (data!!.getJSONObject("channels").optString(c.index.toString()) != fingerprint(c)) continue
+                val id = m.getLong("id")
+                val from = m.getLong("from")
+                val to = m.getLong("to")
+                if (from != me && to != me && to != LoraProto.BROADCAST) continue
+                if (id != 0L && current.any { it.from == from && it.id == id }) continue
+                val status = when (val state = m.getString("state")) {
+                    "queued" -> "failed"
+                    "radio" -> if (to == LoraProto.BROADCAST) state else "unconfirmed"
+                    else -> state
+                }
+                val row = Row(id, from, to, c.index, m.getString("text"), m.getLong("time"), status,
+                    retries = m.optInt("retries", 0))
+                row.restored = true
+                if (m.has("ackMs")) row.ackMs = m.getLong("ackMs")
+                old.add(row)
+            }
+            rows.clear()
+            rows.addAll((old + current).takeLast(100))
+            history = store
+            if (current.isNotEmpty() || old.size != saved.length()) persist()
+        } catch (_: Exception) {
+            historyError = true // Never overwrite an unreadable archive.
+        }
+    }
+
+    private fun persist() {
+        val store = history ?: return
+        try {
+            if (rows.isEmpty()) store.clear(self) else {
+                val signatures = JSONObject()
+                for (c in channels.values) signatures.put(c.index.toString(), fingerprint(c))
+                val saved = JSONArray()
+                for (r in rows) saved.put(r.json())
+                store.save(self, JSONObject().put("self", self).put("channels", signatures).put("messages", saved))
+            }
+            historyError = false
+        } catch (_: Exception) { historyError = true }
+    }
+
+    @Synchronized fun clear(store: RadioHistory, me: Long): Boolean {
+        if (self != me || rows.any { it.state == "queued" }) return false
+        store.clear(me)
+        rows.clear()
+        positions.clear()
+        history = store
+        historyError = false
+        session = UUID.randomUUID().toString()
+        return true
+    }
+
+    @Synchronized fun detach() { history = null }
 
     private fun node(id: Long): Node {
         if (id !in nodes && nodes.size >= 512) nodes.remove(nodes.keys.first())
@@ -31,11 +115,14 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
     }
 
     @Synchronized fun channel(c: LoraProto.InChannel, reconfigured: Boolean = false) {
+        reported.add(c.index)
         if (reconfigured) {
             session = UUID.randomUUID().toString()
             rows.removeAll { it.channel == c.index }
+            positions.removeAll { it.channel == c.index }
         }
         if (c.role == 0) channels.remove(c.index) else channels[c.index] = c
+        if (reconfigured) persist()
     }
 
     @Synchronized fun editable(token: String, index: Int, name: String, stopUplink: Boolean): LoraProto.InChannel? {
@@ -63,8 +150,19 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
     }
 
     private fun append(row: Row) {
-        if (rows.size >= 100) rows.removeAt(0)
+        if (row.point) {
+            if (row.state == "rx") {
+                val previous = positions.firstOrNull { it.from == row.from && it.channel == row.channel && it.to == row.to }
+                if (previous != null && previous.time > row.time) return
+                positions.remove(previous)
+            }
+            if (positions.size >= 100) positions.removeAt(0)
+            positions.add(row)
+            return
+        }
+        if (rows.size >= 100) rows.removeAt(rows.indexOfFirst { it.state != "queued" }.coerceAtLeast(0))
         rows.add(row)
+        persist()
     }
 
     @Synchronized fun receive(m: LoraProto.InPacket, me: Long, now: Long) {
@@ -75,6 +173,16 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         when (m.port) {
             LoraProto.PORT_USER -> LoraProto.userName(m.payload).takeIf { it.isNotBlank() }?.let { n.name = it }
             LoraProto.PORT_TELEMETRY -> LoraProto.telemetry(m.payload)?.let { n.metrics = it }
+            LoraProto.PORT_POSITION -> {
+                if (m.from == me || m.channel !in channels ||
+                    (m.to != LoraProto.BROADCAST && (me == 0L || m.to != me))) return
+                if (m.id != 0L && positions.any { it.id == m.id && it.from == m.from }) return
+                val point = LoraProto.coordinates(m.payload) ?: return
+                val stamp = LoraProto.fields(m.payload).firstOrNull { it.num == 4 && it.wire == 5 }?.value ?: 0L
+                val time = (stamp * 1000).takeIf { it in LoraSession.MIN_VALID_MS..now }
+                    ?: (m.received * 1000).takeIf { it in LoraSession.MIN_VALID_MS..now } ?: now
+                append(Row(m.id, m.from, m.to, m.channel, point, time, "rx", point = true))
+            }
             LoraProto.PORT_TEXT -> {
                 if (m.from == me || (m.to != LoraProto.BROADCAST && (me == 0L || m.to != me))) return
                 if (m.payload.size !in 1..237 || (m.id != 0L && rows.any { it.id == m.id && it.from == m.from })) return
@@ -85,47 +193,65 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
             }
             LoraProto.PORT_ROUTING -> {
                 if (m.requestId == 0L || m.to != me) return
-                val row = rows.lastOrNull { it.from == me && it.id == m.requestId && it.to != LoraProto.BROADCAST } ?: return
+                val row = (rows + positions).lastOrNull { it.from == me && it.id == m.requestId && it.to != LoraProto.BROADCAST } ?: return
                 val error = LoraProto.routingError(m.payload) ?: return
-                if (row.state == "ack" || row.sentAt == null) return
+                if (row.state == "ack" || (row.sentAt == null && !row.restored && row.retries == 0)) return
                 if (m.from == row.to && error == 0L) {
                     row.state = "ack"
-                    row.ackMs = (clockMs() - row.sentAt!!).coerceAtLeast(0)
+                    row.ackMs = row.sentAt?.let { (clockMs() - it).coerceAtLeast(0) }
                 }
                 else if (error != 0L && (m.from == me || m.from == row.to)) row.state = "failed"
+                else return
+                if (!row.point) persist()
             }
         }
     }
 
-    @Synchronized fun enqueue(token: String, me: Long, to: Long, index: Int, id: Long, text: String) {
+    @Synchronized fun enqueue(token: String, me: Long, to: Long, index: Int, id: Long, text: String, point: Boolean = false) {
         require(session == token && me in 1 until LoraProto.BROADCAST && index in channels)
         require(to == LoraProto.BROADCAST || (to != me && to in nodes))
-        append(Row(id, me, to, index, text, System.currentTimeMillis(), "queued"))
+        require((rows + positions).none { it.from == me && it.id == id })
+        append(Row(id, me, to, index, text, System.currentTimeMillis(), "queued", point))
+    }
+
+    @Synchronized fun retry(token: String, me: Long, to: Long, index: Int, id: Long): String? {
+        if (token != session || index !in channels || to == LoraProto.BROADCAST || to !in nodes) return null
+        val row = rows.lastOrNull { it.id == id && it.from == me && it.to == to && it.channel == index } ?: return null
+        if (row.state !in setOf("failed", "unconfirmed") || row.retries >= 2 || row.text.startsWith("geo:")) return null
+        row.retries++
+        row.state = "queued"
+        row.sentAt = null
+        persist()
+        return row.text
     }
 
     @Synchronized fun current(token: String) = token == session
 
-    @Synchronized fun sending(id: Long) {
-        rows.lastOrNull { it.id == id && it.state == "queued" }?.sentAt = clockMs()
+    @Synchronized fun sending(id: Long): Boolean {
+        val row = (rows + positions).lastOrNull { it.id == id && it.state == "queued" } ?: return false
+        row.sentAt = clockMs()
+        return true
     }
 
     @Synchronized fun expire(): Boolean {
         val now = clockMs()
         var changed = false
-        for (row in rows) {
+        for (row in rows + positions) {
             val at = row.sentAt ?: continue
             if (row.to != LoraProto.BROADCAST && row.state == "radio" && now - at >= 120_000L) {
                 row.state = "unconfirmed"
                 changed = true
             }
         }
+        if (changed && rows.any { it.state == "unconfirmed" }) persist()
         return changed
     }
 
     @Synchronized fun written(id: Long, ok: Boolean) {
-        val row = rows.lastOrNull { it.id == id && it.state == "queued" } ?: return
+        val row = (rows + positions).lastOrNull { it.id == id && it.state == "queued" } ?: return
         if (ok && row.sentAt == null) row.sentAt = clockMs()
         row.state = if (ok) "radio" else "failed"
+        if (!row.point) persist()
     }
 
     @Synchronized fun snapshot(me: Long, enabled: Boolean): JSONObject {
@@ -150,9 +276,8 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
             .put("primary", c.role == 1).put("uplink", c.uplink))
         result.put("channels", active)
         val messages = JSONArray()
-        if (enabled) for (row in rows) messages.put(JSONObject().put("id", row.id).put("from", row.from)
-            .put("to", row.to).put("channel", row.channel).put("text", row.text)
-            .put("time", row.time).put("state", row.state).put("ackMs", row.ackMs))
+        if (enabled) for (row in (rows + positions).sortedBy { it.time }) messages.put(row.json())
+        result.put("historyError", historyError)
         return result.put("messages", messages)
     }
 }

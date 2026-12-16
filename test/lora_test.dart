@@ -100,6 +100,39 @@ void main() {
     },
   );
 
+  test(
+    'radio archive, retries and position use distinct native commands',
+    () async {
+      final bridge = MeshBridge();
+      handler = (_) => <String, Object?>{};
+      await bridge.radioArchive();
+      await bridge.radioArchive(42);
+      await bridge.clearRadioArchive(42);
+      await bridge.retryRadioText('s', 0, 4294967294, 4294967293);
+      await bridge.sendRadioPoint('s', 2, 4294967295, 456789000, -123456000);
+      expect(calls.map((c) => c.method), [
+        'radioArchive',
+        'radioArchive',
+        'clearRadioArchive',
+        'radioRetry',
+        'radioPoint',
+      ]);
+      expect(calls[3].arguments, {
+        'session': 's',
+        'channel': '0',
+        'to': '4294967294',
+        'id': '4294967293',
+      });
+      expect(calls[4].arguments, {
+        'session': 's',
+        'channel': '2',
+        'to': '4294967295',
+        'lat': '456789000',
+        'lon': '-123456000',
+      });
+    },
+  );
+
   test('loraStatus parses', () async {
     handler = (_) => {
       'state': 'connected',

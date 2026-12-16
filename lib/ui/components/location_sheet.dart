@@ -169,10 +169,12 @@ class AttachmentSheet extends StatefulWidget {
     required this.recipient,
     required this.dismiss,
     required this.pickMedia,
+    this.radioWarning,
     this.pickTiny,
     required this.sendPoint,
   });
   final String recipient;
+  final String? radioWarning;
   final VoidCallback dismiss, pickMedia;
   final VoidCallback? pickTiny;
   final ValueChanged<ChatPoint> sendPoint;
@@ -268,7 +270,11 @@ class _AttachmentSheetState extends State<AttachmentSheet>
   @override
   Widget build(BuildContext context) {
     final pos = point;
-    final title = t(pos != null || waiting ? 'location' : 'attachments');
+    final title = t(
+      pos != null || waiting || widget.radioWarning != null
+          ? 'location'
+          : 'attachments',
+    );
     void cancel() {
       _stop();
       widget.dismiss();
@@ -279,6 +285,8 @@ class _AttachmentSheetState extends State<AttachmentSheet>
       onDismiss: cancel,
       children: [
         RSheetTitle(title),
+        if (widget.radioWarning case final warning?)
+          Text(warning, style: rs(context, RipploText.body, context.rc.warn)),
         if (waiting) ...[
           const Center(child: RSpin(child: Lucide(LucideIcons.refreshCw))),
           const SizedBox(height: 12),
@@ -289,14 +297,17 @@ class _AttachmentSheetState extends State<AttachmentSheet>
           const SizedBox(height: 8),
           if (pos.accuracy != null)
             RSheetText(t('gpsAccuracy', {'meters': pos.accuracy})),
-          RSheetText(t('pointOnce')),
+          RSheetText(
+            t(widget.radioWarning == null ? 'pointOnce' : 'radioPositionLive'),
+          ),
         ] else ...[
           if (error != null) RSheetText(t(error!)),
-          RBtn(
-            text: t('attach'),
-            kind: RBtnKind.ghost,
-            onTap: widget.pickMedia,
-          ),
+          if (widget.radioWarning == null)
+            RBtn(
+              text: t('attach'),
+              kind: RBtnKind.ghost,
+              onTap: widget.pickMedia,
+            ),
           const SizedBox(height: 10),
           if (widget.pickTiny != null) ...[
             RBtn(

@@ -105,3 +105,25 @@ request.session_passkey = config.session_passkey
 command.packet.decoded.want_response = False
 command.packet.decoded.payload = request.SerializeToString()
 show("write", command)
+
+test = Path("android/app/src/test/java/io/github/nahida4479/ripplo/transport/lora/RadioHistoryTest.kt").read_text(encoding="utf-8")
+position = mesh.Position()
+position.latitude_i = 456789000
+position.longitude_i = -123456000
+position.time = 1750000000
+position.precision_bits = 32
+show('point',position)
+out = mesh.ToRadio()
+p = out.packet
+p.to = 43
+p.channel = 1
+p.id = 1234
+p.hop_limit = 3
+p.want_ack = True
+p.decoded.portnum = 3
+p.decoded.payload = position.SerializeToString()
+show('sendPoint',out)
+frame = mesh.FromRadio()
+frame.packet.CopyFrom(p)
+setattr(frame.packet,'from',42)
+show('receivePoint',frame)

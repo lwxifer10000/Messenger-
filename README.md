@@ -1,28 +1,32 @@
-# Messenger 0.65.1
+# Messenger 0.65.2
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.65.1) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.65.2) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.65.1 afișează timpul până la confirmarea mesajelor directe și permite redenumirea canalelor secundare și oprirea trimiterii prin MQTT pe stația selectată manual prin Bluetooth sau USB. Chatul radio folosește protecția stației și păstrează ultimele 100 de mesaje doar pe durata conexiunii. Conectarea la stații fizice și instalarea APK-ului pe telefon rămân de verificat.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.65.2 adaugă un istoric local criptat pentru ultimele 100 de texte per stație, retrimiterea manuală a mesajelor directe și partajarea unei poziții GPS prin Meshtastic. Pozițiile radio rămân temporare. Conectarea la stații fizice și instalarea APK-ului pe telefon rămân de verificat.
 
 <p>
-<img src="test/goldens/meshtastic-chat-dark.png" width="290" alt="Chat Meshtastic cu date de test">
-<img src="test/goldens/meshtastic-nodes-dark.png" width="290" alt="Noduri și telemetrie cu date de test">
-<img src="test/goldens/meshtastic-channels-dark.png" width="290" alt="Modificarea unui canal secundar pe o stație simulată">
+<img src="test/goldens/meshtastic-history-dark.png" width="270" alt="Istoric radio local cu mesaje simulate">
+<img src="test/goldens/meshtastic-gps-dark.png" width="270" alt="Confirmarea destinatarului și a poziției">
+<img src="test/goldens/meshtastic-compass-dark.png" width="270" alt="Busola către un punct de test">
 </p>
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.65.1](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.65.1/Messenger-v0.65.1.apk) · [Ghidul versiunii](VERSIUNE-0.65.1.md)
+[Descarcă APK-ul 0.65.2](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.65.2/Messenger-v0.65.2.apk) · [Ghidul versiunii](VERSIUNE-0.65.2.md)
 
-Vezi [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
+Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
 
-## Locație în chat
+## Poziții în Chat Meshtastic
+
+În **Setări → LoRa → Chat Meshtastic** alege canalul și destinatarul. Când editorul este gol, atinge pictograma de locație și verifică cine va primi punctul înainte de a apăsa **Trimite**. Butonul folosește portul standard POSITION_APP. Deschide **În apropiere** pe un punct primit pentru a calcula local direcția și distanța. [Ghidul versiunii 0.65.2](VERSIUNE-0.65.2.md) explică diferențele dintre pachetele GPS temporare și textele păstrate în arhiva locală.
+
+## Locație în conversațiile Messenger
 
 Într-o conversație individuală sau de grup apasă **+ → Locația mea actuală**. Acordă acces la locația precisă în timpul utilizării sau alege **Lipește coordonate** și folosește un punct în formatul `44.42680, 26.10250`. Verifică destinatarul și poziția, apoi apasă **Trimite**. Anularea nu trimite nimic. Mesajele începute și fotografiile selectate rămân în editor.
 

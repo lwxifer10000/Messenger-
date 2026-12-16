@@ -21,6 +21,7 @@ internal object LoraProto {
 
     sealed class In
     const val PORT_TEXT = 1
+    const val PORT_POSITION = 3
     const val PORT_USER = 4
     const val PORT_ROUTING = 5
     const val PORT_TELEMETRY = 67
@@ -268,10 +269,36 @@ internal object LoraProto {
         val bytes = text.toByteArray(Charsets.UTF_8)
         require(channel in 0..7 && to in 1..BROADCAST && id in 1..BROADCAST && hops in 0..7)
         require(text.isNotBlank() && bytes.size <= MAX_TEXT_BYTES && !text.contains(0.toChar()))
+        return userPacket(channel, to, id, PORT_TEXT, bytes, hops)
+    }
+
+    fun positionBytes(lat: Int, lon: Int, seconds: Long): ByteArray {
+        require(lat in -900000000..900000000 && lon in -1800000000..1800000000)
+        require(lat != 0 || lon != 0)
+        require(seconds in 1..BROADCAST)
+        return Writer().apply {
+            f32(1, lat.toLong())
+            f32(2, lon.toLong())
+            f32(4, seconds)
+            v(23, 32)
+        }.out()
+    }
+
+    fun coordinates(bytes: ByteArray): String? {
+        val fields = fields(bytes)
+        val lat = fields.number(1, 5)?.toInt() ?: return null
+        val lon = fields.number(2, 5)?.toInt() ?: return null
+        if (lat !in -900000000..900000000 || lon !in -1800000000..1800000000 || (lat == 0 && lon == 0)) return null
+        return String.format(java.util.Locale.US, "geo:%.7f,%.7f", lat / 1e7, lon / 1e7)
+    }
+
+    fun userPacket(channel: Int, to: Long, id: Long, port: Int, bytes: ByteArray, hops: Int): ByteArray {
+        require(channel in 0..7 && to in 1..BROADCAST && id in 1..BROADCAST && hops in 0..7)
+        require(port == PORT_TEXT || port == PORT_POSITION)
         val packet = Writer()
         packet.f32(2, to)
         packet.v(3, channel.toLong())
-        packet.b(4, data(PORT_TEXT, bytes, false))
+        packet.b(4, data(port, bytes, false))
         packet.f32(6, id)
         if (hops > 0) packet.v(9, hops.toLong())
         if (to != BROADCAST) packet.v(10, 1)

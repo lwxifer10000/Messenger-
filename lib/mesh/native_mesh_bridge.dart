@@ -279,7 +279,7 @@ Map<String, Object?> _inbound(Map<String, Object?> e) => {
   'from': e['from'],
 };
 
-class MeshBridge implements Mesh, TextRadio, ChannelRadio {
+class MeshBridge implements Mesh, TextRadio, ChannelRadio, RadioTools {
   MeshBridge({MethodChannel? channel, EventChannel? events})
     : _ch = channel ?? const MethodChannel('ripplo/mesh', JSONMethodCodec()),
       _events =
@@ -503,6 +503,42 @@ class MeshBridge implements Mesh, TextRadio, ChannelRadio {
     } catch (_) {
       return [];
     }
+  }
+
+  @override
+  Future<void> retryRadioText(String session, int index, int to, int id) async {
+    await _call('radioRetry', {
+      'session': session,
+      'channel': '$index',
+      'to': '$to',
+      'id': '$id',
+    });
+  }
+
+  @override
+  Future<void> sendRadioPoint(
+    String session,
+    int index,
+    int to,
+    int lat,
+    int lon,
+  ) async {
+    await _call('radioPoint', {
+      'session': session,
+      'channel': '$index',
+      'to': '$to',
+      'lat': '$lat',
+      'lon': '$lon',
+    });
+  }
+
+  @override
+  Future<Map<String, Object?>> radioArchive([int? node]) async =>
+      _map(await _call('radioArchive', {if (node != null) 'node': '$node'}));
+
+  @override
+  Future<void> clearRadioArchive(int node) async {
+    await _call('clearRadioArchive', {'node': '$node'});
   }
 
   @override

@@ -24,6 +24,9 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         const val DROP_RETRY_MS = 15000L
     }
 
+    private val history = RadioHistory(java.io.File(ctx.noBackupFilesDir, "meshtastic-v1")) {
+        io.github.nahida4479.ripplo.mesh.Shared.dbKey(ctx)
+    }
     private val prefs = ctx.getSharedPreferences("ripplo_lora", Context.MODE_PRIVATE)
     private val scan = LoraScan(ctx)
     private val failed = ConcurrentHashMap<String, Long>()
@@ -72,6 +75,19 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
 
     fun editChannel(token: String, index: Int, name: String, stopUplink: Boolean, callback: (String) -> Unit) =
         linked() && radio?.id == own() && session?.editChannel(token, index, name, stopUplink, callback) == true
+
+    fun archive(node: Long?) = if (node == null) history.list() else history.messages(node)
+    fun clearHistory(node: Long): Boolean {
+        session?.let { return it.clearHistory(node) }
+        history.clear(node)
+        return true
+    }
+
+    fun retryText(token: String, channel: Int, to: Long, id: Long) =
+        session?.retryText(token, channel, to, id) == true
+
+    fun sendPoint(token: String, channel: Int, to: Long, lat: Int, lon: Int) =
+        session?.sendPoint(token, channel, to, lat, lon) == true
 
     fun sendText(token: String, channel: Int, to: Long, text: String) =
         session?.sendText(token, channel, to, text) == true
@@ -177,7 +193,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         val s = LoraSession(isOwn, { ready(isOwn) }, { p ->
             rx.incrementAndGet()
             link?.fromAir(p)
-        }, { ended() }, { changed() })
+        }, { ended() }, { changed() }, history)
         session = s
         sessionAt = System.currentTimeMillis()
         try {

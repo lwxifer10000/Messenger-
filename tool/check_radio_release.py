@@ -17,6 +17,13 @@ def verify(root):
     for feature in ["->sendText(", "LoraUsb;->open(", "LoraUsb;->request("]:
         if feature not in transport:
             raise ValueError(f"Missing Meshtastic integration {feature}")
+    history = files[0].with_name("RadioHistory.smali").read_text()
+    for feature in ["Shared;->seal(", "Shared;->open("]:
+        if feature not in history:
+            raise ValueError(f"Missing encrypted radio storage operation {feature}")
+    for feature in ["->restore(", "->retry(", "->positionBytes("]:
+        if feature not in session:
+            raise ValueError(f"Missing radio history or GPS operation {feature}")
     editor = files[0].with_name("ChannelEditor.smali").read_text()
     for feature in ["->readChannel(", "->reviseSecondary(", "->writeChannel(", "->channelReply("]:
         if feature not in editor:

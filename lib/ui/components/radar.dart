@@ -285,12 +285,14 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
                   Lucide(LucideIcons.check, color: c.accent, size: 18),
               ],
             ),
-          if (target != null)
+          if (target != null) ...[
             RBtn(
               text: t('openMap'),
               kind: RBtnKind.ghost,
               onTap: target.point.open,
             ),
+            const SizedBox(height: 8),
+          ],
         ],
         RBtn(text: t('close'), kind: RBtnKind.ghost, onTap: widget.close),
       ],
@@ -328,6 +330,7 @@ class _Dial extends CustomPainter {
           text: TextSpan(
             text: labels[i ~/ 15],
             style: TextStyle(
+              fontFamily: debugFontFamily,
               color: i == 0 ? c.accent : c.text,
               fontSize: 13,
               fontWeight: FontWeight.bold,

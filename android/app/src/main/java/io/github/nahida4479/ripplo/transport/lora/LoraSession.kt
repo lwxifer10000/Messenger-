@@ -12,6 +12,7 @@ internal class LoraSession(
     private val onPacket: (ByteArray) -> Unit,
     private val onEnd: () -> Unit,
     private val onNodes: () -> Unit = {},
+    private val history: RadioHistory? = null,
 ) : LoraRadioListener {
     companion object {
         const val PACE_MS = 1500L
@@ -96,6 +97,7 @@ internal class LoraSession(
                 Diag.i("lora handshake: lora config received, hop limit ${LoraProto.hopLimit(m.raw)}")
             }
             is LoraProto.InDone -> if (!done) {
+                if (chatAllowed && history != null) inbox.restore(history, myNode)
                 done = true
                 Diag.i("lora handshake: complete, ${nodes.size} other nodes in the radio's node list")
                 beat.scheduleWithFixedDelay({
@@ -134,7 +136,7 @@ internal class LoraSession(
             return
         }
         if (!m.viaMqtt) {
-            if (chatAllowed || m.port != LoraProto.PORT_TEXT) inbox.receive(m, myNode, System.currentTimeMillis())
+            if (chatAllowed || (m.port != LoraProto.PORT_TEXT && m.port != LoraProto.PORT_POSITION)) inbox.receive(m, myNode, System.currentTimeMillis())
             if (m.from != 0L && m.from != myNode) note(m.from, System.currentTimeMillis())
             else if (done && m.port == LoraProto.PORT_ROUTING) onNodes()
         }
@@ -191,13 +193,47 @@ internal class LoraSession(
         return true
     }
 
+    @Synchronized fun clearHistory(node: Long): Boolean {
+        val store = history ?: return false
+        if (!ready || editing != null || queued.get() != 0) return false
+        if (myNode == node && chatAllowed) {
+            if (!inbox.clear(store, node)) return false
+            onNodes()
+        } else store.clear(node)
+        return true
+    }
+
+    private fun available() = chatAllowed && ready && editing == null && queued.get() < QUEUE_MAX
+    private fun messageId() = (rng.nextInt().toLong() and 0xffffffffL).coerceAtLeast(1L)
+    private fun hops() = lora?.let { LoraProto.hopLimit(it).coerceIn(0, 7).toInt() } ?: 0
+
     @Synchronized
     fun sendText(token: String, channel: Int, to: Long, text: String): Boolean {
-        if (!chatAllowed || !ready || editing != null || queued.get() >= QUEUE_MAX) return false
-        val id = (rng.nextInt().toLong() and 0xffffffffL).coerceAtLeast(1L)
-        val hops = lora?.let { LoraProto.hopLimit(it).coerceIn(0, 7).toInt() } ?: 0
-        val packet = LoraProto.textPacket(channel, to, id, text, hops)
+        if (!available()) return false
+        val id = messageId()
+        val packet = LoraProto.textPacket(channel, to, id, text, hops())
         inbox.enqueue(token, myNode, to, channel, id, text)
+        return queue(token, id, packet)
+    }
+
+    @Synchronized
+    fun retryText(token: String, channel: Int, to: Long, id: Long): Boolean {
+        if (!available()) return false
+        val text = inbox.retry(token, myNode, to, channel, id) ?: return false
+        return queue(token, id, LoraProto.textPacket(channel, to, id, text, hops()))
+    }
+
+    @Synchronized
+    fun sendPoint(token: String, channel: Int, to: Long, lat: Int, lon: Int): Boolean {
+        if (!available()) return false
+        val id = messageId()
+        val position = LoraProto.positionBytes(lat, lon, System.currentTimeMillis() / 1000)
+        val packet = LoraProto.userPacket(channel, to, id, LoraProto.PORT_POSITION, position, hops())
+        inbox.enqueue(token, myNode, to, channel, id, requireNotNull(LoraProto.coordinates(position)), true)
+        return queue(token, id, packet)
+    }
+
+    private fun queue(token: String, id: Long, packet: ByteArray): Boolean {
         queued.incrementAndGet()
         sender.execute {
             try {
@@ -207,7 +243,7 @@ internal class LoraSession(
                     onNodes()
                     return@execute
                 }
-                inbox.sending(id)
+                if (!inbox.sending(id)) return@execute
                 write(packet)
                 inbox.written(id, ready)
                 onNodes()
@@ -258,6 +294,7 @@ internal class LoraSession(
     fun end() {
         if (ended) return
         ended = true
+        inbox.detach()
         editing?.invoke("unverified")
         editing = null
         Diag.i("lora session ended (handshake done=$done, own=$own, ready=$done) from ${Thread.currentThread().name}")

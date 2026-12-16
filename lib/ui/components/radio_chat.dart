@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import '../../mesh/meshtastic.dart';
+import '../../core/app_state.dart';
+import 'location_sheet.dart';
+import 'radar.dart';
 import '../../mesh/native_mesh_bridge.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
@@ -133,8 +136,159 @@ class _RadioChatState extends State<RadioChat> {
     }
   }
 
+  Future<T?> panel<T>(Widget Function(BuildContext) builder) =>
+      showGeneralDialog<T>(
+        context: context,
+        barrierDismissible: false,
+        barrierColor: const Color(0x00000000),
+        transitionDuration: Duration.zero,
+        pageBuilder: (ctx, _, _) => builder(ctx),
+      );
+
+  Future<void> resend(RadioSnapshot current, RadioLine row) async {
+    if (busy ||
+        review ||
+        draft.text.isNotEmpty ||
+        !row.canRetry(current.self)) {
+      return;
+    }
+    final recipient = current.nodes[row.to]?.label ?? radioId(row.to);
+    final channel = current.channels.firstWhere((c) => c.index == row.channel);
+    final yes = await panel<bool>(
+      (ctx) => RSheet(
+        onDismiss: () => Navigator.pop(ctx, false),
+        children: [
+          RSheetTitle(t('radioCheck')),
+          RSheetText(
+            t('radioRepeat', {
+              'to': recipient,
+              'channel': channel.label,
+              'n': row.retries + 1,
+            }),
+          ),
+          Text(row.text, style: rs(ctx, RipploText.body)),
+          if (channel.uplink) RSheetText(t('radioUplink')),
+          RSheetActions(
+            children: [
+              RBtn(
+                text: t('cancel'),
+                kind: RBtnKind.ghost,
+                onTap: () => Navigator.pop(ctx, false),
+              ),
+              RBtn(text: t('confirm'), onTap: () => Navigator.pop(ctx, true)),
+            ],
+          ),
+        ],
+      ),
+    );
+    if (!mounted || busy || yes != true) return;
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      await (widget.mesh as RadioTools).retryRadioText(
+        current.session,
+        row.channel,
+        row.to,
+        row.id,
+      );
+    } catch (_) {
+      if (mounted) setState(() => error = t('radioRecheck'));
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+        await refresh();
+      }
+    }
+  }
+
+  Future<void> share(
+    RadioSnapshot current,
+    MeshChannel channel,
+    String recipient,
+  ) async {
+    if (busy || review || draft.text.isNotEmpty) return;
+    final to = target;
+    final point = await panel<ChatPoint>(
+      (ctx) => AttachmentSheet(
+        recipient: '${channel.label} / $recipient',
+        radioWarning: [
+          t('radioPointWarning'),
+          if (channel.uplink) t('radioUplink'),
+        ].join(' '),
+        dismiss: () => Navigator.pop(ctx),
+        pickMedia: () {},
+        sendPoint: (p) => Navigator.pop(ctx, p),
+      ),
+    );
+    if (!mounted || point == null || busy) return;
+    // Do not transmit more decimal places than the user reviewed.
+    final reviewed = ChatPoint.parse(point.message)!;
+    final lat = (reviewed.lat * 1e7).round();
+    final lon = (reviewed.lon * 1e7).round();
+    if (lat == 0 && lon == 0) {
+      setState(() => error = t('radioNoPoint'));
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      await (widget.mesh as RadioTools).sendRadioPoint(
+        current.session,
+        channel.index,
+        to,
+        lat,
+        lon,
+      );
+    } catch (_) {
+      if (mounted) setState(() => error = t('radioSendFail'));
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+        await refresh();
+      }
+    }
+  }
+
+  Future<void> radar(RadioSnapshot current, RadioLine focus) async {
+    final state = RipploState();
+    final list = <Msg>[];
+    String initial = '';
+    for (final m in current.messages) {
+      if (!m.matches(focus.channel, target, current.self) ||
+          ChatPoint.parse(m.text) == null) {
+        continue;
+      }
+      final id = 'radio-${list.length}';
+      if (identical(m, focus)) initial = id;
+      list.add(
+        Msg(
+          state.map({
+            'id': id,
+            'from': m.from == current.self
+                ? 'me'
+                : current.nodes[m.from]?.label ?? radioId(m.from),
+            'ts': m.time.millisecondsSinceEpoch,
+            'text': m.text,
+          }),
+        ),
+      );
+    }
+    try {
+      await panel<void>(
+        (ctx) => ChatRadar(list, state, initial, () => Navigator.pop(ctx)),
+      );
+    } finally {
+      state.dispose();
+    }
+  }
+
   Widget line(RadioSnapshot data, RadioLine row) {
     final own = row.from == data.self;
+    final point = ChatPoint.parse(row.text);
     final name = own
         ? t('radioSelf')
         : data.nodes[row.from]?.label ?? radioId(row.from);
@@ -150,7 +304,14 @@ class _RadioChatState extends State<RadioChat> {
       _ => '',
     };
     String two(int v) => v.toString().padLeft(2, '0');
-    final time = '${two(row.time.hour)}:${two(row.time.minute)}';
+    final today = DateTime.now();
+    final date =
+        today.year == row.time.year &&
+            today.month == row.time.month &&
+            today.day == row.time.day
+        ? ''
+        : '${two(row.time.day)}.${two(row.time.month)}.${row.time.year} ';
+    final time = '$date${two(row.time.hour)}:${two(row.time.minute)}';
     final c = context.rc;
     return Align(
       alignment: own ? Alignment.centerRight : Alignment.centerLeft,
@@ -170,10 +331,45 @@ class _RadioChatState extends State<RadioChat> {
               style: rs(context, RipploText.sub, own ? c.onAccent : c.text2),
             ),
             const SizedBox(height: 3),
-            Text(
-              row.text,
-              style: rs(context, RipploText.body, own ? c.onAccent : c.text),
-            ),
+            if (point != null) ...[
+              DefaultTextStyle(
+                style: rs(context, RipploText.body, own ? c.onAccent : c.text),
+                child: LocationBubble(
+                  point,
+                  own ? c.onAccent : c.text,
+                  radar: () => radar(data, row),
+                ),
+              ),
+              if (row.point)
+                Text(
+                  t('radioPositionLive'),
+                  style: rs(
+                    context,
+                    RipploText.sub,
+                    own ? c.onAccent : c.text2,
+                  ),
+                ),
+            ] else
+              Text(
+                row.text,
+                style: rs(context, RipploText.body, own ? c.onAccent : c.text),
+              ),
+            if (row.retries > 0)
+              Text(
+                t('radioRetries', {'n': row.retries}),
+                style: rs(context, RipploText.sub, own ? c.onAccent : c.text2),
+              ),
+            if (row.canRetry(data.self) &&
+                widget.mesh is RadioTools &&
+                data.nodes.containsKey(row.to) &&
+                !review &&
+                draft.text.isEmpty)
+              RBtn(
+                sm: true,
+                kind: RBtnKind.ghost,
+                text: t('radioResend'),
+                onTap: busy ? null : () => resend(data, row),
+              ),
             if (status.isNotEmpty)
               Text(
                 status,
@@ -234,6 +430,11 @@ class _RadioChatState extends State<RadioChat> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (data.historyError)
+          Text(
+            t('archiveError'),
+            style: rs(context, RipploText.body, context.rc.warn),
+          ),
         RRow(
           children: [
             Expanded(child: RLabel(t('radioChannels'))),
@@ -374,6 +575,12 @@ class _RadioChatState extends State<RadioChat> {
                     ),
                   ),
                 ),
+                if (!review && widget.mesh is RadioTools && draft.text.isEmpty)
+                  RIconBtn(
+                    icon: locationPin,
+                    label: t('radioPoint'),
+                    onTap: busy ? null : () => share(data, channel, recipient),
+                  ),
                 if (review)
                   RBtn(
                     sm: true,

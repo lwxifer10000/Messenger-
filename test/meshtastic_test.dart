@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+import 'package:ripplo/ui/components/radio_history.dart';
+import 'package:ripplo/ui/components/location_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/mesh/native_mesh_bridge.dart';
@@ -10,7 +13,62 @@ import 'package:ripplo/ui/shared_widgets.dart';
 import 'support/pump_screen.dart';
 import 'support/fonts.dart';
 
-class _Station implements Mesh, TextRadio, ChannelRadio {
+class _Station implements Mesh, TextRadio, ChannelRadio, RadioTools {
+  final retries = <(String, int, int, int)>[];
+  final points = <(String, int, int, int, int)>[];
+  bool cleared = false;
+  bool showPoint = false;
+  @override
+  Future<void> retryRadioText(String session, int index, int to, int id) async {
+    retries.add((session, index, to, id));
+  }
+
+  @override
+  Future<void> sendRadioPoint(
+    String session,
+    int index,
+    int to,
+    int lat,
+    int lon,
+  ) async {
+    points.add((session, index, to, lat, lon));
+  }
+
+  @override
+  Future<void> clearRadioArchive(int node) async {
+    expect(node, 42);
+    cleared = true;
+  }
+
+  @override
+  Future<Map<String, Object?>> radioArchive([int? node]) async => node == null
+      ? {
+          'items': [
+            if (!cleared) {'self': 42, 'count': 2},
+          ],
+        }
+      : {
+          'messages': [
+            {
+              'id': 12,
+              'channel': 0,
+              'from': 123,
+              'to': 42,
+              'state': 'rx',
+              'time': DateTime(2026, 1, 14, 15, 20).millisecondsSinceEpoch,
+              'text': 'Ai ajuns la cabană?',
+            },
+            {
+              'id': 13,
+              'channel': 0,
+              'from': 42,
+              'to': 123,
+              'state': 'ack',
+              'time': DateTime(2026, 1, 14, 15, 21).millisecondsSinceEpoch,
+              'text': 'Da. Pornim spre refugiu la ora patru.',
+            },
+          ],
+        };
   final edits = <(String, int, String, bool)>[];
   String outcome = 'verified';
   @override
@@ -98,6 +156,17 @@ class _Station implements Mesh, TextRadio, ChannelRadio {
             'time': time,
             'text': 'La cabană. Pornim în zece minute.',
           },
+          if (showPoint)
+            {
+              'id': 188,
+              'channel': 0,
+              'from': 123,
+              'to': 42,
+              'state': 'rx',
+              'time': time,
+              'text': 'geo:44.0000000,26.0000000',
+              'point': true,
+            },
           {
             'channel': 0,
             'from': 123,
@@ -110,6 +179,7 @@ class _Station implements Mesh, TextRadio, ChannelRadio {
             'channel': 0,
             'from': 42,
             'to': 123,
+            'id': 129,
             'state': delayMs == null ? 'unconfirmed' : 'ack',
             'ackMs': delayMs,
             'time': time,
@@ -176,6 +246,115 @@ Future<void> tap(WidgetTester tester, String label) async {
 void main() {
   setUpAll(setUpGoldens);
   setUpAll(loadRadioTestFont);
+
+  testWidgets(
+    'archive is readable offline and requires confirmation for deletion',
+    (tester) async {
+      locale.value = 'ro';
+      final radio = _Station();
+      await pumpScreen(
+        tester,
+        RSheet(
+          onDismiss: () {},
+          children: [
+            RSheetTitle(t('archiveTitle')),
+            RSheetText(t('archiveInfo')),
+            RadioHistoryView(radio),
+          ],
+        ),
+        theme: Brightness.dark,
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, '!0000002a');
+      expect(find.text('Ai ajuns la cabană?'), findsOneWidget);
+      await expectGolden(tester, 'meshtastic', 'history', Brightness.dark);
+      await tap(tester, t('archiveDelete'));
+      await tap(tester, t('cancel'));
+      expect(radio.cleared, isFalse);
+      await tap(tester, t('archiveDelete'));
+      await tap(tester, t('delete'));
+      expect(radio.cleared, isTrue);
+      expect(find.text(t('archiveEmpty')), findsOneWidget);
+    },
+  );
+
+  testWidgets('retry confirms exact packet and never submits a new draft', (
+    tester,
+  ) async {
+    final radio = await _open(tester);
+    await tap(tester, '#0  /  Ioana · !0000007b');
+    await tap(tester, t('radioResend'));
+    expect(radio.retries, isEmpty);
+    await tap(tester, t('cancel'));
+    expect(radio.retries, isEmpty);
+    await tap(tester, t('radioResend'));
+    await tap(tester, t('confirm'));
+    expect(radio.retries, [('station-1', 0, 123, 129)]);
+    expect(radio.sent, isEmpty);
+  });
+
+  testWidgets(
+    'position packet is one-shot and rounded to the reviewed precision',
+    (tester) async {
+      final radio = await _open(tester);
+      const gps = MethodChannel('messenger/chat_location');
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(gps, (
+        call,
+      ) async {
+        calls.add(call.method);
+        return [44.426812, 26.10251, 8];
+      });
+      final pin = find.byWidgetPredicate(
+        (w) => w is RIconBtn && w.label == t('radioPoint'),
+      );
+      await tester.ensureVisible(pin);
+      await tester.tap(pin);
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      expect(find.text(t('attach')), findsNothing);
+      await tap(tester, t('sharePoint'));
+      expect(find.text('44.42681,26.10251'), findsOneWidget);
+      expect(find.text(t('radioPointWarning')), findsOneWidget);
+      expect(radio.points, isEmpty);
+      await expectGolden(tester, 'meshtastic', 'gps', Brightness.dark);
+      await tap(tester, t('send'));
+      expect(radio.points, [('station-1', 0, broadcast, 444268100, 261025100)]);
+      expect(radio.sent, isEmpty);
+      expect(calls, ['current']);
+    },
+  );
+
+  testWidgets(
+    'received radio position opens compass without sharing our position',
+    (tester) async {
+      final radio = await _open(tester);
+      radio.showPoint = true;
+      radio.radioEvent!({});
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      await tap(tester, '#0  /  Ioana · !0000007b');
+      expect(find.byType(LocationBubble), findsOneWidget);
+      const gps = MethodChannel('messenger/chat_location');
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(gps, (
+        call,
+      ) async {
+        calls.add(call.method);
+        if (call.method == 'current') return [44.001, 26, 8];
+        if (call.method == 'startCompass') return true;
+        return null;
+      });
+      await tap(tester, t('radar'));
+      expect(calls, isEmpty);
+      await tap(tester, t('localFix'));
+      expect(find.text('111 m'), findsOneWidget);
+      expect(radio.points, isEmpty);
+      await expectGolden(tester, 'meshtastic', 'compass', Brightness.dark);
+      await tap(tester, t('close'));
+      expect(calls, ['current', 'startCompass', 'stopCompass']);
+    },
+  );
 
   testWidgets('secondary change requires review and explicit save', (
     tester,
