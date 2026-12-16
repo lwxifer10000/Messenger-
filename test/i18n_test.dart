@@ -1,0 +1,74 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/contributor_logins.dart';
+import 'package:ripplo/translations.dart';
+
+final _plural = RegExp(r'_(zero|one|two|few|many|other)$');
+final _ph = RegExp(r'\{(\w+)\}');
+
+String _base(String k) => k.replaceFirst(_plural, '');
+
+void main() {
+  final en = i18nTable('en');
+  final ro = i18nTable('ro');
+
+  test('key sets match apart from plural categories', () {
+    expect(en.length, 364);
+    expect(ro.length, 366);
+    final enBase = en.keys.map(_base).toSet();
+    final roBase = ro.keys.map(_base).toSet();
+    expect(roBase, enBase);
+    expect(
+      en.keys.where((k) => !_plural.hasMatch(k)).toSet(),
+      ro.keys.where((k) => !_plural.hasMatch(k)).toSet(),
+    );
+  });
+
+  test('only intentionally empty labels are blank', () {
+    expect(en.entries.where((e) => e.value.isEmpty).map((e) => e.key).toSet(), {
+      'method_none',
+      'status_received',
+    });
+    expect(ro.entries.where((e) => e.value.isEmpty).map((e) => e.key).toSet(), {
+      'method_none',
+      'status_received',
+    });
+  });
+
+  test('every EN placeholder appears in RO', () {
+    for (final e in en.entries) {
+      final pk = ro.containsKey(e.key) ? e.key : null;
+      if (pk == null) continue;
+      final enPh = _ph.allMatches(e.value).map((m) => m[1]).toSet();
+      final roPh = _ph.allMatches(ro[pk]!).map((m) => m[1]).toSet();
+      expect(roPh.containsAll(enPh), isTrue, reason: e.key);
+    }
+  });
+
+  test('t interpolates, falls back and pluralises', () {
+    setLocale('en');
+    expect(t('nope_key'), 'nope_key');
+    expect(t('undecryptable', {'name': 'Ann'}), contains('Ann'));
+    expect(t('undecryptable'), isNot(contains('{')));
+    expect(t('hops', {'n': 1}), en['hops_one']!.replaceAll('{n}', '1'));
+    expect(t('hops', {'n': 3}), en['hops_other']!.replaceAll('{n}', '3'));
+    setLocale('ro');
+    expect(pluralCategory('ro', 1), 'one');
+    for (final n in [0, 1.5, 2, 12, 19, 101, 119]) {
+      expect(pluralCategory('ro', n), 'few');
+    }
+    for (final n in [20, 22, 100, 120]) {
+      expect(pluralCategory('ro', n), 'other');
+    }
+    expect(t('viaPhones', {'n': 20}), 'Livrat prin 20 de telefoane');
+    expect(i18nTable('pl'), isEmpty);
+    expect(t('hops', {'n': 3}), ro['hops_few']!.replaceAll('{n}', '3'));
+    expect(t('chats'), ro['chats']);
+    setLocale('en');
+  });
+
+  test('contributors', () {
+    expect(contributors, [
+      {'login': 'Nahida4479'},
+    ]);
+  });
+}

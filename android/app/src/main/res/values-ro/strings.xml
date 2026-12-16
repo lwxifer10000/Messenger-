@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_relay">Retransmitere în fundal</string>
+    <string name="channel_messages">Mesaje</string>
+    <string name="channel_updates">Actualizări</string>
+    <string name="relay_text">Messenger așteaptă mesaje noi</string>
+    <string name="new_message">Mesaj nou</string>
+    <string name="notif_photo">A trimis o fotografie</string>
+    <string name="notif_attachment">A trimis un fișier</string>
+    <string name="invite_title">Invitație de contact</string>
+    <string name="invite_text">%1$s vrea să te adauge în contacte</string>
+    <string name="incoming_call">Apel primit</string>
+    <string name="call_answer">Răspunde</string>
+    <string name="call_decline">Respinge</string>
+    <string name="missed_call">Apel pierdut</string>
+    <string name="channel_calls">Apeluri</string>
+    <string name="update_available">Messenger %1$s este disponibil. Deschide aplicația pentru actualizare.</string>
+    <string name="update_ready">Actualizarea este pregătită. Atinge pentru instalare.</string>
+    <string name="updated_text">Messenger a fost actualizat. Atinge pentru a deschide.</string>
+</resources>
