@@ -24,6 +24,7 @@ import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
 import '../components/contact_internet.dart' show routeName;
 import '../components/chat_document.dart';
+import '../components/chat_video.dart';
 import '../components/chat_tools.dart';
 import '../components/radar.dart';
 import '../shared_widgets.dart';
@@ -455,6 +456,7 @@ class ChatViewState extends State<ChatView> {
 
   void _onState() {
     if (!mounted) return;
+    if (viewer case final m? when m.unsent || m.att == null) viewer = null;
     final info = st.call;
     if (simAvailable &&
         info != null &&
@@ -1032,8 +1034,11 @@ class ChatViewState extends State<ChatView> {
     if (!swiped) setState(() => shown = shown == m.id ? null : m.id);
   }
 
-  void openImage(Msg m) {
-    if (!swiped) setState(() => viewer = m);
+  void openMedia(Msg m) {
+    if (swiped || m.unsent || viewer != null) return;
+    focus.unfocus();
+    if (m.att?.kind == 'video') fire(stopAudio());
+    setState(() => viewer = m);
   }
 
   void jump(Object? mid) {
@@ -2004,7 +2009,7 @@ class ChatViewState extends State<ChatView> {
           child: Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: GestureDetector(
-              onTap: () => openImage(m),
+              onTap: () => openMedia(m),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: ConstrainedBox(
@@ -2037,7 +2042,7 @@ class ChatViewState extends State<ChatView> {
               return;
             }
             att.bytes = bytes;
-            openImage(m);
+            openMedia(m);
           },
         ),
       );
@@ -2049,7 +2054,10 @@ class ChatViewState extends State<ChatView> {
           alignment: Alignment.centerLeft,
           child: Padding(
             padding: const EdgeInsets.only(bottom: 4),
-            child: _VideoBubble(key: ValueKey('v-${m.id}'), attachment: att),
+            child: VideoBubble(
+              key: ValueKey('v-${m.id}'),
+              onTap: () => openMedia(m),
+            ),
           ),
         ),
       );
@@ -2198,49 +2206,66 @@ class ChatViewState extends State<ChatView> {
   }
 
   Widget _viewer(BuildContext context, EdgeInsets pad) {
-    final bytes = viewer!.att!.bytes!;
+    final att = viewer!.att!;
+    final video = att.kind == 'video';
+    void close() => setState(() => viewer = null);
     return Positioned.fill(
-      child: Semantics(
-        scopesRoute: true,
-        explicitChildNodes: true,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => viewer = null),
-              child: Container(
-                color: const Color(0xEB000000),
-                padding: EdgeInsets.fromLTRB(
-                  12,
-                  pad.top + 56,
-                  12,
-                  pad.bottom + 12,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !ui.hasSheet) close();
+        },
+        child: Semantics(
+          scopesRoute: true,
+          explicitChildNodes: true,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (video)
+                ChatVideoViewer(attachment: att)
+              else
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: close,
+                  child: Container(
+                    color: const Color(0xEB000000),
+                    padding: EdgeInsets.fromLTRB(
+                      12,
+                      pad.top + 56,
+                      12,
+                      pad.bottom + 12,
+                    ),
+                    alignment: Alignment.center,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.memory(
+                        att.bytes!,
+                        fit: BoxFit.contain,
+                        gaplessPlayback: true,
+                      ),
+                    ),
+                  ),
                 ),
-                alignment: Alignment.center,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.memory(
-                    bytes,
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
+              Positioned(
+                top: pad.top + 8,
+                right: pad.right + 8,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: video ? const Color(0x99000000) : null,
+                  ),
+                  child: RIconBtn(
+                    icon: LucideIcons.x,
+                    size: 24,
+                    stroke: 2,
+                    color: const Color(0xFFFFFFFF),
+                    label: t('close'),
+                    onTap: close,
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              top: pad.top + 8,
-              right: 8,
-              child: RIconBtn(
-                icon: LucideIcons.x,
-                size: 24,
-                stroke: 2,
-                color: const Color(0xFFFFFFFF),
-                label: t('close'),
-                onTap: () => setState(() => viewer = null),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -2958,137 +2983,6 @@ class _RenderTrail extends RenderBox
   void dispose() {
     _tp.dispose();
     super.dispose();
-  }
-}
-
-class _VideoBubble extends StatefulWidget {
-  const _VideoBubble({super.key, required this.attachment});
-
-  final Att attachment;
-
-  @override
-  State<_VideoBubble> createState() => _VideoBubbleState();
-}
-
-class _VideoBubbleState extends State<_VideoBubble> {
-  VideoPlayerController? ctl;
-  String? path;
-  bool busy = false;
-
-  Future<void> start() async {
-    if (busy) return;
-    final live = ctl;
-    if (live != null) {
-      live.value.isPlaying ? await live.pause() : await live.play();
-      return;
-    }
-    setState(() => busy = true);
-    try {
-      final bytes = await api.core.readMedia(widget.attachment);
-      if (!mounted) return;
-      if (bytes == null) {
-        toast(t('mediaMissing'));
-        return;
-      }
-      final p = await writeMedia(bytes, widget.attachment.mime);
-      if (!mounted) {
-        await deleteMedia(p);
-        return;
-      }
-      path = p;
-      final c = VideoPlayerController.file(File(p));
-      await c.initialize();
-      c.addListener(() {
-        final v = c.value;
-        if (v.isInitialized &&
-            !v.isPlaying &&
-            v.duration > Duration.zero &&
-            v.position >= v.duration) {
-          fire(release());
-        }
-      });
-      if (!mounted) {
-        await c.dispose();
-        await deleteMedia(p);
-        return;
-      }
-      setState(() => ctl = c);
-      await c.play();
-    } catch (_) {
-      await release();
-      toast(t('playFailed'));
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  void fire(Future<void> f) => js.fire(f);
-
-  Future<void> release() async {
-    final c = ctl;
-    final p = path;
-    ctl = null;
-    path = null;
-    if (mounted) setState(() {});
-    try {
-      await c?.dispose();
-    } catch (_) {}
-    await deleteMedia(p);
-  }
-
-  @override
-  void dispose() {
-    final c = ctl;
-    final p = path;
-    ctl = null;
-    path = null;
-    fire(() async {
-      try {
-        await c?.dispose();
-      } catch (_) {}
-      await deleteMedia(p);
-    }());
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = ctl;
-    final Widget inner;
-    if (c != null && c.value.isInitialized) {
-      inner = ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 240, maxHeight: 240),
-        child: AspectRatio(
-          aspectRatio: c.value.aspectRatio == 0 ? 1 : c.value.aspectRatio,
-          child: VideoPlayer(c),
-        ),
-      );
-    } else {
-      inner = Container(
-        width: 240,
-        height: 135,
-        alignment: Alignment.center,
-        color: const Color(0xFF000000),
-        child: Container(
-          width: 44,
-          height: 44,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(
-            color: Color(0x99000000),
-            shape: BoxShape.circle,
-          ),
-          child: const Lucide(
-            LucideIcons.play,
-            size: 22,
-            color: Color(0xFFFFFFFF),
-          ),
-        ),
-      );
-    }
-    return GestureDetector(
-      onTap: () => fire(start()),
-      child: ClipRRect(borderRadius: BorderRadius.circular(14), child: inner),
-    );
   }
 }
 
