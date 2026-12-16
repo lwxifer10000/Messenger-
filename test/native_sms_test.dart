@@ -67,6 +67,13 @@ void main() {
               return intent;
             case 'status':
               return access;
+            case 'ackWarning':
+              final warnings = access['warnings'] as Map;
+              final kind = call.arguments['kind'];
+              if (warnings[kind] == call.arguments['stamp']) {
+                warnings.remove(kind);
+              }
+              return true;
             case 'role':
               return false;
             case 'list':
@@ -300,4 +307,95 @@ void main() {
       expect(ops('send'), isEmpty);
     },
   );
+
+  test('delivery requires a sent row with an explicit positive report', () {
+    String label(int kind, int status) =>
+        SmsRow({...row(1, 'mesaj', kind), 'status': status}).label;
+    expect(label(2, 0), 'smsDelivered');
+    expect(label(2, 32), 'smsUnconfirmed');
+    expect(label(2, 64), 'smsUndelivered');
+    for (final code in [-1, 23, 100]) {
+      expect(label(2, code), 'smsSent');
+    }
+    expect(label(4, 0), 'smsPending');
+    expect(label(5, 0), 'smsFailed');
+    expect(label(1, 0), 'smsIncoming');
+  });
+
+  testWidgets('a report requires a separate opt-in for each confirmation', (
+    tester,
+  ) async {
+    await reply(tester);
+    await button(tester, LucideIcons.send);
+    final toggle = find.byType(RSwitch);
+    expect(tester.widget<RSwitch>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RSwitch>(toggle).value, isTrue);
+    expect(ops('send'), isEmpty);
+    await tap(tester, t('cancel'));
+    await button(tester, LucideIcons.send);
+    expect(tester.widget<RSwitch>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tap(tester, t('smsSend'));
+    expect(ops('send').single.arguments['report'], true);
+    expect(ops('send').single.arguments['sim'], 43);
+  });
+
+  testWidgets('sent, confirmed and failed delivery appear separately', (
+    tester,
+  ) async {
+    rows = [
+      {...row(8, 'Anunță-mă când ajungi.', 2), 'status': 32},
+      {...row(6, 'Ne întâlnim la gară.', 2), 'status': 0},
+      {...row(4, 'Am ajuns în Brașov.', 2), 'status': 64},
+    ];
+    await start(tester);
+    await tap(tester, number);
+    for (final key in ['smsDelivered', 'smsUnconfirmed', 'smsUndelivered']) {
+      expect(find.textContaining(t(key)), findsOneWidget);
+    }
+    await expectGolden(tester, 'messenger', 'sms-reports', Brightness.dark);
+  });
+
+  testWidgets('missed MMS alert opens settings only on request', (
+    tester,
+  ) async {
+    access['warnings'] = {'mms': now};
+    await start(tester);
+    expect(find.text(t('smsMmsMissed')), findsOneWidget);
+    expect(ops('settings'), isEmpty);
+    await expectGolden(tester, 'messenger', 'sms-warning', Brightness.dark);
+    await tap(tester, t('smsSettings'));
+    expect(ops('settings'), hasLength(1));
+    expect(ops('ackWarning'), isEmpty);
+    await tap(tester, t('smsDismissWarning'));
+    expect(ops('ackWarning').single.arguments, {'kind': 'mms', 'stamp': now});
+    expect(find.text(t('smsMmsMissed')), findsNothing);
+    expect(ops('send'), isEmpty);
+  });
+
+  testWidgets('stale dismissal cannot erase a more recent alert', (
+    tester,
+  ) async {
+    final warnings = {'lostSms': now, 'mms': now - 1000};
+    access['warnings'] = warnings;
+    await start(tester);
+    expect(find.text(t('smsStoreFailed')), findsOneWidget);
+    warnings['mms'] = now + 1000;
+    await tap(tester, t('smsDismissWarning'));
+    expect(ops('ackWarning').single.arguments['stamp'], now - 1000);
+    expect(find.text(t('smsMmsMissed')), findsOneWidget);
+    expect(find.text(t('smsStoreFailed')), findsOneWidget);
+  });
+
+  testWidgets('without SMS role warnings stay private', (tester) async {
+    access['warnings'] = {'lostSms': now, 'mms': now};
+    access['role'] = false;
+    await start(tester);
+    expect(find.text(t('smsStoreFailed')), findsNothing);
+    expect(find.text(t('smsMmsMissed')), findsNothing);
+    expect(ops('ackWarning'), isEmpty);
+  });
 }

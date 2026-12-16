@@ -12,15 +12,21 @@ class SmsRow {
       time = row['date'] as int,
       kind = row['type'] as int,
       read = row['read'] as bool,
-      sim = row['sim'] as int;
-  final int id, thread, time, kind, sim;
+      sim = row['sim'] as int,
+      status = row['status'] as int? ?? -1;
+  final int id, thread, time, kind, sim, status;
   final String address, body;
   final bool read;
   bool get incoming => kind == 1;
   bool get unread => incoming && !read;
   String get label => switch (kind) {
     1 => 'smsIncoming',
-    2 => 'smsSent',
+    2 => switch (status) {
+      0 => 'smsDelivered',
+      32 => 'smsUnconfirmed',
+      64 => 'smsUndelivered',
+      _ => 'smsSent',
+    },
     5 => 'smsFailed',
     _ => 'smsPending',
   };
@@ -33,6 +39,13 @@ class SmsAccess {
       ready = value['role'] == true && value['ready'] == true,
       phone = value['phone'] == true,
       defaultId = value['defaultId'] as int? ?? -1,
+      warnings = {
+        for (final entry in (value['warnings'] as Map? ?? const {}).entries)
+          if (const {'mms', 'lostSms'}.contains(entry.key) &&
+              entry.value is int &&
+              entry.value > 0)
+            entry.key as String: entry.value as int,
+      },
       sims = {
         for (final m in (value['sims'] as List? ?? const []).whereType<Map>())
           if ((m['id'] as int) >= 0) m['id'] as int: m['slot'] as int,
@@ -40,6 +53,7 @@ class SmsAccess {
   final bool available, role, ready, phone;
   final int defaultId;
   final Map<int, int> sims;
+  final Map<String, int> warnings;
   int? get preferred => sims.containsKey(defaultId)
       ? defaultId
       : sims.keys.length == 1
@@ -114,16 +128,25 @@ class NativeSms extends ChangeNotifier {
     {'thread': thread, 'through': through},
   );
 
+  Future<void> acknowledge(String kind, int stamp) =>
+      channel.invokeMethod<void>('ackWarning', {'kind': kind, 'stamp': stamp});
+
   Future<int> segments(int sim, String body) async => (await channel
       .invokeMethod<int>('segments', {'sim': sim, 'body': body}))!;
 
-  Future<int> send(int sim, String address, String body, int parts) async =>
-      (await channel.invokeMethod<int>('send', {
-        'address': address,
-        'body': body,
-        'sim': sim,
-        'parts': parts,
-      }))!;
+  Future<int> send(
+    int sim,
+    String address,
+    String body,
+    int parts, {
+    bool report = false,
+  }) async => (await channel.invokeMethod<int>('send', {
+    'address': address,
+    'body': body,
+    'sim': sim,
+    'parts': parts,
+    if (report) 'report': true,
+  }))!;
 }
 
 final nativeSms = NativeSms();

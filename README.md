@@ -1,14 +1,16 @@
-# Messenger 0.66.3
+# Messenger 0.66.4
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.3) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.4) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.66.3 adaugă SMS-uri text prin operator, istoricul Android și alegerea cartelei SIM. Funcția se activează opțional din **Mesaje SMS**. Testele au folosit date simulate.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.66.4 adaugă rapoarte opționale de livrare SMS și avertizări pentru SMS-uri nesalvate sau MMS-uri nedescărcate. Testele au folosit date simulate.
 
 > **Recomandăm un telefon secundar.** Poți pierde MMS-urile primite dacă alegi Messenger ca aplicație implicită. Versiunea de test nu descarcă MMS-uri și nu oferă RCS.
 
 <p>
+<img src="test/goldens/messenger-sms-reports-dark.png" width="270" alt="Stări simulate de livrare SMS">
+<img src="test/goldens/messenger-sms-warning-dark.png" width="270" alt="Avertizare despre un MMS nedescărcat">
 <img src="test/goldens/messenger-sms-native-dark.png" width="270" alt="Conversație SMS simulată cu două cartele SIM">
 <img src="test/goldens/messenger-sms-confirm-dark.png" width="270" alt="Confirmarea destinatarului, a cartelei și a segmentelor SMS">
 <img src="test/goldens/messenger-sms-dark.png" width="270" alt="Număr și mesaj de probă pregătite pentru aplicația SMS">
@@ -27,13 +29,17 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.3](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.3/Messenger-v0.66.3.apk) · [Ghidul versiunii](VERSIUNE-0.66.3.md)
+[Descarcă APK-ul 0.66.4](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.4/Messenger-v0.66.4.apk) · [Ghidul versiunii](VERSIUNE-0.66.4.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Rapoarte de livrare SMS
+
+În fereastra de confirmare poți activa **Solicită raport de livrare** pentru mesajul curent. Operatorul poate taxa raportul. „Livrat” apare când operatorul confirmă toate segmentele. Citirea mesajului rămâne necunoscută. Vezi [stările de livrare și avertizările din 0.66.4](VERSIUNE-0.66.4.md).
 
 ## SMS nativ și Dual SIM
 

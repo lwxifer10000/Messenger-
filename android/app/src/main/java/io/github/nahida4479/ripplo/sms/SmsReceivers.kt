@@ -64,6 +64,7 @@ class SmsInboxReceiver : BroadcastReceiver() {
                 SmsStore.receive(ctx, sender, body, messages.first().timestampMillis, sub,
                     Base64.encodeToString(digest.digest(), Base64.NO_WRAP))
             } catch (_: Exception) {
+                SmsStore.warn(ctx, "lostSms")
                 SmsNotice.show(ctx, "SMS", SmsNotice.text(ctx,
                     "Un SMS primit nu a putut fi salvat.", "An incoming SMS could not be saved."), id = 4166)
             } finally { pending.finish() }
@@ -79,7 +80,9 @@ class SmsResultReceiver : BroadcastReceiver() {
         val pending = goAsync()
         SmsStore.io.execute {
             try {
-                SmsStore.result(ctx, uri, sent)
+                if (uri.host == "delivery") {
+                    if (sent) SmsReports.result(ctx, intent)
+                } else SmsStore.result(ctx, uri, sent)
             } catch (_: RuntimeException) {
                 // A role change can revoke access between sending and the callback.
             } finally { pending.finish() }
@@ -92,6 +95,11 @@ class SmsResultReceiver : BroadcastReceiver() {
 class MmsNoticeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Sms.Intents.WAP_PUSH_DELIVER_ACTION || !SmsStore.owns(context)) return
+        val ctx = context.applicationContext
+        val pending = goAsync()
+        SmsStore.io.execute {
+            try { SmsStore.warn(ctx, "mms") } finally { pending.finish() }
+        }
         SmsNotice.show(context, "MMS", SmsNotice.text(context,
             "MMS nedescărcat. Alege o aplicație cu suport MMS și cere retrimiterea.",
             "MMS not downloaded. Choose an MMS app and ask the sender to resend."), id = 4164)

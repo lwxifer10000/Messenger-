@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
@@ -30,6 +31,9 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
     private var draft: Map<String, String>? = null
     private var watching = false
     private val changed = Runnable { channel?.invokeMethod("changed", null) }
+    private val warningListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (watching) main.post(changed)
+    }
     private val observer = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
             main.removeCallbacks(changed)
@@ -108,8 +112,10 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
         if (on) {
             check(SmsStore.ready(ctx))
             ctx.contentResolver.registerContentObserver(Sms.CONTENT_URI, true, observer)
+            SmsStore.warnings(ctx).registerOnSharedPreferenceChangeListener(warningListener)
         } else {
             main.removeCallbacks(changed)
+            SmsStore.warnings(ctx).unregisterOnSharedPreferenceChangeListener(warningListener)
             ctx.contentResolver.unregisterContentObserver(observer)
         }
         watching = on
@@ -162,18 +168,22 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
                         activity.requestPermissions(keys, PERMS)
                     }
                 }
-                "status", "list", "read", "segments", "send" -> SmsStore.io.execute {
+                "status", "list", "read", "segments", "send", "ackWarning" -> SmsStore.io.execute {
                     try {
                         val thread = number("thread")
                         val sub = call.argument<Number>("sim")?.toInt() ?: -1
                         val body = call.argument<String>("body").orEmpty()
                         val value: Any = when (call.method) {
                             "status" -> SmsStore.status(ctx)
+                            "ackWarning" -> {
+                                SmsStore.acknowledge(ctx, call.argument<String>("kind").orEmpty(), number("stamp"))
+                                true
+                            }
                             "list" -> SmsStore.rows(ctx, thread, number("before"))
                             "read" -> { SmsStore.read(ctx, thread, number("through")); true }
                             "segments" -> SmsStore.segments(ctx, sub, body)
                             else -> SmsStore.send(ctx, call.argument<String>("address").orEmpty(),
-                                body, sub, number("parts").toInt())
+                                body, sub, number("parts").toInt(), call.argument<Boolean>("report") == true)
                         }
                         main.post { result.success(value) }
                     } catch (_: RuntimeException) {

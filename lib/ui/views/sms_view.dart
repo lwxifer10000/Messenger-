@@ -28,6 +28,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   bool busy = false, older = false, settings = false, discard = false;
   String? issue;
   _Review? review;
+  bool requestReport = false;
   SmsDraft? request;
   bool get inbox => thread == null;
 
@@ -216,12 +217,21 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     if (!mounted || selected != sim || access?.ready != true || count < 1) {
       return;
     }
-    setState(() => review = (number: n, text: text, sub: sim, parts: count));
+    setState(() {
+      requestReport = false;
+      review = (number: n, text: text, sub: sim, parts: count);
+    });
   }, 'smsErrorSend');
 
   Future<void> send(_Review r) => action(() async {
     if (review != r || r.sub != selected || access?.ready != true) return;
-    final id = await api.send(r.sub, r.number, r.text, r.parts);
+    final id = await api.send(
+      r.sub,
+      r.number,
+      r.text,
+      r.parts,
+      report: requestReport,
+    );
     if (!mounted) return;
     setState(() {
       reset();
@@ -294,7 +304,45 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     onTap: busy ? null : () => action(() => refresh(more: true)),
   );
 
+  Widget warning(MapEntry<String, int> entry) {
+    final mms = entry.key == 'mms';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: RCard(
+        pad: true,
+        children: [
+          RLabel(t(mms ? 'smsMmsMissed' : 'smsStoreFailed')),
+          RHint(formatChatTime(entry.value)),
+          RHint(
+            t(mms ? 'smsMmsRecover' : 'smsStoreRecover'),
+            color: context.rc.warn,
+          ),
+          if (mms)
+            RBtn(
+              text: t('smsSettings'),
+              kind: RBtnKind.ghost,
+              sm: true,
+              onTap: busy ? null : () => ask('settings'),
+            ),
+          RBtn(
+            text: t('smsDismissWarning'),
+            sm: true,
+            kind: RBtnKind.ghost,
+            onTap: busy
+                ? null
+                : () => action(() async {
+                    await api.acknowledge(entry.key, entry.value);
+                    if (mounted) await refresh();
+                  }),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget conversations() {
+    final warnings = access!.warnings.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
     final first = <int, SmsRow>{};
     final unread = <int, int>{};
     for (final m in rows) {
@@ -306,8 +354,10 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     return ListView.builder(
       key: const PageStorageKey('sms-inbox'),
       padding: const EdgeInsets.only(bottom: 24),
-      itemCount: list.length + 1,
-      itemBuilder: (context, i) {
+      itemCount: warnings.length + list.length + 1,
+      itemBuilder: (context, index) {
+        if (index < warnings.length) return warning(warnings[index]);
+        final i = index - warnings.length;
         if (i == list.length) {
           if (older) return moreButton();
           return list.isEmpty
@@ -398,7 +448,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
               style: rs(
                 context,
                 RipploText.sub,
-                m.kind == 5 ? c.danger : c.text2,
+                m.kind == 5 || m.label == 'smsUndelivered' ? c.danger : c.text2,
               ),
             ),
           ],
@@ -519,6 +569,19 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
           RHint(t('simSegments', {'n': r.parts})),
         ],
       ),
+      Row(
+        children: [
+          Expanded(child: RLabel(t('smsReport'))),
+          RSwitch(
+            label: t('smsReport'),
+            value: requestReport,
+            onChanged: busy
+                ? null
+                : (value) => setState(() => requestReport = value),
+          ),
+        ],
+      ),
+      RHint(t('smsReportHint')),
       RHint(t('smsCaution'), color: context.rc.warn),
       const SizedBox(height: 16),
       RBtn(text: t('smsSend'), onTap: busy ? null : () => send(r)),

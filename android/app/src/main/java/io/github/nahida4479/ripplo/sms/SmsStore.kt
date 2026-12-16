@@ -54,6 +54,25 @@ internal object SmsStore {
         } catch (_: RuntimeException) { null }
     }
 
+    // A warning survives disabled notifications and process death. Never retain
+    // an MMS location, payload, sender or message text in the warning store.
+    fun warnings(ctx: Context) = ctx.getSharedPreferences("sms-warnings", Context.MODE_PRIVATE)
+
+    fun warn(ctx: Context, kind: String) {
+        val prefs = warnings(ctx)
+        val stamp = maxOf(System.currentTimeMillis(), prefs.getLong(kind, 0) + 1)
+        prefs.edit().putLong(kind, stamp).commit()
+    }
+
+    fun acknowledge(ctx: Context, kind: String, stamp: Long) {
+        require(kind == "mms" || kind == "lostSms")
+        check(ready(ctx))
+        val prefs = warnings(ctx)
+        if (stamp > 0 && prefs.getLong(kind, 0) == stamp) {
+            check(prefs.edit().remove(kind).commit())
+        }
+    }
+
     fun status(ctx: Context): Map<String, Any> {
         val role = owns(ctx)
         val active = if (role) subscriptions(ctx) else null
@@ -61,6 +80,7 @@ internal object SmsStore {
         return mapOf(
             "available" to ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY),
             "role" to role, "ready" to ready(ctx),
+            "warnings" to if (ready(ctx)) warnings(ctx).all else emptyMap<String, Long>(),
             "phone" to granted(ctx, Manifest.permission.READ_PHONE_STATE),
             "defaultId" to defaultId,
             "sims" to (active ?: if (defaultId >= 0) listOf(mapOf("id" to defaultId, "slot" to 0)) else emptyList())
@@ -74,7 +94,7 @@ internal object SmsStore {
         if (thread > 0) { where.add("thread_id = ?"); args.add(thread.toString()) }
         if (before > 0) { where.add("_id < ?"); args.add(before.toString()) }
         val out = ArrayList<Map<String, Any>>()
-        val columns = arrayOf("_id", "thread_id", "address", "body", "date", "type", "read", "sub_id")
+        val columns = arrayOf("_id", "thread_id", "address", "body", "date", "type", "read", "sub_id", "status", "creator")
         val cursor = ctx.contentResolver.query(Sms.CONTENT_URI, columns, where.joinToString(" AND "),
             args.toTypedArray(), "_id DESC") ?: error("provider")
         cursor.use {
@@ -83,7 +103,9 @@ internal object SmsStore {
                     "id" to it.getLong(0), "thread" to it.getLong(1),
                     "address" to it.getString(2).orEmpty(), "body" to it.getString(3).orEmpty(),
                     "date" to it.getLong(4), "type" to it.getInt(5),
-                    "read" to (it.getInt(6) != 0), "sim" to it.getInt(7)
+                    "read" to (it.getInt(6) != 0), "sim" to it.getInt(7),
+                    "status" to if (!it.isNull(8) && it.getString(9) == ctx.packageName)
+                        it.getInt(8) else Sms.STATUS_NONE
                 ))
             }
         }
@@ -136,15 +158,17 @@ internal object SmsStore {
 
     // Only the explicit confirmation in the SMS screen calls this method.
     // Store a single row in Android's provider regardless of segment count.
-    fun send(ctx: Context, address: String, body: String, sub: Int, expected: Int): Long {
+    fun send(ctx: Context, address: String, body: String, sub: Int, expected: Int, report: Boolean): Long {
         val number = requireNotNull(SimInput.number(address))
         require(SmsRules.validText(body))
         val sms = manager(ctx, sub)
         val parts = sms.divideMessage(body)
         require(parts.isNotEmpty() && parts.size == expected)
+        val created = System.currentTimeMillis()
         val values = ContentValues().apply {
             put("address", number); put("body", body); put("sub_id", sub)
-            put("date", System.currentTimeMillis()); put("read", 1); put("seen", 1)
+            put("date", created); put("read", 1); put("seen", 1)
+            put("status", if (report) Sms.STATUS_PENDING else Sms.STATUS_NONE)
             put("type", Sms.MESSAGE_TYPE_OUTBOX)
         }
         val uri = checkNotNull(ctx.contentResolver.insert(Sms.Outbox.CONTENT_URI, values))
@@ -159,12 +183,22 @@ internal object SmsStore {
                 callbacks.add(PendingIntent.getBroadcast(ctx, 0, intent,
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT))
             }
-            check(prefs.edit().putString("$id/$token", "0".repeat(parts.size)).commit())
+            val key = "$id/$token"
+            val reports = if (report) SmsReports.callbacks(ctx, key, parts.size) else null
+            val bits = "0".repeat(parts.size)
+            val edit = prefs.edit().putString(key, bits)
+            if (report) edit.putString("report:$key", "$created:$bits")
+            for ((k, value) in prefs.all) {
+                if (!k.startsWith("report:")) continue
+                val date = (value as? String)?.substringBefore(':')?.toLongOrNull() ?: 0L
+                if (!SmsReports.current(date, created)) edit.remove(k)
+            }
+            check(edit.commit())
             check(ready(ctx))
-            if (parts.size == 1) sms.sendTextMessage(number, null, body, callbacks.first(), null)
-            else sms.sendMultipartTextMessage(number, null, parts, callbacks, null)
+            if (parts.size == 1) sms.sendTextMessage(number, null, body, callbacks.first(), reports?.first())
+            else sms.sendMultipartTextMessage(number, null, parts, callbacks, reports)
         } catch (e: RuntimeException) {
-            prefs.edit().remove("$id/$token").commit()
+            prefs.edit().remove("$id/$token").remove("report:$id/$token").commit()
             finish(ctx, id, false)
             throw e
         }
@@ -194,7 +228,9 @@ internal object SmsStore {
         if ('0' in next) prefs.edit().putString(key, next).commit()
         else {
             finish(ctx, id, ok)
-            prefs.edit().remove(key).commit()
+            val edit = prefs.edit().remove(key)
+            if (!ok) edit.remove("report:$key")
+            edit.commit()
         }
     }
 }
