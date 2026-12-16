@@ -21,7 +21,7 @@ import 'support/pump_screen.dart';
 
 class _Player extends VideoPlayerPlatform {
   Size size = const Size(1920, 1080);
-  late final events = StreamController<VideoEvent>();
+  late StreamController<VideoEvent> events;
   int opens = 0;
   bool playing = false;
   bool disposed = false;
@@ -41,6 +41,9 @@ class _Player extends VideoPlayerPlatform {
   @override
   Future<int> createWithOptions(VideoCreationOptions options) async {
     opens++;
+    events = StreamController<VideoEvent>();
+    disposed = false;
+    position = Duration.zero;
     if (fail) {
       events.addError(PlatformException(code: 'video', message: 'bad data'));
     } else if (!defer) {
@@ -52,7 +55,7 @@ class _Player extends VideoPlayerPlatform {
         ),
       );
     }
-    return 1;
+    return opens;
   }
 
   @override
@@ -95,6 +98,7 @@ class _Player extends VideoPlayerPlatform {
     seeks.add(value);
     seekInProgress = true;
     await seekGate?.future;
+    if (playerId != opens) return;
     position = value;
     seekInProgress = false;
   }
@@ -752,6 +756,183 @@ void main() {
     gate.complete();
     await tester.pump();
     expect(player.position.inMilliseconds, closeTo(5000, 50));
+    expect(player.playing, isTrue);
+    await close(tester);
+  });
+
+  Future<void> retry(WidgetTester tester) async {
+    await _until(tester, () => player.disposed && cleared());
+    expect(find.text(t('retry')), findsOneWidget);
+    final opens = player.opens;
+    player.fail = false;
+    player.defer = false;
+    await tester.tap(find.text(t('retry')));
+    await tester.pump();
+    await _until(tester, () => player.opens > opens);
+    await tester.pump();
+    expect(player.opens, opens + 1);
+    expect(find.byType(ChatVideoViewer), findsOneWidget);
+    expect(find.text(t('retry')), findsNothing);
+  }
+
+  testWidgets('a decoder failure can be retried inside the viewer', (
+    tester,
+  ) async {
+    player.fail = true;
+    await open(tester);
+    await retry(tester);
+    expect(player.playing, isTrue);
+    expect(player.playCalls, 1);
+    await close(tester);
+  });
+
+  testWidgets('a stalled decoder can be retried without leaving chat', (
+    tester,
+  ) async {
+    player.defer = true;
+    await open(tester);
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pump();
+    expect(find.text(t('videoTimeout')), findsOneWidget);
+    await tester.pump();
+    expect(find.text(t('retry')), findsOneWidget);
+    await retry(tester);
+    expect(player.playing, isTrue);
+    await close(tester);
+  });
+
+  for (final paused in [true, false]) {
+    testWidgets(
+      'retry after a stalled seek restores the latest target (paused=$paused)',
+      (tester) async {
+        await open(tester, sent: paused);
+        if (paused) {
+          await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+          await tester.pump();
+        }
+        final gate = player.seekGate = Completer<void>();
+        await tester.tapAt(bar(tester, .7));
+        await tester.pump();
+        await rewind(tester);
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.text(t('retry')), findsNothing);
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pump();
+        expect(find.text(t('retry')), findsOneWidget);
+        expect(player.playing, isFalse);
+        player.seekGate = null;
+        await retry(tester);
+        expect(player.position.inMilliseconds, closeTo(5000, 50));
+        expect(player.playing, !paused);
+        final calls = player.playCalls;
+        gate.complete();
+        await tester.pump();
+        await tester.pump();
+        expect(player.playCalls, calls);
+        expect(progress(tester), closeTo(.25, .003));
+        expect(player.opens, 2);
+        await close(tester);
+      },
+    );
+  }
+
+  testWidgets('error while playing retries from last confirmed position', (
+    tester,
+  ) async {
+    await open(tester);
+    player.position = const Duration(seconds: 8);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    player.events.addError(
+      PlatformException(code: 'decoder', message: 'offline'),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(t('retry')), findsOneWidget);
+    await retry(tester);
+    expect(player.position, const Duration(seconds: 8));
+    expect(player.playing, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('a stalled position read does not keep the player stuck', (
+    tester,
+  ) async {
+    await open(tester);
+    final gate = player.positionGate = Completer<Duration>();
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    expect(find.text(t('retry')), findsOneWidget);
+    player.positionGate = null;
+    await retry(tester);
+    gate.complete(const Duration(seconds: 20));
+    await tester.pump();
+    await tester.pump();
+    expect(player.playing, isTrue);
+    expect(progress(tester), 0);
+    await close(tester);
+  });
+
+  testWidgets('a retry in progress stays silent after leaving the app', (
+    tester,
+  ) async {
+    player.fail = true;
+    await open(tester, sent: true);
+    await _until(tester, () => player.disposed && cleared());
+    player.fail = false;
+    player.defer = true;
+    await tester.tap(find.text(t('retry')));
+    await tester.tap(find.text(t('retry')));
+    await tester.pump();
+    await _until(tester, () => player.opens == 2);
+    leave(tester);
+    player.events.add(
+      VideoEvent(
+        eventType: VideoEventType.initialized,
+        size: player.size,
+        duration: const Duration(seconds: 20),
+      ),
+    );
+    await tester.pump();
+    expect(player.playCalls, 0);
+    returnToApp(tester);
+    await tester.pump();
+    expect(player.opens, 2);
+    expect(player.playCalls, 1);
+    await close(tester);
+  });
+
+  testWidgets('a discarded poll timeout cannot interrupt a successful rewind', (
+    tester,
+  ) async {
+    await open(tester);
+    final stale = player.positionGate = Completer<Duration>();
+    await tester.pump(const Duration(milliseconds: 150));
+    player.positionGate = null;
+    await rewind(tester);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    expect(find.text(t('retry')), findsNothing);
+    expect(player.playing, isTrue);
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    stale.completeError(PlatformException(code: 'late'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('an exception during a position read is recoverable', (
+    tester,
+  ) async {
+    await open(tester);
+    final read = player.positionGate = Completer<Duration>();
+    await tester.pump(const Duration(milliseconds: 150));
+    player.positionGate = null;
+    read.completeError(PlatformException(code: 'read'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(t('videoFailed')), findsOneWidget);
+    await retry(tester);
     expect(player.playing, isTrue);
     await close(tester);
   });

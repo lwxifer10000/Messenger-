@@ -68,7 +68,37 @@ class VideoBubble extends StatelessWidget {
 // frame. Both operations are asynchronous. A user rewind must be the last
 // seek even if it arrives while that pause is still pending.
 class _ChatPlayer extends VideoPlayerController {
-  _ChatPlayer(super.file) : super.file();
+  _ChatPlayer(super.file, this.onFailure) : super.file();
+
+  final void Function(_ChatPlayer, String) onFailure;
+  static const _commandLimit = Duration(seconds: 8);
+  final _deadlines = <Timer>{};
+  bool _closed = false;
+
+  // Android may never finish a command. Discard this decoder on timeout,
+  // so a late reply cannot affect the next attempt.
+  Future<void> _watch(
+    Future<void> task, {
+    Duration limit = _commandLimit,
+  }) async {
+    final deadline = Timer(limit, () => onFailure(this, 'videoTimeout'));
+    _deadlines.add(deadline);
+    try {
+      await task;
+    } catch (_) {
+      if (!_closed) onFailure(this, 'videoFailed');
+    } finally {
+      deadline.cancel();
+      _deadlines.remove(deadline);
+    }
+  }
+
+  @override
+  Future<void> initialize() =>
+      _watch(super.initialize(), limit: const Duration(seconds: 15));
+
+  @override
+  Future<void> play() => _closed ? Future.value() : _watch(super.play());
 
   Future<void>? _lastStop;
 
@@ -76,38 +106,52 @@ class _ChatPlayer extends VideoPlayerController {
   // is slow. A pause or seek invalidates the previous playback position,
   // even when that read returns after the next play command.
   Future<Duration?>? _read;
+  Timer? _readDeadline;
+
+  void _cancelRead() {
+    _readDeadline?.cancel();
+    _readDeadline = null;
+    _read = null;
+  }
 
   @override
   Future<Duration?> get position async {
-    if (_read != null || !value.isPlaying) return null;
+    if (_closed || _read != null || !value.isPlaying) return null;
     final read = _read = super.position;
+    _readDeadline = Timer(_commandLimit, () => onFailure(this, 'videoTimeout'));
     try {
       final result = await read;
       return identical(_read, read) ? result : null;
     } catch (_) {
-      if (identical(_read, read)) rethrow;
-      // The decoder may already have been released.
+      if (identical(_read, read)) onFailure(this, 'videoFailed');
       return null;
     } finally {
-      if (identical(_read, read)) _read = null;
+      if (identical(_read, read)) _cancelRead();
     }
   }
 
   @override
   Future<void> pause() {
-    _read = null;
-    return _lastStop = super.pause();
+    _cancelRead();
+    if (_closed) return Future.value();
+    return _lastStop = _watch(super.pause());
   }
 
   @override
   Future<void> seekTo(Duration position) {
-    _read = null;
-    return _lastStop = super.seekTo(position);
+    _cancelRead();
+    if (_closed) return Future.value();
+    return _lastStop = _watch(super.seekTo(position));
   }
 
   @override
   Future<void> dispose() {
-    _read = null;
+    _cancelRead();
+    _closed = true;
+    for (final deadline in _deadlines) {
+      deadline.cancel();
+    }
+    _deadlines.clear();
     return super.dispose();
   }
 
@@ -143,6 +187,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
   _ChatPlayer? _player;
   String? _path;
   String? _error;
+  Duration _retryAt = Duration.zero;
 
   // A completed or buffering player also reports isPlaying == false. Only
   // a deliberate pause should keep a rewind from starting playback again.
@@ -210,6 +255,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
   }
 
   Future<void> _open() async {
+    _ChatPlayer? opening;
     try {
       final att = widget.attachment;
       final bytes = att.kind == 'file'
@@ -226,19 +272,58 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
         return;
       }
       _path = path;
-      final player = _player = _ChatPlayer(File(path));
+      final player = _ChatPlayer(File(path), _playerFailed);
+      opening = _player = player;
       await player.initialize();
-      if (!mounted) return;
+      if (!mounted || !identical(_player, player)) return;
+      if (player.value.hasError) {
+        _failed();
+        return;
+      }
+      player.addListener(_rememberPosition);
       setState(() {});
-      await _playWhenActive(player);
+      final duration = player.value.duration;
+      if (_retryAt > Duration.zero && duration > Duration.zero) {
+        await _seek(
+          player,
+          (_retryAt.inMicroseconds / duration.inMicroseconds).clamp(0.0, 1.0),
+        );
+      } else {
+        await _playWhenActive(player);
+      }
     } catch (_) {
-      if (mounted) _failed();
+      if (mounted && identical(_player, opening)) _failed();
     }
   }
 
-  void _failed() {
-    setState(() => _error = 'videoFailed');
+  void _rememberPosition() {
+    final player = _player;
+    if (player == null) return;
+    if (player.value.hasError) {
+      _playerFailed(player, 'videoFailed');
+    } else if (!_scrubbing && player.value.isInitialized) {
+      _retryAt = player.value.position;
+    }
+  }
+
+  void _playerFailed(_ChatPlayer player, String key) {
+    if (mounted && identical(_player, player)) _failed(key);
+  }
+
+  void _failed([String key = 'videoFailed']) {
+    setState(() {
+      _error = key;
+      _drag = _seekFraction = null;
+      _pendingSeek = null;
+      _resumeWhenActive = false;
+    });
     unawaited(_release());
+  }
+
+  void _retry() {
+    if (_error == null) return;
+    setState(() => _error = null);
+    unawaited(_open());
   }
 
   Future<void> _toggle(_ChatPlayer player) async {
@@ -263,7 +348,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
         }
       }
     } catch (_) {
-      if (mounted) _failed();
+      if (mounted && identical(_player, player)) _failed();
     }
   }
 
@@ -274,7 +359,8 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
 
   Future<void> _seek(_ChatPlayer player, double fraction) async {
     final duration = player.value.duration;
-    _pendingSeek = duration * fraction;
+    _retryAt = duration * fraction;
+    _pendingSeek = _retryAt;
     final busy = _seeking;
     setState(() {
       _drag = null;
@@ -299,7 +385,9 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
     } catch (_) {
       if (mounted && identical(_player, player)) _failed();
     } finally {
-      if (mounted) setState(() => _seekFraction = null);
+      if (mounted && identical(_player, player)) {
+        setState(() => _seekFraction = null);
+      }
     }
   }
 
@@ -354,12 +442,15 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
     final path = _path;
     _player = null;
     _path = null;
+    player?.removeListener(_rememberPosition);
+    // A decoder that never answers dispose must not retain a decrypted file.
+    final cleanup = deleteMedia(path);
     try {
       await player?.dispose();
     } catch (_) {
-      // A platform error must not leave the decrypted attachment behind.
+      // A failed native player may already be gone.
     } finally {
-      await deleteMedia(path);
+      await cleanup;
     }
   }
 
@@ -371,12 +462,27 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
   }
 
   Widget _message(String key) => Center(
-    child: Padding(
+    child: SingleChildScrollView(
       padding: const EdgeInsets.all(24),
-      child: Text(
-        t(key),
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: _white),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            t(key),
+            textAlign: TextAlign.center,
+            style: rs(context, RipploText.body, _white),
+          ),
+          if (key != 'mediaMissing') ...[
+            const SizedBox(height: 16),
+            IntrinsicWidth(
+              child: RBtn(
+                icon: LucideIcons.refreshCw,
+                text: t('retry'),
+                onTap: _retry,
+              ),
+            ),
+          ],
+        ],
       ),
     ),
   );

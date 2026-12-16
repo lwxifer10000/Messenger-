@@ -12,8 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 825);
-    expect(ro.length, 827);
+    expect(en.length, 826);
+    expect(ro.length, 828);
     final enBase = en.keys.map(_base).toSet();
     final roBase = ro.keys.map(_base).toSet();
     expect(roBase, enBase);
@@ -21,6 +21,13 @@ void main() {
       en.keys.where((k) => !_plural.hasMatch(k)).toSet(),
       ro.keys.where((k) => !_plural.hasMatch(k)).toSet(),
     );
+  });
+
+  test('video timeout and retry are localized', () {
+    expect(en['videoTimeout'], 'The video player stopped responding.');
+    expect(ro['videoTimeout'], 'Playerul video nu mai răspunde.');
+    expect(en['retry'], 'Retry');
+    expect(ro['retry'], 'Reîncearcă');
   });
 
   test('only intentionally empty labels are blank', () {
