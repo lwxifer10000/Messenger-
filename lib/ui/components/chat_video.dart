@@ -64,6 +64,30 @@ class VideoBubble extends StatelessWidget {
   );
 }
 
+// video_player handles completion by pausing and then seeking to the last
+// frame. Both operations are asynchronous. A user rewind must be the last
+// seek even if it arrives while that pause is still pending.
+class _ChatPlayer extends VideoPlayerController {
+  _ChatPlayer(super.file) : super.file();
+
+  Future<void>? _lastStop;
+
+  @override
+  Future<void> pause() => _lastStop = super.pause();
+
+  @override
+  Future<void> seekTo(Duration position) => _lastStop = super.seekTo(position);
+
+  Future<void> waitForStop() async {
+    while (_lastStop != null) {
+      final operation = _lastStop!;
+      await operation;
+      // The completion handler may have scheduled its final seek.
+      if (identical(operation, _lastStop)) _lastStop = null;
+    }
+  }
+}
+
 /// Own the player in the viewer so scrolling or recycling a message cannot
 /// interrupt playback. Only the open video needs a decoder and a cache file.
 class ChatVideoViewer extends StatefulWidget {
@@ -81,7 +105,7 @@ class ChatVideoViewer extends StatefulWidget {
 }
 
 class _ChatVideoViewerState extends State<ChatVideoViewer> {
-  VideoPlayerController? _player;
+  _ChatPlayer? _player;
   String? _path;
   String? _error;
 
@@ -90,6 +114,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
   bool _pausedByUser = false;
   double? _seekFraction;
   bool get _seeking => _seekFraction != null;
+  bool get _scrubbing => _drag != null || _seeking;
   double? _drag;
   Duration? _pendingSeek;
 
@@ -116,7 +141,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
         return;
       }
       _path = path;
-      final player = _player = VideoPlayerController.file(File(path));
+      final player = _player = _ChatPlayer(File(path));
       await player.initialize();
       if (!mounted) return;
       setState(() {});
@@ -131,8 +156,8 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
     unawaited(_release());
   }
 
-  Future<void> _toggle(VideoPlayerController player) async {
-    if (_seeking && !player.value.isPlaying) {
+  Future<void> _toggle(_ChatPlayer player) async {
+    if (_scrubbing && !player.value.isPlaying) {
       setState(() => _pausedByUser = !_pausedByUser);
       return;
     }
@@ -141,14 +166,27 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
       if (_pausedByUser) {
         await player.pause();
       } else {
-        await player.play();
+        await player.waitForStop();
+        if (mounted && identical(_player, player) && !_scrubbing) {
+          await player.play();
+        }
       }
     } catch (_) {
       if (mounted) _failed();
     }
   }
 
-  Future<void> _seek(VideoPlayerController player, double fraction) async {
+  Future<void> _hold(_ChatPlayer player, double fraction) async {
+    setState(() => _drag = fraction);
+    if (!player.value.isPlaying) return;
+    try {
+      await player.pause();
+    } catch (_) {
+      if (mounted && identical(_player, player)) _failed();
+    }
+  }
+
+  Future<void> _seek(_ChatPlayer player, double fraction) async {
     final duration = player.value.duration;
     _pendingSeek = duration * fraction;
     final busy = _seeking;
@@ -162,6 +200,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
       // replaces any intermediate target, and only the final one may play.
       while (mounted && identical(_player, player) && _pendingSeek != null) {
         if (player.value.isPlaying) await player.pause();
+        await player.waitForStop();
         if (!mounted || !identical(_player, player)) return;
         final target = _pendingSeek!;
         _pendingSeek = null;
@@ -183,7 +222,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
     }
   }
 
-  Widget _timeline(VideoPlayerController player, VideoPlayerValue value) {
+  Widget _timeline(_ChatPlayer player, VideoPlayerValue value) {
     final fraction =
         _drag ??
         _seekFraction ??
@@ -191,7 +230,8 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
           0.0,
           1.0,
         );
-    String timestamp(double v) => videoTime((value.duration * v).inSeconds);
+    String timestamp(double v) =>
+        '${videoTime((value.duration * v).inSeconds)} / ${videoTime(value.duration.inSeconds)}';
     return SizedBox(
       height: 48,
       child: SliderTheme(
@@ -208,6 +248,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
           label: timestamp(fraction),
           semanticFormatterCallback: timestamp,
           showValueIndicator: ShowValueIndicator.onDrag,
+          onChangeStart: (v) => unawaited(_hold(player, v)),
           onChanged: (v) => setState(() => _drag = v),
           onChangeEnd: (v) => unawaited(_seek(player, v)),
         ),
@@ -263,7 +304,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer> {
                 if (!value.isInitialized) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                final playing = _seeking ? !_pausedByUser : value.isPlaying;
+                final playing = _scrubbing ? !_pausedByUser : value.isPlaying;
                 return Stack(
                   fit: StackFit.expand,
                   children: [

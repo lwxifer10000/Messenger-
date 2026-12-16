@@ -28,6 +28,7 @@ class _Player extends VideoPlayerPlatform {
   bool defer = false;
   bool fail = false;
   Duration position = Duration.zero;
+  Completer<void>? pauseGate;
   Completer<void>? seekGate;
   final seeks = <Duration>[];
   int playCalls = 0;
@@ -70,7 +71,11 @@ class _Player extends VideoPlayerPlatform {
   }
 
   @override
-  Future<void> pause(int playerId) async => playing = false;
+  Future<void> pause(int playerId) async {
+    playing = false;
+    await pauseGate?.future;
+  }
+
   @override
   Future<void> setVolume(int playerId, double volume) async {}
   @override
@@ -365,6 +370,85 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await close(tester);
+  });
+
+  testWidgets('holding the thumb pauses the clip until release near the end', (
+    tester,
+  ) async {
+    await open(tester);
+    player.position = const Duration(milliseconds: 19800);
+    await tester.pump(const Duration(milliseconds: 130));
+    final drag = await tester.startGesture(bar(tester, .99));
+    await drag.moveTo(bar(tester, .65));
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(player.playing, isFalse);
+    expect(player.seeks, isEmpty);
+    await drag.moveTo(bar(tester, .25));
+    await tester.pump();
+    expect(player.seeks, isEmpty);
+    expect(tester.widget<Slider>(find.byType(Slider)).label, '0:05 / 0:20');
+    await drag.up();
+    await tester.pump();
+    expect(player.seeks, hasLength(1));
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    expect(player.playing, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('rewind to the first frame from a completed video', (
+    tester,
+  ) async {
+    await open(tester, sent: true);
+    await finish(tester);
+    final drag = await tester.startGesture(bar(tester, .99));
+    await drag.moveTo(bar(tester, .55));
+    await drag.moveTo(bar(tester, -.1));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    expect(player.position, Duration.zero);
+    expect(player.playing, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('a slow pause during the drag is awaited before the final seek', (
+    tester,
+  ) async {
+    await open(tester);
+    final gate = player.pauseGate = Completer<void>();
+    final drag = await tester.startGesture(bar(tester, .95));
+    await drag.moveTo(bar(tester, .6));
+    await tester.pump();
+    expect(player.playing, isFalse);
+    await drag.moveTo(bar(tester, .25));
+    await drag.up();
+    await tester.pump();
+    expect(player.seeks, isEmpty);
+    player.pauseGate = null;
+    gate.complete();
+    await tester.pump();
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    expect(player.playing, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('the completion callback cannot undo an immediate rewind', (
+    tester,
+  ) async {
+    await open(tester);
+    player.position = const Duration(milliseconds: 19800);
+    await tester.pump(const Duration(milliseconds: 150));
+    final gate = player.pauseGate = Completer<void>();
+    player.events.add(VideoEvent(eventType: VideoEventType.completed));
+    await tester.pump();
+    await tester.tapAt(bar(tester, .25));
+    await tester.pump();
+    player.pauseGate = null;
+    gate.complete();
+    await tester.pump();
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    expect(player.playing, isTrue);
     await close(tester);
   });
 

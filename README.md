@@ -1,10 +1,10 @@
-# Messenger 0.66.15
+# Messenger 0.66.16
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.15) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.16) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În 0.66.15, poți derula înapoi și după ce un videoclip s-a terminat. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În 0.66.16, poți derula înapoi chiar în momentul în care se termină videoclipul. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
 > **Recomandăm un telefon secundar.** Poți pierde MMS-uri incompatibile. Dacă depinzi de MMS sau RCS, păstrează aplicația implicită actuală. Transferurile MMS pot fi taxate.
 
@@ -42,7 +42,7 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.15](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.15/Messenger-v0.66.15.apk) · [Ghidul versiunii](VERSIUNE-0.66.15.md)
+[Descarcă APK-ul 0.66.16](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.16/Messenger-v0.66.16.apk) · [Ghidul versiunii](VERSIUNE-0.66.16.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
@@ -52,7 +52,7 @@ Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/N
 
 ## Videoclipuri în conversații
 
-Apasă pe bara de jos sau trage cursorul înapoi pentru a revedea un fragment. Dacă ai pus pauză manual, atinge imaginea pentru a continua. Vezi [detaliile versiunii 0.66.15](VERSIUNE-0.66.15.md).
+Ține apăsat cursorul pentru a vedea poziția aleasă și durata clipului. Când ridici degetul, redarea continuă din poziția aleasă. Dacă ai pus pauză manual, atinge imaginea pentru a continua. Vezi [detaliile versiunii 0.66.16](VERSIUNE-0.66.16.md).
 
 Messenger generează miniaturile pe telefon și afișează durata atunci când este disponibilă. Vezi [captura și detaliile din 0.66.14](VERSIUNE-0.66.14.md).
 
