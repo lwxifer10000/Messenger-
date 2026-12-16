@@ -1,0 +1,129 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// SMS bodies live in Android's provider, outside the Messenger vault,
+/// backups, outbox, search and network transports.
+class SmsRow {
+  SmsRow(Map row)
+    : id = row['id'] as int,
+      thread = row['thread'] as int,
+      address = row['address'] as String,
+      body = row['body'] as String,
+      time = row['date'] as int,
+      kind = row['type'] as int,
+      read = row['read'] as bool,
+      sim = row['sim'] as int;
+  final int id, thread, time, kind, sim;
+  final String address, body;
+  final bool read;
+  bool get incoming => kind == 1;
+  bool get unread => incoming && !read;
+  String get label => switch (kind) {
+    1 => 'smsIncoming',
+    2 => 'smsSent',
+    5 => 'smsFailed',
+    _ => 'smsPending',
+  };
+}
+
+class SmsAccess {
+  SmsAccess(Map value)
+    : available = value['available'] == true,
+      role = value['role'] == true,
+      ready = value['role'] == true && value['ready'] == true,
+      phone = value['phone'] == true,
+      defaultId = value['defaultId'] as int? ?? -1,
+      sims = {
+        for (final m in (value['sims'] as List? ?? const []).whereType<Map>())
+          if ((m['id'] as int) >= 0) m['id'] as int: m['slot'] as int,
+      };
+  final bool available, role, ready, phone;
+  final int defaultId;
+  final Map<int, int> sims;
+  int? get preferred => sims.containsKey(defaultId)
+      ? defaultId
+      : sims.keys.length == 1
+      ? sims.keys.first
+      : null;
+}
+
+typedef SmsDraft = ({String address, String body, bool invalid, bool inbox});
+
+class NativeSms extends ChangeNotifier {
+  static const channel = MethodChannel('messenger/nativeSms');
+  static const page = 60;
+  SmsDraft? _draft;
+  SmsDraft? take() {
+    final d = _draft;
+    _draft = null;
+    return d;
+  }
+
+  Future<void> start(VoidCallback show) async {
+    Future<void> consume() async {
+      try {
+        final data = await channel.invokeMapMethod<String, String>('take');
+        if (data == null) return;
+        _draft = (
+          address: data['address'] ?? '',
+          body: data['body'] ?? '',
+          invalid: data['invalid'] == 'true',
+          inbox: data.isEmpty,
+        );
+        show();
+        notifyListeners();
+      } on PlatformException {
+        // A missing Android activity cannot launch an editor.
+      }
+    }
+
+    channel.setMethodCallHandler((call) async {
+      if (call.method == 'open') await consume();
+      if (call.method == 'changed') notifyListeners();
+    });
+    await consume();
+  }
+
+  Future<SmsAccess> status() async =>
+      SmsAccess(await channel.invokeMethod<Map>('status') ?? {});
+  Future<void> request(String action) async {
+    if (!const {'role', 'permissions', 'phone', 'settings'}.contains(action)) {
+      throw ArgumentError.value(action);
+    }
+    await channel.invokeMethod<Object?>(action);
+  }
+
+  Future<void> watch(bool enabled) async {
+    try {
+      await channel.invokeMethod<void>('watch', {'enabled': enabled});
+    } on PlatformException {
+      // Manual refresh remains available after an observer registration failure.
+    }
+  }
+
+  Future<List<SmsRow>> list(int thread, {int before = 0}) async {
+    final values = await channel.invokeListMethod<Object?>('list', {
+      'thread': thread,
+      'before': before,
+    });
+    return (values ?? []).whereType<Map>().map(SmsRow.new).toList();
+  }
+
+  Future<void> markRead(int thread, int through) => channel.invokeMethod<void>(
+    'read',
+    {'thread': thread, 'through': through},
+  );
+
+  Future<int> segments(int sim, String body) async => (await channel
+      .invokeMethod<int>('segments', {'sim': sim, 'body': body}))!;
+
+  Future<int> send(int sim, String address, String body, int parts) async =>
+      (await channel.invokeMethod<int>('send', {
+        'address': address,
+        'body': body,
+        'sim': sim,
+        'parts': parts,
+      }))!;
+}
+
+final nativeSms = NativeSms();

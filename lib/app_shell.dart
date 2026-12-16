@@ -24,6 +24,7 @@ import 'ui/shared_widgets.dart';
 import 'util/avatar_image_processing.dart';
 import 'util/js_compat.dart' as js;
 import 'ui/views/conversation_view.dart';
+import 'ui/views/sms_view.dart';
 import 'ui/views/chat_list_view.dart';
 import 'ui/views/contact_profile_view.dart';
 import 'ui/views/permissions_gate_view.dart';
@@ -279,6 +280,8 @@ Widget _view(RipploApp a, String location, Key key) {
     );
   }
   switch (location) {
+    case '/sms':
+      return SmsView(key: key, onBack: router.back);
     case '/radio':
       return RadioArrivalView(bridge.mesh, router.back, key: key);
     case '/people':
@@ -301,6 +304,12 @@ Widget _view(RipploApp a, String location, Key key) {
       return ChatsView(
         key: key,
         state: state,
+        onSms:
+            a.live &&
+                defaultTargetPlatform == TargetPlatform.android &&
+                bridge.mesh is bridge.MeshBridge
+            ? () => router.push('/sms')
+            : null,
         radioShortcut: a.live && bridge.mesh is bridge.MeshBridge
             ? RadioShortcut(bridge.mesh, () => router.push('/radio'))
             : null,

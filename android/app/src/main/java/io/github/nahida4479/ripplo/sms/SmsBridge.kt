@@ -1,0 +1,192 @@
+package io.github.nahida4479.ripplo.sms
+
+import android.Manifest
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.provider.Telephony.Sms
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.PluginRegistry
+import io.github.nahida4479.ripplo.bridge.SimInput
+
+internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler,
+    PluginRegistry.NewIntentListener, PluginRegistry.ActivityResultListener,
+    PluginRegistry.RequestPermissionsResultListener {
+    private val main = Handler(Looper.getMainLooper())
+    private var host: ActivityPluginBinding? = null
+    private var channel: MethodChannel? = null
+    private lateinit var ctx: Context
+    private var pending: MethodChannel.Result? = null
+    private var draft: Map<String, String>? = null
+    private var watching = false
+    private val changed = Runnable { channel?.invokeMethod("changed", null) }
+    private val observer = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            main.removeCallbacks(changed)
+            main.postDelayed(changed, 200)
+        }
+    }
+
+    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        ctx = binding.applicationContext
+        channel = MethodChannel(binding.binaryMessenger, "messenger/nativeSms").also {
+            it.setMethodCallHandler(this)
+        }
+    }
+
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        watch(false)
+        channel?.setMethodCallHandler(null)
+        channel = null
+        pending = null
+        draft = null
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        attach(binding)
+        binding.activity.intent?.let { onNewIntent(it) }
+    }
+
+    private fun attach(binding: ActivityPluginBinding) {
+        host = binding
+        binding.addOnNewIntentListener(this)
+        binding.addActivityResultListener(this)
+        binding.addRequestPermissionsResultListener(this)
+    }
+
+    override fun onDetachedFromActivityForConfigChanges() {
+        host?.removeOnNewIntentListener(this)
+        host?.removeActivityResultListener(this)
+        host?.removeRequestPermissionsResultListener(this)
+        host = null
+    }
+
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = attach(binding)
+
+    override fun onDetachedFromActivity() {
+        onDetachedFromActivityForConfigChanges()
+        pending?.success(false)
+        pending = null
+        watch(false)
+    }
+
+    override fun onNewIntent(intent: Intent): Boolean {
+        // Treat every external request as untrusted. No send, role request,
+        // automatic read receipt or subscription choice can originate here.
+        draft = when (intent.action) {
+            SmsNotice.OPEN -> emptyMap()
+            Intent.ACTION_SENDTO -> {
+                val uri = intent.data ?: return false
+                if (uri.scheme !in listOf("sms", "smsto", "mms", "mmsto")) return false
+                val raw = uri.encodedSchemeSpecificPart.orEmpty()
+                val target = Uri.decode(raw.substringBefore('?'))
+                val query = raw.substringAfter('?', "").split('&').firstOrNull { it.startsWith("body=") }
+                val body = intent.getStringExtra("sms_body") ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+                    ?: Uri.decode(query?.substringAfter('=') ?: "")
+                if (body.length > SmsRules.LIMIT || (target.isNotEmpty() && SimInput.number(target) == null)) {
+                    mapOf("invalid" to "true")
+                } else mapOf("address" to SimInput.number(target).orEmpty(), "body" to body)
+            }
+            else -> return false
+        }
+        channel?.invokeMethod("open", null)
+        return true
+    }
+
+    private fun watch(on: Boolean) {
+        if (on == watching) return
+        if (on) {
+            check(SmsStore.ready(ctx))
+            ctx.contentResolver.registerContentObserver(Sms.CONTENT_URI, true, observer)
+        } else {
+            main.removeCallbacks(changed)
+            ctx.contentResolver.unregisterContentObserver(observer)
+        }
+        watching = on
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != ROLE) return false
+        val request = pending
+        pending = null
+        request?.success(SmsStore.owns(ctx))
+        return true
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray): Boolean {
+        if (requestCode != PERMS) return false
+        val request = pending
+        pending = null
+        request?.success(results.isNotEmpty() && results.all { it == 0 })
+        return true
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        fun number(key: String) = call.argument<Number>(key)?.toLong() ?: 0L
+        try {
+            when (call.method) {
+                "take" -> { val value = draft; draft = null; result.success(value) }
+                "watch" -> { watch(call.argument<Boolean>("enabled") == true); result.success(null) }
+                "role", "permissions", "phone", "settings" -> {
+                    val activity = host?.activity ?: return result.error("unavailable", null, null)
+                    if (pending != null) return result.error("busy", null, null)
+                    if (call.method == "settings") {
+                        activity.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                        result.success(null)
+                        return
+                    }
+                    if (call.method == "role") {
+                        val intent = if (Build.VERSION.SDK_INT >= 29) {
+                            val roles = checkNotNull(activity.getSystemService(RoleManager::class.java))
+                            check(roles.isRoleAvailable(RoleManager.ROLE_SMS))
+                            roles.createRequestRoleIntent(RoleManager.ROLE_SMS)
+                        } else Intent(Sms.Intents.ACTION_CHANGE_DEFAULT).putExtra(Sms.Intents.EXTRA_PACKAGE_NAME, ctx.packageName)
+                        pending = result
+                        activity.startActivityForResult(intent, ROLE)
+                    } else {
+                        check(SmsStore.owns(ctx))
+                        val keys = if (call.method == "phone") arrayOf(Manifest.permission.READ_PHONE_STATE)
+                            else SmsStore.permissions
+                        pending = result
+                        activity.requestPermissions(keys, PERMS)
+                    }
+                }
+                "status", "list", "read", "segments", "send" -> SmsStore.io.execute {
+                    try {
+                        val thread = number("thread")
+                        val sub = call.argument<Number>("sim")?.toInt() ?: -1
+                        val body = call.argument<String>("body").orEmpty()
+                        val value: Any = when (call.method) {
+                            "status" -> SmsStore.status(ctx)
+                            "list" -> SmsStore.rows(ctx, thread, number("before"))
+                            "read" -> { SmsStore.read(ctx, thread, number("through")); true }
+                            "segments" -> SmsStore.segments(ctx, sub, body)
+                            else -> SmsStore.send(ctx, call.argument<String>("address").orEmpty(),
+                                body, sub, number("parts").toInt())
+                        }
+                        main.post { result.success(value) }
+                    } catch (_: RuntimeException) {
+                        main.post { result.error("sms_failed", null, null) }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        } catch (_: RuntimeException) {
+            if (pending === result) pending = null
+            result.error("unavailable", null, null)
+        }
+    }
+
+    companion object { private const val ROLE = 7663; private const val PERMS = 7664 }
+}
