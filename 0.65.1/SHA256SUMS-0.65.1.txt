@@ -1,0 +1,3 @@
+cad3ccd9e0297daa306b5f93499c001fd7f835c11a4a5cfdb6543fecfd8a81be  Messenger-v0.65.1.apk
+7ce36f7e57f0b76e466e7cdaf1fbf549f6d71d415cf8542c4e3bca18c39d619c  Messenger-0.65.1-surse.zip
+d762a1f6defe629033800fbf22d2a7d8665c86503c5664b0dc9e9ab084f25a5f  VERSIUNE-0.65.1.md
