@@ -64,7 +64,7 @@ internal object LoraBle {
         private var fromRadio: BluetoothGattCharacteristic? = null
 
         fun open() {
-            val end = System.currentTimeMillis() + 20000L
+            val end = android.os.SystemClock.elapsedRealtime() + 20000L
             val mgr = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
             val dev = mgr.adapter?.getRemoteDevice(address) ?: throw IOException("bluetooth off")
             Diag.i("lora ble connecting $address bond=${dev.bondState}")
@@ -80,7 +80,7 @@ internal object LoraBle {
             Diag.i("lora ble gatt connected $address")
             run(end) { g.requestMtu(512) }
             Diag.i("lora ble mtu done, bond=${dev.bondState}")
-            while (dev.bondState == BluetoothDevice.BOND_BONDING && System.currentTimeMillis() < end) Thread.sleep(200)
+            while (dev.bondState == BluetoothDevice.BOND_BONDING && android.os.SystemClock.elapsedRealtime() < end) Thread.sleep(200)
             run(end) { g.discoverServices() }
             Diag.i("lora ble services discovered: ${g.services.size}")
             if (g.getService(SERVICE) == null) {
@@ -124,11 +124,11 @@ internal object LoraBle {
                     latch = l
                     status = -1
                     if (!start()) throw IOException("gatt busy")
-                    val left = end - System.currentTimeMillis()
+                    val left = end - android.os.SystemClock.elapsedRealtime()
                     if (left <= 0 || !l.await(left, TimeUnit.MILLISECONDS)) throw IOException("gatt timeout")
                     val s = status
                     if (s == BluetoothGatt.GATT_SUCCESS) return@synchronized
-                    if ((s == 5 || s == 15) && end - System.currentTimeMillis() > 500) {
+                    if ((s == 5 || s == 15) && end - android.os.SystemClock.elapsedRealtime() > 500) {
                         Diag.i("lora ble gatt status $s (pairing in progress?), retrying")
                         Thread.sleep(500)
                         continue
@@ -160,13 +160,18 @@ internal object LoraBle {
                     val fr = fromRadio ?: return
                     val g = gatt ?: return
                     data = ByteArray(0)
-                    run(System.currentTimeMillis() + 5000L) { g.readCharacteristic(fr) }
+                    run(android.os.SystemClock.elapsedRealtime() + 5000L) { g.readCharacteristic(fr) }
                     val d = data
                     if (d.isEmpty()) return
                     listener.onFromRadio(d)
                 }
             } catch (e: Exception) {
                 Diag.w("lora ble drain failed $e")
+                // A failed GATT read may be the last notification we get.
+                if (closed.compareAndSet(false, true)) {
+                    release()
+                    listener.onClosed()
+                }
             }
         }
 
@@ -174,7 +179,7 @@ internal object LoraBle {
             val c = toRadio
             val g = gatt
             if (closed.get() || c == null || g == null) throw IOException("closed")
-            run(System.currentTimeMillis() + 5000L) {
+            run(android.os.SystemClock.elapsedRealtime() + 5000L) {
                 c.value = message
                 c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
                 g.writeCharacteristic(c)
@@ -182,8 +187,7 @@ internal object LoraBle {
         }
 
         override fun close() {
-            closed.set(true)
-            release()
+            if (closed.compareAndSet(false, true)) release()
         }
 
         private fun release() {

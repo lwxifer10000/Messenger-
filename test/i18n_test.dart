@@ -12,8 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 503);
-    expect(ro.length, 505);
+    expect(en.length, 522);
+    expect(ro.length, 524);
     final enBase = en.keys.map(_base).toSet();
     final roBase = ro.keys.map(_base).toSet();
     expect(roBase, enBase);

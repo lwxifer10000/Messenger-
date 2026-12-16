@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:ripplo/ui/components/radio_history.dart';
+import 'package:ripplo/ui/components/radio_health.dart';
 import 'package:ripplo/ui/components/location_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +17,9 @@ import 'support/fonts.dart';
 class _Station implements Mesh, TextRadio, ChannelRadio, RadioTools {
   final retries = <(String, int, int, int)>[];
   final points = <(String, int, int, int, int)>[];
+  LoraStatus status = LoraStatus.off;
+  @override
+  Future<LoraStatus> loraStatus() async => status;
   bool cleared = false;
   bool showPoint = false;
   @override
@@ -246,6 +250,75 @@ Future<void> tap(WidgetTester tester, String label) async {
 void main() {
   setUpAll(setUpGoldens);
   setUpAll(loadRadioTestFont);
+
+  testWidgets(
+    'connection health follows radio events and reopens only on explicit retry',
+    (tester) async {
+      locale.value = 'ro';
+      final last = DateTime(2026, 1, 14, 15, 20).millisecondsSinceEpoch;
+      final radio = _Station()
+        ..status = LoraStatus.fromJson({
+          'state': 'waiting',
+          'selected': true,
+          'recovery': {
+            'ticket': '9',
+            'failures': 3,
+            'drops': 2,
+            'lastIssue': 'radio_dropped',
+            'issueAt': last,
+            'retryAt': last + 60000,
+          },
+        });
+      final actions = <String>[];
+      Future<bool> retry(String ticket) async {
+        actions.add(ticket);
+        if (actions.length == 1) return false;
+        radio.status = const LoraStatus(state: 'scanning');
+        return true;
+      }
+
+      await pumpScreen(
+        tester,
+        RSheet(
+          onDismiss: () {},
+          children: [
+            RSheetTitle(t('radioHealth')),
+            RSheetText(t('radioHealthInfo')),
+            RadioHealthView(radio, retry, radio.status),
+            RSheetActions(
+              children: [
+                RBtn(text: t('close'), kind: RBtnKind.ghost, onTap: () {}),
+              ],
+            ),
+          ],
+        ),
+        theme: Brightness.dark,
+      );
+      await tester.pumpAndSettle();
+      expect(actions, isEmpty);
+      expect(find.textContaining('15:21:00'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+      await expectGolden(tester, 'meshtastic', 'health', Brightness.dark);
+      await tap(tester, t('radioTryNow'));
+      expect(find.text(t('radioTryChanged')), findsOneWidget);
+      await tap(tester, t('radioTryNow'));
+      expect(actions, ['9', '9']);
+      expect(find.text(t('loraSearching')), findsOneWidget);
+      expect(find.text(t('radioTryNow')), findsNothing);
+      radio.radioEvent!({
+        'state': 'connected',
+        'recovery': {'onlineSince': last, 'drops': 2},
+      });
+      await tester.pumpAndSettle();
+      expect(find.text(t('radioOnlineSince')), findsOneWidget);
+      expect(find.text(t('loraConnected')), findsOneWidget);
+      expect(radio.sent, isEmpty);
+      expect(radio.retries, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      expect(radio.radioEvent, isNull);
+    },
+  );
 
   testWidgets(
     'archive is readable offline and requires confirmation for deletion',

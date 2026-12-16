@@ -46,10 +46,47 @@ class LoraRadio {
 }
 
 @immutable
+class RadioHealth {
+  const RadioHealth({
+    this.failures = 0,
+    this.drops = 0,
+    this.lastIssue = '',
+    this.issueAt = 0,
+    this.onlineSince = 0,
+    this.retryAt = 0,
+    this.ticket = '',
+  });
+  final int failures, drops, issueAt, onlineSince, retryAt;
+  final String lastIssue, ticket;
+
+  factory RadioHealth.parse(Object? raw) {
+    if (raw is! Map) return const RadioHealth();
+    int number(String key) {
+      final n = raw[key];
+      return n is int && n >= 0 && n <= 8640000000000000 ? n : 0;
+    }
+
+    final ticket = raw['ticket'];
+    final issue = raw['lastIssue'];
+    return RadioHealth(
+      failures: number('failures'),
+      drops: number('drops'),
+      issueAt: number('issueAt'),
+      onlineSince: number('onlineSince'),
+      retryAt: number('retryAt'),
+      lastIssue: issue is String ? issue : '',
+      ticket: ticket is String && int.tryParse(ticket) != null ? ticket : '',
+    );
+  }
+}
+
+@immutable
 class LoraStatus {
   const LoraStatus({
     required this.state,
     this.radioName,
+    this.selected = false,
+    this.health = const RadioHealth(),
     this.link,
     this.own = false,
     this.auto = false,
@@ -63,6 +100,8 @@ class LoraStatus {
     final radio = m['radio'];
     return LoraStatus(
       state: m['state'] as String? ?? 'off',
+      selected: m['selected'] == true,
+      health: RadioHealth.parse(m['recovery']),
       radioName: radio is Map ? radio['name'] as String? : null,
       link: m['link'] as String?,
       own: m['own'] == true,
@@ -78,6 +117,8 @@ class LoraStatus {
 
   final String state;
   final String? radioName;
+  final bool selected;
+  final RadioHealth health;
   final String? link;
   final bool own;
   final bool auto;
@@ -572,6 +613,17 @@ class MeshBridge implements Mesh, TextRadio, ChannelRadio, RadioTools {
       'to': '$to',
       'text': text,
     });
+  }
+
+  Future<bool> retryConnection(String ticket) async {
+    try {
+      return _map(
+            await _call('loraRetryConnection', {'ticket': ticket}),
+          )['accepted'] ==
+          true;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override

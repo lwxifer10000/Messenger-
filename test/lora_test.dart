@@ -133,6 +133,39 @@ void main() {
     },
   );
 
+  test(
+    'radio retry is distinct from text retransmission and rejects stale tickets',
+    () async {
+      final bridge = MeshBridge();
+      handler = (call) => {'accepted': call.arguments['ticket'] == '12'};
+      expect(await bridge.retryConnection('12'), isTrue);
+      expect(await bridge.retryConnection('11'), isFalse);
+      handler = (_) => PlatformException(code: 'offline');
+      expect(await bridge.retryConnection('10'), isFalse);
+      expect(calls.map((c) => c.method), everyElement('loraRetryConnection'));
+      expect(calls.first.arguments, {'ticket': '12'});
+    },
+  );
+
+  test('older and malformed recovery data do not enable retries', () {
+    final old = LoraStatus.fromJson({'state': 'off'});
+    expect(old.health.ticket, isEmpty);
+    final data = LoraStatus.fromJson({
+      'selected': true,
+      'recovery': {
+        'ticket': false,
+        'drops': -1,
+        'failures': '2',
+        'retryAt': 99999999999999999,
+      },
+    });
+    expect(data.selected, isTrue);
+    expect(data.health.ticket, isEmpty);
+    expect(data.health.drops, 0);
+    expect(data.health.failures, 0);
+    expect(data.health.retryAt, 0);
+  });
+
   test('loraStatus parses', () async {
     handler = (_) => {
       'state': 'connected',

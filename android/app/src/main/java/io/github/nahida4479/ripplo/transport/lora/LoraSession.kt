@@ -13,6 +13,7 @@ internal class LoraSession(
     private val onEnd: () -> Unit,
     private val onNodes: () -> Unit = {},
     private val history: RadioHistory? = null,
+    private val configId: Long = SecureRandom().nextInt(Int.MAX_VALUE - 1).toLong() + 1,
 ) : LoraRadioListener {
     companion object {
         const val PACE_MS = 1500L
@@ -57,11 +58,14 @@ internal class LoraSession(
     @Volatile private var chatAllowed = false
 
     fun attach(r: LoraRadio, selectedId: String? = null) {
-        // A name-based Wi-Fi fallback does not authorize ordinary radio chat.
-        chatAllowed = own && selectedId == r.id
-        radio = r
+        synchronized(this) {
+            check(!ended && radio == null)
+            // A name-based Wi-Fi fallback does not authorize ordinary radio chat.
+            chatAllowed = own && selectedId == r.id
+            radio = r
+        }
         Diag.i("lora handshake: asking ${r.name} for its config")
-        r.write(LoraProto.wantConfig(rng.nextInt().toLong()))
+        r.write(LoraProto.wantConfig(configId))
     }
 
     override fun onFromRadio(message: ByteArray) {
@@ -96,7 +100,9 @@ internal class LoraSession(
                 lora = m.raw
                 Diag.i("lora handshake: lora config received, hop limit ${LoraProto.hopLimit(m.raw)}")
             }
-            is LoraProto.InDone -> if (!done) {
+            is LoraProto.InDone -> synchronized(this) {
+                // A buffered completion from the previous client cannot activate this link.
+                if (ended || done || m.id != configId || myNode !in 1 until LoraProto.BROADCAST) return
                 if (chatAllowed && history != null) inbox.restore(history, myNode)
                 done = true
                 Diag.i("lora handshake: complete, ${nodes.size} other nodes in the radio's node list")
@@ -288,6 +294,17 @@ internal class LoraSession(
     override fun onClosed() {
         Diag.i("lora radio link closed")
         end()
+    }
+
+    @Volatile var timedOut = false
+        private set
+
+    @Synchronized
+    fun expireHandshake() {
+        if (!done && !ended) {
+            timedOut = true
+            end()
+        }
     }
 
     @Synchronized

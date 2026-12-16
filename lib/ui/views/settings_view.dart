@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../components/backup_card.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
+import '../components/radio_health.dart';
 import '../components/radio_chat.dart';
 import '../components/radio_history.dart';
 import '../components/radio_channels.dart';
@@ -198,8 +199,10 @@ class _SettingsViewState extends State<SettingsView> {
         setState(() => _lora = n);
         if (n.state == 'connected' && was.state != 'connected') {
           toast(t('loraConnected'));
-        } else if (n.error.isNotEmpty && n.error != was.error) {
-          toast(t('loraFailed', {'err': _loraErr(n.error)}));
+        } else if (n.error.isNotEmpty &&
+            n.error != was.error &&
+            n.health.failures <= 1) {
+          toast(t('loraFailed', {'err': radioIssue(n.error)}));
         }
       });
       unawaited(
@@ -865,7 +868,7 @@ class _SettingsViewState extends State<SettingsView> {
                 RSheetText(
                   t(radio.permitted ? 'devLoraPermitted' : 'devLoraMissing'),
                 ),
-                if (radio.error.isNotEmpty) RSheetText(_loraErr(radio.error)),
+                if (radio.error.isNotEmpty) RSheetText(radioIssue(radio.error)),
                 for (final r in radio.seen) RSheetText('${r.name} · ${r.link}'),
               ],
               if (links.isEmpty) RSheetText(t('nobodyNearby')),
@@ -949,6 +952,7 @@ class _SettingsViewState extends State<SettingsView> {
     final l = _lora;
     final on = l.state == 'connected';
     final stateText = t(switch (l.state) {
+      'waiting' => 'radioWaiting',
       'scanning' => 'loraSearching',
       'connecting' => 'loraConnecting',
       'connected' => 'loraConnected',
@@ -963,7 +967,11 @@ class _SettingsViewState extends State<SettingsView> {
             _twoLine(
               context,
               on ? (l.radioName ?? t('loraTitle')) : t('loraTitle'),
-              on ? (l.link == null ? '' : _radioLink(l.link)) : stateText,
+              on
+                  ? (l.link == null ? '' : _radioLink(l.link))
+                  : l.state == 'waiting' && l.health.retryAt > 0
+                  ? t('radioRetryAt', {'time': _clock(l.health.retryAt)})
+                  : stateText,
             ),
             if (on) _Chip(t('loraConnected'), kind: RChipKind.ok),
           ],
@@ -974,7 +982,7 @@ class _SettingsViewState extends State<SettingsView> {
               RIconFrame(LucideIcons.triangleAlert),
               Expanded(
                 child: _hint(
-                  t('loraFailed', {'err': _loraErr(l.error)}),
+                  t('loraFailed', {'err': radioIssue(l.error)}),
                   dy: -1,
                 ),
               ),
@@ -985,6 +993,9 @@ class _SettingsViewState extends State<SettingsView> {
             () => _lora = bridge.LoraStatus(
               state: l.state,
               radioName: l.radioName,
+              selected: l.selected,
+              health: l.health,
+              error: l.error,
               link: l.link,
               own: l.own,
               auto: v,
@@ -995,6 +1006,23 @@ class _SettingsViewState extends State<SettingsView> {
           );
           unawaited(_mesh.loraAuto(v));
         }),
+        if (_mesh case final bridge.MeshBridge native)
+          RBtn(
+            kind: RBtnKind.ghost,
+            icon: LucideIcons.waves,
+            text: t('radioHealth'),
+            onTap: () => _loraSheet(
+              t('radioHealth'),
+              t('radioHealthInfo'),
+              body: RadioHealthView(native, native.retryConnection, l),
+            ),
+          ),
+        if (!on && l.selected)
+          RBtn(
+            kind: RBtnKind.ghost,
+            text: t('loraDisconnect'),
+            onTap: () => _mesh.loraDisconnect(),
+          ),
         if (_mesh is bridge.MeshBridge)
           RBtn(
             kind: RBtnKind.ghost,
@@ -1724,15 +1752,6 @@ class _SettingsViewState extends State<SettingsView> {
 
 String _radioLink(String? link) =>
     link == 'usb' ? 'USB' : t(link == 'tcp' ? 'loraWifi' : 'loraBluetooth');
-
-String _loraErr(String e) {
-  const known = {
-    'radio_not_found',
-    'radio_handshake_timeout',
-    'usb_permission',
-  };
-  return known.contains(e) ? t('loraErr_$e') : e;
-}
 
 class _Tap extends StatelessWidget implements Margined {
   const _Tap({required this.onTap, required this.child});

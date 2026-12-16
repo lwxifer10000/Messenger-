@@ -97,7 +97,7 @@ class RadioInteropTest {
                 override fun write(message: ByteArray) { writes.add(message) }
                 override fun close() {}
             }
-            val session = LoraSession(true, {}, { fail("Unexpected Messenger packet") }, {})
+            val session = LoraSession(true, {}, { fail("Unexpected Messenger packet") }, {}, configId = 123)
             fun state() = org.json.JSONObject().also { session.addSurvey(it) }.getJSONObject("meshtastic")
             try {
                 session.attach(radio, selected)

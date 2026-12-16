@@ -12,16 +12,10 @@ import org.json.JSONObject
 
 internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, engine) {
     companion object {
-        const val RETRY_MS = 60000L
         const val FAIL_MS = 10L * 60L * 1000L
         const val HELLO_MS = 30000L
-        const val AUTO_MS = 5L * 60L * 1000L
         const val PEER_TTL_MS = 3L * 60L * 1000L
         const val ANNOUNCE_MS = 60000L
-        const val QUICK_TRIES = 3
-        const val QUICK_MS = 20000L
-        const val DROP_MS = 60000L
-        const val DROP_RETRY_MS = 15000L
     }
 
     private val history = RadioHistory(java.io.File(ctx.noBackupFilesDir, "meshtastic-v1")) {
@@ -37,7 +31,9 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     @Volatile private var sessionOwn = false
     @Volatile private var sessionAt = 0L
     @Volatile private var busy = false
-    @Volatile private var retryAt = 0L
+    private val recovery = RadioRecovery()
+    private var handshakeStarted = 0L
+    private fun elapsed() = android.os.SystemClock.elapsedRealtime()
     @Volatile private var seenRadios: List<LoraFound> = emptyList()
     @Volatile private var scannedAt = 0L
     @Volatile private var lastError = ""
@@ -46,12 +42,8 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     @Volatile private var surveyAt = 0L
     @Volatile private var surveyBle: List<LoraFound> = emptyList()
     @Volatile private var surveyBleAt = 0L
-    @Volatile private var autoAt = 0L
-    @Volatile private var autoNow = true
-    @Volatile private var quickTries = 0
     private val peers = ConcurrentHashMap<String, Pair<Int, Long>>()
     @Volatile private var announcedAt = 0L
-    @Volatile private var skippedBusy = false
     private val tx = AtomicLong()
     private val rx = AtomicLong()
 
@@ -97,175 +89,196 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     private fun hashOf(id: String): Int = id.hashCode().let { if (it == 0) 1 else it }
 
     fun peerRadio(node: String, hash: Int) {
-        if (hash == 0) peers.remove(node) else peers[node] = Pair(hash, System.currentTimeMillis())
+        if (hash == 0) peers.remove(node) else peers[node] = Pair(hash, elapsed())
     }
 
     private fun busyElsewhere(id: String): Boolean {
-        val now = System.currentTimeMillis()
+        val now = elapsed()
         peers.entries.removeIf { now - it.value.second > PEER_TTL_MS }
         val h = hashOf(id)
         return peers.values.any { it.first == h }
     }
 
     private fun announce(hash: Int) {
-        announcedAt = System.currentTimeMillis()
+        announcedAt = elapsed()
         engine.announceRadio(hash)
     }
 
     fun wake() {
-        autoNow = true
-        quickTries = QUICK_TRIES
+        // Foreground events may start a due attempt but never bypass the cooldown.
+        if (running && session == null) tickImpl()
+    }
+
+    private fun enabled() = own() != null || auto()
+    private fun current(generation: Long) = running && generation == recovery.generation
+
+    private fun reset(active: Boolean): LoraSession? {
+        recovery.reset()
+        lastError = ""
+        scanNote = ""
+        state = if (active && enabled()) "scanning" else "off"
+        return session
     }
 
     override fun startImpl() {
-        autoNow = true
-        quickTries = QUICK_TRIES
-        state = if (auto() || own() != null) "scanning" else "off"
+        synchronized(recovery) { reset(true) }
     }
 
     override fun stopImpl() {
-        session?.end()
-        state = "off"
+        synchronized(recovery) { reset(false) }?.end()
     }
 
     override fun tickImpl() {
-        // Connection attempts already perform discovery. Keep manual scans
-        // available, but never start a second background LAN survey here.
         val s = session
-        val r = radio
-        if (r != null && s != null && s.ready && System.currentTimeMillis() - announcedAt >= ANNOUNCE_MS) announce(hashOf(r.id))
         if (s != null) {
-            if (!s.ready && System.currentTimeMillis() - sessionAt > HELLO_MS) {
-                Diag.w("lora radio did not finish its handshake")
-                radio?.let { failed[it.id] = System.currentTimeMillis() + FAIL_MS }
-                lastError = "radio_handshake_timeout"
-                s.end()
+            val timeout = synchronized(recovery) {
+                if (!running || session !== s) return
+                val r = radio
+                if (state == "connected" && r != null && s.ready && elapsed() - announcedAt >= ANNOUNCE_MS) announce(hashOf(r.id))
+                !s.ready && elapsed() - handshakeStarted >= HELLO_MS
             }
+            if (timeout) s.expireHandshake()
             return
         }
-        if (busy || System.currentTimeMillis() < retryAt) return
-        if (own() == null) {
-            if (!auto()) {
-                state = "off"
-                return
-            }
-            val due = autoNow || System.currentTimeMillis() - autoAt >= AUTO_MS
-            if (!due) return
-            autoNow = false
-            autoAt = System.currentTimeMillis()
+        val generation = synchronized(recovery) {
+            if (!running || busy || session != null || !enabled() || !recovery.due(elapsed())) return
+            busy = true
+            state = "scanning"
+            recovery.begin()
+            recovery.generation
         }
-        busy = true
+        changed()
         Thread({
             try {
-                attempt()
+                attempt(generation)
+            } catch (e: Exception) {
+                Diag.w("lora discovery failed: ${e.javaClass.simpleName}")
+                synchronized(recovery) {
+                    if (current(generation) && session == null) waitForRadio("radio_scan_failed")
+                }
             } finally {
-                busy = false
+                synchronized(recovery) { busy = false }
+                changed()
             }
         }, "ripplo-lora").also { it.isDaemon = true }.start()
     }
 
-    private fun attempt() {
-        state = "scanning"
-        skippedBusy = false
-        changed()
-        val found = pick()
-        Diag.i("lora pick -> ${found?.let { "${it.link} ${it.name} ${it.id}" } ?: "none"} (own=${own() ?: "none"}, seen=${seenRadios.joinToString { it.id }})")
+    private fun waitForRadio(reason: String) {
+        recovery.failed(reason, elapsed(), System.currentTimeMillis())
+        state = "waiting"
+        lastError = reason
+    }
+
+    private fun attempt(generation: Long) {
+        val selected = synchronized(recovery) {
+            if (!current(generation)) return
+            own()
+        }
+        val (found, reason) = pick(selected)
         if (found == null) {
-            Diag.i("lora no radio found (own=${own() ?: "none"} auto=${auto()} ${if (own() == null) "wi-fi only" else scanNote}); if the Meshtastic app is connected to the radio, close it: a radio talks to one phone at a time")
-            retryAt = System.currentTimeMillis() + RETRY_MS
-            if (own() != null) {
-                lastError = "radio_not_found"
-                changed()
-            } else if (skippedBusy) {
-                quickTries = 0
-                retryAt = 0L
-            } else if (quickTries > 0) {
-                quickTries--
-                retryAt = System.currentTimeMillis() + QUICK_MS
-                autoNow = true
-            }
+            synchronized(recovery) { if (current(generation)) waitForRadio(reason) }
             return
         }
-        state = "connecting"
-        Diag.stage("lora", "", "started", "connecting ${found.link} ${found.name} ${found.id}")
+        lateinit var s: LoraSession
+        synchronized(recovery) {
+            if (!current(generation)) return
+            state = "connecting"
+            lastError = ""
+            val isOwn = found.id == selected
+            s = LoraSession(isOwn, { ready(generation, s, selected) }, { p ->
+                val recipient = synchronized(recovery) {
+                    if (current(generation) && session === s) link else null
+                }
+                recipient?.let {
+                    rx.incrementAndGet()
+                    it.fromAir(p)
+                }
+            }, { ended(generation, s) }, { if (session === s) changed() }, history)
+            handshakeStarted = elapsed()
+            session = s
+        }
         changed()
-        val isOwn = found.id == own()
-        val s = LoraSession(isOwn, { ready(isOwn) }, { p ->
-            rx.incrementAndGet()
-            link?.fromAir(p)
-        }, { ended() }, { changed() }, history)
-        session = s
-        sessionAt = System.currentTimeMillis()
+        var opened: LoraRadio? = null
         try {
             val r = try {
                 open(found, s)
             } catch (e: IOException) {
-                fallback(found, s) ?: throw e
+                if (!synchronized(recovery) { current(generation) && session === s }) throw e
+                fallback(found, s, generation) ?: throw e
             }
-            if (!running || session !== s || (isOwn && own() != found.id)) {
-                r.close()
-                s.end()
-                return
+            opened = r
+            synchronized(recovery) {
+                if (!current(generation) || session !== s) throw IOException("cancelled")
+                radio = r
+                handshakeStarted = elapsed()
             }
-            radio = r
-            Diag.i("lora radio opened ${r.link} ${r.name}, sending handshake")
-            s.attach(r, own())
+            s.attach(r, selected)
         } catch (e: Exception) {
-            Diag.w("lora connect ${found.link} failed: $e")
-            lastError = if (e.message == "usb_permission") "usb_permission" else "${found.link} ${found.name}: ${e.message}"
-            if (lastError == "usb_permission" && own() == found.id) {
-                prefs.edit().remove("own").remove("ownName").apply()
+            Diag.w("lora connect ${found.link} failed: ${e.javaClass.simpleName}")
+            synchronized(recovery) {
+                if (current(generation) && session === s) {
+                    lastError = when (e.message) {
+                        "usb_permission" -> "usb_permission"
+                        "usb_missing", "usb_busy" -> e.message!!
+                        "bluetooth off" -> "bluetooth_off"
+                        "bluetooth permission missing" -> "ble_permission"
+                        else -> "radio_connect_failed"
+                    }
+                    if (lastError == "usb_permission" && selected == found.id) {
+                        prefs.edit().remove("own").remove("ownName").apply()
+                    }
+                }
             }
-            failed[found.id] = System.currentTimeMillis() + FAIL_MS
             s.end()
-            retryAt = System.currentTimeMillis() + RETRY_MS
+            try { opened?.close() } catch (_: Exception) {}
         }
     }
 
-    private fun pick(): LoraFound? {
-        val own = own()
+    private fun pick(own: String?): Pair<LoraFound?, String> {
+        val missing = "radio_not_found"
         if (own == null) {
-            if (!auto()) return null
-            val now = System.currentTimeMillis()
             val wifi = scan.lan(3000)
-            failed.entries.removeIf { it.value < now }
+            val now = elapsed()
+            failed.entries.removeIf { it.value <= now }
             surveyRadios = wifi
-            surveyAt = now
+            surveyAt = System.currentTimeMillis()
             seenRadios = wifi
-            scannedAt = now
-            val hit = wifi.firstOrNull { !failed.containsKey(it.id) }
-            if (hit != null && busyElsewhere(hit.id)) {
-                Diag.i("lora radio ${hit.name} ${hit.id} is already used by another Ripplo phone, not connecting; checking again in ${AUTO_MS / 60000} min")
-                skippedBusy = true
-                return null
-            }
-            if (hit != null) Diag.i("lora radio found over wi-fi: ${hit.name} ${hit.id}")
-            return hit
+            scannedAt = surveyAt
+            val hit = wifi.firstOrNull { !failed.containsKey(it.id) && !busyElsewhere(it.id) }
+            return hit to if (wifi.isEmpty()) missing else "radio_busy"
         }
-        if (own.startsWith("usb:")) return LoraUsb.list(ctx).firstOrNull { it.id == own }
-        val ble = if (System.currentTimeMillis() - surveyBleAt < 20000L) surveyBle else scan.ble(6000)
-        noteScan()
-        val now = System.currentTimeMillis()
-        scannedAt = now
-        seenRadios = ble
-        failed.entries.removeIf { it.value < now }
-        ble.firstOrNull { it.id == own }?.let { return it }
-        scan.bonded().firstOrNull { it.id == own }?.let { return it }
+        if (own.startsWith("usb:")) return LoraUsb.list(ctx).firstOrNull { it.id == own } to "usb_missing"
+        val tcp = own.startsWith("tcp:")
+        var ble = emptyList<LoraFound>()
+        val bleIssue = if (tcp) null else scan.bluetoothIssue()
+        if (!tcp && bleIssue == null) {
+            // Paired radios can be opened by address without a high-power discovery sweep.
+            scan.bonded().firstOrNull { it.id == own }?.let { return it to "" }
+            ble = if (elapsed() - surveyBleAt in 0 until 20000L && surveyBleAt > 0) surveyBle else scan.ble(6000)
+            noteScan()
+            scannedAt = System.currentTimeMillis()
+            seenRadios = ble
+            ble.firstOrNull { it.id == own }?.let { return it to "" }
+        }
         val tail = prefs.getString("ownName", null)?.takeLast(4)?.lowercase()
+        if (!tcp && tail.isNullOrBlank()) {
+            return null to (bleIssue ?: if (scan.scanError.isEmpty()) missing else "radio_scan_failed")
+        }
         val lan = scan.lan(3000)
         seenRadios = ble + lan
         surveyRadios = seenRadios
-        surveyAt = now
-        lan.firstOrNull { it.id == own }?.let { return it }
-        if (own.startsWith("tcp:")) {
+        surveyAt = System.currentTimeMillis()
+        scannedAt = surveyAt
+        lan.firstOrNull { it.id == own }?.let { return it to "" }
+        if (tcp) {
             val ownHost = own.removePrefix("tcp:").substringBeforeLast(":")
-            lan.firstOrNull { it.id.removePrefix("tcp:").substringBeforeLast(":") == ownHost }?.let { return it }
+            lan.firstOrNull { it.id.removePrefix("tcp:").substringBeforeLast(":") == ownHost }?.let { return it to "" }
             val lastName = prefs.getString("lastTcpName", null)
             if (prefs.getString("lastTcp", null) == own && lastName != null) {
-                lan.firstOrNull { it.name == lastName }?.let { return it }
+                lan.firstOrNull { it.name == lastName }?.let { return it to "" }
             }
         }
-        return lan.firstOrNull { tail != null && it.name.lowercase().contains(tail) }
+        return lan.firstOrNull { !tail.isNullOrBlank() && it.name.lowercase().contains(tail) } to (bleIssue ?: missing)
     }
 
     private fun noteScan() {
@@ -279,11 +292,12 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         return LoraTcp.connect(hostPort.substringBeforeLast(":"), hostPort.substringAfterLast(":").toInt(), s)
     }
 
-    private fun fallback(f: LoraFound, s: LoraSession): LoraRadio? {
+    private fun fallback(f: LoraFound, s: LoraSession, generation: Long): LoraRadio? {
         if (f.link != "ble") return null
         val tail = f.name.takeLast(4).lowercase()
         val lan = scan.lan(3000)
         val match = lan.firstOrNull { it.name.lowercase().contains(tail) } ?: return null
+        if (!synchronized(recovery) { current(generation) && session === s }) return null
         Diag.i("lora radio busy over ble, trying wi-fi")
         return try {
             open(match, s)
@@ -292,39 +306,54 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         }
     }
 
-    private fun ready(isOwn: Boolean) {
-        val r = radio ?: return
-        sessionOwn = isOwn
-        lastError = ""
-        if (isOwn) prefs.edit().putString("ownName", r.name).apply()
-        val l = LoraLink(engine) { p ->
-            val ok = session?.send(p) ?: false
-            if (ok) tx.incrementAndGet()
-            ok
+    private fun ready(generation: Long, s: LoraSession, selected: String?) {
+        synchronized(recovery) {
+            if (!current(generation) || session !== s || !s.ready) return
+            val r = radio ?: return
+            sessionOwn = r.id == selected
+            lastError = ""
+            scanNote = ""
+            if (sessionOwn) prefs.edit().putString("ownName", r.name).apply()
+            val l = LoraLink(engine) { p ->
+                val ok = session === s && s.send(p)
+                if (ok) tx.incrementAndGet()
+                ok
+            }
+            link = l
+            if (r.link == "tcp") prefs.edit().putString("lastTcp", r.id).putString("lastTcpName", r.name).apply()
+            sessionAt = System.currentTimeMillis()
+            recovery.connected(elapsed())
+            state = "connected"
+            announce(hashOf(r.id))
+            Diag.stage("lora", "", "linked", "radio ready over ${r.link}")
+            engine.addLink(l)
         }
-        link = l
-        if (r.link == "tcp") prefs.edit().putString("lastTcp", r.id).putString("lastTcpName", r.name).apply()
-        state = "connected"
-        announce(hashOf(r.id))
-        Diag.stage("lora", "", "linked", "radio ${r.name} ready over ${r.link}")
-        engine.addLink(l)
         changed()
     }
 
-    private fun ended() {
-        if (link != null) announce(0)
-        val lived = System.currentTimeMillis() - sessionAt
-        val dropped = link != null && lived < DROP_MS
-        val wait = if (dropped) DROP_RETRY_MS else 15000L
-        Diag.i("lora ended: state=$state own=${own() ?: "none"} lastError=$lastError lived=${lived}ms, searching again in ${wait / 1000} s" + if (dropped) " (the radio dropped us soon after the handshake)" else "")
-        link?.close()
-        link = null
-        radio = null
-        session = null
-        sessionOwn = false
-        retryAt = System.currentTimeMillis() + wait
-        autoNow = true
-        state = if (running && (auto() || own() != null)) "scanning" else "off"
+    private fun ended(generation: Long, s: LoraSession) {
+        synchronized(recovery) {
+            if (session !== s) return
+            val connected = link != null
+            if (connected) announce(0)
+            link?.close()
+            link = null
+            radio = null
+            session = null
+            sessionOwn = false
+            if (current(generation)) {
+                val reason = when {
+                    s.timedOut -> "radio_handshake_timeout"
+                    connected -> "radio_dropped"
+                    lastError.isNotEmpty() -> lastError
+                    else -> "radio_connect_failed"
+                }
+                if (enabled()) waitForRadio(reason) else {
+                    state = "off"
+                    lastError = reason
+                }
+            }
+        }
         changed()
     }
 
@@ -332,38 +361,54 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         engine.loraChanged()
     }
 
+    fun retryConnection(ticket: Long): Boolean {
+        synchronized(recovery) {
+            if (!running || !enabled() || session != null || state != "waiting" || !recovery.expedite(ticket)) return false
+            state = "scanning"
+        }
+        changed()
+        wake()
+        return true
+    }
+
     fun connectOwn(id: String) {
         if (id.startsWith("usb:")) LoraUsb.request(ctx, id)
-        prefs.edit().putString("own", id).remove("ownName").apply()
-        failed.remove(id)
-        lastError = ""
-        session?.end()
-        retryAt = 0L
+        synchronized(recovery) {
+            prefs.edit().putString("own", id).remove("ownName").apply()
+            failed.remove(id)
+            reset(running)
+        }?.end()
+        changed()
     }
 
     fun disconnect() {
-        val r = radio
-        prefs.edit().remove("own").remove("ownName").apply()
-        if (r != null) failed[r.id] = System.currentTimeMillis() + FAIL_MS
-        session?.end()
+        synchronized(recovery) {
+            prefs.edit().remove("own").remove("ownName").apply()
+            radio?.let { failed[it.id] = elapsed() + FAIL_MS }
+            reset(running)
+        }?.end()
+        changed()
     }
 
     fun setAuto(on: Boolean) {
-        prefs.edit().putBoolean("auto", on).apply()
-        if (!on && !sessionOwn) session?.end()
-        retryAt = 0L
-        if (on) autoNow = true
+        synchronized(recovery) {
+            if (on == auto()) return
+            prefs.edit().putBoolean("auto", on).apply()
+            // Automatic Wi-Fi discovery is independent of the selected station.
+            if (own() == null) reset(running) else null
+        }?.end()
+        changed()
     }
 
     private fun survey(withBle: Boolean): List<LoraFound> {
         val ble = if (withBle) scan.ble(6000) else emptyList()
         if (withBle) noteScan()
         val all = LinkedHashMap<String, LoraFound>()
-        for (f in ble + scan.lan(3000, session == null)) all.putIfAbsent(f.id, f)
+        for (f in ble + scan.lan(3000, session == null, manual = true)) all.putIfAbsent(f.id, f)
         val list = all.values.toList()
         if (withBle) {
             surveyBle = ble
-            surveyBleAt = System.currentTimeMillis()
+            surveyBleAt = elapsed()
         }
         surveyRadios = list
         seenRadios = list
@@ -395,8 +440,10 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         return surveyAt
     }
 
-    fun status(): JSONObject {
+    fun status(): JSONObject = synchronized(recovery) {
         val o = JSONObject().put("state", state).put("auto", auto()).put("hopLimit", LoraProto.HOP_LIMIT).put("error", lastError)
+            .put("selected", own() != null)
+            .put("recovery", recovery.describe(elapsed(), System.currentTimeMillis()))
             .put("nearby", nearbyCount()).put("surveyAt", nearbyAt())
         val r = radio
         if (r != null && state == "connected") {
@@ -406,6 +453,6 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         } else {
             o.put("own", false)
         }
-        return o
+        o
     }
 }

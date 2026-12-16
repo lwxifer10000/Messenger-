@@ -134,7 +134,7 @@ class RadioHistoryTest {
             override fun write(message: ByteArray) { queue.add(message) }
             override fun close() {}
         }
-        val s = LoraSession(true, {}, { fail() }, {}, history = store())
+        val s = LoraSession(true, {}, { fail() }, {}, history = store(), configId = 123)
         try {
             s.attach(r,r.id)
             queue.take()

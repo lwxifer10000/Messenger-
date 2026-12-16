@@ -84,7 +84,7 @@ class RadioFieldTest {
     private fun wrap(data: ByteArray) = byteArrayOf(18, data.size.toByte()) + data
     private fun snapshot(s: LoraSession) = JSONObject().also { s.addSurvey(it) }.getJSONObject("meshtastic")
     private fun boot(radio: Radio, me: Int, peer: Int): LoraSession {
-        val session = LoraSession(true, {}, { fail("unexpected application message") }, {})
+        val session = LoraSession(true, {}, { fail("unexpected application message") }, {}, configId = 123)
         session.attach(radio, radio.id)
         assertNotNull(radio.output.poll())
         session.onFromRadio(byteArrayOf(26, 2, 8, me.toByte()))

@@ -17,6 +17,13 @@ def verify(root):
     for feature in ["->sendText(", "LoraUsb;->open(", "LoraUsb;->request("]:
         if feature not in transport:
             raise ValueError(f"Missing Meshtastic integration {feature}")
+    recovery = files[0].with_name("RadioRecovery.smali").read_text()
+    for feature in ["->expireHandshake(", "->expedite(", "->failed(", "->elapsedRealtime("]:
+        if feature not in transport:
+            raise ValueError(f"Missing radio reconnection operation {feature}")
+    for field in ['"retryAt"', '"lastIssue"', '"drops"', '"failures"']:
+        if field not in recovery:
+            raise ValueError(f"Missing radio diagnostics field {field}")
     history = files[0].with_name("RadioHistory.smali").read_text()
     for feature in ["Shared;->seal(", "Shared;->open("]:
         if feature not in history:

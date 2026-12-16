@@ -34,7 +34,7 @@ internal class LoraScan(private val ctx: Context) {
         private fun awaitSlot() {
             while (true) {
                 val wait = synchronized(starts) {
-                    val now = System.currentTimeMillis()
+                    val now = android.os.SystemClock.elapsedRealtime()
                     starts.removeAll { now - it >= WINDOW_MS }
                     if (starts.size < MAX_STARTS) {
                         starts.add(now)
@@ -62,6 +62,14 @@ internal class LoraScan(private val ctx: Context) {
         private set
     @Volatile var scanError = ""
         private set
+
+    fun bluetoothIssue(): String? {
+        if (!permitted()) return "ble_permission"
+        return try {
+            val manager = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            if (manager?.adapter?.isEnabled == true) null else "bluetooth_off"
+        } catch (_: SecurityException) { "ble_permission" }
+    }
 
     fun bonded(): List<LoraFound> {
         val out = ArrayList<LoraFound>()
@@ -173,12 +181,17 @@ internal class LoraScan(private val ctx: Context) {
         }
     }
 
-    fun lan(ms: Long, askKnown: Boolean = true): List<LoraFound> = synchronized(lanLock) {
+    private val broadSearch = RadioSearchBudget()
+
+    fun lan(ms: Long, askKnown: Boolean = true, manual: Boolean = false): List<LoraFound> = synchronized(lanLock) {
         val net = wifiNet()
         val out = LinkedHashMap<String, LoraFound>()
         for (f in mdns(maxOf(ms, 5000L))) out.putIfAbsent(f.id, f)
         if (out.isEmpty() && askKnown) remembered(net)?.let { out[it.id] = it }
-        if (out.isEmpty() && askKnown) for (f in probe(net)) out.putIfAbsent(f.id, f)
+        if (out.isEmpty() && askKnown && net != null &&
+            broadSearch.allow(android.os.SystemClock.elapsedRealtime(), manual)) {
+            for (f in probe(net)) out.putIfAbsent(f.id, f)
+        }
         Diag.i("lora wi-fi look: ${out.size} radio(s)" + out.values.joinToString("") { " [${it.name} ${it.id}]" })
         out.values.toList()
     }
