@@ -5,6 +5,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VideoCameraTest {
+    @Test fun hdRequiresNegotiationAndARealCameraMode() {
+        val sizes = listOf(1920 to 1080, 640 to 480, 1280 to 720, 320 to 240)
+        assertEquals(1280 to 720, VideoPlane.choose(sizes, true))
+        assertEquals(640 to 480, VideoPlane.choose(sizes, false))
+        assertEquals(640 to 480, VideoPlane.choose(sizes - (1280 to 720), true))
+        assertNull(VideoPlane.choose(listOf(4000 to 3000), true))
+    }
+
+    @Test fun hdFallsBackWithoutStretchingOrUpscaling() {
+        assertEquals(1, VideoPlane.sample(1280, 720, 3))
+        assertEquals(2, VideoPlane.sample(1280, 720, 2))
+        assertEquals(4, VideoPlane.sample(1280, 720, 1))
+        assertEquals(1, VideoPlane.sample(640, 480, 3))
+        assertEquals(2, VideoPlane.sample(1280, 960, 3))
+    }
+
+    @Test fun bulkCopyPreservesDirectBufferPositionAndSkipsPadding() {
+        val src = ByteBuffer.allocateDirect(10)
+        src.put(byteArrayOf(0, 1, 2, 3, 0, 0, 4, 5, 6, 0))
+        src.position(1)
+        val out = ByteArray(6)
+        VideoPlane.copy(src, 5, 1, 1, 3, 2, out, 0, 1)
+        assertEquals(1, src.position())
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), out)
+    }
+
     @Test fun paddedPlanesRespectRowOrderAndChromaStride() {
         val dst = ByteArray(6)
         val y = ByteBuffer.wrap(byteArrayOf(0, 1, 2, 0, 3, 4))

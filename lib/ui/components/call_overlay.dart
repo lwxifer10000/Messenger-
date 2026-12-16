@@ -232,6 +232,7 @@ class _CallOverlayState extends State<CallOverlay> {
                                     return _Frame(
                                       local,
                                       key: const ValueKey('self'),
+                                      source: video,
                                     );
                                   }
                                   return Align(
@@ -243,13 +244,23 @@ class _CallOverlayState extends State<CallOverlay> {
                                         borderRadius: BorderRadius.circular(14),
                                         child: ColoredBox(
                                           color: rc.surface2,
-                                          child: _Frame(local),
+                                          child: _Frame(
+                                            local,
+                                            source: video,
+                                            thumbnail: true,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   );
                                 },
                               ),
+                              if (cameraOn)
+                                Positioned(
+                                  top: 8,
+                                  right: 8,
+                                  child: _VideoMode(video),
+                                ),
                             ],
                           ),
                         ),
@@ -556,10 +567,59 @@ const _cameraIcon = LucideData('CallVideo', [
   14,
 ]);
 
+class _VideoMode extends StatelessWidget {
+  const _VideoMode(this.video);
+  final CallVideo video;
+
+  @override
+  Widget build(BuildContext context) {
+    final economy = video.economy;
+    return Pressable(
+      label: t(economy ? 'callUseAuto' : 'callUseEconomy'),
+      radius: 24,
+      toggled: economy,
+      onTap: video.toggleEconomy,
+      builder: (_, pressed) => Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: pressed ? context.rc.accent : const Color(0xDB17191E),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: ValueListenableBuilder<String?>(
+          valueListenable: video.resolution,
+          builder: (_, size, _) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Lucide(
+                economy ? LucideIcons.batteryCharging : LucideIcons.wifi,
+                color: const Color(0xFFFFFFFF),
+                size: 17,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                [t(economy ? 'callEconomy' : 'callAuto'), ?size].join(' · '),
+                style: rs(
+                  context,
+                  RipploText.sub.copyWith(fontSize: 14),
+                  const Color(0xFFFFFFFF),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // Decode at most one frame at a time without retaining private call images in
 // Flutter's global image cache. Never mirror either camera.
 class _Frame extends StatefulWidget {
-  const _Frame(this.bytes, {super.key});
+  const _Frame(this.bytes, {super.key, this.source, this.thumbnail = false});
+  final CallVideo? source;
+  final bool thumbnail;
   final Uint8List bytes;
 
   @override
@@ -594,12 +654,26 @@ class _FrameState extends State<_Frame> {
         Uint8List.sublistView(bytes, 1),
       );
       descriptor = await ui.ImageDescriptor.encoded(buffer);
-      if (descriptor.width > 640 || descriptor.height > 480) return;
-      codec = await descriptor.instantiateCodec();
+      final width = descriptor.width;
+      final height = descriptor.height;
+      if (!mounted || width > 1280 || height > 720) return;
+      final small = widget.thumbnail && width > 320;
+      codec = await descriptor.instantiateCodec(
+        targetWidth: small ? 320 : width,
+        targetHeight: small
+            ? (height * 320 / width).round().clamp(1, 720)
+            : height,
+      );
       final frame = await codec.getNextFrame();
       if (!mounted) {
         frame.image.dispose();
         return;
+      }
+      final source = widget.source;
+      if (source != null && source.local.value != null) {
+        source.resolution.value = width == 1280 && height == 720
+            ? 'HD 720p'
+            : '$width × $height';
       }
       setState(() {
         image?.dispose();

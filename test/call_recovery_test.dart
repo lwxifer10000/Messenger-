@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/core/call_audio_engine.dart';
@@ -11,6 +13,7 @@ import 'package:ripplo/ui/components/call_overlay.dart';
 import 'package:ripplo/util/js_compat.dart' as js;
 
 import 'support/pump_screen.dart';
+import 'support/fixtures.dart' show fixturePng;
 
 class _Voice implements CallAudio, AdaptiveAudio {
   late void Function(List<Uint8List>) capture;
@@ -41,6 +44,8 @@ final _image = Uint8List.fromList([1, 255, 216, 7, 8, 255, 217]);
 
 class _Camera implements CallCamera {
   final starts = <bool>[];
+  final hdStarts = <bool>[];
+  final levels = <int>[];
   int stops = 0;
   bool allowed = true;
   Completer<bool>? grant;
@@ -48,13 +53,22 @@ class _Camera implements CallCamera {
   @override
   Future<bool> permission() => grant?.future ?? Future.value(allowed);
   @override
-  Future<void> start(bool front) async => starts.add(front);
+  Future<void> start(bool front, {required bool hd}) async {
+    starts.add(front);
+    hdStarts.add(hd);
+  }
+
   @override
-  Future<Uint8List?> next(int level) => waiting?.future ?? Future.value(_image);
+  Future<Uint8List?> next(int level) {
+    levels.add(level);
+    return waiting?.future ?? Future.value(_image);
+  }
+
   @override
   Future<void> stop() async => stops++;
 }
 
+const _hd = (medium: 'lan', kbps: 18000, rttMs: 15);
 const _fast = (medium: 'lan', kbps: 6000, rttMs: 20);
 const _slow = (medium: 'wifi-aware', kbps: 850, rttMs: 170);
 const _ble = (medium: 'ble', kbps: 130, rttMs: 120);
@@ -69,6 +83,7 @@ class _Phone {
       hasNeighbor: (_, _) => path != null,
       path: (_, _) => path,
       sendMedia: (_, packet, _) {
+        if (!writable) return false;
         sent.add(packet);
         return true;
       },
@@ -81,6 +96,7 @@ class _Phone {
       timing: {'hold': 100},
     );
   }
+  bool writable = true;
   CallPath? path = _fast;
   late Calls calls;
   final state = RipploState();
@@ -137,6 +153,173 @@ void main() {
     b.calls.hangup();
     await tester.pump(const Duration(seconds: 6));
   }
+
+  test('HD needs a measured fast link and video is paced by frame size', () {
+    expect(callQuality(_hd, false).level, 3);
+    expect(callQuality((medium: 'lan', kbps: 20000, rttMs: 0), false).level, 2);
+    expect(
+      callQuality((medium: 'wifi-aware', kbps: 12000, rttMs: 81), false).level,
+      2,
+    );
+    expect(
+      callQuality((medium: 'wifi-direct', kbps: 12000, rttMs: 80), false).level,
+      3,
+    );
+    expect(frameIntervalMs(3, 24000, 14000), 67);
+    expect(frameIntervalMs(2, 18000, 5000), 100);
+    expect(frameIntervalMs(1, 18000, 600), greaterThan(400));
+    expect(frameIntervalMs(3, 60000, 12000), greaterThan(67));
+  });
+
+  testWidgets(
+    'HD negotiated by both peers respects economy and bandwidth changes',
+    (tester) async {
+      a.path = b.path = _hd;
+      await a.connect(b);
+      expect(a.calls.video!.captureLevel, 3);
+      expect(b.calls.video!.captureLevel, 3);
+      a.calls.video!.toggle();
+      await tester.pump();
+      expect(a.camera.hdStarts, [true]);
+      expect(a.camera.levels, [3]);
+      a.calls.video!.toggleEconomy();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(a.camera.levels.last, 1);
+      expect(b.calls.video!.captureLevel, 3);
+      a.calls.video!.toggleEconomy();
+      a.path = _fast;
+      await tick(tester);
+      expect(a.calls.video!.captureLevel, 2);
+      a.path = _hd;
+      await tick(tester, 2);
+      expect(a.calls.video!.captureLevel, 2);
+      await tick(tester);
+      expect(a.calls.video!.captureLevel, 3);
+      expect(a.camera.starts.length, 1);
+      await end(tester);
+    },
+  );
+
+  testWidgets('video v1 peer receives only the previous SD profile', (
+    tester,
+  ) async {
+    a.path = b.path = _hd;
+    await a.calls.start('b');
+    await b.calls.onSignal('a', Map.of(a.signals.first)..remove('hd'));
+    await b.calls.accept();
+    expect(b.signals.first['hd'], isNull);
+    await a.calls.onSignal('b', b.signals.first);
+    a.calls.video!.toggle();
+    await tester.pump();
+    expect(a.camera.hdStarts, [false]);
+    expect(a.camera.levels, [2]);
+    await b.calls.onMedia(a.sent.single, 'a');
+    expect(b.calls.video!.remote.value, _image);
+    await end(tester);
+  });
+
+  testWidgets('queue congestion reduces video quality independently of audio', (
+    tester,
+  ) async {
+    a.path = b.path = _hd;
+    await a.connect(b);
+    a.writable = false;
+    a.calls.video!.toggle();
+    await tester.pump();
+    expect(a.calls.video!.captureLevel, 2);
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(a.calls.video!.captureLevel, 1);
+    a.writable = true;
+    await tick(tester, 3);
+    expect(a.calls.video!.captureLevel, 1);
+    await tick(tester);
+    expect(a.calls.video!.captureLevel, 3);
+    expect(a.voice.rate, 32000);
+    await end(tester);
+  });
+
+  testWidgets('Android receives a binary envelope and reports a busy writer', (
+    tester,
+  ) async {
+    const channel = MethodChannel('messenger/callVideo');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final packet = Uint8List(60030)
+      ..[0] = 4
+      ..[1] = 1;
+    final methods = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      methods.add(call.method);
+      if (call.method == 'start') {
+        expect(call.arguments, {'front': true, 'hd': true});
+        return null;
+      }
+      expect(call.arguments['bytes'], isA<Uint8List>());
+      expect(call.arguments['bytes'], packet);
+      expect(call.arguments['node'], 'node');
+      return false;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await AndroidCallCamera().start(true, hd: true);
+    expect(await AndroidCallCamera.transmit('node', packet), false);
+    expect(methods, ['start', 'sendVideo']);
+  });
+
+  testWidgets(
+    '720p JPEG survives encryption and the local preview is downsampled',
+    (tester) async {
+      a.path = b.path = _hd;
+      await a.connect(b);
+      final image = img.encodeJpg(
+        img.decodePng(fixturePng(1280, 720))!,
+        quality: 55,
+      );
+      final frame = Uint8List.fromList([1, ...image]);
+      expect(isVideoImage(frame), isTrue);
+      a.camera.waiting = Completer<Uint8List?>();
+      a.calls.video!.toggle();
+      await tester.pump();
+      a.camera.waiting!.complete(frame);
+      await tester.pump();
+      expect(a.sent.single.length, frame.length + 30);
+      await b.calls.onMedia(a.sent.single, 'a');
+      expect(b.calls.video!.remote.value, frame);
+      b.calls.video!.local.value = Uint8List.fromList([3, ...image]);
+      b.state.call!['cameraOn'] = true;
+      await tester.runAsync(() async {
+        await pumpScreen(
+          tester,
+          CallOverlay(
+            state: b.state,
+            video: b.calls.video,
+            onKeepAwake: (_) {},
+            onRing: (_) {},
+          ),
+          theme: Brightness.dark,
+          settle: false,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pump();
+      expect(
+        tester
+            .widgetList<RawImage>(find.byType(RawImage))
+            .map((e) => e.image?.width),
+        containsAll([1280, 320]),
+      );
+      expect(
+        tester
+            .widgetList<RotatedBox>(find.byType(RotatedBox))
+            .map((e) => e.quarterTurns),
+        containsAll([1, 3]),
+      );
+      expect(find.textContaining('HD 720p'), findsOneWidget);
+      await tester.tap(find.textContaining('HD 720p'));
+      await tester.pump();
+      expect(b.calls.video!.economy, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await end(tester);
+    },
+  );
 
   testWidgets('only fresh authenticated voice restores the original call', (
     tester,

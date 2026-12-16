@@ -233,6 +233,11 @@ abstract class _Base {
       newAudio: audio.create,
       ensureMic: audio.ensureMic ?? _ensureMic,
       hasNeighbor: (id, node) => callLink(id, node) != null,
+      sendVideo: (id, bytes, node) async {
+        final n = callLink(id, node);
+        if (n == null) return false;
+        return AndroidCallCamera.transmit(n.node, bytes);
+      },
       sendMedia: (id, bytes, node) {
         final nb = callLink(id, node);
         if (nb == null) return false;

@@ -49,6 +49,7 @@ class _Call {
   int lastSeq = -1;
   int videoSeq = 0;
   bool videoCapable = false;
+  bool hd = false;
   CallVideo? video;
   bool reconnecting = false;
   int lost = 0;
@@ -81,6 +82,7 @@ class Calls {
     required this.log,
     this.ensureMic = _noMic,
     this.camera,
+    this.sendVideo,
     this.path,
     Map<String, int> timing = const {},
   }) : _t = {..._defaultTiming, ...timing};
@@ -97,6 +99,8 @@ class Calls {
   final Map<String, int> _t;
   _Call? _cur;
   final CallCamera? camera;
+  final Future<bool> Function(String peer, Uint8List packet, String? node)?
+  sendVideo;
   final CallPath? Function(String peer, String? node)? path;
   CallVideo? get video => _cur?.video;
 
@@ -161,6 +165,8 @@ class Calls {
         _set,
         (image, token) => _sendVideo(c, image, token),
         () => _quality(c).level,
+        hd: c.hd,
+        speed: () => path?.call(c.peer, c.node)?.kbps ?? 0,
       );
     }
     c.lastRx = js.now();
@@ -190,8 +196,8 @@ class Calls {
     }
   }
 
-  Future<void> _sendVideo(_Call c, Uint8List image, int token) async {
-    if (!c.live || !c.videoCapable) return;
+  Future<bool> _sendVideo(_Call c, Uint8List image, int token) async {
+    if (!c.live || !c.videoCapable) return false;
     // Keep AES-GCM nonce spaces separate: audio 0/1, video 2/3.
     final sealed = await sealFrame(
       c.key!,
@@ -201,27 +207,32 @@ class Calls {
       image,
     );
     if (!c.live || c.video?.generation != token || _quality(c).level == 0) {
-      return;
+      return false;
     }
-    sendMedia(
-      c.peer,
-      concat([
-        Uint8List.fromList([videoTag]),
-        sealed,
-      ]),
-      c.node,
-    );
+    final packet = concat([
+      Uint8List.fromList([videoTag]),
+      sealed,
+    ]);
+    final sender = sendVideo;
+    if (sender != null) return sender(c.peer, packet, c.node);
+    return sendMedia(c.peer, packet, c.node);
   }
 
-  ({int bitrate, int level}) _quality(_Call c) => callQuality(
-    path?.call(c.peer, c.node),
-    c.reconnecting || c.slowTicks > 0 || !hasNeighbor(c.peer, c.node),
-  );
+  ({int bitrate, int level}) _quality(_Call c) {
+    final q = callQuality(
+      path?.call(c.peer, c.node),
+      c.reconnecting || c.slowTicks > 0 || !hasNeighbor(c.peer, c.node),
+    );
+    if (!c.hd && q.level == 3) return (bitrate: q.bitrate, level: 2);
+    return q;
+  }
 
   void _adapt(_Call c) {
     final q = _quality(c);
     // Step down immediately. Wait for three healthy samples before stepping up.
-    if (c.bitrate != 0 && q.bitrate > c.bitrate && ++c.stable < 3) {
+    final improving =
+        q.bitrate > c.bitrate || (c.video != null && q.level > c.video!.level);
+    if (c.bitrate != 0 && improving && ++c.stable < 3) {
       final video = c.video;
       if (video != null) video.tick(video.level);
       return;
@@ -320,6 +331,7 @@ class Calls {
         't': 'call',
         'k': 'offer',
         if (camera != null) 'video': 1,
+        if (camera != null) 'hd': 1,
         'id': c.idB64,
         'key': b64(raw),
         'ts': js.now(),
@@ -345,6 +357,7 @@ class Calls {
     }
     final c = _Call(f, 1, id);
     c.videoCapable = camera != null && msg['video'] == 1;
+    c.hd = c.videoCapable && msg['hd'] == 1;
     _cur = c;
     state.call = {
       'peer': f,
@@ -369,6 +382,7 @@ class Calls {
     if (c == null || c.peer != f || msg['id'] != c.idB64) return;
     if (k == 'accept' && c.role == 0 && _ringing) {
       c.videoCapable = camera != null && msg['video'] == 1;
+      c.hd = c.videoCapable && msg['hd'] == 1;
       await _begin(c);
     } else if (k == 'decline') {
       _finish(c, msg['r'] == 'busy' ? 'busy' : 'declined', null);
@@ -387,6 +401,7 @@ class Calls {
         'k': 'accept',
         'id': c.idB64,
         if (c.videoCapable) 'video': 1,
+        if (c.hd) 'hd': 1,
       }),
     );
     await _begin(c);

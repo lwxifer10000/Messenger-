@@ -219,7 +219,9 @@ class RipploMeshPlugin :
         val ca = CallAudio(context, binding.binaryMessenger)
         ca.attach()
         callAudio = ca
-        videoCamera = VideoCamera(binding.binaryMessenger) { if (foreground) activity else null }
+        videoCamera = VideoCamera(binding.binaryMessenger, engine::sendApp) {
+            if (foreground) activity else null
+        }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {

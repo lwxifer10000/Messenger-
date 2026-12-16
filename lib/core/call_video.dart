@@ -17,13 +17,30 @@ typedef CallPath = ({String medium, int kbps, int rttMs});
     return (bitrate: 12000, level: 0);
   }
   if (!wifi || speed < 600) return (bitrate: 16000, level: 0);
+  // Ignore the nominal, unmeasured Wi-Fi speed (RTT is still zero).
+  if (speed >= 12000 && path.rttMs > 0 && path.rttMs <= 80) {
+    return (bitrate: 32000, level: 3);
+  }
   if (speed >= 4000 && path.rttMs < 150) return (bitrate: 32000, level: 2);
   return (bitrate: 24000, level: 1);
 }
 
+// Include capture/encoding time in the interval. Keep at least 45% of the
+// estimated link capacity available for audio, other traffic and overhead.
+int frameIntervalMs(int level, int bytes, int kbps) {
+  final minimum = switch (level) {
+    3 => 67,
+    2 => 100,
+    _ => 200,
+  };
+  if (kbps <= 0) return minimum;
+  final budget = (bytes + 70) * 8 / (kbps * 0.55);
+  return budget > minimum ? budget.ceil() : minimum;
+}
+
 abstract interface class CallCamera {
   Future<bool> permission();
-  Future<void> start(bool front);
+  Future<void> start(bool front, {required bool hd});
   Future<Uint8List?> next(int level);
   Future<void> stop();
 }
@@ -36,7 +53,21 @@ class AndroidCallCamera implements CallCamera {
       await _channel.invokeMethod<bool>('permission') == true;
 
   @override
-  Future<void> start(bool front) => _channel.invokeMethod<void>('start', front);
+  Future<void> start(bool front, {required bool hd}) =>
+      _channel.invokeMethod<void>('start', {'front': front, 'hd': hd});
+
+  // Keep the encrypted bytes binary across Flutter's platform boundary.
+  static Future<bool> transmit(String node, Uint8List bytes) async {
+    try {
+      return await _channel.invokeMethod<bool>('sendVideo', {
+            'node': node,
+            'bytes': bytes,
+          }) ==
+          true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Future<Uint8List?> next(int level) =>
@@ -57,13 +88,40 @@ bool isVideoImage(Uint8List data) =>
     data.last == 217;
 
 class CallVideo {
-  CallVideo(this.camera, this.update, this.send, this.pathLevel);
+  CallVideo(
+    this.camera,
+    this.update,
+    this.send,
+    this.pathLevel, {
+    required this.hd,
+    required this.speed,
+  });
+
+  final bool hd;
+  final int Function() speed;
+  bool _economy = false;
+  bool get economy => _economy;
+  int _congestedUntil = 0;
+  int _ceiling = 3;
+
+  void toggleEconomy() {
+    if (_closed) return;
+    _economy = !_economy;
+    update({'videoEconomy': _economy});
+  }
+
+  int get captureLevel {
+    final cap = _economy ? 1 : (hd ? 3 : 2);
+    final limit = js.now() < _congestedUntil ? _ceiling : 3;
+    return pathLevel().clamp(0, level).clamp(0, cap).clamp(0, limit);
+  }
 
   final CallCamera camera;
   final void Function(Map<String, Object?>) update;
-  final Future<void> Function(Uint8List, int) send;
+  final Future<bool> Function(Uint8List, int) send;
   final int Function() pathLevel;
   final local = ValueNotifier<Uint8List?>(null);
+  final resolution = ValueNotifier<String?>(null);
   final remote = ValueNotifier<Uint8List?>(null);
   int generation = 0;
   int level = 0;
@@ -131,26 +189,35 @@ class CallVideo {
         return;
       }
       _enabled = true;
-      await camera.start(_front);
+      await camera.start(_front, hd: hd);
       if (token != generation) return;
       update({'cameraOn': true, 'cameraPending': false});
       while (token == generation) {
-        final quality = pathLevel().clamp(0, level);
+        final quality = captureLevel;
         if (quality == 0) {
           stop(problem: 'callVideoNetwork');
           return;
         }
+        final clock = Stopwatch()..start();
         final frame = await camera
             .next(quality)
             .timeout(const Duration(seconds: 5));
         if (token != generation) return;
         if (frame == null) throw StateError('camera');
-        if (isVideoImage(frame) && pathLevel() > 0) {
+        if (isVideoImage(frame) && captureLevel >= quality) {
           local.value = frame;
-          await send(frame, token);
+          final accepted = await send(frame, token);
+          if (token != generation) return;
+          if (!accepted) {
+            // The writer is still busy. Don't let a burst of JPEGs delay voice.
+            _ceiling = quality > 1 ? quality - 1 : 1;
+            _congestedUntil = js.now() + 4000;
+          }
         }
+        final interval = frameIntervalMs(quality, frame.length, speed());
+        final remaining = interval - clock.elapsedMilliseconds;
         await Future<void>.delayed(
-          Duration(milliseconds: quality == 2 ? 100 : 200),
+          Duration(milliseconds: remaining > 0 ? remaining : 0),
         );
       }
     } catch (_) {
@@ -163,6 +230,7 @@ class CallVideo {
     _requested = false;
     generation++;
     local.value = null;
+    resolution.value = null;
     if (_enabled) {
       _enabled = false;
       js.fire(camera.stop());
