@@ -14,7 +14,6 @@ import 'radar.dart';
 import '../../mesh/native_mesh_bridge.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
-import 'radio_layout.dart';
 
 /// Meshtastic port 1 stays independent from the encrypted Messenger outbox.
 class RadioChat extends StatefulWidget {
@@ -674,7 +673,7 @@ class _RadioChatState extends State<RadioChat> {
           ),
         RCard(
           children: [
-            RadioEntry(
+            REntry(
               LucideIcons.channelSliders,
               t('radioChannels'),
               trailing: RIconBtn(
@@ -723,7 +722,7 @@ class _RadioChatState extends State<RadioChat> {
           RCard(
             children: [
               for (final e in other.take(expandUnread ? other.length : 3))
-                RadioEntry(
+                REntry(
                   LucideIcons.messageCircle,
                   '#${e.key.$1}  /  ${e.key.$2 == broadcast ? t('radioEveryone') : data.nodes[e.key.$2]?.label ?? radioId(e.key.$2)}',
                   onTap: busy ? null : () => choose(e.key.$1, e.key.$2),
@@ -731,7 +730,7 @@ class _RadioChatState extends State<RadioChat> {
                   opens: true,
                 ),
               if (other.length > 3 && !expandUnread)
-                RadioEntry(
+                REntry(
                   LucideIcons.plus,
                   t('raMore'),
                   onTap: () => setState(() => expandUnread = true),
@@ -755,7 +754,7 @@ class _RadioChatState extends State<RadioChat> {
           const SizedBox(height: 6),
           RCard(
             children: [
-              RadioEntry(
+              REntry(
                 target == broadcast
                     ? LucideIcons.users
                     : LucideIcons.messageCircle,
@@ -783,7 +782,7 @@ class _RadioChatState extends State<RadioChat> {
                       }),
               ),
               if (!review && target != broadcast)
-                RadioEntry(
+                REntry(
                   LucideIcons.users,
                   t('radioEveryone'),
                   onTap: busy ? null : () => choose(channel.index, broadcast),
@@ -792,7 +791,7 @@ class _RadioChatState extends State<RadioChat> {
                   !picking &&
                   here.isNotEmpty &&
                   widget.mesh is AlertRadio)
-                RadioEntry(
+                REntry(
                   LucideIcons.checkCheck,
                   t('raRead', {'n': here.length}),
                   onTap: busy ? null : () => markRead(data, here),
@@ -811,7 +810,7 @@ class _RadioChatState extends State<RadioChat> {
                 for (final (index, id) in direct.take(
                   data.photos.isEmpty ? 3 : 15,
                 ))
-                  RadioEntry(
+                  REntry(
                     LucideIcons.messageCircle,
                     '#$index  /  ${data.nodes[id]?.label ?? radioId(id)}',
                     opens: true,
@@ -837,13 +836,13 @@ class _RadioChatState extends State<RadioChat> {
               RCard(
                 children: [
                   for (final node in candidates.take(limit))
-                    RadioEntry(
+                    REntry(
                       LucideIcons.waves,
                       node.label,
                       onTap: busy ? null : () => choose(channel.index, node.id),
                     ),
                   if (candidates.length > limit)
-                    RadioEntry(
+                    REntry(
                       LucideIcons.plus,
                       t('moreNodes'),
                       onTap: () => setState(() => limit += 12),

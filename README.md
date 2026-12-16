@@ -1,14 +1,16 @@
-# Messenger 0.66.10
+# Messenger 0.66.11
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.10) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.11) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În 0.66.10, poți relua căutarea stațiilor fără să închizi panoul de configurare. Chatul radio, canalele, alertele, nodurile, conexiunea și istoricul folosesc stilul din Setări. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În 0.66.11, opțiunile fiecărei conversații SMS sunt separate de setările generale. Istoricul MMS și acțiunile pentru fotografii folosesc același stil ca panourile Meshtastic. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
 > **Recomandăm un telefon secundar.** Poți pierde MMS-uri incompatibile. Dacă depinzi de MMS sau RCS, păstrează aplicația implicită actuală. Transferurile MMS pot fi taxate.
 
 <p>
+<img src="test/goldens/messenger-sms-options-light.png" width="270" alt="Opțiunile unei conversații SMS">
+<img src="test/goldens/messenger-sms-settings-dark.png" width="270" alt="Setările generale pentru SMS">
 <img src="test/goldens/meshtastic-setup-light.png" width="270" alt="Alegerea unei stații prin Bluetooth, Wi-Fi sau USB">
 <img src="test/goldens/meshtastic-chat-dark.png" width="270" alt="Canalul activ și destinatarul în chatul Meshtastic">
 <img src="test/goldens/settings-radio-dark.png" width="270" alt="Setări LoRa cu stația oprită">
@@ -19,7 +21,6 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 <img src="test/goldens/messenger-mms-dark.png" width="270" alt="Istoric MMS simulat">
 <img src="test/goldens/messenger-mms-download-light.png" width="270" alt="Confirmarea descărcării unui MMS">
 <img src="test/goldens/messenger-sms-people-dark.png" width="270" alt="Contacte fictive, conversație fixată și alerte oprite">
-<img src="test/goldens/messenger-sms-options-dark.png" width="270" alt="Opțiunile unei conversații de test">
 <img src="test/goldens/messenger-sms-drafts-dark.png" width="270" alt="Ciornă SMS cu date simulate">
 <img src="test/goldens/messenger-sms-reports-dark.png" width="270" alt="Stări simulate de livrare SMS">
 <img src="test/goldens/messenger-sms-warning-dark.png" width="270" alt="Avertizare despre un MMS nedescărcat">
@@ -41,13 +42,17 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.10](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.10/Messenger-v0.66.10.apk) · [Ghidul versiunii](VERSIUNE-0.66.10.md)
+[Descarcă APK-ul 0.66.11](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.11/Messenger-v0.66.11.apk) · [Ghidul versiunii](VERSIUNE-0.66.11.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Opțiuni SMS și MMS
+
+Deschide rotița din conversația SMS pentru opțiunile expeditorului sau pe cea din lista de mesaje pentru setările generale. În **MMS**, apasă pe rândul de descărcare pentru a verifica detaliile înainte de confirmare. Vezi [ghidul și capturile 0.66.11](VERSIUNE-0.66.11.md).
 
 ## Setări LoRa și Meshtastic
 

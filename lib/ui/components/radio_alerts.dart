@@ -64,7 +64,7 @@ class _Shortcut extends State<RadioShortcut> {
       ? const SizedBox.shrink()
       : RCard(
           children: [
-            RadioEntry(
+            REntry(
               LucideIcons.messageCircle,
               t('radioChat'),
               onTap: widget.open,
@@ -100,7 +100,7 @@ class RadioArrivalView extends StatelessWidget {
       if (mesh case final RadioTools tools)
         RCard(
           children: [
-            RadioEntry(
+            REntry(
               LucideIcons.historyClock,
               t('raArchive'),
               opens: true,
@@ -239,7 +239,7 @@ class _Settings extends State<RadioAlertSettings> {
     String label,
     bool value,
     ValueChanged<bool> change,
-  ) => RadioEntry(
+  ) => REntry(
     icon,
     t(label),
     trailing: RSwitch(
@@ -343,7 +343,7 @@ class _Settings extends State<RadioAlertSettings> {
           const SizedBox(height: 12),
           RCard(
             children: [
-              RadioEntry(
+              REntry(
                 LucideIcons.settings,
                 t('raSettings'),
                 trailing: Lucide(

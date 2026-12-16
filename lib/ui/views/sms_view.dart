@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../services/native_sms.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
+import '../components/carrier_controls.dart';
 import '../components/sim_tools.dart';
 import 'chat_list_view.dart';
 import 'mms_view.dart';
@@ -388,23 +389,44 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     }
   }, 'smsContactsDenied');
 
+  Widget external(LucideData icon, String label, VoidCallback open) => REntry(
+    icon,
+    t(label),
+    trailing: Lucide(
+      LucideIcons.externalLink,
+      size: 18,
+      color: context.rc.text2,
+    ),
+    onTap: busy ? null : open,
+  );
+
+  Widget ruleRow(LucideData icon, String op, String label, {Color? color}) =>
+      REntry(
+        icon,
+        t(label),
+        color: color,
+        onTap: busy ? null : () => organize(op),
+      );
+
   List<Widget> threadOptions(SmsAccess status) {
     final number = address.text;
     final person = people[number];
     final pinned = status.pins.contains(thread);
+    final sender = number.trim().isNotEmpty;
+    final alerts = sender && folder != 'blocked' && folder != 'spam';
+    final c = context.rc;
     return [
+      RSection(t('smsThreadSection')),
       RCard(
-        pad: true,
         children: [
-          Row(
+          RRow(
             children: [
               portrait(number, false),
-              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    RListName(
+                    RLabel(
                       person?.name ??
                           (number.isEmpty ? t('smsUnknown') : number),
                     ),
@@ -414,123 +436,180 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
               ),
             ],
           ),
+          if (normalizePhone(number) != null)
+            external(
+              LucideIcons.users,
+              person != null ? 'smsOpenContact' : 'smsAddContact',
+              () => action(() => api.contactEditor(number), 'smsEditorError'),
+            ),
+          if (folder == 'inbox')
+            ruleRow(
+              LucideIcons.pushPin,
+              pinned ? 'unpin' : 'pin',
+              pinned ? 'smsUnpin' : 'smsPin',
+            ),
+          if (alerts) ...[
+            ruleRow(
+              muted ? LucideIcons.bell : LucideIcons.quietMoon,
+              muted ? 'unmute' : 'mute',
+              muted ? 'smsUnmute' : 'smsMute',
+            ),
+            if (status.channels)
+              external(
+                LucideIcons.channelSliders,
+                'smsTone',
+                () => action(() => api.channelSettings(number), 'smsToneError'),
+              ),
+          ],
         ],
       ),
-      if (normalizePhone(number) != null)
-        RBtn(
-          text: t(person != null ? 'smsOpenContact' : 'smsAddContact'),
-          icon: LucideIcons.users,
-          kind: RBtnKind.ghost,
-          onTap: busy
-              ? null
-              : () => action(() => api.contactEditor(number), 'smsEditorError'),
+      if (alerts) RHint(t('smsToneHint')),
+      if (body.text.isEmpty &&
+          (sender || folder == 'archive' || folder == 'inbox')) ...[
+        RSection(t('smsRulesSection')),
+        RCard(
+          children: [
+            if (folder == 'archive')
+              ruleRow(LucideIcons.archiveBox, 'restore', 'smsRestore')
+            else if (folder == 'inbox')
+              ruleRow(LucideIcons.archiveBox, 'archive', 'archiveChat'),
+            if (sender) ...[
+              if (folder == 'blocked')
+                ruleRow(LucideIcons.check, 'clear', 'smsUnblock')
+              else
+                ruleRow(
+                  LucideIcons.blocked,
+                  'blocked',
+                  'smsBlock',
+                  color: c.danger,
+                ),
+              if (folder == 'spam')
+                ruleRow(LucideIcons.shieldCheck, 'allow', 'smsNotSpam')
+              else if (folder != 'blocked')
+                ruleRow(LucideIcons.shieldAlert, 'spam', 'smsMarkSpam'),
+              if (rule == 'allow')
+                ruleRow(LucideIcons.shieldQuestion, 'clear', 'smsRemoveTrust'),
+            ],
+          ],
         ),
-      if (folder == 'inbox')
-        ruleButton(pinned ? 'unpin' : 'pin', pinned ? 'smsUnpin' : 'smsPin'),
-      if (number.trim().isNotEmpty &&
-          folder != 'blocked' &&
-          folder != 'spam') ...[
-        ruleButton(muted ? 'unmute' : 'mute', muted ? 'smsUnmute' : 'smsMute'),
-        if (status.channels)
-          RBtn(
-            text: t('smsTone'),
-            icon: LucideIcons.bell,
-            kind: RBtnKind.ghost,
-            onTap: busy
-                ? null
-                : () =>
-                      action(() => api.channelSettings(number), 'smsToneError'),
-          ),
-        RHint(t('smsToneHint')),
+        RHint(t('smsRulesHint')),
       ],
     ];
   }
 
+  Widget defaults() =>
+      external(LucideIcons.settings, 'smsSettings', () => ask('settings'));
+
   Widget setup(SmsAccess? status) {
     final c = context.rc;
     return ListView(
-      padding: const EdgeInsets.only(top: 16, bottom: 40),
+      padding: EdgeInsets.only(
+        top: 10,
+        bottom: 24 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: gapped(
         [
-          if (status?.ready == true && thread != null && thread! > 0)
-            ...threadOptions(status!)
-          else if (status?.ready != true)
+          if (status == null || !status.ready) ...[
             RCard(
-              pad: true,
-              children: [RLabel(t('smsSetup')), RHint(t('smsPurpose'))],
-            ),
-          if (status?.ready != true) ...[
-            RHint(t('smsPrivacy')),
-            RHint(t('smsCaution'), color: c.warn),
-            RHint(t('smsMms'), color: c.warn),
-          ],
-          if (status != null && !status.available)
-            RHint(t('smsUnavailable'))
-          else if (status != null && !status.role)
-            RBtn(text: t('smsRole'), onTap: busy ? null : () => ask('role'))
-          else if (status != null && !status.ready)
-            RBtn(
-              text: t('smsPermissions'),
-              onTap: busy ? null : () => ask('permissions'),
-            ),
-          if (status?.ready == true) ...[
-            if (thread != null && thread! > 0 && body.text.isEmpty) ...[
-              RHint(t('smsRulesHint')),
-              if (folder == 'archive')
-                ruleButton('restore', 'smsRestore')
-              else if (folder == 'inbox')
-                ruleButton('archive', 'archiveChat'),
-              if (address.text.trim().isNotEmpty) ...[
-                if (folder == 'blocked')
-                  ruleButton('clear', 'smsUnblock')
-                else
-                  ruleButton('blocked', 'smsBlock'),
-                if (folder == 'spam')
-                  ruleButton('allow', 'smsNotSpam')
-                else if (folder != 'blocked')
-                  ruleButton('spam', 'smsMarkSpam'),
-                if (rule == 'allow') ruleButton('clear', 'smsRemoveTrust'),
-              ],
-            ],
-            Row(
               children: [
-                Expanded(child: RLabel(t('smsFilter'))),
-                RSwitch(
-                  label: t('smsFilter'),
-                  value: status!.filter,
-                  onChanged: busy
-                      ? null
-                      : (value) => organize(value ? 'filterOn' : 'filterOff'),
+                REntry(
+                  LucideIcons.messageCircle,
+                  t('smsSetup'),
+                  subtitle: RHint(t('smsPurpose')),
                 ),
               ],
             ),
-            RHint(t('smsFilterHint')),
-            RLabel(t('smsContacts')),
-            RHint(t('smsContactsHint')),
-            RBtn(
-              text: t(status.contacts ? 'smsContactsOff' : 'smsContactsOn'),
-              kind: RBtnKind.ghost,
-              onTap: busy ? null : toggleContacts,
+            RHint(t('smsPrivacy')),
+            RCard(
+              pad: true,
+              children: [
+                RHint(t('smsCaution'), color: c.warn),
+                const SizedBox(height: 8),
+                RHint(t('smsMms'), color: c.warn),
+              ],
             ),
-            RHint(t('smsReplyHint')),
-            RHint(t('smsMms'), color: c.warn),
-            RHint(t('smsStatusHint')),
-            if (!status.phone) ...[
-              RHint(t('smsSimHint')),
+            if (status != null && !status.available)
+              RHint(t('smsUnavailable'))
+            else if (status != null && !status.role)
+              RBtn(text: t('smsRole'), onTap: busy ? null : () => ask('role'))
+            else if (status != null)
               RBtn(
-                text: t('smsSimPermission'),
-                kind: RBtnKind.ghost,
-                onTap: busy ? null : () => ask('phone'),
+                text: t('smsPermissions'),
+                onTap: busy ? null : () => ask('permissions'),
               ),
-            ],
+            RCard(children: [defaults()]),
+          ] else ...[
+            if (thread != null && thread! > 0) ...threadOptions(status),
+            RSection(t('smsGeneralSection')),
+            RCard(
+              children: [
+                REntry(
+                  LucideIcons.shieldCheck,
+                  t('smsFilter'),
+                  trailing: RSwitch(
+                    label: t('smsFilter'),
+                    value: status.filter,
+                    onChanged: busy
+                        ? null
+                        : (value) => organize(value ? 'filterOn' : 'filterOff'),
+                  ),
+                ),
+                RRow(children: [Expanded(child: RHint(t('smsFilterHint')))]),
+              ],
+            ),
+            RCard(
+              children: [
+                REntry(
+                  LucideIcons.users,
+                  t('smsContacts'),
+                  subtitle: RHint(t('smsContactsHint')),
+                ),
+                RRow(
+                  onTap: busy ? null : toggleContacts,
+                  children: [
+                    Expanded(
+                      child: RLabel(
+                        t(status.contacts ? 'smsContactsOff' : 'smsContactsOn'),
+                        color: c.accent,
+                      ),
+                    ),
+                    Lucide(
+                      status.contacts ? LucideIcons.x : LucideIcons.plus,
+                      size: 18,
+                      color: c.accent,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            RCard(
+              children: [
+                if (!status.phone)
+                  REntry(
+                    LucideIcons.simCard,
+                    t('smsSimPermission'),
+                    subtitle: RHint(t('smsSimHint')),
+                    onTap: busy ? null : () => ask('phone'),
+                  ),
+                defaults(),
+              ],
+            ),
+            RSection(t('smsInfoSection')),
+            RCard(
+              pad: true,
+              children: gapped(
+                [
+                  RHint(t('smsReplyHint')),
+                  RHint(t('smsStatusHint')),
+                  RHint(t('smsMms'), color: c.warn),
+                ],
+                10,
+                vertical: true,
+              ),
+            ),
           ],
-          RBtn(
-            text: t('smsSettings'),
-            kind: RBtnKind.ghost,
-            onTap: busy ? null : () => ask('settings'),
-          ),
         ],
-        14,
+        12,
         vertical: true,
       ),
     );
@@ -548,25 +627,27 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: RCard(
-        pad: true,
         children: [
-          RLabel(t(mms ? 'smsMmsMissed' : 'smsStoreFailed')),
-          RHint(formatChatTime(entry.value)),
-          RHint(
-            t(mms ? 'smsMmsRecover' : 'smsStoreRecover'),
-            color: context.rc.warn,
-          ),
-          if (mms)
-            RBtn(
-              text: t('smsSettings'),
-              kind: RBtnKind.ghost,
-              sm: true,
-              onTap: busy ? null : () => ask('settings'),
+          REntry(
+            LucideIcons.triangleAlert,
+            t(mms ? 'smsMmsMissed' : 'smsStoreFailed'),
+            iconColor: context.rc.warn,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RHint(formatChatTime(entry.value)),
+                const SizedBox(height: 4),
+                RHint(
+                  t(mms ? 'smsMmsRecover' : 'smsStoreRecover'),
+                  color: context.rc.warn,
+                ),
+              ],
             ),
-          RBtn(
-            text: t('smsDismissWarning'),
-            sm: true,
-            kind: RBtnKind.ghost,
+          ),
+          if (mms) defaults(),
+          REntry(
+            LucideIcons.x,
+            t('smsDismissWarning'),
             onTap: busy
                 ? null
                 : () => action(() async {
@@ -624,12 +705,6 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     }
   });
 
-  Widget ruleButton(String op, String label) => RBtn(
-    text: t(label),
-    kind: RBtnKind.ghost,
-    onTap: busy ? null : () => organize(op),
-  );
-
   Future<void> finishDraft(bool save) => action(() async {
     setState(() => discard = false);
     if (save) {
@@ -658,18 +733,18 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     }
   }
 
+  void openMms() {
+    FocusScope.of(context).unfocus();
+    setState(() => mmsOpen = true);
+  }
+
   Widget mmsButton() => IntrinsicWidth(
     child: RBtn(
       text: t('mmsTitle'),
       sm: true,
-      icon: LucideIcons.plus,
+      icon: LucideIcons.picture,
       kind: RBtnKind.ghost,
-      onTap: busy
-          ? null
-          : () {
-              FocusScope.of(context).unfocus();
-              setState(() => mmsOpen = true);
-            },
+      onTap: busy ? null : openMms,
     ),
   );
 
@@ -700,30 +775,99 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
           ],
         ),
         const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              mmsButton(),
-              const SizedBox(width: 6),
-              for (final e in labels.entries)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: IntrinsicWidth(
-                    child: RBtn(
-                      text: t(e.value),
-                      sm: true,
-                      kind: folder == e.key ? RBtnKind.primary : RBtnKind.ghost,
-                      onTap: busy ? null : () => switchFolder(e.key),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        folderPicker(),
       ],
     ),
   );
+
+  Widget folderPicker() {
+    final c = context.rc;
+    final mq = MediaQuery.of(context);
+    final scale = mq.textScaler.scale(14) / 14;
+    final compact = mq.size.height - mq.viewInsets.bottom < 460;
+    final entries = [...labels.entries, const MapEntry('mms', 'mmsTitle')];
+    Widget item(MapEntry<String, String> e) {
+      final selected = folder == e.key;
+      final color = selected ? c.onAccent : c.text;
+      return Pressable(
+        label: t(e.value),
+        selected: selected,
+        radius: 10,
+        onTap: busy
+            ? null
+            : e.key == 'mms'
+            ? openMms
+            : () => switchFolder(e.key),
+        builder: (_, pressed) => Container(
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? c.accent
+                : pressed
+                ? c.surface2
+                : null,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (e.key == 'mms') ...[
+                Lucide(LucideIcons.picture, size: 16, color: color),
+                const SizedBox(width: 5),
+              ],
+              Flexible(
+                child: Text(
+                  t(e.value),
+                  textAlign: TextAlign.center,
+                  style: rs(context, RipploText.btnSm, color),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return RCard(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(4),
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              if (compact) {
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final e in entries) IntrinsicWidth(child: item(e)),
+                    ],
+                  ),
+                );
+              }
+              final columns = bounds.maxWidth >= 540 * scale
+                  ? 6
+                  : bounds.maxWidth >= 260 * scale
+                  ? 3
+                  : 2;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int i = 0; i < entries.length; i += columns)
+                    Row(
+                      children: [
+                        for (final e in entries.skip(i).take(columns))
+                          Expanded(child: item(e)),
+                      ],
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget draftList() {
     final c = context.rc;
@@ -948,18 +1092,12 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
                   children: [
                     mmsButton(),
                     for (final id in status.sims.keys)
-                      IntrinsicWidth(
-                        child: RBtn(
-                          text: simName(id),
-                          sm: true,
-                          icon: selected == id ? LucideIcons.check : null,
-                          kind: selected == id
-                              ? RBtnKind.primary
-                              : RBtnKind.ghost,
-                          onTap: busy
-                              ? null
-                              : () => setState(() => selected = id),
-                        ),
+                      SimChoice(
+                        simName(id),
+                        selected: selected == id,
+                        onTap: busy
+                            ? null
+                            : () => setState(() => selected = id),
                       ),
                     if (!status.phone)
                       IntrinsicWidth(
@@ -1014,31 +1152,47 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     children: [
       RSheetTitle(t('smsConfirm')),
       RCard(
-        pad: true,
         children: [
-          RLabel('${r.number} · ${simName(r.sub)}'),
-          Text(r.text, style: rs(context, RipploText.body)),
-          RHint(t('simSegments', {'n': r.parts})),
-        ],
-      ),
-      Row(
-        children: [
-          Expanded(child: RLabel(t('smsReport'))),
-          RSwitch(
-            label: t('smsReport'),
-            value: requestReport,
-            onChanged: busy
-                ? null
-                : (value) => setState(() => requestReport = value),
+          REntry(
+            LucideIcons.simCard,
+            '${r.number} · ${simName(r.sub)}',
+            subtitle: RHint(t('simSegments', {'n': r.parts})),
+          ),
+          RRow(
+            children: [
+              Expanded(
+                child: Text(r.text, style: rs(context, RipploText.body)),
+              ),
+            ],
           ),
         ],
       ),
-      RHint(t('smsReportHint')),
+      RCard(
+        children: [
+          REntry(
+            LucideIcons.checkCheck,
+            t('smsReport'),
+            trailing: RSwitch(
+              label: t('smsReport'),
+              value: requestReport,
+              onChanged: busy
+                  ? null
+                  : (value) => setState(() => requestReport = value),
+            ),
+          ),
+          RRow(children: [Expanded(child: RHint(t('smsReportHint')))]),
+        ],
+      ),
       RHint(t('smsCaution'), color: context.rc.warn),
       const SizedBox(height: 16),
-      RBtn(text: t('smsSend'), onTap: busy ? null : () => send(r)),
-      const SizedBox(height: 8),
-      RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: busy ? null : back),
+      CarrierActions(
+        cancel: RBtn(
+          text: t('cancel'),
+          kind: RBtnKind.ghost,
+          onTap: busy ? null : back,
+        ),
+        confirm: RBtn(text: t('smsSend'), onTap: busy ? null : () => send(r)),
+      ),
     ],
   );
 
@@ -1133,36 +1287,40 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
                     child: folder == 'drafts' ? draftList() : conversations(),
                   ),
                 ] else ...[
-                  if (search.text.isNotEmpty)
-                    RBtn(
-                      sm: true,
-                      kind: RBtnKind.ghost,
-                      text: t('smsAllThread'),
-                      onTap: busy
-                          ? null
-                          : () {
-                              search.clear();
-                              updateSearch('');
-                            },
-                    ),
-                  if (rows.any((r) => r.unread))
-                    RBtn(
-                      sm: true,
-                      text: t('smsRead'),
-                      kind: RBtnKind.ghost,
-                      onTap: busy
-                          ? null
-                          : () => action(() async {
-                              await api.markRead(
-                                thread!,
-                                rows.first.id,
-                                rows
-                                    .where((r) => r.unread)
-                                    .map((r) => r.id)
-                                    .toList(),
-                              );
-                              if (mounted) await refresh();
-                            }),
+                  if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
+                      (search.text.isNotEmpty || rows.any((r) => r.unread)))
+                    RCard(
+                      children: [
+                        if (search.text.isNotEmpty)
+                          REntry(
+                            LucideIcons.messageCircle,
+                            t('smsAllThread'),
+                            onTap: busy
+                                ? null
+                                : () {
+                                    search.clear();
+                                    updateSearch('');
+                                  },
+                          ),
+                        if (rows.any((r) => r.unread))
+                          REntry(
+                            LucideIcons.checkCheck,
+                            t('smsRead'),
+                            onTap: busy
+                                ? null
+                                : () => action(() async {
+                                    await api.markRead(
+                                      thread!,
+                                      rows.first.id,
+                                      rows
+                                          .where((r) => r.unread)
+                                          .map((r) => r.id)
+                                          .toList(),
+                                    );
+                                    if (mounted) await refresh();
+                                  }),
+                          ),
+                      ],
                     ),
                   Expanded(
                     child: LayoutBuilder(
@@ -1214,6 +1372,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
               children: [
                 RSheetTitle(t('smsDiscard')),
                 RHint(t('smsDraftHint')),
+                const SizedBox(height: 14),
                 if (body.text.trim().isNotEmpty)
                   RBtn(
                     text: t('smsSaveDraft'),

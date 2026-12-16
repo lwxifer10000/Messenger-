@@ -7,6 +7,7 @@ import 'package:ripplo/services/native_sms.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/chat_document.dart';
 import 'package:ripplo/ui/views/mms_view.dart';
+import 'package:ripplo/ui/shared_widgets.dart';
 import 'package:ripplo/ui/views/sms_view.dart';
 import 'radio_photo_test.dart' show scene;
 import 'support/pump_screen.dart';
@@ -173,6 +174,35 @@ void main() {
     expect(ops('mmsPhoto'), isEmpty);
     await expectGolden(tester, 'messenger', 'mms', Brightness.dark);
   });
+
+  for (final lang in ['ro', 'en']) {
+    testWidgets(
+      'MMS review wraps at 320 dp and waits for confirmation in $lang',
+      (tester) async {
+        locale.value = lang;
+        await start(tester, theme: Brightness.light);
+        tester.view.physicalSize = const Size(640, 1340);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+        await tester.pumpAndSettle();
+        final get = find.text(t('mmsGet'));
+        expect(
+          find.ancestor(of: get, matching: find.byType(REntry)),
+          findsOneWidget,
+        );
+        await tap(tester, t('mmsGet'));
+        expect(find.text('mms.example.org'), findsOneWidget);
+        expect(
+          tester.getBottomLeft(find.text(t('mmsDownload'))).dy,
+          lessThan(tester.getTopLeft(find.text(t('cancel'))).dy),
+        );
+        await tap(tester, t('cancel'));
+        expect(ops('mmsDownload'), isEmpty);
+        expect(ops('mmsDelete'), isEmpty);
+        expect(ops('mmsSend'), isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('download is explicit, SIM bound, no URL crosses channel', (
     tester,

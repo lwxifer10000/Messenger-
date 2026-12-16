@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../mesh/native_mesh_bridge.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
-import 'radio_layout.dart';
 
 String radioIssue(String code) {
   final key = 'loraErr_$code';
@@ -136,7 +135,7 @@ class _RadioHealthState extends State<RadioHealthView> {
       children: [
         RCard(
           children: [
-            RadioEntry(
+            REntry(
               paused ? LucideIcons.pause : LucideIcons.waves,
               title,
               iconColor: online ? context.rc.ok : null,
@@ -155,7 +154,7 @@ class _RadioHealthState extends State<RadioHealthView> {
           const SizedBox(height: 12),
           RCard(
             children: [
-              RadioEntry(
+              REntry(
                 LucideIcons.circleAlert,
                 t('radioLastIssue'),
                 iconColor: context.rc.warn,

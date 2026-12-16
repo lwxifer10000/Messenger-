@@ -128,6 +128,25 @@ class LucidePainter extends CustomPainter {
 abstract final class LucideIcons {
   // Settings line icons use the same 24-unit grid and stroke as the rest of the app.
   // dart format off
+  static const LucideData pushPin = LucideData('PushPin', [
+    0, 7, 3, 1, 17, 3, 0, 8, 3, 1, 8, 10, 1, 5, 13, 1, 5, 15,
+    1, 19, 15, 1, 19, 13, 1, 16, 10, 1, 16, 3, 0, 12, 15, 1, 12, 22,
+  ]);
+  static const LucideData archiveBox = LucideData('ArchiveBox', [
+    7, 2.5, 3.5, 19, 4.5, 1, 1, 0, 4, 8, 1, 4, 20, 1, 20, 20,
+    1, 20, 8, 0, 10, 12, 1, 14, 12,
+  ]);
+  static const LucideData blocked = LucideData('BlockedCircle', [
+    6, 12, 12, 9.5, 9.5, 0, 5.3, 5.3, 1, 18.7, 18.7,
+  ]);
+  static const LucideData simCard = LucideData('SimCard', [
+    0, 5, 2, 1, 14, 2, 1, 19, 7, 1, 19, 22, 1, 5, 22, 5,
+    7, 8, 10, 8, 8, 1, 1, 0, 12, 10, 1, 12, 18, 0, 8, 14, 1, 16, 14,
+  ]);
+  static const LucideData download = LucideData('DownloadTray', [
+    0, 12, 3, 1, 12, 15, 0, 7, 10, 1, 12, 15, 1, 17, 10,
+    0, 3, 15, 1, 3, 20, 1, 21, 20, 1, 21, 15,
+  ]);
   static const LucideData usbPlug = LucideData('UsbPlug', [
     0, 7, 9, 1, 7, 3, 1, 17, 3, 1, 17, 9,
     0, 10, 6, 1, 10, 7, 0, 14, 6, 1, 14, 7,

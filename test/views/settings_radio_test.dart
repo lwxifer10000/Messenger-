@@ -215,9 +215,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(radio.scans, 2);
       expect(radio.connections, isEmpty);
-      final entries = tester
-          .widgetList<RadioEntry>(find.byType(RadioEntry))
-          .toList();
+      final entries = tester.widgetList<REntry>(find.byType(REntry)).toList();
       expect(entries.map((r) => r.icon), [
         LucideIcons.bluetooth,
         LucideIcons.wifi,

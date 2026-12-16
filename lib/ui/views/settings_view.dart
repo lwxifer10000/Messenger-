@@ -1961,15 +1961,15 @@ class _LoraRadiosState extends State<_LoraRadios> {
   Widget build(BuildContext context) => RCard(
     children: [
       if (_scanning)
-        RadioEntry(
+        REntry(
           LucideIcons.search,
           t('loraScanning'),
           trailing: const RSpin(child: Lucide(LucideIcons.refreshCw, size: 18)),
         )
       else ...[
-        if (_radios.isEmpty) RadioEntry(LucideIcons.waves, t('loraNoRadios')),
+        if (_radios.isEmpty) REntry(LucideIcons.waves, t('loraNoRadios')),
         for (final radio in _radios)
-          RadioEntry(
+          REntry(
             switch (radio.link) {
               'usb' => LucideIcons.usbPlug,
               'tcp' => LucideIcons.wifi,
@@ -1979,7 +1979,7 @@ class _LoraRadiosState extends State<_LoraRadios> {
             subtitle: RHint(_radioLink(radio.link)),
             onTap: () => widget.onPick(radio.id),
           ),
-        RadioEntry(LucideIcons.refreshCw, t('refresh'), onTap: _scan),
+        REntry(LucideIcons.refreshCw, t('refresh'), onTap: _scan),
       ],
     ],
   );

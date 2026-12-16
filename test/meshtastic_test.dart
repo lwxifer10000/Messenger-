@@ -468,9 +468,7 @@ void main() {
     tester,
   ) async {
     final radio = await _open(tester, channels: true);
-    final rows = tester
-        .widgetList<RadioEntry>(find.byType(RadioEntry))
-        .toList();
+    final rows = tester.widgetList<REntry>(find.byType(REntry)).toList();
     expect(rows.map((r) => r.opens), [false, false, true]);
     expect(rows[1].onTap, isNull);
     expect(rows[2].onTap, isNotNull);

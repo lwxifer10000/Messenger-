@@ -187,11 +187,14 @@ void main() {
     NativeSms.channel.setMethodCallHandler(null);
   });
   Iterable<MethodCall> ops(String name) => calls.where((m) => m.method == name);
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(
+    WidgetTester tester, {
+    Brightness theme = Brightness.dark,
+  }) async {
     await pumpScreen(
       tester,
       SmsView(onBack: () {}, service: service),
-      theme: Brightness.dark,
+      theme: theme,
       nowMs: now,
     );
     await tester.pumpAndSettle();
@@ -740,6 +743,107 @@ void main() {
       expect(ops('pinned'), hasLength(1));
     },
   );
+
+  testWidgets('all five folders and MMS are visible together', (tester) async {
+    await start(tester);
+    for (final width in [320.0, 360.0, 412.0]) {
+      tester.view.physicalSize = Size(2 * width, 1340);
+      await tester.pumpAndSettle();
+      for (final key in [
+        'smsInbox',
+        'smsDrafts',
+        'smsArchive',
+        'smsSpam',
+        'smsBlocked',
+        'mmsTitle',
+      ]) {
+        final rect = tester.getRect(find.text(t(key)));
+        expect(rect.left, greaterThan(0));
+        expect(rect.right, lessThan(width));
+      }
+    }
+    await tap(tester, t('smsBlocked'));
+    expect(find.text(t('smsFolderEmpty')), findsOneWidget);
+    expect(ops('send'), isEmpty);
+  });
+
+  testWidgets('SMS options separate contact rules from global controls', (
+    tester,
+  ) async {
+    access['channels'] = true;
+    await start(tester, theme: Brightness.light);
+    await tap(tester, number);
+    await button(tester, LucideIcons.settings);
+    for (final key in [
+      'smsAddContact',
+      'smsPin',
+      'smsMute',
+      'smsTone',
+      'archiveChat',
+      'smsBlock',
+      'smsMarkSpam',
+    ]) {
+      final label = find.text(t(key));
+      final row = find.ancestor(of: label, matching: find.byType(REntry));
+      expect(row, findsOneWidget);
+      expect(tester.getSize(row).height, greaterThanOrEqualTo(48));
+      expect(
+        find.ancestor(of: label, matching: find.byType(RBtn)),
+        findsNothing,
+      );
+    }
+    expect(
+      tester.getBottomLeft(find.text(t('smsMarkSpam'))).dy,
+      lessThan(
+        tester.getTopLeft(find.text(t('smsGeneralSection').toUpperCase())).dy,
+      ),
+    );
+    await expectGolden(tester, 'messenger', 'sms-options', Brightness.light);
+    expect(ops('organize'), isEmpty);
+    expect(ops('send'), isEmpty);
+  });
+
+  testWidgets('global SMS settings are independent of any sender', (
+    tester,
+  ) async {
+    await start(tester);
+    await button(tester, LucideIcons.settings);
+    expect(find.text(t('smsBlock')), findsNothing);
+    expect(find.text(t('smsFilter')), findsOneWidget);
+    expect(ops('contactsOn'), isEmpty);
+    await expectGolden(tester, 'messenger', 'sms-settings', Brightness.dark);
+  });
+
+  for (final lang in ['ro', 'en']) {
+    testWidgets('SMS review keeps the draft on a narrow phone in $lang', (
+      tester,
+    ) async {
+      locale.value = lang;
+      await start(tester);
+      tester.view.physicalSize = const Size(640, 1340);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+      await tester.pumpAndSettle();
+      await tap(tester, number);
+      await button(tester, LucideIcons.settings);
+      await tap(tester, t('smsMute'));
+      expect(ops('organize').single.arguments['action'], 'mute');
+      await button(tester, LucideIcons.chevronLeft);
+      await tap(tester, 'SIM 2');
+      await tester.enterText(find.byType(TextField).last, 'Salut');
+      await tester.pumpAndSettle();
+      await button(tester, LucideIcons.send);
+      final send = find.text(t('smsSend'));
+      final cancel = find.text(t('cancel'));
+      expect(
+        tester.getBottomLeft(send).dy,
+        lessThan(tester.getTopLeft(cancel).dy),
+      );
+      await tap(tester, t('cancel'));
+      expect(find.text('Salut'), findsOneWidget);
+      expect(ops('send'), isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('mute and Android channel settings target one sender', (
     tester,

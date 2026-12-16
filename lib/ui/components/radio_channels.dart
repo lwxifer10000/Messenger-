@@ -3,7 +3,6 @@ import '../../mesh/meshtastic.dart';
 import '../../mesh/native_mesh_bridge.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
-import 'radio_layout.dart';
 
 class RadioChannels extends StatefulWidget {
   const RadioChannels(this.mesh, {super.key});
@@ -120,7 +119,7 @@ class _ChannelState extends State<RadioChannels> {
         children: [
           RCard(
             children: [
-              RadioEntry(
+              REntry(
                 LucideIcons.radioTower,
                 station,
                 trailing: RIconBtn(
@@ -159,12 +158,12 @@ class _ChannelState extends State<RadioChannels> {
       children: [
         RCard(
           children: [
-            RadioEntry(
+            REntry(
               LucideIcons.radioTower,
               station,
               subtitle: RHint(t(review ? 'channelReview' : 'radioSelf')),
             ),
-            RadioEntry(
+            REntry(
               LucideIcons.channelSliders,
               c.label,
               subtitle: RHint(t('channelSecondary')),
@@ -204,7 +203,7 @@ class _ChannelState extends State<RadioChannels> {
             const SizedBox(height: 12),
             RCard(
               children: [
-                RadioEntry(
+                REntry(
                   LucideIcons.cloudOff,
                   t('channelStop'),
                   trailing: RSwitch(
@@ -255,7 +254,7 @@ class _ChannelState extends State<RadioChannels> {
   Widget item(MeshChannel c, bool canEdit) {
     final editable =
         canEdit && !c.primary && c.index > 0 && c.name.toLowerCase() != 'admin';
-    return RadioEntry(
+    return REntry(
       c.primary ? LucideIcons.waves : LucideIcons.channelSliders,
       c.label,
       opens: editable,

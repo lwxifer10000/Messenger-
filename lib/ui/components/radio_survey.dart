@@ -4,7 +4,6 @@ import '../../mesh/meshtastic.dart';
 import '../../mesh/native_mesh_bridge.dart' as bridge;
 import '../../translations.dart';
 import '../shared_widgets.dart';
-import 'radio_layout.dart';
 import '../ui_request_state.dart';
 
 class RadioSurvey extends StatefulWidget {
@@ -92,7 +91,7 @@ class _SurveyState extends State<RadioSurvey> {
       children: [
         RCard(
           children: [
-            RadioEntry(
+            REntry(
               LucideIcons.radioTower,
               t(connected ? 'loraConnected' : 'loraOff'),
               iconColor: connected ? context.rc.ok : null,
@@ -113,7 +112,7 @@ class _SurveyState extends State<RadioSurvey> {
               ),
             ),
             if (connected && radio != null && radio.self > 0)
-              RadioEntry(
+              REntry(
                 LucideIcons.waves,
                 radio.nodes[radio.self]?.label ?? radioId(radio.self),
                 subtitle: Column(
@@ -159,7 +158,7 @@ class _SurveyState extends State<RadioSurvey> {
               RCard(
                 children: [
                   for (final n in matches.take(limit))
-                    RadioEntry(
+                    REntry(
                       LucideIcons.waves,
                       node(n)?.label ?? n.id,
                       iconColor: n.isRecent(now)
@@ -180,7 +179,7 @@ class _SurveyState extends State<RadioSurvey> {
                       },
                     ),
                   if (matches.length > limit)
-                    RadioEntry(
+                    REntry(
                       LucideIcons.plus,
                       t('moreNodes'),
                       onTap: () => setState(() => limit += 12),

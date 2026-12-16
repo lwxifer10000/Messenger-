@@ -730,6 +730,50 @@ class RRow extends StatelessWidget {
   }
 }
 
+/// A chevron is reserved for rows that open another view.
+class REntry extends StatelessWidget {
+  const REntry(
+    this.icon,
+    this.label, {
+    super.key,
+    this.onTap,
+    this.subtitle,
+    this.trailing,
+    this.color,
+    this.iconColor,
+    this.opens = false,
+  });
+  final LucideData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final Widget? subtitle;
+  final Widget? trailing;
+  final Color? color;
+  final Color? iconColor;
+  final bool opens;
+
+  @override
+  Widget build(BuildContext context) => RRow(
+    onTap: onTap,
+    children: [
+      RIconFrame(icon, color: iconColor ?? color),
+      Expanded(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            RLabel(label, color: color),
+            if (subtitle != null) ...[const SizedBox(height: 3), subtitle!],
+          ],
+        ),
+      ),
+      ?trailing,
+      if (opens)
+        Lucide(LucideIcons.chevronRight, size: 18, color: context.rc.text2),
+    ],
+  );
+}
+
 class RIconFrame extends StatelessWidget {
   const RIconFrame(this.icon, {super.key, this.color});
 

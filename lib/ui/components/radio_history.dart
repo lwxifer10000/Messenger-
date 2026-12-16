@@ -3,7 +3,6 @@ import '../../mesh/meshtastic.dart';
 import 'radio_photo_card.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
-import 'radio_layout.dart';
 
 /// Offline view. Always address the selected node, never an ambient radio session.
 class RadioHistoryView extends StatefulWidget {
@@ -133,7 +132,7 @@ class _HistoryState extends State<RadioHistoryView> {
           RCard(
             children: [
               for (final (id, count, n) in radios)
-                RadioEntry(
+                REntry(
                   LucideIcons.radioTower,
                   radioId(id),
                   subtitle: RHint(
@@ -143,11 +142,7 @@ class _HistoryState extends State<RadioHistoryView> {
                   opens: true,
                   onTap: () => load(id),
                 ),
-              RadioEntry(
-                LucideIcons.refreshCw,
-                t('refresh'),
-                onTap: () => load(),
-              ),
+              REntry(LucideIcons.refreshCw, t('refresh'), onTap: () => load()),
             ],
           ),
         ] else if (deleting) ...[
@@ -198,12 +193,12 @@ class _HistoryState extends State<RadioHistoryView> {
             RCard(
               children: [
                 if (lines.length > limit)
-                  RadioEntry(
+                  REntry(
                     LucideIcons.plus,
                     t('olderMessages'),
                     onTap: () => setState(() => limit += 15),
                   ),
-                RadioEntry(
+                REntry(
                   LucideIcons.bin,
                   t('archiveDelete'),
                   color: context.rc.danger,

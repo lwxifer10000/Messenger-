@@ -6,6 +6,7 @@ import '../../services/native_mms.dart';
 import '../../services/native_sms.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
+import '../components/carrier_controls.dart';
 import '../components/sim_tools.dart';
 import '../components/chat_document.dart';
 import '../../util/radio_photo.dart' show originalMime;
@@ -484,14 +485,10 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
             runSpacing: 4,
             children: [
               for (final id in widget.access.sims.keys)
-                IntrinsicWidth(
-                  child: RBtn(
-                    text: simName(id),
-                    sm: true,
-                    icon: sim == id ? LucideIcons.check : null,
-                    kind: sim == id ? RBtnKind.primary : RBtnKind.ghost,
-                    onTap: busy ? null : () => choose(id),
-                  ),
+                SimChoice(
+                  simName(id),
+                  selected: sim == id,
+                  onTap: busy ? null : () => choose(id),
                 ),
             ],
           ),
@@ -500,39 +497,31 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
       ),
       panel(
         children: [
-          if (photos.isNotEmpty) ...[
-            album(164),
-            Row(
-              children: [
-                Expanded(
-                  child: RBtn(
-                    text: t('mmsReplace'),
-                    sm: true,
-                    kind: RBtnKind.ghost,
-                    onTap: busy || limit == 0
-                        ? null
-                        : () => pick(replace: true),
-                  ),
+          if (photos.isNotEmpty) album(photos.length > 1 ? 116 : 156),
+          RRows(
+            children: [
+              if (photos.length < maxMmsPhotos)
+                REntry(
+                  LucideIcons.plus,
+                  t(photos.isEmpty ? 'mmsAdd' : 'mmsAnother'),
+                  color: limit > 0 ? context.rc.accent : context.rc.text2,
+                  onTap: busy || limit == 0 ? null : () => pick(),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: RBtn(
-                    text: t('mmsDrop'),
-                    sm: true,
-                    kind: RBtnKind.danger,
-                    onTap: busy || limit == 0 ? null : remove,
-                  ),
+              if (photos.isNotEmpty) ...[
+                REntry(
+                  LucideIcons.picture,
+                  t('mmsReplace'),
+                  onTap: busy || limit == 0 ? null : () => pick(replace: true),
+                ),
+                REntry(
+                  LucideIcons.bin,
+                  t('mmsDrop'),
+                  color: context.rc.danger,
+                  onTap: busy || limit == 0 ? null : remove,
                 ),
               ],
-            ),
-          ],
-          if (photos.length < maxMmsPhotos)
-            RBtn(
-              text: t(photos.isEmpty ? 'mmsAdd' : 'mmsAnother'),
-              icon: LucideIcons.plus,
-              kind: RBtnKind.ghost,
-              onTap: busy || limit == 0 ? null : pick,
-            ),
+            ],
+          ),
           if (photos.isEmpty) RHint(t('mmsMax')),
           RHint(t('mmsCompress')),
           RField(
@@ -584,68 +573,80 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
     show(_Sheet.download, row);
   }, 'mmsSim');
 
-  Widget card(MmsRow row) => panel(
-    children: [
-      Row(
+  Widget card(MmsRow row) {
+    final c = context.rc;
+    final meta = [
+      if (widget.access.sims.containsKey(row.sim)) simName(row.sim),
+      size(row.size),
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: RCard(
         children: [
-          Expanded(child: RLabel(sender(row))),
-          RHint(formatChatTime(row.date)),
-        ],
-      ),
-      RHint(
-        [
-          if (widget.access.sims.containsKey(row.sim)) simName(row.sim),
-          size(row.size),
-        ].join(' · '),
-      ),
-      RLabel(
-        t(row.label),
-        color: row.available || row.pending ? context.rc.accent : null,
-      ),
-      if (row.available && row.expires > 0)
-        RHint(
-          t('mmsExpires', {
-            'date': DateTime.fromMillisecondsSinceEpoch(
-              row.expires,
-            ).toString().substring(0, 16),
-          }),
-        ),
-      if (row.body.isNotEmpty)
-        Text(row.body, style: rs(context, RipploText.body)),
-      if (row.partial) RHint(t('mmsPartial'), color: context.rc.warn),
-      if (!row.pending)
-        Row(
-          children: [
-            if (row.available)
+          REntry(
+            LucideIcons.messageCircle,
+            sender(row),
+            subtitle: RHint(meta),
+            trailing: RHint(formatChatTime(row.date)),
+          ),
+          RRow(
+            children: [
               Expanded(
-                child: RBtn(
-                  text: t('mmsGet'),
-                  sm: true,
-                  onTap: busy ? null : () => checkDownload(row),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: gapped(
+                    [
+                      RLabel(
+                        t(row.label),
+                        color: row.available || row.pending ? c.accent : null,
+                      ),
+                      if (row.available && row.expires > 0)
+                        RHint(
+                          t('mmsExpires', {
+                            'date': DateTime.fromMillisecondsSinceEpoch(
+                              row.expires,
+                            ).toString().substring(0, 16),
+                          }),
+                        ),
+                      if (row.body.isNotEmpty)
+                        Text(row.body, style: rs(context, RipploText.body)),
+                      if (row.partial) RHint(t('mmsPartial'), color: c.warn),
+                    ],
+                    4,
+                    vertical: true,
+                  ),
                 ),
+              ),
+            ],
+          ),
+          if (!row.pending) ...[
+            if (row.available)
+              REntry(
+                LucideIcons.download,
+                t('mmsGet'),
+                opens: true,
+                onTap: busy ? null : () => checkDownload(row),
               ),
             if (row.photos > 0)
-              Expanded(
-                child: RBtn(
-                  text: row.photos == 1
-                      ? t('mmsOpen')
-                      : t('mmsAlbum', {'n': row.photos}),
-                  sm: true,
-                  kind: RBtnKind.ghost,
-                  onTap: busy ? null : () => view(row, 0),
-                ),
+              REntry(
+                LucideIcons.picture,
+                row.photos == 1
+                    ? t('mmsOpen')
+                    : t('mmsAlbum', {'n': row.photos}),
+                opens: true,
+                onTap: busy ? null : () => view(row, 0),
               ),
-            const SizedBox(width: 8),
-            RBtn(
-              text: t('delete'),
-              sm: true,
-              kind: RBtnKind.danger,
+            REntry(
+              LucideIcons.bin,
+              t('delete'),
+              color: c.danger,
               onTap: busy ? null : () => show(_Sheet.delete, row),
             ),
           ],
-        ),
-    ],
-  );
+        ],
+      ),
+    );
+  }
 
   Widget history() => ListView.builder(
     key: const ValueKey('mms-list'),
@@ -664,17 +665,23 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 10),
               RHint(t('mmsLocal')),
-              if (!widget.access.mmsReceive)
-                RBtn(
-                  text: t('mmsPermission'),
-                  kind: RBtnKind.ghost,
-                  onTap: busy
-                      ? null
-                      : () => action(() async {
-                          await api.request('mmsReceive');
-                          if (mounted) api.notifyAccessChanged();
-                        }),
+              if (!widget.access.mmsReceive) ...[
+                const SizedBox(height: 12),
+                RCard(
+                  children: [
+                    REntry(
+                      LucideIcons.shieldCheck,
+                      t('mmsPermission'),
+                      onTap: busy
+                          ? null
+                          : () => action(() async {
+                              await api.request('mmsReceive');
+                              if (mounted) api.notifyAccessChanged();
+                            }),
+                    ),
+                  ],
                 ),
+              ],
             ],
           ),
         );
@@ -682,15 +689,19 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
       if (index <= rows.length) return card(rows[index - 1]);
       if (rows.isEmpty) return RHint(t('mmsEmpty'));
       if (rows.length == count && count < 1000) {
-        return RBtn(
-          text: t('smsOlder'),
-          kind: RBtnKind.ghost,
-          onTap: busy
-              ? null
-              : () {
-                  count = (count + 30).clamp(0, 1000);
-                  refresh();
-                },
+        return RCard(
+          children: [
+            REntry(
+              LucideIcons.plus,
+              t('smsOlder'),
+              onTap: busy
+                  ? null
+                  : () {
+                      count = (count + 30).clamp(0, 1000);
+                      refresh();
+                    },
+            ),
+          ],
         );
       }
       return const SizedBox.shrink();
@@ -764,19 +775,21 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
           ),
         if (sending || downloading) RHint(t('mmsCost'), color: context.rc.warn),
         const SizedBox(height: 12),
-        if (mode != _Sheet.photo) ...[
-          RBtn(
-            text: t(actionLabel),
-            kind: sending || downloading ? RBtnKind.primary : RBtnKind.danger,
-            onTap: busy ? null : () => confirm(mode),
+        if (mode == _Sheet.photo)
+          RBtn(text: t('back'), kind: RBtnKind.ghost, onTap: busy ? null : back)
+        else
+          CarrierActions(
+            cancel: RBtn(
+              text: t('cancel'),
+              kind: RBtnKind.ghost,
+              onTap: busy ? null : back,
+            ),
+            confirm: RBtn(
+              text: t(actionLabel),
+              kind: sending || downloading ? RBtnKind.primary : RBtnKind.danger,
+              onTap: busy ? null : () => confirm(mode),
+            ),
           ),
-          const SizedBox(height: 8),
-        ],
-        RBtn(
-          text: t(mode == _Sheet.photo ? 'back' : 'cancel'),
-          kind: RBtnKind.ghost,
-          onTap: busy ? null : back,
-        ),
       ],
     );
   }
@@ -817,7 +830,12 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
                 ],
               ),
               if (issue != null) RHint(t(issue!), color: context.rc.danger),
-              Expanded(child: composing ? editor() : history()),
+              Expanded(
+                child: SafeArea(
+                  top: false,
+                  child: composing ? editor() : history(),
+                ),
+              ),
             ],
           ),
         ),
