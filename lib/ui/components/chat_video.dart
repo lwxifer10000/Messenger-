@@ -97,8 +97,19 @@ class _ChatPlayer extends VideoPlayerController {
   Future<void> initialize() =>
       _watch(super.initialize(), limit: const Duration(seconds: 15));
 
+  // ExoPlayer reports isPlaying=false while it buffers, even when it
+  // will resume automatically. A pause must still reach the decoder.
+  bool _playRequested = false;
+  bool get active =>
+      value.isPlaying ||
+      (_playRequested && value.isBuffering && !value.isCompleted);
+
   @override
-  Future<void> play() => _closed ? Future.value() : _watch(super.play());
+  Future<void> play() {
+    if (_closed) return Future.value();
+    _playRequested = true;
+    return _watch(super.play());
+  }
 
   Future<void>? _lastStop;
 
@@ -132,6 +143,7 @@ class _ChatPlayer extends VideoPlayerController {
 
   @override
   Future<void> pause() {
+    _playRequested = false;
     _cancelRead();
     if (_closed) return Future.value();
     return _lastStop = _watch(super.pause());
@@ -188,6 +200,8 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
   String? _path;
   String? _error;
   Duration _retryAt = Duration.zero;
+  Timer? _progressCheck;
+  bool _waiting = false;
 
   // A completed or buffering player also reports isPlaying == false. Only
   // a deliberate pause should keep a rewind from starting playback again.
@@ -214,7 +228,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
         _resumeWhenActive = false;
         unawaited(_resume(player));
       }
-    } else if (player.value.isPlaying) {
+    } else if (player.active) {
       // Pause on loss of focus, before video_player remembers its own
       // playback state on Android's later "paused" notification.
       _resumeWhenActive = !_pausedByUser;
@@ -223,6 +237,8 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
   }
 
   Future<void> _pause(_ChatPlayer player) async {
+    // When already buffering, pause may not change VideoPlayerValue.
+    if (!player.value.isPlaying) setState(_stopProgressCheck);
     try {
       await player.pause();
     } catch (_) {
@@ -301,9 +317,52 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
     if (player == null) return;
     if (player.value.hasError) {
       _playerFailed(player, 'videoFailed');
-    } else if (!_scrubbing && player.value.isInitialized) {
+      return;
+    }
+    if (!_scrubbing && player.value.isInitialized) {
+      if (_retryAt != player.value.position) _waiting = false;
       _retryAt = player.value.position;
     }
+    if (!player.active || player.value.isCompleted) {
+      _stopProgressCheck();
+    } else if (_progressCheck == null) {
+      _checkProgress(player);
+    }
+  }
+
+  // A successful play/position call alone does not mean the clip is
+  // advancing. Sample the existing position, without extra platform calls.
+  void _checkProgress(_ChatPlayer player) {
+    var last = player.value.position;
+    var stalledSeconds = 0;
+    _progressCheck = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted ||
+          !identical(_player, player) ||
+          !player.active ||
+          player.value.isCompleted) {
+        _stopProgressCheck();
+        return;
+      }
+      final current = player.value.position;
+      if (_scrubbing || current != last) {
+        last = current;
+        stalledSeconds = 0;
+        if (_waiting) setState(() => _waiting = false);
+        return;
+      }
+      stalledSeconds++;
+      if (stalledSeconds == 2) {
+        setState(() => _waiting = true);
+      } else if (stalledSeconds >= _ChatPlayer._commandLimit.inSeconds) {
+        _playerFailed(player, 'videoTimeout');
+      }
+    });
+  }
+
+  void _stopProgressCheck() {
+    _progressCheck?.cancel();
+    _progressCheck = null;
+    _waiting = false;
   }
 
   void _playerFailed(_ChatPlayer player, String key) {
@@ -337,10 +396,10 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
       setState(() => _pausedByUser = !_pausedByUser);
       return;
     }
-    _pausedByUser = player.value.isPlaying;
+    _pausedByUser = player.active;
     try {
       if (_pausedByUser) {
-        await player.pause();
+        await _pause(player);
       } else {
         await player.waitForStop();
         if (!mounted || !identical(_player, player) || _scrubbing) return;
@@ -360,7 +419,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
 
   Future<void> _hold(_ChatPlayer player, double fraction) async {
     setState(() => _drag = fraction);
-    if (player.value.isPlaying) await _pause(player);
+    if (player.active) await _pause(player);
   }
 
   Future<void> _seek(_ChatPlayer player, double fraction) async {
@@ -377,7 +436,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
       // Only one platform seek at a time. While it runs, a newer gesture
       // replaces any intermediate target, and only the final one may play.
       while (mounted && identical(_player, player) && _pendingSeek != null) {
-        if (player.value.isPlaying) await player.pause();
+        if (player.active) await _pause(player);
         await player.waitForStop();
         if (!mounted || !identical(_player, player)) return;
         final target = _pendingSeek!;
@@ -444,6 +503,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
   }
 
   Future<void> _release() async {
+    _stopProgressCheck();
     final player = _player;
     final path = _path;
     _player = null;
@@ -529,7 +589,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
                 if (!value.isInitialized) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                final playing = _scrubbing ? !_pausedByUser : value.isPlaying;
+                final playing = _scrubbing ? !_pausedByUser : player.active;
                 return Stack(
                   fit: StackFit.expand,
                   children: [
@@ -547,21 +607,29 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
                         ),
                       ),
                     ),
-                    if (!playing)
-                      const IgnorePointer(
+                    if (!playing || _waiting)
+                      IgnorePointer(
                         child: Center(
                           child: DecoratedBox(
-                            decoration: BoxDecoration(
+                            decoration: const BoxDecoration(
                               color: Color(0x99000000),
                               shape: BoxShape.circle,
                             ),
                             child: Padding(
-                              padding: EdgeInsets.all(16),
-                              child: Lucide(
-                                LucideIcons.play,
-                                size: 32,
-                                color: _white,
-                              ),
+                              padding: const EdgeInsets.all(16),
+                              child: playing
+                                  ? SizedBox.square(
+                                      dimension: 32,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 3,
+                                        color: context.rc.accent,
+                                      ),
+                                    )
+                                  : const Lucide(
+                                      LucideIcons.play,
+                                      size: 32,
+                                      color: _white,
+                                    ),
                             ),
                           ),
                         ),

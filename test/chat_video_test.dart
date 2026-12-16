@@ -917,11 +917,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
     player.positionGate = null;
     await rewind(tester);
-    await tester.pump(const Duration(seconds: 10));
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    // Advance the simulated clock and the video together for longer
+    // than the old read deadline. This playback is not stalled.
+    for (var second = 6; second <= 15; second++) {
+      player.position = Duration(seconds: second);
+      await tester.pump(const Duration(seconds: 1));
+    }
     await tester.pump();
     expect(retryButton(), findsNothing);
     expect(player.playing, isTrue);
-    expect(player.position.inMilliseconds, closeTo(5000, 50));
+    expect(progress(tester), closeTo(.75, .003));
     stale.completeError(PlatformException(code: 'late'));
     await tester.pump();
     expect(tester.takeException(), isNull);
@@ -1037,6 +1043,203 @@ void main() {
       await _until(tester, () => player.disposed && cleared());
       expect(find.text(t('videoFromStart')), findsNothing);
       expect(find.text(t('retry')), findsOneWidget);
+      await close(tester);
+    },
+  );
+
+  Future<void> startBuffering(WidgetTester tester) async {
+    player.events.add(VideoEvent(eventType: VideoEventType.bufferingStart));
+    player.events.add(
+      VideoEvent(
+        eventType: VideoEventType.isPlayingStateUpdate,
+        isPlaying: false,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+  }
+
+  Future<void> endBuffering(WidgetTester tester) async {
+    player.events.add(VideoEvent(eventType: VideoEventType.bufferingEnd));
+    player.events.add(
+      VideoEvent(
+        eventType: VideoEventType.isPlayingStateUpdate,
+        isPlaying: player.playing,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+  }
+
+  testWidgets('buffered rewind can be paused before the first frame', (
+    tester,
+  ) async {
+    await open(tester, sent: true);
+    await rewind(tester);
+    await startBuffering(tester);
+    await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+    await tester.pump();
+    await endBuffering(tester);
+    final stillPlaying = player.playing;
+    final calls = player.playCalls;
+    await close(tester);
+    expect(stillPlaying, isFalse);
+    expect(calls, 2);
+  });
+
+  testWidgets('buffered rewind stops at focus loss before Android pauses', (
+    tester,
+  ) async {
+    await open(tester);
+    await rewind(tester);
+    await startBuffering(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    await endBuffering(tester);
+    final playedWhileAway = player.playing;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    final calls = player.playCalls;
+    final resumed = player.playing;
+    await close(tester);
+    expect(playedWhileAway, isFalse);
+    expect(resumed, isTrue);
+    expect(calls, 3);
+  });
+
+  testWidgets('buffered rewind resumes after returning from the background', (
+    tester,
+  ) async {
+    await open(tester);
+    await rewind(tester);
+    await startBuffering(tester);
+    leave(tester);
+    await tester.pump();
+    await endBuffering(tester);
+    expect(player.playing, isFalse);
+    returnToApp(tester);
+    await tester.pump();
+    final resumed = player.playing;
+    final calls = player.playCalls;
+    await close(tester);
+    expect(resumed, isTrue);
+    expect(calls, 3);
+    expect(player.position.inMilliseconds, closeTo(5000, 50));
+  });
+
+  testWidgets(
+    'frozen playback after a rewind offers recovery despite successful position reads',
+    (tester) async {
+      await open(tester);
+      await rewind(tester);
+      final initial = player.positionReads;
+      await tester.pump(const Duration(seconds: 9));
+      await tester.pump();
+      expect(player.positionReads, greaterThan(initial + 5));
+      expect(find.text(t('videoTimeout')), findsOneWidget);
+      expect(find.text('Reîncearcă de la 0:05'), findsOneWidget);
+      await retry(tester);
+      expect(player.position.inMilliseconds, closeTo(5000, 50));
+      expect(player.playing, isTrue);
+      await close(tester);
+    },
+  );
+
+  testWidgets('endless buffering after a rewind offers recovery', (
+    tester,
+  ) async {
+    await open(tester);
+    await rewind(tester);
+    await startBuffering(tester);
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pump();
+    expect(find.text(t('videoTimeout')), findsOneWidget);
+    expect(find.text('Reîncearcă de la 0:05'), findsOneWidget);
+    await close(tester);
+  });
+
+  Finder loadingVideo() => find.descendant(
+    of: find.byType(ChatVideoViewer),
+    matching: find.byType(CircularProgressIndicator),
+  );
+
+  testWidgets(
+    'short buffering clears the indicator as soon as playback advances',
+    (tester) async {
+      await open(tester);
+      await rewind(tester);
+      await startBuffering(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(loadingVideo(), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+      expect(loadingVideo(), findsOneWidget);
+      await endBuffering(tester);
+      player.position = const Duration(seconds: 6);
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump();
+      expect(loadingVideo(), findsNothing);
+      expect(player.playCalls, 2);
+      expect(progress(tester), closeTo(.3, .003));
+      await close(tester);
+    },
+  );
+
+  testWidgets(
+    'pausing through the loading indicator survives the whole timeout',
+    (tester) async {
+      await open(tester);
+      await startBuffering(tester);
+      await tester.pump(const Duration(seconds: 3));
+      expect(loadingVideo(), findsOneWidget);
+      await tester.tapAt(tester.getCenter(loadingVideo()));
+      await tester.pump();
+      expect(loadingVideo(), findsNothing);
+      expect(player.playing, isFalse);
+      await tester.pump(const Duration(seconds: 12));
+      await endBuffering(tester);
+      expect(retryButton(), findsNothing);
+      expect(player.playing, isFalse);
+      await close(tester);
+    },
+  );
+
+  testWidgets('a second rewind during buffering pauses the pending playback', (
+    tester,
+  ) async {
+    await open(tester);
+    await rewind(tester);
+    await startBuffering(tester);
+    final gate = player.seekGate = Completer<void>();
+    await tester.tapAt(bar(tester, .65));
+    await tester.pump();
+    expect(player.playing, isFalse);
+    await endBuffering(tester);
+    gate.complete();
+    await tester.pump();
+    expect(player.position.inMilliseconds, closeTo(13000, 50));
+    expect(player.playing, isTrue);
+    expect(player.playCalls, 3);
+    await close(tester);
+  });
+
+  testWidgets(
+    'the progress check is off in the background and after completion',
+    (tester) async {
+      await open(tester);
+      await startBuffering(tester);
+      await tester.pump(const Duration(seconds: 3));
+      leave(tester);
+      await tester.pump(const Duration(seconds: 12));
+      await endBuffering(tester);
+      returnToApp(tester);
+      await tester.pump();
+      expect(retryButton(), findsNothing);
+      expect(player.playing, isTrue);
+      await finish(tester);
+      await tester.pump(const Duration(seconds: 12));
+      expect(retryButton(), findsNothing);
+      expect(loadingVideo(), findsNothing);
+      expect(player.playing, isFalse);
       await close(tester);
     },
   );
