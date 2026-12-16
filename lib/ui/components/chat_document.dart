@@ -87,8 +87,13 @@ class ChatDocuments {
         bytes.length > api.maxFile) {
       throw const FormatException();
     }
+    return saveBytes(att['name'], bytes);
+  }
+
+  static Future<bool> saveBytes(Object? name, Uint8List bytes) async {
+    if (bytes.length > api.maxFile) throw const FormatException();
     return await channel.invokeMethod<bool>('save', {
-          'name': documentName(att['name']),
+          'name': documentName(name),
           'bytes': bytes,
         }) ??
         false;

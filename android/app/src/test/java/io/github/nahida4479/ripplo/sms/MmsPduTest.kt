@@ -17,7 +17,7 @@ class MmsPduTest {
             MmsPdu.notice(notice, 500))
         val msg = MmsPdu.retrieve(retrieve)
         assertEquals("Aă", msg.body)
-        assertArrayEquals(jpeg, msg.photo)
+        assertArrayEquals(jpeg, msg.photos.single())
         assertFalse(msg.partial)
     }
 
@@ -40,20 +40,20 @@ class MmsPduTest {
     @Test fun outgoingBytes() {
         val expected = hex("8c8098") + z("A") + hex("8d9289018197") + z("+4012/TYPE=PLMN") +
             hex("84a30118 04 0c9e85") + z("photo.jpg") + hex("8e") + z("photo.jpg") + jpeg
-        assertArrayEquals(expected, MmsPdu.send("+4012", "", jpeg, "A", expected.size))
-        rejects { MmsPdu.send("+4012", "", jpeg, "A", expected.size - 1) }
-        rejects { MmsPdu.send("123,456", "a", jpeg, "A", 500) }
-        rejects { MmsPdu.send("123", "a".repeat(1001), jpeg, "A", 5000) }
+        assertArrayEquals(expected, MmsPdu.send("+4012", "", listOf(jpeg), "A", expected.size))
+        rejects { MmsPdu.send("+4012", "", listOf(jpeg), "A", expected.size - 1) }
+        rejects { MmsPdu.send("123,456", "a", listOf(jpeg), "A", 500) }
+        rejects { MmsPdu.send("123", "a".repeat(1001), listOf(jpeg), "A", 5000) }
     }
 
     @Test fun longParts() {
         for (n in listOf(127, 128, 16383, 16384, 300000)) {
             val photo = jpeg.copyOf(n)
-            val sent = MmsPdu.send("123", "Bună", photo, "T1", 400000)
+            val sent = MmsPdu.send("123", "Bună", listOf(photo), "T1", 400000)
             sent[1] = 0x84.toByte()
             val received = MmsPdu.retrieve(sent)
             assertEquals("Bună", received.body)
-            assertArrayEquals(photo, received.photo)
+            assertArrayEquals(photo, received.photos.single())
         }
     }
 
@@ -65,5 +65,41 @@ class MmsPduTest {
         assertTrue(MmsPdu.accepted(conf, "ABC"))
         assertFalse(MmsPdu.accepted(conf, "DEF"))
         assertFalse(MmsPdu.accepted(conf.copyOf().apply { this[lastIndex] = -127 }, "ABC"))
+    }
+
+    @Test fun albumOrderAndBudget() {
+        val images = List(5) { jpeg + it.toByte() }
+        val pdu = MmsPdu.send("+4012", "Cinci", images, "Test", 300000)
+        val raw = String(pdu, Charsets.ISO_8859_1)
+        for (i in 2..5) assertTrue(raw.contains("photo-$i.jpg"))
+        rejects { MmsPdu.send("+4012", "Cinci", images, "Test", pdu.size - 1) }
+        val result = MmsPdu.retrieve(pdu.apply { this[1] = 0x84.toByte() })
+        assertEquals("Cinci", result.body)
+        assertFalse(result.partial)
+        assertEquals(5, result.photos.size)
+        images.forEachIndexed { i, image -> assertArrayEquals(image, result.photos[i]) }
+    }
+
+    @Test fun invalidAlbumRejected() {
+        rejects { MmsPdu.send("123", "", emptyList(), "Test", 300000) }
+        rejects { MmsPdu.send("123", "", List(6) { jpeg }, "Test", 300000) }
+        rejects { MmsPdu.send("123", "", listOf(jpeg, hex("00010203")), "Test", 300000) }
+        rejects { MmsPdu.send("123", "", List(2) { jpeg.copyOf(600000) }, "Test", 2000000) }
+    }
+
+    @Test fun incomingJpegPngAndUnsupportedPart() {
+        val data = hex("8c8484a303 01049effd8ffd9 01019d00 0108a089504e470d0a1a0a")
+        val message = MmsPdu.retrieve(data)
+        assertTrue(message.partial)
+        assertEquals(2, message.photos.size)
+        assertArrayEquals(jpeg, message.photos.first())
+        assertArrayEquals(hex("89504e470d0a1a0a"), message.photos.last())
+        rejects { MmsPdu.retrieve(data.copyOf(data.size - 1)) }
+    }
+
+    @Test fun partCountIsBounded() {
+        val message = hex("8c8484a320") + hex("01049effd8ffd9".repeat(32))
+        assertEquals(32, MmsPdu.retrieve(message).photos.size)
+        rejects { MmsPdu.retrieve(message.apply { this[4] = 33 }) }
     }
 }

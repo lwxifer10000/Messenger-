@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/services/native_mms.dart';
 import 'package:ripplo/services/native_sms.dart';
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/ui/components/chat_document.dart';
 import 'package:ripplo/ui/views/mms_view.dart';
 import 'package:ripplo/ui/views/sms_view.dart';
 import 'radio_photo_test.dart' show scene;
@@ -13,6 +14,10 @@ import 'support/pump_screen.dart';
 void main() {
   setUpAll(setUpGoldens);
   final photo = prepareMmsPhoto((bytes: img.encodePng(scene()), limit: 307200));
+  final second = img.encodeJpg(img.flipHorizontal(scene()));
+  final png = img.encodePng(scene());
+  late List<Uint8List?> selection;
+  bool? export;
   const now = 1768465620000;
   const number = '+40700000000';
   const access = {
@@ -36,6 +41,13 @@ void main() {
   setUp(() {
     service = NativeSms();
     calls.clear();
+    export = null;
+    selection = [photo, second, photo, second, photo];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ChatDocuments.channel, (c) async {
+          calls.add(c);
+          return export;
+        });
     locale.value = 'ro';
     limit = 307200;
     messages = [
@@ -57,7 +69,7 @@ void main() {
         'size': 126000,
         'state': 'accepted',
         'body': 'Am ajuns la lac.',
-        'photo': true,
+        'photos': 1,
       },
     ];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -66,7 +78,7 @@ void main() {
           return switch (c.method) {
             'mmsList' => messages,
             'mmsLimit' => limit,
-            'mmsPhoto' => photo,
+            'mmsPhoto' => c.arguments['index'] == 1 ? png : photo,
             'status' => access,
             'list' || 'pinned' => [],
             _ => null,
@@ -74,6 +86,8 @@ void main() {
         });
   });
   tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ChatDocuments.channel, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(NativeSms.channel, null);
   });
@@ -89,7 +103,7 @@ void main() {
         access: SmsAccess(access),
         onBack: () {},
         initialAddress: editor ? number : null,
-        pickPhoto: (_) async => photo,
+        pickPhoto: (_) async => selection.removeAt(0),
       ),
       theme: theme,
       nowMs: now,
@@ -172,7 +186,7 @@ void main() {
       'address': number,
       'sim': 43,
       'body': 'Am ajuns la lac.',
-      'photo': photo,
+      'photos': [photo],
     });
     expect(ops('send'), isEmpty);
   });
@@ -184,7 +198,12 @@ void main() {
       await tap(tester, t('mmsAdd'));
       await tester.runAsync(() async {
         await precacheImage(
-          ResizeImage(MemoryImage(photo), width: 900),
+          ResizeImage(
+            MemoryImage(photo),
+            width: 900,
+            height: 1200,
+            policy: ResizeImagePolicy.fit,
+          ),
           tester.element(find.byType(MmsView)),
         );
       });
@@ -241,6 +260,158 @@ void main() {
       await tap(tester, t('mmsPermission'));
       expect(ops('mmsReceive').length, 1);
       expect(ops('mmsDownload'), isEmpty);
+    },
+  );
+
+  test(
+    'album fits a shared byte limit and retains the original selections',
+    () {
+      final tiny = img.encodeJpg(img.Image(width: 16, height: 16));
+      final entries = [photo, tiny, second];
+      final bytes = albumBytes(entries);
+      final limit = bytes + mmsReserve - 100;
+      final fitted = fitMmsPhotos((photos: entries, limit: limit));
+      expect(fitted, hasLength(3));
+      expect(fitted[1], same(tiny));
+      expect(albumBytes(fitted) + mmsReserve, lessThanOrEqualTo(limit));
+      expect(albumBytes(entries), bytes);
+      expect(fitMmsPhotos((photos: entries, limit: 307200)), entries);
+      expect(
+        () => fitMmsPhotos((photos: List.filled(6, photo), limit: 307200)),
+        throwsFormatException,
+      );
+      expect(
+        () => fitMmsPhotos((photos: entries, limit: mmsReserve + 2)),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets(
+    'review album, select a thumbnail, remove or replace, send once',
+    (tester) async {
+      await start(tester, editor: true);
+      await tap(tester, t('mmsAdd'));
+      await tap(tester, t('mmsAnother'));
+      expect(ops('mmsSend'), isEmpty);
+      await tester.runAsync(() async {
+        for (final image in [photo, second]) {
+          for (final wide in [false, true]) {
+            await precacheImage(
+              ResizeImage(
+                MemoryImage(image),
+                width: wide ? 900 : 120,
+                height: wide ? 1200 : 120,
+                policy: ResizeImagePolicy.fit,
+              ),
+              tester.element(find.byType(MmsView)),
+            );
+          }
+        }
+      });
+      await tester.pumpAndSettle();
+      await expectGolden(tester, 'messenger', 'mms-album', Brightness.dark);
+      final first = find.bySemanticsLabel(t('mmsIndex', {'i': 1, 'n': 2}));
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      await tap(tester, t('mmsDrop'));
+      await tap(tester, t('mmsAnother'));
+      await tap(tester, t('mmsReplace'));
+      await tap(tester, t('mmsReview'));
+      expect(ops('mmsSend'), isEmpty);
+      await tap(tester, t('mmsSend'));
+      expect(ops('mmsSend').single.arguments['photos'], [second, second]);
+      expect(ops('send'), isEmpty);
+    },
+  );
+
+  testWidgets('five-photo maximum and cancellation preserve the album', (
+    tester,
+  ) async {
+    selection.insert(1, null);
+    await start(tester, editor: true);
+    await tap(tester, t('mmsAdd'));
+    await tap(tester, t('mmsAnother'));
+    expect(
+      find.text(t('mmsPhoto', {'n': (photo.length + 1023) ~/ 1024})),
+      findsOneWidget,
+    );
+    for (var i = 1; i < 5; i++) {
+      await tap(tester, t('mmsAnother'));
+    }
+    expect(find.text(t('mmsAnother')), findsNothing);
+    await tap(tester, t('mmsReview'));
+    await tap(tester, t('cancel'));
+    expect(ops('mmsSend'), isEmpty);
+    await tap(tester, t('mmsReview'));
+    await tap(tester, t('mmsSend'));
+    expect(ops('mmsSend').single.arguments['photos'], [
+      photo,
+      second,
+      photo,
+      second,
+      photo,
+    ]);
+  });
+
+  testWidgets('viewer loads one photo at a time and exports only on request', (
+    tester,
+  ) async {
+    messages.last['photos'] = 2;
+    messages.last['state'] = 'received';
+    await start(tester, theme: Brightness.light);
+    expect(ops('mmsPhoto'), isEmpty);
+    await tap(tester, t('mmsAlbum', {'n': 2}));
+    expect(ops('mmsPhoto').single.arguments, {'id': 'b', 'index': 0});
+    await tap(tester, t('mmsNext'));
+    expect(ops('mmsPhoto').last.arguments, {'id': 'b', 'index': 1});
+    expect(ops('save'), isEmpty);
+    await tester.runAsync(() async {
+      await precacheImage(
+        ResizeImage(
+          MemoryImage(png),
+          width: 900,
+          height: 1200,
+          policy: ResizeImagePolicy.fit,
+        ),
+        tester.element(find.byType(MmsView)),
+      );
+    });
+    await tester.pumpAndSettle();
+    await expectGolden(tester, 'messenger', 'mms-gallery', Brightness.light);
+    await tap(tester, t('documentSave'));
+    expect(ops('save').single.arguments, {
+      'bytes': png,
+      'name': 'MMS-${now - 600000}-2.png',
+    });
+    expect(find.text(t('documentSaved')), findsNothing);
+    await tap(tester, t('mmsPrev'));
+    export = true;
+    await tap(tester, t('documentSave'));
+    expect(ops('save').last.arguments, {
+      'bytes': photo,
+      'name': 'MMS-${now - 600000}-1.jpg',
+    });
+    expect(find.text(t('documentSaved')), findsOneWidget);
+    expect(ops('mmsSend'), isEmpty);
+    expect(ops('mmsDownload'), isEmpty);
+  });
+
+  testWidgets(
+    'unavailable SIM preserves previews and allows returning to first SIM',
+    (tester) async {
+      await start(tester, editor: true);
+      await tap(tester, t('mmsAdd'));
+      limit = 0;
+      await tap(tester, 'SIM 2');
+      expect(find.text(t('mmsSim')), findsOneWidget);
+      expect(ops('mmsSend'), isEmpty);
+      limit = 307200;
+      await tap(tester, 'SIM 1');
+      await tap(tester, t('mmsReview'));
+      await tap(tester, t('mmsSend'));
+      expect(ops('mmsSend').single.arguments['photos'], [photo]);
+      expect(ops('mmsSend').single.arguments['sim'], 7);
     },
   );
 }

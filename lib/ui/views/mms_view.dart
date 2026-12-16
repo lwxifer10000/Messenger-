@@ -7,6 +7,8 @@ import '../../services/native_sms.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
 import '../components/sim_tools.dart';
+import '../components/chat_document.dart';
+import '../../util/radio_photo.dart' show originalMime;
 import 'chat_list_view.dart';
 
 Future<Uint8List?> _pickPhoto(int limit) async {
@@ -53,7 +55,12 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
   int limit = 0, count = 30, generation = 0, revision = 0;
   bool busy = false, composing = false;
   String? issue;
-  Uint8List? image, opened;
+  List<Uint8List> originals = [], photos = [];
+  int selected = 0, viewing = 0;
+  Uint8List? opened;
+  String? exportStatus;
+  bool get fits =>
+      photos.isNotEmpty && albumBytes(photos) + mmsReserve <= limit;
   MmsRow? target;
   _Sheet? sheet;
   Timer? timer;
@@ -150,7 +157,8 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
     address.text = widget.initialAddress ?? '';
     body.clear();
     issue = null;
-    image = null;
+    originals = photos = [];
+    selected = 0;
     choose(widget.initialSim ?? widget.access.preferred);
   }
 
@@ -169,15 +177,87 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
       max = 0;
     }
     if (!mounted || version != revision) return;
+    if (max == 0) {
+      setState(() => issue = 'mmsSim');
+      return;
+    }
+    await fit(originals, selected, max, version);
+  }
+
+  Future<void> fit(
+    List<Uint8List> next,
+    int index,
+    int max,
+    int version,
+  ) async {
+    List<Uint8List> ready;
+    try {
+      ready = albumBytes(next) + mmsReserve <= max
+          ? next
+          : await compute(fitMmsPhotos, (photos: next, limit: max));
+    } catch (_) {
+      // Retain every selection so the user can remove one or change SIM.
+      ready = next;
+    }
+    if (!mounted || version != revision) return;
     setState(() {
       limit = max;
-      if (max == 0) issue = 'mmsSim';
-      if (image != null && image!.length + 4096 > max) {
-        image = null;
-        if (max > 0) issue = 'mmsTooBig';
-      }
+      selected = index;
+      originals = next;
+      photos = ready;
+      issue = next.isNotEmpty && !fits ? 'mmsFit' : null;
     });
   }
+
+  Future<void> pick({bool replace = false}) => action(() async {
+    final stamp = revision;
+    if (limit <= 0 || (!replace && originals.length >= maxMmsPhotos)) return;
+    final photo = await widget.pickPhoto(limit);
+    if (!mounted || stamp != revision || photo == null) return;
+    final next = [...originals];
+    if (replace) {
+      next[selected] = photo;
+    } else {
+      next.add(photo);
+    }
+    await fit(next, replace ? selected : next.length - 1, limit, stamp);
+  }, 'mmsPhotoError');
+
+  Future<void> remove() => action(() async {
+    final next = [...originals]..removeAt(selected);
+    await fit(
+      next,
+      next.isEmpty ? 0 : selected.clamp(0, next.length - 1),
+      limit,
+      revision,
+    );
+  });
+
+  Future<void> view(MmsRow row, int index) => action(() async {
+    if (index < 0 || index >= row.photos) return;
+    final data = await api.mmsPhoto(row.id, index);
+    if (!mounted) return;
+    if (data == null) throw const FormatException();
+    opened = data;
+    viewing = index;
+    exportStatus = null;
+    show(_Sheet.photo, row);
+  }, 'mmsPhotoError');
+
+  Future<void> savePhoto() => action(() async {
+    final data = opened!;
+    setState(() => exportStatus = null);
+    try {
+      final ext = originalMime(data) == 'image/jpeg' ? 'jpg' : 'png';
+      final saved = await ChatDocuments.saveBytes(
+        'MMS-${target!.date}-${viewing + 1}.$ext',
+        data,
+      );
+      if (mounted && saved) setState(() => exportStatus = 'documentSaved');
+    } catch (_) {
+      if (mounted) setState(() => exportStatus = 'saveFailed');
+    }
+  });
 
   void closeEditor() {
     revision++;
@@ -185,7 +265,8 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
       composing = false;
       sheet = null;
       issue = null;
-      image = null;
+      originals = photos = [];
+      selected = 0;
       body.clear();
       address.clear();
     });
@@ -199,7 +280,7 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
         target = null;
         opened = null;
       });
-    } else if (composing && (image != null || body.text.isNotEmpty)) {
+    } else if (composing && (photos.isNotEmpty || body.text.isNotEmpty)) {
       show(_Sheet.discard);
     } else if (composing && widget.initialAddress == null) {
       closeEditor();
@@ -213,6 +294,7 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
     setState(() {
       issue = null;
       sheet = mode;
+      if (mode != _Sheet.photo) opened = null;
       target = item;
     });
   }
@@ -228,15 +310,134 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
   String sender(MmsRow row) =>
       row.address.isEmpty ? t('smsUnknown') : row.address;
 
-  Widget preview(Uint8List bytes, double height) => ClipRRect(
-    borderRadius: BorderRadius.circular(14),
-    child: Image.memory(
-      bytes,
+  Widget preview(Uint8List bytes, double height, {bool zoom = false}) {
+    final image = Image(
+      image: ResizeImage(
+        MemoryImage(bytes),
+        width: 900,
+        height: 1200,
+        policy: ResizeImagePolicy.fit,
+      ),
       fit: BoxFit.contain,
+      width: double.infinity,
       height: height,
-      cacheWidth: 900,
       errorBuilder: (_, _, _) =>
           RHint(t('mmsPhotoError'), color: context.rc.warn),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: zoom
+          ? InteractiveViewer(key: ValueKey(viewing), child: image)
+          : image,
+    );
+  }
+
+  String position(int index, int total) =>
+      t('mmsIndex', {'i': index + 1, 'n': total});
+  String get summary => photos.length == 1
+      ? t('mmsPhoto', {'n': (photos.first.length + 1023) ~/ 1024})
+      : t('mmsAlbumSize', {
+          'n': photos.length,
+          'size': size(albumBytes(photos)),
+        });
+
+  Widget album(double height) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      preview(photos[selected], height),
+      if (photos.length > 1) ...[
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          alignment: WrapAlignment.center,
+          children: [
+            for (var i = 0; i < photos.length; i++)
+              Pressable(
+                radius: 12,
+                label: position(i, photos.length),
+                selected: selected == i,
+                onTap: busy ? null : () => setState(() => selected = i),
+                builder: (context, pressed) => Container(
+                  width: 48,
+                  height: 48,
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      width: 2,
+                      color: selected == i || pressed
+                          ? context.rc.accent
+                          : context.rc.border,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image(
+                      image: ResizeImage(
+                        MemoryImage(photos[i]),
+                        width: 120,
+                        height: 120,
+                        policy: ResizeImagePolicy.fit,
+                      ),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+      const SizedBox(height: 8),
+      RHint(summary),
+    ],
+  );
+
+  Widget viewer(MmsRow row) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: gapped(
+      [
+        RLabel(position(viewing, row.photos)),
+        preview(opened!, 256, zoom: true),
+        if (row.photos > 1)
+          Row(
+            children: [
+              Expanded(
+                child: RBtn(
+                  text: t('mmsPrev'),
+                  sm: true,
+                  kind: RBtnKind.ghost,
+                  onTap: busy || viewing == 0
+                      ? null
+                      : () => view(row, viewing - 1),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: RBtn(
+                  text: t('mmsNext'),
+                  sm: true,
+                  kind: RBtnKind.ghost,
+                  onTap: busy || viewing + 1 == row.photos
+                      ? null
+                      : () => view(row, viewing + 1),
+                ),
+              ),
+            ],
+          ),
+        RHint(t('mmsExportHint')),
+        RBtn(text: t('documentSave'), onTap: busy ? null : savePhoto),
+        if (exportStatus != null)
+          RHint(
+            t(exportStatus!),
+            color: exportStatus == 'saveFailed'
+                ? context.rc.danger
+                : context.rc.accent,
+          ),
+      ],
+      8,
+      vertical: true,
     ),
   );
 
@@ -299,24 +500,40 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
       ),
       panel(
         children: [
-          if (image != null) ...[
-            preview(image!, 190),
-            RHint(t('mmsPhoto', {'n': (image!.length + 1023) ~/ 1024})),
+          if (photos.isNotEmpty) ...[
+            album(164),
+            Row(
+              children: [
+                Expanded(
+                  child: RBtn(
+                    text: t('mmsReplace'),
+                    sm: true,
+                    kind: RBtnKind.ghost,
+                    onTap: busy || limit == 0
+                        ? null
+                        : () => pick(replace: true),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: RBtn(
+                    text: t('mmsDrop'),
+                    sm: true,
+                    kind: RBtnKind.danger,
+                    onTap: busy || limit == 0 ? null : remove,
+                  ),
+                ),
+              ],
+            ),
           ],
-          RBtn(
-            text: t(image == null ? 'mmsAdd' : 'mmsReplace'),
-            icon: LucideIcons.plus,
-            kind: RBtnKind.ghost,
-            onTap: busy || limit <= 0
-                ? null
-                : () => action(() async {
-                    final version = revision;
-                    final photo = await widget.pickPhoto(limit);
-                    if (mounted && version == revision && photo != null) {
-                      setState(() => image = photo);
-                    }
-                  }, 'mmsPhotoError'),
-          ),
+          if (photos.length < maxMmsPhotos)
+            RBtn(
+              text: t(photos.isEmpty ? 'mmsAdd' : 'mmsAnother'),
+              icon: LucideIcons.plus,
+              kind: RBtnKind.ghost,
+              onTap: busy || limit == 0 ? null : pick,
+            ),
+          if (photos.isEmpty) RHint(t('mmsMax')),
           RHint(t('mmsCompress')),
           RField(
             controller: body,
@@ -332,7 +549,7 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
       RBtn(
         text: t('mmsReview'),
         icon: LucideIcons.send,
-        onTap: busy || image == null || limit == 0
+        onTap: busy || !fits
             ? null
             : () {
                 if (normalizePhone(address.text) == null) {
@@ -407,21 +624,15 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
                   onTap: busy ? null : () => checkDownload(row),
                 ),
               ),
-            if (row.photo)
+            if (row.photos > 0)
               Expanded(
                 child: RBtn(
-                  text: t('mmsOpen'),
+                  text: row.photos == 1
+                      ? t('mmsOpen')
+                      : t('mmsAlbum', {'n': row.photos}),
                   sm: true,
                   kind: RBtnKind.ghost,
-                  onTap: busy
-                      ? null
-                      : () => action(() async {
-                          final data = await api.mmsPhoto(row.id);
-                          if (!mounted) return;
-                          if (data == null) throw const FormatException();
-                          opened = data;
-                          show(_Sheet.photo, row);
-                        }),
+                  onTap: busy ? null : () => view(row, 0),
                 ),
               ),
             const SizedBox(width: 8),
@@ -494,7 +705,7 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
           normalizePhone(address.text)!,
           sim!,
           body.text,
-          image!,
+          photos,
         );
         if (mounted) closeEditor();
       case _Sheet.download:
@@ -524,7 +735,7 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
       _Sheet.download => ('mmsAsk', 'mmsDownload'),
       _Sheet.delete => ('mmsRemove', 'delete'),
       _Sheet.discard => ('mmsDiscard', 'smsDiscardYes'),
-      _Sheet.photo => ('mmsOpen', 'back'),
+      _Sheet.photo => ('mmsTitle', 'back'),
     };
     final sending = mode == _Sheet.send;
     final downloading = mode == _Sheet.download;
@@ -537,8 +748,7 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
           panel(
             children: [
               RLabel('${normalizePhone(address.text)} · ${simName(sim!)}'),
-              preview(image!, 160),
-              RHint(t('mmsPhoto', {'n': (image!.length + 1023) ~/ 1024})),
+              album(152),
               if (body.text.isNotEmpty)
                 Text(body.text, style: rs(context, RipploText.body)),
             ],
@@ -549,7 +759,7 @@ class _MmsViewState extends State<MmsView> with WidgetsBindingObserver {
               RLabel(sender(row)),
               RHint('${size(row.size)} · ${simName(row.sim)}'),
               if (downloading) ...[RLabel(row.host), RHint(t('mmsTrust'))],
-              if (opened != null) preview(opened!, 380),
+              if (mode == _Sheet.photo && opened != null) viewer(row),
             ],
           ),
         if (sending || downloading) RHint(t('mmsCost'), color: context.rc.warn),

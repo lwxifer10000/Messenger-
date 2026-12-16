@@ -31,12 +31,34 @@ internal object MmsStore {
     }
     private fun db(ctx: Context): SQLiteDatabase {
         val db = SQLiteDatabase.openOrCreateDatabase(File(ctx.noBackupFilesDir, "mms.db"), null)
+        db.setForeignKeyConstraintsEnabled(true)
         db.execSQL("""CREATE TABLE IF NOT EXISTS messages (
             id TEXT PRIMARY KEY, address TEXT NOT NULL, sim INTEGER NOT NULL,
             date INTEGER NOT NULL, size INTEGER NOT NULL, state TEXT NOT NULL,
             body TEXT DEFAULT '', photo BLOB, location TEXT, expires INTEGER DEFAULT 0,
             token TEXT UNIQUE, started INTEGER, partial INTEGER DEFAULT 0)""")
+        // The first photo stays in messages.photo so 0.66.7 needs no data migration.
+        db.execSQL("""CREATE TABLE IF NOT EXISTS extra_photos (
+            message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL CHECK(position > 0), photo BLOB NOT NULL,
+            PRIMARY KEY(message, position))""")
         return db
+    }
+
+    private inline fun SQLiteDatabase.atomic(block: () -> Unit) {
+        beginTransaction()
+        try {
+            block()
+            setTransactionSuccessful()
+        } finally { endTransaction() }
+    }
+
+    private fun SQLiteDatabase.storeExtras(id: String, images: List<ByteArray>) {
+        for (i in 1 until images.size) {
+            insertOrThrow("extra_photos", null, ContentValues().apply {
+                put("message", id); put("position", i); put("photo", images[i])
+            })
+        }
     }
     private fun limit(manager: SmsManager): Int {
         val config = manager.carrierConfigValues
@@ -92,12 +114,14 @@ internal object MmsStore {
             db.execSQL("""UPDATE messages SET state='expired', location=NULL
                 WHERE token IS NULL AND location IS NOT NULL AND expires<=?""", arrayOf(now))
             db.rawQuery("""SELECT id,address,sim,date,size,state,body,photo IS NOT NULL,
-                location,expires,partial FROM messages ORDER BY date DESC,rowid DESC LIMIT ?""",
+                location,expires,partial,
+                (SELECT COUNT(*) FROM extra_photos p WHERE p.message=messages.id)
+                FROM messages ORDER BY date DESC,rowid DESC LIMIT ?""",
                 arrayOf(count.coerceIn(1, 1000).toString())).use { c ->
                 while (c.moveToNext()) rows.add(mapOf(
                     "id" to c.getString(0), "address" to c.getString(1), "sim" to c.getInt(2),
                     "date" to c.getLong(3), "size" to c.getLong(4), "state" to c.getString(5),
-                    "body" to c.getString(6), "photo" to (c.getInt(7) != 0),
+                    "body" to c.getString(6), "photos" to (c.getInt(7) + c.getInt(11)),
                     "host" to if (c.isNull(8)) "" else MmsPdu.host(c.getString(8)),
                     "expires" to c.getLong(9), "partial" to (c.getInt(10) != 0)
                 ))
@@ -107,10 +131,14 @@ internal object MmsStore {
         return rows
     }
 
-    fun photo(ctx: Context, id: String): ByteArray {
+    fun photo(ctx: Context, id: String, index: Int): ByteArray {
+        require(index in 0 until MmsPdu.MAX_PARTS)
         check(SmsStore.ready(ctx))
         return db(ctx).use { db ->
-            db.rawQuery("SELECT photo FROM messages WHERE id=?", arrayOf(id)).use {
+            val cursor = if (index == 0) db.rawQuery("SELECT photo FROM messages WHERE id=?", arrayOf(id))
+                else db.rawQuery("SELECT photo FROM extra_photos WHERE message=? AND position=?",
+                    arrayOf(id, index.toString()))
+            cursor.use {
                 check(it.moveToFirst() && !it.isNull(0) && SmsStore.ready(ctx))
                 it.getBlob(0)
             }
@@ -123,19 +151,22 @@ internal object MmsStore {
         changed(ctx)
     }
 
-    fun send(ctx: Context, address: String, body: String, sim: Int, image: ByteArray) {
+    fun send(ctx: Context, address: String, body: String, sim: Int, images: List<ByteArray>) {
         val manager = SmsStore.manager(ctx, sim)
         val token = UUID.randomUUID().toString()
         val number = requireNotNull(SimInput.number(address))
-        require(validImage(image))
-        val pdu = MmsPdu.send(number, body, image, token, limit(manager))
+        val pdu = MmsPdu.send(number, body, images, token, limit(manager))
+        require(images.all(::validImage))
         db(ctx).use { db ->
             val now = System.currentTimeMillis()
-            db.insertOrThrow("messages", null, ContentValues().apply {
-                put("id", token); put("token", token); put("address", number); put("sim", sim)
-                put("date", now); put("started", now); put("state", "sending")
-                put("size", pdu.size); put("body", body); put("photo", image)
-            })
+            db.atomic {
+                db.insertOrThrow("messages", null, ContentValues().apply {
+                    put("id", token); put("token", token); put("address", number); put("sim", sim)
+                    put("date", now); put("started", now); put("state", "sending")
+                    put("size", pdu.size); put("body", body); put("photo", images.first())
+                })
+                db.storeExtras(token, images)
+            }
             transfer(ctx, db, token, manager, null, pdu)
         }
     }
@@ -189,25 +220,26 @@ internal object MmsStore {
         val file = cache(ctx, token)
         try {
             db(ctx).use { db ->
-                val incoming = db.rawQuery("SELECT state FROM messages WHERE token=?", arrayOf(token)).use {
+                val (id, incoming) = db.rawQuery("SELECT id,state FROM messages WHERE token=?", arrayOf(token)).use {
                     if (!it.moveToFirst()) return
-                    it.getString(0) == "downloading"
+                    it.getString(0) to (it.getString(1) == "downloading")
                 }
                 try {
                     check(ok && SmsStore.ready(ctx))
                     val values = ContentValues().apply { putNull("token") }
+                    var images = emptyList<ByteArray>()
                     if (incoming) {
                         require(file.length() in 1..MmsPdu.MAX.toLong())
                         val bytes = file.readBytes()
                         val msg = MmsPdu.retrieve(bytes)
-                        val photo = msg.photo?.takeIf(::validImage)
-                        check(photo != null || msg.body.isNotBlank())
+                        images = msg.photos.filter(::validImage)
+                        check(images.isNotEmpty() || msg.body.isNotBlank())
                         values.put("state", "received")
                         if (msg.sender.isNotBlank()) values.put("address", msg.sender)
                         values.put("size", bytes.size)
                         values.put("body", msg.body)
-                        values.put("partial", msg.partial || (msg.photo != null && photo == null))
-                        values.put("photo", photo)
+                        values.put("partial", msg.partial || images.size != msg.photos.size)
+                        values.put("photo", images.firstOrNull())
                         values.putNull("location")
                     } else {
                         values.put("state", when {
@@ -216,7 +248,10 @@ internal object MmsStore {
                             else -> "unknown"
                         })
                     }
-                    db.update("messages", values, "token=?", arrayOf(token))
+                    db.atomic {
+                        check(db.update("messages", values, "token=?", arrayOf(token)) == 1)
+                        db.storeExtras(id, images)
+                    }
                 } catch (_: Exception) { fail(db, token) }
             }
         } finally { file.delete(); changed(ctx) }

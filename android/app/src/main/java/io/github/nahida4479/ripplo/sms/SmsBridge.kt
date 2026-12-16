@@ -227,11 +227,12 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
                         val value: Any = when (call.method) {
                             "mmsLimit" -> MmsStore.limit(ctx, sub)
                             "mmsList" -> MmsStore.list(ctx, number("count").toInt())
-                            "mmsPhoto" -> MmsStore.photo(ctx, call.argument<String>("id").orEmpty())
+                            "mmsPhoto" -> MmsStore.photo(ctx, call.argument<String>("id").orEmpty(),
+                                number("index").toInt())
                             "mmsDelete" -> { MmsStore.remove(ctx, call.argument<String>("id").orEmpty()); true }
                             "mmsDownload" -> { MmsStore.download(ctx, call.argument<String>("id").orEmpty(), sub); true }
                             "mmsSend" -> {
-                                MmsStore.send(ctx, address, body, sub, requireNotNull(call.argument<ByteArray>("photo")))
+                                MmsStore.send(ctx, address, body, sub, requireNotNull(call.argument<List<ByteArray>>("photos")))
                                 true
                             }
                             "status" -> SmsStore.status(ctx)

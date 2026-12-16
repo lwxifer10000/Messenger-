@@ -7,8 +7,10 @@ import java.net.URI
 /** Bounded subset of OMA MMS Encapsulation and WSP. No networking or SMIL execution. */
 internal object MmsPdu {
     const val MAX = 1024 * 1024
+    const val MAX_OUTGOING_PHOTOS = 5
+    const val MAX_PARTS = 32
     data class Notice(val sender: String, val url: String, val size: Long, val expires: Long)
-    data class Message(val sender: String, val body: String, val photo: ByteArray?, val partial: Boolean)
+    data class Message(val sender: String, val body: String, val photos: List<ByteArray>, val partial: Boolean)
 
     private fun ByteArrayOutputStream.uint(value: Int) {
         require(value in 0..MAX)
@@ -22,10 +24,12 @@ internal object MmsPdu {
         write(0)
     }
 
-    fun send(to: String, body: String, jpeg: ByteArray, transaction: String, limit: Int): ByteArray {
+    fun send(to: String, body: String, photos: List<ByteArray>, transaction: String, limit: Int): ByteArray {
         val number = requireNotNull(SimInput.number(to))
         require(SimInput.body(body) && transaction.matches(Regex("[a-zA-Z0-9-]{1,48}")))
-        require(jpeg.size in 4..MAX && jpeg[0] == (-1).toByte() && jpeg[1] == (-40).toByte())
+        require(photos.size in 1..MAX_OUTGOING_PHOTOS)
+        require(photos.all { it.size in 4..MAX && it[0] == (-1).toByte() && it[1] == (-40).toByte() })
+        require(photos.sumOf { it.size } <= minOf(MAX, limit))
         val out = ByteArrayOutputStream()
         fun part(type: Int, name: String, data: ByteArray) {
             val header = ByteArrayOutputStream().apply {
@@ -47,9 +51,13 @@ internal object MmsPdu {
             write(0x89); write(1); write(0x81) // MMSC inserts From
             write(0x97); ascii("$number/TYPE=PLMN")
             write(0x84); write(0xa3) // application/vnd.wap.multipart.mixed
-            uint(if (body.isBlank()) 1 else 2)
+            uint(photos.size + if (body.isBlank()) 0 else 1)
             if (body.isNotBlank()) part(0x83, "text.txt", body.toByteArray())
-            part(0x9e, "photo.jpg", jpeg)
+            photos.forEachIndexed { index, jpeg ->
+                // Keep the original single-photo layout. Receivers use the location to identify parts.
+                val name = if (index == 0) "photo.jpg" else "photo-${index + 1}.jpg"
+                part(0x9e, name, jpeg)
+            }
         }
         require(out.size() <= minOf(MAX, limit))
         return out.toByteArray()
@@ -200,18 +208,18 @@ internal object MmsPdu {
         val h = r.headers(0x84)
         val texts = mutableListOf<String>()
         if (h.subject.isNotBlank()) texts.add(h.subject)
-        var image: ByteArray? = null
+        val images = mutableListOf<ByteArray>()
         var partial = false
         fun part(type: Int, p: Reader) {
             when {
                 type == 0x83 && p.left <= 16384 -> texts.add(String(data, p.pos, p.left, Charsets.UTF_8).trimEnd('\u0000'))
-                type in setOf(0x9e, 0xa0) && image == null -> image = data.copyOfRange(p.pos, p.end)
+                type == 0x9e || type == 0xa0 -> images.add(data.copyOfRange(p.pos, p.end))
                 type != SMIL -> partial = true
             }
         }
         if (h.media == 0xa3 || h.media == 0xb3) {
             val count = r.uint()
-            require(count in 1..32)
+            require(count in 1..MAX_PARTS)
             repeat(count) {
                 val header = r.uint()
                 val length = r.uint()
@@ -219,8 +227,8 @@ internal object MmsPdu {
             }
             require(r.left == 0)
         } else part(h.media, r)
-        require(image != null || texts.isNotEmpty())
+        require(images.isNotEmpty() || texts.isNotEmpty())
         val body = texts.joinToString("\n")
-        return Message(h.sender, body.take(16384), image, partial || body.length > 16384)
+        return Message(h.sender, body.take(16384), images, partial || body.length > 16384)
     }
 }
