@@ -30,7 +30,7 @@ void main() {
           scene: s,
         );
         if (name == 'newchat-group') {
-          await tester.enterText(find.byType(TextField).last, 'Trip crew');
+          await tester.enterText(find.descendant(of: find.byType(NewChatSheet), matching: find.byType(TextField)).first, 'Trip crew');
           final sheet = find.byType(NewChatSheet);
           await tester.tap(
             find.descendant(of: sheet, matching: find.text('Bob')),

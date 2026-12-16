@@ -201,14 +201,66 @@ class Db {
   Future<List<String>> keysByPrefix(String store, String prefix) =>
       _raw.keys(store, prefix: prefix);
 
-  Future<void> putMsg(Map<String, Object?> m) => putBin(
-    'messages',
-    m['id'] as String,
-    utf8(jsonEncode(m)),
-    idx: m['chatId'] as String?,
-  );
+  // Keep the write order for each message even when vault operations finish
+  // out of order. An index never contains the message or its recipient.
+  final _writes = <String, Future<void>>{};
+  static const _prefix = 'outbox';
+  Future<void> _ordered(String id, Future<void> Function() task) {
+    final previous = _writes[id] ?? Future<void>.value();
+    final next = previous.then((_) => task(), onError: (Object _) => task());
+    _writes[id] = next;
+    return next.whenComplete(() {
+      if (identical(_writes[id], next)) _writes.remove(id);
+    });
+  }
+
+  static bool _pending(Map m) =>
+      m['from'] == 'me' &&
+      m['unsent'] != true &&
+      const {
+        'encrypting',
+        'sending',
+        'out_of_range',
+        'failed',
+      }.contains(m['status']) &&
+      m['undelivered'] is List &&
+      (m['undelivered'] as List).isNotEmpty;
+
+  Future<void> putMsg(Map<String, Object?> m) {
+    final id = m['id'] as String;
+    final bytes = utf8(jsonEncode(m));
+    final pending = _pending(m);
+    return _ordered(id, () async {
+      if (pending) await put('kv', '$_prefix/$id', true);
+      await putBin('messages', id, bytes, idx: m['chatId'] as String?);
+      if (!pending && m['from'] == 'me') await del('kv', '$_prefix/$id');
+    });
+  }
+
+  Future<void> waitForMessage(String id) async {
+    await _writes[id];
+  }
+
+  Future<List<Map<String, dynamic>>> pendingMessages({
+    bool reset = false,
+  }) async {
+    await Future.wait(_writes.values.toList());
+    final rows = <Map<String, dynamic>>[];
+    for (final key in await keysByPrefix('kv', _prefix)) {
+      final id = key.substring(_prefix.length + 1);
+      final row = reset ? null : await get('messages', id);
+      if (row is Map<String, dynamic> && row['id'] == id && _pending(row)) {
+        rows.add(row);
+      } else {
+        await del('kv', key);
+      }
+    }
+    rows.sort((a, b) => (a['ts'] as int).compareTo(b['ts'] as int));
+    return rows;
+  }
 
   Future<List<Map<String, Object?>>> msgs(String chatId) async {
+    await Future.wait(_writes.values.toList());
     final list = await Future.wait([
       for (final (id, v) in await _raw.byIdx(chatId))
         _vault
@@ -226,9 +278,15 @@ class Db {
     return [for (final i in order) list[i]];
   }
 
-  Future<void> delMsg(String id) => _raw.del('messages', id);
+  Future<void> delMsg(String id) => _ordered(id, () async {
+    await _raw.del('messages', id);
+    await del('kv', '$_prefix/$id');
+  });
 
-  Future<void> close() => _raw.close();
+  Future<void> close() async {
+    await Future.wait(_writes.values.toList());
+    await _raw.close();
+  }
 }
 
 Future<Db> openDb(String name, Vault vault, Mesh mesh, {RawStore? raw}) async =>

@@ -3,7 +3,7 @@ import '../util/js_compat.dart' as js;
 import 'messenger_core.dart';
 import 'app_state.dart';
 
-export 'messenger_core.dart' show maxText, maxFile;
+export 'messenger_core.dart' show maxText, maxFile, maxGroup;
 
 const _devProfile = String.fromEnvironment('RIPPLO_PROFILE');
 

@@ -118,7 +118,10 @@ mixin _Msgs on _Base {
       'id': mine ? m.id : cut(m.id, m.id.indexOf('.') + 1),
       'who': mine ? me.id : m.from,
       'mid': m.id,
-      if (truthy(text)) 'text': cut(text!, 0, reText),
+      if (truthy(text))
+        'text': meshPixels(text) == null
+            ? cut(text!, 0, reText)
+            : t('meshPhoto'),
       if (att != null) 'kind': att.kind,
     };
   }
@@ -166,7 +169,12 @@ mixin _Msgs on _Base {
   Future<void> queueDevLog(String to, String text) async {
     final c = contactOf(to);
     if (c == null || truthy(c.request)) throw RipploError('no_chat');
-    pendingLogs.add({'id': hex(random(8)), 'to': to, 'ts': now(), 'text': text});
+    pendingLogs.add({
+      'id': hex(random(8)),
+      'to': to,
+      'ts': now(),
+      'text': text,
+    });
     await db.put('kv', 'pendingLogs', pendingLogs);
     fire(flushPendingLogs());
   }
@@ -198,7 +206,10 @@ mixin _Msgs on _Base {
         }
       }
       final done = {for (final x in snap) x['id']};
-      pendingLogs = [...keep, ...pendingLogs.where((x) => !done.contains(x['id']))];
+      pendingLogs = [
+        ...keep,
+        ...pendingLogs.where((x) => !done.contains(x['id'])),
+      ];
       await db.put('kv', 'pendingLogs', pendingLogs);
     } finally {
       flushingLogs = false;
@@ -221,7 +232,9 @@ mixin _Msgs on _Base {
     if (text.length > maxText) throw RipploError('too_long');
     final re = truthy(replyTo) ? localRef(chatId, replyTo!) : null;
     final o = newOutgoing(chatId, {'text': text, 're': ?re});
-    touchChat(chatId, text, o.m.ts);
+    touchChat(chatId, meshPixels(text) == null ? text : t('meshPhoto'), o.m.ts);
+    await db.waitForMessage(o.m.id);
+    if (o.m.unsent) return o.m;
     fire(fanout(o.m, textBody(o.m, groupOf(chatId)), o.recips));
     return o.m;
   }
@@ -271,6 +284,8 @@ mixin _Msgs on _Base {
       're': ?re,
     });
     touchChat(chatId, cap ?? '', o.m.ts, 0, kind);
+    await db.waitForMessage(o.m.id);
+    if (o.m.unsent) return o.m;
     runAttachment(
       o.m,
       bytes,
@@ -383,9 +398,14 @@ mixin _Msgs on _Base {
       return;
     }
     final un = m.undelivered ?? const [];
+    final allowed = recipientsOf(m.chatId);
     final recips = un.isNotEmpty
-        ? [for (final x in un) x as String]
-        : recipientsOf(m.chatId);
+        ? [
+            for (final x in un)
+              if (allowed.contains(x) && contactOf(x as String) != null) x,
+          ]
+        : allowed;
+    if (recips.isEmpty) return;
     m.errored = false;
     final att = m.att;
     if (att == null) {
@@ -393,7 +413,9 @@ mixin _Msgs on _Base {
       return;
     }
     final target = m;
+    m.status = 'encrypting';
     final bytes = await db.getBin('blobs', att.attId!);
+    if (target.unsent) return;
     if (bytes == null) {
       _msgFailed(target);
       return;
@@ -505,7 +527,7 @@ mixin _Msgs on _Base {
           'from': f,
           'text': text,
           're': ?re,
-        }, text);
+        }, meshPixels(text) == null ? text : t('meshPhoto'));
       case 'att':
         final sender = contactOf(f);
         if (sender != null &&
@@ -602,7 +624,14 @@ mixin _Msgs on _Base {
       att is Map ? att['kind'] as String? : null,
     );
     final chat = chatOf(chatId);
-    if (!silentNow) {
+    final mode = chat?['alerts'];
+    final body = (msg.text ?? '').toLowerCase();
+    final mentioned = [
+      '@all',
+      '@toți',
+      '@${me.name.toLowerCase()}',
+    ].any(body.contains);
+    if (!silentNow && mode != 'off' && (mode != 'mentions' || mentioned)) {
       final who = contactOf(from)?.name ?? '';
       notifier((
         title: chat?.type == 'group' ? '${chat!.name}: $who' : who,
@@ -619,7 +648,7 @@ mixin _Msgs on _Base {
         !_msgGroupRe.hasMatch(g) ||
         members is! List ||
         members.length < 2 ||
-        members.length > maxGroup + 1) {
+        members.length > maxGroup) {
       return;
     }
     final name = cleanName(msg['name']);
@@ -631,20 +660,29 @@ mixin _Msgs on _Base {
       return;
     }
     final ids = [for (final x in cards) x.id];
-    if (!ids.contains(f) || !ids.contains(me.id)) return;
-    final existing = chatOf(g);
-    if (existing != null &&
-        (existing.type != 'group' ||
-            !(existing.members ?? const []).contains(f))) {
+    if (ids.first != f ||
+        !ids.contains(me.id) ||
+        ids.toSet().length != ids.length) {
       return;
     }
+    final existing = chatOf(g);
+    // An invitation must never replace a roster or overwrite local preferences.
+    if (existing != null) return;
     for (final v in cards) {
       if (v.id != me.id) await learnCard(v, 'group');
     }
-    ensureChat(g, 'group', name, [
+    if (chatOf(g) != null) return;
+    final group = ensureChat(g, 'group', name, [
       for (final i in ids)
         if (i != me.id) i,
     ]);
+    group['owner'] = f;
+    group['announcements'] = msg['announcements'] == true;
+    final description = msg['description'];
+    if (description is String && description.length <= 160) {
+      group['description'] = description.trim();
+    }
+    await persistChat(group);
   }
 
   @override
@@ -767,17 +805,24 @@ mixin _Msgs on _Base {
     final rows = await db.msgs(chatId);
     for (final r in rows) {
       final att = r['att'];
-      if (mem.containsKey(r['id']) ||
+      if (mem[r['id']]?.att?['bytes'] != null ||
           att is! Map ||
           att['bytes'] != null ||
           att['attId'] is! String) {
         continue;
       }
       final bytes = await db.getBin('blobs', att['attId'] as String);
-      if (bytes != null) att['bytes'] = bytes;
+      if (bytes != null) {
+        att['bytes'] = bytes;
+        mem[r['id']]?.att?['bytes'] = bytes;
+      }
     }
+    final savedIds = rows.map((r) => r['id']).toSet();
     state.messages[chatId] = state.list<Msg>([
-      for (final r in rows) mem[r['id']] ?? r,
+      for (final r in rows)
+        if (mem[r['id']]?.unsent != true) mem[r['id']] ?? r,
+      for (final m in state.msgs(chatId) ?? const <Msg>[])
+        if (!m.unsent && !savedIds.contains(m.id)) m,
     ]);
     return state.msgs(chatId)!;
   }
@@ -792,11 +837,19 @@ mixin _Msgs on _Base {
   }
 
   @override
-  Future<Chat> createGroup(String name, List<String> memberIds) async {
+  Future<Chat> createGroup(
+    String name,
+    List<String> memberIds, {
+    String description = '',
+    bool announcements = false,
+  }) async {
     final clean = cleanName(name);
     final ids = memberIds.toSet().toList();
     if (clean.isEmpty || ids.isEmpty) throw RipploError('bad_group');
-    if (ids.length > maxGroup) throw RipploError('too_many');
+    if (ids.length >= maxGroup) throw RipploError('too_many');
+    if (description.length > 160 || ids.contains(me.id)) {
+      throw RipploError('bad_group');
+    }
     if (ids.any((i) {
       final c = contactOf(i);
       return c == null || !truthy(c.card) || truthy(c.request);
@@ -805,7 +858,13 @@ mixin _Msgs on _Base {
     }
     final g = b64(random(9)).replaceAll('+', '-').replaceAll('/', '_');
     final chat = ensureChat(g, 'group', clean, ids);
+    chat['owner'] = me.id;
+    chat['description'] = description.trim();
+    chat['announcements'] = announcements;
+    await persistChat(chat);
     final body = {
+      if (announcements) 'announcements': true,
+      if (description.trim().isNotEmpty) 'description': description.trim(),
       't': 'group',
       'g': g,
       'name': clean,

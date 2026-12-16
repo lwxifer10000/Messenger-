@@ -71,6 +71,7 @@ class ChatsView extends StatefulWidget {
 
 class _ChatsViewState extends State<ChatsView> {
   String _q = '';
+  bool _archive = false;
 
   RipploState get _state => widget.state ?? api.state;
 
@@ -83,8 +84,12 @@ class _ChatsViewState extends State<ChatsView> {
       final s = _state;
       final q = _q.toLowerCase();
       final list = [
-        for (final c in s.chats)
-          if (c.name.toLowerCase().contains(q)) c,
+        for (final pinned in [true, false])
+          for (final c in s.chats)
+            if ((c['pinned'] == true) == pinned &&
+                (c['archived'] == true) == _archive &&
+                c.name.toLowerCase().contains(q))
+              c,
       ];
       final requests = [
         for (final id in s.contacts.keys)
@@ -130,7 +135,13 @@ class _ChatsViewState extends State<ChatsView> {
             label: t('search'),
             onChanged: (v) => setState(() => _q = v),
           ),
-          if (requests.isNotEmpty)
+          if (_archive || s.chats.any((c) => c['archived'] == true))
+            RBtn(
+              text: t(_archive ? 'chats' : 'archivedChats'),
+              kind: RBtnKind.ghost,
+              onTap: () => setState(() => _archive = !_archive),
+            ),
+          if (requests.isNotEmpty && !_archive)
             Padding(
               padding: const EdgeInsets.only(top: 14),
               child: RBlock(
@@ -145,7 +156,9 @@ class _ChatsViewState extends State<ChatsView> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              RListName(c.name),
+                              RListName(
+                                c['pinned'] == true ? '★ ${c.name}' : c.name,
+                              ),
                               RListPrev(children: [Text(t('wantsToAdd'))]),
                             ],
                           ),
@@ -207,7 +220,9 @@ class _ChatsViewState extends State<ChatsView> {
     final contact = s.contact(c.id);
     final shield = c.type == 'direct' && contact?.verification == 'none';
     final kind = c.lastKind;
-    final prev = kind == 'voice'
+    final prev = c['draft'] is String
+        ? [Text('${t("draftLabel")} · ${c["draft"]}')]
+        : kind == 'voice'
         ? [Lucide(LucideIcons.mic, size: 14), Text(t('voiceMessage'))]
         : kind != null
         ? [Text(t(kind == 'video' ? 'videoMessage' : 'photoMessage'))]

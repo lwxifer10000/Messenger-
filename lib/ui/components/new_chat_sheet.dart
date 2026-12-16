@@ -19,6 +19,9 @@ class NewChatSheet extends StatefulWidget {
 
 class _NewChatSheetState extends State<NewChatSheet> {
   final _name = TextEditingController();
+  final _description = TextEditingController();
+  bool _announcements = false;
+  bool _creating = false;
   final _picked = <String>[];
 
   RipploState get _state => widget.state ?? api.state;
@@ -30,7 +33,9 @@ class _NewChatSheetState extends State<NewChatSheet> {
   }
 
   void _onUi() {
-    if (ui.newChat == null && (_name.text.isNotEmpty || _picked.isNotEmpty)) {
+    if (ui.newChat == null) {
+      _description.clear();
+      _announcements = false;
       _name.clear();
       setState(_picked.clear);
     }
@@ -39,6 +44,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
   @override
   void dispose() {
     ui.removeListener(_onUi);
+    _description.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -55,18 +61,32 @@ class _NewChatSheetState extends State<NewChatSheet> {
       widget.onOpenChat?.call(c.id);
       return;
     }
+    if (!_picked.contains(c.id) && _picked.length >= api.maxGroup - 1) {
+      toast(t('groupFull'));
+      return;
+    }
     setState(
       () => _picked.contains(c.id) ? _picked.remove(c.id) : _picked.add(c.id),
     );
   }
 
   Future<void> _create() async {
+    if (_creating) return;
+    setState(() => _creating = true);
     try {
-      final chat = await api.createGroup(_name.text.trim(), List.of(_picked));
+      final chat = await api.createGroup(
+        _name.text.trim(),
+        List.of(_picked),
+        description: _description.text,
+        announcements: _announcements,
+      );
+      if (!mounted || ui.newChat != 'group') return;
       _close();
       widget.onOpenChat?.call(chat.id);
     } catch (e) {
       toast(e is RipploError ? e.message : e.toString());
+    } finally {
+      if (mounted) setState(() => _creating = false);
     }
   }
 
@@ -104,6 +124,23 @@ class _NewChatSheetState extends State<NewChatSheet> {
                 label: t('groupName'),
               ),
             ),
+          if (group) ...[
+            RField(
+              controller: _description,
+              maxLength: 160,
+              hint: t('groupAbout'),
+              label: t('groupAbout'),
+            ),
+            RSeg<bool>(
+              options: [(false, t('discussion')), (true, t('broadcastOnly'))],
+              value: _announcements,
+              onChanged: (v) => setState(() => _announcements = v),
+            ),
+            if (_announcements) RSheetText(t('ownerPosts')),
+            RSection(
+              "${t('members', {'n': _picked.length + 1})} / ${api.maxGroup}",
+            ),
+          ],
           if (contacts.isEmpty) REmpty(t('noContacts')),
           for (final k in contacts)
             RListRow(
@@ -128,7 +165,10 @@ class _NewChatSheetState extends State<NewChatSheet> {
                 if (group)
                   RBtn(
                     text: t('create'),
-                    onTap: _name.text.trim().isEmpty || _picked.isEmpty
+                    onTap:
+                        _creating ||
+                            _name.text.trim().isEmpty ||
+                            _picked.isEmpty
                         ? null
                         : _create,
                   ),

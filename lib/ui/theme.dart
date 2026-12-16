@@ -22,7 +22,7 @@ const List<String> kGradients = [
   '#6b3a0a',
   '#3d4552',
 ];
-const List<String> kThemeModes = ['system', 'light', 'dark'];
+const List<String> kThemeModes = ['system', 'light', 'dark', 'amoled'];
 
 final RegExp _hex6 = RegExp(r'^#[0-9a-fA-F]{6}$');
 
@@ -62,15 +62,16 @@ class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get isLight {
     if (mode == 'light') return true;
-    if (mode == 'dark') return false;
+    if (mode == 'dark' || mode == 'amoled') return false;
     return WidgetsBinding.instance.platformDispatcher.platformBrightness ==
         Brightness.light;
   }
 
   RipploColors get colors => RipploColors.resolve(
     light: isLight,
+    amoled: mode == 'amoled',
     accent: hexColor(accent),
-    gradient: gradient.isEmpty ? null : hexColor(gradient),
+    gradient: gradient.isEmpty || mode == 'amoled' ? null : hexColor(gradient),
   );
 
   ThemeData get themeData => buildTheme(colors);

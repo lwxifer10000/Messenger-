@@ -104,7 +104,8 @@ const locationPin = LucideData('LocationPin', [
 ]);
 
 class LocationBubble extends StatelessWidget {
-  const LocationBubble(this.point, this.color, {super.key});
+  const LocationBubble(this.point, this.color, {super.key, this.radar});
+  final VoidCallback? radar;
   final ChatPoint point;
   final Color color;
 
@@ -133,6 +134,7 @@ class LocationBubble extends StatelessWidget {
         spacing: 16,
         children: [
           _action(t('openMap'), point.open),
+          if (radar != null) _action(t('radar'), radar!),
           _action(t('copyPoint'), () async {
             await Clipboard.setData(ClipboardData(text: point.coordinates));
             toast(t('pointCopied'));
@@ -167,10 +169,12 @@ class AttachmentSheet extends StatefulWidget {
     required this.recipient,
     required this.dismiss,
     required this.pickMedia,
+    this.pickTiny,
     required this.sendPoint,
   });
   final String recipient;
   final VoidCallback dismiss, pickMedia;
+  final VoidCallback? pickTiny;
   final ValueChanged<ChatPoint> sendPoint;
 
   @override
@@ -294,6 +298,14 @@ class _AttachmentSheetState extends State<AttachmentSheet>
             onTap: widget.pickMedia,
           ),
           const SizedBox(height: 10),
+          if (widget.pickTiny != null) ...[
+            RBtn(
+              text: t('meshPhoto'),
+              kind: RBtnKind.ghost,
+              onTap: widget.pickTiny,
+            ),
+            const SizedBox(height: 10),
+          ],
           RBtn(text: t('sharePoint'), icon: locationPin, onTap: _locate),
           const SizedBox(height: 10),
           RBtn(text: t('pastePoint'), kind: RBtnKind.ghost, onTap: _paste),

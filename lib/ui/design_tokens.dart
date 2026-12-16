@@ -96,13 +96,18 @@ class RipploColors extends ThemeExtension<RipploColors> {
 
   static RipploColors resolve({
     required bool light,
+    bool amoled = false,
     Color accent = defaultAccent,
     Color? gradient,
   }) {
     final surface = light ? lightSurface : darkSurface;
     return RipploColors(
       light: light,
-      bg: light ? lightBg : darkBg,
+      bg: light
+          ? lightBg
+          : amoled
+          ? const Color(0xff000000)
+          : darkBg,
       surface: surface,
       surface2: light ? lightSurface2 : darkSurface2,
       border: light ? lightBorder : darkBorder,

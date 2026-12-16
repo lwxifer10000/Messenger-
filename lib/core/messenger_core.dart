@@ -17,6 +17,7 @@ import '../mesh/mesh_packet.dart';
 import '../util/avatar_image_processing.dart';
 import '../util/byte_encoding.dart';
 import '../util/js_compat.dart';
+import '../util/mesh_thumbnail.dart';
 import 'call_audio_engine.dart';
 import 'call_manager.dart';
 import 'diagnostic_log.dart';
@@ -32,7 +33,7 @@ const maxFile = 20 * 1024 * 1024;
 const maxPending = 100 * 1024 * 1024;
 const pendingTtl = 24 * 3600 * 1000;
 const maxChunks = 700;
-const maxGroup = 30;
+const maxGroup = 20; // Includes the creator.
 const maxWave = 64;
 const reText = 120;
 const maxTokens = 30;
@@ -398,6 +399,7 @@ abstract class _Base {
     final chat = g is String ? chatOf(g) : null;
     return chat != null &&
             chat.type == 'group' &&
+            (chat['announcements'] != true || chat['owner'] == f) &&
             (chat.members ?? const []).contains(f)
         ? g as String
         : null;
@@ -474,6 +476,11 @@ abstract class _Base {
       chat = ensureChat(chatId, 'direct', peer.name);
     }
     if (chat == null) throw RipploError('no_chat');
+    if (chat.type == 'group' &&
+        chat['announcements'] == true &&
+        chat['owner'] != me.id) {
+      throw RipploError('read_only');
+    }
     return chat.type == 'group'
         ? [for (final x in chat.members ?? const []) x as String]
         : [chatId];
@@ -557,8 +564,10 @@ abstract class _Base {
     if (profile is Map) {
       loadMe(profile['name'] as String, (profile['avatar'] as String?) ?? '');
       await dropExpired();
+      final restored = await db.get('kv', 'needsSessionReset') != null;
+      await recoverOutbox(reset: restored);
       await start();
-      if (await db.get('kv', 'needsSessionReset') != null) {
+      if (restored) {
         for (final id in state.contacts.keys.toList()) {
           final c = contactOf(id);
           if (c == null) continue;
@@ -570,6 +579,20 @@ abstract class _Base {
       }
     }
     state.ready = true;
+  }
+
+  // Recover before neighbor callbacks, without loading every chat or blob.
+  // Never send messages automatically from a restored backup.
+  Future<void> recoverOutbox({bool reset = false}) async {
+    for (final row in await db.pendingMessages(reset: reset)) {
+      final id = row['chatId'] as String;
+      if (chatOf(id) == null) continue;
+      final rows = state.msgs(id);
+      if (rows != null && rows.any((m) => m.id == row['id'])) continue;
+      if (rows == null) state.messages[id] = state.list<Msg>();
+      row['status'] = 'out_of_range';
+      state.msgs(id)!.add(Msg(state.map(row)));
+    }
   }
 
   Future<void> start() async {
@@ -979,6 +1002,9 @@ abstract class _Base {
   }
 
   Future<void> deleteChat(String chatId) async {
+    for (final msg in state.msgs(chatId) ?? const <Msg>[]) {
+      msg.unsent = true;
+    }
     for (final m in await db.msgs(chatId)) {
       final att = m['att'];
       if (att is Map && att['attId'] is String) {
@@ -1075,7 +1101,12 @@ abstract class _Base {
   Future<void> unsendMessage(String chatId, String localId);
   Future<ObsList<Msg>> loadMessages(String chatId);
   void markRead(String chatId);
-  Future<Chat> createGroup(String name, List<String> memberIds);
+  Future<Chat> createGroup(
+    String name,
+    List<String> memberIds, {
+    String description = '',
+    bool announcements = false,
+  });
   Future<void> dropExpired();
   Future<void> discard(String aid);
   int pendingBytes();

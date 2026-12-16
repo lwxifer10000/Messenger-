@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../components/backup_card.dart';
+import '../components/portraits.dart';
 import '../components/fractional_text_and_section_head.dart';
 import '../../contributor_logins.dart';
 import '../../core/app_instances.dart' as api;
@@ -687,6 +688,13 @@ class _SettingsViewState extends State<SettingsView> {
             ],
           ),
         _hintRow(t('photoHint'), extra: .6),
+        RRow(
+          onTap: _portraits,
+          children: [
+            const CustomPaint(size: Size.square(32), painter: Portrait(3)),
+            Expanded(child: _lbl(t('portraits'))),
+          ],
+        ),
         _toggle(
           t('discoverable'),
           t('discoverableHint'),
@@ -716,7 +724,7 @@ class _SettingsViewState extends State<SettingsView> {
             [
               _Seg(
                 options: [
-                  for (final m in const ['system', 'dark', 'light'])
+                  for (final m in const ['system', 'dark', 'light', 'amoled'])
                     (m, t('mode_$m')),
                 ],
                 value: th.mode,
@@ -783,6 +791,99 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
+  void _portraits() {
+    _loraSheet(
+      t('portraits'),
+      t('portraitHint'),
+      body: Builder(
+        builder: (ctx) => Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          runSpacing: 8,
+          children: [
+            for (var i = 0; i < Portrait.count; i++)
+              Pressable(
+                label: '${t("portraits")} ${i + 1}',
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  try {
+                    await api.setAvatar(await Portrait(i).avatar());
+                  } catch (_) {
+                    toast(t('err_bad_avatar'));
+                  }
+                },
+                builder: (_, _) => CustomPaint(
+                  size: const Size.square(52),
+                  painter: Portrait(i),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _diagnostics() async {
+    final radio = _loraShown ? await _mesh.loraInfo() : null;
+    if (!mounted) return;
+    _loraSheet(
+      t('diagnose'),
+      t('diagnoseHint'),
+      body: ListenableBuilder(
+        listenable: _state,
+        builder: (ctx, _) {
+          final links = _state.neighbors;
+          final queued = [
+            for (final key in _state.messages.keys)
+              for (final m in _state.msgs(key) ?? const <Msg>[])
+                if (m.from == 'me' &&
+                    const {'out_of_range', 'failed'}.contains(m.status))
+                  m,
+          ].length;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RSheetText('${t("waitingCount")} · $queued'),
+              RSheetText(
+                '${t("radioLinks")} · ${links.where((n) => n.lora).length}',
+              ),
+              if (radio != null) ...[
+                RSection('Meshtastic'),
+                RSheetText(
+                  [
+                    if (_lora.radioName != null) _lora.radioName,
+                    if (_lora.link != null) _lora.link,
+                    radio.state,
+                  ].join(' · '),
+                ),
+                RSheetText(
+                  t('devLoraCounters', {'tx': radio.tx, 'rx': radio.rx}),
+                ),
+                RSheetText('${t("hopLimit")} · ${_lora.hopLimit}'),
+                RSheetText(
+                  t(radio.permitted ? 'devLoraPermitted' : 'devLoraMissing'),
+                ),
+                if (radio.error.isNotEmpty) RSheetText(_loraErr(radio.error)),
+                for (final r in radio.seen) RSheetText('${r.name} · ${r.link}'),
+              ],
+              if (links.isEmpty) RSheetText(t('nobodyNearby')),
+              for (final n in links)
+                RSheetText(
+                  [
+                    if (n.loraName.isNotEmpty) n.loraName else n.node,
+                    n.medium.toUpperCase(),
+                    if (n.kbps > 0) '${n.kbps} kbps',
+                    if (n.rttMs != null) '${n.rttMs} ms',
+                  ].join(' · '),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   void _loraSheet(String title, String text, {Widget? body}) {
     ui.hideTabs = true;
     unawaited(
@@ -791,30 +892,30 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Future<void> _loraDialog(String title, String text, Widget? body) =>
-    showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      barrierColor: const Color(0x00000000),
-      transitionDuration: Duration.zero,
-      pageBuilder: (ctx, _, _) => RSheet(
-        onDismiss: () => Navigator.pop(ctx),
-        label: title,
-        children: [
-          RSheetTitle(title),
-          RSheetText(text),
-          ?body,
-          RSheetActions(
-            children: [
-              RBtn(
-                text: t('close'),
-                kind: RBtnKind.ghost,
-                onTap: () => Navigator.pop(ctx),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+      showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        barrierColor: const Color(0x00000000),
+        transitionDuration: Duration.zero,
+        pageBuilder: (ctx, _, _) => RSheet(
+          onDismiss: () => Navigator.pop(ctx),
+          label: title,
+          children: [
+            RSheetTitle(title),
+            RSheetText(text),
+            ?body,
+            RSheetActions(
+              children: [
+                RBtn(
+                  text: t('close'),
+                  kind: RBtnKind.ghost,
+                  onTap: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
 
   void _loraSetup() => _loraSheet(
     t('loraSetup'),
@@ -858,7 +959,9 @@ class _SettingsViewState extends State<SettingsView> {
     return RCard(
       children: [
         RRow(
-          onTap: on ? () => _loraSheet(l.radioName ?? t('loraTitle'), _loraDetails(l)) : null,
+          onTap: on
+              ? () => _loraSheet(l.radioName ?? t('loraTitle'), _loraDetails(l))
+              : null,
           children: [
             RIconFrame(LucideIcons.waves),
             _twoLine(
@@ -877,7 +980,12 @@ class _SettingsViewState extends State<SettingsView> {
           RRow(
             children: [
               RIconFrame(LucideIcons.triangleAlert),
-              Expanded(child: _hint(t('loraFailed', {'err': _loraErr(l.error)}), dy: -1)),
+              Expanded(
+                child: _hint(
+                  t('loraFailed', {'err': _loraErr(l.error)}),
+                  dy: -1,
+                ),
+              ),
             ],
           ),
         _loraAutoRow(l, (v) {
@@ -993,12 +1101,19 @@ class _SettingsViewState extends State<SettingsView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(t(m.titleKey), style: rs(context, RipploText.rowLabel, null)),
-                    Text(t(m.descKey), style: rs(context, RipploText.rowHint, c.text2)),
+                    Text(
+                      t(m.titleKey),
+                      style: rs(context, RipploText.rowLabel, null),
+                    ),
+                    Text(
+                      t(m.descKey),
+                      style: rs(context, RipploText.rowHint, c.text2),
+                    ),
                   ],
                 ),
               ),
-              if (_power == m) Lucide(LucideIcons.check, size: 18, color: c.accent),
+              if (_power == m)
+                Lucide(LucideIcons.check, size: 18, color: c.accent),
             ],
           ),
       ],
@@ -1556,6 +1671,7 @@ class _SettingsViewState extends State<SettingsView> {
         _appearance(),
         SectionHead(t('network')),
         _network(s),
+        RBtn(text: t('diagnose'), kind: RBtnKind.ghost, onTap: _diagnostics),
         if (_loraShown) ...[SectionHead(t('loraTitle')), _loraCard()],
         SectionHead(t('power_title')),
         _powerCard(),

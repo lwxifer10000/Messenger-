@@ -1,6 +1,12 @@
 package io.github.nahida4479.ripplo;
 
 import android.Manifest;
+import android.hardware.GeomagneticField;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.view.Surface;
 import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -31,6 +37,39 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     private MethodChannel.Result pending;
     private LocationManager manager;
     private long started;
+    private SensorManager sensors;
+    private float declination;
+    private final SensorEventListener compass = new SensorEventListener() {
+        private long previous;
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+        @Override public void onSensorChanged(SensorEvent event) {
+            if (host == null || sensors == null || event.timestamp - previous < 100000000L) return;
+            previous = event.timestamp;
+            if (event.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE) {
+                channel.invokeMethod("heading", null);
+                return;
+            }
+            float[] matrix = new float[9];
+            SensorManager.getRotationMatrixFromVector(matrix, event.values);
+            int rotation = host.getActivity().getWindowManager().getDefaultDisplay().getRotation();
+            int x = SensorManager.AXIS_X, y = SensorManager.AXIS_Y;
+            if (rotation == Surface.ROTATION_90) {
+                x = SensorManager.AXIS_Y; y = SensorManager.AXIS_MINUS_X;
+            } else if (rotation == Surface.ROTATION_180) {
+                x = SensorManager.AXIS_MINUS_X; y = SensorManager.AXIS_MINUS_Y;
+            } else if (rotation == Surface.ROTATION_270) {
+                x = SensorManager.AXIS_MINUS_Y; y = SensorManager.AXIS_X;
+            }
+            float[] screen = new float[9];
+            SensorManager.remapCoordinateSystem(matrix, x, y, screen);
+            double azimuth = Math.toDegrees(SensorManager.getOrientation(screen, new float[3])[0]);
+            channel.invokeMethod("heading", (azimuth + declination + 360) % 360);
+        }
+    };
+    private void stopCompass() {
+        if (sensors != null) sensors.unregisterListener(compass);
+        sensors = null;
+    }
 
     @Override public void onAttachedToEngine(FlutterPluginBinding binding) {
         channel = new MethodChannel(binding.getBinaryMessenger(), "messenger/chat_location");
@@ -38,6 +77,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     }
 
     @Override public void onDetachedFromEngine(FlutterPluginBinding binding) {
+        stopCompass();
         finish("cancelled", null);
         channel.setMethodCallHandler(null);
     }
@@ -48,6 +88,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     }
 
     @Override public void onDetachedFromActivity() {
+        stopCompass();
         finish("cancelled", null);
         host.removeRequestPermissionsResultListener(this);
         host = null;
@@ -67,7 +108,19 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     }
 
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
-        if ("cancel".equals(call.method)) {
+        if ("stopCompass".equals(call.method)) {
+            stopCompass();
+            result.success(null);
+        } else if ("startCompass".equals(call.method)) {
+            stopCompass();
+            if (host == null) { result.success(false); return; }
+            double lat = call.argument("lat"), lon = call.argument("lon");
+            declination = new GeomagneticField((float)lat, (float)lon, 0,
+                    System.currentTimeMillis()).getDeclination();
+            sensors = (SensorManager)host.getActivity().getSystemService(Context.SENSOR_SERVICE);
+            Sensor sensor = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+            result.success(sensor != null && sensors.registerListener(compass, sensor, SensorManager.SENSOR_DELAY_UI));
+        } else if ("cancel".equals(call.method)) {
             finish("cancelled", null);
             result.success(null);
         } else if (!"current".equals(call.method)) {

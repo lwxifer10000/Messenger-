@@ -281,6 +281,22 @@ void main() {
       await waitFor(() => c.state.msgs(chat.id)!.length == 2 && a.state.msgs(chat.id)!.length == 2);
     });
 
+    test('announcement groups enforce owner and ignore replacement invitations', () async {
+      final a=await user('Alice'), b=await user('Bob');
+      await a.core.addContactFromLink(b.link);
+      final g=await a.core.createGroup('Radio',[b.id,b.id],description:'News',announcements:true);
+      await waitFor(()=>b.state.chats.any((x)=>x.id==g.id));
+      final replica=b.state.chats.firstWhere((x)=>x.id==g.id);
+      expect(replica['owner'],a.id);
+      expect(replica['description'],'News');
+      expect(g.members,[b.id]);
+      expect(await codeOf(b.core.sendText(g.id,'blocked')),'read_only');
+      expect(a.core.routeChat(b.id,{'g':g.id}),isNull);
+      await b.core.onGroup(a.id,{'g':g.id,'members':[g['owner'],b.id],'name':'Other'});
+      expect(replica.name,'Radio');
+      expect(await codeOf(a.core.createGroup('Too many',[for(var i=0;i<20;i++) 'p$i'])),'too_many');
+      expect(await codeOf(a.core.createGroup('Allowed',[for(var i=0;i<19;i++) 'p$i'])),'no_contact');
+    });
     test('createGroup validates its input', () async {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);
@@ -508,6 +524,40 @@ void main() {
       expect(anyTyping(b, a.id), false);
     });
 
+    test('outbox after memory loss retries without opening chat', () async {
+      final a = await user('Alice', fast), b = await user('Bob', fast);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a,b);
+      b.mesh.offline=true;
+      final m=await a.core.sendText(b.id,'after restart');
+      await waitFor(()=>m.status=='out_of_range');
+      a.state.messages.clear();
+      await a.core.recoverOutbox();
+      await a.core.recoverOutbox();
+      expect(a.state.msgs(b.id)!.single.id,m.id);
+      b.mesh.offline=false;
+      connect(a.mesh,b.mesh);
+      await waitFor(()=>a.state.msgs(b.id)!.single.status=='delivered',6000);
+      expect(await a.core.db.pendingMessages(),isEmpty);
+      expect(b.state.msgs(a.id)!.where((x)=>x.text=='after restart'),hasLength(1));
+    });
+
+    test('deleted messages and backups are not replayed', () async {
+      final a=await user('Alice',fast),b=await user('Bob',fast);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a,b);
+      b.mesh.offline=true;
+      final m=await a.core.sendText(b.id,'delete');
+      await waitFor(()=>m.status=='out_of_range');
+      await a.core.removeMessage(b.id,m.id);
+      expect(await a.core.db.pendingMessages(),isEmpty);
+      final n=await a.core.sendText(b.id,'backup');
+      await waitFor(()=>n.status=='out_of_range');
+      a.state.messages.clear();
+      await a.core.recoverOutbox(reset:true);
+      await a.core.recoverOutbox();
+      expect(a.state.msgs(b.id),isNull);
+    });
     test('resends an undelivered message when the contact comes back into range', () async {
       final a = await user('Alice', fast), b = await user('Bob', fast);
       await a.core.addContactFromLink(b.link);

@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show compute;
+import '../../util/mesh_thumbnail.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -18,6 +20,8 @@ import '../../translations.dart';
 import '../../data/attachment_file_cache.dart';
 import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
+import '../components/chat_tools.dart';
+import '../components/radar.dart';
 import '../shared_widgets.dart';
 import '../../util/js_compat.dart' as js;
 import '../../util/coded_link_check.dart';
@@ -209,6 +213,99 @@ class ChatViewState extends State<ChatView> {
   Msg? replyTo;
   List<StagedMedia> staged = [];
   Msg? viewer;
+  String? tool;
+  String query = '';
+  Timer? _draftSave;
+  String lastDraft = '';
+  void _saveDraft() {
+    final c = chat;
+    if (widget.live && c != null) fire(api.core.persistChat(c));
+  }
+
+  Future<void> _option(String key) async {
+    final c = chat;
+    if (c == null) return;
+    final old = c[key];
+    c[key] = old != true;
+    if (!widget.live) return;
+    try {
+      await api.core.persistChat(c);
+    } catch (_) {
+      c.put(key, old);
+      toast(t('saveFailed'));
+    }
+  }
+
+  Widget _searchSheet() {
+    final results = msgs.reversed
+        .where(
+          (m) =>
+              !m.unsent &&
+              m.text != null &&
+              meshPixels(m.text) == null &&
+              m.text!.toLowerCase().contains(query),
+        )
+        .take(40)
+        .toList();
+    return RSheet(
+      label: t('search'),
+      onDismiss: () => showTool(null),
+      children: [
+        RSheetTitle(name),
+        RField(
+          search: true,
+          hint: t('search'),
+          label: t('search'),
+          onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+        ),
+        if (chat != null && query.isEmpty) ...[
+          RBtn(
+            text: t(chat!['pinned'] == true ? 'unpinChat' : 'pinChat'),
+            kind: RBtnKind.ghost,
+            onTap: () => _option('pinned'),
+          ),
+          RBtn(
+            text: t(chat!['archived'] == true ? 'restoreChat' : 'archiveChat'),
+            kind: RBtnKind.ghost,
+            onTap: () => _option('archived'),
+          ),
+        ],
+        if (query.isNotEmpty) ...[
+          RSection(
+            '${t("searchResults")} · ${results.length == 40 ? "40+" : results.length}',
+          ),
+          for (final m in results)
+            RListRow(
+              onTap: () {
+                showTool(null);
+                jump(m.id);
+              },
+              children: [
+                Expanded(
+                  child: Text(
+                    m.text!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: rs(context, RipploText.body),
+                  ),
+                ),
+                Text(
+                  timeLabel(m.ts),
+                  style: rs(context, RipploText.sub, context.rc.text2),
+                ),
+              ],
+            ),
+        ],
+        RBtn(text: t('close'), onTap: () => showTool(null)),
+      ],
+    );
+  }
+
+  void showTool(String? value) {
+    focus.unfocus();
+    setState(() => tool = value);
+  }
+
   bool choosingAttachment = false;
   String? shown;
   String? flashId;
@@ -270,7 +367,8 @@ class ChatViewState extends State<ChatView> {
   @override
   void initState() {
     super.initState();
-    text.text = widget.initialText;
+    lastDraft = chat?['draft'] as String? ?? '';
+    text.text = widget.initialText.isEmpty ? lastDraft : widget.initialText;
     text.addListener(_onText);
     st.addListener(_onState);
     locale.addListener(_onState);
@@ -292,6 +390,11 @@ class ChatViewState extends State<ChatView> {
 
   void _onText() {
     if (mounted) setState(() {});
+    if (!widget.live || text.text == lastDraft || chat == null) return;
+    lastDraft = text.text;
+    chat!.put('draft', lastDraft.isEmpty ? null : lastDraft);
+    _draftSave?.cancel();
+    _draftSave = Timer(const Duration(milliseconds: 500), _saveDraft);
   }
 
   void _onState() {
@@ -349,6 +452,10 @@ class ChatViewState extends State<ChatView> {
   void dispose() {
     st.removeListener(_onState);
     locale.removeListener(_onState);
+    if (_draftSave?.isActive == true) {
+      _draftSave!.cancel();
+      _saveDraft();
+    }
     text.removeListener(_onText);
     text.dispose();
     focus.dispose();
@@ -457,7 +564,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   String subLine() {
-    if (isGroup) return t('members', {'n': chat?.members?.length ?? 0});
+    if (isGroup) return t('members', {'n': (chat?.members?.length ?? 0) + 1});
     final c = contact;
     final ok = c != null && c.verification != 'none';
     return '${ok ? '✓ ${t('verified')}' : '⚠ ${t('notVerified')}'} · ${routeLine() ?? t('outOfRange')}';
@@ -589,7 +696,8 @@ class ChatViewState extends State<ChatView> {
         );
       }
     } catch (e) {
-      fail(e);
+      if (mounted && text.text.isEmpty && v.isNotEmpty) text.text = v;
+      if (mounted) fail(e);
     }
   }
 
@@ -614,6 +722,49 @@ class ChatViewState extends State<ChatView> {
       if (!mounted) return;
       setState(() => replyTo ??= reply);
       fail(e);
+    }
+  }
+
+  String? tiny;
+  bool tinyBusy = false;
+  Future<void> pickTiny() async {
+    if (mediaLocked) {
+      toast(t('err_media_locked'));
+      return;
+    }
+    final recipient = id;
+    try {
+      final file = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 512,
+        maxHeight: 512,
+        requestFullMetadata: false,
+      );
+      if (file == null || !mounted || recipient != id) return;
+      if (await file.length() > api.maxFile) {
+        toast(t('fileTooBig'));
+        return;
+      }
+      final encoded = await compute(
+        encodeMeshThumbnail,
+        await file.readAsBytes(),
+      );
+      if (mounted && recipient == id) setState(() => tiny = encoded);
+    } catch (_) {
+      if (mounted) toast(t('tinyFailed'));
+    }
+  }
+
+  Future<void> sendTiny() async {
+    if (tinyBusy || tiny == null || isGroup || mediaLocked) return;
+    setState(() => tinyBusy = true);
+    try {
+      await api.sendText(id, tiny!);
+      if (mounted) setState(() => tiny = null);
+    } catch (e) {
+      if (mounted) fail(e);
+    } finally {
+      if (mounted) setState(() => tinyBusy = false);
     }
   }
 
@@ -903,7 +1054,12 @@ class ChatViewState extends State<ChatView> {
         Expanded(child: _log(context, c)),
         if (replyTo != null) _replyBar(context, c),
         if (staged.isNotEmpty) _stagedRow(context, c),
-        _composer(context, c),
+        if (isGroup &&
+            chat?['announcements'] == true &&
+            chat?['owner'] != st.profile?.ripploId)
+          SafeArea(top: false, child: RSection(t('ownerPosts')))
+        else
+          _composer(context, c),
       ],
     );
     return Stack(
@@ -911,11 +1067,50 @@ class ChatViewState extends State<ChatView> {
       children: [
         page,
         if (viewer != null) _viewer(context, pad),
+        if (tool?.startsWith('radar:') == true)
+          ChatRadar(msgs, st, tool!.substring(6), () => showTool(null)),
+        if (tool == 'search') _searchSheet(),
+        if (tool == 'emoji') EmojiSheet(text, () => showTool(null)),
+        if (tool == 'group' && isGroup)
+          GroupOptions(chat!, st, text, () => showTool(null)),
+        if (tool == 'sim' && contact != null)
+          SimTools(contact!, text.text, () => showTool(null)),
+        if (tiny != null)
+          RSheet(
+            onDismiss: () {
+              if (!tinyBusy) setState(() => tiny = null);
+            },
+            children: [
+              RSheetTitle(t('meshPhoto')),
+              RSheetText(name),
+              Center(
+                child: Image.memory(
+                  thumbnailPng(meshPixels(tiny)!),
+                  width: 144,
+                  height: 144,
+                  filterQuality: FilterQuality.none,
+                ),
+              ),
+              RSheetText(t('tinyHint')),
+              RBtn(text: t('send'), onTap: tinyBusy ? null : sendTiny),
+              RBtn(
+                text: t('cancel'),
+                kind: RBtnKind.ghost,
+                onTap: tinyBusy ? null : () => setState(() => tiny = null),
+              ),
+            ],
+          ),
         if (choosingAttachment)
           AttachmentSheet(
             key: ValueKey(id),
             recipient: name,
             dismiss: () => setState(() => choosingAttachment = false),
+            pickTiny: isGroup || mediaLocked
+                ? null
+                : () {
+                    setState(() => choosingAttachment = false);
+                    fire(pickTiny());
+                  },
             pickMedia: () {
               setState(() => choosingAttachment = false);
               fire(pickFiles());
@@ -929,11 +1124,13 @@ class ChatViewState extends State<ChatView> {
   Widget _header(BuildContext context, RipploColors c) {
     final who = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: isGroup ? null : () => widget.onOpenContact?.call(id),
+      onTap: isGroup
+          ? () => showTool('group')
+          : () => widget.onOpenContact?.call(id),
       child: Semantics(
         button: true,
-        enabled: !isGroup,
-        label: t('contactInfo'),
+        enabled: true,
+        label: t(isGroup ? 'groupOptions' : 'contactInfo'),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -982,6 +1179,33 @@ class ChatViewState extends State<ChatView> {
             const SizedBox(width: 8),
             Expanded(
               child: Align(alignment: Alignment.centerLeft, child: who),
+            ),
+            if (!isGroup &&
+                contact != null &&
+                contact?.request == null &&
+                Platform.isAndroid)
+              Pressable(
+                label: t('simTools'),
+                onTap: () => showTool('sim'),
+                builder: (_, _) => SizedBox(
+                  width: 42,
+                  height: 44,
+                  child: Center(
+                    child: Text(
+                      'SIM',
+                      style: _s(context, 12, c.accent, w: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ),
+            RIconBtn(
+              icon: LucideIcons.search,
+              size: 20,
+              label: t('search'),
+              onTap: () {
+                query = '';
+                showTool('search');
+              },
             ),
             if (canCall) ...[
               const SizedBox(width: 8),
@@ -1293,13 +1517,15 @@ class ChatViewState extends State<ChatView> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: gapped([
               Lucide(LucideIcons.cloudOff, size: 14, color: c.danger),
-              _u(
-                0.5,
-                Text(
-                  status == 'failed'
-                      ? t('status_failed')
-                      : (groupLabel(m) ?? t('outOfMeshRange')),
-                  style: _s(context, 11, c.danger),
+              Flexible(
+                child: _u(
+                  0.5,
+                  Text(
+                    status == 'failed'
+                        ? t('status_failed')
+                        : (groupLabel(m) ?? t('outOfMeshRange')),
+                    style: _s(context, 11, c.danger),
+                  ),
                 ),
               ),
               Pressable(
@@ -1344,7 +1570,12 @@ class ChatViewState extends State<ChatView> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: gapped([
-              _u(0.5, Text(statusLabel(m), style: _s(context, 11, c.text2))),
+              Flexible(
+                child: _u(
+                  0.5,
+                  Text(statusLabel(m), style: _s(context, 11, c.text2)),
+                ),
+              ),
               if (shown == m.id)
                 RBtn(
                   text: t('unsend'),
@@ -1637,8 +1868,26 @@ class ChatViewState extends State<ChatView> {
       );
     }
     final point = m.att == null ? ChatPoint.parse(m.text) : null;
-    if (point != null) kids.add(LocationBubble(point, fg));
-    final txt = point == null ? m.text : null;
+    if (point != null) {
+      kids.add(
+        LocationBubble(point, fg, radar: () => showTool('radar:${m.id}')),
+      );
+    }
+    final symbol = m.att == null && isChatEmoji(m.text);
+    if (symbol) kids.add(AnimatedSymbol(m.text!, key: ValueKey(m.id)));
+    final pixels = m.att == null ? meshPixels(m.text) : null;
+    if (pixels != null) {
+      kids.add(
+        Image.memory(
+          thumbnailPng(pixels),
+          width: 128,
+          height: 128,
+          filterQuality: FilterQuality.none,
+          semanticLabel: t('meshPhoto'),
+        ),
+      );
+    }
+    final txt = point == null && !symbol && pixels == null ? m.text : null;
     kids.add(
       _Trail(
         span: txt != null && txt.isNotEmpty
@@ -1948,6 +2197,47 @@ class ChatViewState extends State<ChatView> {
               focus.unfocus();
               setState(() => choosingAttachment = true);
             },
+          ),
+          Pressable(
+            label: 'Emoji',
+            onTap: () => showTool('emoji'),
+            builder: (_, _) => SizedBox(
+              width: 36,
+              height: 44,
+              child: Center(
+                child: Lucide(
+                  const LucideData('Smile', [
+                    6,
+                    12,
+                    12,
+                    9.5,
+                    9.5,
+                    0,
+                    8.5,
+                    10,
+                    1,
+                    8.5,
+                    10.2,
+                    0,
+                    15.5,
+                    10,
+                    1,
+                    15.5,
+                    10.2,
+                    0,
+                    8,
+                    14,
+                    3,
+                    12,
+                    19,
+                    16,
+                    14,
+                  ]),
+                  color: c.accent,
+                  size: 23,
+                ),
+              ),
+            ),
           ),
           Expanded(child: _box(context, c, len)),
           if (has)
