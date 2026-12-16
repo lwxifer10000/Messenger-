@@ -50,6 +50,22 @@ class SignalCoreTest {
     }
 
     @Test
+    fun internetSeedMatchesOnBothDevicesAndIsSeparateFromNearby() {
+        val domain = utf8("Messenger internet routes / MQTT / version 1")
+        val ordered = listOf(aliceTag, bobTag).sortedBy { SignalCore.hex(it) }
+        val a = alice.proof(bobIk, domain, ordered.first(), ordered.last())
+        val b = bob.proof(aliceIk, domain, ordered.first(), ordered.last())
+        assertNotEquals(32, domain.size)
+        assertEquals(32, a.size)
+        assertArrayEquals(a, b)
+        val nearby = alice.proof(bobIk, domain.copyOf(32), ordered.first(), ordered.last())
+        assertNotEquals(SignalCore.hex(nearby), SignalCore.hex(a))
+        alice.addContact(bobBundle)
+        assertArrayEquals(utf8("mesaj"), bob.open(alice.seal(bobTag, utf8("mesaj"))).plaintext)
+        assertArrayEquals(a, bob.proof(aliceIk, domain, ordered.first(), ordered.last()))
+    }
+
+    @Test
     fun bundleShape() {
         assertEquals(1776, aliceBundle.size)
         assertEquals(2, aliceBundle[0].toInt())

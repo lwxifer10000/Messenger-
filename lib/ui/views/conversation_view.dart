@@ -15,6 +15,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
+import '../../mesh/internet_routes.dart';
 import '../../crypto/contact_card_codec.dart';
 import '../../translations.dart';
 import '../../data/attachment_file_cache.dart';
@@ -551,6 +552,12 @@ class ChatViewState extends State<ChatView> {
       }
       return out.join(' + ');
     }
+    if (widget.live &&
+        Platform.isAndroid &&
+        c != null &&
+        api.core.internet.status(c.id) == RelayStatus.online) {
+      return t('netVia');
+    }
     if (c != null && c.loraAt > 0 && js.now() - c.loraAt < 30 * 60000) {
       return t('viaLora');
     }
@@ -633,6 +640,9 @@ class ChatViewState extends State<ChatView> {
     final g = groupLabel(m);
     if (g != null && (m.status == 'delivered' || m.status == 'out_of_range')) {
       return g;
+    }
+    if (m.status == 'delivered' && m['viaInternet'] == true) {
+      return t('netDelivered');
     }
     final hops = (m['hops'] as num?) ?? 0;
     return m.status == 'delivered' && hops > 1

@@ -1,0 +1,426 @@
+import 'dart:async';
+import 'dart:convert' show latin1;
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/data/app_database.dart';
+import 'package:ripplo/mesh/internet_routes.dart';
+import 'package:ripplo/mesh/mqtt_relay.dart';
+import 'package:ripplo/util/byte_encoding.dart';
+
+import 'core_msgs_test.dart' hide main;
+
+class StableMesh extends FakeMesh {
+  final Uint8List key = random(32);
+  @override
+  Future<({Uint8List key, bool insecure})> getDbKey() async =>
+      (key: key, insecure: false);
+}
+
+class Bus {
+  final clients = <Wire>[];
+  final packets = <({String address, String topic, Uint8List body})>[];
+  final drop = <String>{};
+  bool tamper = false;
+  bool loseReceipt = false;
+  bool duplicate = false;
+  Future<RelayWire> dial(
+    RelayAddress endpoint,
+    List<String> topics,
+    RelayInput input,
+    void Function() disconnected,
+  ) async {
+    final w = Wire(this, endpoint.toString(), topics, input, disconnected);
+    clients.add(w);
+    return w;
+  }
+}
+
+class Wire implements RelayWire {
+  Wire(this.bus, this.address, this.topics, this.input, this.disconnected);
+  final Bus bus;
+  final String address;
+  final List<String> topics;
+  final RelayInput input;
+  final void Function() disconnected;
+  @override
+  void close() {
+    if (bus.clients.remove(this)) disconnected();
+  }
+
+  @override
+  void publish(String topic, Uint8List payload) {
+    bus.packets.add((address: address, topic: topic, body: payload));
+    if (bus.drop.contains(address)) return;
+    if (bus.loseReceipt && payload.length == 45) return;
+    if (bus.tamper) payload.last ^= 1;
+    for (final w in bus.clients.toList()) {
+      if (w.address == address && w.topics.contains(topic)) {
+        scheduleMicrotask(() => w.input(topic, payload));
+        if (bus.duplicate) scheduleMicrotask(() => w.input(topic, payload));
+      }
+    }
+  }
+}
+
+void main() {
+  test(
+    'TLS endpoints are canonical and reject schemes, credentials and wildcard topics',
+    () {
+      expect(
+        RelayAddress.parse(' Host.Example ').toString(),
+        'host.example:8883',
+      );
+      for (final s in [
+        '',
+        'http://example.org',
+        'mqtt://x',
+        'user@host',
+        '*:8883',
+        'a:0',
+        'a:-1',
+        'a:65536',
+        'a:b',
+        'a:1:2',
+        'foo/+/b',
+        'host name',
+        'a..b',
+      ]) {
+        expect(() => RelayAddress.parse(s), throwsFormatException);
+      }
+    },
+  );
+  test(
+    'MQTT decoder handles fragmented and coalesced frames with a bounded length',
+    () {
+      final out = <int>[];
+      final frames = MqttFrames((type, data) {
+        out.add(type);
+        out.add(data.length);
+      });
+      final all = concat([
+        mqttFrame(0x20, [0, 0]),
+        mqttFrame(0x30, Uint8List(65536)),
+        mqttFrame(0xd0, []),
+      ]);
+      for (var i = 0; i < all.length; i += 7) {
+        frames.add(Uint8List.sublistView(all, i, (i + 7).clamp(0, all.length)));
+      }
+      expect(out, [32, 2, 48, 65536, 208, 0]);
+      expect(
+        () => frames.add(Uint8List.fromList([0x30, 255, 255, 255, 255])),
+        throwsFormatException,
+      );
+      expect(() => mqttFrame(0x30, Uint8List(70000)), throwsFormatException);
+    },
+  );
+
+  late Bus bus;
+  late User a, b;
+  const server = 'one.example:8883';
+  const other = 'two.example:8883';
+  final cores = <Core>[];
+  Future<User> make(String name, [RelayDial? dial]) async {
+    final mesh = StableMesh();
+    final core = Core(
+      mesh: mesh,
+      raw: MemoryRawStore(),
+      notifier: (_) {},
+      timing: {
+        ...timing,
+        'netAck': dial == null ? 350 : 3000,
+        'resendGap': 10,
+        'tries': 1,
+      },
+      relayDial: dial ?? bus.dial,
+    );
+    cores.add(core);
+    await core.init();
+    await core.createProfile(name);
+    return User(mesh, core, core.state.profile!.ripploId, core.myInviteLink());
+  }
+
+  Future<void> prepare([RelayDial? dial]) async {
+    a = await make('Mara', dial);
+    b = await make('Andrei', dial);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    a.mesh.offline = b.mesh.offline = true;
+  }
+
+  Future<void> pair([List<String> endpoints = const [server]]) async {
+    await a.core.setInternetRelays(b.id, endpoints);
+    await b.core.setInternetRelays(a.id, endpoints);
+    await waitFor(
+      () =>
+          a.core.internet.status(b.id) == RelayStatus.online &&
+          b.core.internet.status(a.id) == RelayStatus.online,
+      5000,
+    );
+  }
+
+  setUp(() {
+    bus = Bus();
+    nodes.clear();
+    cores.clear();
+  });
+  tearDown(() async {
+    for (final core in cores) {
+      await core.close();
+    }
+  });
+
+  test('no traffic by default, both parties must agree on a relay', () async {
+    await prepare();
+    expect(bus.clients, isEmpty);
+    await a.core.setInternetRelays(b.id, [server]);
+    await b.core.setInternetRelays(a.id, [other]);
+    await waitFor(() => a.core.internet.status(b.id) == RelayStatus.waiting);
+    final m = await a.core.sendText(b.id, 'Salut');
+    await waitFor(() => m.waiting);
+    expect(m.delivered, 0);
+    expect(b.state.msgs(a.id)!.any((m) => m.text == 'Salut'), false);
+    await b.core.setInternetRelays(a.id, [server]);
+    await waitFor(() => m.status == 'delivered', 5000);
+    expect(m['viaInternet'], true);
+    expect(await a.core.db.isQueued(m.id), false);
+  });
+
+  test(
+    'encrypted bidirectional messages, location, reply and remote deletion',
+    () async {
+      await prepare();
+      await pair();
+      bus.duplicate = true;
+      final m = await a.core.sendText(b.id, 'text privat România');
+      await waitFor(() => m.status == 'delivered', 4000);
+      final seen = b.state.msgs(a.id)!.where((x) => x.text == m.text);
+      expect(seen, hasLength(1));
+      final answer = await b.core.sendText(
+        a.id,
+        'geo:44.425,26.103',
+        seen.single.id,
+      );
+      await waitFor(() => answer.status == 'delivered', 4000);
+      expect(a.state.msgs(b.id)!.last.re?['text'], m.text);
+      for (final packet in bus.packets) {
+        final wire = packet.topic + latin1.decode(packet.body);
+        for (final v in ['text privat', 'geo:', a.id, b.id, m.id]) {
+          expect(wire, isNot(contains(v)));
+        }
+      }
+      await a.core.unsendMessage(b.id, m.id);
+      await waitFor(() => seen.isEmpty, 4000);
+    },
+  );
+
+  test(
+    'malformed encrypted payload never acknowledges or stores text',
+    () async {
+      await prepare();
+      await pair();
+      bus.tamper = true;
+      final m = await a.core.sendText(b.id, 'invalid');
+      await waitFor(() => m.waiting, 4000);
+      expect(await a.core.db.isQueued(m.id), true);
+      expect(b.state.msgs(a.id)!.any((x) => x.text == m.text), false);
+      bus.tamper = false;
+      await a.core.retry(m.id);
+      expect(m.status, 'delivered');
+    },
+  );
+
+  test('secondary relay works when the first one stops delivering', () async {
+    await prepare();
+    await pair([server, other]);
+    await pause(80);
+    bus.drop.add(server);
+    bus.packets.clear();
+    final m = await a.core.sendText(b.id, 'backup');
+    await waitFor(() => m.status == 'delivered', 4000);
+    expect(bus.packets.map((p) => p.address).toSet(), {server, other});
+    expect(b.state.msgs(a.id)!.where((x) => x.text == m.text), hasLength(1));
+  });
+
+  test(
+    'a direct link has priority even when two relays are available',
+    () async {
+      await prepare();
+      await pair([server, other]);
+      a.mesh.offline = b.mesh.offline = false;
+      connect(a.mesh, b.mesh);
+      await pause(100);
+      bus.packets.clear();
+      final m = await a.core.sendText(b.id, 'local');
+      await waitFor(() => m.status == 'delivered', 4000);
+      expect(m['viaInternet'], isNull);
+      expect(bus.packets, isEmpty);
+    },
+  );
+
+  test(
+    'internet leaves paused messages and attachments in local storage',
+    () async {
+      await prepare();
+      final doc = await a.core.sendAttachment(
+        b.id,
+        file(random(24), 'image/jpeg'),
+        'image',
+      );
+      await waitFor(() => doc.waiting);
+      final m = await a.core.sendText(b.id, 'paused');
+      await waitFor(() => m.waiting);
+      await a.core.setRetryPaused(m.id, true);
+      await pair();
+      await pause(60);
+      expect(m.waiting, true);
+      await a.core.setRetryPaused(m.id, false);
+      await waitFor(() => m.status == 'delivered', 4000);
+      expect(doc.waiting, true);
+      expect(withAtt(b, a.id), isNull);
+    },
+  );
+  test(
+    'disabling and deleting a contact closes routes and clears stored settings',
+    () async {
+      await prepare();
+      await pair();
+      expect(await a.core.db.get('relays', b.id), [server]);
+      await a.core.setInternetRelays(b.id, []);
+      expect(a.core.internet.status(b.id), RelayStatus.off);
+      expect(await a.core.db.get('relays', b.id), isNull);
+      await b.core.deleteContact(a.id);
+      expect(bus.clients, isEmpty);
+      expect(await b.core.db.get('relays', a.id), isNull);
+    },
+  );
+
+  test('lost receipt keeps message queued and retry is idempotent', () async {
+    await prepare();
+    await pair();
+    bus.loseReceipt = true;
+    final m = await a.core.sendText(b.id, 'lost receipt');
+    await waitFor(() => m.waiting, 4000);
+    expect(b.state.msgs(a.id)!.last.text, m.text);
+    bus.loseReceipt = false;
+    await a.core.retry(m.id);
+    expect(m.status, 'delivered');
+    expect(b.state.msgs(a.id)!.where((x) => x.text == m.text), hasLength(1));
+  });
+
+  test(
+    'restart restores encrypted routes and pending message without a local link',
+    () async {
+      await prepare();
+      await pair();
+      await b.core.setInternetRelays(a.id, []);
+      final m = await a.core.sendText(b.id, 'after restart');
+      await waitFor(() => m.waiting, 4000);
+      await a.core.close();
+      cores.remove(a.core);
+      final restarted = Core(
+        mesh: a.mesh,
+        raw: a.core.raw,
+        relayDial: bus.dial,
+        notifier: (_) {},
+        timing: timing,
+      );
+      cores.add(restarted);
+      await restarted.init();
+      expect(restarted.internet.addresses(b.id), [server]);
+      expect(restarted.state.outbox.containsKey(m.id), isTrue);
+      await b.core.setInternetRelays(a.id, [server]);
+      await waitFor(() => !restarted.state.outbox.containsKey(m.id), 4000);
+      expect(b.state.msgs(a.id)!.last.text, m.text);
+    },
+  );
+
+  test(
+    'group fanout shares the connection but uses separate encrypted topics',
+    () async {
+      await prepare();
+      a.mesh.offline = b.mesh.offline = false;
+      final c = await make('Ina');
+      await a.core.addContactFromLink(c.link);
+      await unlock(a, c);
+      final group = await a.core.createGroup('Weekend', [b.id, c.id]);
+      await waitFor(
+        () => [
+          b,
+          c,
+        ].every((u) => u.state.chats.any((chat) => chat.id == group.id)),
+        4000,
+      );
+      a.mesh.offline = b.mesh.offline = c.mesh.offline = true;
+      await pair();
+      await a.core.setInternetRelays(c.id, [server]);
+      await c.core.setInternetRelays(a.id, [server]);
+      await waitFor(
+        () => [
+          b,
+          c,
+        ].every((u) => a.core.internet.status(u.id) == RelayStatus.online),
+        4000,
+      );
+      expect(bus.clients, hasLength(3));
+      expect(
+        bus.clients.singleWhere((w) => w.topics.length == 2).topics.toSet(),
+        hasLength(2),
+      );
+      final m = await a.core.sendText(group.id, 'weekend');
+      await waitFor(() => m.status == 'delivered', 4000);
+      expect(m.delivered, 2);
+      for (final u in [b, c]) {
+        expect(u.state.msgs(group.id)!.last.text, m.text);
+      }
+    },
+  );
+
+  test('development mesh cannot enable the production transport', () async {
+    final x = await user('Ion');
+    final y = await user('Ana');
+    cores.addAll([x.core, y.core]);
+    await x.core.addContactFromLink(y.link);
+    await expectLater(
+      x.core.setInternetRelays(y.id, [server]),
+      throwsStateError,
+    );
+    expect(x.core.internet.status(y.id), RelayStatus.off);
+  });
+  final ca = Platform.environment['MESSENGER_TEST_CA'];
+  if (ca != null) {
+    const local = '127.0.0.1:18660';
+    test(
+      'real TLS broker rejects a certificate outside the trust store',
+      () async {
+        await expectLater(
+          MqttRelay.connect(
+            RelayAddress.parse(local),
+            ['test'],
+            (_, _) {},
+            () {},
+          ),
+          throwsA(isA<HandshakeException>()),
+        );
+      },
+    );
+    test(
+      'local Mosquitto TLS handshake and delivered message between two cores',
+      () async {
+        final context = SecurityContext(withTrustedRoots: false)
+          ..setTrustedCertificates(ca);
+        await prepare(
+          (addr, topics, input, down) =>
+              MqttRelay.connect(addr, topics, input, down, context: context),
+        );
+        await pair([local]);
+        final m = await a.core.sendText(b.id, 'Salut prin TLS');
+        await waitFor(() => m.status == 'delivered', 5000);
+        expect(b.state.msgs(a.id)!.last.text, m.text);
+        expect(m['viaInternet'], isTrue);
+      },
+    );
+  }
+}

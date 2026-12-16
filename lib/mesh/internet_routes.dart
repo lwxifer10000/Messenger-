@@ -1,0 +1,335 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' as c;
+import '../crypto/database_vault.dart';
+import '../util/byte_encoding.dart';
+import 'mqtt_relay.dart';
+
+typedef RelayReceiver =
+    Future<bool> Function(
+      String id,
+      Uint8List envelope,
+      bool Function() active,
+    );
+
+enum RelayStatus { off, connecting, retry, waiting, online }
+
+/// A TLS socket is shared only by contacts on the same configured endpoint.
+/// Each contact and direction uses a separate opaque topic and envelope key.
+class InternetRoutes {
+  InternetRoutes({
+    required this.receive,
+    required this.wake,
+    required this.changed,
+    this.dial = MqttRelay.connect,
+    this.receiptTimeout = const Duration(seconds: 12),
+  });
+  final RelayReceiver receive;
+  final void Function(String) wake;
+  final void Function() changed;
+  final RelayDial dial;
+  final Duration receiptTimeout;
+  final _brokers = <String, _Broker>{};
+  final _routes = <String, List<_Peer>>{};
+  bool _closed = false;
+
+  List<String> addresses(String id) => [
+    for (final p in _routes[id] ?? const <_Peer>[]) p.broker.address.toString(),
+  ];
+  RelayStatus status(String id) {
+    final paths = _routes[id];
+    if (paths == null) return RelayStatus.off;
+    if (paths.any((p) => p.online)) return RelayStatus.online;
+    if (paths.any((p) => p.broker.wire != null)) return RelayStatus.waiting;
+    if (paths.any((p) => p.broker.retry != null)) return RelayStatus.retry;
+    return RelayStatus.connecting;
+  }
+
+  void configure(
+    String id,
+    List<RelayAddress> endpoints,
+    Uint8List seed, {
+    required bool first,
+  }) {
+    if (_closed) return;
+    final changedBrokers = <_Broker>{};
+    for (final peer in _routes.remove(id) ?? const <_Peer>[]) {
+      final broker = peer.broker;
+      broker.peers.remove(peer.inTopic);
+      peer.reset();
+      changedBrokers.add(broker);
+    }
+    for (final address in endpoints) {
+      final broker = _brokers.putIfAbsent(
+        address.toString(),
+        () => _Broker(this, address),
+      );
+      final p = _Peer(id, broker, seed, first);
+      broker.peers[p.inTopic] = p;
+      (_routes[id] ??= []).add(p);
+      changedBrokers.add(broker);
+    }
+    for (final b in changedBrokers) {
+      b.stop();
+      if (b.peers.isEmpty) {
+        _brokers.remove(b.address.toString());
+      } else {
+        b.schedule();
+      }
+    }
+    changed();
+  }
+
+  void remove(String id) => configure(id, [], Uint8List(0), first: false);
+
+  Future<bool> send(String id, Uint8List envelope) async {
+    final paths = _routes[id];
+    if (paths == null) return false;
+    for (final p in paths) {
+      if (p.online && await p.send(envelope)) return true;
+    }
+    return false;
+  }
+
+  void close() {
+    _closed = true;
+    for (final b in _brokers.values) {
+      b.stop();
+    }
+    _brokers.clear();
+    _routes.clear();
+  }
+}
+
+class _Broker {
+  _Broker(this.owner, this.address);
+  final InternetRoutes owner;
+  final RelayAddress address;
+  final peers = <String, _Peer>{};
+  RelayWire? wire;
+  Timer? retry, heartbeat, scheduled;
+  int _epoch = 0, _failures = 0;
+  void stop() {
+    _epoch++;
+    scheduled?.cancel();
+    retry?.cancel();
+    retry = null;
+    heartbeat?.cancel();
+    wire?.close();
+    wire = null;
+    for (final p in peers.values) {
+      p.reset();
+    }
+  }
+
+  void schedule() {
+    scheduled = Timer(Duration.zero, _connect);
+  }
+
+  void _down(int gen) {
+    if (gen != _epoch) return;
+    stop();
+    final delay = 3 << (_failures++).clamp(0, 5);
+    retry = Timer(Duration(seconds: delay), _connect);
+    owner.changed();
+  }
+
+  Future<void> _connect() async {
+    retry = null;
+    final gen = ++_epoch;
+    owner.changed();
+    try {
+      final channel = await owner.dial(address, peers.keys.toList(), (
+        topic,
+        bytes,
+      ) {
+        if (gen == _epoch) peers[topic]?.accept(bytes);
+      }, () => _down(gen));
+      if (gen != _epoch) {
+        channel.close();
+        return;
+      }
+      wire = channel;
+      _failures = 0;
+      owner.changed();
+      for (final p in peers.values) {
+        p.probe();
+      }
+      heartbeat = Timer.periodic(const Duration(seconds: 55), (_) {
+        for (final p in peers.values) {
+          p.probe();
+        }
+      });
+    } catch (_) {
+      _down(gen);
+    }
+  }
+}
+
+const _hello = 1, _reply = 2, _message = 3, _ack = 4;
+
+class _Peer {
+  _Peer(this.id, this.broker, Uint8List seed, bool first) {
+    Uint8List derive(String label, bool direction) => Uint8List.fromList(
+      c.Hmac(
+        c.sha256,
+        seed,
+      ).convert(utf8('messenger/v1/${broker.address}/$label/$direction')).bytes,
+    );
+    String topic(bool dir) => 'msg1/${b64url(derive('topic', dir))}';
+    inTopic = topic(!first);
+    outTopic = topic(first);
+    _rx = derive('key', !first);
+    _tx = derive('key', first);
+  }
+  final String id;
+  final _Broker broker;
+  late final String inTopic, outTopic;
+  late final Uint8List _tx, _rx;
+  final _seen = <String>{};
+  final _waiting = <String, Completer<bool>>{};
+  Uint8List _session = random(16);
+  Uint8List? _remote, _challenge;
+  Timer? _expiry;
+  bool _answered = false;
+  int _work = 0;
+  Future<void> _serial = Future.value();
+  bool get online => _remote != null && broker.wire != null;
+  void reset() {
+    _session = random(16);
+    _remote = _challenge = null;
+    _expiry?.cancel();
+    _answered = false;
+    _seen.clear();
+    for (final response in _waiting.values) {
+      if (!response.isCompleted) response.complete(false);
+    }
+    _waiting.clear();
+  }
+
+  Future<bool> _write(int kind, List<int> bytes) async {
+    final wire = broker.wire;
+    final session = _session;
+    if (wire == null) return false;
+    try {
+      final nonce = random(12);
+      final box = await gcmSeal(
+        _tx,
+        nonce,
+        utf8(outTopic),
+        concat([
+          [kind],
+          bytes,
+        ]),
+      );
+      if (session != _session || wire != broker.wire) return false;
+      wire.publish(outTopic, concat([nonce, box]));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void probe() {
+    _answered = false;
+    _challenge = random(16);
+    unawaited(_write(_hello, concat([_challenge!, _session])));
+  }
+
+  Future<bool> send(Uint8List envelope) async {
+    final remote = _remote;
+    if (remote == null || envelope.isEmpty || envelope.length > 65536) {
+      return false;
+    }
+    final token = random(16);
+    final key = hex(token);
+    final done = Completer<bool>();
+    _waiting[key] = done;
+    try {
+      if (!await _write(_message, concat([remote, token, envelope]))) {
+        return false;
+      }
+      return await done.future.timeout(
+        broker.owner.receiptTimeout,
+        onTimeout: () => false,
+      );
+    } finally {
+      _waiting.remove(key);
+    }
+  }
+
+  void accept(Uint8List packet) {
+    if (_work >= 32 || packet.length < 45 || packet.length > 65600) return;
+    final session = _session;
+    _work++;
+    _serial = _serial.then((_) async {
+      try {
+        if (session != _session) return;
+        final clear = await gcmOpen(
+          _rx,
+          packet.sublist(0, 12),
+          utf8(inTopic),
+          Uint8List.sublistView(packet, 12),
+        );
+        if (session != _session) return;
+        final nonce = hex(packet.sublist(0, 12));
+        if (!_seen.add(nonce)) return;
+        if (_seen.length > 512) _seen.remove(_seen.first);
+        final arg = clear.sublist(1, 17);
+        switch (clear[0]) {
+          case _hello:
+            if (clear.length != 33) return;
+            await _write(_reply, concat([arg, session]));
+            if (session != _session) return;
+            // A peer may reconnect before the last presence expires. Confirm
+            // the new session with a fresh challenge before sending anything.
+            if (_remote != null && !equal(_remote!, clear.sublist(17))) {
+              _remote = null;
+              _answered = false;
+              broker.owner.changed();
+            }
+            if (_answered) return;
+            _answered = true;
+            if (!online) {
+              _challenge ??= random(16);
+              await _write(_hello, concat([_challenge!, _session]));
+            }
+          case _reply:
+            if (clear.length != 33 ||
+                _challenge == null ||
+                !equal(_challenge!, arg)) {
+              return;
+            }
+            _challenge = null;
+            _remote = clear.sublist(17);
+            _expiry?.cancel();
+            _expiry = Timer(const Duration(seconds: 85), () {
+              _remote = null;
+              broker.owner.changed();
+            });
+            broker.owner.changed();
+            broker.owner.wake(id);
+          case _message:
+            if (clear.length <= 33 || !equal(arg, session)) return;
+            final ok = await broker.owner.receive(
+              id,
+              Uint8List.sublistView(clear, 33),
+              () => session == _session,
+            );
+            if (ok && session == _session) {
+              await _write(_ack, clear.sublist(17, 33));
+            }
+          case _ack:
+            if (clear.length != 17) return;
+            final done = _waiting[hex(arg)];
+            if (done != null && !done.isCompleted) done.complete(true);
+        }
+      } catch (_) {
+        // Authentication failure, malformed envelope or storage error: no ACK.
+      } finally {
+        _work--;
+      }
+    });
+  }
+}

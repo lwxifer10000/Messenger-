@@ -14,6 +14,8 @@ import '../crypto/database_vault.dart';
 import '../translations.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
 import '../mesh/mesh_packet.dart';
+import '../mesh/internet_routes.dart';
+import '../mesh/mqtt_relay.dart';
 import '../util/avatar_image_processing.dart';
 import '../util/byte_encoding.dart';
 import '../util/js_compat.dart';
@@ -26,6 +28,7 @@ import 'observable_collections.dart';
 import 'app_state.dart';
 
 part 'messenger_messages.dart';
+part 'messenger_internet.dart';
 part 'messenger_transfers.dart';
 part 'messenger_contacts.dart';
 
@@ -57,6 +60,7 @@ const defaultTiming = <String, int>{
   'ack': 60000,
   'chunkAck': 20000,
   'fileCheck': 12000,
+  'netAck': 12000,
   'tries': 4,
   'retry': 2000,
   'resend': 15000,
@@ -179,6 +183,7 @@ abstract class _Base {
     Map<String, int> timing = const {},
     this.audio = defaultAudio,
     this.raw,
+    this.relayDial,
   }) : state = state ?? RipploState(),
        timing = {...defaultTiming, ...timing} {
     this.notifier =
@@ -242,6 +247,10 @@ abstract class _Base {
     );
   }
 
+  final RelayDial? relayDial;
+  late InternetRoutes internet;
+  Future<void> setInternetRelays(String id, List<String> addresses) =>
+      _configure(id, addresses);
   final Mesh mesh;
   final String dbName;
   final RipploState state;
@@ -519,6 +528,16 @@ abstract class _Base {
 
   Future<void> init() async {
     if (_delivery.closed) _delivery = _DeliveryQueue();
+    internet = InternetRoutes(
+      dial: relayDial ?? MqttRelay.connect,
+      receiptTimeout: Duration(milliseconds: tm('netAck')),
+      receive: _relayInput,
+      changed: state.touch,
+      wake: (id) {
+        resendFor(id);
+        if (unsends.isNotEmpty) fire(flushUnsends());
+      },
+    );
     final vault = await createVault(mesh);
     state.insecureStorage = vault.insecure;
     state.devCrypto = mesh.devCrypto;
@@ -587,6 +606,7 @@ abstract class _Base {
         }
         await db.del('kv', 'needsSessionReset');
       }
+      await _loadRelays(restored);
     }
     state.ready = true;
   }
@@ -652,6 +672,7 @@ abstract class _Base {
 
   Future<void> close() async {
     _delivery.close();
+    internet.close();
     logTimer?.cancel();
     logTimer = null;
     for (final u in unsubs) {
@@ -1050,6 +1071,8 @@ abstract class _Base {
   }
 
   Future<void> deleteContact(String id) async {
+    internet.remove(id);
+    await db.del('relays', id);
     await deleteChat(id);
     final c = contactOf(id);
     state.contacts.remove(id);
@@ -1199,5 +1222,6 @@ class Core extends _Base with _Msgs, _Contacts {
     super.timing,
     super.audio,
     super.raw,
+    super.relayDial,
   });
 }

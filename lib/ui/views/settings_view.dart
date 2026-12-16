@@ -1124,6 +1124,7 @@ class _SettingsViewState extends State<SettingsView> {
     return RCard(
       children: [
         if (s.neighbors.isEmpty) _hintRow(t('noNeighbors')),
+        if (Platform.isAndroid && !s.devCrypto) _hintRow(t('netSettings')),
         for (final n in s.neighbors) ...[
           RRow(
             onTap: () => _toggleNet(n),

@@ -90,8 +90,22 @@ mixin _Msgs on _Base {
           try {
             final packet = await buildPacket(contactOf(rid)!, body, radio);
             if (m.unsent || session.closed || contactOf(rid) == null) return;
-            if (directOnly && !_direct(rid)) return;
-            r = await transmit(packet);
+            final network = !radio && body['t'] == 'msg' && _canRelay(m);
+            if (network && !_direct(rid) && _online(rid)) {
+              r = await _sendInternet(rid, packet);
+              if (r.ok) m['viaInternet'] = true;
+            } else {
+              if (directOnly && !_direct(rid)) return;
+              r = await transmit(packet);
+              if (!r.ok &&
+                  network &&
+                  !session.closed &&
+                  !m.unsent &&
+                  _online(rid)) {
+                r = await _sendInternet(rid, packet);
+                if (r.ok) m['viaInternet'] = true;
+              }
+            }
             // Transport ACK precedes reassembly. For documents require a
             // separate, authenticated receipt for the saved message.
             if (r.ok && body['t'] == 'att' && body['kind'] == 'file') {
@@ -508,7 +522,7 @@ mixin _Msgs on _Base {
     await persistMsg(m);
     if (!paused && !m.unsent && !m.retryPaused) {
       for (final id in (m.undelivered ?? const []).whereType<String>()) {
-        if (_direct(id)) resendFor(id);
+        if (_reachable(id)) resendFor(id);
       }
     }
   }
@@ -567,13 +581,13 @@ mixin _Msgs on _Base {
     if (q.closed ||
         step >= 3 ||
         q.timers.containsKey(id) ||
-        !_direct(id) ||
+        !_reachable(id) ||
         !state.outbox.values.any((m) => _eligible(m, id, false))) {
       return;
     }
     q.timers[id] = Timer(Duration(milliseconds: tm('resend') << step), () {
       q.timers.remove(id);
-      if (!q.closed && _direct(id)) _startRetry(id, false, step + 1);
+      if (!q.closed && _reachable(id)) _startRetry(id, false, step + 1);
     });
   }
 
@@ -590,7 +604,7 @@ mixin _Msgs on _Base {
       }
       q.radioAt[id] = now();
     } else {
-      if (!_direct(id)) return;
+      if (!_reachable(id)) return;
       // A fresh hello can arrive before an earlier send times out.
       q.timers.remove(id)?.cancel();
       if (q.active.contains(id)) {
@@ -608,7 +622,7 @@ mixin _Msgs on _Base {
       _drain(q, id, radio).whenComplete(() {
         q.active.remove(id);
         if (q.closed) return;
-        if (q.wake.remove(id) && _direct(id)) {
+        if (q.wake.remove(id) && _reachable(id)) {
           resendFor(id);
         } else if (!radio) {
           _retryLater(id, step);
@@ -623,7 +637,7 @@ mixin _Msgs on _Base {
       return !q.closed &&
           c != null &&
           !truthy(c.request) &&
-          (radio ? c.cardAck : _direct(id));
+          (radio ? c.cardAck : _reachable(id));
     }
 
     final batch =
@@ -631,6 +645,7 @@ mixin _Msgs on _Base {
           ..sort((a, b) => a.ts.compareTo(b.ts));
     for (final m in batch) {
       if (!reachable()) return;
+      if (!radio && !_direct(id) && !_canRelay(m)) continue;
       if (!await db.isQueued(m.id)) continue;
       while (q.sending.containsKey(m.id)) {
         await q.sending[m.id];
@@ -966,13 +981,14 @@ mixin _Msgs on _Base {
           }
           TxResult r;
           try {
-            r = await transmit(
-              await buildPacket(c, {
-                't': 'unsend',
-                'id': u['id'],
-                if (truthy(u['g'])) 'g': u['g'],
-              }),
-            );
+            final packet = await buildPacket(c, {
+              't': 'unsend',
+              'id': u['id'],
+              if (truthy(u['g'])) 'g': u['g'],
+            });
+            r = !_direct(rid) && _online(rid)
+                ? await _sendInternet(rid, packet)
+                : await transmit(packet);
           } catch (_) {
             r = txFail;
           }

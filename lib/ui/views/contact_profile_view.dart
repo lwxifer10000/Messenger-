@@ -6,6 +6,7 @@ import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../translations.dart';
 import '../qr_code_encoder.dart';
+import '../components/contact_internet.dart';
 import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../../util/js_compat.dart';
@@ -199,6 +200,17 @@ class _ContactViewState extends State<ContactView> {
           tint: tint,
           hint: hint,
         ),
+        if (widget.live &&
+            Platform.isAndroid &&
+            !truthy(c.request) &&
+            truthy(c.card) &&
+            !_state.devCrypto)
+          ContactInternet(
+            key: ValueKey(widget.id),
+            status: api.core.internet.status(c.id),
+            endpoints: api.core.internet.addresses(c.id),
+            apply: (list) => api.core.setInternetRelays(c.id, list),
+          ),
         _Sec(media.isEmpty ? t('media') : '${t('media')} · ${media.length}'),
         RCard(
           pad: true,
