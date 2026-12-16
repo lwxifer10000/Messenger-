@@ -1,0 +1,36 @@
+# Messenger 0.64.2 pentru Android
+
+Versiune de test bazată pe Ripplo 0.64.0, sub GNU AGPLv3. Recomand o copie de siguranță înainte de actualizare. Pentru compatibilitate, instalează aceeași versiune de test la ambele capete. Dacă Android refuză actualizarea din cauza semnăturii, păstrează instalarea și istoricul existent până la verificarea copiei.
+
+## Ce poți încerca
+
+1. **Grupuri**. Din conversații apasă creionul și alege grup nou. Poți adăuga până la 19 contacte distincte. Creatorul este a douăzecea persoană. Sunt disponibile descrierea, discuțiile și modul Anunțuri. În acest mod, clienții compatibili acceptă numai postările creatorului. Grupurile existente își păstrează istoricul. Clienții mai vechi nu pot aplica restricțiile noi. Invitațiile trebuie să ajungă la destinatari pentru a se forma grupul. Versiunea aceasta nu recuperează automat o invitație pierdută.
+2. **Opțiuni**. Apasă numele grupului pentru a vedea membrii, a insera o mențiune sau a alege notificările. Mențiunile sunt text, inclusiv @all, iar două persoane cu același nume pot primi aceeași alertă. Filtrul se aplică notificărilor generate din codul Flutter. Notificările native de fundal trebuie verificate pe telefon.
+3. **Organizare**. Lupa conversației deschide căutarea locală și comenzile pentru fixare sau arhivare. Căutarea arată până la 40 de potriviri recente. Conversațiile arhivate se deschid din lista principală. Textul început este păstrat ca ciornă locală. Fișierele selectate nu se păstrează în ciornă.
+4. **Profil**. În Setări → Profil → Alege o caricatură, atingerea unuia dintre cele 48 de desene originale îl setează ca imagine. Se folosește formatul foto compatibil cu versiunea anterioară. În Aspect poți selecta fundalul negru AMOLED.
+5. **Emoji**. Butonul cu zâmbet deschide trei categorii și o listă de simboluri recente din sesiune. Un emoji din colecție trimis singur apare mărit, cu o animație scurtă dacă sistemul permite animații. Simbolurile sunt Unicode, desenate de sistem. Nu sunt incluse pachetele grafice Telegram.
+6. **SIM**. În antetul unei conversații individuale acceptate pe Android, apasă SIM. Numărul se salvează local când apeși Salvează. Pentru a-l elimina, golește câmpul și salvează. Poți deschide apelarea sau poți transfera textul ciornei în aplicația SMS. Verifică numărul și costurile înainte de confirmarea în aplicația externă. SMS nu are criptare end-to-end.
+7. **Radar și busolă**. Deschide un mesaj cu coordonate și apasă În apropiere. Actualizează poziția GPS locală și comută între Radar și Busolă. Sunt afișate punctele primite în acel chat, precum și punctul ales. Un punct trimis de tine poate servi drept loc de întâlnire. Ora este cea din istoricul local. Un punct poate fi vechi sau introdus manual. Distanța este în linie dreaptă. Pentru direcție ține telefonul orizontal. Fără un senzor compatibil apare direcția geografică cu nordul sus. Busola nu transmite poziția ta. GPS-ul se citește la cerere.
+8. **Miniatură mesh**. Într-un chat individual cu schimbul media deblocat apasă + → Miniatură mesh. Imaginea este decupată central și redusă la 32 × 32 de pixeli și cel mult 16 culori. Verifică previzualizarea înainte de expediere. Destinatarul vede miniatura. Originalul rămâne pe telefon. Formatul m32 ocupă 752 de caractere, sub limita de 1.000 a mesajului. Folosește transportul disponibil, fără a garanta că ruta este LoRa. Clienții necompatibili văd text codificat. Evită trimiterea repetată pe canalele partajate. Aceasta este o funcție experimentală și nu s-a verificat recepția pe radiouri reale.
+9. **Diagnosticare**. În Setări → Rețea → Diagnosticare conexiuni poți vedea legăturile active, viteza și latența dacă sunt raportate, mesajele în așteptare din memorie și datele Meshtastic furnizate de dispozitiv, inclusiv contoarele TX/RX. Redeschide panoul pentru o nouă citire a radioului.
+10. **Relivrare**. Mesajele noi aflate în așteptare sunt indexate local. La repornire sunt recuperate fără a deschide istoricul complet. Când contactul reapare în mesh, mecanismul de relivrare poate reîncerca expedierea către destinatarii rămași. Mesajele șterse și coada recuperată dintr-un backup nu sunt retrimise automat. Recepția depinde de disponibilitatea unei rute și a ambelor dispozitive.
+
+## Limite și lucru rămas
+
+- Limita existentă pentru un atașament obișnuit este 20 MiB. Transferurile mari reluabile, protocolul dedicat pentru fotografii LoRa de mai mulți kiloocteți și sincronizarea ulterioară a originalului rămân de implementat.
+- Rămân de implementat integrarea SimpleX și Tor, rutarea automată între internet și radio, transportul prin intermediari mobili și interoperabilitatea cu LocalSend. Relivrarea locală nu este un serviciu de relee.
+- Rămân de implementat apelul video fără oglindire, Walkie-Talkie, rolul de aplicație SMS/MMS implicită, importul agendei, Dual SIM, distribuția către listă, protecția spam și comutarea la SIM după un apel eșuat.
+- Mai sunt necesare gestionarea administratorilor și schimbarea componenței grupului, invitațiile revocabile, sondajele, reacțiile, fișierele generale, mesajele programate și temporare, locația în timp real și hărțile integrate offline.
+- Extinderile Meshtastic pentru USB, RSSI/SNR și telemetrie, configurarea canalelor, avatarurile compacte prin identificator, opțiunile avansate de profil și confidențialitate, backupul WebDAV, notificările avansate, actualizările independente, optimizările și modularizarea completă rămân în plan. Nu există o versiune publicată pe F-Droid.
+- Vezi README pentru compilare, originea componentelor native și limitările APK-ului de test. Codul și resursele din acest proiect nu au fost auditate independent pentru securitate.
+
+## Verificări pe dispozitive fizice rămase
+
+Pe două telefoane Android se vor verifica instalarea peste 0.64.1, menținerea istoricului, ciornele, permisiunile și gestionarea aplicației în fundal. Pentru radio se vor testa două noduri Meshtastic în absența unei rute IP sau Bluetooth directe între telefoane, cu verificarea contoarelor de emisie și recepție. Pentru busolă se va compara orientarea indicată pe un traseu cunoscut, inclusiv la rotirea ecranului și cu GPS dezactivat. Pentru SIM se verifică destinația și ciorna fără trimitere automată.
+
+## Verificări efectuate în mediul de dezvoltare
+
+- Flutter 3.50.1, Dart 3.14.0. Analiza statică pentru lib și test nu a raportat probleme.
+- Suita completă a trecut cu 509 teste. După adăugarea testului vizual pentru caricaturi și a capturilor pentru grup, radar și busolă, toate cele 10 teste din messenger_features_test.dart au trecut și la comparația cu imaginile de referință.
+- Testele folosesc legături simulate și coordonate de probă. În capturile Flutter, fontul de test înlocuiește literele cardinale din desen cu pătrate. Afișarea senzorilor și orientarea pe telefon trebuie verificate.
+- Semnăturile APK v2 și v3 au fost verificate. Certificatul de test corespunde versiunii 0.64.1. Am verificat integritatea arhivei, alinierea bibliotecilor, cele trei arhitecturi, modulul Android de locație, lipsa permisiunii pentru locație în fundal și absența referințelor la clase GMS, Firebase și Google Play în fișierele DEX. Aceste verificări nu înlocuiesc un audit al dependențelor.
