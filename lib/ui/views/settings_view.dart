@@ -950,6 +950,16 @@ class _SettingsViewState extends State<SettingsView> {
     body: RadioSurvey(_mesh),
   );
 
+  Widget _settingsLink(LucideData icon, String label, VoidCallback open) =>
+      RRow(
+        onTap: open,
+        children: [
+          RIconFrame(icon),
+          _oneLine(context, t(label)),
+          Lucide(LucideIcons.chevronRight, size: 18, color: context.rc.text2),
+        ],
+      );
+
   Widget _loraCard() {
     final l = _lora;
     final on = l.state == 'connected';
@@ -1010,59 +1020,72 @@ class _SettingsViewState extends State<SettingsView> {
           );
           unawaited(_mesh.loraAuto(v));
         }),
-        if (_mesh case final bridge.MeshBridge station)
-          RBtn(
-            kind: RBtnKind.ghost,
-            text: t('atlasTitle'),
-            onTap: () => showGeneralDialog<void>(
+        if (_mesh case final bridge.MeshBridge station) ...[
+          if (on) ...[
+            _settingsLink(
+              LucideIcons.messageCircle,
+              'radioChat',
+              () => _loraSheet(
+                t('radioChat'),
+                t('radioPrivacy'),
+                body: RadioChat(station),
+              ),
+            ),
+            _settingsLink(
+              LucideIcons.channelSliders,
+              'channelsTitle',
+              () => _loraSheet(
+                t('channelsTitle'),
+                t('channelsInfo'),
+                body: RadioChannels(station),
+              ),
+            ),
+          ],
+          _settingsLink(
+            LucideIcons.foldedMap,
+            'atlasTitle',
+            () => showGeneralDialog<void>(
               context: context,
               transitionDuration: Duration.zero,
               pageBuilder: (ctx, _, _) => RadioAtlas(station),
             ),
           ),
-        if (_mesh case final bridge.MeshBridge native)
-          RBtn(
-            kind: RBtnKind.ghost,
-            icon: LucideIcons.waves,
-            text: t('radioHealth'),
-            onTap: () => _loraSheet(
+          _settingsLink(
+            LucideIcons.radioTower,
+            'radioHealth',
+            () => _loraSheet(
               t('radioHealth'),
               t('radioHealthInfo'),
               body: RadioHealthView(
-                native,
-                native.retryConnection,
+                station,
+                station.retryConnection,
                 l,
-                pause: native.pauseConnection,
+                pause: station.pauseConnection,
               ),
             ),
           ),
-        if (!on && l.selected)
-          RBtn(
-            kind: RBtnKind.ghost,
-            text: t('loraDisconnect'),
-            onTap: () => _mesh.loraDisconnect(),
-          ),
-        if (_mesh case final bridge.MeshBridge station)
-          RBtn(
-            kind: RBtnKind.ghost,
-            text: t('raTitle'),
-            onTap: () => _loraSheet(
+          _settingsLink(
+            LucideIcons.bell,
+            'raTitle',
+            () => _loraSheet(
               t('raTitle'),
               t('raInfo'),
               body: RadioAlertSettings(station),
             ),
           ),
-        if (_mesh is bridge.MeshBridge)
-          RBtn(
-            kind: RBtnKind.ghost,
-            text: t('archiveTitle'),
-            onTap: () => _loraSheet(
+          _settingsLink(
+            LucideIcons.historyClock,
+            'archiveTitle',
+            () => _loraSheet(
               t('archiveTitle'),
               t('archiveInfo'),
-              body: RadioHistoryView(_mesh as bridge.MeshBridge),
+              body: RadioHistoryView(station),
             ),
           ),
-        if (l.radioName == null || l.state == 'off') ...[
+        ],
+        if (on)
+          _settingsLink(LucideIcons.users, 'nodeDirectory', () => _survey(l)),
+        if (!on && (l.radioName == null || l.state == 'off')) ...[
           _hintRow(t('loraIntro')),
           RRow(
             children: [
@@ -1076,45 +1099,17 @@ class _SettingsViewState extends State<SettingsView> {
               ]),
             ],
           ),
-        ] else ...[
-          if (on && _mesh is bridge.MeshBridge)
-            RBtn(
-              text: t('radioChat'),
-              onTap: () => _loraSheet(
-                t('radioChat'),
-                t('radioPrivacy'),
-                body: RadioChat(_mesh),
-              ),
-            ),
-          if (on && _mesh is bridge.MeshBridge)
-            RBtn(
-              kind: RBtnKind.ghost,
-              text: t('channelsTitle'),
-              onTap: () => _loraSheet(
-                t('channelsTitle'),
-                t('channelsInfo'),
-                body: RadioChannels(_mesh),
-              ),
-            ),
-          if (on)
-            RBtn(
-              text: t('nodeDirectory'),
-              kind: RBtnKind.ghost,
-              onTap: () => _survey(l),
-            ),
+        ],
+        if (on || l.selected || (l.radioName != null && l.state != 'off'))
           RRow(
+            onTap: _mesh.loraDisconnect,
             children: [
-              RIconFrame(LucideIcons.cloudOff),
-              _acts([
-                _sm(
-                  t('loraDisconnect'),
-                  () => _mesh.loraDisconnect(),
-                  ghost: true,
-                ),
-              ], start: true),
+              RIconFrame(LucideIcons.cloudOff, color: context.rc.danger),
+              Expanded(
+                child: RLabel(t('loraDisconnect'), color: context.rc.danger),
+              ),
             ],
           ),
-        ],
       ],
     );
   }
@@ -1162,6 +1157,7 @@ class _SettingsViewState extends State<SettingsView> {
             'backgroundRelay': !s.settings.backgroundRelay,
           }),
         ),
+        _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
       ],
     );
   }
@@ -1756,7 +1752,6 @@ class _SettingsViewState extends State<SettingsView> {
         _appearance(),
         SectionHead(t('network')),
         _network(s),
-        RBtn(text: t('diagnose'), kind: RBtnKind.ghost, onTap: _diagnostics),
         if (_loraShown) ...[SectionHead(t('loraTitle')), _loraCard()],
         SectionHead(t('power_title')),
         _powerCard(),
@@ -1775,7 +1770,11 @@ class _SettingsViewState extends State<SettingsView> {
         SectionHead(t('contributors')),
         for (final c in contributors) _contributor(c['login']!),
       ];
-      return RPage(controller: widget.controller, children: kids);
+      return RPage(
+        controller: widget.controller,
+        keepClearOfBars: true,
+        children: kids,
+      );
     },
   );
 }

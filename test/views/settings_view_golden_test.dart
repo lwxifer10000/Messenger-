@@ -36,44 +36,44 @@ class FakeMesh implements bridge.Mesh {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Widget settingsScreen(Scene s, Brightness theme, ScrollController controller) =>
-    Stack(
-      fit: StackFit.expand,
-      children: [
-        SettingsView(
-          state: s.state,
-          mesh: FakeMesh(),
-          controller: controller,
-          android: false,
-          theme: ThemeController(
-            mode: theme.name,
-            accent: s.accent,
-            gradient: s.gradient,
-          ),
+Widget settingsScreen(
+  Scene s,
+  Brightness theme,
+  ScrollController controller, {
+  bridge.MeshBridge? radio,
+}) => Stack(
+  fit: StackFit.expand,
+  children: [
+    SettingsView(
+      state: s.state,
+      mesh: radio ?? FakeMesh(),
+      controller: controller,
+      android: radio != null,
+      theme: ThemeController(
+        mode: theme.name,
+        accent: s.accent,
+        gradient: s.gradient,
+      ),
+    ),
+    RTabBar(
+      current: 'settings',
+      onSelect: (_) {},
+      items: [
+        RTabItem(
+          path: 'chats',
+          icon: LucideIcons.messageCircle,
+          label: t('chats'),
         ),
-        RTabBar(
-          current: 'settings',
-          onSelect: (_) {},
-          items: [
-            RTabItem(
-              path: 'chats',
-              icon: LucideIcons.messageCircle,
-              label: t('chats'),
-            ),
-            RTabItem(
-              path: 'people',
-              icon: LucideIcons.users,
-              label: t('people'),
-            ),
-            RTabItem(
-              path: 'settings',
-              icon: LucideIcons.settings,
-              label: t('settings'),
-            ),
-          ],
+        RTabItem(path: 'people', icon: LucideIcons.users, label: t('people')),
+        RTabItem(
+          path: 'settings',
+          icon: LucideIcons.settings,
+          label: t('settings'),
         ),
       ],
-    );
+    ),
+  ],
+);
 
 Future<void> loadMonoFont() async {
   final f = [

@@ -126,6 +126,37 @@ class LucidePainter extends CustomPainter {
 }
 
 abstract final class LucideIcons {
+  // Settings line icons use the same 24-unit grid and stroke as the rest of the app.
+  // dart format off
+  static const LucideData foldedMap = LucideData('FoldedMap', [
+    0, 2, 5, 1, 8.5, 2.5, 1, 15.5, 5, 1, 22, 2.5,
+    1, 22, 19, 1, 15.5, 21.5, 1, 8.5, 19, 1, 2, 21.5, 5,
+    0, 8.5, 2.5, 1, 8.5, 19, 0, 15.5, 5, 1, 15.5, 21.5,
+  ]);
+  static const LucideData radioTower = LucideData('RadioTower', [
+    6, 12, 9, 1.8, 1.8,
+    0, 8, 5, 3, 4, 9, 8, 13, 0, 16, 5, 3, 20, 9, 16, 13,
+    0, 5.3, 2.5, 3, -1.2, 9, 5.3, 15.5,
+    0, 18.7, 2.5, 3, 25.2, 9, 18.7, 15.5,
+    0, 8, 22, 1, 12, 11, 1, 16, 22, 0, 9.5, 18.5, 1, 14.5, 18.5,
+  ]);
+  static const LucideData historyClock = LucideData('HistoryClock', [
+    0, 3, 4.5, 1, 3, 10, 1, 8.5, 10,
+    0, 3.4, 10, 4, 9, 9, 0, 1, 1, 4.2, 16.5,
+    0, 12, 7.5, 1, 12, 12, 1, 15.5, 14,
+  ]);
+  static const LucideData channelSliders = LucideData('ChannelSliders', [
+    0, 3, 6, 1, 6, 6, 6, 8, 6, 2, 2, 0, 10, 6, 1, 21, 6,
+    0, 3, 12, 1, 14, 12, 6, 16, 12, 2, 2, 0, 18, 12, 1, 21, 12,
+    0, 3, 18, 1, 6, 18, 6, 8, 18, 2, 2, 0, 10, 18, 1, 21, 18,
+  ]);
+  static const LucideData pulse = LucideData('Pulse', [
+    0, 2, 12, 1, 6.5, 12, 1, 10, 3, 1, 14, 21, 1, 17.5, 12, 1, 22, 12,
+  ]);
+  static const LucideData chevronRight = LucideData('ChevronRight', [
+    0, 9, 6, 1, 15, 12, 1, 9, 18,
+  ]);
+  // dart format on
   static const LucideData batteryCharging = LucideData('BatteryCharging', [
     0,
     11,

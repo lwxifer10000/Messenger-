@@ -204,18 +204,44 @@ class RPage extends StatelessWidget {
     super.key,
     required this.children,
     this.full = false,
+    this.keepClearOfBars = false,
     this.controller,
   });
 
   final List<Widget> children;
   final bool full;
+  final bool keepClearOfBars;
   final ScrollController? controller;
+
+  // Fade only the edge strips, without compositing the whole scrolling list.
+  Widget _edge(Color color, {double? top, double? bottom}) => Positioned(
+    top: top,
+    bottom: bottom,
+    left: 0,
+    right: 0,
+    height: top != null ? 18 : 24,
+    child: IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: top != null ? Alignment.topCenter : Alignment.bottomCenter,
+            end: top != null ? Alignment.bottomCenter : Alignment.topCenter,
+            colors: [color, color.withValues(alpha: 0)],
+          ),
+        ),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
     final pad = MediaQuery.paddingOf(context);
     final top = pad.top + kPageTop;
+    // Keep the viewport itself between the status bar and the floating tabs.
+    // Scroll padding alone only protects the first and last items.
+    final inset = keepClearOfBars && !full;
+    final bottom = inset ? RTabBar.clearance(context) : 0.0;
     final Widget body = full
         ? ClipRect(
             child: Padding(
@@ -230,9 +256,11 @@ class RPage extends StatelessWidget {
             controller: controller,
             padding: EdgeInsets.fromLTRB(
               kPagePadX,
-              top,
+              inset ? kPageTop : top,
               kPagePadX,
-              pad.bottom + kPageBottomReserve,
+              inset
+                  ? math.max(kPad, kPageBottomReserve - bottom)
+                  : pad.bottom + kPageBottomReserve,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -254,7 +282,30 @@ class RPage extends StatelessWidget {
               decoration: BoxDecoration(gradient: c.pageGradient),
             ),
           ),
-          body,
+          if (inset)
+            Padding(
+              padding: EdgeInsets.only(
+                top: pad.top,
+                bottom: pad.bottom + bottom,
+              ),
+              child: body,
+            )
+          else
+            body,
+          if (inset) ...[
+            _edge(
+              Color.alphaBlend(
+                Color.lerp(
+                  c.glowStart,
+                  c.glowEnd,
+                  (pad.top / kGlowHeight).clamp(0, 1),
+                )!,
+                c.bg,
+              ),
+              top: pad.top,
+            ),
+            _edge(c.bg, bottom: pad.bottom + bottom),
+          ],
         ],
       ),
     );
@@ -669,7 +720,13 @@ class RRow extends StatelessWidget {
       ),
     );
     if (onTap == null) return row;
-    return Pressable(onTap: onTap, builder: (_, _) => row);
+    return Pressable(
+      onTap: onTap,
+      builder: (_, pressed) => ColoredBox(
+        color: pressed ? c.surface2 : const Color(0x00000000),
+        child: row,
+      ),
+    );
   }
 }
 
@@ -1206,6 +1263,16 @@ class RTabBar extends StatelessWidget {
   final ValueChanged<String> onSelect;
   final String? navLabel;
   final String? alertLabel;
+
+  static double clearance(BuildContext context) {
+    const label = RipploText.tab;
+    final height =
+        MediaQuery.textScalerOf(context).scale(label.fontSize!) * label.height!;
+    return kTabBarBottom +
+        2 * (kTabBarPad + kTabPadY) +
+        math.max(kIconSize, height.ceilToDouble()) +
+        kPageTop;
+  }
 
   @override
   Widget build(BuildContext context) {

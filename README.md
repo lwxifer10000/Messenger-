@@ -1,14 +1,16 @@
-# Messenger 0.66.8
+# Messenger 0.66.9
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.8) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.9) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În 0.66.8 poți trimite până la cinci fotografii într-un singur MMS, răsfoi galeria și salva o copie locală. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În 0.66.9, opțiunile LoRa și Meshtastic folosesc aceleași rânduri și pictograme ca restul setărilor. Diagnosticul se află la finalul secțiunii Rețea. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
 > **Recomandăm un telefon secundar.** Poți pierde MMS-uri incompatibile. Dacă depinzi de MMS sau RCS, păstrează aplicația implicită actuală. Transferurile MMS pot fi taxate.
 
 <p>
+<img src="test/goldens/settings-radio-dark.png" width="270" alt="Setări LoRa cu stația oprită">
+<img src="test/goldens/settings-radio-connected-light.png" width="270" alt="Setări LoRa cu stația conectată">
 <img src="test/goldens/messenger-mms-album-dark.png" width="270" alt="Selectarea fotografiilor unui MMS">
 <img src="test/goldens/messenger-mms-gallery-light.png" width="270" alt="Galeria unui MMS primit și salvarea unei copii">
 <img src="test/goldens/messenger-mms-compose-dark.png" width="270" alt="MMS nou cu fotografie">
@@ -37,13 +39,17 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.8](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.8/Messenger-v0.66.8.apk) · [Ghidul versiunii](VERSIUNE-0.66.8.md)
+[Descarcă APK-ul 0.66.9](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.9/Messenger-v0.66.9.apk) · [Ghidul versiunii](VERSIUNE-0.66.9.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Setări LoRa și Meshtastic
+
+În **Setări → LoRa** apasă pe rândul dorit pentru hartă, conexiune, alerte sau istoric. Cu stația conectată, ai și acces la chat, canale și noduri. Vezi [capturile și ghidul 0.66.9](VERSIUNE-0.66.9.md).
 
 ## MMS prin operator
 
