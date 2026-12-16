@@ -231,26 +231,36 @@ class _VideoPreviewState extends State<VideoPreview> {
               alignment: widget.compact
                   ? Alignment.center
                   : Alignment.centerRight,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0x99000000),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: rs(
-                    context,
-                    RipploText.sub.copyWith(fontSize: 12),
-                    const Color(0xFFFFFFFF),
-                  ),
-                ),
-              ),
+              child: VideoOverlayLabel(label),
             ),
           ),
       ],
     );
   }
+}
+
+/// Shared by the chat preview and the paused fullscreen viewer.
+class VideoOverlayLabel extends StatelessWidget {
+  const VideoOverlayLabel(this.label, {super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: const Color(0x99000000),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: rs(
+        context,
+        RipploText.sub.copyWith(fontSize: 12),
+        const Color(0xFFFFFFFF),
+      ),
+    ),
+  );
 }

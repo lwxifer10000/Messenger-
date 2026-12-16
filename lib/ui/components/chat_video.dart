@@ -72,11 +72,44 @@ class _ChatPlayer extends VideoPlayerController {
 
   Future<void>? _lastStop;
 
-  @override
-  Future<void> pause() => _lastStop = super.pause();
+  // video_player polls every 100 ms. Do not queue more reads if Android
+  // is slow. A pause or seek invalidates the previous playback position,
+  // even when that read returns after the next play command.
+  Future<Duration?>? _read;
 
   @override
-  Future<void> seekTo(Duration position) => _lastStop = super.seekTo(position);
+  Future<Duration?> get position async {
+    if (_read != null || !value.isPlaying) return null;
+    final read = _read = super.position;
+    try {
+      final result = await read;
+      return identical(_read, read) ? result : null;
+    } catch (_) {
+      if (identical(_read, read)) rethrow;
+      // The decoder may already have been released.
+      return null;
+    } finally {
+      if (identical(_read, read)) _read = null;
+    }
+  }
+
+  @override
+  Future<void> pause() {
+    _read = null;
+    return _lastStop = super.pause();
+  }
+
+  @override
+  Future<void> seekTo(Duration position) {
+    _read = null;
+    return _lastStop = super.seekTo(position);
+  }
+
+  @override
+  Future<void> dispose() {
+    _read = null;
+    return super.dispose();
+  }
 
   Future<void> waitForStop() async {
     while (_lastStop != null) {
@@ -270,6 +303,9 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
     }
   }
 
+  String _timestamp(Duration position, Duration duration) =>
+      '${videoTime(position.inSeconds)} / ${videoTime(duration.inSeconds)}';
+
   Widget _timeline(_ChatPlayer player, VideoPlayerValue value) {
     final fraction =
         _drag ??
@@ -279,28 +315,37 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
           1.0,
         );
     String timestamp(double v) =>
-        '${videoTime((value.duration * v).inSeconds)} / ${videoTime(value.duration.inSeconds)}';
-    return SizedBox(
-      height: 48,
-      child: SliderTheme(
-        data: SliderTheme.of(context).copyWith(
-          trackHeight: 4,
-          trackShape: const RoundedRectSliderTrackShape(),
-          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        _timestamp(value.duration * v, value.duration);
+    final label = timestamp(fraction);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (!value.isPlaying || _scrubbing)
+          IgnorePointer(child: VideoOverlayLabel(label)),
+        SizedBox(
+          height: 48,
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4,
+              trackShape: const RoundedRectSliderTrackShape(),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+            ),
+            child: Slider(
+              padding: EdgeInsets.zero,
+              activeColor: context.rc.accent,
+              inactiveColor: const Color(0x80FFFFFF),
+              value: fraction,
+              label: label,
+              semanticFormatterCallback: timestamp,
+              showValueIndicator: ShowValueIndicator.never,
+              onChangeStart: (v) => unawaited(_hold(player, v)),
+              onChanged: (v) => setState(() => _drag = v),
+              onChangeEnd: (v) => unawaited(_seek(player, v)),
+            ),
+          ),
         ),
-        child: Slider(
-          padding: EdgeInsets.zero,
-          activeColor: context.rc.accent,
-          inactiveColor: const Color(0x80FFFFFF),
-          value: fraction,
-          label: timestamp(fraction),
-          semanticFormatterCallback: timestamp,
-          showValueIndicator: ShowValueIndicator.onDrag,
-          onChangeStart: (v) => unawaited(_hold(player, v)),
-          onChanged: (v) => setState(() => _drag = v),
-          onChangeEnd: (v) => unawaited(_seek(player, v)),
-        ),
-      ),
+      ],
     );
   }
 

@@ -28,6 +28,8 @@ class _Player extends VideoPlayerPlatform {
   bool defer = false;
   bool fail = false;
   Duration position = Duration.zero;
+  int positionReads = 0;
+  Completer<Duration>? positionGate;
   Completer<void>? pauseGate;
   Completer<void>? seekGate;
   final seeks = <Duration>[];
@@ -83,7 +85,11 @@ class _Player extends VideoPlayerPlatform {
   @override
   Future<void> setLooping(int playerId, bool looping) async {}
   @override
-  Future<Duration> getPosition(int playerId) async => position;
+  Future<Duration> getPosition(int playerId) async {
+    positionReads++;
+    return positionGate?.future ?? Future.value(position);
+  }
+
   @override
   Future<void> seekTo(int playerId, Duration value) async {
     seeks.add(value);
@@ -246,6 +252,147 @@ void main() {
     await drag.up();
     await tester.pump();
   }
+
+  double progress(WidgetTester tester) =>
+      tester.widget<Slider>(find.byType(Slider)).value;
+
+  for (final paused in [true, false]) {
+    testWidgets('a late end position cannot undo a rewind (paused=$paused)', (
+      tester,
+    ) async {
+      await open(tester, sent: paused);
+      final stale = player.positionGate = Completer<Duration>();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(player.positionReads, greaterThan(0));
+      player.positionGate = null;
+      if (paused) {
+        await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+        await tester.pump();
+      }
+      await rewind(tester);
+      expect(progress(tester), closeTo(.25, .003));
+      stale.complete(const Duration(seconds: 20));
+      await tester.pump();
+      await tester.pump();
+      final selected = progress(tester);
+      if (paused) {
+        await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+        await tester.pump();
+      }
+      final resumed = player.position;
+      final seeks = player.seeks.length;
+      await close(tester);
+      expect(selected, closeTo(.25, .003));
+      expect(resumed.inMilliseconds, closeTo(5000, 50));
+      expect(seeks, 1);
+    });
+  }
+
+  testWidgets('a slow position poll cannot pile up or block a new seek', (
+    tester,
+  ) async {
+    await open(tester);
+    final stale = player.positionGate = Completer<Duration>();
+    final initial = player.positionReads;
+    await tester.pump(const Duration(milliseconds: 550));
+    final pending = player.positionReads - initial;
+    player.positionGate = null;
+    await rewind(tester);
+    player.position = const Duration(seconds: 6);
+    await tester.pump(const Duration(milliseconds: 150));
+    final latest = progress(tester);
+    stale.complete(const Duration(seconds: 18));
+    await tester.pump();
+    await tester.pump();
+    final afterReply = progress(tester);
+    await close(tester);
+    expect(pending, 1);
+    expect(latest, closeTo(.30, .003));
+    expect(afterReply, closeTo(.30, .003));
+  });
+
+  testWidgets(
+    'interrupted drag commits the selected point and releases the bar',
+    (tester) async {
+      await open(tester);
+      final drag = await tester.startGesture(bar(tester, .95));
+      await drag.moveTo(bar(tester, .65));
+      await tester.pump();
+      await drag.moveTo(bar(tester, .25));
+      await tester.pump();
+      expect(player.playing, isFalse);
+      await drag.cancel();
+      await tester.pump();
+      final resumed = player.playing;
+      final target = player.position;
+      await tester.tapAt(bar(tester, .6));
+      await tester.pump();
+      final next = player.position;
+      await close(tester);
+      expect(resumed, isTrue);
+      expect(target.inMilliseconds, closeTo(5000, 50));
+      expect(next.inMilliseconds, closeTo(12000, 50));
+    },
+  );
+
+  testWidgets('a stale response cannot clear the new pending read', (
+    tester,
+  ) async {
+    await open(tester);
+    final old = player.positionGate = Completer<Duration>();
+    await tester.pump(const Duration(milliseconds: 110));
+    await rewind(tester);
+    final fresh = player.positionGate = Completer<Duration>();
+    await tester.pump(const Duration(milliseconds: 110));
+    final reads = player.positionReads;
+    old.complete(const Duration(seconds: 19));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(player.positionReads, reads);
+    expect(progress(tester), closeTo(.25, .003));
+    fresh.complete(const Duration(seconds: 6));
+    await tester.pump();
+    await tester.pump();
+    expect(progress(tester), closeTo(.3, .003));
+    await close(tester);
+  });
+
+  testWidgets('closing while reading the position ignores a released decoder', (
+    tester,
+  ) async {
+    await open(tester);
+    final gate = player.positionGate = Completer<Duration>();
+    await tester.pump(const Duration(milliseconds: 110));
+    await close(tester);
+    gate.completeError(PlatformException(code: 'disposed'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(player.playing, isFalse);
+  });
+
+  testWidgets(
+    'pause shows the selected time and duration without blocking play',
+    (tester) async {
+      await open(tester);
+      await tester.tapAt(tester.getCenter(find.byType(VideoPlayer)));
+      await tester.pump();
+      await rewind(tester);
+      await tester.pump(const Duration(seconds: 1));
+      final label = find.text('0:05 / 0:20');
+      expect(label, findsOneWidget);
+      expect(
+        tester.getBottomLeft(label).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(Slider)).dy),
+      );
+      await tester.tapAt(tester.getCenter(label));
+      await tester.pump();
+      expect(player.playing, isTrue);
+      expect(label, findsNothing);
+      await finish(tester);
+      await tester.pump();
+      expect(find.text('0:20 / 0:20'), findsOneWidget);
+      await close(tester);
+    },
+  );
 
   for (final tap in [true, false]) {
     testWidgets('rewind after completion resumes by ${tap ? "tap" : "drag"}', (
@@ -541,7 +688,10 @@ void main() {
     await drag.moveTo(bar(tester, .25));
     await tester.pump();
     expect(player.seeks, isEmpty);
-    expect(tester.widget<Slider>(find.byType(Slider)).label, '0:05 / 0:20');
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.label, '0:05 / 0:20');
+    expect(slider.showValueIndicator, ShowValueIndicator.never);
+    expect(find.text('0:05 / 0:20'), findsOneWidget);
     await drag.up();
     await tester.pump();
     expect(player.seeks, hasLength(1));
