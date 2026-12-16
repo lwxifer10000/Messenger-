@@ -138,22 +138,6 @@ class SmsResultReceiver : BroadcastReceiver() {
     }
 }
 
-// Android requires a WAP handler for the SMS role. This release has no MMS
-// downloader. Warn before the role request and on arrival, without opening URLs.
-class MmsNoticeReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Sms.Intents.WAP_PUSH_DELIVER_ACTION || !SmsStore.owns(context)) return
-        val ctx = context.applicationContext
-        val pending = goAsync()
-        SmsStore.io.execute {
-            try { SmsStore.warn(ctx, "mms") } finally { pending.finish() }
-        }
-        SmsNotice.show(context, "MMS", SmsNotice.text(context,
-            "MMS nedescărcat. Alege o aplicație cu suport MMS și cere retrimiterea.",
-            "MMS not downloaded. Choose an MMS app and ask the sender to resend."), id = 4164)
-    }
-}
-
 // The system's reject-call action creates a draft. It never silently spends credit.
 class SmsResponseService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null

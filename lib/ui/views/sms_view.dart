@@ -5,6 +5,7 @@ import '../../translations.dart';
 import '../shared_widgets.dart';
 import '../components/sim_tools.dart';
 import 'chat_list_view.dart';
+import 'mms_view.dart';
 
 typedef _Review = ({String number, String text, int sub, int parts});
 
@@ -41,7 +42,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   bool busy = false, older = false, settings = false, discard = false;
   String? issue;
   _Review? review;
-  bool requestReport = false;
+  bool requestReport = false, mmsOpen = false;
   SmsDraft? request;
   bool get inbox => thread == null;
 
@@ -75,7 +76,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   void changed() {
     final d = api.take();
     if (d != null) {
-      if (busy || review != null || body.text.isNotEmpty) {
+      if (mmsOpen || busy || review != null || body.text.isNotEmpty) {
         setState(() => issue = 'smsBusy');
       } else {
         request = d;
@@ -201,6 +202,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   }
 
   void reset() {
+    mmsOpen = false;
     people = {};
     pins = [];
     muted = false;
@@ -656,6 +658,21 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     }
   }
 
+  Widget mmsButton() => IntrinsicWidth(
+    child: RBtn(
+      text: t('mmsTitle'),
+      sm: true,
+      icon: LucideIcons.plus,
+      kind: RBtnKind.ghost,
+      onTap: busy
+          ? null
+          : () {
+              FocusScope.of(context).unfocus();
+              setState(() => mmsOpen = true);
+            },
+    ),
+  );
+
   Widget folderControls() => Padding(
     padding: const EdgeInsets.only(top: 6, bottom: 10),
     child: Column(
@@ -687,6 +704,8 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
+              mmsButton(),
+              const SizedBox(width: 6),
               for (final e in labels.entries)
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
@@ -927,6 +946,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    mmsButton(),
                     for (final id in status.sims.keys)
                       IntrinsicWidth(
                         child: RBtn(
@@ -1026,6 +1046,15 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final status = access;
     final active = status?.ready == true && !settings;
+    if (mmsOpen && active) {
+      return MmsView(
+        access: status!,
+        service: api,
+        initialAddress: inbox ? null : address.text,
+        initialSim: selected,
+        onBack: () => setState(() => mmsOpen = false),
+      );
+    }
     final inThread = active && !inbox;
     final c = context.rc;
     return PopScope(

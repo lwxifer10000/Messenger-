@@ -39,6 +39,7 @@ class SmsAccess {
     : available = value['available'] == true,
       role = value['role'] == true,
       ready = value['role'] == true && value['ready'] == true,
+      mmsReceive = value['mmsReceive'] == true,
       phone = value['phone'] == true,
       contacts = value['contacts'] == true,
       channels = value['channels'] == true,
@@ -56,7 +57,14 @@ class SmsAccess {
         for (final m in (value['sims'] as List? ?? const []).whereType<Map>())
           if ((m['id'] as int) >= 0) m['id'] as int: m['slot'] as int,
       };
-  final bool available, role, ready, phone, filter, contacts, channels;
+  final bool available,
+      role,
+      ready,
+      mmsReceive,
+      phone,
+      filter,
+      contacts,
+      channels;
   final Set<int> pins;
   final int defaultId;
   final Map<int, int> sims;
@@ -126,10 +134,13 @@ class NativeSms extends ChangeNotifier {
 
   Future<SmsAccess> status() async =>
       SmsAccess(await channel.invokeMethod<Map>('status') ?? {});
+  void notifyAccessChanged() => notifyListeners();
+
   Future<void> request(String action) async {
     if (!const {
       'role',
       'permissions',
+      'mmsReceive',
       'phone',
       'settings',
       'contactsOn',

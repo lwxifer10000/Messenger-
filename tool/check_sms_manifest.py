@@ -37,6 +37,7 @@ def validate(path):
                     "android.permission.BROADCAST_WAP_PUSH", "android.provider.Telephony.WAP_PUSH_DELIVER")
     assert wap.find("data").get(ANDROID + "mimeType") == "application/vnd.wap.mms-message"
     component("receiver", SMS + "SmsResultReceiver", "false")
+    component("receiver", SMS + "MmsResultReceiver", "false")
     compose = component("activity", BASE + ".MainActivity", "true",
                         action="android.intent.action.SENDTO")
     quick = component("service", SMS + "SmsResponseService", "true",

@@ -179,7 +179,7 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
                         } catch (_: Exception) { main.post { result.error("unavailable", null, null) } }
                     }
                 }
-                "role", "permissions", "phone", "contactsOn", "contactsOff", "settings" -> {
+                "role", "permissions", "mmsReceive", "phone", "contactsOn", "contactsOff", "settings" -> {
                     val activity = host?.activity ?: return result.error("unavailable", null, null)
                     if (pending != null) return result.error("busy", null, null)
                     if (call.method == "contactsOff" || (call.method == "contactsOn" &&
@@ -205,6 +205,7 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
                         check(SmsStore.owns(ctx))
                         val keys = when (call.method) {
                             "phone" -> arrayOf(Manifest.permission.READ_PHONE_STATE)
+                            "mmsReceive" -> arrayOf(Manifest.permission.RECEIVE_MMS)
                             "contactsOn" -> arrayOf(Manifest.permission.READ_CONTACTS)
                             else -> SmsStore.permissions
                         }
@@ -212,6 +213,7 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
                         activity.requestPermissions(keys, PERMS)
                     }
                 }
+                "mmsList", "mmsPhoto", "mmsDelete", "mmsSend", "mmsDownload", "mmsLimit",
                 "status", "list", "read", "segments", "send", "ackWarning",
                 "organize", "drafts", "saveDraft", "deleteDraft", "pinned", "people" ->
                     (if (call.method in setOf("list", "pinned", "people")) SmsStore.reader else SmsStore.io).execute {
@@ -223,6 +225,15 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
                         val draftId = call.argument<String>("draftId").orEmpty()
                         val query = SmsFolders.fold(call.argument<String>("query").orEmpty().trim())
                         val value: Any = when (call.method) {
+                            "mmsLimit" -> MmsStore.limit(ctx, sub)
+                            "mmsList" -> MmsStore.list(ctx, number("count").toInt())
+                            "mmsPhoto" -> MmsStore.photo(ctx, call.argument<String>("id").orEmpty())
+                            "mmsDelete" -> { MmsStore.remove(ctx, call.argument<String>("id").orEmpty()); true }
+                            "mmsDownload" -> { MmsStore.download(ctx, call.argument<String>("id").orEmpty(), sub); true }
+                            "mmsSend" -> {
+                                MmsStore.send(ctx, address, body, sub, requireNotNull(call.argument<ByteArray>("photo")))
+                                true
+                            }
                             "status" -> SmsStore.status(ctx)
                             "pinned" -> SmsStore.pinned(ctx, query)
                             "people" -> SmsContacts.lookup(ctx, call.argument<List<String>>("addresses").orEmpty())

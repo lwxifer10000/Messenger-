@@ -82,6 +82,7 @@ internal object SmsStore {
         return mapOf(
             "available" to ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY),
             "role" to role, "ready" to ready(ctx),
+            "mmsReceive" to (role && granted(ctx, Manifest.permission.RECEIVE_MMS)),
             "warnings" to if (ready(ctx)) warnings(ctx).all else emptyMap<String, Long>(),
             "filter" to (role && SmsFolders.snapshot(ctx).filter),
             "contacts" to (role && SmsContacts.allowed(ctx)),
@@ -173,7 +174,7 @@ internal object SmsStore {
         }
     }
 
-    private fun manager(ctx: Context, sub: Int): SmsManager {
+    internal fun manager(ctx: Context, sub: Int): SmsManager {
         check(ready(ctx))
         val active = subscriptions(ctx)?.mapNotNull { it["id"] }
         require(SmsRules.allowedSim(sub, active, SubscriptionManager.getDefaultSmsSubscriptionId()))

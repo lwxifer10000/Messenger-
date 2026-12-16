@@ -88,6 +88,7 @@
             </intent-filter>
         </receiver>
         <receiver android:name="io.github.nahida4479.ripplo.sms.SmsResultReceiver" android:exported="false" />
+        <receiver android:name="io.github.nahida4479.ripplo.sms.MmsResultReceiver" android:exported="false" />
         <service android:name="io.github.nahida4479.ripplo.sms.SmsResponseService"
             android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE" android:exported="true">
             <intent-filter>
