@@ -57,6 +57,7 @@ const defaultTiming = <String, int>{
   'tries': 4,
   'retry': 2000,
   'resend': 15000,
+  'resendGap': 350,
   'typing': 3000,
   'typingTtl': 5000,
   'discover': 30000,
@@ -279,7 +280,7 @@ abstract class _Base {
   final bridges = <String>{};
   final askedAt = <String, int>{};
   final byed = <String>{};
-  final lastResend = <String, int>{};
+  _DeliveryQueue _delivery = _DeliveryQueue();
   final lastTyping = <String, int>{};
   final typingTimers = <String, Timer>{};
 
@@ -337,6 +338,11 @@ abstract class _Base {
 
   Future<void> persistMsg(Msg m) {
     if (m.unsent) return Future<void>.value();
+    if (Db.isPendingMessage(m)) {
+      state.outbox[m.id] = m;
+    } else {
+      state.outbox.remove(m.id);
+    }
     final att = m['att'];
     return db.putMsg({
       ...m,
@@ -509,6 +515,7 @@ abstract class _Base {
   }
 
   Future<void> init() async {
+    if (_delivery.closed) _delivery = _DeliveryQueue();
     final vault = await createVault(mesh);
     state.insecureStorage = vault.insecure;
     state.devCrypto = mesh.devCrypto;
@@ -584,14 +591,22 @@ abstract class _Base {
   // Recover before neighbor callbacks, without loading every chat or blob.
   // Never send messages automatically from a restored backup.
   Future<void> recoverOutbox({bool reset = false}) async {
-    for (final row in await db.pendingMessages(reset: reset)) {
+    final pendingRows = await db.pendingMessages(reset: reset);
+    state.outbox.clear();
+    for (final row in pendingRows) {
       final id = row['chatId'] as String;
       if (chatOf(id) == null) continue;
       final rows = state.msgs(id);
-      if (rows != null && rows.any((m) => m.id == row['id'])) continue;
+      final current = rows?.where((m) => m.id == row['id']).firstOrNull;
+      if (current != null) {
+        if (Db.isPendingMessage(current)) state.outbox[current.id] = current;
+        continue;
+      }
       if (rows == null) state.messages[id] = state.list<Msg>();
       row['status'] = 'out_of_range';
-      state.msgs(id)!.add(Msg(state.map(row)));
+      final m = Msg(state.map(row));
+      state.msgs(id)!.add(m);
+      state.outbox[m.id] = m;
     }
   }
 
@@ -628,6 +643,7 @@ abstract class _Base {
   }
 
   Future<void> close() async {
+    _delivery.close();
     logTimer?.cancel();
     logTimer = null;
     for (final u in unsubs) {
@@ -713,6 +729,9 @@ abstract class _Base {
     final nb = state.neighbors.firstWhere((n) => n.node == node);
     if (nb['card'] == null && helloCards.containsKey(node)) {
       nb['card'] = helloCards[node];
+      // Some transports deliver a hello before the neighbor-up callback.
+      final id = helloCards[node]?['id'];
+      if (id is String && !nb.bridge) resendFor(id);
     }
     if (i < 0 && !lora) sendHello(node, nb['card'] == null);
   }
@@ -1005,6 +1024,7 @@ abstract class _Base {
   Future<void> deleteChat(String chatId) async {
     for (final msg in state.msgs(chatId) ?? const <Msg>[]) {
       msg.unsent = true;
+      state.outbox.remove(msg.id);
     }
     for (final m in await db.msgs(chatId)) {
       final att = m['att'];

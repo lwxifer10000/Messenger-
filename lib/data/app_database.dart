@@ -214,7 +214,7 @@ class Db {
     });
   }
 
-  static bool _pending(Map m) =>
+  static bool isPendingMessage(Map m) =>
       m['from'] == 'me' &&
       m['unsent'] != true &&
       m['manualRetryOnly'] != true &&
@@ -230,7 +230,7 @@ class Db {
   Future<void> putMsg(Map<String, Object?> m) {
     final id = m['id'] as String;
     final bytes = utf8(jsonEncode(m));
-    final pending = _pending(m);
+    final pending = isPendingMessage(m);
     return _ordered(id, () async {
       if (pending) await put('kv', '$_prefix/$id', true);
       await putBin('messages', id, bytes, idx: m['chatId'] as String?);
@@ -255,7 +255,9 @@ class Db {
     for (final key in await keysByPrefix('kv', _prefix)) {
       final id = key.substring(_prefix.length + 1);
       final row = await get('messages', id);
-      if (row is Map<String, dynamic> && row['id'] == id && _pending(row)) {
+      if (row is Map<String, dynamic> &&
+          row['id'] == id &&
+          isPendingMessage(row)) {
         if (reset) {
           // A restored history may be opened later, after the index was cleared.
           row['status'] = 'failed';

@@ -5,6 +5,7 @@ import '../../core/app_state.dart';
 import '../../translations.dart';
 import '../ui_request_state.dart';
 import '../shared_widgets.dart';
+import '../components/outbox_sheet.dart';
 import '../../util/js_compat.dart' as js;
 
 String formatChatTime(int ts) {
@@ -100,6 +101,7 @@ class _ChatsViewState extends State<ChatsView> {
             c,
       ];
       final profile = s.profile;
+      final queued = s.outbox.values.where((m) => m.waiting).length;
       final mq = MediaQuery.of(context);
       final centerH =
           mq.size.height -
@@ -137,6 +139,23 @@ class _ChatsViewState extends State<ChatsView> {
             label: t('search'),
             onChanged: (v) => setState(() => _q = v),
           ),
+          if (!_archive && q.isEmpty && queued > 0)
+            RListRow(
+              onTap: () => showGeneralDialog<void>(
+                context: context,
+                transitionDuration: Duration.zero,
+                pageBuilder: (ctx, _, _) => OutboxSheet(
+                  state: s,
+                  time: formatChatTime,
+                  openChat: widget.onOpenChat,
+                ),
+              ),
+              children: [
+                const RIconFrame(LucideIcons.send),
+                Expanded(child: RListName(t('outTitle'))),
+                RBadge('$queued'),
+              ],
+            ),
           if (!_archive && q.isEmpty && widget.radioShortcut != null)
             widget.radioShortcut!,
           if (_archive || s.chats.any((c) => c['archived'] == true))

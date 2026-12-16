@@ -12,6 +12,25 @@ num _msgNum(num v) =>
     ? v.toInt()
     : v;
 
+// One worker per reachable contact. Group messages additionally share an
+// in-flight future so two workers never mutate the same recipient list at once.
+class _DeliveryQueue {
+  final active = <String>{};
+  final wake = <String>{};
+  final timers = <String, Timer>{};
+  final radioAt = <String, int>{};
+  final sending = <String, Future<void>>{};
+  bool closed = false;
+
+  void close() {
+    closed = true;
+    for (final timer in timers.values) {
+      timer.cancel();
+    }
+    timers.clear();
+  }
+}
+
 mixin _Msgs on _Base {
   Iterable<Msg> _msgAll() sync* {
     for (final l in state.messages.values.toList()) {
@@ -53,8 +72,10 @@ mixin _Msgs on _Base {
     Map<String, Object?> body,
     List<String> recips, {
     bool radio = false,
+    bool directOnly = false,
   }) async {
-    if (m.unsent) return;
+    final session = _delivery;
+    if (m.unsent || session.closed) return;
     m.status = 'sending';
     fire(persistMsg(m));
     await Future.wait([
@@ -63,12 +84,13 @@ mixin _Msgs on _Base {
           TxResult r;
           try {
             final packet = await buildPacket(contactOf(rid)!, body, radio);
-            if (m.unsent || contactOf(rid) == null) return;
+            if (m.unsent || session.closed || contactOf(rid) == null) return;
+            if (directOnly && !_direct(rid)) return;
             r = await transmit(packet);
           } catch (_) {
             r = txError;
           }
-          if (m.unsent) return;
+          if (m.unsent || session.closed) return;
           if (r.ok) {
             m.undelivered = [
               for (final x in m.undelivered ?? const [])
@@ -88,6 +110,7 @@ mixin _Msgs on _Base {
           }
         }(),
     ]);
+    if (m.unsent || session.closed) return;
     m.status = (m.undelivered?.isEmpty ?? true)
         ? 'delivered'
         : m.errored
@@ -243,7 +266,7 @@ mixin _Msgs on _Base {
     touchChat(chatId, meshPixels(text) == null ? text : t('meshPhoto'), o.m.ts);
     await db.waitForMessage(o.m.id);
     if (o.m.unsent) return o.m;
-    fire(fanout(o.m, textBody(o.m, groupOf(chatId)), o.recips));
+    fire(_track(o.m, fanout(o.m, textBody(o.m, groupOf(chatId)), o.recips)));
     return o.m;
   }
 
@@ -295,11 +318,7 @@ mixin _Msgs on _Base {
     touchChat(chatId, cap ?? '', o.m.ts, 0, kind);
     await db.waitForMessage(o.m.id);
     if (o.m.unsent) return o.m;
-    runAttachment(
-      o.m,
-      bytes,
-      o.recips,
-    ).then<void>((_) {}, onError: (Object _) => _msgFailed(o.m));
+    fire(_track(o.m, runAttachment(o.m, bytes, o.recips)));
     return o.m;
   }
 
@@ -307,12 +326,15 @@ mixin _Msgs on _Base {
   Future<void> runAttachment(
     Msg m,
     Uint8List bytes,
-    List<String> recips,
-  ) async {
+    List<String> recips, {
+    bool directOnly = false,
+  }) async {
+    final session = _delivery;
+    if (m.unsent || session.closed) return;
     m.status = 'encrypting';
     m.progress = 0;
     final enc = await encryptFile(bytes);
-    if (m.unsent) return;
+    if (m.unsent || session.closed) return;
     final ct = enc.ct;
     final attId = newId();
     final total = chunkCount(ct);
@@ -328,7 +350,10 @@ mixin _Msgs on _Base {
           var failed = false;
           Future<bool> sendChunk(int i) async {
             for (var k = 0; k < tm('tries'); k++) {
-              if (m.unsent || contactOf(rid) == null) return false;
+              if (m.unsent || session.closed || contactOf(rid) == null) {
+                return false;
+              }
+              if (directOnly && !_direct(rid)) return false;
               final r = await transmit(
                 encodePacket(
                   type: PacketType.data,
@@ -366,7 +391,7 @@ mixin _Msgs on _Base {
           if (!failed) okRecips.add(rid);
         }(),
     ]);
-    if (m.unsent) return;
+    if (m.unsent || session.closed) return;
     final g = groupOf(m.chatId);
     final att = m.att!;
     final dur = att.duration;
@@ -392,96 +417,189 @@ mixin _Msgs on _Base {
       if (truthy(m.text)) 'text': m.text,
       if (re != null) 're': wireRe(re),
     };
-    await fanout(m, body, okRecips);
+    await fanout(m, body, okRecips, directOnly: directOnly);
   }
 
   @override
   Future<void> retry(String msgId) async {
-    Msg? m;
-    for (final x in _msgAll()) {
-      if (x.id == msgId) {
-        m = x;
-        break;
-      }
-    }
+    final m =
+        state.outbox[msgId] ??
+        _msgAll().where((x) => x.id == msgId).firstOrNull;
     if (m != null) await _retryMessage(m);
   }
 
-  Future<void> _retryMessage(Msg m, {String? only}) async {
-    if (m.unsent ||
-        m.from != 'me' ||
-        !const ['out_of_range', 'failed'].contains(m.status)) {
-      return;
+  Future<void> _track(Msg m, Future<void> send, {bool automatic = false}) {
+    final q = _delivery;
+    return q.sending[m.id] = send
+        .catchError((Object _) {
+          if (!m.unsent && !q.closed) _msgFailed(m);
+        })
+        .whenComplete(() {
+          q.sending.remove(m.id);
+          if (!automatic && !q.closed && m.waiting && !m.unsent) {
+            for (final id in (m.undelivered ?? const []).whereType<String>()) {
+              if (!q.active.contains(id)) _retryLater(id, 0);
+            }
+          }
+        });
+  }
+
+  Future<void> setRetryPaused(String msgId, bool paused) async {
+    final m = state.outbox[msgId];
+    if (m == null || m.unsent || !m.waiting || m.retryPaused == paused) return;
+    m.put('retryPaused', paused ? true : null);
+    await persistMsg(m);
+    if (!paused && !m.unsent && !m.retryPaused) {
+      for (final id in (m.undelivered ?? const []).whereType<String>()) {
+        if (_direct(id)) resendFor(id);
+      }
     }
-    final un = m.undelivered ?? const [];
+  }
+
+  Future<void> _retryMessage(Msg m, {String? only, bool radio = false}) async {
+    if (m.unsent || m.from != 'me' || !m.waiting || _delivery.closed) return;
     final allowed = recipientsOf(m.chatId);
-    final recips = un.isNotEmpty
-        ? [
-            for (final x in un)
-              if (x is String &&
-                  (only == null || only == x) &&
-                  allowed.contains(x) &&
-                  contactOf(x) != null)
-                x,
-          ]
-        : allowed;
+    final missing = m.undelivered;
+    final recips = [
+      for (final id in allowed)
+        if ((only == null || only == id) &&
+            (missing == null || missing.contains(id)) &&
+            contactOf(id) != null &&
+            !truthy(contactOf(id)?.request))
+          id,
+    ];
     if (recips.isEmpty) return;
     m.remove('manualRetryOnly');
     m.errored = false;
     final att = m.att;
-    if (att == null) {
-      fire(
-        fanout(m, textBody(m, groupOf(m.chatId)), recips, radio: only != null),
-      );
+    final session = _delivery;
+    Future<void> attachment() async {
+      m.status = 'encrypting';
+      final bytes = await db.getBin('blobs', att!.attId!);
+      if (m.unsent || session.closed) return;
+      if (bytes == null) return _msgFailed(m);
+      await runAttachment(m, bytes, recips, directOnly: only != null);
+    }
+
+    await _track(
+      m,
+      att == null
+          ? fanout(
+              m,
+              textBody(m, groupOf(m.chatId)),
+              recips,
+              radio: radio,
+              directOnly: only != null && !radio,
+            )
+          : attachment(),
+      automatic: only != null,
+    );
+  }
+
+  bool _direct(String id) {
+    final n = neighborOf(id, nodeOf(id));
+    return n != null &&
+        !n.bridge &&
+        n.medium != 'lora' &&
+        !bridges.contains(n.node);
+  }
+
+  bool _eligible(Msg m, String id, bool radio) =>
+      !m.unsent &&
+      !m.retryPaused &&
+      m['manualRetryOnly'] != true &&
+      identical(state.outbox[m.id], m) &&
+      (m.undelivered?.contains(id) ?? false) &&
+      (!radio ||
+          (m.att == null && m.text != null && meshPixels(m.text!) == null));
+
+  void _retryLater(String id, int step) {
+    final q = _delivery;
+    if (q.closed ||
+        step >= 3 ||
+        q.timers.containsKey(id) ||
+        !_direct(id) ||
+        !state.outbox.values.any((m) => _eligible(m, id, false))) {
       return;
     }
-    final target = m;
-    m.status = 'encrypting';
-    final bytes = await db.getBin('blobs', att.attId!);
-    if (target.unsent) return;
-    if (bytes == null) {
-      _msgFailed(target);
-      return;
-    }
-    runAttachment(
-      target,
-      bytes,
-      recips,
-    ).then<void>((_) {}, onError: (Object _) => _msgFailed(target));
+    q.timers[id] = Timer(Duration(milliseconds: tm('resend') << step), () {
+      q.timers.remove(id);
+      if (!q.closed && _direct(id)) _startRetry(id, false, step + 1);
+    });
   }
 
   @override
   void resendFor(String id, {bool radio = false}) {
-    final key = radio ? 'radio/$id' : id;
-    if (now() - (lastResend[key] ?? 0) < tm('resend')) return;
-    lastResend[key] = now();
-    final pending =
-        _msgAll()
-            .where(
-              (m) =>
-                  m.from == 'me' &&
-                  !m.unsent &&
-                  m['manualRetryOnly'] != true &&
-                  const ['out_of_range', 'failed'].contains(m.status) &&
-                  (m.undelivered?.contains(id) ?? false) &&
-                  (!radio ||
-                      (m.att == null &&
-                          m.text != null &&
-                          meshPixels(m.text!) == null)),
-            )
-            .toList()
-          ..sort((a, b) => a.ts.compareTo(b.ts));
-    // A positive radio ACK is not a general-purpose high bandwidth link.
-    // Retry one text for that contact, never a whole group or attachments.
-    if (radio && pending.length > 1) pending.length = 1;
-    for (final m in pending) {
-      fire(_retryQueued(m, radio ? id : null));
+    final q = _delivery;
+    if (q.closed || !state.outbox.values.any((m) => _eligible(m, id, radio))) {
+      return;
     }
+    if (radio) {
+      if (q.active.contains(id) ||
+          now() - (q.radioAt[id] ?? 0) < tm('resend')) {
+        return;
+      }
+      q.radioAt[id] = now();
+    } else {
+      if (!_direct(id)) return;
+      // A fresh hello can arrive before an earlier send times out.
+      q.timers.remove(id)?.cancel();
+      if (q.active.contains(id)) {
+        q.wake.add(id);
+        return;
+      }
+    }
+    _startRetry(id, radio, 0);
   }
 
-  Future<void> _retryQueued(Msg m, String? only) async {
-    if (!await db.isQueued(m.id)) return;
-    await _retryMessage(m, only: only);
+  void _startRetry(String id, bool radio, int step) {
+    final q = _delivery;
+    if (!q.active.add(id)) return;
+    fire(
+      _drain(q, id, radio).whenComplete(() {
+        q.active.remove(id);
+        if (q.closed) return;
+        if (q.wake.remove(id) && _direct(id)) {
+          resendFor(id);
+        } else if (!radio) {
+          _retryLater(id, step);
+        }
+      }),
+    );
+  }
+
+  Future<void> _drain(_DeliveryQueue q, String id, bool radio) async {
+    bool reachable() {
+      final c = contactOf(id);
+      return !q.closed &&
+          c != null &&
+          !truthy(c.request) &&
+          (radio ? c.cardAck : _direct(id));
+    }
+
+    final batch =
+        state.outbox.values.where((m) => _eligible(m, id, radio)).toList()
+          ..sort((a, b) => a.ts.compareTo(b.ts));
+    for (final m in batch) {
+      if (!reachable()) return;
+      if (!await db.isQueued(m.id)) continue;
+      while (q.sending.containsKey(m.id)) {
+        await q.sending[m.id];
+      }
+      if (!reachable()) return;
+      if (!m.waiting || !_eligible(m, id, radio)) continue;
+      try {
+        if (!recipientsOf(m.chatId).contains(id)) continue;
+        await _retryMessage(m, only: id, radio: radio);
+      } on RipploError {
+        // A group may have switched to announcements or been deleted.
+        continue;
+      }
+      // Never use a radio ACK to replay the whole queue. Stop on a failed
+      // route instead of making every queued item time out in turn.
+      if (radio || _eligible(m, id, false)) return;
+      if (!identical(m, batch.last)) await sleep(tm('resendGap'));
+    }
   }
 
   @override
@@ -745,6 +863,7 @@ mixin _Msgs on _Base {
       }
     }
     if (m != null) m['unsent'] = true;
+    state.outbox.remove(localId);
     if (i >= 0) list!.removeAt(i);
     final att = m?['att'];
     if (att is Map && att['attId'] is String) {

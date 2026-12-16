@@ -5,6 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'data/theme_language_prefs.dart';
 
 const Map<String, String> _en = {
+  'outTitle': 'Pending messages',
+  'outInfo': 'Messenger retries when your contact is reachable again. Pause stops automatic retries. Tap a conversation to open it.',
+  'outPaused': 'Automatic retries paused',
+  'outPause': 'Pause',
+  'outResume': 'Resume',
+  'outProgress': 'Delivered to {n} of {total}',
+  'outEmpty': 'No pending messages.',
+  'outError': 'Could not complete the action. Check the conversation and try again.',
   'radioTimeout': 'Unconfirmed after 2 min',
   'channelsTitle': 'Meshtastic channels',
   'channelsInfo': 'Only secondary channels can be edited. The primary channel and keys stay unchanged.',
@@ -669,6 +677,14 @@ const Map<String, String> _en = {
   'githubProfile': 'GitHub profile',
 };
 const Map<String, String> _ro = {
+  'outTitle': 'Mesaje în așteptare',
+  'outInfo': 'Messenger reîncearcă atunci când contactul revine în rețea. Pauza oprește retrimiterea automată. Atinge o conversație pentru a o deschide.',
+  'outPaused': 'Retrimitere în pauză',
+  'outPause': 'Pauză',
+  'outResume': 'Reia',
+  'outProgress': 'Livrat către {n} din {total}',
+  'outEmpty': 'Nu mai ai mesaje în așteptare.',
+  'outError': 'Acțiunea a eșuat. Verifică discuția și încearcă din nou.',
   'radioTimeout': 'Neconfirmat după 2 min',
   'channelsTitle': 'Canale Meshtastic',
   'channelsInfo': 'Poți modifica doar canalele secundare. Canalul principal și cheile rămân neschimbate.',

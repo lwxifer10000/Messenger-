@@ -109,6 +109,8 @@ extension type Msg(ObsMap m) implements ObsMap {
   int get total => _int(m['total']);
   num? get progress => m['progress'] as num?;
   set progress(num? v) => m.put('progress', v);
+  bool get retryPaused => m['retryPaused'] == true;
+  bool get waiting => status == 'failed' || status == 'out_of_range';
   bool get errored => m['errored'] == true;
   set errored(bool? v) => m.put('errored', v);
   bool get unsent => m['unsent'] == true;
@@ -206,6 +208,9 @@ extension type Settings(ObsMap m) implements ObsMap {
 }
 
 class RipploState extends ChangeNotifier {
+  // References into messages, including unopened chats recovered at startup.
+  final outbox = <String, Msg>{};
+
   bool _queued = false;
   bool _disposed = false;
 
