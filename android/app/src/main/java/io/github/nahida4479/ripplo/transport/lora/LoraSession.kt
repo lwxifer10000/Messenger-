@@ -127,6 +127,8 @@ internal class LoraSession(
         }
     }
 
+    fun atlas(): org.json.JSONObject = inbox.snapshot(myNode, chatAllowed && ready, atlas = true)
+
     // Provide a local snapshot only on request. Do not write radio configuration.
     fun addSurvey(result: org.json.JSONObject) {
         val known = org.json.JSONObject()
@@ -144,7 +146,7 @@ internal class LoraSession(
         if (!m.viaMqtt) {
             if (chatAllowed || (m.port != LoraProto.PORT_TEXT && m.port != LoraProto.PORT_POSITION)) inbox.receive(m, myNode, System.currentTimeMillis())
             if (m.from != 0L && m.from != myNode) note(m.from, System.currentTimeMillis())
-            else if (done && m.port == LoraProto.PORT_ROUTING) onNodes()
+            else if (done && (m.port == LoraProto.PORT_ROUTING || m.port == LoraProto.PORT_TELEMETRY)) onNodes()
         }
         when {
             m.port == LoraProto.PORT_APP && m.from != myNode -> {

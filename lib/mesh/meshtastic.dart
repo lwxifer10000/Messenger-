@@ -40,9 +40,42 @@ class MeshChannel {
   String get label => '#$index${name.isEmpty ? '' : ' · $name'}';
 }
 
+abstract interface class AtlasRadio {
+  Future<RadioSnapshot?> radioAtlas();
+  Future<String?> pickGeoJson();
+}
+
+typedef SignalSample = ({int time, int? rssi, double? snr});
+List<SignalSample> _samples(Object? data) {
+  final list = <SignalSample>[];
+  if (data is List) {
+    for (final item in data.reversed.take(32)) {
+      if (item is! List || item.length != 3) continue;
+      final at = item[0], rx = item[1], sn = item[2];
+      if (at is! int || at < 1 || at > 8640000000000000) continue;
+      final rssi = rx is int && rx >= -200 && rx <= 0 ? rx : null;
+      final snr = sn is num && sn >= -60 && sn <= 60 ? sn.toDouble() : null;
+      if (rssi != null || snr != null) {
+        list.add((time: at, rssi: rssi, snr: snr));
+      }
+    }
+  }
+  return list.reversed.toList();
+}
+
 class MeshNode {
   MeshNode(this.id, Map m)
     : name = m['name'] is String ? m['name'] as String : '',
+      geo = m['geo'] is String ? m['geo'] as String : null,
+      fixAt = m['fixAt'] as int? ?? 0,
+      altitude = m['altitude'] as int?,
+      temperature = m['temperature'] as num?,
+      humidity = m['humidity'] as num?,
+      pressure = m['pressure'] as num?,
+      uptime = m['uptime'] as int?,
+      metricsAt = m['metricsAt'] as int? ?? 0,
+      environmentAt = m['environmentAt'] as int? ?? 0,
+      samples = _samples(m['samples']),
       battery = m['battery'] as int?,
       voltage = m['voltage'] as num?,
       utilization = m['utilization'] as num?,
@@ -53,7 +86,11 @@ class MeshNode {
   final int id;
   final String name;
   final num? voltage, utilization, airTx, snr;
-  final int? battery, rssi, hops;
+  final int? battery, rssi, hops, altitude, uptime;
+  final int fixAt, metricsAt, environmentAt;
+  final num? temperature, humidity, pressure;
+  final String? geo;
+  final List<SignalSample> samples;
   String get label => name.isEmpty ? radioId(id) : '$name · ${radioId(id)}';
 }
 

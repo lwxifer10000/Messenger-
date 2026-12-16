@@ -31,12 +31,14 @@ internal object LoraProto {
         val to: Long, val channel: Int, val id: Long, val snr: Float?, val rssi: Int?,
         val viaMqtt: Boolean, val requestId: Long, val received: Long) : In()
     class InChannel(val index: Int, val role: Int, val name: String, val uplink: Boolean, val digest: ByteArray) : In()
-    class Metrics(val battery: Int?, val voltage: Float?, val utilization: Float?, val airTx: Float?)
+    class Metrics(val battery: Int?, val voltage: Float?, val utilization: Float?, val airTx: Float?, val uptime: Long? = null)
+    class Environment(val temperature: Float?, val humidity: Float?, val pressure: Float?)
+    class Fix(val geo: String, val at: Long, val altitude: Int?)
     class InMyNode(val num: Long) : In()
     class InLora(val raw: ByteArray) : In()
     class InDone(val id: Long) : In()
     class InNode(val num: Long, val lastHeard: Long, val viaMqtt: Boolean,
-        val name: String, val snr: Float?, val metrics: Metrics?, val hops: Int?) : In()
+        val name: String, val snr: Float?, val metrics: Metrics?, val hops: Int?, val fix: Fix? = null) : In()
 
     private class Reader(val b: ByteArray) {
         var i = 0
@@ -324,7 +326,21 @@ internal object LoraProto {
         val m = fields(bytes)
         return Metrics(m.number(1)?.takeIf { it in 0..101 }?.toInt(),
             m.float(2)?.takeIf { it in 0f..100f }, m.float(3)?.takeIf { it in 0f..100f },
-            m.float(4)?.takeIf { it in 0f..100f })
+            m.float(4)?.takeIf { it in 0f..100f }, m.number(5)?.takeIf { it in 0..BROADCAST })
+    }
+
+    fun environment(bytes: ByteArray): Environment? {
+        val env = fields(bytes).blob(3)?.let(::fields) ?: return null
+        return Environment(env.float(1)?.takeIf { it in -100f..125f },
+            env.float(2)?.takeIf { it in 0f..100f }, env.float(3)?.takeIf { it in 100f..1200f })
+    }
+
+    fun fix(bytes: ByteArray, now: Long): Fix? {
+        val geo = coordinates(bytes) ?: return null
+        val data = fields(bytes)
+        val time = listOf(4, 7).mapNotNull { data.number(it, 5)?.times(1000L) }
+            .firstOrNull { it in LoraSession.MIN_VALID_MS..now } ?: 0L
+        return Fix(geo, time, data.number(3)?.toInt()?.takeIf { it in -500..20000 })
     }
 
     fun telemetry(bytes: ByteArray): Metrics? = fields(bytes).blob(2)?.let { metrics(it) }
@@ -348,7 +364,8 @@ internal object LoraProto {
                     val heard = n.firstOrNull { it.num == 5 && it.wire == 5 }?.value ?: 0L
                     val mqtt = (n.firstOrNull { it.num == 8 && it.wire == 0 }?.value ?: 0L) != 0L
                     return InNode(num, heard, mqtt, n.blob(2)?.let { userName(it) } ?: "",
-                        n.float(4), n.blob(6)?.let { metrics(it) }, n.number(9)?.takeIf { it in 0..7 }?.toInt())
+                        n.float(4), n.blob(6)?.let { metrics(it) }, n.number(9)?.takeIf { it in 0..7 }?.toInt(),
+                        if (mqtt || n.number(11) == 1L) null else n.blob(3)?.let { fix(it, System.currentTimeMillis()) })
                 }
                 f.num == 10 && f.wire == 2 -> return channelInfo(f.bytes)
                 f.num == 7 && f.wire == 0 -> return InDone(f.value)

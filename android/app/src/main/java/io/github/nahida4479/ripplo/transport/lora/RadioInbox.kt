@@ -12,6 +12,48 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         var rssi: Int? = null
         var metrics: LoraProto.Metrics? = null
         var hops: Int? = null
+        var position: LoraProto.Fix? = null
+        var environment: LoraProto.Environment? = null
+        var environmentAt = 0L
+        var metricsAt = 0L
+        val samples = java.util.ArrayDeque<Sample>()
+
+        fun update(fix: LoraProto.Fix) {
+            if (fix.at >= (position?.at ?: 0L)) position = fix
+        }
+
+        fun sample(packet: LoraProto.InPacket, now: Long) {
+            val signal = packet.snr?.takeIf { it.isFinite() && it in -60f..60f }
+            if (signal == null && packet.rssi == null) return
+            if (packet.id != 0L && samples.any { it.id == packet.id }) return
+            if (samples.size >= 32) samples.removeFirst()
+            samples.addLast(Sample(packet.id, now, packet.rssi, signal))
+            packet.rssi?.let { rssi = it }
+            signal?.let { snr = it }
+        }
+
+        fun export(v: JSONObject, locations: Boolean) {
+            if (locations) position?.let {
+                v.put("geo", it.geo).put("fixAt", it.at).put("altitude", it.altitude)
+            }
+            metrics?.uptime?.let { v.put("uptime", it) }
+            v.put("metricsAt", metricsAt)
+            environment?.let {
+                v.put("temperature", it.temperature?.toDouble()).put("humidity", it.humidity?.toDouble())
+                    .put("pressure", it.pressure?.toDouble()).put("environmentAt", environmentAt)
+            }
+            if (samples.isNotEmpty()) {
+                val series = JSONArray()
+                for (p in samples) series.put(JSONArray().put(p.at).put(p.rssi ?: JSONObject.NULL)
+                    .put(p.snr?.toDouble() ?: JSONObject.NULL))
+                v.put("samples", series)
+            }
+        }
+    }
+
+    private class Sample(val id: Long, val at: Long, val rssi: Int?, val snr: Float?)
+    private fun clearFixes() {
+        for (n in nodes.values) n.position = null
     }
 
     private class Row(val id: Long, val from: Long, val to: Long, val channel: Int,
@@ -101,6 +143,7 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         store.clear(me)
         rows.clear()
         positions.clear()
+        clearFixes()
         history = store
         historyError = false
         session = UUID.randomUUID().toString()
@@ -120,6 +163,7 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
             session = UUID.randomUUID().toString()
             rows.removeAll { it.channel == c.index }
             positions.removeAll { it.channel == c.index }
+            clearFixes()
         }
         if (c.role == 0) channels.remove(c.index) else channels[c.index] = c
         if (reconfigured) persist()
@@ -144,7 +188,8 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         if (m.viaMqtt || m.num !in 1 until LoraProto.BROADCAST) return
         val n = node(m.num)
         if (m.name.isNotEmpty()) n.name = m.name
-        m.metrics?.let { n.metrics = it }
+        m.fix?.let(n::update)
+        if (n.metricsAt == 0L) m.metrics?.let { n.metrics = it }
         m.snr?.let { n.snr = it }
         m.hops?.let { n.hops = it }
     }
@@ -168,20 +213,33 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
     @Synchronized fun receive(m: LoraProto.InPacket, me: Long, now: Long) {
         if (m.from !in 1 until LoraProto.BROADCAST || m.viaMqtt) return
         val n = node(m.from)
-        m.rssi?.let { n.rssi = it }
-        m.snr?.let { n.snr = it }
+        val at = (m.received * 1000).takeIf { it in LoraSession.MIN_VALID_MS..now } ?: now
+        if (m.from != me) n.sample(m, at)
         when (m.port) {
             LoraProto.PORT_USER -> LoraProto.userName(m.payload).takeIf { it.isNotBlank() }?.let { n.name = it }
-            LoraProto.PORT_TELEMETRY -> LoraProto.telemetry(m.payload)?.let { n.metrics = it }
+            LoraProto.PORT_TELEMETRY -> {
+                if (m.to != me && m.to != LoraProto.BROADCAST) return
+                LoraProto.telemetry(m.payload)?.let {
+                    if (at >= n.metricsAt) {
+                        n.metrics = it
+                        n.metricsAt = at
+                    }
+                }
+                LoraProto.environment(m.payload)?.let {
+                    if (at >= n.environmentAt) {
+                        n.environment = it
+                        n.environmentAt = at
+                    }
+                }
+            }
             LoraProto.PORT_POSITION -> {
                 if (m.from == me || m.channel !in channels ||
                     (m.to != LoraProto.BROADCAST && (me == 0L || m.to != me))) return
                 if (m.id != 0L && positions.any { it.id == m.id && it.from == m.from }) return
-                val point = LoraProto.coordinates(m.payload) ?: return
-                val stamp = LoraProto.fields(m.payload).firstOrNull { it.num == 4 && it.wire == 5 }?.value ?: 0L
-                val time = (stamp * 1000).takeIf { it in LoraSession.MIN_VALID_MS..now }
-                    ?: (m.received * 1000).takeIf { it in LoraSession.MIN_VALID_MS..now } ?: now
-                append(Row(m.id, m.from, m.to, m.channel, point, time, "rx", point = true))
+                val fix = LoraProto.fix(m.payload, now) ?: return
+                val time = fix.at.takeIf { it > 0 } ?: at
+                n.update(LoraProto.Fix(fix.geo, time, fix.altitude))
+                append(Row(m.id, m.from, m.to, m.channel, fix.geo, time, "rx", point = true))
             }
             LoraProto.PORT_TEXT -> {
                 if (m.from == me || (m.to != LoraProto.BROADCAST && (me == 0L || m.to != me))) return
@@ -254,7 +312,7 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         if (!row.point) persist()
     }
 
-    @Synchronized fun snapshot(me: Long, enabled: Boolean): JSONObject {
+    @Synchronized fun snapshot(me: Long, enabled: Boolean, atlas: Boolean = false): JSONObject {
         val result = JSONObject().put("session", session).put("self", me).put("enabled", enabled)
         val info = JSONObject()
         for ((id, node) in nodes) {
@@ -268,6 +326,7 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
                 metrics.utilization?.let { v.put("utilization", it.toDouble()) }
                 metrics.airTx?.let { v.put("airTx", it.toDouble()) }
             }
+            if (atlas) node.export(v, enabled)
             info.put(id.toString(), v)
         }
         result.put("nodes", info)
@@ -276,7 +335,7 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
             .put("primary", c.role == 1).put("uplink", c.uplink))
         result.put("channels", active)
         val messages = JSONArray()
-        if (enabled) for (row in (rows + positions).sortedBy { it.time }) messages.put(row.json())
+        if (enabled && !atlas) for (row in (rows + positions).sortedBy { it.time }) messages.put(row.json())
         result.put("historyError", historyError)
         return result.put("messages", messages)
     }

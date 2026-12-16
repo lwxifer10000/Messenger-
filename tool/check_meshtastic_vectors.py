@@ -127,3 +127,20 @@ frame = mesh.FromRadio()
 frame.packet.CopyFrom(p)
 setattr(frame.packet,'from',42)
 show('receivePoint',frame)
+
+test = Path("android/app/src/test/java/io/github/nahida4479/ripplo/transport/lora/RadioAtlasTest.kt").read_text(encoding="utf-8")
+frame = mesh.FromRadio()
+node = frame.node_info
+node.num = 123
+node.position.latitude_i = 456600000
+node.position.longitude_i = 256100000
+node.position.altitude = 634
+node.position.time = 1750000000
+node.device_metrics.battery_level = 76
+node.device_metrics.uptime_seconds = 54321
+show('atlasNode',frame)
+air = tele.Telemetry()
+air.environment_metrics.temperature = -2.5
+air.environment_metrics.relative_humidity = 58.5
+air.environment_metrics.barometric_pressure = 942.25
+show('environment',air)

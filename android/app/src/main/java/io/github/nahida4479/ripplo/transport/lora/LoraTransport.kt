@@ -57,6 +57,13 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
 
     fun radioName(): String = radio?.name ?: ""
 
+    fun atlas(): JSONObject {
+        val s = session ?: return JSONObject()
+        if (!linked() || !s.ready) return JSONObject()
+        val data = s.atlas()
+        return if (s === session && linked() && s.ready) data else JSONObject()
+    }
+
     fun info(): JSONObject {
         val seen = JSONArray()
         for (f in seenRadios) seen.put(JSONObject().put("id", f.id).put("name", f.name).put("link", f.link))

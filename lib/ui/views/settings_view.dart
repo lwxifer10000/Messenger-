@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../components/backup_card.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
+import '../components/radio_atlas.dart';
 import '../components/radio_health.dart';
 import '../components/radio_chat.dart';
 import '../components/radio_history.dart';
@@ -1006,6 +1007,16 @@ class _SettingsViewState extends State<SettingsView> {
           );
           unawaited(_mesh.loraAuto(v));
         }),
+        if (_mesh case final bridge.MeshBridge station)
+          RBtn(
+            kind: RBtnKind.ghost,
+            text: t('atlasTitle'),
+            onTap: () => showGeneralDialog<void>(
+              context: context,
+              transitionDuration: Duration.zero,
+              pageBuilder: (ctx, _, _) => RadioAtlas(station),
+            ),
+          ),
         if (_mesh case final bridge.MeshBridge native)
           RBtn(
             kind: RBtnKind.ghost,

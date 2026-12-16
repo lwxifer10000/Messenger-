@@ -32,12 +32,14 @@ class ChatRadar extends StatefulWidget {
     this.state,
     this.initial,
     this.close, {
+    this.initialOrigin,
     super.key,
   });
   final List<Msg> messages;
   final RipploState state;
   final String initial;
   final VoidCallback close;
+  final ChatPoint? initialOrigin;
   @override
   State<ChatRadar> createState() => _ChatRadarState();
 }
@@ -54,11 +56,13 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     selected = widget.initial;
+    origin = widget.initialOrigin;
     channel.setMethodCallHandler((call) async {
       if (mounted && call.method == 'heading') {
         setState(() => heading = call.arguments as double?);
       }
     });
+    if (origin != null) unawaited(_sensor(true));
   }
 
   Future<void> _sensor(bool start) async {
@@ -268,9 +272,11 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
                     children: [
                       RListName(e.name),
                       Text(
-                        DateTime.fromMillisecondsSinceEpoch(
-                          e.msg.ts,
-                        ).toLocal().toString().substring(0, 16),
+                        e.msg.ts <= 0
+                            ? t('unknownTime')
+                            : DateTime.fromMillisecondsSinceEpoch(
+                                e.msg.ts,
+                              ).toLocal().toString().substring(0, 16),
                         style: rs(context, RipploText.sub, c.text2),
                       ),
                     ],

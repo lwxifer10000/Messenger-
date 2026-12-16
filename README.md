@@ -1,26 +1,30 @@
-# Messenger 0.65.3
+# Messenger 0.65.4
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.65.3) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.65.4) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În **Setări → LoRa → Conexiunea cu stația** vezi întreruperile, ultima problemă și ora următoarei încercări. Poți solicita reconectarea imediată. Conectarea la stații fizice, consumul de baterie și instalarea APK-ului pe telefon rămân de verificat.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.65.4 include o hartă de orientare, pozițiile raportate de noduri, grafice de semnal și date de la senzori. Testele au folosit stații simulate. Instalarea și comunicarea pe dispozitive fizice rămân de verificat.
 
 <p>
-<img src="test/goldens/meshtastic-health-dark.png" width="270" alt="Diagnosticarea conexiunii cu date simulate">
-<img src="test/goldens/meshtastic-history-dark.png" width="270" alt="Istoric radio local cu mesaje simulate">
+<img src="test/goldens/meshtastic-atlas-dark.png" width="270" alt="Hartă cu noduri simulate în zona Brașov">
+<img src="test/goldens/meshtastic-metrics-dark.png" width="270" alt="Semnal și baterie cu date simulate">
 <img src="test/goldens/meshtastic-compass-dark.png" width="270" alt="Busola către un punct de test">
 </p>
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.65.3](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.65.3/Messenger-v0.65.3.apk) · [Ghidul versiunii](VERSIUNE-0.65.3.md)
+[Descarcă APK-ul 0.65.4](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.65.4/Messenger-v0.65.4.apk) · [Ghidul versiunii](VERSIUNE-0.65.4.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Hartă și telemetrie
+
+Deschide **Setări → LoRa → Hartă și telemetrie**. Harta de bază este inclusă în aplicație. Selectează manual o stație pentru pozițiile nodurilor. Butonul **GPS-ul meu** citește o singură poziție, folosită local pentru direcție și distanță. [Ghidul versiunii 0.65.4](VERSIUNE-0.65.4.md) explică importul GeoJSON, semnalul, datele de la senzori și limitele de precizie. Harta folosește date [Natural Earth și © GeoNames, CC BY 4.0 pentru datele GeoNames](assets/maps/README.md).
 
 ## Reconectarea Meshtastic
 

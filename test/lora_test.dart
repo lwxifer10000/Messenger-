@@ -166,6 +166,43 @@ void main() {
     expect(data.health.retryAt, 0);
   });
 
+  test('offline map snapshot and local picker never call radio send', () async {
+    final bridge = MeshBridge();
+    handler = (_) => {
+      'session': 'abc',
+      'self': 42,
+      'enabled': true,
+      'nodes': {
+        '123': {
+          'name': 'Cabana',
+          'geo': 'geo:45,25',
+          'temperature': -2.5,
+          'samples': [
+            [1000, -100, 4.0],
+          ],
+        },
+      },
+      'channels': [],
+      'messages': [],
+    };
+    final snapshot = await bridge.radioAtlas();
+    expect(snapshot!.nodes[123]!.samples.single.rssi, -100);
+    expect(snapshot.nodes[123]!.temperature, -2.5);
+    expect(snapshot.nodes[123]!.geo, 'geo:45,25');
+    handler = (_) => <String, Object?>{};
+    expect(await bridge.radioAtlas(), isNull);
+    handler = (_) => null;
+    expect(await bridge.pickGeoJson(), isNull);
+    handler = (_) => {'geojson': '{}'};
+    expect(await bridge.pickGeoJson(), '{}');
+    expect(calls.map((c) => c.method), [
+      'loraAtlas',
+      'loraAtlas',
+      'pickGeoJson',
+      'pickGeoJson',
+    ]);
+  });
+
   test('loraStatus parses', () async {
     handler = (_) => {
       'state': 'connected',

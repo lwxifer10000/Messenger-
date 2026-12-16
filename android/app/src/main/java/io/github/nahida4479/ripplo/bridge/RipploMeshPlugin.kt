@@ -134,6 +134,8 @@ class RipploMeshPlugin :
         "getTransports" to ::getTransports,
         "loraStatus" to ::loraStatus,
         "loraInfo" to ::loraInfo,
+        "loraAtlas" to ::loraAtlas,
+        "pickGeoJson" to ::pickGeoJson,
         "loraScan" to ::loraScan,
         "meshtasticText" to ::meshtasticText,
         "radioRetry" to ::radioRetry,
@@ -515,6 +517,35 @@ class RipploMeshPlugin :
 
     private fun loraStatus(call: Call) {
         call.resolve(engine.lora()?.status() ?: JSONObject().put("state", "off").put("auto", false).put("own", false).put("hopLimit", 5))
+    }
+
+    private fun loraAtlas(call: Call) {
+        run(backupExec, call) { engine.lora()?.atlas() ?: JSONObject() }
+    }
+
+    private fun pickGeoJson(call: Call) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        launch(call, intent, REQ_MAP)
+    }
+
+    private fun mapPicked(call: Call, resultCode: Int, data: Intent?) {
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) return call.resolve()
+        if (uri.scheme != "content") return call.reject("invalid")
+        run(backupExec, call) {
+            val bytes = java.io.ByteArrayOutputStream()
+            requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                val buffer = ByteArray(16384)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(count > 0 && bytes.size() + count <= 2 * 1024 * 1024)
+                    bytes.write(buffer, 0, count)
+                }
+            }
+            JSONObject().put("geojson", bytes.toString("UTF-8"))
+        }
     }
 
     private fun loraInfo(call: Call) {
@@ -1163,9 +1194,10 @@ class RipploMeshPlugin :
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
-        if (requestCode != REQ_FOLDER && requestCode != REQ_CREATE && requestCode != REQ_RESTORE) return false
+        if (requestCode != REQ_FOLDER && requestCode != REQ_CREATE && requestCode != REQ_RESTORE && requestCode != REQ_MAP) return false
         val call = pending.remove(requestCode) ?: return false
         when (requestCode) {
+            REQ_MAP -> mapPicked(call, resultCode, data)
             REQ_FOLDER -> folderPicked(call, resultCode, data)
             REQ_CREATE -> createPicked(call, resultCode, data)
             else -> restorePicked(call, resultCode, data)
@@ -1612,6 +1644,7 @@ class RipploMeshPlugin :
         private const val REQ_CREATE = 7102
         private const val REQ_RESTORE = 7103
         private const val REQ_PERMS = 7104
+        private const val REQ_MAP = 7105
         private val CHAT_ID = Regex("^[0-9A-HJKMNP-TV-Z]{16}$|^[A-Za-z0-9_-]{6,32}$")
         private const val BACKUP_FILE = "Ripplo-backup.rbk"
 

@@ -320,7 +320,8 @@ Map<String, Object?> _inbound(Map<String, Object?> e) => {
   'from': e['from'],
 };
 
-class MeshBridge implements Mesh, TextRadio, ChannelRadio, RadioTools {
+class MeshBridge
+    implements Mesh, TextRadio, ChannelRadio, RadioTools, AtlasRadio {
   MeshBridge({MethodChannel? channel, EventChannel? events})
     : _ch = channel ?? const MethodChannel('ripplo/mesh', JSONMethodCodec()),
       _events =
@@ -613,6 +614,18 @@ class MeshBridge implements Mesh, TextRadio, ChannelRadio, RadioTools {
       'to': '$to',
       'text': text,
     });
+  }
+
+  @override
+  Future<RadioSnapshot?> radioAtlas() async {
+    final raw = _map(await _call('loraAtlas'));
+    return raw['session'] is String ? RadioSnapshot(raw) : null;
+  }
+
+  @override
+  Future<String?> pickGeoJson() async {
+    final result = await _call('pickGeoJson');
+    return result is Map ? result['geojson'] as String? : null;
   }
 
   Future<bool> retryConnection(String ticket) async {
