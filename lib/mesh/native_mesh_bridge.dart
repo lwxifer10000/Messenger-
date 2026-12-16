@@ -87,8 +87,49 @@ class LoraStatus {
 }
 
 @immutable
+class RadioNode {
+  const RadioNode(this.id, this.heardAt);
+  final String id;
+  final int heardAt;
+  bool hasTime(int now) => heardAt >= 1577836800000 && heardAt <= now;
+  bool isRecent(int now) => hasTime(now) && now - heardAt <= 7200000;
+  String? timestampLabel(int now) {
+    if (!hasTime(now)) return null;
+    final dt = DateTime.fromMillisecondsSinceEpoch(heardAt);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(dt.day)}.${two(dt.month)}.${dt.year} ${two(dt.hour)}:${two(dt.minute)}';
+  }
+
+  static List<RadioNode> parse(Object? raw) {
+    if (raw is! Map) return const [];
+    final result = <RadioNode>[];
+    for (final e in raw.entries) {
+      final num = int.tryParse(e.key.toString(), radix: 10);
+      if (num == null || num <= 0 || num >= 0xffffffff || e.value is! int) {
+        continue;
+      }
+      result.add(
+        RadioNode('!${num.toRadixString(16).padLeft(8, "0")}', e.value as int),
+      );
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    result.sort((a, b) {
+      final byTime = (b.hasTime(now) ? b.heardAt : 0).compareTo(
+        a.hasTime(now) ? a.heardAt : 0,
+      );
+      return byTime == 0 ? a.id.compareTo(b.id) : byTime;
+    });
+    return List.unmodifiable(result);
+  }
+}
+
+@immutable
 class LoraInfo {
+  final List<RadioNode> nodes;
+  final int? radioHops;
   const LoraInfo({
+    this.nodes = const [],
+    this.radioHops,
     required this.state,
     required this.permitted,
     required this.scannedAt,
@@ -99,6 +140,11 @@ class LoraInfo {
   });
 
   factory LoraInfo.fromJson(Map m) => LoraInfo(
+    nodes: RadioNode.parse(m['nodeTimes']),
+    radioHops: switch (m['radioHops']) {
+      final int v when v >= 0 && v <= 7 => v,
+      _ => null,
+    },
     state: m['state'] as String? ?? 'off',
     permitted: m['permitted'] == true,
     scannedAt: (m['scannedAt'] as num?)?.toInt() ?? 0,

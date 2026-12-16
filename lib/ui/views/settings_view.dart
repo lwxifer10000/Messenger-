@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../components/backup_card.dart';
 import '../components/portraits.dart';
+import '../components/radio_survey.dart';
 import '../components/fractional_text_and_section_head.dart';
 import '../../contributor_logins.dart';
 import '../../core/app_instances.dart' as api;
@@ -938,14 +939,11 @@ class _SettingsViewState extends State<SettingsView> {
     ],
   );
 
-  String _loraDetails(bridge.LoraStatus l) => [
-    t('loraPreset'),
-    t('loraSpeed'),
-    '${t('loraHopLimit')}: ${l.hopLimit}',
-    l.surveyAt == 0
-        ? t('loraNearbyNever')
-        : t('loraNearby', {'n': '${l.nearby}', 'time': _clock(l.surveyAt)}),
-  ].join('\n');
+  void _survey(bridge.LoraStatus radio) => _loraSheet(
+    radio.radioName ?? 'Meshtastic',
+    '${t("loraHopLimit")} · ${radio.hopLimit}\n${t("nodeHint")}',
+    body: RadioSurvey(_mesh),
+  );
 
   Widget _loraCard() {
     final l = _lora;
@@ -959,9 +957,7 @@ class _SettingsViewState extends State<SettingsView> {
     return RCard(
       children: [
         RRow(
-          onTap: on
-              ? () => _loraSheet(l.radioName ?? t('loraTitle'), _loraDetails(l))
-              : null,
+          onTap: on ? () => _survey(l) : null,
           children: [
             RIconFrame(LucideIcons.waves),
             _twoLine(
@@ -1018,6 +1014,12 @@ class _SettingsViewState extends State<SettingsView> {
             ],
           ),
         ] else ...[
+          if (on)
+            RBtn(
+              text: t('nodeDirectory'),
+              kind: RBtnKind.ghost,
+              onTap: () => _survey(l),
+            ),
           RRow(
             children: [
               RIconFrame(LucideIcons.cloudOff),

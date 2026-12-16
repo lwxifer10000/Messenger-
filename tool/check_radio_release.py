@@ -1,0 +1,25 @@
+"""Check an unpacked Android APK after apktool d -r (with DEX disassembly)."""
+from pathlib import Path
+import sys
+
+def verify(root):
+    folder = Path("io/github/nahida4479/ripplo/transport/lora")
+    files = list(root.glob(f"smali*/{folder}/LoraSession.smali"))
+    if len(files) != 1:
+        raise ValueError(f"Expected one LoRa session, found {len(files)}")
+    session = files[0].read_text()
+    transport = files[0].with_name("LoraTransport.smali").read_text()
+    for feature in ["nodeTimes", "radioHops", "->appPacket(", "->heartbeat("]:
+        if feature not in session:
+            raise ValueError(f"Missing radio feature {feature}")
+    if "->addSurvey(Lorg/json/JSONObject;)V" not in transport:
+        raise ValueError("Missing connection to the node survey")
+    for path in files[0].parent.glob("*.smali"):
+        content = path.read_text()
+        for method in ["->adminSetLora(", "->adminGetLora(", "->enforce("]:
+            if method in content:
+                raise ValueError(f"Unexpected radio configuration call in {path.name}: {method}")
+    print("Radio survey present, no automatic LoRa administration calls in transport.")
+
+if __name__ == "__main__":
+    verify(Path(sys.argv[1]))

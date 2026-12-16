@@ -44,7 +44,6 @@ internal class LoraSession(
     @Volatile private var lora: ByteArray? = null
     @Volatile private var done = false
     @Volatile private var ended = false
-    @Volatile private var fixing = false
 
     val ready: Boolean get() = done && !ended
 
@@ -75,7 +74,6 @@ internal class LoraSession(
             is LoraProto.InDone -> if (!done) {
                 done = true
                 Diag.i("lora handshake: complete, ${nodes.size} other nodes in the radio's node list")
-                enforce()
                 beat.scheduleWithFixedDelay({ if (!ended) write(LoraProto.heartbeat(rng.nextInt().toLong())) }, BEAT_MS, BEAT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
                 onReady()
             }
@@ -85,12 +83,12 @@ internal class LoraSession(
         }
     }
 
-    private fun enforce() {
-        val l = lora ?: return
-        if (!own || myNode == 0L || LoraProto.rangeMaxed(l)) return
-        Diag.i("lora radio hop limit ${LoraProto.hopLimit(l)} is not at the maximum range settings, asking for admin session")
-        fixing = true
-        write(LoraProto.adminGetLora(myNode, rng.nextInt().toLong() and 0xFFFFFFFFL))
+    // Provide a local snapshot only on request. Do not write radio configuration.
+    fun addSurvey(result: org.json.JSONObject) {
+        val known = org.json.JSONObject()
+        for ((num, heard) in nodes) known.put(num.toString(), heard)
+        result.put("nodeTimes", known)
+        lora?.let { result.put("radioHops", LoraProto.hopLimit(it)) }
     }
 
     private fun packet(m: LoraProto.InPacket) {
@@ -105,17 +103,7 @@ internal class LoraSession(
                 Diag.i("lora rx packet ${whole.size}B from ${java.lang.Long.toHexString(m.from)}")
                 onPacket(whole)
             }
-            m.port == LoraProto.PORT_ADMIN && m.from == myNode && fixing -> {
-                val key = try {
-                    LoraProto.passkey(m.payload)
-                } catch (e: IllegalArgumentException) {
-                    null
-                } ?: return
-                val l = lora ?: return
-                fixing = false
-                Diag.i("lora writing maximum range settings (hop limit ${LoraProto.HOP_LIMIT}, tx on, rx boosted gain) to own radio")
-                write(LoraProto.adminSetLora(myNode, rng.nextInt().toLong() and 0xFFFFFFFFL, LoraProto.withHopLimit(l), key))
-            }
+
         }
     }
 
@@ -165,7 +153,7 @@ internal class LoraSession(
     fun end() {
         if (ended) return
         ended = true
-        Diag.i("lora session ended (handshake done=$done, own=$own, fixing=$fixing, ready=$done) from ${Thread.currentThread().name}")
+        Diag.i("lora session ended (handshake done=$done, own=$own, ready=$done) from ${Thread.currentThread().name}")
         sender.shutdownNow()
         beat.shutdownNow()
         try {

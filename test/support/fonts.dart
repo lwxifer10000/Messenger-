@@ -37,3 +37,11 @@ Future<void> loadGoldenFonts() async {
   await loader.load();
   _loaded = true;
 }
+
+Future<void> loadRadioTestFont() async {
+  final dir = _fontDir()!;
+  final loader = FontLoader('monospace');
+  final bytes = await File('$dir/Roboto-Regular.ttf').readAsBytes();
+  loader.addFont(Future.value(ByteData.sublistView(bytes)));
+  await loader.load();
+}

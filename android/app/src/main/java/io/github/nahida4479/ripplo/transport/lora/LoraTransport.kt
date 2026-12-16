@@ -70,6 +70,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         for (f in seenRadios) seen.put(JSONObject().put("id", f.id).put("name", f.name).put("link", f.link))
         return JSONObject().put("state", state).put("permitted", scan.permitted()).put("scannedAt", scannedAt)
             .put("seen", seen).put("error", if (lastError.isNotEmpty()) lastError else scanNote).put("tx", tx.get()).put("rx", rx.get())
+            .also { session?.addSurvey(it) }
     }
 
     fun auto(): Boolean = prefs.getBoolean("auto", false)
