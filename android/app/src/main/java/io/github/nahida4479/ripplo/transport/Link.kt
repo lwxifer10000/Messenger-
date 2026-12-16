@@ -1,15 +1,15 @@
 package io.github.nahida4479.ripplo.transport
 
+import io.github.nahida4479.ripplo.mesh.LocalPath
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.mesh.Packet
 import io.github.nahida4479.ripplo.platform.Diag
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal abstract class Link(val engine: MeshEngine, val medium: String, val outbound: Boolean) {
+internal abstract class Link(val engine: MeshEngine, override val medium: String, val outbound: Boolean) : LocalPath {
     companion object {
         const val QUEUE_CAP = 32L * 1024 * 1024
-        const val STALE_NANOS = 12L * 1000000000L
         const val BULK_BYTES = 4096
     }
 
@@ -26,13 +26,13 @@ internal abstract class Link(val engine: MeshEngine, val medium: String, val out
     var helloHook: java.util.function.Consumer<String>? = null
 
     @Volatile
-    var kbps: Long = 0L
+    override var kbps: Long = 0L
 
     @Volatile
     var rttMs: Long = 0L
 
     @Volatile
-    var lastRx: Long = System.nanoTime()
+    override var lastRx: Long = System.nanoTime()
 
     var strikes: Int = 0
 
@@ -87,8 +87,6 @@ internal abstract class Link(val engine: MeshEngine, val medium: String, val out
         writer.isDaemon = true
         writer.start()
     }
-
-    fun stale(nowNanos: Long): Boolean = medium != "lora" && nowNanos - lastRx > STALE_NANOS
 
     fun send(packet: ByteArray): Boolean = alive.get() && queue.offer(packet)
 

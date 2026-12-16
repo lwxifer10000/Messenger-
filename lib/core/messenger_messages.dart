@@ -22,6 +22,7 @@ class _DeliveryQueue {
   Timer? radioGrace;
   Set<String> online = {};
   final radioAt = <String, int>{};
+  final radioAttempts = <String, bool Function()>{};
   final sending = <String, Future<void>>{};
   final checks = <String, Completer<_TransferReply?>>{};
   bool closed = false;
@@ -29,6 +30,7 @@ class _DeliveryQueue {
   void close() {
     closed = true;
     radioGrace?.cancel();
+    radioAttempts.clear();
     for (final check in checks.values) {
       if (!check.isCompleted) check.complete(null);
     }
@@ -662,6 +664,7 @@ mixin _Msgs on _Base {
   @override
   void resendFor(String id, {bool radio = false}) {
     final q = _delivery;
+    if (!radio && q.radioAttempts.isNotEmpty) _resumeRadioAttempts();
     if (q.closed || !state.outbox.values.any((m) => _eligible(m, id, radio))) {
       return;
     }
@@ -693,7 +696,12 @@ mixin _Msgs on _Base {
         if (q.wake.remove(id) && _reachable(id)) {
           resendFor(id);
         } else if (!radio) {
-          _retryLater(id, step);
+          if (_reachable(id)) {
+            _retryLater(id, step);
+          } else if (contactOf(id) case final peer? when _recent(peer)) {
+            // The previous grace timer may have fired while still sending.
+            _considerRadio();
+          }
         }
       }),
     );

@@ -351,6 +351,156 @@ void main() {
     },
   );
 
+  for (final medium in ['ble', 'wifi-direct']) {
+    test(
+      'a direct $medium path replaces only the matching radio attempt',
+      () async {
+        await prepare();
+        a.mesh.offline = b.mesh.offline = false;
+        final node = a.core.nodeOf(b.id)!;
+        link('station', 'lora');
+        vias().clear();
+        final packets = <Uint8List>[];
+        a.mesh.sendHook = (p) async {
+          if (decodePacket(p).type != PacketType.data) return null;
+          packets.add(p);
+          return 1;
+        };
+        final m = await a.core.sendText(b.id, 'mesaj în tranzit');
+        await waitFor(() => packets.isNotEmpty);
+        expect(vias(), ['radio']);
+        link('other', medium);
+        await pause(40);
+        expect(vias(), ['radio']);
+        link(node, medium);
+        await waitFor(() => packets.length == 2, 1000);
+        expect(vias(), ['radio', node]);
+        expect(pktId(packets.first), isNot(pktId(packets.last)));
+        expect(
+          decodePacket(packets.first).payload,
+          decodePacket(packets.last).payload,
+        );
+        // A late radio ACK belongs to the superseded outer packet.
+        a.mesh.emit('packet', {
+          'packet': encodePacket(
+            type: PacketType.ack,
+            dest: decodePacket(packets.first).id,
+          ),
+          'from': 'self',
+        });
+        await pause(30);
+        expect(m.status, 'sending');
+        await a.mesh.rawSend(packets.last);
+        await waitFor(() => m.status == 'delivered');
+        expect(m['deliveryRoute'], medium == 'ble' ? 'bluetooth' : 'localWifi');
+        expect(
+          b.state.msgs(a.id)!.where((x) => x.text == m.text),
+          hasLength(1),
+        );
+        expect(await a.core.db.isQueued(m.id), false);
+      },
+    );
+  }
+
+  test('radio only keeps an in-flight packet on the station', () async {
+    await prepare();
+    a.mesh.offline = b.mesh.offline = false;
+    link('station', 'lora');
+    a.core.internet.restrictToRadio(true);
+    vias().clear();
+    Uint8List? held;
+    a.mesh.sendHook = (p) async {
+      held = p;
+      return 1;
+    };
+    final m = await a.core.sendText(b.id, 'doar radio');
+    await waitFor(() => held != null);
+    link(a.core.nodeOf(b.id)!, 'lan');
+    await pause(50);
+    expect(vias(), ['radio']);
+    await a.mesh.rawSend(held!);
+    await waitFor(() => m.status == 'delivered');
+    expect(m['deliveryRoute'], 'radio');
+  });
+
+  test(
+    'a link lost on automatic retry allows one recent radio fallback',
+    () async {
+      await prepare();
+      final pending = await a.core.sendText(b.id, 'de reluat');
+      await waitFor(() => pending.waiting);
+      final node = a.core.nodeOf(b.id)!;
+      a.state.contact(b.id)!['loraAt'] = DateTime.now().millisecondsSinceEpoch;
+      a.mesh.offline = b.mesh.offline = false;
+      link('station', 'lora');
+      link(node, 'lan');
+      vias().clear();
+      a.mesh.sendHook = (_) async => vias().last == node ? 1 : null;
+      a.core.resendFor(b.id);
+      await waitFor(() => vias().contains(node));
+      link(node, 'lan', up: false);
+      await waitFor(() => pending.status == 'delivered', 1200);
+      expect(vias(), [node, 'radio']);
+      expect(pending['deliveryRoute'], 'radio');
+    },
+  );
+
+  test(
+    'native refusal with zero branches releases the waiter immediately',
+    () async {
+      await prepare();
+      link(a.core.nodeOf(b.id)!, 'lan');
+      a.mesh.sendHook = (_) async => 0;
+      final m = await a.core.sendText(b.id, 'conexiune pierdută');
+      await waitFor(() => m.waiting, 800);
+      expect(await a.core.db.isQueued(m.id), true);
+    },
+  );
+
+  test(
+    'an internet relay cannot preempt an in-flight mesh thumbnail',
+    () async {
+      await prepare();
+      a.mesh.offline = b.mesh.offline = false;
+      link('station', 'lora');
+      vias().clear();
+      Uint8List? held;
+      a.mesh.sendHook = (p) async {
+        held ??= p;
+        return 1;
+      };
+      final thumbnail = "m32:${'A' * 747}=";
+      final m = await a.core.sendText(b.id, thumbnail);
+      await waitFor(() => held != null);
+      await pair();
+      await pause(40);
+      expect(m.status, 'sending');
+      expect(vias(), ['radio']);
+      await a.mesh.rawSend(held!);
+      await waitFor(() => m.status == 'delivered');
+      expect(m['deliveryRoute'], 'radio');
+      expect(m['viaInternet'], isNull);
+    },
+  );
+
+  test(
+    'an opted-in relay can take over a radio text when the contact returns',
+    () async {
+      await prepare();
+      route('mobile', 1);
+      link('station', 'lora');
+      vias().clear();
+      a.mesh.sendHook = (_) async => 1;
+      final m = await a.core.sendText(b.id, 'mesaj scurt');
+      await waitFor(() => vias().contains('radio'));
+      await pair();
+      await waitFor(() => m.status == 'delivered', 1200);
+      expect(m['deliveryRoute'], 'mobile');
+      expect(vias(), ['radio']);
+      expect(b.state.msgs(a.id)!.where((x) => x.text == m.text), hasLength(1));
+    },
+  );
+
   test('oversized encrypted radio packet stays queued', () async {
     await prepare();
     link('station', 'lora');

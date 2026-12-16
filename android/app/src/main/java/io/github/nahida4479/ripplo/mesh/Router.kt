@@ -15,7 +15,8 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
     }
 
     private class Rev(val prev: String, val dest: String, val t: Long) {
-        var pending = 0
+        val pending = HashSet<String>()
+        var learned: Route? = null
         var done = false
     }
 
@@ -35,6 +36,9 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
     @Synchronized
     fun linkDown(n: String) {
         routes.values.removeAll { it.n == n }
+        // Only the last link to a node calls this. Keep other branches alive.
+        val failed = reverse.filterValues { !it.done && it.pending.remove(n) && it.pending.isEmpty() }
+        for (id in failed.keys) deadEnd(id)
     }
 
     @Synchronized
@@ -61,6 +65,7 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
                         deadEnd(id)
                         return 0
                     }
+                    r.done = true
                     if (!fromSelf) send(from, Packet.ACK, p.id)
                     return 0
                 }
@@ -91,27 +96,37 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
                 val nb = host.neighbors().filter { only != null || choice != "local" || it != RADIO }
                 val targets = when {
                     only != null -> nb.filter { it == only }
-                    route != null && nb.contains(route.n) && route.n != from -> listOf(route.n)
+                    route != null && nb.contains(route.n) && route.n != from -> {
+                        r.learned = route
+                        listOf(route.n)
+                    }
                     else -> nb.filter { it != from }
                 }
-                val sent = targets.count { host.send(it, q) }
-                if (sent == 0) {
-                    deadEnd(id)
-                    return 0
+                for (target in targets) if (host.send(target, q)) r.pending.add(target)
+                if (r.pending.isEmpty() && r.learned != null) {
+                    // A cached hop refused the frame before queueing it. Only
+                    // unpinned local alternatives may take this same attempt.
+                    forget(r)
+                    for (n in nb) {
+                        if (n != from && n != RADIO && n !in targets && host.send(n, q)) r.pending.add(n)
+                    }
                 }
-                r.pending = sent
-                return sent
+                if (r.pending.isEmpty()) deadEnd(id)
+                return r.pending.size
             }
             Packet.ACK, Packet.REPLY -> {
                 if (isSeen(p, id)) return 0
                 markSeen(p, id)
                 val r = reverse[dest] ?: return 0
                 if (p.type == Packet.ACK) {
+                    if (r.done || from !in r.pending) return 0
                     if (!fromSelf) {
                         routes[r.dest] = Route(from, System.currentTimeMillis())
                         host.routed(r.dest, from)
                     }
                     r.done = true
+                    r.pending.clear()
+                    r.learned = null
                 }
                 val q = p.copy()
                 q.hops = minOf(p.hops + 1, 255)
@@ -123,16 +138,25 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
                 markSeen(p, id)
                 val r = reverse[dest]
                 if (r == null || r.done) return 0
-                if (--r.pending <= 0) deadEnd(dest)
+                if (r.pending.remove(from) && r.pending.isEmpty()) deadEnd(dest)
                 return 0
             }
             else -> return 0
         }
     }
 
+    private fun forget(r: Rev) {
+        // A delayed failure must never erase a more recently confirmed route.
+        if (r.learned != null && routes[r.dest] === r.learned) routes.remove(r.dest)
+        r.learned = null
+    }
+
     private fun deadEnd(id: String) {
         val r = reverse[id] ?: return
+        if (r.done) return
+        forget(r)
         r.done = true
+        r.pending.clear()
         if (SELF == r.prev) host.deliver(Packet.make(Packet.DEAD_END, Packet.unhex(id), ByteArray(0)), SELF)
         else sendDeadEnd(r.prev, id)
     }

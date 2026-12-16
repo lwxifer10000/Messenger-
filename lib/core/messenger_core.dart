@@ -794,6 +794,7 @@ abstract class _Base {
       final id = helloCards[node]?['id'];
       if (id is String && !nb.bridge) resendFor(id);
     }
+    if (!lora) _resumeRadioAttempts();
     if (i < 0 && !lora) sendHello(node, nb['card'] == null);
   }
 
@@ -875,7 +876,10 @@ abstract class _Base {
       () => via != null && transport is RoutedMesh
           ? (transport as RoutedMesh).sendVia(pkt, via)
           : mesh.send(pkt),
-    ).then<void>((_) {}, onError: (Object _) => settle(id, txError));
+    ).then<void>((count) {
+      // The native route can disappear between encryption and queueing.
+      if (count == 0) settle(id, txFail);
+    }, onError: (Object _) => settle(id, txError));
     return done.future;
   }
 

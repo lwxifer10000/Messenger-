@@ -49,6 +49,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     private var lastForegroundScan = 0L
     internal val power = PowerPolicy(ctx) { applyPower() }
     private val lock = Any()
+    private val selections = HashMap<String, LinkSelection>()
     private val byNode = HashMap<String, MutableList<Link>>()
     private val pending = HashSet<Link>()
     private val transports = ArrayList<Transport>()
@@ -199,6 +200,9 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             val due = asked == 0L || now - asked > QUIET_NANOS
             if (due && idle.pingDue(l.medium, tickCount)) sendPing(l)
         }
+        // Notify pending senders even when a silent socket has not closed yet.
+        val multiple = synchronized(lock) { byNode.filterValues { it.size > 1 }.keys }
+        for (node in multiple) emitBest(node, changesOnly = true)
         val fn = forceNode
         if (fn != null) {
             if (System.currentTimeMillis() >= forceUntil) forceEnd(fn) else forceEnforce(fn)
@@ -272,6 +276,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
                 val l = byNode[node]
                 if (l != null && l.remove(link) && l.isEmpty()) {
                     byNode.remove(node)
+                    selections.remove(node)
                     down = true
                 }
             }
@@ -280,7 +285,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         if (node != null) Diag.stage(link.medium, node, "closed", "link down, last=$down")
         if (down && node != null) {
             router?.linkDown(node)
-            emitNeighbor(node, false, link.medium, link.kbps)
+            emitBest(node, lost = link)
             scheduleRescan()
         } else if (node != null) {
             emitBest(node)
@@ -304,9 +309,24 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         }, 1500, TimeUnit.MILLISECONDS)
     }
 
-    private fun emitBest(node: String) {
-        val best = sortedLinks(node).firstOrNull() ?: return
-        emitNeighbor(node, true, best.medium, best.kbps)
+    // Serialize the snapshot with the event. An old disconnect must not
+    // remove a replacement that registered while linkDown was running.
+    private val neighborEvents = Any()
+
+    private fun emitBest(node: String, changesOnly: Boolean = false, lost: Link? = null) {
+        synchronized(neighborEvents) {
+            val best = synchronized(lock) {
+                val path = sortedLinks(node).firstOrNull()
+                val choice = selections[node]
+                if (path != null && choice != null) {
+                    if (changesOnly && choice.announced == path.medium) return
+                    choice.announced = path.medium
+                }
+                path
+            }
+            if (best != null) listener?.onNeighbor(node, true, best.medium, best.kbps)
+            else if (lost != null) listener?.onNeighbor(node, false, lost.medium, lost.kbps)
+        }
     }
 
     internal fun announceRadio(hash: Int) {
@@ -339,15 +359,10 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     internal fun lora(): LoraTransport? = transports.toList().firstOrNull { it is LoraTransport } as LoraTransport?
 
-    private fun emitNeighbor(node: String, up: Boolean, medium: String, kbps: Long) {
-        listener?.onNeighbor(node, up, medium, kbps)
-    }
-
-    private fun sortedLinks(node: String): List<Link> {
-        val out = synchronized(lock) { byNode[node]?.let { ArrayList(it) } ?: ArrayList<Link>() }
-        val now = System.nanoTime()
-        out.sortWith(compareBy<Link> { it.stale(now) }.thenByDescending { it.kbps })
-        return out
+    private fun sortedLinks(node: String): List<Link> = synchronized(lock) {
+        val out = byNode[node]?.filterTo(ArrayList()) { it.alive.get() } ?: return emptyList()
+        selections.getOrPut(node) { LinkSelection() }.order(out, System.nanoTime())
+        out
     }
 
     internal fun onFrame(link: Link, frame: ByteArray) {
@@ -415,11 +430,9 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         }
         val toClose = ArrayList<Link>()
         var loser = false
-        val first: Boolean
         synchronized(lock) {
-            pending.remove(link)
+            if (!link.alive.get() || !pending.remove(link)) return
             val list = byNode.getOrPut(tag) { ArrayList() }
-            first = list.isEmpty()
             val initNew = if (link.outbound) nodeTag else tag
             for (o in list) {
                 if (o.medium != link.medium) continue
@@ -443,7 +456,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             return
         }
         for (o in toClose) o.close()
-        if (first) emitNeighbor(tag, true, link.medium, link.kbps) else emitBest(tag)
+        emitBest(tag)
         sendPing(link)
     }
 
@@ -477,18 +490,13 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         link.rttMs = ms
         if (!link.pingProbe) return
         link.kbps = maxOf(1L, link.pingBits / ms)
-        val sorted = sortedLinks(node)
-        if (sorted.isNotEmpty()) emitNeighbor(node, true, sorted[0].medium, sorted[0].kbps)
+        emitBest(node)
     }
 
     override fun send(to: String, p: Packet): Boolean {
         val bytes = p.encode()
         if (p.type == Packet.DATA || p.type == Packet.ACK) touchWake()
-        val links = sortedLinks(to)
-        val now = System.nanoTime()
-        for (l in links) if (!l.stale(now) && l.send(bytes)) return true
-        for (l in links) if (l.stale(now) && l.send(bytes)) return true
-        return false
+        return sortedLinks(to).any { it.send(bytes) }
     }
 
     override fun routed(dest: String, via: String) {

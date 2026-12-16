@@ -24,6 +24,15 @@ extension _Handover on _Base {
     }
   }
 
+  // Release only the packet whose recipient has a usable faster path.
+  // An unrelated neighbor must not interrupt a slow radio transmission.
+  void _resumeRadioAttempts() {
+    if (_delivery.closed || internet.radioOnly) return;
+    for (final attempt in _delivery.radioAttempts.entries.toList()) {
+      if (attempt.value()) settle(attempt.key, txFail);
+    }
+  }
+
   bool get _hasRadio => state.neighbors.any((n) => n.lora);
   bool _recent(Contact c) {
     final age = now() - c.loraAt;
@@ -35,6 +44,7 @@ extension _Handover on _Base {
     final online = internet.onlineContacts;
     if (_delivery.online.any((id) => !online.contains(id))) _considerRadio();
     _delivery.online = online;
+    _resumeRadioAttempts();
   }
 
   // A station returning is not evidence that every peer is reachable.
@@ -98,6 +108,10 @@ extension _Handover on _Base {
         !truthy(peer.request);
     final text = body['t'] == 'msg';
     final relay = text && _canRelay(m);
+    bool alternativeAvailable() =>
+        !internet.radioOnly && (_direct(rid) || (relay && _online(rid)));
+
+    Uint8List? compact;
     Future<TxResult> byRadio() async {
       if (!active() || !text || (!relay && automatic)) return txFail;
       if (automatic &&
@@ -105,37 +119,57 @@ extension _Handover on _Base {
         return txFail;
       }
       final packet = await buildPacket(peer, body, peer.cardAck);
+      compact = packet;
       if (!active() || packet.length > _radioLimit) return txFail;
-      if (automatic && _reachable(rid)) return txFail;
+      if (alternativeAvailable()) return txFail;
+      final key = pktId(packet);
       session.radioAt[rid] = now();
-      final result = await transmit(packet, null, 'radio');
-      if (result.ok) m['deliveryRoute'] = 'radio';
-      return result;
+      session.radioAttempts[key] = alternativeAvailable;
+      try {
+        final result = await transmit(packet, null, 'radio');
+        if (result.ok) m['deliveryRoute'] = 'radio';
+        return result;
+      } finally {
+        session.radioAttempts.remove(key);
+      }
     }
 
-    if (internet.radioOnly || (radio && !_reachable(rid))) return byRadio();
+    if (internet.radioOnly) return byRadio();
     bool switching() =>
         relay &&
         (internet.status(rid) == RelayStatus.switching ||
             internet.status(rid) == RelayStatus.connecting);
-    if (!automatic &&
-        text &&
-        !switching() &&
-        _hasRadio &&
-        !_online(rid) &&
-        !state.neighbors.any((n) => !n.lora)) {
-      return byRadio();
+    final startOnRadio =
+        (radio && !_reachable(rid)) ||
+        (!automatic &&
+            text &&
+            !switching() &&
+            _hasRadio &&
+            !(relay && _online(rid)) &&
+            !state.neighbors.any((n) => !n.lora));
+    if (startOnRadio) {
+      final result = await byRadio();
+      if (result.ok ||
+          !active() ||
+          !alternativeAvailable() ||
+          compact == null) {
+        return result;
+      }
     }
 
     // Keep the original encrypted body for a relay attempt. Only the radio
     // needs a compact descriptor without avatar or profile updates.
-    final packet = await buildPacket(peer, body);
+    final packet = compact == null
+        ? await buildPacket(peer, body)
+        : _freshPacket(compact!);
     if (!active()) return txFail;
     TxResult result = txFail;
     final tried = <String>{};
     bool usedRelay = false;
     bool usedMesh = false;
-    for (int pass = 0; pass < 4 && active(); pass++) {
+    bool usedRadio = startOnRadio;
+    // At most two direct paths and one attempt per other transport.
+    for (int pass = 0; pass < 5 && active(); pass++) {
       final local = _localLink(rid);
       if (local != null &&
           tried.length < 2 &&
@@ -178,10 +212,23 @@ extension _Handover on _Base {
         if (result.ok) return result;
         continue;
       }
+      if (!automatic &&
+          text &&
+          !usedRadio &&
+          !usedRelay &&
+          tried.isEmpty &&
+          _hasRadio &&
+          !switching()) {
+        usedRadio = true;
+        result = await byRadio();
+        if (result.ok || !alternativeAvailable()) return result;
+        continue;
+      }
       break;
     }
-    if (!active() || automatic || !text || !_hasRadio) return result;
-    if (!usedRelay && tried.isEmpty && !switching()) return byRadio();
+    if (!active() || automatic || usedRadio || !text || !_hasRadio) {
+      return result;
+    }
     // In-flight failures give Android time to rebind an opted-in relay.
     // The failed attempt stays in the outbox until a compatible path wakes it.
     if (_recent(peer) && relay) _considerRadio();

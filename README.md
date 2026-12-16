@@ -1,10 +1,10 @@
-# Messenger 0.66.28
+# Messenger 0.66.29
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.28) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.29) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În 0.66.28, Messenger adaptează frecvența căutărilor Bluetooth și Wi-Fi Direct când telefonul funcționează pe baterie cu ecranul stins. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În 0.66.29, Messenger poate continua trimiterea unui text prin Bluetooth când Wi-Fi nu mai răspunde, iar o conexiune directă poate prelua un text care așteaptă confirmarea prin Meshtastic. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
 > **Recomandăm un telefon secundar.** Poți pierde MMS-uri incompatibile. Dacă depinzi de MMS sau RCS, păstrează aplicația implicită actuală. Transferurile MMS pot fi taxate.
 
@@ -42,13 +42,17 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.28](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.28/Messenger-v0.66.28.apk) · [Ghidul versiunii](VERSIUNE-0.66.28.md)
+[Descarcă APK-ul 0.66.29](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.29/Messenger-v0.66.29.apk) · [Ghidul versiunii](VERSIUNE-0.66.29.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Schimbarea conexiunii în timpul trimiterii
+
+Dacă Wi-Fi nu mai răspunde și ai deja o legătură Bluetooth cu același telefon, Messenger poate continua pe Bluetooth. Când Wi-Fi revine, aplicația verifică dacă legătura este stabilă înainte de a o prefera din nou. Vezi [scenariile pentru Wi-Fi, Bluetooth și Meshtastic din 0.66.29](VERSIUNE-0.66.29.md).
 
 ## Funcționarea cu ecranul stins
 
