@@ -10,6 +10,7 @@ import '../../data/attachment_file_cache.dart';
 import '../../translations.dart';
 import '../../util/document_name.dart';
 import 'chat_document.dart';
+import 'video_preview.dart';
 import '../shared_widgets.dart';
 
 const _white = Color(0xFFFFFFFF);
@@ -39,7 +40,9 @@ String? chatVideoMime(Att att) => switch (att.kind) {
 };
 
 class VideoBubble extends StatelessWidget {
-  const VideoBubble({super.key, required this.onTap});
+  const VideoBubble({super.key, required this.attachment, required this.onTap});
+
+  final Att attachment;
 
   final VoidCallback onTap;
 
@@ -49,15 +52,13 @@ class VideoBubble extends StatelessWidget {
     label: '${t('play')} · ${t('videoMessage')}',
     child: GestureDetector(
       onTap: onTap,
-      child: Container(
-        width: 240,
-        height: 135,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: _black,
-          borderRadius: BorderRadius.circular(14),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+          width: 240,
+          height: 135,
+          child: VideoPreview(attachment),
         ),
-        child: const Lucide(LucideIcons.play, size: 22, color: _white),
       ),
     ),
   );

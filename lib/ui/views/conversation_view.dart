@@ -2058,6 +2058,7 @@ class ChatViewState extends State<ChatView> {
             padding: const EdgeInsets.only(bottom: 4),
             child: VideoBubble(
               key: ValueKey('v-${m.id}'),
+              attachment: att,
               onTap: () => openMedia(m),
             ),
           ),

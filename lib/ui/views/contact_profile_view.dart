@@ -12,8 +12,7 @@ import '../components/chat_video.dart';
 import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../../util/js_compat.dart';
-import '../../util/document_name.dart';
-import '../components/chat_document.dart' show fileSizeLabel;
+import '../components/video_preview.dart';
 
 String _date(int ms) {
   final d = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -482,27 +481,7 @@ class _ContactViewState extends State<ContactView> {
           ? Image.file(File(a.path!), fit: BoxFit.cover, gaplessPlayback: true)
           : Center(child: Text(t('photoMessage')));
     } else {
-      inner = Stack(
-        alignment: Alignment.center,
-        children: [
-          Lucide(LucideIcons.play, size: 22, strokeWidth: 2, color: rc.text),
-          if (a.kind == 'file' || a.size > 0)
-            Positioned(
-              bottom: 6,
-              left: 6,
-              right: 6,
-              child: Text(
-                a.kind == 'file'
-                    ? documentName(a['name'])
-                    : fileSizeLabel(a.size),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: rs(context, RipploText.sub, rc.text2),
-              ),
-            ),
-        ],
-      );
+      inner = VideoPreview(a, compact: true);
     }
     return Pressable(
       onTap: () async {
