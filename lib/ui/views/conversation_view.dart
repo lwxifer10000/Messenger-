@@ -15,6 +15,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
+import '../../core/messenger_core.dart' show Core;
 import '../../mesh/internet_routes.dart';
 import '../../crypto/contact_card_codec.dart';
 import '../../translations.dart';
@@ -188,6 +189,7 @@ class ChatView extends StatefulWidget {
     this.live = true,
     this.initialText = '',
     this.typingFreeze,
+    this.simCore,
   });
 
   final String id;
@@ -197,6 +199,7 @@ class ChatView extends StatefulWidget {
   final bool live;
   final String initialText;
   final Duration? typingFreeze;
+  final Core? simCore;
 
   @override
   State<ChatView> createState() => ChatViewState();
@@ -225,6 +228,42 @@ class ChatViewState extends State<ChatView> {
   List<StagedMedia> staged = [];
   Msg? viewer;
   String? tool;
+  Msg? smsPending;
+  String? callReason;
+  String? lastCallOffer;
+  bool get simAvailable =>
+      (Platform.isAndroid || widget.simCore != null) &&
+      !isGroup &&
+      contact != null &&
+      contact?.request == null;
+
+  bool canCopySms(Msg m) =>
+      simAvailable &&
+      contact?.conflict != true &&
+      m.waiting &&
+      !m.unsent &&
+      m.from == 'me' &&
+      m.total == 1 &&
+      m.delivered == 0 &&
+      identical(st.outbox[m.id], m) &&
+      m.att == null &&
+      (m.text?.trim().isNotEmpty ?? false) &&
+      meshPixels(m.text) == null;
+
+  bool offerDial(String reason) {
+    if (!mounted ||
+        !simAvailable ||
+        contact?.conflict == true ||
+        tool != null ||
+        viewer != null ||
+        tiny != null) {
+      return false;
+    }
+    callReason = reason;
+    showTool('sim');
+    return true;
+  }
+
   String query = '';
   Timer? _draftSave;
   String lastDraft = '';
@@ -314,7 +353,13 @@ class ChatViewState extends State<ChatView> {
 
   void showTool(String? value) {
     focus.unfocus();
-    setState(() => tool = value);
+    setState(() {
+      tool = value;
+      if (value != 'sim') {
+        smsPending = null;
+        callReason = null;
+      }
+    });
   }
 
   bool choosingAttachment = false;
@@ -410,6 +455,18 @@ class ChatViewState extends State<ChatView> {
 
   void _onState() {
     if (!mounted) return;
+    final info = st.call;
+    if (simAvailable &&
+        info != null &&
+        info.peer == id &&
+        info.dir == 'out' &&
+        info.status == 'ended' &&
+        info.id != null &&
+        info.id != lastCallOffer &&
+        (info.reason == 'lost' || info.reason == 'unreachable')) {
+      lastCallOffer = info.id;
+      offerDial('call_${info.reason}');
+    }
     final n = msgs.length;
     final k = typers.length;
     if (n != lastLen) {
@@ -593,8 +650,8 @@ class ChatViewState extends State<ChatView> {
     final ok = c != null && c.verification != 'none';
     final route = routeLine();
     // Keep longer connection names readable in the narrow header.
-    if (ok && route != null && route.length > 8) {
-      return '${t('verified')} · $route';
+    if (ok && (simAvailable || (route != null && route.length > 8))) {
+      return '${t('verified')} · ${route ?? t('outOfRange')}';
     }
     return '${ok ? '✓ ${t('verified')}' : '⚠ ${t('notVerified')}'} · ${route ?? t('outOfRange')}';
   }
@@ -607,10 +664,17 @@ class ChatViewState extends State<ChatView> {
   }
 
   Future<void> call() async {
+    if (simAvailable &&
+        _neighborHit() == null &&
+        offerDial('err_call_no_link')) {
+      return;
+    }
     try {
       await api.startCall(id);
     } catch (e) {
-      toast(t('err_${e is RipploError ? e.code : 'call_unsupported'}'));
+      final code = e is RipploError ? e.code : 'call_unsupported';
+      if (code == 'call_no_link' && offerDial('err_call_no_link')) return;
+      toast(t('err_$code'));
     }
   }
 
@@ -1177,8 +1241,16 @@ class ChatViewState extends State<ChatView> {
         if (tool == 'emoji') EmojiSheet(text, () => showTool(null)),
         if (tool == 'group' && isGroup)
           GroupOptions(chat!, st, text, () => showTool(null)),
-        if (tool == 'sim' && contact != null)
-          SimTools(contact!, text.text, () => showTool(null)),
+        if (tool == 'sim' && simAvailable)
+          SimTools(
+            contact!,
+            callReason != null ? '' : smsPending?.text ?? text.text,
+            () => showTool(null),
+            key: ObjectKey(contact),
+            core: widget.simCore ?? api.core,
+            pending: smsPending,
+            callReason: callReason,
+          ),
         if (tiny != null)
           RSheet(
             onDismiss: () {
@@ -1294,10 +1366,7 @@ class ChatViewState extends State<ChatView> {
             Expanded(
               child: Align(alignment: Alignment.centerLeft, child: who),
             ),
-            if (!isGroup &&
-                contact != null &&
-                contact?.request == null &&
-                Platform.isAndroid)
+            if (simAvailable)
               Pressable(
                 label: t('simTools'),
                 onTap: () => showTool('sim'),
@@ -1656,7 +1725,9 @@ class ChatViewState extends State<ChatView> {
                 child: _u(
                   0.5,
                   Text(
-                    m.att?.kind == 'file' && m.total == 1
+                    m.retryPaused && canCopySms(m)
+                        ? t('outPaused')
+                        : m.att?.kind == 'file' && m.total == 1
                         ? t('documentPending')
                         : status == 'failed'
                         ? t('status_failed')
@@ -1665,6 +1736,31 @@ class ChatViewState extends State<ChatView> {
                   ),
                 ),
               ),
+              if (canCopySms(m))
+                Pressable(
+                  label: t('simShortcut'),
+                  radius: kRadiusPill,
+                  onTap: () {
+                    if (!canCopySms(m)) return;
+                    smsPending = m;
+                    showTool('sim');
+                  },
+                  builder: (_, pressed) => Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 12,
+                    ),
+                    child: Text(
+                      'SMS',
+                      style: _s(
+                        context,
+                        13,
+                        pressed ? c.text2 : c.accent,
+                        w: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
               Pressable(
                 label: t('retry'),
                 radius: kRadiusPill,

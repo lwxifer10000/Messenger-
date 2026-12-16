@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
 import '../ui_request_state.dart';
+
+export 'sim_tools.dart' show normalizePhone, SimTools;
 
 const emojiSets = [
   [
@@ -266,84 +267,4 @@ class GroupOptions extends StatelessWidget {
       ],
     );
   }
-}
-
-String? normalizePhone(String raw) {
-  final phone = raw.replaceAll(RegExp(r'[ ().-]'), '');
-  return RegExp(r'^\+?[0-9]{3,15}$').hasMatch(phone) ? phone : null;
-}
-
-class SimTools extends StatefulWidget {
-  const SimTools(this.contact, this.draft, this.close, {super.key});
-  final Contact contact;
-  final String draft;
-  final VoidCallback close;
-  @override
-  State<SimTools> createState() => _SimToolsState();
-}
-
-class _SimToolsState extends State<SimTools> {
-  late final number = TextEditingController(
-    text: widget.contact['simNumber'] as String? ?? '',
-  );
-  @override
-  void dispose() {
-    number.dispose();
-    super.dispose();
-  }
-
-  Future<void> act(String action) async {
-    final phone = normalizePhone(number.text);
-    if (phone == null && (action != 'save' || number.text.trim().isNotEmpty)) {
-      toast(t('invalidNumber'));
-      return;
-    }
-    if (action == 'save') {
-      final previous = widget.contact['simNumber'];
-      widget.contact.put('simNumber', phone);
-      try {
-        await api.core.persistContact(widget.contact);
-        if (mounted) widget.close();
-      } catch (_) {
-        widget.contact.put('simNumber', previous);
-        toast(t('saveFailed'));
-      }
-      return;
-    }
-    final uri = Uri(
-      scheme: action,
-      path: phone,
-      query: action == 'sms' && widget.draft.isNotEmpty
-          ? 'body=${Uri.encodeComponent(widget.draft)}'
-          : null,
-    );
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {}
-    toast(t('noSimApp'));
-  }
-
-  @override
-  Widget build(BuildContext context) => RSheet(
-    label: t('simTools'),
-    onDismiss: widget.close,
-    children: [
-      RSheetTitle(widget.contact.name),
-      RSheetText(t('simHint')),
-      RField(
-        controller: number,
-        hint: '+40…',
-        label: t('simNumber'),
-        maxLength: 24,
-      ),
-      RBtn(text: t('save'), onTap: () => act('save')),
-      RBtn(text: t('simDial'), kind: RBtnKind.ghost, onTap: () => act('tel')),
-      RBtn(
-        text: t(widget.draft.isEmpty ? 'simSms' : 'simDraft'),
-        kind: RBtnKind.ghost,
-        onTap: () => act('sms'),
-      ),
-      RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: widget.close),
-    ],
-  );
 }

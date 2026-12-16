@@ -16,6 +16,7 @@ num _msgNum(num v) =>
 // in-flight future so two workers never mutate the same recipient list at once.
 class _DeliveryQueue {
   final active = <String>{};
+  final smsOpening = <String>{};
   final wake = <String>{};
   final timers = <String, Timer>{};
   Timer? radioGrace;
@@ -508,6 +509,58 @@ mixin _Msgs on _Base {
         });
   }
 
+  // The Android composer reports only that it opened. Keep the encrypted
+  // original pending, and undo only a pause introduced by a failed launch.
+  Future<bool> openPendingSms(
+    Contact peer,
+    Msg m,
+    String preview,
+    Future<bool> Function(String) compose,
+  ) async {
+    final q = _delivery;
+    bool available() =>
+        !q.closed &&
+        identical(contactOf(m.chatId), peer) &&
+        !peer.conflict &&
+        !truthy(peer.request) &&
+        chatOf(m.chatId)?.type == 'direct' &&
+        identical(state.outbox[m.id], m) &&
+        !q.sending.containsKey(m.id) &&
+        m.waiting &&
+        !m.unsent &&
+        m.from == 'me' &&
+        m.total == 1 &&
+        m.delivered == 0 &&
+        m.undelivered?.length == 1 &&
+        m.undelivered?.first == peer.id &&
+        m['manualRetryOnly'] != true &&
+        _canRelay(m) &&
+        preview == m.text &&
+        preview.trim().isNotEmpty;
+    if (!available() || !q.smsOpening.add(m.id)) return false;
+    final wasPaused = m.retryPaused;
+    var opened = false;
+    try {
+      if (!wasPaused) await setRetryPaused(m.id, true);
+      if (!await db.isQueued(m.id) || !available() || !m.retryPaused) {
+        return false;
+      }
+      opened = await compose(preview);
+      return opened;
+    } finally {
+      q.smsOpening.remove(m.id);
+      if (!opened &&
+          !wasPaused &&
+          !q.closed &&
+          identical(state.outbox[m.id], m) &&
+          m.retryPaused &&
+          m.waiting &&
+          !m.unsent) {
+        await setRetryPaused(m.id, false);
+      }
+    }
+  }
+
   Future<void> setRetryPaused(String msgId, bool paused) async {
     final m = state.outbox[msgId];
     if (m == null || m.unsent || !m.waiting || m.retryPaused == paused) return;
@@ -522,7 +575,13 @@ mixin _Msgs on _Base {
   }
 
   Future<void> _retryMessage(Msg m, {String? only, bool radio = false}) async {
-    if (m.unsent || m.from != 'me' || !m.waiting || _delivery.closed) return;
+    if (m.unsent ||
+        m.from != 'me' ||
+        !m.waiting ||
+        _delivery.closed ||
+        _delivery.smsOpening.contains(m.id)) {
+      return;
+    }
     final allowed = recipientsOf(m.chatId);
     final missing = m.undelivered;
     final recips = [
