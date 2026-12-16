@@ -2193,6 +2193,9 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     }
+    if (att != null && out && m.status == 'sending' && m.progress == 1) {
+      kids.add(Text(t('documentConfirming'), style: _s(context, 11, fg)));
+    }
     if (att != null && out && m['reusedChunks'] is int) {
       kids.add(
         Text(
@@ -2249,8 +2252,8 @@ class ChatViewState extends State<ChatView> {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: gapped([
                 Lucide(LucideIcons.check, size: 14, color: fg),
-                if (m.att != null && pr != null)
-                  Text('${(pr * 100).round()}%', style: _s(context, 11, fg)),
+                if (m.att != null && pr != null && pr < 1)
+                  Text('${(pr * 100).floor()}%', style: _s(context, 11, fg)),
               ], 2),
             ),
           );

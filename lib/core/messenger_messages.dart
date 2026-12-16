@@ -24,7 +24,7 @@ class _DeliveryQueue {
   final radioAt = <String, int>{};
   final radioAttempts = <String, bool Function()>{};
   final sending = <String, Future<void>>{};
-  final checks = <String, Completer<_TransferReply?>>{};
+  final checks = <String, _TransferCheck>{};
   bool closed = false;
 
   void close() {
@@ -32,7 +32,7 @@ class _DeliveryQueue {
     radioGrace?.cancel();
     radioAttempts.clear();
     for (final check in checks.values) {
-      if (!check.isCompleted) check.complete(null);
+      if (!check.answer.isCompleted) check.answer.complete(null);
     }
     checks.clear();
     for (final timer in timers.values) {
@@ -84,6 +84,7 @@ mixin _Msgs on _Base {
     List<String> recips, {
     bool radio = false,
     bool directOnly = false,
+    Future<TxResult> Function(String rid)? transfer,
   }) async {
     final session = _delivery;
     if (m.unsent || session.closed) return;
@@ -94,25 +95,15 @@ mixin _Msgs on _Base {
         () async {
           TxResult r;
           try {
-            r = await _routeMessage(
-              m,
-              rid,
-              body,
-              radio: radio,
-              automatic: directOnly || radio,
-            );
-            // A transport ACK can precede assembly or even a failed disk write.
-            // Every attachment needs an authenticated storage receipt.
-            if (r.ok && body['t'] == 'att') {
-              final check = await _checkTransfer(
-                m,
-                rid,
-                body['attId'] as String,
-                body['chunks'] as int,
-                directOnly: directOnly,
-              );
-              if (check?.complete != true) r = txFail;
-            }
+            r = transfer != null
+                ? await transfer(rid)
+                : await _routeMessage(
+                    m,
+                    rid,
+                    body,
+                    radio: radio,
+                    automatic: directOnly || radio,
+                  );
           } catch (_) {
             r = txError;
           }
@@ -377,83 +368,6 @@ mixin _Msgs on _Base {
     final total = chunkCount(ct);
     final all = total * recips.length;
     var acked = 0;
-    m.status = 'sending';
-    final okRecips = <String>[];
-    await Future.wait([
-      for (final rid in recips)
-        () async {
-          final dest = tagOf(contactOf(rid)!);
-          final check = enc.resumed || document
-              ? await _checkTransfer(m, rid, aid, total, directOnly: directOnly)
-              : null;
-          if (m.unsent || session.closed) return;
-          if ((document || enc.resumed) && check == null) return;
-          if (check?.complete == true) {
-            m.undelivered = [
-              for (final x in m.undelivered ?? const [])
-                if (x != rid) x,
-            ];
-            m.delivered = m.total - m.undelivered!.length;
-            acked += total;
-            m.progress = acked / all;
-            if (m.undelivered!.isNotEmpty) fire(persistMsg(m));
-            return;
-          }
-          final stored = check?.stored ?? const <int>{};
-          if (stored.isNotEmpty) {
-            acked += stored.length;
-            m['reusedChunks'] =
-                (m['reusedChunks'] as int? ?? 0) + stored.length;
-            m.progress = acked / all;
-          }
-          var next = 0;
-          var failed = false;
-          Future<bool> sendChunk(int i) async {
-            for (var k = 0; k < tm('tries'); k++) {
-              if (m.unsent || session.closed || contactOf(rid) == null) {
-                return false;
-              }
-              if (directOnly && !_direct(rid)) return false;
-              final r = await transmit(
-                encodePacket(
-                  type: PacketType.data,
-                  dest: dest,
-                  payload: chunkPayload(attId, ct, i, total),
-                ),
-                tm('chunkAck'),
-                _localLink(rid)?.node ?? 'local',
-              );
-              if (r.ok) return true;
-              if (k + 1 < tm('tries')) await sleep(tm('retry'));
-            }
-            return false;
-          }
-
-          Future<void> worker() async {
-            while (!failed && next < total) {
-              final i = next++;
-              if (stored.contains(i)) continue;
-              if (!await sendChunk(i)) {
-                failed = true;
-                return;
-              }
-              acked++;
-              m.progress = acked == all ? 1 : acked / all;
-            }
-          }
-
-          await Future.wait([
-            for (
-              var w = 0;
-              w < (total < chunkWindow ? total : chunkWindow);
-              w++
-            )
-              worker(),
-          ]);
-          if (!failed) okRecips.add(rid);
-        }(),
-    ]);
-    if (m.unsent || session.closed) return;
     final g = groupOf(m.chatId);
     final att = m.att!;
     final dur = att.duration;
@@ -480,7 +394,26 @@ mixin _Msgs on _Base {
       if (truthy(m.text)) 'text': m.text,
       if (re != null) 're': wireRe(re),
     };
-    await fanout(m, body, okRecips, directOnly: directOnly);
+    // Each recipient finishes independently, including its storage receipt.
+    await fanout(
+      m,
+      body,
+      recips,
+      transfer: (rid) => _sendAttachmentTo(
+        m,
+        rid,
+        enc,
+        body,
+        directOnly: directOnly,
+        progress: (delta, reused) {
+          acked += delta;
+          if (reused > 0) {
+            m['reusedChunks'] = (m['reusedChunks'] as int? ?? 0) + reused;
+          }
+          if (delta != 0) m.progress = acked / all;
+        },
+      ),
+    );
     if (m.status == 'delivered' && !session.closed) {
       await db.waitForMessage(m.id);
       await db.del('transfers', 'send/${m.id}');
@@ -1285,6 +1218,9 @@ mixin _Msgs on _Base {
       return;
     }
     await dropExpired();
+    // A packet queued on the old socket can arrive after the new route
+    // finished assembly. Do not recreate a transfer for a saved file.
+    if (!pending.containsKey(aid) && await db.has('blobs', aid)) return;
     final meta =
         pending[aid] ?? {'ts': now(), 'total': total, 'count': 0, 'bytes': 0};
     final key = '$aid/$index';

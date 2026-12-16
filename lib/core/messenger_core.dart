@@ -795,6 +795,17 @@ abstract class _Base {
       if (id is String && !nb.bridge) resendFor(id);
     }
     if (!lora) _resumeRadioAttempts();
+    if ((i < 0 || changed) && !nb.bridge && nb['card'] == null) {
+      // A returning known node can be available before its new hello card.
+      final missing = <String>{
+        for (final m in state.outbox.values)
+          if (m.att != null && m.waiting && !m.unsent && !m.retryPaused)
+            ...(m.undelivered ?? const []).whereType<String>(),
+      };
+      for (final id in missing) {
+        if (_localLink(id)?.node == node) resendFor(id);
+      }
+    }
     if (i < 0 && !lora) sendHello(node, nb['card'] == null);
   }
 

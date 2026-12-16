@@ -3,6 +3,12 @@ part of 'messenger_core.dart';
 // Control frames are Signal-sealed. Like chunks, the outer tag prevents
 // automatic forwarding over the slow LoRa bridge.
 const _transferTag = 3;
+typedef _FileRoute = ({String via, String medium});
+typedef _TransferCheck = ({
+  String via,
+  String packet,
+  Completer<_TransferReply?> answer,
+});
 typedef _TransferReply = ({bool complete, Set<int> stored});
 typedef _TransferData = ({
   Uint8List id,
@@ -60,6 +66,154 @@ extension _Transfers on _Base {
     );
   }
 
+  // Take an immutable snapshot. The same Neighbor object changes medium
+  // in place, even when the phone keeps its node identifier.
+  _FileRoute? _fileRoute(String id, bool directOnly) {
+    if (internet.radioOnly) return null;
+    final n = _localLink(id);
+    if (n != null) return (via: n.node, medium: n.medium);
+    return directOnly ? null : (via: 'local', medium: 'mesh');
+  }
+
+  Future<TxResult> _sendAttachmentTo(
+    Msg m,
+    String rid,
+    _TransferData enc,
+    Map<String, Object?> body, {
+    required bool directOnly,
+    required void Function(int delta, int reused) progress,
+  }) async {
+    final session = _delivery;
+    final peer = contactOf(rid);
+    if (peer == null) return txFail;
+    bool active() =>
+        !session.closed &&
+        !m.unsent &&
+        identical(contactOf(rid), peer) &&
+        !truthy(peer.request) &&
+        recipientsOf(m.chatId).contains(rid);
+    final dest = tagOf(peer);
+    final total = body['chunks'] as int;
+    final aid = body['attId'] as String;
+    var checkFirst = enc.resumed || body['kind'] == 'file';
+    _TransferReply? missing;
+    var repaired = false;
+    var failures = 0;
+    var switches = 0;
+    var credited = 0;
+    final reused = <int>{};
+    void credit(int count, [int saved = 0]) {
+      progress(count - credited, saved);
+      credited = count;
+    }
+
+    while (active()) {
+      final path = _fileRoute(rid, directOnly);
+      if (path == null) return txFail;
+      // Once a direct route is in use, losing it must not broadcast chunks
+      // or the decryption descriptor to unrelated neighbors.
+      if (path.via != 'local') directOnly = true;
+      final check =
+          missing ??
+          (checkFirst
+              ? await _checkTransfer(m, rid, aid, total, directOnly: directOnly)
+              : null);
+      missing = null;
+      if (!active() || (checkFirst && check == null)) return txFail;
+      if (check?.complete == true) {
+        credit(total);
+        return (ok: true, hops: null, error: false);
+      }
+      final stored = check?.stored ?? const <int>{};
+      final previous = reused.length;
+      reused.addAll(stored);
+      credit(stored.length, reused.length - previous);
+      final current = _fileRoute(rid, directOnly);
+      if (current == null) return txFail;
+      if (current.via != 'local') directOnly = true;
+      final window = switch (current.medium) {
+        'ble' => 1,
+        'l2cap' => 2,
+        _ => chunkWindow,
+      };
+      var next = 0;
+      var interrupted = false;
+      Future<void> worker() async {
+        while (!interrupted && next < total) {
+          if (!active() || _fileRoute(rid, directOnly) != current) {
+            interrupted = true;
+            return;
+          }
+          final index = next++;
+          if (stored.contains(index)) continue;
+          final r = await transmit(
+            encodePacket(
+              type: PacketType.data,
+              dest: dest,
+              payload: chunkPayload(enc.id, enc.ct, index, total),
+            ),
+            tm('chunkAck'),
+            current.via,
+          );
+          if (!r.ok || !active()) {
+            interrupted = true;
+            return;
+          }
+          credit(credited + 1);
+        }
+      }
+
+      await Future.wait([
+        for (var w = 0; w < min(total, window); w++) worker(),
+      ]);
+      if (!active()) return txFail;
+      final after = _fileRoute(rid, directOnly);
+      if (after == null) return txFail;
+      if (after != current) {
+        if (++switches > 4) return txFail;
+        // Reconcile all outstanding fragments in one authenticated exchange.
+        checkFirst = true;
+        continue;
+      }
+      if (interrupted) {
+        if (++failures >= tm('tries')) return txFail;
+        await sleep(tm('retry'));
+        checkFirst = true;
+        continue;
+      }
+
+      final result = await _routeMessage(
+        m,
+        rid,
+        body,
+        radio: false,
+        automatic: directOnly,
+      );
+      if (!active()) return txFail;
+      // The descriptor may have arrived even when its transport ACK was lost.
+      // Only a sealed storage receipt can complete this recipient.
+      final receipt = await _checkTransfer(
+        m,
+        rid,
+        aid,
+        total,
+        directOnly: directOnly,
+      );
+      if (!active() || receipt == null) return txFail;
+      if (receipt.complete) return (ok: true, hops: result.hops, error: false);
+      // A transport ACK can precede a failed write on the receiving phone.
+      // Repair one partial file, but never loop on an unavailable disk.
+      if (repaired ||
+          receipt.stored.isEmpty ||
+          receipt.stored.length >= total) {
+        return txFail;
+      }
+      repaired = true;
+      missing = receipt;
+    }
+    return txFail;
+  }
+
   Future<_TransferReply?> _checkTransfer(
     Msg m,
     String rid,
@@ -69,14 +223,16 @@ extension _Transfers on _Base {
   }) async {
     final q = _delivery;
     final peer = contactOf(rid);
-    if (q.closed || m.unsent || peer == null || truthy(peer.request)) {
-      return null;
-    }
-    final challenge = hex(random(16));
-    final key = '$rid/$aid/$challenge';
-    final answer = Completer<_TransferReply?>();
-    q.checks[key] = answer;
-    try {
+    if (peer == null) return null;
+    bool active() =>
+        !q.closed &&
+        !m.unsent &&
+        identical(contactOf(rid), peer) &&
+        !truthy(peer.request);
+    for (var attempt = 0; attempt < 3 && active(); attempt++) {
+      final challenge = hex(random(16));
+      final key = '$rid/$aid/$challenge';
+      final answer = Completer<_TransferReply?>();
       final packet = await _control(peer, {
         't': 'fileCheck',
         'id': m.id,
@@ -85,29 +241,31 @@ extension _Transfers on _Base {
         'n': total,
         'g': ?groupOf(m.chatId),
       });
-      if (q.closed ||
-          m.unsent ||
-          !identical(contactOf(rid), peer) ||
-          (directOnly && !_direct(rid))) {
-        return null;
+      if (!active()) return null;
+      final route = _fileRoute(rid, directOnly);
+      if (route == null) return null;
+      if (route.via != 'local') directOnly = true;
+      final packetId = pktId(packet);
+      q.checks[key] = (via: route.via, packet: packetId, answer: answer);
+      try {
+        final r = await transmit(packet, tm('fileCheck'), route.via);
+        if (r.ok || answer.isCompleted) {
+          final result = await answer.future.timeout(
+            Duration(milliseconds: tm('fileCheck')),
+            onTimeout: () => null,
+          );
+          if (result != null) {
+            if (result.stored.any((i) => i >= total)) return null;
+            return result;
+          }
+        }
+        // Do not repeatedly query an incompatible peer on a stable link.
+        if (_fileRoute(rid, directOnly) == route) return null;
+      } finally {
+        q.checks.remove(key);
       }
-      final r = await transmit(
-        packet,
-        tm('fileCheck'),
-        _localLink(rid)?.node ?? 'local',
-      );
-      if (!r.ok && !answer.isCompleted) return null;
-      final result = await answer.future.timeout(
-        Duration(milliseconds: tm('fileCheck')),
-        onTimeout: () => null,
-      );
-      if (result == null || result.stored.any((i) => i >= total)) return null;
-      return result;
-    } catch (_) {
-      return null;
-    } finally {
-      q.checks.remove(key);
     }
+    return null;
   }
 
   // The fragment and its counter are separate vault writes. Rebuild stale
@@ -229,7 +387,7 @@ extension _Transfers on _Base {
     }
     if (raw['t'] == 'fileState') {
       final waiter = q.checks['$f/$aid/$challenge'];
-      if (waiter == null || waiter.isCompleted) return;
+      if (waiter == null || waiter.answer.isCompleted) return;
       final bits = raw['bits'];
       if (bits is! String || bits.length > 128) return;
       final flags = unb64(bits);
@@ -237,7 +395,13 @@ extension _Transfers on _Base {
         for (int i = 0; i < flags.length * 8; i++)
           if ((flags[i >> 3] & (1 << (i & 7))) != 0) i,
       };
-      waiter.complete((complete: raw['complete'] == true, stored: stored));
+      waiter.answer.complete((
+        complete: raw['complete'] == true,
+        stored: stored,
+      ));
+      // A sealed answer is stronger evidence than the transport ACK and can
+      // arrive first. Release the matching timer without touching a new query.
+      settle(waiter.packet, txFail);
       return;
     }
     final id = raw['id'], total = raw['n'];
@@ -259,7 +423,8 @@ extension _Transfers on _Base {
         record['att'] is Map &&
         record['att']['attId'] == aid &&
         record['chatId'] == routeChat(f, raw) &&
-        record['status'] == 'received';
+        record['status'] == 'received' &&
+        await db.has('blobs', aid);
     final flags = Uint8List((total + 7) ~/ 8);
     await dropExpired();
     if (!complete) {
@@ -275,7 +440,7 @@ extension _Transfers on _Base {
       'bits': b64(flags),
       'complete': complete,
     });
-    if (!q.closed && identical(contactOf(f), peer)) {
+    if (!q.closed && !internet.radioOnly && identical(contactOf(f), peer)) {
       fire(transmit(response, tm('fileCheck'), _localLink(f)?.node ?? 'local'));
     }
   }

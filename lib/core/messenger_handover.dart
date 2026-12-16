@@ -19,6 +19,12 @@ extension _Handover on _Base {
   void _releaseHop(String via) {
     // End only attempts tied to the lost first hop. A late ACK cannot
     // complete a replacement attempt, which always uses a new packet ID.
+    // After an ACK, file checks can still be waiting for a storage reply.
+    for (final check in _delivery.checks.values) {
+      if (check.via == via && !check.answer.isCompleted) {
+        check.answer.complete(null);
+      }
+    }
     for (final e in _firstHops.entries.toList()) {
       if (e.value == via) settle(e.key, txFail);
     }

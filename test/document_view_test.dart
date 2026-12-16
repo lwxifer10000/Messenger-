@@ -55,6 +55,36 @@ void main() {
     }
   });
 
+  testWidgets('a full progress bar still waits for the storage receipt', (
+    tester,
+  ) async {
+    final sc = scene('chat-empty');
+    final id = sc.id!;
+    final s = sc.state;
+    s.messages[id] = s.list<Msg>([
+      {
+        'id': 'waiting',
+        'chatId': id,
+        'from': 'me',
+        'ts': sc.nowMs,
+        'status': 'sending',
+        'progress': 1.0,
+        'att': {'name': 'Hartă.pdf', 'kind': 'file', 'size': 130000},
+      },
+    ]);
+    await pumpScreen(
+      tester,
+      ChatView(id: id, state: s, live: false, typingFreeze: Duration.zero),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    expect(find.text('Se verifică salvarea'), findsOneWidget);
+    expect(find.text('100%'), findsNothing);
+    s.msgs(id)!.single.status = 'delivered';
+    await tester.pumpAndSettle();
+    expect(find.text('Se verifică salvarea'), findsNothing);
+  });
+
   testWidgets('save a copy only after tapping a document', (tester) async {
     final sc = scene('chat-empty');
     final id = sc.id!;
