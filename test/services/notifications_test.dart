@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/services/local_notifications.dart';
 
+import 'package:ripplo/translations.dart';
+
 import 'fake_mesh.dart';
 
 Future<void> settle() => Future<void>.delayed(Duration.zero);
@@ -38,7 +40,7 @@ void main() {
   });
 
   test(
-    'native asks for permission once and drops notices when denied',
+    'concurrent notices share one check without prompting in the background',
     () async {
       final m = FakeMesh()
         ..permissions = {'notifications': 'denied'}
@@ -48,9 +50,54 @@ void main() {
       n.notify((title: 'T', body: 'B', chatId: 'a'));
       await settle();
       expect(m.notified, isEmpty);
-      expect(m.calls, ['check', 'request']);
+      expect(m.calls, ['check']);
     },
   );
+
+  test('permissions can change without restarting the app', () async {
+    final m = FakeMesh();
+    final n = Notifications(mesh: m, visible: () => false);
+    for (final permission in ['denied', 'granted', 'denied']) {
+      m.permissions = {'notifications': permission};
+      n.notify((title: 'T', body: 'B', chatId: 'a'));
+      await settle();
+    }
+    expect(m.calls, ['check', 'check', 'notify', 'check']);
+    expect(m.notified, hasLength(1));
+  });
+
+  test(
+    'opening a chat during the permission check cancels its notice',
+    () async {
+      final m = FakeMesh()..permissions = {'notifications': 'granted'};
+      final n = Notifications(mesh: m, visible: () => true);
+      n.notify((title: 'T', body: 'B', chatId: 'a'));
+      n.setOpenChat('a');
+      await settle();
+      expect(m.notified, isEmpty);
+    },
+  );
+
+  test('app lock hides the preview even if enabled during dispatch', () async {
+    final previous = locale.value;
+    addTearDown(() => locale.value = previous);
+    locale.value = 'ro';
+    var hide = false;
+    final m = FakeMesh()..permissions = {'notifications': 'granted'};
+    final n = Notifications(
+      mesh: m,
+      visible: () => false,
+      hidePreview: () => hide,
+    );
+    n.notify((title: 'Nume', body: 'Secret', chatId: 'a'));
+    hide = true;
+    await settle();
+    expect(m.notified.single, (
+      title: 'Messenger',
+      body: 'Mesaj nou',
+      chatId: 'a',
+    ));
+  });
 
   test('native delivers when permission is already granted', () async {
     final m = FakeMesh()..permissions = {'notifications': 'granted'};

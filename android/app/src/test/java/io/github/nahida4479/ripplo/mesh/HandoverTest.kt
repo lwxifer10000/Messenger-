@@ -16,8 +16,27 @@ class HandoverTest {
         override fun neighbors(): List<String> = links
         override fun onlyVia(): String? = forced
         override fun deliver(p: Packet, from: String) { received.add(p.type) }
-        override fun persist(p: Packet, from: String) = true
+        override fun acceptData(p: Packet, from: String) = true
     }, ByteArray(16))
+    @Test
+    fun localDataHasOneRecipientAndIsAcknowledgedOnlyAfterAcceptance() {
+        for (accepted in listOf(true, false)) {
+            val events = mutableListOf<String>()
+            val local = Router(object : Router.Host {
+                override fun neighbors() = emptyList<String>()
+                override fun send(to: String, p: Packet) = events.add("send:${p.type}")
+                override fun acceptData(p: Packet, from: String): Boolean {
+                    events.add("accept")
+                    return accepted
+                }
+                override fun deliver(p: Packet, from: String) = error("second delivery")
+            }, ByteArray(16))
+            local.onPacket(Packet.make(Packet.DATA, ByteArray(16), byteArrayOf(1)), "peer")
+            val reply = if (accepted) Packet.ACK else Packet.DEAD_END
+            assertEquals(listOf("accept", "send:$reply"), events)
+        }
+    }
+
     private fun message() = Packet.make(Packet.DATA, ByteArray(16) { 1 }, byteArrayOf(1))
 
     @Test

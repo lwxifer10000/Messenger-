@@ -45,18 +45,24 @@ Future<void> main() async {
 
   final state = api.state;
   final router = RipploRouter();
-  final notifications = Notifications(mesh: mesh);
-  api.notifySink = notifications.notifier;
-  router.addListener(() {
-    final id = router.chatId;
-    notifications.setOpenChat(id);
-  });
-
   final lock = AppLock(
     mesh: mesh,
     state: state,
     saveSettings: api.saveSettings,
   );
+  final notifications = Notifications(
+    mesh: mesh,
+    visible: () =>
+        Notifications.foreground() &&
+        !lock.locked &&
+        !state.lockedCall &&
+        !ui.hasSheet,
+    hidePreview: () =>
+        state.settings.appLock || lock.locked || state.lockedCall,
+  );
+  api.notifySink = notifications.notifier;
+  router.addListener(() => notifications.setOpenChat(router.chatId));
+
   final updater = Updater(
     mesh: mesh,
     state: state,

@@ -275,6 +275,7 @@ class RipploMeshPlugin :
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         sink = events
+        attachInbox()
         routeWatch.start()
         if (pendingOpen != null) emit("open", JSONObject())
         if (pendingShare != null) emit("share", JSONObject())
@@ -283,6 +284,7 @@ class RipploMeshPlugin :
     override fun onCancel(arguments: Any?) {
         routeWatch.stop()
         sink = null
+        if (live === this) engine.setJsAttached(false)
     }
 
     private fun emit(event: String, data: JSONObject) {
@@ -433,9 +435,16 @@ class RipploMeshPlugin :
         Ringer.stop()
         Notifier.cancelCall(context)
         Opener.forgetRinging()
-        if (!drained) return
+        attachInbox()
+    }
+
+    private fun canDeliver() = live === this && foreground && drained && sink != null
+
+    private fun attachInbox() {
+        if (!canDeliver()) return
         engine.setJsAttached(true)
-        drainExec.execute { deliverInbox() }
+        // Let any in-flight background decrypt/write finish before reading.
+        engine.rx.execute { drainExec.execute { deliverInbox() } }
         lateDrain()
     }
 
@@ -451,14 +460,23 @@ class RipploMeshPlugin :
         }
 
     private fun deliverInbox() {
+        if (!canDeliver()) return
         val items = engine.drainInbox()
         if (items.isEmpty()) return
         val key = keyOrNull()
         for (item in items) {
-            when {
-                !item.opened() -> onPacket(item.packet, item.from)
-                key == null -> engine.requeue(item)
-                else -> openedJson(item, key)?.let { emit("opened", it) }
+            if (item.opened() && key == null) {
+                engine.requeue(item)
+                continue
+            }
+            val data = if (item.opened()) openedJson(item, key!!) ?: continue
+                       else packetJson(item.packet, item.from)
+            postMessage(if (item.opened()) "opened" else "packet", data) {
+                // Retain the original sealed record, including its notification flag.
+                drainExec.execute {
+                    engine.requeue(item)
+                    live?.deliverInbox()
+                }
             }
         }
     }
@@ -509,11 +527,39 @@ class RipploMeshPlugin :
         call.resolve()
     }
 
+    private fun packetJson(packet: ByteArray, from: String) =
+        JSONObject().put("packet", enc(packet)).put("from", from)
+
+    // Pause/cancel can occur between the router dispatch and this main-thread post.
+    private fun postMessage(event: String, data: JSONObject, fallback: () -> Unit) {
+        Call.post {
+            val target = sink
+            if (target == null || !canDeliver()) {
+                fallback()
+            } else {
+                try {
+                    target.success(JSONObject().put("event", event).put("data", data))
+                } catch (_: RuntimeException) {
+                    if (live === this) engine.setJsAttached(false)
+                    sink = null
+                    fallback()
+                }
+            }
+        }
+    }
+
     override fun onPacket(packet: ByteArray, from: String) {
-        val o = JSONObject()
-        o.put("packet", enc(packet))
-        o.put("from", from)
-        emit("packet", o)
+        val data = packetJson(packet, from)
+        if (packet[1].toInt() != Packet.DATA) {
+            emit("packet", data)
+            return
+        }
+        postMessage("packet", data) {
+            engine.rx.execute {
+                engine.storeData(Packet.decode(packet), from)
+                drainExec.execute { live?.deliverInbox() }
+            }
+        }
     }
 
     override fun onNeighbor(node: String, up: Boolean, medium: String, kbps: Long) {
@@ -893,8 +939,6 @@ class RipploMeshPlugin :
     }
 
     private fun drainInbox(call: Call) {
-        drained = true
-        engine.setJsAttached(true)
         val arr = JSONArray()
         val key = keyOrNull()
         for (item in engine.drainInbox()) {
@@ -915,7 +959,10 @@ class RipploMeshPlugin :
         val r = JSONObject()
         r.put("packets", arr)
         call.resolve(r)
-        lateDrain()
+        Call.post {
+            drained = true
+            attachInbox()
+        }
     }
 
     private fun getDbKey(call: Call) {

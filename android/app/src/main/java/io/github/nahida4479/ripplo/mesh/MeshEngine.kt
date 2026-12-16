@@ -519,8 +519,14 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         }
     }
 
-    override fun persist(p: Packet, from: String): Boolean {
-        if (jsAttached && listener != null) return true
+    override fun acceptData(p: Packet, from: String): Boolean {
+        val target = listener
+        if (!jsAttached || target == null) return storeData(p, from)
+        target.onPacket(p.encode(), from)
+        return true
+    }
+
+    fun storeData(p: Packet, from: String): Boolean {
         if (p.payload.isNotEmpty() && p.payload[0].toInt() == 1) {
             if (!inbox.hasRoom()) return false
             val r = Opener.process(ctx, p.payload)

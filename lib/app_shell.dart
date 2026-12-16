@@ -261,6 +261,7 @@ Widget _view(RipploApp a, String location, Key key) {
   if (location.startsWith(chatPrefix) && location.length > chatPrefix.length) {
     return ChatView(
       key: key,
+      lock: a.lock,
       id: location.substring(chatPrefix.length),
       state: state,
       live: a.live,

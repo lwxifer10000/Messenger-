@@ -7,7 +7,8 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
         fun send(to: String, p: Packet): Boolean
         fun neighbors(): List<String>
         fun deliver(p: Packet, from: String)
-        fun persist(p: Packet, from: String): Boolean
+        // Choose one recipient (UI or inbox) before acknowledging local DATA.
+        fun acceptData(p: Packet, from: String): Boolean
         fun routed(dest: String, via: String) {}
         fun onlyVia(): String? = null
         fun relayAllowed(): Boolean = true
@@ -56,12 +57,11 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
                 val r = Rev(from, dest, System.currentTimeMillis())
                 reverse[id] = r
                 if (p.type == Packet.DATA && p.dest.contentEquals(selfTag)) {
-                    if (!host.persist(p, from)) {
+                    if (!host.acceptData(p, from)) {
                         deadEnd(id)
                         return 0
                     }
                     if (!fromSelf) send(from, Packet.ACK, p.id)
-                    host.deliver(p, from)
                     return 0
                 }
                 if (p.type == Packet.DISCOVER && !fromSelf) host.deliver(p, from)

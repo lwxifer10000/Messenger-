@@ -127,10 +127,18 @@ internal object Opener {
             }
             var chatId = id
             var title = name
-            val g = msg.optString("g", "")
-            if (g.isNotEmpty()) {
+            if (msg.has("g")) {
+                val g = msg.opt("g") as? String ?: return NONE
+                if (g.isEmpty()) return NONE
                 val chat = Shared.row(ctx, key, "chats", g)
                 if (chat == null || chat.optString("type") != "group" || !memberOf(chat, id)) return NONE
+                if (chat.optBoolean("announcements") && chat.optString("owner") != id) return NONE
+                val text = (msg.opt("text") as? String)?.takeIf { it.length <= MAX_TEXT }.orEmpty()
+                val allowed = MessageAlerts.allowed(chat.optString("alerts"), text) {
+                    Shared.row(ctx, key, "kv", "profile")?.optString("name").orEmpty()
+                }
+                // The inbox still receives this message. Do not ring later on replay.
+                if (!allowed) return arrayOf("1", null)
                 chatId = g
                 title = Ids.clean(chat.optString("name")) + ": " + name
             }

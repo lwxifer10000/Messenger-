@@ -2,23 +2,26 @@ import 'package:flutter/widgets.dart';
 
 import '../core/messenger_core.dart';
 import '../mesh/native_mesh_bridge.dart';
+import '../translations.dart';
 import '../util/js_compat.dart' as js;
 
 class Notifications {
-  Notifications({required this.mesh, bool Function()? visible})
-    : _visible = visible ?? _foreground;
+  Notifications({
+    required this.mesh,
+    bool Function()? visible,
+    this.hidePreview,
+  }) : _visible = visible ?? foreground;
 
   final Mesh mesh;
   final bool Function() _visible;
+  final bool Function()? hidePreview;
   String? _openChat;
   Future<bool>? _granted;
   void Function(String chatId)? _onTap;
 
-  static bool _foreground() {
+  static bool foreground() {
     final s = WidgetsBinding.instance.lifecycleState;
-    return s == null ||
-        s == AppLifecycleState.resumed ||
-        s == AppLifecycleState.inactive;
+    return s == null || s == AppLifecycleState.resumed;
   }
 
   void setOpenChat(String? id) => _openChat = id;
@@ -40,15 +43,21 @@ class Notifications {
 
   Future<void> _send(Notice n) async {
     try {
-      if (mesh.isNative && !await (_granted ??= _ask())) return;
-      await mesh.notify(n.title, n.body, n.chatId);
+      if (mesh.isNative) {
+        // Permission prompts belong to the permissions screen. Only share the
+        // in-flight check so a later change in Android settings takes effect.
+        final check = _granted ??= _check().whenComplete(() => _granted = null);
+        if (!await check || (_visible() && _openChat == n.chatId)) return;
+      }
+      final redact = hidePreview?.call() == true;
+      await mesh.notify(
+        redact ? 'Messenger' : n.title,
+        redact ? t('newMessage') : n.body,
+        n.chatId,
+      );
     } catch (_) {}
   }
 
-  Future<bool> _ask() async {
-    if ((await mesh.checkPermissions())['notifications'] == 'granted') {
-      return true;
-    }
-    return (await mesh.requestPermissions())['notifications'] == 'granted';
-  }
+  Future<bool> _check() async =>
+      (await mesh.checkPermissions())['notifications'] == 'granted';
 }

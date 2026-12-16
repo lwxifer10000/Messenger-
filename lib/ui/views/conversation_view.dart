@@ -18,6 +18,8 @@ import '../../core/app_state.dart';
 import '../../core/messenger_core.dart' show Core;
 import '../../mesh/internet_routes.dart';
 import '../../crypto/contact_card_codec.dart';
+import '../../services/app_lock.dart';
+import '../../services/local_notifications.dart';
 import '../../translations.dart';
 import '../../data/attachment_file_cache.dart';
 import '../ui_request_state.dart';
@@ -192,6 +194,7 @@ class ChatView extends StatefulWidget {
     this.initialText = '',
     this.typingFreeze,
     this.simCore,
+    this.lock,
   });
 
   final String id;
@@ -202,6 +205,7 @@ class ChatView extends StatefulWidget {
   final String initialText;
   final Duration? typingFreeze;
   final Core? simCore;
+  final AppLock? lock;
 
   @override
   State<ChatView> createState() => ChatViewState();
@@ -436,16 +440,54 @@ class ChatViewState extends State<ChatView> {
     lastTypers = typers.length;
     _toBottom();
     if (widget.live) {
+      widget.lock?.addListener(_refreshVisibility);
+      ui.addListener(_refreshVisibility);
+      _lifecycle = AppLifecycleListener(onResume: _refreshVisibility);
       fire(_open());
     }
   }
 
   void fire(Future<void> f) => js.fire(f);
 
+  AppLifecycleListener? _lifecycle;
+  bool _historyReady = false;
+
   Future<void> _open() async {
     await api.loadMessages(id);
-    api.markRead(id);
+    if (!mounted) return;
+    setState(() => _historyReady = true);
     _toBottom();
+  }
+
+  void _refreshVisibility() {
+    if (mounted && (chat?.unread ?? 0) > 0) setState(() {});
+  }
+
+  bool get _canRead =>
+      Notifications.foreground() &&
+      widget.lock?.locked != true &&
+      !st.lockedCall &&
+      !ui.hasSheet &&
+      viewer == null &&
+      tool == null;
+
+  void _readAfterFrame(BuildContext context) {
+    // Listen for the top route changing even while this chat stays mounted.
+    if (ModalRoute.isCurrentOf(context) == false ||
+        !_historyReady ||
+        !_canRead ||
+        (chat?.unread ?? 0) == 0) {
+      return;
+    }
+    final unread = chat!.unread;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _canRead &&
+          ModalRoute.isCurrentOf(context) != false &&
+          chat?.unread == unread) {
+        api.markRead(id);
+      }
+    });
   }
 
   void _onText() {
@@ -480,7 +522,6 @@ class ChatViewState extends State<ChatView> {
     if (n != lastLen) {
       lastLen = n;
       _toBottom();
-      if (widget.live) api.markRead(id);
     }
     if (k != lastTypers) {
       if (k > lastTypers) _toBottom();
@@ -526,6 +567,9 @@ class ChatViewState extends State<ChatView> {
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
+    widget.lock?.removeListener(_refreshVisibility);
+    ui.removeListener(_refreshVisibility);
     st.removeListener(_onState);
     locale.removeListener(_onState);
     if (_draftSave?.isActive == true) {
@@ -1226,6 +1270,7 @@ class ChatViewState extends State<ChatView> {
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
+    if (widget.live) _readAfterFrame(context);
     final page = RPage(
       full: true,
       children: [

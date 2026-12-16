@@ -85,8 +85,9 @@ internal object Notifier {
             .build()
     }
 
-    private fun openChat(ctx: Context, req: Int, chat: String?, answer: String?): PendingIntent? {
+    private fun openChat(ctx: Context, req: Int, chat: String?, answer: String?, action: String? = null): PendingIntent? {
         val i = Intent(ctx, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (action != null) i.action = action
         if (chat != null) i.putExtra(EXTRA_CHAT, chat)
         if (answer != null) i.putExtra(EXTRA_ANSWER, answer)
         return PendingIntent.getActivity(ctx, req, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -131,7 +132,8 @@ internal object Notifier {
     fun message(ctx: Context, chatId: String, title: String?, body: String?) {
         if (!allowed(ctx)) return
         createChannels(ctx)
-        val id = 5000 + (chatId.hashCode() and 0x7FF)
+        val id = 5000
+        val tag = MessageAlerts.tag(chatId)
         val generic = builder(ctx, CH_MESSAGES)
             .setContentTitle(ctx.getString(R.string.app_name))
             .setContentText(ctx.getString(R.string.new_message))
@@ -145,10 +147,10 @@ internal object Notifier {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(generic)
-            .setContentIntent(openChat(ctx, id, chatId, null))
+            .setContentIntent(openChat(ctx, id, chatId, null, tag))
             .build()
         try {
-            NotificationManagerCompat.from(ctx).notify(id, n)
+            NotificationManagerCompat.from(ctx).notify(tag, id, n)
         } catch (ignored: SecurityException) {
         }
     }
