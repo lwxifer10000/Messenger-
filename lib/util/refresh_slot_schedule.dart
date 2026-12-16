@@ -33,3 +33,24 @@ bool isDue(Object? tag, num last, [int? at]) {
       t < start + windowMs &&
       t - last > staleMs;
 }
+
+/// Recheck the local clock at least hourly to accommodate time zone changes.
+Duration nextRefreshCheck(Object? tag, num last, int now) {
+  final start = windowStart(now);
+  final slot = slotOf(tag);
+  final end = start + windowMs;
+  final date = DateTime.fromMillisecondsSinceEpoch(now);
+  final tomorrow = DateTime(date.year, date.month, date.day + 1, 2);
+  var next = tomorrow.millisecondsSinceEpoch;
+  if (now < start) {
+    next = start;
+  } else if (now < end) {
+    if (slot == null) return const Duration(minutes: 1);
+    final assigned = start + slot * slotMs;
+    final stale = (last + staleMs).floor() + 1;
+    final due = assigned > stale ? assigned : stale;
+    if (now >= due) return const Duration(milliseconds: slotMs);
+    if (due < end) next = due;
+  }
+  return Duration(milliseconds: (next - now).clamp(1, 3600000));
+}

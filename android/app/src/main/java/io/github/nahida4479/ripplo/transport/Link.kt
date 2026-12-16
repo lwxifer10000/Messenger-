@@ -4,10 +4,7 @@ import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.mesh.Packet
 import io.github.nahida4479.ripplo.platform.Diag
 import java.io.IOException
-import java.util.concurrent.PriorityBlockingQueue
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 internal abstract class Link(val engine: MeshEngine, val medium: String, val outbound: Boolean) {
     companion object {
@@ -57,13 +54,7 @@ internal abstract class Link(val engine: MeshEngine, val medium: String, val out
     var windowStart: Long = 0L
     var windowCount: Int = 0
     val alive = AtomicBoolean(true)
-    private class Frame(val bulk: Int, val seq: Long, val bytes: ByteArray) : Comparable<Frame> {
-        override fun compareTo(other: Frame): Int = if (bulk != other.bulk) bulk.compareTo(other.bulk) else seq.compareTo(other.seq)
-    }
-
-    private val queue = PriorityBlockingQueue<Frame>()
-    private val seq = AtomicLong()
-    private val queued = AtomicLong()
+    private val queue = LinkFrames()
     private val lenBuf = ByteArray(4)
     private var lenGot = 0
     private var body: ByteArray? = null
@@ -83,9 +74,10 @@ internal abstract class Link(val engine: MeshEngine, val medium: String, val out
         val writer = Thread({
             try {
                 while (alive.get()) {
-                    val f = queue.poll(1, TimeUnit.SECONDS) ?: continue
-                    writeFrame(f.bytes)
-                    queued.addAndGet(-f.bytes.size.toLong())
+                    val f = queue.take() ?: break
+                    if (!alive.get()) break
+                    writeFrame(f)
+                    queue.written(f.size)
                 }
             } catch (e: Exception) {
                 Diag.i("write failed $medium node=${node?.substring(0, 8) ?: "none"} $e")
@@ -96,24 +88,9 @@ internal abstract class Link(val engine: MeshEngine, val medium: String, val out
         writer.start()
     }
 
-    fun stale(nowNanos: Long): Boolean = nowNanos - lastRx > STALE_NANOS
+    fun stale(nowNanos: Long): Boolean = medium != "lora" && nowNanos - lastRx > STALE_NANOS
 
-    fun send(packet: ByteArray): Boolean {
-        if (!alive.get()) return false
-        val n = packet.size
-        val f = ByteArray(n + 4)
-        f[0] = (n ushr 24).toByte()
-        f[1] = (n ushr 16).toByte()
-        f[2] = (n ushr 8).toByte()
-        f[3] = n.toByte()
-        packet.copyInto(f, 4)
-        if (queued.addAndGet(f.size.toLong()) > QUEUE_CAP) {
-            queued.addAndGet(-f.size.toLong())
-            return false
-        }
-        val bulk = if (n > BULK_BYTES && packet[1].toInt() == Packet.DATA) 1 else 0
-        return queue.offer(Frame(bulk, seq.getAndIncrement(), f))
-    }
+    fun send(packet: ByteArray): Boolean = alive.get() && queue.offer(packet)
 
     fun onBytes(d: ByteArray, off: Int, len: Int) {
         lastRx = System.nanoTime()
@@ -157,6 +134,7 @@ internal abstract class Link(val engine: MeshEngine, val medium: String, val out
 
     fun close() {
         if (alive.compareAndSet(true, false)) {
+            queue.close()
             Diag.i("close $medium out=$outbound node=${node?.substring(0, 8) ?: "none"} age=${(System.nanoTime() - born) / 1000000L}ms")
             try {
                 closeImpl()

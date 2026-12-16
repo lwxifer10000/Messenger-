@@ -29,6 +29,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import io.github.nahida4479.ripplo.mesh.PowerPolicy
+import io.github.nahida4479.ripplo.mesh.IdleProfile
 import android.os.ParcelUuid
 import io.github.nahida4479.ripplo.mesh.Awaiter
 import io.github.nahida4479.ripplo.mesh.MeshEngine
@@ -77,6 +78,8 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     private val inboundSock = ConcurrentHashMap<String, StreamLink>()
     private val codedAdv = CodedAdvertiser()
     private val scanPlan = BleScanPlan()
+    private var lastCleanup = 0L
+    @Volatile private var lastAdvProfile = IdleProfile.NORMAL
     @Volatile private var lastAdvStart = 0L
     @Volatile private var forceNode: String? = null
     @Volatile private var boostCoded = false
@@ -246,8 +249,23 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             return
         }
         val now = SystemClock.elapsedRealtime()
-        if (server != null && serverLinks.isEmpty() && engine.neighbors().isEmpty() && now - lastAdvStart > 120000) restartAdvertising()
         val power = engine.power
+        val age = now - lastAdvStart
+        val changeMode = advertiser != null && age >= 5000 && power.idleProfile() != lastAdvProfile
+        if (server != null && (changeMode ||
+                (age > 120000 && serverLinks.isEmpty() && engine.neighbors().isEmpty()))) restartAdvertising()
+        if (now - lastCleanup >= 60000) {
+            lastCleanup = now
+            for ((key, hit) in hits) {
+                if (now - hit.at <= 120000 || !hits.remove(key, hit)) continue
+                val address = key.substringBefore('/')
+                if (hits.containsKey("$address/c") || hits.containsKey("$address/1")) continue
+                since[address]?.let { if (it <= hit.at) since.remove(address, it) }
+                synchronized(active) {
+                    if (address !in active) fails.remove(address)
+                }
+            }
+        }
         if (!boostCoded && scanPlan.refresh(now, power.lowPowerScan(), power.effective() == PowerPolicy.SAVER)) restartScan()
     }
 
@@ -331,8 +349,14 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         val adv = adapter!!.bluetoothLeAdvertiser
         advertiser = adv
         if (adv == null) return
+        val profile = engine.power.idleProfile()
+        val mode = when (profile) {
+            IdleProfile.NORMAL -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+            IdleProfile.BALANCED -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
+            IdleProfile.SAVER -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
+        }
         val s = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+            .setAdvertiseMode(mode)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
             .setConnectable(true)
             .setTimeout(0)
@@ -343,6 +367,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             .addManufacturerData(NONCE_ID, nonce)
             .build()
         adv.startAdvertising(s, d, advCb)
+        lastAdvProfile = profile
         if (codedOn()) codedAdv.start(adv, d)
     }
 
@@ -422,12 +447,14 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             val a = d.address
             val phy = if (Build.VERSION.SDK_INT >= 26) result.primaryPhy else BluetoothDevice.PHY_LE_1M
             val coded = Build.VERSION.SDK_INT >= 26 && phy == BluetoothDevice.PHY_LE_CODED
-            Diag.i("ble scan hit " + a + (if (coded) " coded" else ""))
             val now = SystemClock.elapsedRealtime()
             scanPlan.hit(now)
             val key = a + (if (coded) "/c" else "/1")
             val prev = hits[key]
-            if (prev == null || now - prev.at > 30000) since[a] = now
+            if (prev == null || now - prev.at > 30000) {
+                since[a] = now
+                Diag.i("ble scan hit " + a + (if (coded) " coded" else ""))
+            }
             hits[key] = Hit(d, phy, now)
             if (engine.forcing()) return
             val failed = (fails[a] ?: 0) > 0

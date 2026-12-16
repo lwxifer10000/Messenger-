@@ -435,6 +435,7 @@ class RipploMeshPlugin :
         foreground = true
         if (!::engine.isInitialized) return
         engine.onForeground()
+        onLora()
         Notifier.cancelUpdated(context)
         Ringer.stop()
         Notifier.cancelCall(context)
@@ -581,6 +582,7 @@ class RipploMeshPlugin :
     }
 
     override fun onLora() {
+        if (!foreground || live !== this || sink == null) return
         emit("lora", engine.lora()?.status() ?: JSONObject().put("state", "off").put("auto", false).put("own", false).put("hopLimit", 5))
     }
 

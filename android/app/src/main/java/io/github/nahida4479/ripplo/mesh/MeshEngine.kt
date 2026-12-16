@@ -183,7 +183,9 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             Diag.i("hello timeout close " + l.medium)
             l.close()
         }
+        val idle = power.idleProfile()
         for (l in all) {
+            if (l.medium == "lora") continue
             if (now - l.lastRx > QUIET_NANOS) {
                 if (++l.strikes >= (if (l.medium == "ble" || l.medium == "l2cap") 6 else 2)) {
                     val node = l.node
@@ -195,15 +197,23 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             l.strikes = 0
             val asked = l.pingStartNanos
             val due = asked == 0L || now - asked > QUIET_NANOS
-            if (due && (l.medium != "ble" || tickCount % 3 == 0)) sendPing(l)
+            if (due && idle.pingDue(l.medium, tickCount)) sendPing(l)
         }
         val fn = forceNode
         if (fn != null) {
             if (System.currentTimeMillis() >= forceUntil) forceEnd(fn) else forceEnforce(fn)
         }
-        for (t in transports.toList()) t.tick()
+        val current = transports.toList()
+        for (t in current) t.tick()
         val lonely = synchronized(lock) { byNode.isEmpty() }
         val nowMs = System.currentTimeMillis()
+        if (tickCount % 12 == 0) synchronized(lock) {
+            seen.values.removeAll { media ->
+                media.values.removeAll { nowMs - it !in 0L until 120000L }
+                media.isEmpty()
+            }
+            helloAt.values.removeAll { nowMs - it !in 0L until 5000L }
+        }
         if (lonely) {
             if (lonelySince == 0L) lonelySince = nowMs
         } else {
@@ -211,12 +221,12 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         }
         val lonelyTicks = power.lonelyTicks()
         if (lonelyTicks > 0 && tickCount % lonelyTicks == 0 && lonely && forceNode == null) {
-            for (t in transports.toList()) sched.execute { t.rescanNow() }
+            for (t in current) sched.execute { t.rescanNow() }
         }
         val probeTicks = power.probeTicks(!lonely, if (lonelySince == 0L) 0L else nowMs - lonelySince)
         if (probeTicks > 0 && tickCount % probeTicks == 0 && forceNode == null && !forcing()) {
             val name = if ((tickCount / probeTicks) % 2 == 0) "ble" else "wifi-direct"
-            for (t in transports.toList()) if (t.name() == name) sched.execute { t.probeNow() }
+            for (t in current) if (t.name() == name) sched.execute { t.probeNow() }
         }
     }
 
@@ -302,6 +312,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     internal fun announceRadio(hash: Int) {
         val b = byteArrayOf(0xFE.toByte(), 3, (hash ushr 24).toByte(), (hash ushr 16).toByte(), (hash ushr 8).toByte(), hash.toByte())
         for (n in neighbors()) {
+            if (n == RADIO_NODE) continue
             try {
                 sendApp(n, b)
             } catch (ignored: RuntimeException) {
@@ -321,7 +332,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             Diag.i("app opened: scanning for neighbors now")
             for (t in transports.toList()) sched.execute {
                 t.rescanNow()
-                t.probeNow()
+                if (t.name() != "wifi-direct") t.probeNow()
             }
         }
     }
@@ -436,14 +447,17 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         sendPing(link)
     }
 
+    private val pingRandom = SecureRandom()
+
     private fun sendPing(link: Link) {
+        if (link.medium == "lora") return
         if (link.node == null || !link.alive.get()) return
         val now = System.nanoTime()
-        val slow = link.medium == "ble" || link.medium == "l2cap" || link.medium == "lora" || link.note.contains("coded")
-        val probe = !slow && (link.probeAt == 0L || now - link.probeAt > PROBE_NANOS)
+        val slow = link.medium == "ble" || link.medium == "l2cap" || link.note.contains("coded")
+        val probe = !slow && power.idleProfile() == IdleProfile.NORMAL && (link.probeAt == 0L || now - link.probeAt > PROBE_NANOS)
         val filler = if (probe) 16384 else 0
         val b = ByteBuffer.allocate(16 + filler)
-        val nonce = SecureRandom().nextLong()
+        val nonce = pingRandom.nextLong()
         b.putLong(nonce).putLong(System.currentTimeMillis())
         val p = Packet.make(Packet.PING, ByteArray(16), b.array())
         link.pingNonce = nonce
@@ -478,10 +492,10 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     }
 
     override fun routed(dest: String, via: String) {
-        if (via == Packet.hex(io.github.nahida4479.ripplo.transport.lora.LoraLink.TAG)) listener?.onLoraReach(dest)
+        if (via == RADIO_NODE) listener?.onLoraReach(dest)
     }
 
-    override fun onlyVia(): String? = if (loraOnly) Packet.hex(io.github.nahida4479.ripplo.transport.lora.LoraLink.TAG) else null
+    override fun onlyVia(): String? = if (loraOnly) RADIO_NODE else null
 
     fun loraOnly(): Boolean = loraOnly
 
@@ -554,7 +568,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         val p = Packet.decode(bytes)
         if (p.type != Packet.DATA && p.type != Packet.DISCOVER && p.type != Packet.REPLY) throw IllegalArgumentException("type")
         if (loraOnly && p.type == Packet.DATA) {
-            val tag = Packet.hex(io.github.nahida4479.ripplo.transport.lora.LoraLink.TAG)
+            val tag = RADIO_NODE
             Diag.i("lora-only send " + Packet.hex(p.id).substring(0, 8) + " lora link=" + neighbors().contains(tag))
         }
         val n = r.onPacket(p, Router.SELF, via)
@@ -776,6 +790,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     }
 
     companion object {
+        private val RADIO_NODE = Packet.hex(io.github.nahida4479.ripplo.transport.lora.LoraLink.TAG)
         private const val QUIET_NANOS = 30L * 1000000000L
         private const val TICK_SECONDS = 5L
         private const val FOREGROUND_SCAN_GAP_MS = 20000L

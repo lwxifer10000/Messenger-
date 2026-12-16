@@ -41,12 +41,13 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
         screenOn = pm.isInteractive
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
+                val before = fullLocks()
                 when (i.action) {
                     Intent.ACTION_SCREEN_ON -> screenOn = true
                     Intent.ACTION_SCREEN_OFF -> screenOn = false
                     Intent.ACTION_BATTERY_CHANGED -> readBattery(i)
                 }
-                onChange()
+                if (before != fullLocks()) onChange()
             }
         }
         val f = IntentFilter()
@@ -82,6 +83,8 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
     }
 
     private fun active(): Boolean = screenOn || charging
+
+    fun idleProfile(): IdleProfile = IdleProfile.choose(effective(), screenOn, charging)
 
     fun fullLocks(): Boolean = effective() == ALWAYS || active()
 

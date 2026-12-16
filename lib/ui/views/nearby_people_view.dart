@@ -193,25 +193,58 @@ class _PeopleViewState extends State<PeopleView> {
 
   RipploState get _state => widget.state ?? api.state;
 
+  late final AppLifecycleListener _lifecycle;
+  bool _current = false;
+  bool _reading = false;
+
   @override
   void initState() {
     super.initState();
-    if (widget.live) {
-      _sync();
+    _lifecycle = AppLifecycleListener(onStateChange: (_) => _syncPolling());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _current = ModalRoute.isCurrentOf(context) != false;
+    _syncPolling();
+  }
+
+  @override
+  void didUpdateWidget(PeopleView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncPolling();
+  }
+
+  void _syncPolling() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!widget.live ||
+        !_current ||
+        (state != null && state != AppLifecycleState.resumed)) {
+      _timer?.cancel();
+      _timer = null;
+    } else if (_timer == null) {
       _timer = Timer.periodic(const Duration(seconds: 3), (_) => _sync());
+      _sync();
     }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _lifecycle.dispose();
     _q.dispose();
     super.dispose();
   }
 
   Future<void> _sync() async {
+    if (_reading) return;
+    _reading = true;
+    final timer = _timer;
     try {
-      for (final f in await mesh.getNeighbors()) {
+      final neighbors = await mesh.getNeighbors();
+      if (!mounted || timer != _timer) return;
+      for (final f in neighbors) {
         final cur = _state.neighbors
             .where((n) => n.node == f['node'])
             .firstOrNull;
@@ -220,7 +253,12 @@ class _PeopleViewState extends State<PeopleView> {
           cur['seen'] = f['seen'];
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // Retry on the next visible tick.
+    } finally {
+      _reading = false;
+      if (mounted && _timer != null && timer != _timer) _sync();
+    }
   }
 
   bool _isContact(String id) {

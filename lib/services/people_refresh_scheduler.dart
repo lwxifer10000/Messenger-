@@ -15,12 +15,18 @@ class Scheduler {
   AppLifecycleListener? _lifecycle;
 
   void start() {
-    _timer = Timer.periodic(
-      const Duration(milliseconds: slotMs),
-      (_) => tick(),
-    );
-    _lifecycle = AppLifecycleListener(onResume: tick);
+    _lifecycle ??= AppLifecycleListener(onResume: _schedule);
+    _schedule();
+  }
+
+  void _schedule() {
+    _timer?.cancel();
     tick();
+    if (_lifecycle == null) return;
+    _timer = Timer(
+      nextRefreshCheck(state.profile?.tag, state.peopleRefreshedAt, js.now()),
+      _schedule,
+    );
   }
 
   void tick() {
@@ -32,5 +38,6 @@ class Scheduler {
   void dispose() {
     _timer?.cancel();
     _lifecycle?.dispose();
+    _lifecycle = null;
   }
 }

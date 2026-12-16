@@ -17,6 +17,8 @@ import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceRequest
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import io.github.nahida4479.ripplo.mesh.WifiDiscovery
 import androidx.core.content.ContextCompat
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.platform.Diag
@@ -32,7 +34,7 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
     private var manager: WifiP2pManager? = null
     private var channel: WifiP2pManager.Channel? = null
     private var server: ServerSocket? = null
-    private var lastDiscover = 0L
+    private val discovery = WifiDiscovery()
     private var receiver: BroadcastReceiver? = null
     private var localService: WifiP2pDnsSdServiceInfo? = null
     private var request: WifiP2pDnsSdServiceRequest? = null
@@ -175,7 +177,7 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
     private fun discoverNow() {
         val m = manager ?: return
         val ch = channel ?: return
-        lastDiscover = System.currentTimeMillis()
+        discovery.mark(SystemClock.elapsedRealtime())
         m.discoverPeers(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 busyRetries = 0
@@ -343,12 +345,9 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
     }
 
     override fun tickImpl() {
-        val now = System.currentTimeMillis()
+        if (manager == null || channel == null || clientConnecting || engine.forcing()) return
         val direct = engine.neighbors().any { engine.hasLink(it, "wifi-direct") }
-        if (manager != null && channel != null && !direct && now - lastDiscover > 90000) {
-            lastDiscover = now
-            discover()
-        }
+        if (!direct && discovery.reserve(SystemClock.elapsedRealtime(), engine.power.idleProfile(), probe = false)) discover()
     }
 
     override fun onPeerRequest(kind: Int) {
@@ -357,7 +356,6 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
         val h = Handler(Looper.getMainLooper())
         val end = System.currentTimeMillis() + 40000
         h.post {
-            lastDiscover = System.currentTimeMillis()
             discover()
         }
         val loop = object : Runnable {
@@ -372,14 +370,13 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
 
     override fun rescan() {
         if (manager == null || channel == null || clientConnecting || engine.forcing()) return
-        lastDiscover = System.currentTimeMillis()
         discover()
     }
 
     override fun probe() {
         if (manager == null || channel == null || clientConnecting || engine.forcing()) return
+        if (!discovery.reserve(SystemClock.elapsedRealtime(), engine.power.idleProfile(), probe = true)) return
         Diag.stage("wifi-direct", "", "scanning", "periodic Wi-Fi Direct scan")
-        lastDiscover = System.currentTimeMillis()
         discover()
     }
 

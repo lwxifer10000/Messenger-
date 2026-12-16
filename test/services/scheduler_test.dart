@@ -63,4 +63,33 @@ void main() {
   test('the tick interval is one scheduler slot', () {
     expect(slotMs, 15000);
   });
+
+  test('sleeps outside the nightly window and observes the exact slot', () {
+    expect(nextRefreshCheck('0', 0, t + windowMs), const Duration(hours: 1));
+    expect(
+      nextRefreshCheck('0', 0, t - 500),
+      const Duration(milliseconds: 500),
+    );
+    expect(nextRefreshCheck('4', 0, t), const Duration(minutes: 1));
+    expect(nextRefreshCheck('4', 0, t + 60000), const Duration(seconds: 15));
+    expect(nextRefreshCheck('4', t, t), const Duration(hours: 1));
+    expect(
+      nextRefreshCheck('0', t - staleMs, t),
+      const Duration(milliseconds: 1),
+    );
+  });
+
+  testWidgets('start twice only schedules one retry and dispose stops it', (
+    tester,
+  ) async {
+    final s = build(profiled(tag: '4'));
+    s.start();
+    s.start();
+    t += 60000;
+    await tester.pump(const Duration(minutes: 1));
+    expect(refreshes, 1);
+    s.dispose();
+    await tester.pump(const Duration(minutes: 1));
+    expect(refreshes, 1);
+  });
 }

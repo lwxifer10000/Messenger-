@@ -22,24 +22,13 @@ class CallOverlay extends StatefulWidget {
 }
 
 class _CallOverlayState extends State<CallOverlay> {
-  Timer? _tick;
-  int _now = js.now();
   bool? _ringing;
   bool? _awake;
 
   RipploState get _state => widget.state ?? api.state;
 
   @override
-  void initState() {
-    super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = js.now());
-    });
-  }
-
-  @override
   void dispose() {
-    _tick?.cancel();
     _ring(false);
     _awake = null;
     _keepAwake(false);
@@ -68,16 +57,8 @@ class _CallOverlayState extends State<CallOverlay> {
     }
   }
 
-  String _clock(CallInfo c) {
-    final s = c.startedAt == 0
-        ? 0
-        : ((_now - c.startedAt) / 1000).floor().clamp(0, 1 << 40);
-    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
-  }
-
   String _status(CallInfo c) {
     if (c.status == 'ended') return t('call_${c.reason}');
-    if (c.status == 'active') return _clock(c);
     if (c.status == 'connecting') return t('callConnecting');
     return t(c.dir == 'in' ? 'incomingCall' : 'calling');
   }
@@ -162,7 +143,9 @@ class _CallOverlayState extends State<CallOverlay> {
                           liveRegion: true,
                           child: Nudge(
                             -1,
-                            child: Text(_status(c), style: grey),
+                            child: c.status == 'active'
+                                ? _CallClock(c, grey)
+                                : Text(_status(c), style: grey),
                           ),
                         ),
                         if (warn != null && warn != false && warn != '')
@@ -259,4 +242,60 @@ class _CallOverlayState extends State<CallOverlay> {
       );
     },
   );
+}
+
+class _CallClock extends StatefulWidget {
+  const _CallClock(this.call, this.style);
+
+  final CallInfo call;
+  final TextStyle style;
+
+  @override
+  State<_CallClock> createState() => _CallClockState();
+}
+
+class _CallClockState extends State<_CallClock> {
+  Timer? _tick;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        _schedule(state);
+        if (_tick != null) setState(() {});
+      },
+    );
+    _schedule(WidgetsBinding.instance.lifecycleState);
+  }
+
+  void _schedule(AppLifecycleState? state) {
+    _tick?.cancel();
+    _tick = null;
+    if (state == null || state == AppLifecycleState.resumed) {
+      _tick = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => setState(() {}),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  String _clock(CallInfo c) {
+    final s = c.startedAt == 0
+        ? 0
+        : ((js.now() - c.startedAt) / 1000).floor().clamp(0, 1 << 40);
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(_clock(widget.call), style: widget.style);
 }

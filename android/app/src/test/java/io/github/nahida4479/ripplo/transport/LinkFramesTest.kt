@@ -1,0 +1,52 @@
+package io.github.nahida4479.ripplo.transport
+
+import io.github.nahida4479.ripplo.mesh.Packet
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.*
+import org.junit.Test
+
+class LinkFramesTest {
+    @Test fun queuedFramesAreCopiedAndPrioritizeSmallMessages() {
+        val q = LinkFrames()
+        val bulk = ByteArray(4097).also { it[1] = Packet.DATA.toByte() }
+        val msg = byteArrayOf(1, 2)
+        assertTrue(q.offer(bulk))
+        assertTrue(q.offer(msg))
+        msg[1] = 3
+        assertTrue(q.offer(msg))
+        assertArrayEquals(byteArrayOf(0, 0, 0, 2, 1, 2), q.take())
+        assertArrayEquals(byteArrayOf(0, 0, 0, 2, 1, 3), q.take())
+        assertArrayEquals(byteArrayOf(0, 0, 16, 1) + bulk, q.take())
+    }
+
+    @Test fun budgetIncludesInFlightAndCloseDiscardsPending() {
+        val q = LinkFrames(6)
+        assertTrue(q.offer(ByteArray(2)))
+        val f = q.take()!!
+        assertFalse(q.offer(ByteArray(1)))
+        q.written(f.size)
+        assertTrue(q.offer(ByteArray(2)))
+        q.close()
+        assertNull(q.take())
+        assertFalse(q.offer(ByteArray(1)))
+    }
+
+    @Test fun sleepingWriterWakesOnSendAndClose() {
+        val q = LinkFrames()
+        fun waitForFrame(): FutureTask<ByteArray?> {
+            val result = FutureTask { q.take() }
+            val writer = Thread(result).apply { isDaemon = true; start() }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (writer.state != Thread.State.WAITING && System.nanoTime() < deadline) Thread.sleep(1)
+            assertEquals(Thread.State.WAITING, writer.state)
+            return result
+        }
+        val first = waitForFrame()
+        q.offer(byteArrayOf(1))
+        assertEquals(5, first.get(2, TimeUnit.SECONDS)!!.size)
+        val second = waitForFrame()
+        q.close()
+        assertNull(second.get(2, TimeUnit.SECONDS))
+    }
+}
