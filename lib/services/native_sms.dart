@@ -13,9 +13,10 @@ class SmsRow {
       kind = row['type'] as int,
       read = row['read'] as bool,
       sim = row['sim'] as int,
+      rule = row['rule'] as String? ?? '',
       status = row['status'] as int? ?? -1;
   final int id, thread, time, kind, sim, status;
-  final String address, body;
+  final String address, body, rule;
   final bool read;
   bool get incoming => kind == 1;
   bool get unread => incoming && !read;
@@ -38,6 +39,7 @@ class SmsAccess {
       role = value['role'] == true,
       ready = value['role'] == true && value['ready'] == true,
       phone = value['phone'] == true,
+      filter = value['filter'] == true,
       defaultId = value['defaultId'] as int? ?? -1,
       warnings = {
         for (final entry in (value['warnings'] as Map? ?? const {}).entries)
@@ -50,7 +52,7 @@ class SmsAccess {
         for (final m in (value['sims'] as List? ?? const []).whereType<Map>())
           if ((m['id'] as int) >= 0) m['id'] as int: m['slot'] as int,
       };
-  final bool available, role, ready, phone;
+  final bool available, role, ready, phone, filter;
   final int defaultId;
   final Map<int, int> sims;
   final Map<String, int> warnings;
@@ -62,6 +64,17 @@ class SmsAccess {
 }
 
 typedef SmsDraft = ({String address, String body, bool invalid, bool inbox});
+
+class SavedSms {
+  SavedSms(Map row)
+    : id = row['id'] as String,
+      address = row['address'] as String,
+      body = row['body'] as String,
+      sim = row['sim'] as int,
+      date = row['date'] as int;
+  final String id, address, body;
+  final int sim, date;
+}
 
 class NativeSms extends ChangeNotifier {
   static const channel = MethodChannel('messenger/nativeSms');
@@ -115,18 +128,52 @@ class NativeSms extends ChangeNotifier {
     }
   }
 
-  Future<List<SmsRow>> list(int thread, {int before = 0}) async {
+  Future<List<SmsRow>> list(
+    int thread, {
+    int before = 0,
+    String folder = 'inbox',
+    String query = '',
+  }) async {
     final values = await channel.invokeListMethod<Object?>('list', {
       'thread': thread,
       'before': before,
+      'folder': folder,
+      'query': query,
     });
     return (values ?? []).whereType<Map>().map(SmsRow.new).toList();
   }
 
-  Future<void> markRead(int thread, int through) => channel.invokeMethod<void>(
-    'read',
-    {'thread': thread, 'through': through},
-  );
+  Future<void> organize(String action, int thread, String address) =>
+      channel.invokeMethod<void>('organize', {
+        'action': action,
+        'thread': thread,
+        'address': address,
+      });
+
+  Future<List<SavedSms>> drafts(String query) async {
+    final values = await channel.invokeListMethod<Object?>('drafts', {
+      'query': query,
+    });
+    return (values ?? []).whereType<Map>().map(SavedSms.new).toList();
+  }
+
+  Future<void> saveDraft(String id, String address, String body, int? sim) =>
+      channel.invokeMethod<void>('saveDraft', {
+        'draftId': id,
+        'address': address,
+        'body': body,
+        'sim': sim ?? -1,
+      });
+
+  Future<void> deleteDraft(String id) =>
+      channel.invokeMethod<void>('deleteDraft', {'draftId': id});
+
+  Future<void> markRead(int thread, int through, List<int> ids) =>
+      channel.invokeMethod<void>('read', {
+        'thread': thread,
+        'through': through,
+        'ids': ids,
+      });
 
   Future<void> acknowledge(String kind, int stamp) =>
       channel.invokeMethod<void>('ackWarning', {'kind': kind, 'stamp': stamp});

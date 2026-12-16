@@ -168,25 +168,42 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
                         activity.requestPermissions(keys, PERMS)
                     }
                 }
-                "status", "list", "read", "segments", "send", "ackWarning" -> SmsStore.io.execute {
+                "status", "list", "read", "segments", "send", "ackWarning",
+                "organize", "drafts", "saveDraft", "deleteDraft" ->
+                    (if (call.method == "list") SmsStore.reader else SmsStore.io).execute {
                     try {
                         val thread = number("thread")
                         val sub = call.argument<Number>("sim")?.toInt() ?: -1
                         val body = call.argument<String>("body").orEmpty()
+                        val address = call.argument<String>("address").orEmpty()
+                        val draftId = call.argument<String>("draftId").orEmpty()
+                        val query = SmsFolders.fold(call.argument<String>("query").orEmpty().trim())
                         val value: Any = when (call.method) {
                             "status" -> SmsStore.status(ctx)
                             "ackWarning" -> {
                                 SmsStore.acknowledge(ctx, call.argument<String>("kind").orEmpty(), number("stamp"))
                                 true
                             }
-                            "list" -> SmsStore.rows(ctx, thread, number("before"))
-                            "read" -> { SmsStore.read(ctx, thread, number("through")); true }
+                            "list" -> SmsStore.rows(ctx, thread, number("before"),
+                                call.argument<String>("folder") ?: "inbox", query)
+                            "organize" -> {
+                                SmsFolders.change(ctx, call.argument<String>("action").orEmpty(), thread, address)
+                                true
+                            }
+                            "drafts" -> SmsDrafts.list(ctx, query)
+                            "saveDraft" -> { SmsDrafts.save(ctx, draftId, address, body, sub); true }
+                            "deleteDraft" -> { SmsDrafts.remove(ctx, draftId); true }
+                            "read" -> {
+                                SmsStore.read(ctx, thread, number("through"), call.argument<List<Number>>("ids").orEmpty())
+                                true
+                            }
                             "segments" -> SmsStore.segments(ctx, sub, body)
-                            else -> SmsStore.send(ctx, call.argument<String>("address").orEmpty(),
-                                body, sub, number("parts").toInt(), call.argument<Boolean>("report") == true)
+                            "send" -> SmsStore.send(ctx, address, body, sub, number("parts").toInt(),
+                                call.argument<Boolean>("report") == true)
+                            else -> error("Invalid SMS method")
                         }
                         main.post { result.success(value) }
-                    } catch (_: RuntimeException) {
+                    } catch (_: Exception) {
                         main.post { result.error("sms_failed", null, null) }
                     }
                 }

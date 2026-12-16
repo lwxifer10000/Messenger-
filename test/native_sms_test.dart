@@ -16,7 +16,9 @@ void main() {
   final calls = <MethodCall>[];
   late Map<String, Object> access;
   late List<Map<String, Object>> rows;
-  bool fail = false;
+  final saved = <Map<String, Object>>[];
+  bool fail = false, failDraft = false;
+  String folder = 'inbox';
   Map<String, String>? intent;
   Map<String, Object> row(
     int id,
@@ -39,6 +41,9 @@ void main() {
   setUp(() {
     service = NativeSms();
     calls.clear();
+    saved.clear();
+    failDraft = false;
+    folder = 'inbox';
     intent = null;
     fail = false;
     locale.value = 'ro';
@@ -76,13 +81,50 @@ void main() {
               return true;
             case 'role':
               return false;
+            case 'saveDraft':
+              if (failDraft) throw PlatformException(code: 'disk');
+              saved.clear();
+              saved.add({
+                'id': 'abc',
+                'address': call.arguments['address'] as String,
+                'body': call.arguments['body'] as String,
+                'sim': call.arguments['sim'] as int,
+                'date': now,
+              });
+              return true;
+            case 'drafts':
+              return saved;
+            case 'deleteDraft':
+              if (failDraft) throw PlatformException(code: 'disk');
+              saved.clear();
+              return true;
+            case 'organize':
+              switch (call.arguments['action']) {
+                case 'filterOn':
+                  access['filter'] = true;
+                case 'filterOff':
+                  access['filter'] = false;
+                case 'archive':
+                  folder = 'archive';
+                case 'spam':
+                  folder = 'spam';
+                case 'blocked':
+                  folder = 'blocked';
+                default:
+                  folder = 'inbox';
+              }
+              return true;
             case 'list':
+              if (folder != call.arguments['folder']) return [];
+              final query = call.arguments['query'] as String;
               final thread = call.arguments['thread'];
               final before = call.arguments['before'] as int;
               return rows
                   .where(
                     (m) =>
                         (thread == 0 || thread == m['thread']) &&
+                        (m['body'].toString().contains(query) ||
+                            m['address'].toString().contains(query)) &&
                         (before == 0 || (m['id'] as int) < before),
                   )
                   .take(60)
@@ -194,7 +236,11 @@ void main() {
       expect(find.text(t('smsSent')), findsNothing);
       expect(find.textContaining('Trimis'), findsNWidgets(2));
       await tap(tester, t('smsRead'));
-      expect(ops('read').single.arguments, {'thread': 11, 'through': 7});
+      expect(ops('read').single.arguments, {
+        'thread': 11,
+        'through': 7,
+        'ids': [7],
+      });
       expect(find.text(t('smsRead')), findsNothing);
     },
   );
@@ -397,5 +443,155 @@ void main() {
     expect(find.text(t('smsStoreFailed')), findsNothing);
     expect(find.text(t('smsMmsMissed')), findsNothing);
     expect(ops('ackWarning'), isEmpty);
+  });
+
+  testWidgets('search debounces and finds messages beyond the loaded page', (
+    tester,
+  ) async {
+    rows = [
+      for (int i = 79; i > 1; i--) row(i, 'text $i', 1),
+      row(1, 'ultimul tren', 1),
+    ];
+    await start(tester);
+    await tester.enterText(find.byType(TextField), 'ultima');
+    await tester.pump(const Duration(milliseconds: 90));
+    await tester.enterText(find.byType(TextField), 'tren');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(ops('list'), hasLength(2));
+    expect(ops('list').last.arguments['query'], 'tren');
+    expect(find.text('ultimul tren'), findsOneWidget);
+    await tap(tester, number);
+    expect(find.text('text 79'), findsNothing);
+    await tap(tester, t('smsAllThread'));
+    expect(find.text('text 79'), findsOneWidget);
+    expect(ops('read'), isEmpty);
+  });
+
+  testWidgets('archiving and restoring do not remove history', (tester) async {
+    await start(tester);
+    await tap(tester, number);
+    await button(tester, LucideIcons.settings);
+    await tap(tester, t('archiveChat'));
+    expect(ops('organize').single.arguments['thread'], 11);
+    expect(find.text(number), findsNothing);
+    await tap(tester, t('smsArchive'));
+    await tap(tester, number);
+    await button(tester, LucideIcons.settings);
+    await tap(tester, t('smsRestore'));
+    expect(find.text(number), findsOneWidget);
+    expect(rows, hasLength(4));
+  });
+
+  testWidgets('blocked sender has no reply composer until unblocked', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, number);
+    await button(tester, LucideIcons.settings);
+    await tap(tester, t('smsBlock'));
+    expect(ops('organize').single.arguments['address'], number);
+    expect(find.text(number), findsNothing);
+    await tap(tester, t('smsBlocked'));
+    await tap(tester, number);
+    expect(find.byType(TextField), findsNothing);
+    await tap(tester, t('smsUnblock'));
+    expect(find.text(number), findsOneWidget);
+    expect(ops('send'), isEmpty);
+  });
+
+  testWidgets('spam filter and sender exceptions are opt in', (tester) async {
+    await start(tester);
+    await button(tester, LucideIcons.settings);
+    expect(tester.widget<RSwitch>(find.byType(RSwitch)).value, isFalse);
+    await tester.tap(find.byType(RSwitch));
+    await tester.pumpAndSettle();
+    expect(ops('organize').single.arguments['action'], 'filterOn');
+    await button(tester, LucideIcons.chevronLeft);
+    await tap(tester, number);
+    await button(tester, LucideIcons.settings);
+    await tap(tester, t('smsMarkSpam'));
+    await tap(tester, t('smsSpam'));
+    await tap(tester, number);
+    await tap(tester, t('smsNotSpam'));
+    expect(ops('organize').last.arguments['action'], 'allow');
+    expect(find.text(number), findsOneWidget);
+  });
+
+  testWidgets('saved draft restores SIM and is removed only after dispatch', (
+    tester,
+  ) async {
+    await reply(tester);
+    await button(tester, LucideIcons.chevronLeft);
+    await tap(tester, t('smsSaveDraft'));
+    expect(saved.single['sim'], 43);
+    expect(ops('send'), isEmpty);
+    await expectGolden(tester, 'messenger', 'sms-drafts', Brightness.dark);
+    await tap(tester, number);
+    await button(tester, LucideIcons.send);
+    expect(ops('segments').last.arguments['sim'], 43);
+    fail = true;
+    await tap(tester, t('smsSend'));
+    expect(saved, hasLength(1));
+    fail = false;
+    await button(tester, LucideIcons.send);
+    await tap(tester, t('smsSend'));
+    expect(ops('deleteDraft').single.arguments['draftId'], 'abc');
+    expect(saved, isEmpty);
+  });
+
+  testWidgets('failed save preserves unsent text and never dispatches', (
+    tester,
+  ) async {
+    await reply(tester);
+    failDraft = true;
+    await button(tester, LucideIcons.chevronLeft);
+    await tap(tester, t('smsSaveDraft'));
+    expect(find.text(t('smsDraftError')), findsOneWidget);
+    expect(find.text('Ne vedem în cinci minute.'), findsOneWidget);
+    expect(ops('send'), isEmpty);
+  });
+
+  testWidgets('explicit draft deletion and absent SIM do not send', (
+    tester,
+  ) async {
+    saved.add({
+      'id': 'abc',
+      'address': number,
+      'body': 'text',
+      'sim': 999,
+      'date': now,
+    });
+    await start(tester);
+    await tap(tester, t('smsDrafts'));
+    await tap(tester, number);
+    expect(find.text(t('smsNoSim')), findsOneWidget);
+    await button(tester, LucideIcons.send);
+    expect(ops('segments'), isEmpty);
+    await button(tester, LucideIcons.chevronLeft);
+    await tap(tester, t('smsDiscardYes'));
+    expect(saved, isEmpty);
+    expect(ops('send'), isEmpty);
+  });
+
+  testWidgets('cleanup failure never triggers another paid send', (
+    tester,
+  ) async {
+    saved.add({
+      'id': 'abc',
+      'address': number,
+      'body': 'text',
+      'sim': 7,
+      'date': now,
+    });
+    await start(tester);
+    await tap(tester, t('smsDrafts'));
+    await tap(tester, number);
+    failDraft = true;
+    await button(tester, LucideIcons.send);
+    await tap(tester, t('smsSend'));
+    expect(find.text(t('smsDraftRetained')), findsOneWidget);
+    expect(ops('send'), hasLength(1));
+    expect(find.text(t('smsConfirm')), findsNothing);
   });
 }

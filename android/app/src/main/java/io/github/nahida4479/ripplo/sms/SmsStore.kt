@@ -41,6 +41,8 @@ internal object SmsRules {
 @Suppress("DEPRECATION")
 internal object SmsStore {
     val io = Executors.newSingleThreadExecutor()
+    // History scans must not delay the broadcast receiver saving incoming SMS.
+    val reader = Executors.newSingleThreadExecutor()
     val permissions = arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS)
     fun granted(ctx: Context, key: String) = ctx.checkSelfPermission(key) == PackageManager.PERMISSION_GRANTED
     fun owns(ctx: Context) = Sms.getDefaultSmsPackage(ctx) == ctx.packageName
@@ -81,14 +83,17 @@ internal object SmsStore {
             "available" to ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY),
             "role" to role, "ready" to ready(ctx),
             "warnings" to if (ready(ctx)) warnings(ctx).all else emptyMap<String, Long>(),
+            "filter" to (role && SmsFolders.snapshot(ctx).filter),
             "phone" to granted(ctx, Manifest.permission.READ_PHONE_STATE),
             "defaultId" to defaultId,
             "sims" to (active ?: if (defaultId >= 0) listOf(mapOf("id" to defaultId, "slot" to 0)) else emptyList())
         )
     }
 
-    fun rows(ctx: Context, thread: Long, before: Long): List<Map<String, Any>> {
+    fun rows(ctx: Context, thread: Long, before: Long, folder: String, query: String): List<Map<String, Any>> {
         check(ready(ctx))
+        require(folder in SmsFolders.folders)
+        val rules = SmsFolders.snapshot(ctx)
         val where = mutableListOf("type IN (1,2,4,5,6)")
         val args = mutableListOf<String>()
         if (thread > 0) { where.add("thread_id = ?"); args.add(thread.toString()) }
@@ -99,9 +104,14 @@ internal object SmsStore {
             args.toTypedArray(), "_id DESC") ?: error("provider")
         cursor.use {
             while (out.size < SmsRules.PAGE && it.moveToNext()) {
+                val address = it.getString(2).orEmpty()
+                val body = it.getString(3).orEmpty()
+                if (!SmsFolders.matches(query, address, body)) continue
+                if (rules.folder(it.getLong(1), address, body, it.getInt(5) == 1) != folder) continue
                 out.add(mapOf(
+                    "rule" to rules.rule(address),
                     "id" to it.getLong(0), "thread" to it.getLong(1),
-                    "address" to it.getString(2).orEmpty(), "body" to it.getString(3).orEmpty(),
+                    "address" to address, "body" to body,
                     "date" to it.getLong(4), "type" to it.getInt(5),
                     "read" to (it.getInt(6) != 0), "sim" to it.getInt(7),
                     "status" to if (!it.isNull(8) && it.getString(9) == ctx.packageName)
@@ -113,10 +123,14 @@ internal object SmsStore {
         return out
     }
 
-    fun read(ctx: Context, thread: Long, through: Long) {
+    fun read(ctx: Context, thread: Long, through: Long, ids: List<Number>) {
         check(ready(ctx) && thread > 0 && through > 0)
-        ctx.contentResolver.update(Sms.CONTENT_URI, ContentValues().apply { put("read", 1); put("seen", 1) },
-            "thread_id = ? AND type = 1 AND read = 0 AND _id <= ?", arrayOf(thread.toString(), through.toString()))
+        for (page in ids.map { it.toLong() }.filter { it in 1..through }.distinct().chunked(100)) {
+            val slots = page.joinToString(",") { "?" }
+            ctx.contentResolver.update(Sms.CONTENT_URI, ContentValues().apply { put("read", 1); put("seen", 1) },
+                "thread_id = ? AND type = 1 AND read = 0 AND _id IN ($slots)",
+                (listOf(thread) + page).map { it.toString() }.toTypedArray())
+        }
     }
 
     fun receive(ctx: Context, sender: String, body: String, sentAt: Long, sub: Int, fingerprint: String) {
@@ -139,7 +153,10 @@ internal object SmsStore {
             if (index >= 127 || now - (e.value as Long) > 300000) edit.remove(e.key)
         }
         edit.putLong(fingerprint, now).commit()
-        SmsNotice.show(ctx, "SMS", ctx.getString(R.string.new_message))
+        val folder = SmsFolders.snapshot(ctx).folder(0, sender, body, true)
+        if (folder != "blocked" && folder != "spam") {
+            SmsNotice.show(ctx, "SMS", ctx.getString(R.string.new_message))
+        }
     }
 
     private fun manager(ctx: Context, sub: Int): SmsManager {

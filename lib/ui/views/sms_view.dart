@@ -20,6 +20,17 @@ class SmsView extends StatefulWidget {
 class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   late final api = widget.service ?? nativeSms;
   final address = TextEditingController(), body = TextEditingController();
+  final search = TextEditingController();
+  Timer? debounce;
+  String folder = 'inbox', draftId = '', rule = '';
+  List<SavedSms> drafts = [];
+  static const labels = {
+    'inbox': 'smsInbox',
+    'drafts': 'smsDrafts',
+    'archive': 'smsArchive',
+    'spam': 'smsSpam',
+    'blocked': 'smsBlocked',
+  };
   final scroll = ScrollController();
   SmsAccess? access;
   List<SmsRow> rows = [];
@@ -46,6 +57,8 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     api.removeListener(changed);
     WidgetsBinding.instance.removeObserver(this);
     unawaited(api.watch(false));
+    debounce?.cancel();
+    search.dispose();
     address.dispose();
     body.dispose();
     scroll.dispose();
@@ -77,7 +90,11 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
       if (!status.ready) {
         unawaited(api.watch(false));
         setState(() {
-          if (access?.ready == true) reset();
+          reset();
+          folder = 'inbox';
+          drafts = [];
+          search.clear();
+          debounce?.cancel();
           access = status;
           rows = [];
           selected = null;
@@ -91,10 +108,12 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
         access = status;
         if (!status.sims.containsKey(selected)) {
           review = null;
-          selected = status.preferred;
+          selected = draftId.isEmpty ? status.preferred : null;
         }
         if (d != null) {
           reset();
+          folder = 'inbox';
+          search.clear();
           if (d.invalid) {
             issue = 'smsInvalid';
           } else if (!d.inbox) {
@@ -105,8 +124,27 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
         }
       });
       if (thread == 0) return;
+      if (inbox && folder == 'drafts') {
+        try {
+          final saved = await api.drafts(search.text);
+          if (!mounted || generation != stamp) return;
+          setState(() => drafts = saved);
+        } catch (_) {
+          if (!mounted || generation != stamp) return;
+          setState(() {
+            drafts = [];
+            issue = 'smsDraftError';
+          });
+        }
+        return;
+      }
       final before = more && rows.isNotEmpty ? rows.last.id : 0;
-      final page = await api.list(thread ?? 0, before: before);
+      final page = await api.list(
+        thread ?? 0,
+        before: before,
+        folder: folder,
+        query: search.text,
+      );
       if (!mounted || generation != stamp) return;
       setState(() {
         rows = before > 0 ? [...rows, ...page] : page;
@@ -117,6 +155,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
       setState(() {
         rows = [];
         review = null;
+        drafts = [];
         access = null;
         issue = 'smsErr';
       });
@@ -124,6 +163,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   }
 
   void reset() {
+    draftId = rule = '';
     thread = null;
     rows = [];
     older = settings = discard = false;
@@ -138,6 +178,8 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
       reset();
       thread = row?.thread ?? 0;
       address.text = row?.address ?? '';
+      rule = row?.rule ?? '';
+      if (row == null) search.clear();
     });
     unawaited(refresh());
   }
@@ -150,11 +192,13 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
         settings = discard = false;
       });
     } else if (!inbox) {
-      if (body.text.isNotEmpty) {
+      if (body.text.isNotEmpty || draftId.isNotEmpty) {
         setState(() => discard = true);
       } else {
         closeThread();
       }
+    } else if (search.text.isNotEmpty || folder != 'inbox') {
+      switchFolder(search.text.isEmpty ? 'inbox' : folder);
     } else {
       widget.onBack();
     }
@@ -225,6 +269,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
 
   Future<void> send(_Review r) => action(() async {
     if (review != r || r.sub != selected || access?.ready != true) return;
+    final savedId = draftId;
     final id = await api.send(
       r.sub,
       r.number,
@@ -232,9 +277,21 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
       r.parts,
       report: requestReport,
     );
+    var retained = false;
+    if (savedId.isNotEmpty) {
+      // Dispatch has already happened. A cleanup error must never invite a retry.
+      try {
+        await api.deleteDraft(savedId);
+      } catch (_) {
+        retained = true;
+      }
+    }
     if (!mounted) return;
     setState(() {
+      if (thread == 0) folder = 'inbox';
       reset();
+      search.clear();
+      if (retained) issue = 'smsDraftRetained';
       if (id > 0) {
         thread = id;
         address.text = r.number;
@@ -275,8 +332,42 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
               onTap: busy ? null : () => ask('permissions'),
             ),
           if (status?.ready == true) ...[
+            if (thread != null && thread! > 0 && body.text.isEmpty) ...[
+              RCard(
+                pad: true,
+                children: [RLabel(address.text), RHint(t('smsRulesHint'))],
+              ),
+              if (folder == 'archive')
+                ruleButton('restore', 'smsRestore')
+              else if (folder == 'inbox')
+                ruleButton('archive', 'archiveChat'),
+              if (address.text.trim().isNotEmpty) ...[
+                if (folder == 'blocked')
+                  ruleButton('clear', 'smsUnblock')
+                else
+                  ruleButton('blocked', 'smsBlock'),
+                if (folder == 'spam')
+                  ruleButton('allow', 'smsNotSpam')
+                else if (folder != 'blocked')
+                  ruleButton('spam', 'smsMarkSpam'),
+                if (rule == 'allow') ruleButton('clear', 'smsRemoveTrust'),
+              ],
+            ],
+            Row(
+              children: [
+                Expanded(child: RLabel(t('smsFilter'))),
+                RSwitch(
+                  label: t('smsFilter'),
+                  value: status!.filter,
+                  onChanged: busy
+                      ? null
+                      : (value) => organize(value ? 'filterOn' : 'filterOff'),
+                ),
+              ],
+            ),
+            RHint(t('smsFilterHint')),
             RHint(t('smsStatusHint')),
-            if (status?.phone == false) ...[
+            if (!status.phone) ...[
               RHint(t('smsSimHint')),
               RBtn(
                 text: t('smsSimPermission'),
@@ -340,9 +431,176 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     );
   }
 
+  void updateSearch(String value) {
+    debounce?.cancel();
+    generation++;
+    setState(() {
+      rows = [];
+      drafts = [];
+      older = false;
+    });
+    if (value.isEmpty) {
+      unawaited(refresh());
+    } else {
+      debounce = Timer(
+        const Duration(milliseconds: 280),
+        () => unawaited(refresh()),
+      );
+    }
+  }
+
+  void switchFolder(String next) {
+    debounce?.cancel();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      reset();
+      search.clear();
+      drafts = [];
+      folder = next;
+    });
+    unawaited(refresh());
+  }
+
+  Future<void> organize(String op) => action(() async {
+    await api.organize(op, thread ?? 0, address.text);
+    if (!mounted) return;
+    if (op.startsWith('filter')) {
+      await refresh();
+    } else {
+      switchFolder('inbox');
+    }
+  });
+
+  Widget ruleButton(String op, String label) => RBtn(
+    text: t(label),
+    kind: RBtnKind.ghost,
+    onTap: busy ? null : () => organize(op),
+  );
+
+  Future<void> finishDraft(bool save) => action(() async {
+    setState(() => discard = false);
+    if (save) {
+      await api.saveDraft(draftId, address.text, body.text, selected);
+    } else if (draftId.isNotEmpty) {
+      await api.deleteDraft(draftId);
+    }
+    if (mounted) switchFolder(save ? 'drafts' : folder);
+  }, 'smsDraftError');
+
+  void resumeDraft(SavedSms saved) {
+    FocusScope.of(context).unfocus();
+    generation++;
+    setState(() {
+      reset();
+      search.clear();
+      thread = 0;
+      draftId = saved.id;
+      address.text = saved.address;
+      body.text = saved.body;
+      selected = access!.sims.containsKey(saved.sim) ? saved.sim : null;
+      if (selected == null) issue = 'smsNoSim';
+    });
+  }
+
+  Widget folderControls() => Padding(
+    padding: const EdgeInsets.only(top: 6, bottom: 10),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: RField(
+                controller: search,
+                search: true,
+                maxLength: 100,
+                enabled: !busy,
+                hint: t('smsSearch'),
+                label: t('smsSearch'),
+                onChanged: updateSearch,
+                textInputAction: TextInputAction.search,
+              ),
+            ),
+            if (search.text.isNotEmpty)
+              icon(LucideIcons.x, 'cancel', () {
+                search.clear();
+                updateSearch('');
+              }),
+          ],
+        ),
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final e in labels.entries)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: IntrinsicWidth(
+                    child: RBtn(
+                      text: t(e.value),
+                      sm: true,
+                      kind: folder == e.key ? RBtnKind.primary : RBtnKind.ghost,
+                      onTap: busy ? null : () => switchFolder(e.key),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget draftList() {
+    final c = context.rc;
+    return ListView(
+      children: [
+        RHint(t('smsDraftHint')),
+        if (drafts.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 20),
+            child: RHint(
+              t(search.text.isEmpty ? 'smsFolderEmpty' : 'smsNoMatches'),
+            ),
+          ),
+        for (final draft in drafts)
+          RListRow(
+            onTap: busy ? null : () => resumeDraft(draft),
+            children: [
+              RIconFrame(LucideIcons.pencil, color: c.accent),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RListName(
+                      draft.address.isEmpty ? t('smsNew') : draft.address,
+                    ),
+                    Text(
+                      draft.body,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: rs(context, RipploText.rowHint, c.text2),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                formatChatTime(draft.date),
+                style: rs(context, RipploText.sub, c.text2),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
   Widget conversations() {
-    final warnings = access!.warnings.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+    final warnings =
+        access!.warnings.entries
+            .where((_) => folder == 'inbox' && search.text.isEmpty)
+            .toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
     final first = <int, SmsRow>{};
     final unread = <int, int>{};
     for (final m in rows) {
@@ -352,7 +610,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     final list = first.values.toList();
     final c = context.rc;
     return ListView.builder(
-      key: const PageStorageKey('sms-inbox'),
+      key: ValueKey((folder, search.text)),
       padding: const EdgeInsets.only(bottom: 24),
       itemCount: warnings.length + list.length + 1,
       itemBuilder: (context, index) {
@@ -363,7 +621,15 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
           return list.isEmpty
               ? Padding(
                   padding: const EdgeInsets.all(24),
-                  child: RHint(t('smsEmpty')),
+                  child: RHint(
+                    t(
+                      search.text.isNotEmpty
+                          ? 'smsNoMatches'
+                          : folder == 'inbox'
+                          ? 'smsEmpty'
+                          : 'smsFolderEmpty',
+                    ),
+                  ),
                 )
               : const SizedBox.shrink();
         }
@@ -597,7 +863,12 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     final inThread = active && !inbox;
     final c = context.rc;
     return PopScope(
-      canPop: inbox && !settings && !busy,
+      canPop:
+          inbox &&
+          !settings &&
+          !busy &&
+          search.text.isEmpty &&
+          folder == 'inbox',
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) back();
       },
@@ -654,9 +925,24 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
                 if (issue != null) RHint(t(issue!), color: c.danger),
                 if (!active)
                   Expanded(child: setup(status))
-                else if (inbox)
-                  Expanded(child: conversations())
-                else ...[
+                else if (inbox) ...[
+                  folderControls(),
+                  Expanded(
+                    child: folder == 'drafts' ? draftList() : conversations(),
+                  ),
+                ] else ...[
+                  if (search.text.isNotEmpty)
+                    RBtn(
+                      sm: true,
+                      kind: RBtnKind.ghost,
+                      text: t('smsAllThread'),
+                      onTap: busy
+                          ? null
+                          : () {
+                              search.clear();
+                              updateSearch('');
+                            },
+                    ),
                   if (rows.any((r) => r.unread))
                     RBtn(
                       sm: true,
@@ -665,7 +951,14 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
                       onTap: busy
                           ? null
                           : () => action(() async {
-                              await api.markRead(thread!, rows.first.id);
+                              await api.markRead(
+                                thread!,
+                                rows.first.id,
+                                rows
+                                    .where((r) => r.unread)
+                                    .map((r) => r.id)
+                                    .toList(),
+                              );
                               if (mounted) await refresh();
                             }),
                     ),
@@ -685,12 +978,25 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
                                   : bubble(rows[i]),
                             ),
                           ),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight: bounds.maxHeight,
+                          if (thread != 0 &&
+                              (folder == 'spam' || folder == 'blocked'))
+                            RBtn(
+                              text: t(
+                                folder == 'spam' ? 'smsNotSpam' : 'smsUnblock',
+                              ),
+                              onTap: busy || address.text.trim().isEmpty
+                                  ? null
+                                  : () => organize(
+                                      folder == 'spam' ? 'allow' : 'clear',
+                                    ),
+                            )
+                          else
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: bounds.maxHeight,
+                              ),
+                              child: SingleChildScrollView(child: composer()),
                             ),
-                            child: SingleChildScrollView(child: composer()),
-                          ),
                         ],
                       ),
                     ),
@@ -705,13 +1011,24 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
               onDismiss: back,
               children: [
                 RSheetTitle(t('smsDiscard')),
+                RHint(t('smsDraftHint')),
+                if (body.text.trim().isNotEmpty)
+                  RBtn(
+                    text: t('smsSaveDraft'),
+                    onTap: busy ? null : () => finishDraft(true),
+                  ),
+                const SizedBox(height: 8),
                 RBtn(
                   text: t('smsDiscardYes'),
                   kind: RBtnKind.danger,
-                  onTap: closeThread,
+                  onTap: busy ? null : () => finishDraft(false),
                 ),
                 const SizedBox(height: 8),
-                RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: back),
+                RBtn(
+                  text: t('cancel'),
+                  kind: RBtnKind.ghost,
+                  onTap: busy ? null : back,
+                ),
               ],
             ),
         ],

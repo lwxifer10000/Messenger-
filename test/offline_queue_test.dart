@@ -177,12 +177,41 @@ void main() {
   });
 
   test('a deleted item and a closed queue cannot wake up later', () async {
-    nearby(b);
-    final msg = await queued('delete');
-    await a.core.removeMessage(b.id, msg.id);
-    await queued('close');
-    await a.core.close();
+    // Hold only the retry timer. Waiting for the queue to settle can take
+    // longer than 60 ms on a busy runner. The same peer shares one timer.
+    final timers = <Timer>[];
+    final callbacks = <void Function()>[];
+    await runZoned(
+      () async {
+        nearby(b);
+        final msg = await queued('delete');
+        await waitFor(() => timers.isNotEmpty);
+        await a.core.removeMessage(b.id, msg.id);
+        expect(a.state.outbox.containsKey(msg.id), isFalse);
+        await queued('close');
+        await a.core.close();
+      },
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, delay, callback) {
+          if (delay != Duration(milliseconds: a.core.tm('resend'))) {
+            return parent.createTimer(zone, delay, callback);
+          }
+          final timer = parent.createTimer(
+            zone,
+            const Duration(minutes: 1),
+            callback,
+          );
+          timers.add(timer);
+          callbacks.add(callback);
+          return timer;
+        },
+      ),
+    );
+    expect(timers, hasLength(1));
+    expect(timers.single.isActive, isFalse);
     b.mesh.offline = false;
+    // Even an event already posted before cancellation must respect close().
+    callbacks.single();
     await pause(140);
     expect(sent, ['delete', 'close']);
   });
