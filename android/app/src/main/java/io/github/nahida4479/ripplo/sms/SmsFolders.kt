@@ -7,6 +7,12 @@ import java.util.Locale
 
 /** One snapshot per query. No message bodies or search terms are persisted. */
 internal class SmsFolders(private val rules: Map<String, *>) {
+    val pins = rules.keys.filter { it.startsWith("pin:") }.mapNotNull { it.substringAfter(':').toLongOrNull() }
+        .filter { it > 0 }.toSet()
+    fun muted(address: String) = rules["mute:" + key(address)] == true
+    fun alerts(sender: String, text: String): Boolean =
+        !muted(sender) && folder(0, sender, text, true) !in setOf("blocked", "spam")
+
     val filter = rules["filter"] == true
     private val cache = HashMap<String, String>()
 
@@ -56,6 +62,16 @@ internal class SmsFolders(private val rules: Map<String, *>) {
             val edit = prefs.edit()
             when (action) {
                 "filterOn", "filterOff" -> edit.putBoolean("filter", action == "filterOn")
+                "pin", "unpin" -> {
+                    require(thread > 0)
+                    if (action == "pin") edit.putBoolean("pin:$thread", true)
+                    else edit.remove("pin:$thread")
+                }
+                "mute", "unmute" -> {
+                    require(address.isNotBlank())
+                    if (action == "mute") edit.putBoolean("mute:" + key(address), true)
+                    else edit.remove("mute:" + key(address))
+                }
                 "archive", "restore" -> {
                     require(thread > 0)
                     if (action == "archive") edit.putBoolean("archive:$thread", true)
@@ -68,6 +84,7 @@ internal class SmsFolders(private val rules: Map<String, *>) {
                 else -> error("Invalid SMS action")
             }
             check(edit.commit())
+            if (action in setOf("mute", "blocked", "spam")) SmsNotice.cancel(ctx, address)
         }
     }
 }

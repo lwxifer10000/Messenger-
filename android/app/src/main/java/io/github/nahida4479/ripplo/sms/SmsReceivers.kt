@@ -6,6 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.RemoteInput
+import io.github.nahida4479.ripplo.bridge.SimInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -23,19 +25,64 @@ internal object SmsNotice {
     fun text(ctx: Context, ro: String, en: String): String =
         if (ctx.resources.configuration.locales[0].language == "ro") ro else en
 
+    const val REPLY = "org.meshchat.messenger.SMS_REPLY."
+    const val INPUT = "smsReply"
+    private const val EXTRA = "smsRecipient"
+
+    fun recipient(intent: Intent): String? {
+        val number = SimInput.number(intent.getStringExtra(EXTRA)) ?: return null
+        return number.takeIf { intent.action == REPLY + SmsFolders.key(number) }
+    }
+
+    private fun channelId(sender: String) = "messenger.sms." + SmsFolders.key(sender)
+    fun channelSettings(ctx: Context, sender: String): Intent {
+        check(Build.VERSION.SDK_INT >= 26 && SmsStore.ready(ctx) && sender.isNotBlank())
+        val nm = checkNotNull(ctx.getSystemService(NotificationManager::class.java))
+        val id = channelId(sender)
+        nm.createNotificationChannel(NotificationChannel(id, "SMS · " + id.takeLast(6), NotificationManager.IMPORTANCE_HIGH))
+        return Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, id)
+    }
+
+    fun cancel(ctx: Context, sender: String) {
+        ctx.getSystemService(NotificationManager::class.java)?.cancel(SmsFolders.key(sender), 4163)
+    }
+
     @Suppress("DEPRECATION")
-    fun show(ctx: Context, title: String, body: String, draft: Intent? = null, id: Int = 4163) {
+    fun show(ctx: Context, title: String, body: String, draft: Intent? = null, id: Int = 4163, sender: String? = null) {
         try {
             val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+            val tag = sender?.let { SmsFolders.key(it) }
             val builder = if (Build.VERSION.SDK_INT >= 26) {
-                nm.createNotificationChannel(NotificationChannel(CHANNEL, "SMS", NotificationManager.IMPORTANCE_HIGH))
-                Notification.Builder(ctx, CHANNEL)
+                val custom = sender?.let { channelId(it) }?.takeIf { nm.getNotificationChannel(it) != null }
+                if (custom == null) {
+                    nm.createNotificationChannel(NotificationChannel(CHANNEL, "SMS", NotificationManager.IMPORTANCE_HIGH))
+                }
+                Notification.Builder(ctx, custom ?: CHANNEL)
             } else Notification.Builder(ctx)
             val open = (draft ?: Intent(ctx, MainActivity::class.java).setAction(OPEN))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val pi = PendingIntent.getActivity(ctx, id, open,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            nm.notify(id, builder.setSmallIcon(R.drawable.ic_stat_ripplo)
+            val number = SimInput.number(sender)
+            if (number != null) {
+                // Inline input opens the normal review flow. The OS may fill in
+                // the text, but cannot select a SIM or authorize a paid send.
+                val answer = Intent(ctx, MainActivity::class.java).setAction(REPLY + tag)
+                    .putExtra(EXTRA, number)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                val reply = PendingIntent.getActivity(ctx, id, answer, PendingIntent.FLAG_UPDATE_CURRENT or mutable)
+                val label = text(ctx, "Răspunde", "Reply")
+                val input = RemoteInput.Builder(INPUT)
+                    .setLabel(text(ctx, "Confirmă apoi în Messenger", "Review in Messenger")).build()
+                val action = Notification.Action.Builder(R.drawable.ic_stat_ripplo, label, reply)
+                    .addRemoteInput(input).setAllowGeneratedReplies(false)
+                if (Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true)
+                builder.addAction(action.build())
+            }
+            nm.notify(tag, id, builder.setSmallIcon(R.drawable.ic_stat_ripplo)
                 .setContentTitle(title).setContentText(body)
                 .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_SECRET)
                 .setStyle(Notification.BigTextStyle().bigText(body)).setAutoCancel(true)
@@ -43,6 +90,7 @@ internal object SmsNotice {
         } catch (_: RuntimeException) { /* Notification access is optional. */ }
     }
 }
+
 
 class SmsInboxReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

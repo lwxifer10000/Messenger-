@@ -11,13 +11,14 @@ class SmsRow {
       body = row['body'] as String,
       time = row['date'] as int,
       kind = row['type'] as int,
+      muted = row['muted'] == true,
       read = row['read'] as bool,
       sim = row['sim'] as int,
       rule = row['rule'] as String? ?? '',
       status = row['status'] as int? ?? -1;
   final int id, thread, time, kind, sim, status;
   final String address, body, rule;
-  final bool read;
+  final bool read, muted;
   bool get incoming => kind == 1;
   bool get unread => incoming && !read;
   String get label => switch (kind) {
@@ -39,6 +40,9 @@ class SmsAccess {
       role = value['role'] == true,
       ready = value['role'] == true && value['ready'] == true,
       phone = value['phone'] == true,
+      contacts = value['contacts'] == true,
+      channels = value['channels'] == true,
+      pins = (value['pins'] as List? ?? const []).whereType<int>().toSet(),
       filter = value['filter'] == true,
       defaultId = value['defaultId'] as int? ?? -1,
       warnings = {
@@ -52,7 +56,8 @@ class SmsAccess {
         for (final m in (value['sims'] as List? ?? const []).whereType<Map>())
           if ((m['id'] as int) >= 0) m['id'] as int: m['slot'] as int,
       };
-  final bool available, role, ready, phone, filter;
+  final bool available, role, ready, phone, filter, contacts, channels;
+  final Set<int> pins;
   final int defaultId;
   final Map<int, int> sims;
   final Map<String, int> warnings;
@@ -74,6 +79,14 @@ class SavedSms {
       date = row['date'] as int;
   final String id, address, body;
   final int sim, date;
+}
+
+class SmsPerson {
+  SmsPerson(Map row)
+    : name = row['name'] as String,
+      photo = row['photo'] as Uint8List?;
+  final String name;
+  final Uint8List? photo;
 }
 
 class NativeSms extends ChangeNotifier {
@@ -114,7 +127,14 @@ class NativeSms extends ChangeNotifier {
   Future<SmsAccess> status() async =>
       SmsAccess(await channel.invokeMethod<Map>('status') ?? {});
   Future<void> request(String action) async {
-    if (!const {'role', 'permissions', 'phone', 'settings'}.contains(action)) {
+    if (!const {
+      'role',
+      'permissions',
+      'phone',
+      'settings',
+      'contactsOn',
+      'contactsOff',
+    }.contains(action)) {
       throw ArgumentError.value(action);
     }
     await channel.invokeMethod<Object?>(action);
@@ -142,6 +162,35 @@ class NativeSms extends ChangeNotifier {
     });
     return (values ?? []).whereType<Map>().map(SmsRow.new).toList();
   }
+
+  Future<List<SmsRow>> pinned(String query) async {
+    final values = await channel.invokeListMethod<Object?>('pinned', {
+      'query': query,
+    });
+    return (values ?? []).whereType<Map>().map(SmsRow.new).toList();
+  }
+
+  Future<Map<String, SmsPerson>> people(Iterable<String> addresses) async {
+    final numbers = addresses.where((a) => a.isNotEmpty).toSet();
+    if (numbers.isEmpty) return {};
+    try {
+      final values = await channel.invokeMapMethod<String, Map>('people', {
+        'addresses': numbers.toList(),
+      });
+      return {
+        for (final e in (values ?? <String, Map>{}).entries)
+          if (numbers.contains(e.key)) e.key: SmsPerson(e.value),
+      };
+    } on PlatformException {
+      return {};
+    }
+  }
+
+  Future<void> contactEditor(String address) =>
+      channel.invokeMethod<void>('contactEditor', {'address': address});
+
+  Future<void> channelSettings(String address) =>
+      channel.invokeMethod<void>('channelSettings', {'address': address});
 
   Future<void> organize(String action, int thread, String address) =>
       channel.invokeMethod<void>('organize', {

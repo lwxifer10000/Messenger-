@@ -101,7 +101,14 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
                     mapOf("invalid" to "true")
                 } else mapOf("address" to SimInput.number(target).orEmpty(), "body" to body)
             }
-            else -> return false
+            else -> {
+                if (intent.action?.startsWith(SmsNotice.REPLY) != true) return false
+                val number = SmsNotice.recipient(intent) ?: return false
+                val text = android.app.RemoteInput.getResultsFromIntent(intent)
+                    ?.getCharSequence(SmsNotice.INPUT)?.toString().orEmpty()
+                if (!SimInput.body(text)) mapOf("invalid" to "true")
+                else mapOf("address" to number, "body" to text)
+            }
         }
         channel?.invokeMethod("open", null)
         return true
@@ -133,7 +140,14 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
         if (requestCode != PERMS) return false
         val request = pending
         pending = null
-        request?.success(results.isNotEmpty() && results.all { it == 0 })
+        val ok = results.isNotEmpty() && results.all { it == 0 }
+        if (permissions.contains(Manifest.permission.READ_CONTACTS) && ok && SmsStore.ready(ctx)) {
+            try { SmsContacts.enable(ctx, true) } catch (_: RuntimeException) {
+                request?.success(false)
+                return true
+            }
+        }
+        request?.success(ok)
         return true
     }
 
@@ -144,9 +158,36 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
             when (call.method) {
                 "take" -> { val value = draft; draft = null; result.success(value) }
                 "watch" -> { watch(call.argument<Boolean>("enabled") == true); result.success(null) }
-                "role", "permissions", "phone", "settings" -> {
+                "channelSettings" -> {
+                    val activity = checkNotNull(host?.activity)
+                    activity.startActivity(SmsNotice.channelSettings(ctx, call.argument<String>("address").orEmpty()))
+                    result.success(null)
+                }
+                "contactEditor" -> {
+                    val activity = checkNotNull(host?.activity)
+                    val number = call.argument<String>("address").orEmpty()
+                    SmsStore.reader.execute {
+                        try {
+                            val intent = SmsContacts.editor(ctx, number)
+                            main.post {
+                                try {
+                                    check(host?.activity === activity && SmsStore.ready(ctx))
+                                    activity.startActivity(intent)
+                                    result.success(null)
+                                } catch (_: RuntimeException) { result.error("unavailable", null, null) }
+                            }
+                        } catch (_: Exception) { main.post { result.error("unavailable", null, null) } }
+                    }
+                }
+                "role", "permissions", "phone", "contactsOn", "contactsOff", "settings" -> {
                     val activity = host?.activity ?: return result.error("unavailable", null, null)
                     if (pending != null) return result.error("busy", null, null)
+                    if (call.method == "contactsOff" || (call.method == "contactsOn" &&
+                        SmsStore.granted(ctx, Manifest.permission.READ_CONTACTS))) {
+                        SmsContacts.enable(ctx, call.method == "contactsOn")
+                        result.success(true)
+                        return
+                    }
                     if (call.method == "settings") {
                         activity.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
                         result.success(null)
@@ -162,15 +203,18 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
                         activity.startActivityForResult(intent, ROLE)
                     } else {
                         check(SmsStore.owns(ctx))
-                        val keys = if (call.method == "phone") arrayOf(Manifest.permission.READ_PHONE_STATE)
-                            else SmsStore.permissions
+                        val keys = when (call.method) {
+                            "phone" -> arrayOf(Manifest.permission.READ_PHONE_STATE)
+                            "contactsOn" -> arrayOf(Manifest.permission.READ_CONTACTS)
+                            else -> SmsStore.permissions
+                        }
                         pending = result
                         activity.requestPermissions(keys, PERMS)
                     }
                 }
                 "status", "list", "read", "segments", "send", "ackWarning",
-                "organize", "drafts", "saveDraft", "deleteDraft" ->
-                    (if (call.method == "list") SmsStore.reader else SmsStore.io).execute {
+                "organize", "drafts", "saveDraft", "deleteDraft", "pinned", "people" ->
+                    (if (call.method in setOf("list", "pinned", "people")) SmsStore.reader else SmsStore.io).execute {
                     try {
                         val thread = number("thread")
                         val sub = call.argument<Number>("sim")?.toInt() ?: -1
@@ -180,6 +224,8 @@ internal class SmsBridge : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
                         val query = SmsFolders.fold(call.argument<String>("query").orEmpty().trim())
                         val value: Any = when (call.method) {
                             "status" -> SmsStore.status(ctx)
+                            "pinned" -> SmsStore.pinned(ctx, query)
+                            "people" -> SmsContacts.lookup(ctx, call.argument<List<String>>("addresses").orEmpty())
                             "ackWarning" -> {
                                 SmsStore.acknowledge(ctx, call.argument<String>("kind").orEmpty(), number("stamp"))
                                 true

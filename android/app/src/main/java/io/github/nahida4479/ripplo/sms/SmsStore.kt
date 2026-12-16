@@ -84,13 +84,26 @@ internal object SmsStore {
             "role" to role, "ready" to ready(ctx),
             "warnings" to if (ready(ctx)) warnings(ctx).all else emptyMap<String, Long>(),
             "filter" to (role && SmsFolders.snapshot(ctx).filter),
+            "contacts" to (role && SmsContacts.allowed(ctx)),
+            "channels" to (Build.VERSION.SDK_INT >= 26),
+            "pins" to if (role) SmsFolders.snapshot(ctx).pins.toList() else emptyList<Long>(),
             "phone" to granted(ctx, Manifest.permission.READ_PHONE_STATE),
             "defaultId" to defaultId,
             "sims" to (active ?: if (defaultId >= 0) listOf(mapOf("id" to defaultId, "slot" to 0)) else emptyList())
         )
     }
 
-    fun rows(ctx: Context, thread: Long, before: Long, folder: String, query: String): List<Map<String, Any>> {
+    // Fetch the latest eligible row for each pin independently of ordinary
+    // pagination, including quiet threads outside the newest 60 messages.
+    fun pinned(ctx: Context, query: String): List<Map<String, Any>> {
+        check(ready(ctx))
+        return SmsFolders.snapshot(ctx).pins.mapNotNull { thread ->
+            rows(ctx, thread, 0, "inbox", query, 1).firstOrNull()
+        }.sortedByDescending { it["id"] as Long }
+    }
+
+    fun rows(ctx: Context, thread: Long, before: Long, folder: String, query: String,
+             limit: Int = SmsRules.PAGE): List<Map<String, Any>> {
         check(ready(ctx))
         require(folder in SmsFolders.folders)
         val rules = SmsFolders.snapshot(ctx)
@@ -103,13 +116,13 @@ internal object SmsStore {
         val cursor = ctx.contentResolver.query(Sms.CONTENT_URI, columns, where.joinToString(" AND "),
             args.toTypedArray(), "_id DESC") ?: error("provider")
         cursor.use {
-            while (out.size < SmsRules.PAGE && it.moveToNext()) {
+            while (out.size < limit && it.moveToNext()) {
                 val address = it.getString(2).orEmpty()
                 val body = it.getString(3).orEmpty()
                 if (!SmsFolders.matches(query, address, body)) continue
                 if (rules.folder(it.getLong(1), address, body, it.getInt(5) == 1) != folder) continue
                 out.add(mapOf(
-                    "rule" to rules.rule(address),
+                    "rule" to rules.rule(address), "muted" to rules.muted(address),
                     "id" to it.getLong(0), "thread" to it.getLong(1),
                     "address" to address, "body" to body,
                     "date" to it.getLong(4), "type" to it.getInt(5),
@@ -153,9 +166,10 @@ internal object SmsStore {
             if (index >= 127 || now - (e.value as Long) > 300000) edit.remove(e.key)
         }
         edit.putLong(fingerprint, now).commit()
-        val folder = SmsFolders.snapshot(ctx).folder(0, sender, body, true)
-        if (folder != "blocked" && folder != "spam") {
-            SmsNotice.show(ctx, "SMS", ctx.getString(R.string.new_message))
+        if (SmsFolders.snapshot(ctx).alerts(sender, body)) {
+            val suffix = SimInput.number(sender)?.takeIf { it.length >= 7 }?.takeLast(4)
+            SmsNotice.show(ctx, if (suffix == null) "SMS" else "SMS · ••••$suffix",
+                ctx.getString(R.string.new_message), sender = sender)
         }
     }
 

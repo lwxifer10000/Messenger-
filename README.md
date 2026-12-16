@@ -1,14 +1,16 @@
-# Messenger 0.66.5
+# Messenger 0.66.6
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.5) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.6) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.66.5 adaugă căutare în istoricul SMS, arhivă, ciorne criptate pe telefon, blocarea expeditorilor și un filtru antispam local opțional. Testele au folosit date simulate.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.66.6 adaugă numele și fotografiile din agendă la alegerea ta, conversații SMS fixate, alerte pe număr și răspunsuri din notificări cu confirmare în Messenger. Testele au folosit date simulate.
 
 > **Recomandăm un telefon secundar.** Poți pierde MMS-urile primite dacă alegi Messenger ca aplicație implicită. Versiunea de test nu descarcă MMS-uri și nu oferă RCS.
 
 <p>
+<img src="test/goldens/messenger-sms-people-dark.png" width="270" alt="Contacte fictive, conversație fixată și alerte oprite">
+<img src="test/goldens/messenger-sms-options-dark.png" width="270" alt="Opțiunile unei conversații de test">
 <img src="test/goldens/messenger-sms-drafts-dark.png" width="270" alt="Ciornă SMS cu date simulate">
 <img src="test/goldens/messenger-sms-reports-dark.png" width="270" alt="Stări simulate de livrare SMS">
 <img src="test/goldens/messenger-sms-warning-dark.png" width="270" alt="Avertizare despre un MMS nedescărcat">
@@ -30,13 +32,17 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.5](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.5/Messenger-v0.66.5.apk) · [Ghidul versiunii](VERSIUNE-0.66.5.md)
+[Descarcă APK-ul 0.66.6](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.6/Messenger-v0.66.6.apk) · [Ghidul versiunii](VERSIUNE-0.66.6.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Contacte și notificări SMS
+
+Deschide **Mesaje SMS → Setări → Arată numele și fotografiile** dacă dorești să permiți citirea agendei. Pentru a fixa conversația sau a schimba alertele, intră în setările ei. Răspunsurile din notificări ajung în editor pentru verificarea destinatarului și a cartelei. Vezi [ghidul 0.66.6](VERSIUNE-0.66.6.md).
 
 ## Organizarea SMS-urilor
 

@@ -1,3 +1,5 @@
+import 'package:ripplo/util/byte_encoding.dart' show unb64;
+import 'package:ripplo/ui/components/portraits.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +16,9 @@ void main() {
   const number = '+40700000000';
   const now = 1768465620000;
   final calls = <MethodCall>[];
+  final book = <String, Map<String, Object>>{};
+  final pinned = <Map<String, Object>>[];
+  bool denyContacts = false;
   late Map<String, Object> access;
   late List<Map<String, Object>> rows;
   final saved = <Map<String, Object>>[];
@@ -41,6 +46,9 @@ void main() {
   setUp(() {
     service = NativeSms();
     calls.clear();
+    denyContacts = false;
+    pinned.clear();
+    book.clear();
     saved.clear();
     failDraft = false;
     folder = 'inbox';
@@ -79,6 +87,16 @@ void main() {
                 warnings.remove(kind);
               }
               return true;
+            case 'contactsOn':
+              access['contacts'] = !denyContacts;
+              return !denyContacts;
+            case 'contactsOff':
+              access['contacts'] = false;
+              return true;
+            case 'people':
+              return book;
+            case 'pinned':
+              return pinned;
             case 'role':
               return false;
             case 'saveDraft':
@@ -100,6 +118,16 @@ void main() {
               return true;
             case 'organize':
               switch (call.arguments['action']) {
+                case 'pin':
+                  access['pins'] = [11];
+                  pinned.add(rows.first);
+                case 'unpin':
+                  access['pins'] = <int>[];
+                  pinned.clear();
+                case 'mute':
+                  rows.first['muted'] = true;
+                case 'unmute':
+                  rows.first['muted'] = false;
                 case 'filterOn':
                   access['filter'] = true;
                 case 'filterOff':
@@ -593,5 +621,178 @@ void main() {
     expect(find.text(t('smsDraftRetained')), findsOneWidget);
     expect(ops('send'), hasLength(1));
     expect(find.text(t('smsConfirm')), findsNothing);
+  });
+
+  testWidgets('contact access is opt-in and denial leaves SMS usable', (
+    tester,
+  ) async {
+    denyContacts = true;
+    await start(tester);
+    expect(ops('people'), isEmpty);
+    expect(ops('contactsOn'), isEmpty);
+    await button(tester, LucideIcons.settings);
+    await tap(tester, t('smsContactsOn'));
+    expect(ops('contactsOn'), hasLength(1));
+    expect(ops('people'), isEmpty);
+    await button(tester, LucideIcons.chevronLeft);
+    expect(find.text(number), findsOneWidget);
+  });
+
+  testWidgets('turning off contacts clears names immediately', (tester) async {
+    book[number] = {'name': 'Mara Ionescu'};
+    await start(tester);
+    await button(tester, LucideIcons.settings);
+    await tap(tester, t('smsContactsOn'));
+    await button(tester, LucideIcons.chevronLeft);
+    expect(find.text('Mara Ionescu'), findsOneWidget);
+    expect(ops('people').first.arguments['addresses'], [number]);
+    await button(tester, LucideIcons.settings);
+    await tap(tester, t('smsContactsOff'));
+    await button(tester, LucideIcons.chevronLeft);
+    expect(find.text(number), findsOneWidget);
+    expect(find.text('Mara Ionescu'), findsNothing);
+  });
+
+  testWidgets('revoked permission hides contact data on resume', (
+    tester,
+  ) async {
+    access['contacts'] = true;
+    book[number] = {'name': 'Mara Ionescu'};
+    await start(tester);
+    await tap(tester, 'Mara Ionescu');
+    expect(find.text(number), findsOneWidget);
+    access['contacts'] = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Mara Ionescu'), findsNothing);
+    expect(find.text(number), findsOneWidget);
+  });
+
+  testWidgets('pinning does not duplicate a thread or alter page cursor', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, number);
+    await button(tester, LucideIcons.settings);
+    await tap(tester, t('smsPin'));
+    await button(tester, LucideIcons.chevronLeft);
+    await button(tester, LucideIcons.chevronLeft);
+    expect(ops('pinned'), isNotEmpty);
+    expect(find.text(t('smsPinned')), findsOneWidget);
+    expect(find.text(number), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    await tap(tester, number);
+    await button(tester, LucideIcons.settings);
+    await tap(tester, t('smsUnpin'));
+    expect(ops('organize').last.arguments['action'], 'unpin');
+  });
+
+  testWidgets(
+    'quiet pinned thread appears before recent messages and only in inbox',
+    (tester) async {
+      access['contacts'] = true;
+      access['pins'] = [22];
+      const other = '+40700000001';
+      const third = '+40700000002';
+      pinned.add({
+        ...row(1, 'Ne vedem duminică!', 1, thread: 22),
+        'address': other,
+      });
+      rows.add({
+        ...row(2, 'Trimite-mi locația când ajungi.', 1, thread: 33),
+        'address': third,
+        'muted': true,
+      });
+      await tester.runAsync(() async {
+        book[other] = {
+          'name': 'Mara Ionescu',
+          'photo': unb64(await Portrait(6).avatar()),
+        };
+        book[number] = {
+          'name': 'Dan Pop',
+          'photo': unb64(await Portrait(17).avatar()),
+        };
+        book[third] = {
+          'name': 'Ioana Vasile',
+          'photo': unb64(await Portrait(28).avatar()),
+        };
+      });
+      await start(tester);
+      await tester.runAsync(() async {
+        for (final image in tester.widgetList<Image>(find.byType(Image))) {
+          await precacheImage(
+            image.image,
+            tester.element(find.byType(SmsView)),
+          );
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsNWidgets(3));
+      expect(
+        tester.getTopLeft(find.text('Mara Ionescu')).dy,
+        lessThan(tester.getTopLeft(find.text('Dan Pop')).dy),
+      );
+      expect(find.text(t('smsMuted')), findsOneWidget);
+      await expectGolden(tester, 'messenger', 'sms-people', Brightness.dark);
+      await tap(tester, t('smsSpam'));
+      expect(find.text('Mara Ionescu'), findsNothing);
+      expect(ops('pinned'), hasLength(1));
+    },
+  );
+
+  testWidgets('mute and Android channel settings target one sender', (
+    tester,
+  ) async {
+    access['channels'] = true;
+    await start(tester);
+    await tap(tester, number);
+    await button(tester, LucideIcons.settings);
+    await expectGolden(tester, 'messenger', 'sms-options', Brightness.dark);
+    await tap(tester, t('smsMute'));
+    expect(ops('organize').single.arguments, {
+      'thread': 11,
+      'address': number,
+      'action': 'mute',
+    });
+    expect(find.text(t('smsUnmute')), findsOneWidget);
+    await tap(tester, t('smsTone'));
+    expect(ops('channelSettings').single.arguments['address'], number);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, 420));
+    await tester.pumpAndSettle();
+    await tap(tester, t('smsUnmute'));
+    expect(ops('organize').last.arguments['action'], 'unmute');
+    expect(ops('send'), isEmpty);
+  });
+
+  testWidgets('contact editor delegates to Android without contact access', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, number);
+    await button(tester, LucideIcons.settings);
+    expect(find.text(t('smsTone')), findsNothing);
+    await tap(tester, t('smsAddContact'));
+    expect(ops('contactEditor').single.arguments['address'], number);
+    expect(ops('contactsOn'), isEmpty);
+  });
+
+  testWidgets('notification reply requires explicit review and confirmation', (
+    tester,
+  ) async {
+    intent = {'address': number, 'body': 'Da, ajung la 10.'};
+    await service.start(() {});
+    await start(tester);
+    expect(ops('send'), isEmpty);
+    await tap(tester, 'SIM 2');
+    await button(tester, LucideIcons.send);
+    expect(ops('send'), isEmpty);
+    await tap(tester, t('smsSend'));
+    expect(ops('send').single.arguments['address'], number);
+    expect(ops('send').single.arguments['body'], 'Da, ajung la 10.');
+    expect(ops('send').single.arguments['sim'], 43);
   });
 }

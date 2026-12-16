@@ -13,9 +13,9 @@ def validate(path):
     root = ET.parse(path).getroot()
     permissions = {child.get(ANDROID + "name") for child in root.findall("uses-permission")}
     for name in ("SEND_SMS", "READ_SMS", "RECEIVE_SMS", "WRITE_SMS", "RECEIVE_MMS",
-                 "RECEIVE_WAP_PUSH", "READ_PHONE_STATE"):
+                 "RECEIVE_WAP_PUSH", "READ_PHONE_STATE", "READ_CONTACTS"):
         assert "android.permission." + name in permissions, name
-    for name in ("CALL_PHONE", "READ_CONTACTS", "WRITE_CONTACTS", "READ_CALL_LOG"):
+    for name in ("CALL_PHONE", "WRITE_CONTACTS", "READ_CALL_LOG"):
         assert "android.permission." + name not in permissions, name
     app = root.find("application")
     assert app is not None

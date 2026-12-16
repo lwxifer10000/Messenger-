@@ -33,7 +33,9 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   };
   final scroll = ScrollController();
   SmsAccess? access;
-  List<SmsRow> rows = [];
+  List<SmsRow> rows = [], pins = [];
+  Map<String, SmsPerson> people = {};
+  bool muted = false;
   int? thread, selected;
   int generation = 0;
   bool busy = false, older = false, settings = false, discard = false;
@@ -106,6 +108,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
       request = null;
       setState(() {
         access = status;
+        if (!status.contacts) people = {};
         if (!status.sims.containsKey(selected)) {
           review = null;
           selected = draftId.isEmpty ? status.preferred : null;
@@ -123,12 +126,18 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
           }
         }
       });
-      if (thread == 0) return;
+      if (thread == 0) {
+        if (status.contacts) await resolvePeople(stamp, [address.text]);
+        return;
+      }
       if (inbox && folder == 'drafts') {
         try {
           final saved = await api.drafts(search.text);
           if (!mounted || generation != stamp) return;
           setState(() => drafts = saved);
+          if (status.contacts) {
+            await resolvePeople(stamp, saved.map((v) => v.address));
+          }
         } catch (_) {
           if (!mounted || generation != stamp) return;
           setState(() {
@@ -139,6 +148,12 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
         return;
       }
       final before = more && rows.isNotEmpty ? rows.last.id : 0;
+      final fixed = before > 0
+          ? pins
+          : (inbox && folder == 'inbox' && status.pins.isNotEmpty
+                ? await api.pinned(search.text)
+                : <SmsRow>[]);
+      if (!mounted || generation != stamp) return;
       final page = await api.list(
         thread ?? 0,
         before: before,
@@ -148,21 +163,47 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
       if (!mounted || generation != stamp) return;
       setState(() {
         rows = before > 0 ? [...rows, ...page] : page;
+        pins = fixed;
+        if (!inbox && rows.isNotEmpty) muted = rows.first.muted;
         older = page.length == NativeSms.page;
       });
+      if (status.contacts) {
+        await resolvePeople(
+          stamp,
+          inbox ? [...fixed, ...page].map((r) => r.address) : [address.text],
+          append: before > 0,
+        );
+      }
     } catch (_) {
       if (!mounted || generation != stamp) return;
       setState(() {
         rows = [];
         review = null;
         drafts = [];
+        people = {};
+        pins = [];
         access = null;
         issue = 'smsErr';
       });
     }
   }
 
+  Future<void> resolvePeople(
+    int stamp,
+    Iterable<String> numbers, {
+    bool append = false,
+  }) async {
+    final found = await api.people(numbers);
+    if (!mounted || stamp != generation || access?.contacts != true) return;
+    setState(() {
+      people = append ? {...people, ...found} : found;
+    });
+  }
+
   void reset() {
+    people = {};
+    pins = [];
+    muted = false;
     draftId = rule = '';
     thread = null;
     rows = [];
@@ -179,6 +220,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
       thread = row?.thread ?? 0;
       address.text = row?.address ?? '';
       rule = row?.rule ?? '';
+      muted = row?.muted ?? false;
       if (row == null) search.clear();
     });
     unawaited(refresh());
@@ -239,7 +281,10 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
 
   Future<void> pick() => action(() async {
     final value = await SimTools.channel.invokeMethod<String>('pickPhone');
-    if (mounted && value != null) address.text = normalizePhone(value) ?? '';
+    if (mounted && value != null) {
+      setState(() => address.text = normalizePhone(value) ?? '');
+      await refresh();
+    }
   }, 'simPickError');
 
   Future<void> prepare() => action(() async {
@@ -309,19 +354,114 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   Widget icon(LucideData data, String label, VoidCallback tap) =>
       RIconBtn(icon: data, label: t(label), onTap: busy ? null : tap);
 
+  Widget portrait(String number, bool unread) {
+    final c = context.rc;
+    final photo = people[number]?.photo;
+    final fallback = RIconFrame(
+      people.containsKey(number)
+          ? LucideIcons.users
+          : LucideIcons.messageCircle,
+      color: unread ? c.accent : c.text2,
+    );
+    if (photo == null || photo.isEmpty) return fallback;
+    return ClipOval(
+      child: Image.memory(
+        photo,
+        width: 40,
+        height: 40,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+      ),
+    );
+  }
+
+  Future<void> toggleContacts() => action(() async {
+    final enable = access?.contacts != true;
+    if (!enable) setState(() => people = {});
+    await api.request(enable ? 'contactsOn' : 'contactsOff');
+    if (!mounted) return;
+    await refresh();
+    if (mounted && enable && access?.contacts != true) {
+      setState(() => issue = 'smsContactsDenied');
+    }
+  }, 'smsContactsDenied');
+
+  List<Widget> threadOptions(SmsAccess status) {
+    final number = address.text;
+    final person = people[number];
+    final pinned = status.pins.contains(thread);
+    return [
+      RCard(
+        pad: true,
+        children: [
+          Row(
+            children: [
+              portrait(number, false),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RListName(
+                      person?.name ??
+                          (number.isEmpty ? t('smsUnknown') : number),
+                    ),
+                    RHint(person == null ? t('smsCarrier') : number),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      if (normalizePhone(number) != null)
+        RBtn(
+          text: t(person != null ? 'smsOpenContact' : 'smsAddContact'),
+          icon: LucideIcons.users,
+          kind: RBtnKind.ghost,
+          onTap: busy
+              ? null
+              : () => action(() => api.contactEditor(number), 'smsEditorError'),
+        ),
+      if (folder == 'inbox')
+        ruleButton(pinned ? 'unpin' : 'pin', pinned ? 'smsUnpin' : 'smsPin'),
+      if (number.trim().isNotEmpty &&
+          folder != 'blocked' &&
+          folder != 'spam') ...[
+        ruleButton(muted ? 'unmute' : 'mute', muted ? 'smsUnmute' : 'smsMute'),
+        if (status.channels)
+          RBtn(
+            text: t('smsTone'),
+            icon: LucideIcons.bell,
+            kind: RBtnKind.ghost,
+            onTap: busy
+                ? null
+                : () =>
+                      action(() => api.channelSettings(number), 'smsToneError'),
+          ),
+        RHint(t('smsToneHint')),
+      ],
+    ];
+  }
+
   Widget setup(SmsAccess? status) {
     final c = context.rc;
     return ListView(
       padding: const EdgeInsets.only(top: 16, bottom: 40),
       children: gapped(
         [
-          RCard(
-            pad: true,
-            children: [RLabel(t('smsSetup')), RHint(t('smsPurpose'))],
-          ),
-          RHint(t('smsPrivacy')),
-          RHint(t('smsCaution'), color: c.warn),
-          RHint(t('smsMms'), color: c.warn),
+          if (status?.ready == true && thread != null && thread! > 0)
+            ...threadOptions(status!)
+          else if (status?.ready != true)
+            RCard(
+              pad: true,
+              children: [RLabel(t('smsSetup')), RHint(t('smsPurpose'))],
+            ),
+          if (status?.ready != true) ...[
+            RHint(t('smsPrivacy')),
+            RHint(t('smsCaution'), color: c.warn),
+            RHint(t('smsMms'), color: c.warn),
+          ],
           if (status != null && !status.available)
             RHint(t('smsUnavailable'))
           else if (status != null && !status.role)
@@ -333,10 +473,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
             ),
           if (status?.ready == true) ...[
             if (thread != null && thread! > 0 && body.text.isEmpty) ...[
-              RCard(
-                pad: true,
-                children: [RLabel(address.text), RHint(t('smsRulesHint'))],
-              ),
+              RHint(t('smsRulesHint')),
               if (folder == 'archive')
                 ruleButton('restore', 'smsRestore')
               else if (folder == 'inbox')
@@ -366,6 +503,15 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
               ],
             ),
             RHint(t('smsFilterHint')),
+            RLabel(t('smsContacts')),
+            RHint(t('smsContactsHint')),
+            RBtn(
+              text: t(status.contacts ? 'smsContactsOff' : 'smsContactsOn'),
+              kind: RBtnKind.ghost,
+              onTap: busy ? null : toggleContacts,
+            ),
+            RHint(t('smsReplyHint')),
+            RHint(t('smsMms'), color: c.warn),
             RHint(t('smsStatusHint')),
             if (!status.phone) ...[
               RHint(t('smsSimHint')),
@@ -436,6 +582,8 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     generation++;
     setState(() {
       rows = [];
+      pins = [];
+      people = {};
       drafts = [];
       older = false;
     });
@@ -464,7 +612,10 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   Future<void> organize(String op) => action(() async {
     await api.organize(op, thread ?? 0, address.text);
     if (!mounted) return;
-    if (op.startsWith('filter')) {
+    if (const {'pin', 'unpin', 'mute', 'unmute'}.contains(op)) {
+      if (op == 'mute' || op == 'unmute') setState(() => muted = op == 'mute');
+      await refresh();
+    } else if (op.startsWith('filter')) {
       await refresh();
     } else {
       switchFolder('inbox');
@@ -500,6 +651,9 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
       selected = access!.sims.containsKey(saved.sim) ? saved.sim : null;
       if (selected == null) issue = 'smsNoSim';
     });
+    if (access?.contacts == true) {
+      unawaited(resolvePeople(generation, [saved.address]));
+    }
   }
 
   Widget folderControls() => Padding(
@@ -574,7 +728,8 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     RListName(
-                      draft.address.isEmpty ? t('smsNew') : draft.address,
+                      people[draft.address]?.name ??
+                          (draft.address.isEmpty ? t('smsNew') : draft.address),
                     ),
                     Text(
                       draft.body,
@@ -603,7 +758,9 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
           ..sort((a, b) => b.value.compareTo(a.value));
     final first = <int, SmsRow>{};
     final unread = <int, int>{};
-    for (final m in rows) {
+    final seen = <int>{};
+    for (final m in [...pins, ...rows]) {
+      if (!seen.add(m.id)) continue;
       first.putIfAbsent(m.thread, () => m);
       if (m.unread) unread[m.thread] = (unread[m.thread] ?? 0) + 1;
     }
@@ -638,16 +795,14 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
         return RListRow(
           onTap: busy ? null : () => open(row),
           children: [
-            RIconFrame(
-              LucideIcons.messageCircle,
-              color: count > 0 ? c.accent : c.text2,
-            ),
+            portrait(row.address, count > 0),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   RListName(
-                    row.address.isEmpty ? t('smsUnknown') : row.address,
+                    people[row.address]?.name ??
+                        (row.address.isEmpty ? t('smsUnknown') : row.address),
                   ),
                   Text(
                     row.body,
@@ -665,6 +820,16 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
                   formatChatTime(row.time),
                   style: rs(context, RipploText.sub, c.text2),
                 ),
+                if (folder == 'inbox' && access!.pins.contains(row.thread))
+                  Text(
+                    t('smsPinned'),
+                    style: rs(context, RipploText.sub, c.accent),
+                  ),
+                if (row.muted)
+                  Text(
+                    t('smsMuted'),
+                    style: rs(context, RipploText.sub, c.text2),
+                  ),
                 if (count > 0) RBadge('$count'),
               ],
             ),
@@ -748,6 +913,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
                           controller: address,
                           enabled: !busy,
                           hint: t('simNumber'),
+                          onChanged: (_) => setState(() => people = {}),
                           keyboardType: TextInputType.phone,
                           maxLength: 64,
                         ),
@@ -885,19 +1051,26 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
                 RHdr(
                   children: [
                     icon(LucideIcons.chevronLeft, 'back', back),
+                    if (inThread && people.containsKey(address.text))
+                      portrait(address.text, false),
                     if (inThread)
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             RListName(
-                              thread == 0
-                                  ? t('smsNew')
-                                  : address.text.isEmpty
-                                  ? t('smsUnknown')
-                                  : address.text,
+                              people[address.text]?.name ??
+                                  (thread == 0
+                                      ? t('smsNew')
+                                      : address.text.isEmpty
+                                      ? t('smsUnknown')
+                                      : address.text),
                             ),
-                            RHint(t('smsCarrier')),
+                            RHint(
+                              people.containsKey(address.text)
+                                  ? address.text
+                                  : t('smsCarrier'),
+                            ),
                           ],
                         ),
                       )
