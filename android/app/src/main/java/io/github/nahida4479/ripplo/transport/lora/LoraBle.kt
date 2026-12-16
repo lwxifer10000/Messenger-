@@ -13,9 +13,8 @@ import android.os.Build
 import io.github.nahida4479.ripplo.platform.Diag
 import java.io.IOException
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
+import io.github.nahida4479.ripplo.transport.lora.RadioGatt.Op
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal object LoraBle {
@@ -55,9 +54,7 @@ internal object LoraBle {
         private val queued = AtomicBoolean(false)
         private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "ripplo-lora-ble").apply { isDaemon = true } }
 
-        @Volatile private var latch: CountDownLatch? = null
-        @Volatile private var status = -1
-        @Volatile private var data = ByteArray(0)
+        private val operations = RadioGatt()
         @Volatile private var ready = false
         @Volatile private var gatt: BluetoothGatt? = null
         private var toRadio: BluetoothGattCharacteristic? = null
@@ -72,21 +69,21 @@ internal object LoraBle {
                 name = dev.name ?: address
             } catch (ignored: Exception) {
             }
-            run(end) {
+            run(Op.CONNECT, end) {
                 gatt = dev.connectGatt(ctx, false, this, BluetoothDevice.TRANSPORT_LE)
                 gatt != null
             }
             val g = gatt!!
             Diag.i("lora ble gatt connected $address")
-            run(end) { g.requestMtu(512) }
+            run(Op.MTU, end) { g.requestMtu(512) }
             Diag.i("lora ble mtu done, bond=${dev.bondState}")
             while (dev.bondState == BluetoothDevice.BOND_BONDING && android.os.SystemClock.elapsedRealtime() < end) Thread.sleep(200)
-            run(end) { g.discoverServices() }
+            run(Op.SERVICES, end) { g.discoverServices() }
             Diag.i("lora ble services discovered: ${g.services.size}")
             if (g.getService(SERVICE) == null) {
                 Diag.i("lora ble meshtastic service not in cache, refreshing")
                 refreshCache(g)
-                run(end) { g.discoverServices() }
+                run(Op.SERVICES, end) { g.discoverServices() }
             }
             val svc = g.getService(SERVICE) ?: throw IOException(
                 "meshtastic service missing, device offers: " +
@@ -98,12 +95,13 @@ internal object LoraBle {
             val fn = svc.getCharacteristic(FROM_NUM) ?: throw IOException("fromNum missing")
             val cccd = fn.getDescriptor(CCCD) ?: throw IOException("fromNum cccd missing")
             if (!g.setCharacteristicNotification(fn, true)) throw IOException("notify failed")
-            run(end) {
+            run(Op.NOTIFY, end) {
                 cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                 g.writeDescriptor(cccd)
             }
             Diag.i("lora ble notifications enabled")
             ready = true
+            operations.ensureOpen()
             Diag.i("lora ble ready $address")
             notified()
         }
@@ -117,34 +115,25 @@ internal object LoraBle {
             }
         }
 
-        private fun run(end: Long, start: () -> Boolean) {
+        private fun run(op: Op, end: Long, start: () -> Boolean): ByteArray? {
             synchronized(lock) {
                 while (true) {
-                    val l = CountDownLatch(1)
-                    latch = l
-                    status = -1
+                    if (android.os.SystemClock.elapsedRealtime() >= end) throw IOException("gatt timeout")
+                    val request = operations.begin(op)
                     if (!start()) throw IOException("gatt busy")
-                    val left = end - android.os.SystemClock.elapsedRealtime()
-                    if (left <= 0 || !l.await(left, TimeUnit.MILLISECONDS)) throw IOException("gatt timeout")
-                    val s = status
-                    if (s == BluetoothGatt.GATT_SUCCESS) return@synchronized
-                    if ((s == 5 || s == 15) && end - android.os.SystemClock.elapsedRealtime() > 500) {
-                        Diag.i("lora ble gatt status $s (pairing in progress?), retrying")
+                    val status = operations.await(request, end - android.os.SystemClock.elapsedRealtime())
+                    if (status == BluetoothGatt.GATT_SUCCESS) return request.bytes
+                    if ((status == 5 || status == 15) && end - android.os.SystemClock.elapsedRealtime() > 500) {
                         Thread.sleep(500)
                         continue
                     }
-                    throw IOException("gatt status $s")
+                    throw IOException("gatt status $status")
                 }
             }
         }
 
-        private fun finish(s: Int) {
-            status = s
-            latch?.countDown()
-        }
-
         private fun notified() {
-            if (closed.get() || !queued.compareAndSet(false, true)) return
+            if (!ready || closed.get() || !queued.compareAndSet(false, true)) return
             try {
                 worker.execute {
                     queued.set(false)
@@ -159,10 +148,10 @@ internal object LoraBle {
                 while (!closed.get()) {
                     val fr = fromRadio ?: return
                     val g = gatt ?: return
-                    data = ByteArray(0)
-                    run(android.os.SystemClock.elapsedRealtime() + 5000L) { g.readCharacteristic(fr) }
-                    val d = data
-                    if (d.isEmpty()) return
+                    val d = run(Op.READ, android.os.SystemClock.elapsedRealtime() + 5000L) {
+                        g.readCharacteristic(fr)
+                    } ?: return
+                    if (d.isEmpty() || closed.get()) return
                     listener.onFromRadio(d)
                 }
             } catch (e: Exception) {
@@ -179,7 +168,7 @@ internal object LoraBle {
             val c = toRadio
             val g = gatt
             if (closed.get() || c == null || g == null) throw IOException("closed")
-            run(android.os.SystemClock.elapsedRealtime() + 5000L) {
+            run(Op.WRITE, android.os.SystemClock.elapsedRealtime() + 5000L) {
                 c.value = message
                 c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
                 g.writeCharacteristic(c)
@@ -191,6 +180,7 @@ internal object LoraBle {
         }
 
         private fun release() {
+            operations.close()
             try {
                 gatt?.disconnect()
             } catch (ignored: Exception) {
@@ -204,10 +194,10 @@ internal object LoraBle {
 
         override fun onConnectionStateChange(g: BluetoothGatt, st: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED && st == BluetoothGatt.GATT_SUCCESS) {
-                finish(0)
+                operations.finish(Op.CONNECT, 0)
                 return
             }
-            finish(-1)
+            operations.close()
             Diag.i("lora ble connection state $newState status=$st")
             if (ready && closed.compareAndSet(false, true)) {
                 Diag.i("lora ble closed $address status=$st")
@@ -216,17 +206,24 @@ internal object LoraBle {
             }
         }
 
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, st: Int) = finish(st)
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, st: Int) = operations.finish(Op.MTU, st)
 
-        override fun onServicesDiscovered(g: BluetoothGatt, st: Int) = finish(st)
+        override fun onServicesDiscovered(g: BluetoothGatt, st: Int) = operations.finish(Op.SERVICES, st)
 
-        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) = finish(st)
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) {
+            if (d.uuid == CCCD && d.characteristic.uuid == FROM_NUM) operations.finish(Op.NOTIFY, st)
+        }
 
-        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) = finish(st)
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) {
+            if (c.uuid == TO_RADIO) operations.finish(Op.WRITE, st)
+        }
 
         override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) {
-            data = c.value ?: ByteArray(0)
-            finish(st)
+            if (c.uuid == FROM_RADIO) operations.finish(Op.READ, st, c.value?.copyOf())
+        }
+
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            if (c.uuid == FROM_RADIO) operations.finish(Op.READ, status, value.copyOf())
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {

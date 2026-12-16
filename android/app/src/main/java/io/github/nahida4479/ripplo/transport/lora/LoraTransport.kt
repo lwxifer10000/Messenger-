@@ -255,7 +255,8 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
                         "usb_missing", "usb_busy" -> e.message!!
                         "bluetooth off" -> "bluetooth_off"
                         "bluetooth permission missing" -> "ble_permission"
-                        else -> "radio_connect_failed"
+                        else -> if (found.link == "ble") scan.bluetoothIssue() ?: "radio_connect_failed"
+                            else "radio_connect_failed"
                     }
                     if (lastError == "usb_permission" && selected == found.id) {
                         prefs.edit().remove("own").remove("ownName").apply()
@@ -379,7 +380,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             if (current(generation)) {
                 val reason = when {
                     s.timedOut -> "radio_handshake_timeout"
-                    connected && wasBle -> scan.bluetoothIssue() ?: "radio_dropped"
+                    wasBle -> scan.bluetoothIssue() ?: if (connected) "radio_dropped" else "radio_connect_failed"
                     connected -> "radio_dropped"
                     lastError.isNotEmpty() -> lastError
                     else -> "radio_connect_failed"

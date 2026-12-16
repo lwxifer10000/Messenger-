@@ -25,6 +25,7 @@ internal class RadioRecovery {
     }
     private val intervals = longArrayOf(15, 30, 60, 120, 300)
     private var streak = 0
+    private var delayIndex = 0
     private var connectedAt: Long? = null
     private var lastProblem = ""
     private var interrupted = 0
@@ -79,6 +80,7 @@ internal class RadioRecovery {
         lastProblem = ""
         lastProblemAt = 0L
         streak = 0
+        delayIndex = 0
         interrupted = 0
         reconnects = 0
         lostLink = false
@@ -111,7 +113,10 @@ internal class RadioRecovery {
             interrupted++
             lostLink = true
             // A flapping station should not get the shortest delay indefinitely.
-            if (now - it >= 60_000L) streak = 0
+            if (now - it >= 60_000L) {
+                streak = 0
+                delayIndex = 0
+            }
         }
         connectedAt = null
         lastProblem = reason
@@ -121,8 +126,12 @@ internal class RadioRecovery {
         checkAfter = now + 5000L
         baseSeconds = when (reason) {
             "radio_busy", "ble_permission", "bluetooth_off" -> 300L
-            else -> intervals[streak.coerceAtMost(intervals.lastIndex)]
+            else -> intervals[delayIndex]
         }
+        // Waiting for the phone adapter is not a failed attempt at the station.
+        // On restoration, start at the current power profile's minimum delay.
+        delayIndex = if (reason == "bluetooth_off" || reason == "ble_permission") 0
+            else (delayIndex + 1).coerceAtMost(intervals.lastIndex)
         if (streak < Int.MAX_VALUE) streak++
         retryAt = deadline()
         revision = tickets.incrementAndGet()

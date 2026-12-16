@@ -27,6 +27,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import io.github.nahida4479.ripplo.mesh.PowerPolicy
 import android.os.ParcelUuid
 import io.github.nahida4479.ripplo.mesh.Awaiter
 import io.github.nahida4479.ripplo.mesh.MeshEngine
@@ -74,8 +76,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     @Volatile private var nonce = newNonce()
     private val inboundSock = ConcurrentHashMap<String, StreamLink>()
     private val codedAdv = CodedAdvertiser()
-    @Volatile private var lastHitAt = 0L
-    @Volatile private var lastScanStart = 0L
+    private val scanPlan = BleScanPlan()
     @Volatile private var lastAdvStart = 0L
     @Volatile private var forceNode: String? = null
     @Volatile private var boostCoded = false
@@ -127,21 +128,24 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     }
 
     override fun stopImpl() {
-        try { scanner?.stopScan(scanCb) } catch (ignored: Exception) { }
-        try { scanner?.stopScan(codedScanCb) } catch (ignored: Exception) { }
+        synchronized(scanLock) {
+            main.removeCallbacksAndMessages(null)
+            restartPending = false
+            boostCoded = false
+            stopScans()
+        }
         try { advertiser?.stopAdvertising(advCb) } catch (ignored: Exception) { }
         codedAdv.stop(advertiser)
         hits.clear()
         fails.clear()
         since.clear()
-        scanner = null
         advertiser = null
         val all = synchronized(mine) { mine.toTypedArray() }
         for (l in all) l.close()
         try { server?.close() } catch (ignored: Exception) { }
         server = null
         l2cap.stop()
-        synchronized(active) { active.clear() }
+        synchronized(active) { active.clear(); attempts.clear() }
     }
 
     override fun forceConnect(node: String, option: String): Boolean {
@@ -159,8 +163,8 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             Diag.stage("ble", node, "scanning", (if (asked) "asked the other phone to advertise, " else "") + "restarting scan, waiting for a $phy hit")
             boostCoded = coded
             restartScan()
-            val end = System.currentTimeMillis() + 15000
-            while (!hasHit(coded) && System.currentTimeMillis() < end && running && engine.forcing()) {
+            val end = SystemClock.elapsedRealtime() + 15000
+            while (!hasHit(coded) && SystemClock.elapsedRealtime() < end && running && engine.forcing()) {
                 try { Thread.sleep(500) } catch (e: InterruptedException) { break }
             }
             if (coded) {
@@ -171,8 +175,8 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             }
         }
         if (hasHit(coded)) {
-            val settle = System.currentTimeMillis() + 3000
-            while (!freeHit(coded) && System.currentTimeMillis() < settle && running) {
+            val settle = SystemClock.elapsedRealtime() + 3000
+            while (!freeHit(coded) && SystemClock.elapsedRealtime() < settle && running) {
                 try { Thread.sleep(200) } catch (e: InterruptedException) { break }
             }
             if (freeHit(coded)) {
@@ -193,7 +197,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     }
 
     private fun freeHit(coded: Boolean): Boolean {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         for (h in hits.values) {
             if (now - h.at > 20000 || h.isCoded != coded) continue
             synchronized(active) { if (!active.contains(h.device.address)) return true }
@@ -202,7 +206,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     }
 
     private fun hasHit(coded: Boolean): Boolean {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         return hits.values.any { now - it.at <= 20000 && it.isCoded == coded }
     }
 
@@ -214,7 +218,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     }
 
     private fun connectHits(coded: Boolean): Int {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         var started = 0
         val want = forceNode
         val mapped = want != null && hits.values.any { want == addrNode[it.device.address] }
@@ -232,7 +236,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
 
     override fun rescan() {
         if (adapter?.isEnabled != true || engine.forcing()) return
-        if (System.currentTimeMillis() - lastScanStart > 10000) restartScan()
+        if (scanPlan.canRescan(SystemClock.elapsedRealtime())) restartScan()
     }
 
     override fun tickImpl() {
@@ -241,9 +245,10 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             stop()
             return
         }
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         if (server != null && serverLinks.isEmpty() && engine.neighbors().isEmpty() && now - lastAdvStart > 120000) restartAdvertising()
-        if (now - lastScanStart > 300000 || (now - lastHit() > 45000 && now - lastScanStart > 20000)) restartScan()
+        val power = engine.power
+        if (!boostCoded && scanPlan.refresh(now, power.lowPowerScan(), power.effective() == PowerPolicy.SAVER)) restartScan()
     }
 
     override fun probe() {
@@ -257,8 +262,6 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         }, 6000)
     }
 
-    private fun lastHit(): Long = if (lastHitAt == 0L) lastScanStart else lastHitAt
-
     private fun restartAdvertising() {
         if (!running || server == null) return
         nonce = newNonce()
@@ -270,17 +273,41 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     private val scanLock = Any()
     @Volatile private var restartPending = false
     private val restartRun = Runnable {
-        restartPending = false
-        if (!running || adapter == null) return@Runnable
-        try { startScan() } catch (e: Exception) { Diag.w("ble re-scan failed $e") }
+        synchronized(scanLock) {
+            restartPending = false
+            if (!running || adapter == null) return@Runnable
+            // A second Android callback may have extended the cooldown.
+            if (scanPlan.delay(SystemClock.elapsedRealtime()) > 0) {
+                restartScan()
+                return@Runnable
+            }
+            try { startScan() } catch (e: Exception) {
+                Diag.w("ble re-scan failed $e")
+                scanFailed(false)
+            }
+        }
     }
 
-    private fun restartScan(delayMs: Long = 0L) {
-        if (!running || adapter == null) return
-        if (restartPending) return
-        restartPending = true
-        val wait = max(delayMs, 2500L - (System.currentTimeMillis() - lastScanStart))
-        main.postDelayed(restartRun, max(0L, wait))
+    private fun restartScan() {
+        synchronized(scanLock) {
+            if (!running || adapter == null || restartPending) return
+            restartPending = main.postDelayed(restartRun, scanPlan.delay(SystemClock.elapsedRealtime()))
+        }
+    }
+
+    private fun scanFailed(throttled: Boolean) {
+        scanPlan.failure(SystemClock.elapsedRealtime(), throttled)
+        restartScan()
+    }
+
+    private fun stopScans() {
+        val standard = scanCb
+        val coded = codedScanCb
+        scanCb = null
+        codedScanCb = null
+        if (standard != null) try { scanner?.stopScan(standard) } catch (_: Exception) { }
+        if (coded != null) try { scanner?.stopScan(coded) } catch (_: Exception) { }
+        scanner = null
     }
 
     private fun openServer() {
@@ -300,7 +327,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     }
 
     private fun startAdvertise() {
-        lastAdvStart = System.currentTimeMillis()
+        lastAdvStart = SystemClock.elapsedRealtime()
         val adv = adapter!!.bluetoothLeAdvertiser
         advertiser = adv
         if (adv == null) return
@@ -320,30 +347,37 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     }
 
     private fun startScan() = synchronized(scanLock) {
-        lastScanStart = System.currentTimeMillis()
+        stopScans()
+        val low = engine.power.lowPowerScan()
+        scanPlan.start(SystemClock.elapsedRealtime(), low)
         val sc = adapter?.bluetoothLeScanner
+        if (sc == null) {
+            scanFailed(false)
+            return@synchronized
+        }
         scanner = sc
-        if (sc == null) return@synchronized
-        try { sc.stopScan(scanCb) } catch (ignored: Exception) { }
-        try { sc.stopScan(codedScanCb) } catch (ignored: Exception) { }
+        val standard = ScanCb(false)
+        scanCb = standard
         val f = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
         val boost = boostCoded
-        val mode = if (boost) ScanSettings.SCAN_MODE_LOW_LATENCY else if (engine.power.lowPowerScan()) ScanSettings.SCAN_MODE_LOW_POWER else ScanSettings.SCAN_MODE_BALANCED
+        val mode = if (boost) ScanSettings.SCAN_MODE_LOW_LATENCY else if (low) ScanSettings.SCAN_MODE_LOW_POWER else ScanSettings.SCAN_MODE_BALANCED
         val coded = Build.VERSION.SDK_INT >= 26 && codedOn()
         val b = ScanSettings.Builder().setScanMode(mode)
         if (coded && !separateCoded) b.setLegacy(false).setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
         try {
-            sc.startScan(listOf(f), b.build(), scanCb)
+            sc.startScan(listOf(f), b.build(), standard)
         } catch (e: Exception) {
             Diag.w("ble scan start failed $e")
-            restartScan(8000)
+            scanFailed(false)
             return@synchronized
         }
         var dedicated = false
         if (coded && separateCoded) {
             try {
                 val cs = ScanSettings.Builder().setScanMode(mode).setLegacy(false).setPhy(BluetoothDevice.PHY_LE_CODED).build()
-                sc.startScan(listOf(f), cs, codedScanCb)
+                val extra = ScanCb(true)
+                codedScanCb = extra
+                sc.startScan(listOf(f), cs, extra)
                 dedicated = true
             } catch (e: Exception) {
                 Diag.w("ble dedicated coded scan failed $e")
@@ -366,26 +400,31 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         }
     }
 
-    private val scanCb = ScanCb(false)
-    private val codedScanCb = ScanCb(true)
+    @Volatile private var scanCb: ScanCb? = null
+    @Volatile private var codedScanCb: ScanCb? = null
 
     private inner class ScanCb(val dedicated: Boolean) : ScanCallback() {
-        override fun onScanFailed(errorCode: Int) {
+        private fun current() = if (dedicated) codedScanCb === this else scanCb === this
+
+        override fun onScanFailed(errorCode: Int) = synchronized(scanLock) {
+            if (!current()) return@synchronized
             Diag.w("ble scan failed $errorCode dedicated=$dedicated")
             Diag.stage("ble", "", "failed", "scan errorCode=$errorCode")
-            if (errorCode == SCAN_FAILED_ALREADY_STARTED) return
+            if (errorCode == SCAN_FAILED_ALREADY_STARTED) return@synchronized
             if (dedicated && separateCoded) separateCoded = false
-            restartScan(8000)
+            // SCAN_FAILED_SCANNING_TOO_FREQUENTLY (also returned on older Android).
+            scanFailed(errorCode == 6)
         }
 
         override fun onScanResult(callbackType: Int, result: ScanResult?) {
-            val d = result!!.device
+            if (!running || !current() || result == null) return
+            val d = result.device
             val a = d.address
             val phy = if (Build.VERSION.SDK_INT >= 26) result.primaryPhy else BluetoothDevice.PHY_LE_1M
             val coded = Build.VERSION.SDK_INT >= 26 && phy == BluetoothDevice.PHY_LE_CODED
             Diag.i("ble scan hit " + a + (if (coded) " coded" else ""))
-            val now = System.currentTimeMillis()
-            lastHitAt = now
+            val now = SystemClock.elapsedRealtime()
+            scanPlan.hit(now)
             val key = a + (if (coded) "/c" else "/1")
             val prev = hits[key]
             if (prev == null || now - prev.at > 30000) since[a] = now
@@ -427,7 +466,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
                 mtus.remove(a)
                 serverLinks.remove(a)?.close()
                 main.postDelayed({
-                    if (mine.isEmpty() && System.currentTimeMillis() - lastAdvStart > 20000) restartAdvertising()
+                    if (mine.isEmpty() && SystemClock.elapsedRealtime() - lastAdvStart > 20000) restartAdvertising()
                 }, 1500)
             }
         }
