@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter/services.dart';
 
 import '../util/byte_encoding.dart';
+import 'meshtastic.dart';
 
 typedef Unsub = void Function();
 
@@ -125,9 +126,11 @@ class RadioNode {
 
 @immutable
 class LoraInfo {
+  final RadioSnapshot? radio;
   final List<RadioNode> nodes;
   final int? radioHops;
   const LoraInfo({
+    this.radio,
     this.nodes = const [],
     this.radioHops,
     required this.state,
@@ -140,6 +143,9 @@ class LoraInfo {
   });
 
   factory LoraInfo.fromJson(Map m) => LoraInfo(
+    radio: m['meshtastic'] is Map
+        ? RadioSnapshot(m['meshtastic'] as Map)
+        : null,
     nodes: RadioNode.parse(m['nodeTimes']),
     radioHops: switch (m['radioHops']) {
       final int v when v >= 0 && v <= 7 => v,
@@ -273,7 +279,7 @@ Map<String, Object?> _inbound(Map<String, Object?> e) => {
   'from': e['from'],
 };
 
-class MeshBridge implements Mesh {
+class MeshBridge implements Mesh, TextRadio {
   MeshBridge({MethodChannel? channel, EventChannel? events})
     : _ch = channel ?? const MethodChannel('ripplo/mesh', JSONMethodCodec()),
       _events =
@@ -497,6 +503,21 @@ class MeshBridge implements Mesh {
     } catch (_) {
       return [];
     }
+  }
+
+  @override
+  Future<void> sendRadioText(
+    String session,
+    int channel,
+    int to,
+    String text,
+  ) async {
+    await _call('meshtasticText', {
+      'session': session,
+      'channel': '$channel',
+      'to': '$to',
+      'text': text,
+    });
   }
 
   @override

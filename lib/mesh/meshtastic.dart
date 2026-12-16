@@ -1,0 +1,99 @@
+import 'dart:convert';
+
+const broadcast = 0xffffffff;
+const radioTextLimit = 200;
+int radioBytes(String text) => utf8.encode(text.trim()).length;
+String radioId(int node) => '!${node.toRadixString(16).padLeft(8, '0')}';
+
+abstract interface class TextRadio {
+  Future<void> sendRadioText(String session, int channel, int to, String text);
+}
+
+class MeshChannel {
+  const MeshChannel(this.index, this.name, this.primary, this.uplink);
+  final int index;
+  final String name;
+  final bool primary;
+  final bool uplink;
+  String get label => '#$index${name.isEmpty ? '' : ' · $name'}';
+}
+
+class MeshNode {
+  MeshNode(this.id, Map m)
+    : name = m['name'] is String ? m['name'] as String : '',
+      battery = m['battery'] as int?,
+      voltage = m['voltage'] as num?,
+      utilization = m['utilization'] as num?,
+      airTx = m['airTx'] as num?,
+      snr = m['snr'] as num?,
+      rssi = m['rssi'] as int?,
+      hops = m['hops'] as int?;
+  final int id;
+  final String name;
+  final num? voltage, utilization, airTx, snr;
+  final int? battery, rssi, hops;
+  String get label => name.isEmpty ? radioId(id) : '$name · ${radioId(id)}';
+}
+
+class RadioLine {
+  RadioLine(Map m)
+    : from = m['from'] as int,
+      to = m['to'] as int,
+      channel = m['channel'] as int,
+      text = m['text'] as String,
+      state = m['state'] as String,
+      time = DateTime.fromMillisecondsSinceEpoch(m['time'] as int);
+  final int from, to, channel;
+  final String text, state;
+  final DateTime time;
+  bool matches(int selected, int peer, int self) {
+    if (channel != selected) return false;
+    if (peer == broadcast) return to == broadcast;
+    return (from == peer && to == self) || (from == self && to == peer);
+  }
+}
+
+class RadioSnapshot {
+  RadioSnapshot(Map raw)
+    : session = raw['session'] as String,
+      self = raw['self'] as int,
+      enabled = raw['enabled'] == true {
+    final details = raw['nodes'];
+    if (details is Map) {
+      for (final entry in details.entries) {
+        final node = int.tryParse(entry.key.toString());
+        if (node != null &&
+            node > 0 &&
+            node < broadcast &&
+            entry.value is Map) {
+          nodes[node] = MeshNode(node, entry.value as Map);
+        }
+      }
+    }
+    for (final c in (raw['channels'] as List).whereType<Map>()) {
+      final i = c['index'];
+      if (i is int && i >= 0 && i < 8) {
+        channels.add(
+          MeshChannel(
+            i,
+            c['name'] as String,
+            c['primary'] == true,
+            c['uplink'] == true,
+          ),
+        );
+      }
+    }
+    if (enabled) {
+      messages.addAll(
+        (raw['messages'] as List).whereType<Map>().map(RadioLine.new),
+      );
+    }
+  }
+
+  final String session;
+  final int self;
+  final bool enabled;
+  final nodes = <int, MeshNode>{};
+  final channels = <MeshChannel>[];
+  final messages = <RadioLine>[];
+}

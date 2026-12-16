@@ -20,11 +20,22 @@ internal object LoraProto {
     class Field(val num: Int, val wire: Int, val value: Long, val bytes: ByteArray)
 
     sealed class In
-    class InPacket(val from: Long, val port: Int, val payload: ByteArray) : In()
+    const val PORT_TEXT = 1
+    const val PORT_USER = 4
+    const val PORT_ROUTING = 5
+    const val PORT_TELEMETRY = 67
+    const val MAX_TEXT_BYTES = 200
+
+    class InPacket(val from: Long, val port: Int, val payload: ByteArray,
+        val to: Long, val channel: Int, val id: Long, val snr: Float?, val rssi: Int?,
+        val viaMqtt: Boolean, val requestId: Long, val received: Long) : In()
+    class InChannel(val index: Int, val role: Int, val name: String, val uplink: Boolean) : In()
+    class Metrics(val battery: Int?, val voltage: Float?, val utilization: Float?, val airTx: Float?)
     class InMyNode(val num: Long) : In()
     class InLora(val raw: ByteArray) : In()
     class InDone(val id: Long) : In()
-    class InNode(val num: Long, val lastHeard: Long, val viaMqtt: Boolean) : In()
+    class InNode(val num: Long, val lastHeard: Long, val viaMqtt: Boolean,
+        val name: String, val snr: Float?, val metrics: Metrics?, val hops: Int?) : In()
 
     private class Reader(val b: ByteArray) {
         var i = 0
@@ -35,6 +46,7 @@ internal object LoraProto {
             while (true) {
                 if (i >= b.size || s > 63) throw IllegalArgumentException("varint")
                 val x = b[i++].toInt() and 0xFF
+                require(s != 63 || x <= 1) { "varint overflow" }
                 r = r or ((x and 0x7F).toLong() shl s)
                 if (x < 0x80) return r
                 s += 7
@@ -98,6 +110,7 @@ internal object LoraProto {
         val out = ArrayList<Field>()
         while (r.i < b.size) {
             val key = r.varint()
+            require(key in 8..0xffffffffL) { "invalid field" }
             val num = (key ushr 3).toInt()
             when ((key and 7).toInt()) {
                 0 -> out.add(Field(num, 0, r.varint(), EMPTY))
@@ -184,6 +197,45 @@ internal object LoraProto {
 
     fun passkey(admin: ByteArray): ByteArray? = fields(admin).firstOrNull { it.num == ADMIN_PASSKEY && it.wire == 2 }?.bytes
 
+    fun textPacket(channel: Int, to: Long, id: Long, text: String, hops: Int): ByteArray {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        require(channel in 0..7 && to in 1..BROADCAST && id in 1..BROADCAST && hops in 0..7)
+        require(text.isNotBlank() && bytes.size <= MAX_TEXT_BYTES && !text.contains(0.toChar()))
+        val packet = Writer()
+        packet.f32(2, to)
+        packet.v(3, channel.toLong())
+        packet.b(4, data(PORT_TEXT, bytes, false))
+        packet.f32(6, id)
+        if (hops > 0) packet.v(9, hops.toLong())
+        if (to != BROADCAST) packet.v(10, 1)
+        return Writer().apply { b(1, packet.out()) }.out()
+    }
+
+    private fun List<Field>.number(n: Int, wire: Int = 0) =
+        firstOrNull { it.num == n && it.wire == wire }?.value
+    private fun List<Field>.blob(n: Int) = firstOrNull { it.num == n && it.wire == 2 }?.bytes
+    private fun List<Field>.float(n: Int) =
+        number(n, 5)?.let { Float.fromBits(it.toInt()) }?.takeIf { it.isFinite() }
+
+    private fun label(bytes: ByteArray?): String = bytes?.toString(Charsets.UTF_8)
+        ?.filterNot { it.isISOControl() || it.code in 0x202a..0x202e || it.code in 0x2066..0x2069 }
+        ?.trim()?.take(48) ?: ""
+
+    fun userName(bytes: ByteArray): String {
+        val user = fields(bytes)
+        return label(user.blob(2)).ifEmpty { label(user.blob(3)) }
+    }
+
+    private fun metrics(bytes: ByteArray): Metrics {
+        val m = fields(bytes)
+        return Metrics(m.number(1)?.takeIf { it in 0..101 }?.toInt(),
+            m.float(2)?.takeIf { it in 0f..100f }, m.float(3)?.takeIf { it in 0f..100f },
+            m.float(4)?.takeIf { it in 0f..100f })
+    }
+
+    fun telemetry(bytes: ByteArray): Metrics? = fields(bytes).blob(2)?.let { metrics(it) }
+    fun routingError(bytes: ByteArray): Long? = fields(bytes).number(3)
+
     fun parse(b: ByteArray): In? {
         for (f in fields(b)) {
             when {
@@ -201,7 +253,17 @@ internal object LoraProto {
                     val num = n.firstOrNull { it.num == 1 && it.wire == 0 }?.value ?: return null
                     val heard = n.firstOrNull { it.num == 5 && it.wire == 5 }?.value ?: 0L
                     val mqtt = (n.firstOrNull { it.num == 8 && it.wire == 0 }?.value ?: 0L) != 0L
-                    return InNode(num, heard, mqtt)
+                    return InNode(num, heard, mqtt, n.blob(2)?.let { userName(it) } ?: "",
+                        n.float(4), n.blob(6)?.let { metrics(it) }, n.number(9)?.takeIf { it in 0..7 }?.toInt())
+                }
+                f.num == 10 && f.wire == 2 -> {
+                    val c = fields(f.bytes)
+                    val index = c.number(1) ?: 0L
+                    val role = c.number(3) ?: 0L
+                    if (index !in 0..7 || role !in 0..2) return null
+                    // Never retain or export the channel key.
+                    val settings = c.blob(2)?.let { fields(it) }.orEmpty()
+                    return InChannel(index.toInt(), role.toInt(), label(settings.blob(3)), settings.number(5) == 1L)
                 }
                 f.num == 7 && f.wire == 0 -> return InDone(f.value)
             }
@@ -216,6 +278,12 @@ internal object LoraProto {
         val ds = fields(d.bytes)
         val port = ds.firstOrNull { it.num == 1 && it.wire == 0 }?.value ?: return null
         val payload = ds.firstOrNull { it.num == 2 && it.wire == 2 }?.bytes ?: EMPTY
-        return InPacket(from, port.toInt(), payload)
+        val channel = fs.number(3) ?: 0L
+        if (channel !in 0..7 || port !in 1..65535) return null
+        return InPacket(from, port.toInt(), payload, fs.number(2, 5) ?: 0L,
+            channel.toInt(), fs.number(6, 5) ?: 0L, fs.float(8),
+            fs.number(12)?.toInt()?.takeIf { it in -200..0 },
+            fs.number(14) == 1L || fs.number(21) == 5L, ds.number(6, 5) ?: 0L,
+            fs.number(7, 5) ?: 0L)
     }
 }

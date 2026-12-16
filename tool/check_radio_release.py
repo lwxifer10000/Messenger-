@@ -9,11 +9,14 @@ def verify(root):
         raise ValueError(f"Expected one LoRa session, found {len(files)}")
     session = files[0].read_text()
     transport = files[0].with_name("LoraTransport.smali").read_text()
-    for feature in ["nodeTimes", "radioHops", "->appPacket(", "->heartbeat("]:
+    for feature in ["nodeTimes", "radioHops", "->appPacket(", "->heartbeat(", "->textPacket(", "->snapshot(", "->receive("]:
         if feature not in session:
             raise ValueError(f"Missing radio feature {feature}")
     if "->addSurvey(Lorg/json/JSONObject;)V" not in transport:
         raise ValueError("Missing connection to the node survey")
+    for feature in ["->sendText(", "LoraUsb;->open(", "LoraUsb;->request("]:
+        if feature not in transport:
+            raise ValueError(f"Missing Meshtastic integration {feature}")
     for path in files[0].parent.glob("*.smali"):
         content = path.read_text()
         for method in ["->adminSetLora(", "->adminGetLora(", "->enforce("]:

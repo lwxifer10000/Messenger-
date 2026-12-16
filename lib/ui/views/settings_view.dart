@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../components/backup_card.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
+import '../components/radio_chat.dart';
 import '../components/fractional_text_and_section_head.dart';
 import '../../contributor_logins.dart';
 import '../../core/app_instances.dart' as api;
@@ -960,11 +961,7 @@ class _SettingsViewState extends State<SettingsView> {
             _twoLine(
               context,
               on ? (l.radioName ?? t('loraTitle')) : t('loraTitle'),
-              on
-                  ? (l.link == null
-                        ? ''
-                        : t(l.link == 'tcp' ? 'loraWifi' : 'loraBluetooth'))
-                  : stateText,
+              on ? (l.link == null ? '' : _radioLink(l.link)) : stateText,
             ),
             if (on) _Chip(t('loraConnected'), kind: RChipKind.ok),
           ],
@@ -1011,6 +1008,15 @@ class _SettingsViewState extends State<SettingsView> {
             ],
           ),
         ] else ...[
+          if (on && _mesh is bridge.MeshBridge)
+            RBtn(
+              text: t('radioChat'),
+              onTap: () => _loraSheet(
+                t('radioChat'),
+                t('radioPrivacy'),
+                body: RadioChat(_mesh),
+              ),
+            ),
           if (on)
             RBtn(
               text: t('nodeDirectory'),
@@ -1694,8 +1700,15 @@ class _SettingsViewState extends State<SettingsView> {
   );
 }
 
+String _radioLink(String? link) =>
+    link == 'usb' ? 'USB' : t(link == 'tcp' ? 'loraWifi' : 'loraBluetooth');
+
 String _loraErr(String e) {
-  const known = {'radio_not_found', 'radio_handshake_timeout'};
+  const known = {
+    'radio_not_found',
+    'radio_handshake_timeout',
+    'usb_permission',
+  };
   return known.contains(e) ? t('loraErr_$e') : e;
 }
 
@@ -1893,8 +1906,7 @@ class _LoraRadiosState extends State<_LoraRadios> {
               children: [
                 for (final x in r)
                   RBtn(
-                    text:
-                        '${x.name} · ${t(x.link == 'tcp' ? 'loraWifi' : 'loraBluetooth')}',
+                    text: '${x.name} · ${_radioLink(x.link)}',
                     kind: RBtnKind.ghost,
                     block: true,
                     onTap: () => widget.onPick(x.id),

@@ -70,6 +70,9 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             .also { session?.addSurvey(it) }
     }
 
+    fun sendText(token: String, channel: Int, to: Long, text: String) =
+        session?.sendText(token, channel, to, text) == true
+
     fun auto(): Boolean = prefs.getBoolean("auto", false)
 
     private fun hashOf(id: String): Int = id.hashCode().let { if (it == 0) 1 else it }
@@ -180,12 +183,20 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             } catch (e: IOException) {
                 fallback(found, s) ?: throw e
             }
+            if (!running || session !== s || (isOwn && own() != found.id)) {
+                r.close()
+                s.end()
+                return
+            }
             radio = r
             Diag.i("lora radio opened ${r.link} ${r.name}, sending handshake")
-            s.attach(r)
-        } catch (e: IOException) {
+            s.attach(r, own())
+        } catch (e: Exception) {
             Diag.w("lora connect ${found.link} failed: $e")
-            lastError = "${found.link} ${found.name}: ${e.message}"
+            lastError = if (e.message == "usb_permission") "usb_permission" else "${found.link} ${found.name}: ${e.message}"
+            if (lastError == "usb_permission" && own() == found.id) {
+                prefs.edit().remove("own").remove("ownName").apply()
+            }
             failed[found.id] = System.currentTimeMillis() + FAIL_MS
             s.end()
             retryAt = System.currentTimeMillis() + RETRY_MS
@@ -212,6 +223,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             if (hit != null) Diag.i("lora radio found over wi-fi: ${hit.name} ${hit.id}")
             return hit
         }
+        if (own.startsWith("usb:")) return LoraUsb.list(ctx).firstOrNull { it.id == own }
         val ble = if (System.currentTimeMillis() - surveyBleAt < 20000L) surveyBle else scan.ble(6000)
         noteScan()
         val now = System.currentTimeMillis()
@@ -242,6 +254,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     }
 
     private fun open(f: LoraFound, s: LoraSession): LoraRadio {
+        if (f.link == "usb") return LoraUsb.open(ctx, f.id, s)
         if (f.link == "ble") return LoraBle.connect(ctx, f.id.removePrefix("ble:"), s)
         val hostPort = f.id.removePrefix("tcp:")
         return LoraTcp.connect(hostPort.substringBeforeLast(":"), hostPort.substringAfterLast(":").toInt(), s)
@@ -301,6 +314,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     }
 
     fun connectOwn(id: String) {
+        if (id.startsWith("usb:")) LoraUsb.request(ctx, id)
         prefs.edit().putString("own", id).remove("ownName").apply()
         failed.remove(id)
         lastError = ""
@@ -342,7 +356,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
 
     fun scanRadios(): JSONArray {
         val out = JSONArray()
-        val list = survey(true)
+        val list = LoraUsb.list(ctx) + survey(true)
         val ids = HashSet<String>()
         for (f in list + scan.bonded()) {
             if (ids.add(f.id)) out.put(JSONObject().put("id", f.id).put("name", f.name).put("link", f.link))

@@ -21,6 +21,7 @@ internal class LoraSession(
         const val MIN_VALID_MS = 1577836800000L
     }
 
+    private val inbox = RadioInbox()
     private val nodes = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     @Volatile var nodesAt = 0L
         private set
@@ -28,7 +29,10 @@ internal class LoraSession(
     fun heard(now: Long): Int = nodes.values.count { it < MIN_VALID_MS || it > now || now - it <= HEARD_MS }
 
     private fun note(num: Long, ms: Long) {
-        if (num == 0L || num == myNode) return
+        if (num !in 1 until LoraProto.BROADCAST || num == myNode) return
+        if (!nodes.containsKey(num) && nodes.size >= 512) {
+            nodes.entries.minByOrNull { it.value }?.let { nodes.remove(it.key) }
+        }
         nodes[num] = ms
         nodesAt = System.currentTimeMillis()
         if (done) onNodes()
@@ -47,7 +51,11 @@ internal class LoraSession(
 
     val ready: Boolean get() = done && !ended
 
-    fun attach(r: LoraRadio) {
+    @Volatile private var chatAllowed = false
+
+    fun attach(r: LoraRadio, selectedId: String? = null) {
+        // A name-based Wi-Fi fallback does not authorize ordinary radio chat.
+        chatAllowed = own && selectedId == r.id
         radio = r
         Diag.i("lora handshake: asking ${r.name} for its config")
         r.write(LoraProto.wantConfig(rng.nextInt().toLong()))
@@ -62,12 +70,22 @@ internal class LoraSession(
             Diag.w("lora rx ${message.size}B could not be parsed: $e")
             return
         }
+        try {
+            accept(m)
+        } catch (_: IllegalArgumentException) {
+            Diag.w("lora malformed nested message")
+        }
+    }
+
+    private fun accept(m: LoraProto.In?) {
         when (m) {
             is LoraProto.InMyNode -> {
                 myNode = m.num
+                nodes.remove(myNode)
                 Diag.i("lora handshake: radio node ${java.lang.Long.toHexString(m.num)}")
             }
             is LoraProto.InLora -> {
+                LoraProto.hopLimit(m.raw)
                 lora = m.raw
                 Diag.i("lora handshake: lora config received, hop limit ${LoraProto.hopLimit(m.raw)}")
             }
@@ -77,9 +95,16 @@ internal class LoraSession(
                 beat.scheduleWithFixedDelay({ if (!ended) write(LoraProto.heartbeat(rng.nextInt().toLong())) }, BEAT_MS, BEAT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
                 onReady()
             }
-            is LoraProto.InNode -> if (m.viaMqtt) nodes.remove(m.num) else note(m.num, m.lastHeard * 1000L)
+            is LoraProto.InChannel -> {
+                inbox.channel(m, done)
+                if (done) onNodes()
+            }
+            is LoraProto.InNode -> if (m.viaMqtt) nodes.remove(m.num) else {
+                inbox.remember(m)
+                note(m.num, m.lastHeard * 1000L)
+            }
             is LoraProto.InPacket -> packet(m)
-            null -> Diag.i("lora rx ${message.size}B ignored (message type not used)")
+            null -> Unit
         }
     }
 
@@ -88,11 +113,15 @@ internal class LoraSession(
         val known = org.json.JSONObject()
         for ((num, heard) in nodes) known.put(num.toString(), heard)
         result.put("nodeTimes", known)
+        result.put("meshtastic", inbox.snapshot(myNode, chatAllowed && ready))
         lora?.let { result.put("radioHops", LoraProto.hopLimit(it)) }
     }
 
     private fun packet(m: LoraProto.InPacket) {
-        if (m.from != 0L && m.from != myNode) note(m.from, System.currentTimeMillis())
+        if (!m.viaMqtt) {
+            if (chatAllowed || m.port != LoraProto.PORT_TEXT) inbox.receive(m, myNode, System.currentTimeMillis())
+            if (m.from != 0L && m.from != myNode) note(m.from, System.currentTimeMillis())
+        }
         when {
             m.port == LoraProto.PORT_APP && m.from != myNode -> {
                 val whole = reasm.add(m.from, m.payload, System.currentTimeMillis())
@@ -117,6 +146,36 @@ internal class LoraSession(
         }
     }
 
+    @Synchronized
+    fun sendText(token: String, channel: Int, to: Long, text: String): Boolean {
+        if (!chatAllowed || !ready || queued.get() >= QUEUE_MAX) return false
+        val id = (rng.nextInt().toLong() and 0xffffffffL).coerceAtLeast(1L)
+        val hops = lora?.let { LoraProto.hopLimit(it).coerceIn(0, 7).toInt() } ?: 0
+        val packet = LoraProto.textPacket(channel, to, id, text, hops)
+        inbox.enqueue(token, myNode, to, channel, id, text)
+        queued.incrementAndGet()
+        sender.execute {
+            try {
+                if (!ready) return@execute
+                if (!inbox.current(token)) {
+                    inbox.written(id, false)
+                    onNodes()
+                    return@execute
+                }
+                write(packet)
+                inbox.written(id, ready)
+                onNodes()
+                Thread.sleep(PACE_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                queued.decrementAndGet()
+            }
+        }
+        return true
+    }
+
+    @Synchronized
     fun send(packet: ByteArray): Boolean {
         if (!ready) return false
         val frags = LoraFragments.split(packet, rng.nextInt()) ?: run {

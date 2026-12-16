@@ -1,16 +1,19 @@
-# Messenger 0.64.5
+# Messenger 0.65.0
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.64.5) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.65.0) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.64.5 reduce încărcarea inițială a conversațiilor. Conectarea la stații fizice și instalarea APK-ului pe telefon rămân de verificat.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Versiunea 0.65.0 adaugă chat pe canalele Meshtastic, mesaje directe către noduri, telemetrie și suport experimental USB CDC ACM. Chatul radio folosește protecția stației și păstrează ultimele 100 de mesaje doar pe durata conexiunii. Conectarea la stații fizice și instalarea APK-ului pe telefon rămân de verificat.
 
-![Panoul Meshtastic cu date de test](docs/meshtastic.png)
+<p>
+<img src="test/goldens/meshtastic-chat-dark.png" width="290" alt="Chat Meshtastic cu date de test">
+<img src="test/goldens/meshtastic-nodes-dark.png" width="290" alt="Noduri și telemetrie cu date de test">
+</p>
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.64.5](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.64.5/Messenger-v0.64.5.apk) · [Ghidul versiunii](VERSIUNE-0.64.5.md)
+[Descarcă APK-ul 0.65.0](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.65.0/Messenger-v0.65.0.apk) · [Ghidul versiunii](VERSIUNE-0.65.0.md)
 
 Vezi [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 

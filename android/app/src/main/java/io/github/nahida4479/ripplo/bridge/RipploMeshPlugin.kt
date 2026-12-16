@@ -135,6 +135,7 @@ class RipploMeshPlugin :
         "loraStatus" to ::loraStatus,
         "loraInfo" to ::loraInfo,
         "loraScan" to ::loraScan,
+        "meshtasticText" to ::meshtasticText,
         "loraConnect" to ::loraConnect,
         "loraDisconnect" to ::loraDisconnect,
         "loraAuto" to ::loraAuto,
@@ -512,6 +513,15 @@ class RipploMeshPlugin :
 
     private fun loraInfo(call: Call) {
         call.resolve(engine.lora()?.info() ?: JSONObject().put("state", "off").put("permitted", false).put("scannedAt", 0).put("seen", JSONArray()).put("error", "").put("tx", 0).put("rx", 0))
+    }
+
+    private fun meshtasticText(call: Call) {
+        val token = call.getString("session") ?: return call.reject("session")
+        val channel = call.getString("channel")?.toIntOrNull() ?: return call.reject("channel")
+        val to = call.getString("to")?.toLongOrNull() ?: return call.reject("to")
+        val text = call.getString("text") ?: return call.reject("text")
+        if (engine.lora()?.sendText(token, channel, to, text) == true) call.resolve()
+        else call.reject("radio_unavailable")
     }
 
     private fun loraScan(call: Call) {

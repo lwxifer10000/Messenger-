@@ -27,6 +27,56 @@ void main() {
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  test(
+    'Meshtastic preserves unsigned radio IDs and propagates rejection',
+    () async {
+      final bridge = MeshBridge();
+      handler = (_) => {
+        'state': 'connected',
+        'meshtastic': {
+          'session': 'A',
+          'self': 42,
+          'enabled': true,
+          'channels': [
+            {'index': 0, 'name': '', 'primary': true},
+          ],
+          'nodes': {
+            '4294967294': {'name': 'Alex'},
+          },
+          'messages': [
+            {
+              'channel': 0,
+              'from': 4294967294,
+              'to': 4294967295,
+              'state': 'rx',
+              'time': 1000,
+              'text': 'Bună!',
+            },
+          ],
+        },
+      };
+      final radio = (await bridge.loraInfo()).radio!;
+      expect(radio.nodes[4294967294]!.label, 'Alex · !fffffffe');
+      expect(radio.messages.single.to, 4294967295);
+      expect(radio.channels.single.label, '#0');
+      handler = (_) => null;
+      await bridge.sendRadioText(radio.session, 0, 4294967294, 'Salut!');
+      expect(calls.last.method, 'meshtasticText');
+      expect(calls.last.arguments, {
+        'session': 'A',
+        'channel': '0',
+        'to': '4294967294',
+        'text': 'Salut!',
+      });
+      handler = (_) => PlatformException(code: 'radio_unavailable');
+      await expectLater(
+        bridge.sendRadioText('old', 0, 4294967295, 'Salut!'),
+        throwsA(isA<MeshError>()),
+      );
+      expect(calls, hasLength(3));
+    },
+  );
+
   test('loraStatus parses', () async {
     handler = (_) => {
       'state': 'connected',
