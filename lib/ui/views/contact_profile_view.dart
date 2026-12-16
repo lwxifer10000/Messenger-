@@ -103,7 +103,7 @@ class _ContactViewState extends State<ContactView> {
       for (final m in _state.msgs(widget.id) ?? const <Msg>[])
         if (m.att case final a?
             when (a.kind == 'image' || a.kind == 'video') &&
-                (a.bytes != null || truthy(a.path)))
+                (a.bytes != null || truthy(a.path) || a.attId != null))
           m,
     ];
     list.sort((a, b) => b.ts.compareTo(a.ts));
@@ -453,7 +453,9 @@ class _ContactViewState extends State<ContactView> {
     if (a.kind == 'image') {
       inner = a.bytes != null
           ? Image.memory(a.bytes!, fit: BoxFit.cover, gaplessPlayback: true)
-          : Image.file(File(a.path!), fit: BoxFit.cover, gaplessPlayback: true);
+          : a.path != null
+          ? Image.file(File(a.path!), fit: BoxFit.cover, gaplessPlayback: true)
+          : Center(child: Text(t('photoMessage')));
     } else {
       inner = Center(
         child: Lucide(
@@ -465,7 +467,18 @@ class _ContactViewState extends State<ContactView> {
       );
     }
     return Pressable(
-      onTap: () => setState(() => _viewing = m),
+      onTap: () async {
+        if (a.kind == 'image' && a.path == null && a.bytes == null) {
+          final data = await api.core.readMedia(a).catchError((_) => null);
+          if (!mounted || m.unsent) return;
+          if (data == null) {
+            toast(t('mediaMissing'));
+            return;
+          }
+          a.bytes = data;
+        }
+        setState(() => _viewing = m);
+      },
       label: t(a.kind == 'video' ? 'videoMessage' : 'photoMessage'),
       builder: (_, _) => ClipRRect(
         borderRadius: BorderRadius.circular(10),

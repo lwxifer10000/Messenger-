@@ -15,7 +15,6 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         const val RETRY_MS = 60000L
         const val FAIL_MS = 10L * 60L * 1000L
         const val HELLO_MS = 30000L
-        const val SURVEY_MS = 5L * 60L * 1000L
         const val AUTO_MS = 5L * 60L * 1000L
         const val PEER_TTL_MS = 3L * 60L * 1000L
         const val ANNOUNCE_MS = 60000L
@@ -47,8 +46,6 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     @Volatile private var autoAt = 0L
     @Volatile private var autoNow = true
     @Volatile private var quickTries = 0
-    @Volatile private var surveying = false
-    @Volatile private var surveyNow = false
     private val peers = ConcurrentHashMap<String, Pair<Int, Long>>()
     @Volatile private var announcedAt = 0L
     @Volatile private var skippedBusy = false
@@ -110,17 +107,8 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     }
 
     override fun tickImpl() {
-        if (!busy && !surveying && (surveyNow || System.currentTimeMillis() - surveyAt >= SURVEY_MS)) {
-            surveying = true
-            surveyNow = false
-            Thread({
-                try {
-                    survey(false)
-                } finally {
-                    surveying = false
-                }
-            }, "ripplo-lora-survey").also { it.isDaemon = true }.start()
-        }
+        // Connection attempts already perform discovery. Keep manual scans
+        // available, but never start a second background LAN survey here.
         val s = session
         val r = radio
         if (r != null && s != null && s.ready && System.currentTimeMillis() - announcedAt >= ANNOUNCE_MS) announce(hashOf(r.id))
@@ -211,6 +199,8 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             val now = System.currentTimeMillis()
             val wifi = scan.lan(3000)
             failed.entries.removeIf { it.value < now }
+            surveyRadios = wifi
+            surveyAt = now
             seenRadios = wifi
             scannedAt = now
             val hit = wifi.firstOrNull { !failed.containsKey(it.id) }
@@ -233,6 +223,8 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         val tail = prefs.getString("ownName", null)?.takeLast(4)?.lowercase()
         val lan = scan.lan(3000)
         seenRadios = ble + lan
+        surveyRadios = seenRadios
+        surveyAt = now
         lan.firstOrNull { it.id == own }?.let { return it }
         if (own.startsWith("tcp:")) {
             val ownHost = own.removePrefix("tcp:").substringBeforeLast(":")
@@ -283,7 +275,6 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         state = "connected"
         announce(hashOf(r.id))
         Diag.stage("lora", "", "linked", "radio ${r.name} ready over ${r.link}")
-        surveyNow = true
         engine.addLink(l)
         changed()
     }
@@ -301,7 +292,6 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         sessionOwn = false
         retryAt = System.currentTimeMillis() + wait
         autoNow = true
-        surveyNow = true
         state = if (running && (auto() || own() != null)) "scanning" else "off"
         changed()
     }
@@ -314,8 +304,8 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         prefs.edit().putString("own", id).remove("ownName").apply()
         failed.remove(id)
         lastError = ""
-        retryAt = 0L
         session?.end()
+        retryAt = 0L
     }
 
     fun disconnect() {

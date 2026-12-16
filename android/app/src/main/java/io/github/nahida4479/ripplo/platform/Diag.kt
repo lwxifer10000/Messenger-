@@ -10,6 +10,7 @@ internal object Diag {
     private const val MAX = 600
     private val lines = ArrayDeque<String>()
     private var added = 0L
+    private val clock = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     fun i(m: String) {
         add(m)
@@ -41,7 +42,7 @@ internal object Diag {
     private fun add(m: String) {
         if (lines.size >= MAX) lines.removeFirst()
         added++
-        lines.addLast(SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date()) + " " + m)
+        lines.addLast(clock.format(Date()) + " " + m)
     }
 
     @Synchronized

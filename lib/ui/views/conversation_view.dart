@@ -206,6 +206,7 @@ class ChatViewState extends State<ChatView> {
   late final RipploState st = widget.state ?? api.state;
   final TextEditingController text = TextEditingController();
   final FocusNode focus = FocusNode();
+  int historyLimit = 50;
   final ScrollController scroll = ScrollController();
   final Map<String, GlobalKey> keys = {};
   final ImagePicker picker = ImagePicker();
@@ -880,7 +881,16 @@ class ChatViewState extends State<ChatView> {
 
   void jump(Object? mid) {
     final cx = keys['$mid']?.currentContext;
-    if (cx == null) return;
+    if (cx == null) {
+      final index = msgs.indexWhere((m) => m.id == mid);
+      if (index >= 0 && index < msgs.length - historyLimit) {
+        setState(() => historyLimit = msgs.length - index);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) jump(mid);
+        });
+      }
+      return;
+    }
     Scrollable.ensureVisible(
       cx,
       alignment: .5,
@@ -913,7 +923,8 @@ class ChatViewState extends State<ChatView> {
     final was = playing;
     await stopAudio();
     if (was == m.id) return;
-    final bytes = m.att?.bytes;
+    final bytes = await api.core.readMedia(m.att!).catchError((_) => null);
+    if (!mounted || m.unsent) return;
     if (bytes == null) {
       toast(t('playFailed'));
       return;
@@ -1418,9 +1429,30 @@ class ChatViewState extends State<ChatView> {
       builder: (context, bc) {
         final list = msgs;
         final items = <Widget>[_lockLine(context, c)];
-        for (var i = 0; i < list.length; i++) {
+        final start = math.max(0, list.length - historyLimit);
+        if (start > 0) {
+          items.add(
+            RBtn(
+              text: t('olderMessages'),
+              kind: RBtnKind.ghost,
+              onTap: () {
+                final offset = scroll.offset;
+                final extent = scroll.position.maxScrollExtent;
+                setState(() => historyLimit += 50);
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && scroll.hasClients) {
+                    scroll.jumpTo(
+                      offset + scroll.position.maxScrollExtent - extent,
+                    );
+                  }
+                });
+              },
+            ),
+          );
+        }
+        for (var i = start; i < list.length; i++) {
           final m = list[i];
-          if (i == 0 || !_sameDay(list[i - 1].ts, m.ts)) {
+          if (i == start || !_sameDay(list[i - 1].ts, m.ts)) {
             items.add(_dayChip(context, c, m.ts));
           }
           if (m.from == 'system') {
@@ -1789,17 +1821,32 @@ class ChatViewState extends State<ChatView> {
           ),
         ),
       );
-    } else if (att != null && att.kind == 'video' && att.bytes != null) {
+    } else if (att != null && att.kind == 'image' && att.attId != null) {
+      kids.add(
+        RBtn(
+          text: t('photoMessage'),
+          kind: RBtnKind.ghost,
+          onTap: () async {
+            final bytes = await api.core.readMedia(att).catchError((_) => null);
+            if (!mounted || m.unsent) return;
+            if (bytes == null) {
+              toast(t('mediaMissing'));
+              return;
+            }
+            att.bytes = bytes;
+            openImage(m);
+          },
+        ),
+      );
+    } else if (att != null &&
+        att.kind == 'video' &&
+        (att.bytes != null || att.attId != null)) {
       kids.add(
         Align(
           alignment: Alignment.centerLeft,
           child: Padding(
             padding: const EdgeInsets.only(bottom: 4),
-            child: _VideoBubble(
-              key: ValueKey('v-${m.id}'),
-              bytes: att.bytes!,
-              mime: att.mime,
-            ),
+            child: _VideoBubble(key: ValueKey('v-${m.id}'), attachment: att),
           ),
         ),
       );
@@ -2667,10 +2714,9 @@ class _RenderTrail extends RenderBox
 }
 
 class _VideoBubble extends StatefulWidget {
-  const _VideoBubble({super.key, required this.bytes, required this.mime});
+  const _VideoBubble({super.key, required this.attachment});
 
-  final Uint8List bytes;
-  final String mime;
+  final Att attachment;
 
   @override
   State<_VideoBubble> createState() => _VideoBubbleState();
@@ -2690,7 +2736,17 @@ class _VideoBubbleState extends State<_VideoBubble> {
     }
     setState(() => busy = true);
     try {
-      final p = await writeMedia(widget.bytes, widget.mime);
+      final bytes = await api.core.readMedia(widget.attachment);
+      if (!mounted) return;
+      if (bytes == null) {
+        toast(t('mediaMissing'));
+        return;
+      }
+      final p = await writeMedia(bytes, widget.attachment.mime);
+      if (!mounted) {
+        await deleteMedia(p);
+        return;
+      }
       path = p;
       final c = VideoPlayerController.file(File(p));
       await c.initialize();

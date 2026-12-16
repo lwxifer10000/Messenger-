@@ -836,35 +836,73 @@ mixin _Msgs on _Base {
     fire(flushUnsends());
   }
 
+  final _opening = <String, Future<ObsList<Msg>>>{};
+  final _mediaReads = <String, Future<Uint8List?>>{};
+
+  Future<Uint8List?> readMedia(Att att) async {
+    if (att.bytes != null) return att.bytes;
+    final id = att.attId;
+    if (id == null) return null;
+    return _mediaReads.putIfAbsent(
+      id,
+      () => db.getBin('blobs', id).whenComplete(() {
+        _mediaReads.remove(id);
+      }),
+    );
+  }
+
   @override
-  Future<ObsList<Msg>> loadMessages(String chatId) async {
-    if (loaded.contains(chatId)) {
-      if (state.msgs(chatId) == null) {
-        state.messages[chatId] = state.list<Msg>();
-      }
-      return state.msgs(chatId)!;
+  Future<ObsList<Msg>> loadMessages(String chatId) {
+    final current = state.msgs(chatId);
+    if (loaded.contains(chatId) && current != null) {
+      return Future.value(current);
     }
-    loaded.add(chatId);
-    final mem = {for (final x in state.msgs(chatId) ?? const <Msg>[]) x.id: x};
+    return _opening.putIfAbsent(
+      chatId,
+      () => _readHistory(chatId).whenComplete(() {
+        _opening.remove(chatId);
+      }),
+    );
+  }
+
+  Future<ObsList<Msg>> _readHistory(String chatId) async {
+    final chat = chatOf(chatId);
+    final before = {
+      for (final m in state.msgs(chatId) ?? const <Msg>[]) m.id: m,
+    };
     final rows = await db.msgs(chatId);
-    for (final r in rows) {
+    // Prefetch only small recent images. Large media stays encrypted on disk
+    // until the user actually opens it.
+    var budget = 4 * 1024 * 1024;
+    for (final r in rows.reversed.take(50)) {
       final att = r['att'];
-      if (mem[r['id']]?.att?['bytes'] != null ||
-          att is! Map ||
-          att['bytes'] != null ||
-          att['attId'] is! String) {
+      if (att is! Map || att['kind'] != 'image' || att['attId'] is! String) {
         continue;
       }
+      final size = att['size'];
+      if (size is! int || size <= 0 || size > budget) continue;
       final bytes = await db.getBin('blobs', att['attId'] as String);
       if (bytes != null) {
         att['bytes'] = bytes;
-        mem[r['id']]?.att?['bytes'] = bytes;
+        budget -= bytes.length;
       }
     }
+    if (chat != null && !identical(chat, chatOf(chatId))) {
+      return state.list<Msg>();
+    }
+    final mem = {for (final x in state.msgs(chatId) ?? const <Msg>[]) x.id: x};
+    for (final row in rows) {
+      final media = row['att'];
+      if (media is Map && media['bytes'] is Uint8List) {
+        mem[row['id']]?.att?.bytes ??= media['bytes'] as Uint8List;
+      }
+    }
+    loaded.add(chatId);
     final savedIds = rows.map((r) => r['id']).toSet();
     state.messages[chatId] = state.list<Msg>([
       for (final r in rows)
-        if (mem[r['id']]?.unsent != true) mem[r['id']] ?? r,
+        if (before[r['id']]?.unsent != true && mem[r['id']]?.unsent != true)
+          mem[r['id']] ?? r,
       for (final m in state.msgs(chatId) ?? const <Msg>[])
         if (!m.unsent && !savedIds.contains(m.id)) m,
     ]);
