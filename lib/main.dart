@@ -74,6 +74,7 @@ Future<void> main() async {
     state: state,
     acceptCall: api.acceptCall,
     openChat: router.chat,
+    openRadio: () => router.push('/radio'),
     notifications: notifications,
   );
   final links = DeepLinks(

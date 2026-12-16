@@ -53,6 +53,7 @@ class ChatsView extends StatefulWidget {
   const ChatsView({
     super.key,
     this.state,
+    this.radioShortcut,
     this.onOpenSettings,
     this.onOpenChat,
     this.onAddContact,
@@ -60,6 +61,7 @@ class ChatsView extends StatefulWidget {
   });
 
   final RipploState? state;
+  final Widget? radioShortcut;
   final VoidCallback? onOpenSettings;
   final ValueChanged<String>? onOpenChat;
   final VoidCallback? onAddContact;
@@ -135,6 +137,8 @@ class _ChatsViewState extends State<ChatsView> {
             label: t('search'),
             onChanged: (v) => setState(() => _q = v),
           ),
+          if (!_archive && q.isEmpty && widget.radioShortcut != null)
+            widget.radioShortcut!,
           if (_archive || s.chats.any((c) => c['archived'] == true))
             RBtn(
               text: t(_archive ? 'chats' : 'archivedChats'),

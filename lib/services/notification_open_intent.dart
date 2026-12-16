@@ -17,6 +17,7 @@ class OpenIntent {
     required this.acceptCall,
     required this.openChat,
     this.notifications,
+    this.openRadio,
     int Function()? now,
   }) : _now = now ?? (() => js.now());
 
@@ -25,6 +26,7 @@ class OpenIntent {
   final Future<void> Function() acceptCall;
   final void Function(String chatId) openChat;
   final Notifications? notifications;
+  final VoidCallback? openRadio;
   final int Function() _now;
 
   ({String peer, String id, int until})? _want;
@@ -79,6 +81,10 @@ class OpenIntent {
   Future<void> take() async {
     final o = await mesh.takeOpen();
     if (o == null) return;
+    if (o['radio'] == true) {
+      if (o.length == 1) openRadio?.call();
+      return;
+    }
     final answer = o['answer'];
     final chat = o['chatId'];
     if (js.truthy(answer)) {

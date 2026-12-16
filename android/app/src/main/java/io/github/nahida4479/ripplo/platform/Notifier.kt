@@ -27,6 +27,9 @@ internal object Notifier {
     const val ID_MESSAGE = 4102
     const val ID_UPDATED = 4103
     const val ID_UPDATE_INFO = 4104
+    const val CH_RADIO = "meshtastic"
+    const val EXTRA_RADIO = "messenger.radio"
+    private const val ID_RADIO = 4106
     const val ID_CALL = 4105
     const val CH_CALLS = "calls"
     const val EXTRA_CHAT = "ripplo.chat"
@@ -92,6 +95,38 @@ internal object Notifier {
     private fun allowed(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    fun radioEnabled(ctx: Context): Boolean {
+        if (!allowed(ctx) || !NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT < 26) return true
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
+        return nm.getNotificationChannel(CH_RADIO)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun radio(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+            nm.createNotificationChannel(NotificationChannel(CH_RADIO, "Meshtastic", NotificationManager.IMPORTANCE_DEFAULT))
+        }
+        val intent = Intent(ctx, MainActivity::class.java)
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_RADIO,true)
+        val tap = PendingIntent.getActivity(ctx, ID_RADIO, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val notice = builder(ctx, CH_RADIO)
+            .setContentTitle("Meshtastic")
+            .setContentText(ctx.getString(R.string.new_message))
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(ctx).notify(ID_RADIO, notice)
+    }
+
+    fun cancelRadio(ctx: Context) {
+        try { NotificationManagerCompat.from(ctx).cancel(ID_RADIO) } catch (_: SecurityException) {}
+    }
 
     fun message(ctx: Context, chatId: String, title: String?, body: String?) {
         if (!allowed(ctx)) return

@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Text and bounded photo transfers are persisted. Position packets stay in memory. */
-internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
+internal class RadioInbox(private val onArrival: (RadioEvent) -> Unit = {}, private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
     private class Node {
         var name = ""
         var snr: Float? = null
@@ -62,9 +62,10 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         var sentAt: Long? = null
         var ackMs: Long? = null
         var restored = false
+        var unread = ""
         fun json() = JSONObject().put("id", id).put("from", from).put("to", to).put("channel", channel)
             .put("text", text).put("time", time).put("state", state).put("ackMs", ackMs)
-            .put("point", point).put("retries", retries)
+            .put("point", point).put("retries", retries).put("unread",unread)
     }
 
     private val nodes = LinkedHashMap<Long, Node>()
@@ -122,6 +123,7 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
                 val row = Row(id, from, to, c.index, m.getString("text"), m.getLong("time"), status,
                     retries = m.optInt("retries", 0))
                 row.restored = true
+                row.unread = m.optString("unread","")
                 if (m.has("ackMs")) row.ackMs = m.getLong("ackMs")
                 old.add(row)
             }
@@ -230,8 +232,12 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         if (m.from != me) n.sample(m, at)
         when (m.port) {
             LoraProto.PORT_APP -> {
-                if (history != null && me == self && m.to == me && m.from != me && m.channel in channels &&
-                    photos.receive(m.from, m.channel, m.payload, now)) persist()
+                if (history == null || me != self || m.to != me || m.from == me || m.channel !in channels) return
+                var event: RadioEvent? = null
+                if (photos.receive(m.from, m.channel, m.payload, now) { event = it }) {
+                    persist()
+                    if (!historyError) event?.let(onArrival)
+                }
             }
             LoraProto.PORT_USER -> LoraProto.userName(m.payload).takeIf { it.isNotBlank() }?.let { n.name = it }
             LoraProto.PORT_TELEMETRY -> {
@@ -264,7 +270,11 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
                 val text = m.payload.toString(Charsets.UTF_8).trimEnd(0.toChar())
                 if (text.isBlank() || text.contains(0.toChar())) return
                 val time = (m.received * 1000).takeIf { it in LoraSession.MIN_VALID_MS..now } ?: now
-                append(Row(m.id, m.from, m.to, m.channel, text, time, "rx"))
+                val row = Row(m.id, m.from, m.to, m.channel, text, time, "rx")
+                val active = history != null && me == self && m.channel in channels
+                if (active) row.unread = UUID.randomUUID().toString()
+                append(row)
+                if (active && !historyError) onArrival(if (m.to == me) RadioEvent.DIRECT else RadioEvent.CHANNEL)
             }
             LoraProto.PORT_ROUTING -> {
                 if (m.requestId == 0L || m.to != me) return
@@ -298,6 +308,17 @@ internal class RadioInbox(private val clockMs: () -> Long = { System.nanoTime() 
         row.sentAt = null
         persist()
         return row.text
+    }
+
+    @Synchronized fun unreadCount() = rows.count { it.unread.isNotEmpty() } + photos.unreadCount()
+
+    // Clear only the local receipts that were visible when the user tapped.
+    @Synchronized fun markRead(token: String, ids: Set<String>): Boolean {
+        if (session != token || history == null || ids.size !in 1..112 || ids.any { it.length != 36 }) return false
+        for (r in rows) if (r.unread in ids) r.unread = ""
+        photos.markRead(ids)
+        persist()
+        return !historyError
     }
 
     @Synchronized fun photo(token: String, channel: Int, peer: Long, action: String,

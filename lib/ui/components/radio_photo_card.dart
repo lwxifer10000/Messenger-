@@ -145,6 +145,11 @@ class RadioPhotoCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (p.unread.isNotEmpty)
+                Text(
+                  t('raUnread'),
+                  style: rs(context, RipploText.sub, c.accent),
+                ),
               if (p.requested)
                 Text(
                   t(p.outgoing ? 'picAsked' : 'picAskedByMe'),
@@ -166,6 +171,11 @@ class RadioPhotoCard extends StatelessWidget {
                           button(
                             p.missing > 0 ? 'picRepair' : 'picRepeat',
                             'repair',
+                          ),
+                        if (p.unread.isNotEmpty)
+                          Text(
+                            t('raUnread'),
+                            style: rs(context, RipploText.sub, c.accent),
                           ),
                         if (p.requested)
                           button('picSendFull', 'sendFull', primary: true),

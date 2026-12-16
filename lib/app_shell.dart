@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import 'ui/components/add_contact_sheet.dart';
 import 'ui/components/app_icon.dart';
+import 'ui/components/radio_alerts.dart';
+import 'mesh/native_mesh_bridge.dart' as bridge;
 import 'ui/components/call_overlay.dart';
 import 'ui/components/confirm_sheet.dart';
 import 'ui/components/lock_overlay.dart';
@@ -180,11 +182,7 @@ class _TabPage extends Page<void> {
 }
 
 class _TabRoute extends MaterialPageRoute<void> {
-  _TabRoute({
-    super.settings,
-    required this.instant,
-    required super.builder,
-  });
+  _TabRoute({super.settings, required this.instant, required super.builder});
 
   final bool instant;
 
@@ -281,6 +279,8 @@ Widget _view(RipploApp a, String location, Key key) {
     );
   }
   switch (location) {
+    case '/radio':
+      return RadioArrivalView(bridge.mesh, router.back, key: key);
     case '/people':
       return PeopleView(key: key, state: state, live: a.live);
     case '/settings':
@@ -301,6 +301,9 @@ Widget _view(RipploApp a, String location, Key key) {
       return ChatsView(
         key: key,
         state: state,
+        radioShortcut: a.live && bridge.mesh is bridge.MeshBridge
+            ? RadioShortcut(bridge.mesh, () => router.push('/radio'))
+            : null,
         onOpenSettings: () => router.push('/settings'),
         onOpenChat: router.chat,
       );

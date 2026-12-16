@@ -34,6 +34,13 @@ def verify(root):
     for feature in ["->pumpPhoto(", "->nextPhoto(", "->photoWritten(", "PhotoPacer;->take("]:
         if feature not in session:
             raise ValueError(f"Missing photo operation {feature}")
+    alerts = files[0].with_name("RadioAlerts.smali").read_text()
+    for feature in ["->permits(", "->radioEnabled(", "Notifier;->radio(", "AlertPacer;->allow("]:
+        if feature not in alerts:
+            raise ValueError(f"Missing radio alert operation {feature}")
+    notifier = (files[0].parents[2] / "platform" / "Notifier.smali").read_text()
+    if "messenger.radio" not in notifier or "meshtastic" not in notifier:
+        raise ValueError("Radio notification intent or channel missing")
     editor = files[0].with_name("ChannelEditor.smali").read_text()
     for feature in ["->readChannel(", "->reviseSecondary(", "->writeChannel(", "->channelReply("]:
         if feature not in editor:

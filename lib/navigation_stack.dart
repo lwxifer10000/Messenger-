@@ -8,7 +8,7 @@ class RipploRouter extends ChangeNotifier {
   List<String> get stack => List.unmodifiable(_stack);
   String get location => _stack.last;
   bool get canBack => _stack.length > 1;
-  bool get full => chatId != null || contactId != null;
+  bool get full => location == '/radio' || chatId != null || contactId != null;
   String? get chatId => _id('/chat/');
   String? get contactId => _id('/contact/');
 

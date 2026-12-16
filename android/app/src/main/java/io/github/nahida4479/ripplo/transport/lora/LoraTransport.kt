@@ -86,6 +86,9 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     fun retryText(token: String, channel: Int, to: Long, id: Long) =
         session?.retryText(token, channel, to, id) == true
 
+    fun markRead(token: String, ids: Set<String>) =
+        linked() && radio?.id == own() && session?.markRead(token, ids) == true
+
     fun photo(token: String, channel: Int, peer: Long, action: String, id: String, data: String, original: String) =
         linked() && radio?.id == own() && session?.photo(token, channel, peer, action, id, data, original) == true
 
@@ -204,7 +207,10 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
                     rx.incrementAndGet()
                     it.fromAir(p)
                 }
-            }, { ended(generation, s) }, { if (session === s) changed() }, history, photoPacer = photoPacer)
+            }, { ended(generation, s) }, { if (session === s) changed() }, history, photoPacer = photoPacer,
+                onArrival = { event ->
+                    if (session === s && linked() && radio?.id == own()) RadioAlerts.arrive(ctx,event)
+                })
             handshakeStarted = elapsed()
             session = s
         }
@@ -461,6 +467,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             o.put("radio", JSONObject().put("id", r.id).put("name", r.name))
             o.put("link", r.link)
             o.put("own", sessionOwn)
+            if (sessionOwn) o.put("unread",session?.unreadCount() ?: 0)
         } else {
             o.put("own", false)
         }

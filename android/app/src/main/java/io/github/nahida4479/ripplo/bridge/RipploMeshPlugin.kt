@@ -139,6 +139,8 @@ class RipploMeshPlugin :
         "loraScan" to ::loraScan,
         "meshtasticText" to ::meshtasticText,
         "radioRetry" to ::radioRetry,
+        "radioAlerts" to ::radioAlerts,
+        "readRadio" to ::readRadio,
         "radioPhoto" to ::radioPhoto,
         "radioPoint" to ::radioPoint,
         "radioArchive" to ::radioArchive,
@@ -314,6 +316,13 @@ class RipploMeshPlugin :
         val token = intent.getStringExtra(Notifier.EXTRA_ANSWER)
         intent.removeExtra(Notifier.EXTRA_CHAT)
         intent.removeExtra(Notifier.EXTRA_ANSWER)
+        val radio = intent.getBooleanExtra(Notifier.EXTRA_RADIO, false)
+        intent.removeExtra(Notifier.EXTRA_RADIO)
+        if (radio && chat == null && token == null) {
+            pendingOpen = JSONObject().put("radio",true)
+            emit("open",JSONObject())
+            return
+        }
         if (chat == null || !CHAT_ID.matches(chat)) return
         val o = JSONObject()
         o.put("chatId", chat)
@@ -580,6 +589,31 @@ class RipploMeshPlugin :
         val to = call.getString("to")?.toLongOrNull() ?: return call.reject("to")
         val id = call.getString("id")?.toLongOrNull() ?: return call.reject("id")
         if (engine.lora()?.retryText(token, channel, to, id) == true) call.resolve()
+        else call.reject("radio_unavailable")
+    }
+
+    private fun radioAlerts(call: Call) {
+        if (call.getBoolean("settings",false)) {
+            val host = activity ?: return call.reject("activity")
+            val intent = if (Build.VERSION.SDK_INT >= 26)
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName)
+            else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:" + context.packageName))
+            try { host.startActivity(intent); call.resolve() }
+            catch (_: RuntimeException) { call.reject("settings") }
+            return
+        }
+        val data = if (call.getBoolean("save",false)) call.getObject("policy",JSONObject()) else null
+        try {
+            call.resolve(io.github.nahida4479.ripplo.transport.lora.RadioAlerts.configure(context,data))
+        } catch (_: Exception) { call.reject("policy") }
+    }
+
+    private fun readRadio(call: Call) {
+        val session = call.getString("session") ?: return call.reject("session")
+        val ids = call.getArray("ids") ?: return call.reject("ids")
+        if (ids.length() !in 1..112) return call.reject("ids")
+        val keys = (0 until ids.length()).map { ids.optString(it) }.toSet()
+        if (engine.lora()?.markRead(session, keys) == true) call.resolve()
         else call.reject("radio_unavailable")
     }
 

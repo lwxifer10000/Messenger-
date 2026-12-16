@@ -15,6 +15,7 @@ internal class LoraSession(
     private val history: RadioHistory? = null,
     private val configId: Long = SecureRandom().nextInt(Int.MAX_VALUE - 1).toLong() + 1,
     private val photoPacer: PhotoPacer = PhotoPacer(),
+    onArrival: (RadioEvent) -> Unit = {},
 ) : LoraRadioListener {
     companion object {
         const val PACE_MS = 1500L
@@ -24,7 +25,7 @@ internal class LoraSession(
         const val MIN_VALID_MS = 1577836800000L
     }
 
-    private val inbox = RadioInbox()
+    private val inbox = RadioInbox(onArrival = onArrival)
     private val editor = ChannelEditor()
     @Volatile private var editing: ((String) -> Unit)? = null
     private val nodes = java.util.concurrent.ConcurrentHashMap<Long, Long>()
@@ -248,6 +249,14 @@ internal class LoraSession(
         val packet = LoraProto.userPacket(channel, to, id, LoraProto.PORT_POSITION, position, hops())
         inbox.enqueue(token, myNode, to, channel, id, requireNotNull(LoraProto.coordinates(position)), true)
         return queue(token, id, packet)
+    }
+
+    fun unreadCount() = if (ready && chatAllowed) inbox.unreadCount() else 0
+
+    @Synchronized fun markRead(token: String, ids: Set<String>): Boolean {
+        if (!ready || !chatAllowed || editing != null || !inbox.markRead(token, ids)) return false
+        onNodes()
+        return true
     }
 
     @Synchronized

@@ -14,6 +14,7 @@ import '../components/radio_survey.dart';
 import '../components/radio_atlas.dart';
 import '../components/radio_health.dart';
 import '../components/radio_chat.dart';
+import '../components/radio_alerts.dart';
 import '../components/radio_history.dart';
 import '../components/radio_channels.dart';
 import '../components/fractional_text_and_section_head.dart';
@@ -1033,6 +1034,16 @@ class _SettingsViewState extends State<SettingsView> {
             kind: RBtnKind.ghost,
             text: t('loraDisconnect'),
             onTap: () => _mesh.loraDisconnect(),
+          ),
+        if (_mesh case final bridge.MeshBridge station)
+          RBtn(
+            kind: RBtnKind.ghost,
+            text: t('raTitle'),
+            onTap: () => _loraSheet(
+              t('raTitle'),
+              t('raInfo'),
+              body: RadioAlertSettings(station),
+            ),
           ),
         if (_mesh is bridge.MeshBridge)
           RBtn(

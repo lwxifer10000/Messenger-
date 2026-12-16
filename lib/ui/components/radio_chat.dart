@@ -33,7 +33,7 @@ class _RadioChatState extends State<RadioChat> {
   int? selected;
   int target = broadcast;
   bool busy = false, reading = false, refreshAgain = false, loaded = false;
-  bool picking = false, review = false;
+  bool picking = false, review = false, expandUnread = false;
   String query = '', error = '', notice = '';
   int limit = 12;
 
@@ -110,6 +110,22 @@ class _RadioChatState extends State<RadioChat> {
       query = error = notice = '';
       limit = 12;
     });
+  }
+
+  Future<void> markRead(RadioSnapshot current, List<String> ids) async {
+    if (busy || ids.isEmpty) return;
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      await (widget.mesh as AlertRadio).readRadio(current.session, ids);
+      if (mounted) await refresh();
+    } catch (_) {
+      if (mounted) setState(() => error = t('radioRecheck'));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> submit(RadioSnapshot current, MeshChannel channel) async {
@@ -534,7 +550,9 @@ class _RadioChatState extends State<RadioChat> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '$name · $time',
+              row.unread.isEmpty
+                  ? '$name · $time'
+                  : '$name · $time · ${t('raUnread')}',
               style: rs(context, RipploText.sub, own ? c.onAccent : c.text2),
             ),
             const SizedBox(height: 3),
@@ -620,12 +638,18 @@ class _RadioChatState extends State<RadioChat> {
     final photos = data.photos.reversed
         .where((p) => p.channel == selected && p.peer == target)
         .toList();
+    final unread = data.unread;
+    final here = unread[(selected, target)] ?? const <String>[];
+    final other = unread.entries
+        .where((e) => e.key != (selected, target))
+        .toList();
     final direct = <(int, int)>{
       for (final p in data.photos.reversed) (p.channel, p.peer),
       for (final m in data.messages.reversed)
         if (m.to == data.self && data.channels.any((c) => c.index == m.channel))
           (m.channel, m.from),
     };
+    direct.removeAll(unread.keys);
     final candidates = data.nodes.values
         .where(
           (n) => n.id != data.self && n.label.toLowerCase().contains(query),
@@ -669,6 +693,31 @@ class _RadioChatState extends State<RadioChat> {
               ),
           ],
         ),
+        if (!review && !picking && other.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          RSection(
+            t('raNew', {'n': other.fold<int>(0, (n, e) => n + e.value.length)}),
+          ),
+          for (final e in other.take(expandUnread ? other.length : 3))
+            RListRow(
+              onTap: busy ? null : () => choose(e.key.$1, e.key.$2),
+              children: [
+                Expanded(
+                  child: RListName(
+                    '#${e.key.$1}  /  ${e.key.$2 == broadcast ? t('radioEveryone') : data.nodes[e.key.$2]?.label ?? radioId(e.key.$2)}',
+                  ),
+                ),
+                RChip('${e.value.length}', kind: RChipKind.ok),
+              ],
+            ),
+          if (other.length > 3 && !expandUnread)
+            RBtn(
+              text: t('raMore'),
+              sm: true,
+              kind: RBtnKind.ghost,
+              onTap: () => setState(() => expandUnread = true),
+            ),
+        ],
         if (channel == null)
           RSheetText(t('radioNoChannel'))
         else ...[
@@ -686,6 +735,16 @@ class _RadioChatState extends State<RadioChat> {
             '${channel.label}  /  $recipient',
             style: rs(context, RipploText.body),
           ),
+          if (!review &&
+              !picking &&
+              here.isNotEmpty &&
+              widget.mesh is AlertRadio)
+            RBtn(
+              text: t('raRead', {'n': here.length}),
+              kind: RBtnKind.ghost,
+              sm: true,
+              onTap: busy ? null : () => markRead(data, here),
+            ),
           if (!review) ...[
             const SizedBox(height: 8),
             Wrap(

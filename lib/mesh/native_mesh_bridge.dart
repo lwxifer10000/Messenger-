@@ -85,6 +85,7 @@ class LoraStatus {
   const LoraStatus({
     required this.state,
     this.radioName,
+    this.unread = 0,
     this.selected = false,
     this.health = const RadioHealth(),
     this.link,
@@ -100,6 +101,7 @@ class LoraStatus {
     final radio = m['radio'];
     return LoraStatus(
       state: m['state'] as String? ?? 'off',
+      unread: (m['unread'] as int? ?? 0).clamp(0, 112),
       selected: m['selected'] == true,
       health: RadioHealth.parse(m['recovery']),
       radioName: radio is Map ? radio['name'] as String? : null,
@@ -117,6 +119,7 @@ class LoraStatus {
 
   final String state;
   final String? radioName;
+  final int unread;
   final bool selected;
   final RadioHealth health;
   final String? link;
@@ -327,6 +330,7 @@ class MeshBridge
         ChannelRadio,
         RadioTools,
         AtlasRadio,
+        AlertRadio,
         PhotoRadio {
   MeshBridge({MethodChannel? channel, EventChannel? events})
     : _ch = channel ?? const MethodChannel('ripplo/mesh', JSONMethodCodec()),
@@ -561,6 +565,26 @@ class MeshBridge
       'to': '$to',
       'id': '$id',
     });
+  }
+
+  @override
+  Future<Map<String, Object?>> radioAlerts([
+    Map<String, Object?>? policy,
+  ]) async => _map(
+    await _call(
+      'radioAlerts',
+      policy == null ? null : {'save': true, 'policy': policy},
+    ),
+  );
+
+  @override
+  Future<void> radioNotificationSettings() async {
+    await _call('radioAlerts', {'settings': true});
+  }
+
+  @override
+  Future<void> readRadio(String session, List<String> ids) async {
+    await _call('readRadio', {'session': session, 'ids': ids});
   }
 
   @override

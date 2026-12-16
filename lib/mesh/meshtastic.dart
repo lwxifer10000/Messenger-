@@ -18,6 +18,12 @@ abstract interface class RadioTools {
   Future<void> clearRadioArchive(int node);
 }
 
+abstract interface class AlertRadio {
+  Future<Map<String, Object?>> radioAlerts([Map<String, Object?>? policy]);
+  Future<void> radioNotificationSettings();
+  Future<void> readRadio(String session, List<String> ids);
+}
+
 abstract interface class PhotoRadio {
   Future<void> radioPhoto(
     String session,
@@ -34,7 +40,8 @@ int _bits(int mask) => mask.toRadixString(2).replaceAll('0', '').length;
 
 class RadioPhoto {
   RadioPhoto(Map m)
-    : id = m['id'] as String,
+    : unread = m['unread'] as String? ?? '',
+      id = m['id'] as String,
       peer = m['peer'] as int,
       channel = m['channel'] as int,
       size = m['size'] as int,
@@ -49,7 +56,7 @@ class RadioPhoto {
       active = m['active'] == true,
       corrupt = m['corrupt'] == true,
       time = DateTime.fromMillisecondsSinceEpoch(m['time'] as int);
-  final String id, original, data;
+  final String id, original, data, unread;
   final int peer, channel, have, size, missing, retries, reports;
   final bool confirmed, requested, active, corrupt;
   final DateTime time;
@@ -134,7 +141,8 @@ class MeshNode {
 
 class RadioLine {
   RadioLine(Map m)
-    : id = m['id'] as int? ?? 0,
+    : unread = m['unread'] as String? ?? '',
+      id = m['id'] as int? ?? 0,
       retries = m['retries'] as int? ?? 0,
       point = m['point'] == true,
       from = m['from'] as int,
@@ -155,7 +163,7 @@ class RadioLine {
       (state == 'failed' || state == 'unconfirmed') &&
       !point &&
       !text.startsWith('geo:');
-  final String text, state;
+  final String text, state, unread;
   final int? ackMs;
   final DateTime time;
   bool matches(int selected, int peer, int self) {
@@ -216,4 +224,23 @@ class RadioSnapshot {
   final nodes = <int, MeshNode>{};
   final channels = <MeshChannel>[];
   final messages = <RadioLine>[];
+
+  // Receipts are local and unique even when the station reported packet ID 0.
+  Map<(int, int), List<String>> get unread {
+    final groups = <(int, int), List<String>>{};
+    void add(int channel, int peer, String id) {
+      if (id.isEmpty || !channels.any((c) => c.index == channel)) return;
+      (groups[(channel, peer)] ??= <String>[]).add(id);
+    }
+
+    for (final m in messages.reversed) {
+      if (m.from != self && (m.to == self || m.to == broadcast)) {
+        add(m.channel, m.to == self ? m.from : broadcast, m.unread);
+      }
+    }
+    for (final p in photos.reversed) {
+      add(p.channel, p.peer, p.unread);
+    }
+    return groups;
+  }
 }

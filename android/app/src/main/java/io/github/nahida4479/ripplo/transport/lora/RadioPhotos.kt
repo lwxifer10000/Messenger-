@@ -41,6 +41,7 @@ internal class RadioPhotos {
         val all = (1 shl count) - 1
         var have = 0
         var missing = 0
+        var unread = ""
         var confirmed = false
         var requested = false
         var retries = 0
@@ -54,7 +55,7 @@ internal class RadioPhotos {
         fun json(store: Boolean) = JSONObject().put("peer",peer).put("channel",channel).put("id",id)
             .put("size",size).put("original",original).put("time",time)
             .put("data",if (store || out || complete) data.hex() else "")
-            .put("have",have).put("missing",missing).put("confirmed",confirmed).put("requested",requested)
+            .put("unread",unread).put("have",have).put("missing",missing).put("confirmed",confirmed).put("requested",requested)
             .put("retries",retries).put("reports",reports).put("corrupt",corrupt)
             .put("active",!store && (active || control != 0))
     }
@@ -73,6 +74,7 @@ internal class RadioPhotos {
             val p = Item(m.getLong("peer"),index,m.getString("id"),m.getInt("size"),
                 m.getString("original"),m.getLong("time"),m.getString("data").bytes())
             require(p.size in 52..2450 && p.data.size == p.size && p.id.length == 40)
+            p.unread = m.optString("unread","")
             p.have = m.getInt("have")
             p.missing = m.getInt("missing")
             p.confirmed = m.getBoolean("confirmed")
@@ -147,7 +149,13 @@ internal class RadioPhotos {
         return true
     }
 
-    fun receive(peer: Long, channel: Int, raw: ByteArray, now: Long): Boolean {
+    fun unreadCount() = items.count { it.unread.isNotEmpty() }
+
+    fun markRead(ids: Set<String>) {
+        for (p in items) if (p.unread in ids) p.unread = ""
+    }
+
+    fun receive(peer: Long, channel: Int, raw: ByteArray, now: Long, arrival: (RadioEvent) -> Unit = {}): Boolean {
         if (!matches(raw)) return false
         val buf = ByteBuffer.wrap(raw)
         val op = buf.int and 255
@@ -160,6 +168,10 @@ internal class RadioPhotos {
             if (old == null || !old.out || buf.remaining() != 2) return false
             val mask = buf.short.toInt()
             if (mask !in 0..old.all || (op == ORIGINAL && mask != 0) || (mask != 0 && old.confirmed)) return false
+            if ((op == ORIGINAL && !old.requested) || (mask != 0 && mask != old.missing)) {
+                old.unread = java.util.UUID.randomUUID().toString()
+                arrival(RadioEvent.REQUEST)
+            }
             if (mask == 0) {
                 old.confirmed = true
                 old.have = old.all
@@ -179,6 +191,9 @@ internal class RadioPhotos {
             p.have = 0
             p.data.fill(0)
             p.corrupt = true
+        } else if (p.complete) {
+            p.unread = java.util.UUID.randomUUID().toString()
+            arrival(RadioEvent.PHOTO)
         }
         return true
     }
