@@ -7,6 +7,24 @@ import '../shared_widgets.dart';
 import '../ui_request_state.dart';
 import 'chat_video.dart';
 
+Widget missingPhotoThumbnail(
+  BuildContext context,
+  Object error,
+  StackTrace? stack,
+) => Center(
+  child: Semantics(
+    label: t('mediaMissing'),
+    child: Lucide(LucideIcons.circleAlert, size: 22, color: context.rc.text2),
+  ),
+);
+
+Widget _missingPhoto(BuildContext context, Object error, StackTrace? stack) =>
+    Text(
+      t('mediaMissing'),
+      textAlign: TextAlign.center,
+      style: rs(context, RipploText.body, const Color(0xFFFFFFFF)),
+    );
+
 /// Shared full-screen overlay for chat messages and the contact's media grid.
 class ChatMediaViewer extends StatelessWidget {
   const ChatMediaViewer({
@@ -58,11 +76,16 @@ class ChatMediaViewer extends StatelessWidget {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: att.bytes == null
-                          ? Image.file(File(att.path!), fit: BoxFit.contain)
+                          ? Image.file(
+                              File(att.path!),
+                              fit: BoxFit.contain,
+                              errorBuilder: _missingPhoto,
+                            )
                           : Image.memory(
                               att.bytes!,
                               fit: BoxFit.contain,
                               gaplessPlayback: true,
+                              errorBuilder: _missingPhoto,
                             ),
                     ),
                   ),

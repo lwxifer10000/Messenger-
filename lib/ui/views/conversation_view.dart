@@ -368,7 +368,9 @@ class ChatViewState extends State<ChatView> {
   String? shown;
   String? flashId;
   int flashSeq = 0;
-  String? playing;
+  Msg? _voice;
+  String? get playing => _voice?.id;
+  int _audioRevision = 0;
   AudioPlayer? audio;
   String? audioFile;
 
@@ -458,6 +460,9 @@ class ChatViewState extends State<ChatView> {
   void _onState() {
     if (!mounted) return;
     if (viewer case final m? when m.unsent || m.att == null) viewer = null;
+    if (_voice?.unsent == true) {
+      fire(stopAudio());
+    }
     final info = st.call;
     if (simAvailable &&
         info != null &&
@@ -544,6 +549,7 @@ class ChatViewState extends State<ChatView> {
         await deleteMedia(recPath);
       }());
     }
+    _audioRevision++;
     final a = audio;
     final f = audioFile;
     if (a != null) fire(a.dispose());
@@ -717,6 +723,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   String statusLabel(Msg m) {
+    if (m.waiting && m.attachmentMissing) return t('mediaMissing');
     final g = groupLabel(m);
     if (g != null && (m.status == 'delivered' || m.status == 'out_of_range')) {
       return g;
@@ -1062,11 +1069,12 @@ class ChatViewState extends State<ChatView> {
   }
 
   Future<void> stopAudio() async {
+    _audioRevision++;
     final a = audio;
     final f = audioFile;
     audio = null;
     audioFile = null;
-    if (mounted && playing != null) setState(() => playing = null);
+    if (mounted && _voice != null) setState(() => _voice = null);
     try {
       await a?.dispose();
     } catch (_) {}
@@ -1075,30 +1083,38 @@ class ChatViewState extends State<ChatView> {
 
   Future<void> play(Msg m) async {
     final was = playing;
-    await stopAudio();
-    if (was == m.id) return;
-    final bytes = await api.core.readMedia(m.att!).catchError((_) => null);
-    if (!mounted || m.unsent) return;
-    if (bytes == null) {
-      toast(t('playFailed'));
-      return;
-    }
-    if (mounted) setState(() => playing = m.id);
+    final stopped = stopAudio();
+    final att = m.att;
+    if (was == m.id || att == null || m.unsent || !mounted) return stopped;
+    final revision = _audioRevision;
+    bool current() => mounted && revision == _audioRevision && !m.unsent;
+    setState(() => _voice = m);
     try {
-      final path = await writeMedia(bytes, m.att!.mime);
+      await stopped;
+      if (!current()) return;
+      final bytes = await api.core.readMedia(att);
+      if (!current()) return;
+      if (bytes == null) throw const FormatException();
+      final path = await writeMedia(bytes, att.mime);
+      if (!current()) {
+        await deleteMedia(path);
+        return;
+      }
+      audioFile = path;
       final p = AudioPlayer();
       audio = p;
-      audioFile = path;
       await p.setFilePath(path);
+      if (!current()) return;
       p.processingStateStream.listen((s) {
         if (s == ProcessingState.completed && identical(audio, p)) {
           fire(stopAudio());
         }
       });
-      await p.play();
+      if (current()) await p.play();
     } catch (_) {
-      await stopAudio();
+      if (!current()) return;
       toast(t('playFailed'));
+      await stopAudio();
     }
   }
 
@@ -1725,8 +1741,10 @@ class ChatViewState extends State<ChatView> {
                 child: _u(
                   0.5,
                   Text(
-                    m.retryPaused && canCopySms(m)
+                    m.retryPaused
                         ? t('outPaused')
+                        : m.attachmentMissing
+                        ? t('mediaMissing')
                         : m.att?.kind == 'file' && m.total == 1
                         ? t('documentPending')
                         : status == 'failed'
@@ -2024,6 +2042,8 @@ class ChatViewState extends State<ChatView> {
                     cacheWidth: 720,
                     fit: BoxFit.contain,
                     gaplessPlayback: true,
+                    errorBuilder: (_, _, _) =>
+                        Text(t('mediaMissing'), style: _s(context, 13, fg)),
                   ),
                 ),
               ),
@@ -2078,7 +2098,7 @@ class ChatViewState extends State<ChatView> {
                 onTap: () => fire(play(m)),
                 child: Semantics(
                   button: true,
-                  label: t('play'),
+                  label: t(on ? 'pause' : 'play'),
                   child: Container(
                     width: 34,
                     height: 34,
@@ -2369,12 +2389,14 @@ class ChatViewState extends State<ChatView> {
             b,
             fit: BoxFit.cover,
             cacheWidth: 192,
+            errorBuilder: missingPhotoThumbnail,
             gaplessPlayback: true,
           )
         : Image.file(
             File(s.path!),
             fit: BoxFit.cover,
             cacheWidth: 192,
+            errorBuilder: missingPhotoThumbnail,
             gaplessPlayback: true,
           );
   }

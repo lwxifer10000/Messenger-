@@ -53,6 +53,8 @@ class _OutboxSheetState extends State<OutboxSheet> {
     final paused = m.retryPaused;
     final status = m.waiting && paused
         ? t('outPaused')
+        : m.waiting && m.attachmentMissing
+        ? t('mediaMissing')
         : t('status_${m.status}');
     return RCard(
       key: ValueKey(m.id),

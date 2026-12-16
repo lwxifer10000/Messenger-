@@ -337,4 +337,51 @@ void main() {
       expect(await a.core.db.pendingMessages(), isEmpty);
     },
   );
+  for (final missing in [true, false]) {
+    test(
+      'an unavailable attachment does not starve later texts (missing=$missing)',
+      () async {
+        final original = Uint8List(20);
+        final m = await a.core.sendAttachment(
+          b.id,
+          file(original, 'image/png'),
+          'image',
+        );
+        await waitFor(() => m.waiting);
+        final key = m.att!.attId!;
+        if (missing) {
+          await a.core.db.del('blobs', key);
+        } else {
+          await a.core.db.putBin('blobs', key, Uint8List(2));
+        }
+        final next = await queued('second');
+        a.state.messages.clear();
+        await a.core.recoverOutbox();
+        final restored = a.state.outbox[m.id]!;
+        final following = a.state.outbox[next.id]!;
+        sent.clear();
+        nearby(b);
+        b.mesh.offline = false;
+        a.core.resendFor(b.id);
+        await waitFor(
+          () =>
+              restored.status == 'failed' ||
+              restored.status == 'delivered' ||
+              following.status == 'delivered',
+        );
+        await pause(120);
+        expect(following.status, 'delivered');
+        expect(sent, ['second']);
+        expect(restored.status, 'failed');
+        expect(restored['attachmentMissing'], isTrue);
+        expect(await a.core.db.isQueued(m.id), isTrue);
+        expect(b.state.msgs(a.id)!.any((item) => item.id == m.id), isFalse);
+        await a.core.db.putBin('blobs', key, original);
+        await a.core.retry(m.id);
+        await waitFor(() => restored.status == 'delivered');
+        expect(restored['attachmentMissing'], isNull);
+        expect(await a.core.db.pendingMessages(), isEmpty);
+      },
+    );
+  }
 }

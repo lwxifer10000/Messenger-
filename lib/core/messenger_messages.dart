@@ -599,9 +599,19 @@ mixin _Msgs on _Base {
     final session = _delivery;
     Future<void> attachment() async {
       m.status = 'encrypting';
-      final bytes = await db.getBin('blobs', att!.attId!);
+      final key = att!.attId;
+      Uint8List? bytes;
+      try {
+        if (key != null) bytes = await db.getBin('blobs', key);
+      } catch (_) {
+        // A local read or decryption error says nothing about the route.
+      }
       if (m.unsent || session.closed) return;
-      if (bytes == null) return _msgFailed(m);
+      if (bytes == null || bytes.length != att.size || bytes.length > maxFile) {
+        m['attachmentMissing'] = true;
+        return _msgFailed(m);
+      }
+      m.remove('attachmentMissing');
       await runAttachment(m, bytes, recips, directOnly: only != null);
     }
 
@@ -636,7 +646,10 @@ mixin _Msgs on _Base {
         q.timers.containsKey(id) ||
         !_reachable(id) ||
         !state.outbox.values.any(
-          (m) => _eligible(m, id, false) && (_direct(id) || _canRelay(m)),
+          (m) =>
+              !m.attachmentMissing &&
+              _eligible(m, id, false) &&
+              (_direct(id) || _canRelay(m)),
         )) {
       return;
     }
@@ -714,6 +727,9 @@ mixin _Msgs on _Base {
         // A group may have switched to announcements or been deleted.
         continue;
       }
+      // Keep local failures queued for a manual retry or the next reconnect.
+      // Other messages can still use this connection.
+      if (m.attachmentMissing && !radio) continue;
       // Never use a radio ACK to replay the whole queue. Stop on a failed
       // route instead of making every queued item time out in turn.
       if (radio || (_eligible(m, id, false) && (_direct(id) || _canRelay(m)))) {

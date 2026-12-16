@@ -23,8 +23,43 @@ String videoTime(int seconds) {
 class _Previews {
   static const channel = MethodChannel('messenger/videoPreview');
   static final _keys = Expando<Object>();
-  static final _frames = <Object, _Frame?>{};
+  static final _frames = <Object, _Frame>{};
   static Future<void>? _tail;
+  static int _inFlight = 0;
+  static const _limit = Duration(seconds: 6);
+
+  // A timeout detaches the caller, but Android may still retain the bytes.
+  // Allow one replacement without queuing a whole gallery behind a hung codec.
+  static Future<_Frame?> _extract(Att att, bool Function() visible) async {
+    if (_inFlight >= 2) return null;
+    _inFlight++;
+    try {
+      final bytes = att.kind == 'file'
+          ? await ChatDocuments.read(att)
+          : att.bytes ?? await api.core.readMedia(att);
+      if (!visible() ||
+          bytes == null ||
+          bytes.isEmpty ||
+          bytes.length > api.maxFile) {
+        return null;
+      }
+      final data = await channel.invokeMapMethod<String, Object?>(
+        'extract',
+        bytes,
+      );
+      final jpeg = data?['frame'];
+      final duration = data?['durationMs'];
+      if (jpeg is! Uint8List || jpeg.isEmpty || jpeg.length > 512 * 1024) {
+        return null;
+      }
+      return (
+        jpeg: jpeg,
+        seconds: duration is int && duration > 0 ? duration ~/ 1000 : 0,
+      );
+    } finally {
+      _inFlight--;
+    }
+  }
 
   // Serialize decryption as well as native decoding. A fast scroll should
   // skip queued requests that have already left the screen.
@@ -36,37 +71,25 @@ class _Previews {
     final key = _keys[att] ??= Object();
     final job = (_tail ?? Future<void>.value()).then((_) async {
       if (!visible()) return;
-      if (_frames.containsKey(key)) {
-        final hit = _frames.remove(key);
+      final hit = _frames.remove(key);
+      if (hit != null) {
         _frames[key] = hit;
         done(hit);
         return;
       }
       _Frame? frame;
+      var expired = false;
       try {
-        final bytes = att.kind == 'file'
-            ? await ChatDocuments.read(att)
-            : att.bytes ?? await api.core.readMedia(att);
-        if (!visible()) return;
-        if (bytes != null && bytes.isNotEmpty && bytes.length <= api.maxFile) {
-          final data = await channel.invokeMapMethod<String, Object?>(
-            'extract',
-            bytes,
-          );
-          final jpeg = data?['frame'];
-          final duration = data?['durationMs'];
-          if (jpeg is Uint8List &&
-              jpeg.isNotEmpty &&
-              jpeg.length <= 512 * 1024) {
-            frame = (
-              jpeg: jpeg,
-              seconds: duration is int && duration > 0 ? duration ~/ 1000 : 0,
-            );
-          }
-        }
+        frame = await _extract(
+          att,
+          () => !expired && visible(),
+        ).timeout(_limit);
       } catch (_) {
         // A missing codec or preview must never prevent manual playback.
+      } finally {
+        expired = true;
       }
+      if (frame == null) return;
       _frames[key] = frame;
       if (_frames.length > 16) {
         final old = _frames.remove(_frames.keys.first);

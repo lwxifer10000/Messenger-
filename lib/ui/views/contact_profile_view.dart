@@ -476,9 +476,19 @@ class _ContactViewState extends State<ContactView> {
     Widget inner;
     if (a.kind == 'image') {
       inner = a.bytes != null
-          ? Image.memory(a.bytes!, fit: BoxFit.cover, gaplessPlayback: true)
+          ? Image.memory(
+              a.bytes!,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: missingPhotoThumbnail,
+            )
           : a.path != null
-          ? Image.file(File(a.path!), fit: BoxFit.cover, gaplessPlayback: true)
+          ? Image.file(
+              File(a.path!),
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: missingPhotoThumbnail,
+            )
           : Center(child: Text(t('photoMessage')));
     } else {
       inner = VideoPreview(a, compact: true);

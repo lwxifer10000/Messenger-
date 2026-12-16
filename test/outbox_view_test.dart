@@ -63,6 +63,19 @@ void main() {
     expect(find.text('Mesaje în așteptare'), findsNothing);
   });
 
+  testWidgets('a missing file is distinct from a network failure', (
+    tester,
+  ) async {
+    s.outbox['item2']!['attachmentMissing'] = true;
+    await pumpScreen(
+      tester,
+      OutboxSheet(state: s, time: (_) => '14:25'),
+      theme: Brightness.dark,
+    );
+    expect(find.text('Atașament indisponibil'), findsOneWidget);
+    expect(find.text(t('retry')), findsNWidgets(3));
+  });
+
   testWidgets('pause, resume and retry update the open sheet', (tester) async {
     await pumpScreen(
       tester,

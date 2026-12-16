@@ -186,4 +186,59 @@ void main() {
     await tester.pump();
     await expectGolden(tester, 'messenger', 'video-preview', Brightness.dark);
   });
+  testWidgets('a stalled preview releases the queue and ignores late replies', (
+    tester,
+  ) async {
+    final calls = <int>[];
+    final late = Completer<Object?>();
+    final frame = fixturePng(40, 20);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (
+      call,
+    ) async {
+      calls.add((call.arguments as Uint8List).single);
+      if (calls.length == 1) return late.future;
+      return {'frame': frame, 'durationMs': 7000};
+    });
+    await pumpScreen(
+      tester,
+      Column(
+        children: [
+          for (final id in [1, 2])
+            SizedBox(height: 100, child: VideoPreview(clip(id))),
+        ],
+      ),
+      theme: Brightness.light,
+    );
+    expect(calls, [1]);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    final before = calls.toList();
+    late.complete({'frame': frame, 'durationMs': 13000});
+    await tester.pump();
+    await tester.pump();
+    expect(before, [1, 2]);
+    expect(find.text('0:07'), findsOneWidget);
+    expect(find.text('0:13'), findsNothing);
+  });
+
+  testWidgets(
+    'a transient preview failure can recover when the clip reappears',
+    (tester) async {
+      final item = clip(3);
+      int calls = 0;
+      final frame = fixturePng(40, 20);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (
+        call,
+      ) async {
+        if (++calls == 1) throw PlatformException(code: 'unavailable');
+        return {'frame': frame, 'durationMs': 11000};
+      });
+      await pumpScreen(tester, VideoPreview(item), theme: Brightness.dark);
+      expect(find.text('0:11'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpScreen(tester, VideoPreview(item), theme: Brightness.dark);
+      expect(calls, 2);
+      expect(find.text('0:11'), findsOneWidget);
+    },
+  );
 }
