@@ -336,6 +336,11 @@ Map<String, Object?> _inbound(Map<String, Object?> e) => {
   'from': e['from'],
 };
 
+/// Android supplies an opaque receipt only for retained, opened chat texts.
+abstract interface class InboxReceipts {
+  Future<void> confirmInbox(String receipt);
+}
+
 /// Restricts the first hop to a known neighbor, the local mesh, or the radio.
 abstract interface class RoutedMesh {
   Future<int> sendVia(Uint8List packet, String via);
@@ -344,6 +349,7 @@ abstract interface class RoutedMesh {
 class MeshBridge
     implements
         RoutedMesh,
+        InboxReceipts,
         Mesh,
         TextRadio,
         ChannelRadio,
@@ -743,6 +749,11 @@ class MeshBridge
   @override
   Future<void> setLoraOnly(bool enabled) =>
       _ignore('setLoraOnly', {'enabled': enabled});
+
+  @override
+  Future<void> confirmInbox(String receipt) async {
+    await _call('confirmInbox', {'receipt': receipt});
+  }
 
   @override
   Future<List<InboxItem>> drainInbox() async {

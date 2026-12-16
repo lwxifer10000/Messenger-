@@ -111,6 +111,7 @@ class RipploMeshPlugin :
         "sendApp" to ::sendApp,
         "getNeighbors" to ::getNeighbors,
         "drainInbox" to ::drainInbox,
+        "confirmInbox" to ::confirmInbox,
         "getDbKey" to ::getDbKey,
         "selfHash" to ::selfHash,
         "installUpdate" to ::installUpdate,
@@ -353,8 +354,11 @@ class RipploMeshPlugin :
 
     private fun openedJson(item: Inbox.Item, key: ByteArray): JSONObject? =
         try {
-            JSONObject(String(Shared.open(key, item.packet, "inbox"), Charsets.UTF_8))
+            JSONObject(String(Shared.open(key, item.packet, "inbox"), Charsets.UTF_8)).apply {
+                item.receipt?.let { put("inboxReceipt", it) }
+            }
         } catch (e: Exception) {
+            if (item.receipt != null) engine.requeue(item)
             null
         }
 
@@ -938,10 +942,15 @@ class RipploMeshPlugin :
         }
     }
 
+    private fun confirmInbox(call: Call) {
+        val receipt = call.getString("receipt") ?: return call.reject("receipt")
+        if (engine.confirmInbox(receipt)) call.resolve() else call.reject("inbox")
+    }
+
     private fun drainInbox(call: Call) {
         val arr = JSONArray()
         val key = keyOrNull()
-        for (item in engine.drainInbox()) {
+        for (item in engine.drainInbox(restart = true)) {
             val o = JSONObject()
             if (item.opened()) {
                 if (key == null) {

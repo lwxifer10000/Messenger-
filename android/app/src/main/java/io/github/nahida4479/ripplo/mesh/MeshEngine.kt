@@ -530,14 +530,16 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         if (p.payload.isNotEmpty() && p.payload[0].toInt() == 1) {
             if (!inbox.hasRoom()) return false
             val r = Opener.process(ctx, p.payload)
-            if (r != null) return inbox.addOpened(r.sealed, r.callId)
+            if (r != null) return inbox.addOpened(r.sealed, r.callId, r.text)
         }
         if (!inbox.add(p.encode(), from)) return false
         if (p.payload.isNotEmpty() && p.payload[0].toInt() == 1) Notifier.newMessage(ctx)
         return true
     }
 
-    fun drainInbox(): List<Inbox.Item> = inbox.drain()
+    fun drainInbox(restart: Boolean = false): List<Inbox.Item> = inbox.drain(restart)
+
+    fun confirmInbox(receipt: String): Boolean = inbox.confirm(receipt)
 
     fun dropCall(callId: String?) {
         inbox.removeCall(callId)

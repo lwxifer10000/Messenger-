@@ -28,7 +28,7 @@ internal object Opener {
     private var ringingToken: String? = null
     private var ringingAt = 0L
 
-    class Result(val sealed: ByteArray, val callId: String?)
+    class Result(val sealed: ByteArray, val callId: String?, val text: Boolean)
 
     @Synchronized
     fun forgetRinging() {
@@ -58,10 +58,13 @@ internal object Opener {
         } catch (e: Exception) {
             return null
         }
+        var text = false
         var notified = false
         var callId: String? = null
         try {
             val msg = JSONObject(String(o.plaintext, StandardCharsets.UTF_8))
+            text = msg.optString("t") == "msg" && WIRE_ID.matcher(msg.optString("id")).matches() &&
+                (msg.opt("text") as? String)?.let { it.length <= MAX_TEXT } == true
             val r = announce(ctx, key, o, msg)
             notified = r[0] != null
             callId = r[1]
@@ -73,7 +76,7 @@ internal object Opener {
                 .put("ik", Base64.encodeToString(o.ik, Base64.NO_WRAP))
                 .put("plaintext", Base64.encodeToString(o.plaintext, Base64.NO_WRAP))
                 .put("notified", notified)
-            Result(Shared.seal(key, rec.toString().toByteArray(StandardCharsets.UTF_8), "inbox"), callId)
+            Result(Shared.seal(key, rec.toString().toByteArray(StandardCharsets.UTF_8), "inbox"), callId, text)
         } catch (e: Exception) {
             null
         }

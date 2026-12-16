@@ -2,113 +2,185 @@ package io.github.nahida4479.ripplo.data
 
 import android.content.Context
 import io.github.nahida4479.ripplo.mesh.Packet
-import java.io.BufferedInputStream
-import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.util.UUID
 
-internal class Inbox(ctx: Context) {
+internal class Inbox(private val file: File) {
+    constructor(ctx: Context) : this(File(ctx.filesDir, "mesh_inbox.bin"))
+
     class Item(val packet: ByteArray, val from: String) {
         fun opened(): Boolean = from.startsWith(OPENED)
-
-        fun callId(): String = from.substring(OPENED.length)
+        val receipt: String? = if (from.startsWith(TEXT)) from.substring(TEXT.length) else null
     }
 
     companion object {
         const val MAX = 2000
         private const val RESERVE = 200
-        const val OPENED = "~"
         private const val MAX_ITEM = 1 shl 20
+        // Preserve the existing UTF / length / encrypted bytes format. Neither
+        // '!' nor '.' can start the standard Base64 call IDs used by Opener.
+        const val OPENED = "~"
+        private const val TEXT = "~!"
+        private const val DONE = "~."
     }
 
-    private val file = File(ctx.filesDir, "mesh_inbox.bin")
     private var count = -1
+    private var discarded = 0
+    private val pending = HashMap<String, Long>()
+    private val leased = HashSet<String>()
 
-    private fun load() {
-        if (count >= 0) return
-        count = readAll().size
-    }
+    private fun load(): Boolean = count >= 0 || readAll() != null
 
-    private fun readAll(): MutableList<Item> {
-        val out = ArrayList<Item>()
-        if (!file.exists()) return out
+    // A truncated final append must not hide every later message. A real I/O
+    // error, unlike EOF, must never cause us to overwrite an unreadable file.
+    private fun readAll(): List<Item>? {
+        val rows = ArrayList<Item>()
+        val offsets = HashMap<String, Long>()
+        var skipped = 0
         try {
-            DataInputStream(BufferedInputStream(FileInputStream(file))).use { input ->
-                while (true) {
-                    val from = input.readUTF()
-                    val n = input.readInt()
-                    if (n < Packet.HEADER || n > MAX_ITEM) break
-                    val b = ByteArray(n)
-                    input.readFully(b)
-                    out.add(Item(b, from))
+            if (file.exists()) RandomAccessFile(file, "rw").use { input ->
+                while (input.filePointer < input.length()) {
+                    val start = input.filePointer
+                    try {
+                        val from = input.readUTF()
+                        val size = input.readInt()
+                        if (size !in Packet.HEADER..MAX_ITEM) return null
+                        val bytes = ByteArray(size)
+                        input.readFully(bytes)
+                        if (from.startsWith(DONE)) {
+                            skipped++
+                            continue
+                        }
+                        val item = Item(bytes, from)
+                        rows.add(item)
+                        // writeUTF writes two length bytes, followed by '~' and '!'.
+                        item.receipt?.let { offsets[it] = start + 3 }
+                    } catch (_: EOFException) {
+                        input.setLength(start)
+                        break
+                    }
                 }
             }
-        } catch (ignored: IOException) {
+        } catch (_: IOException) {
+            return null
         }
-        return out
+        pending.clear()
+        pending.putAll(offsets)
+        discarded = skipped
+        count = rows.size
+        return rows
     }
 
-    @Synchronized
-    fun requeue(item: Item): Boolean = append(item.packet, item.from, MAX)
-
-    @Synchronized
-    fun hasRoom(): Boolean {
-        load()
-        return count < MAX
-    }
-
-    @Synchronized
-    fun addOpened(sealedPacket: ByteArray, callId: String?): Boolean =
-        append(sealedPacket, OPENED + (callId ?: ""), MAX)
-
-    @Synchronized
-    fun removeCall(callId: String?) {
-        val keep = readAll().filterNot { it.opened() && it.callId() == callId }
+    private fun replace(rows: List<Item>): Boolean {
         val tmp = File(file.path + ".tmp")
+        val offsets = HashMap<String, Long>()
         try {
-            DataOutputStream(FileOutputStream(tmp, false)).use { out ->
-                for (item in keep) {
+            FileOutputStream(tmp).use { stream ->
+                val out = DataOutputStream(stream)
+                for (item in rows) {
+                    item.receipt?.let { offsets[it] = out.size().toLong() + 3 }
                     out.writeUTF(item.from)
                     out.writeInt(item.packet.size)
                     out.write(item.packet)
                 }
                 out.flush()
+                stream.fd.sync()
             }
-        } catch (ignored: IOException) {
+            if (!tmp.renameTo(file)) return false
+        } catch (_: IOException) {
+            return false
+        } finally {
             tmp.delete()
-            return
         }
-        if (tmp.renameTo(file)) count = keep.size else tmp.delete()
+        pending.clear()
+        pending.putAll(offsets)
+        discarded = 0
+        count = rows.size
+        return true
+    }
+
+    @Synchronized
+    fun requeue(item: Item): Boolean {
+        // A retained text is already on disk. Only release the delivery lease.
+        item.receipt?.let { return leased.remove(it) }
+        return append(item.packet, item.from, MAX)
+    }
+
+    @Synchronized
+    fun hasRoom(): Boolean = load() && count < MAX
+
+    @Synchronized
+    fun addOpened(sealedPacket: ByteArray, callId: String?, text: Boolean = false): Boolean {
+        val from = if (text) TEXT + UUID.randomUUID() else OPENED + callId.orEmpty()
+        return append(sealedPacket, from, MAX)
+    }
+
+    @Synchronized
+    fun removeCall(callId: String?) {
+        if (callId.isNullOrEmpty()) return
+        val rows = readAll() ?: return
+        replace(rows.filterNot { it.receipt == null && it.from == OPENED + callId })
     }
 
     @Synchronized
     fun add(packet: ByteArray, from: String): Boolean = append(packet, from, MAX - RESERVE)
 
     private fun append(packet: ByteArray, from: String, limit: Int): Boolean {
-        load()
-        if (count >= limit) return false
+        if (!load() || count >= limit || packet.size !in Packet.HEADER..MAX_ITEM) return false
+        if (discarded >= 128 && !replace(readAll() ?: return false)) return false
         return try {
             DataOutputStream(FileOutputStream(file, true)).use { out ->
                 out.writeUTF(from)
                 out.writeInt(packet.size)
                 out.write(packet)
                 out.flush()
-                count++
             }
+            count++
             true
-        } catch (ignored: IOException) {
+        } catch (_: IOException) {
+            count = -1
             false
         }
     }
 
     @Synchronized
-    fun drain(): List<Item> {
-        val items = readAll()
-        file.delete()
-        count = 0
-        return items
+    fun drain(restart: Boolean = false): List<Item> {
+        if (restart) leased.clear()
+        if (count == 0) return emptyList()
+        val rows = readAll() ?: return emptyList()
+        val retained = rows.filter { it.receipt != null }
+        if (rows.size != retained.size || discarded > 0) {
+            if (!replace(retained)) return emptyList()
+        }
+        return rows.filter { it.receipt == null || leased.add(it.receipt) }
+    }
+
+    // Mark one record in place instead of rewriting the full inbox per message.
+    // Unconfirmed texts survive process death. A replay after a history commit
+    // is deduplicated by sender + message id in the encrypted Dart database.
+    @Synchronized
+    fun confirm(receipt: String): Boolean {
+        if (receipt !in leased || !load()) return false
+        val offset = pending[receipt] ?: return false
+        try {
+            RandomAccessFile(file, "rw").use { out ->
+                out.seek(offset)
+                out.writeByte('.'.code)
+            }
+        } catch (_: IOException) {
+            leased.remove(receipt)
+            return false
+        }
+        leased.remove(receipt)
+        pending.remove(receipt)
+        count--
+        discarded++
+        if (count == 0 && file.delete()) discarded = 0
+        return true
     }
 }

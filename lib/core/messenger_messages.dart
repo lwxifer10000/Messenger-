@@ -917,8 +917,18 @@ mixin _Msgs on _Base {
     if (unsent.contains(mid) || await db.hasMsg(mid)) return;
     final msg = addMsg({...m, 'ts': now(), 'status': 'received'});
     final chatId = m['chatId'] as String, from = m['from'] as String;
-    clearTyping(chatId, from);
     final att = m['att'];
+    if (att == null) {
+      // addMsg queues the encrypted write. Its failure must reach handleOpened
+      // before Android discards the retained record or the UI counts a retry.
+      try {
+        await db.waitForMessage(mid);
+      } catch (_) {
+        state.msgs(chatId)?.removeWhere((item) => item.id == mid);
+        rethrow;
+      }
+    }
+    clearTyping(chatId, from);
     touchChat(
       chatId,
       preview,

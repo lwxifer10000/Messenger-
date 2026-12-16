@@ -32,6 +32,13 @@ mixin _Contacts on _Base {
       return;
     }
     await processOpened(r, truthy(rec['notified']));
+    // Only the local envelope carries a receipt. A remote message cannot
+    // acknowledge another inbox entry by putting a receipt in its plaintext.
+    final receipt = rec['inboxReceipt'];
+    final bridge = mesh;
+    if (receipt is String && receipt.isNotEmpty && bridge is InboxReceipts) {
+      await (bridge as InboxReceipts).confirmInbox(receipt);
+    }
   }
 
   @override

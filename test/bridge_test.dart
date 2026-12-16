@@ -113,6 +113,12 @@ void main() {
     expect(calls.single.method, 'getTransports');
   });
 
+  test('inbox confirmation sends only the local receipt', () async {
+    await bridge.confirmInbox('local-token');
+    expect(calls.single.method, 'confirmInbox');
+    expect(args(), {'receipt': 'local-token'});
+  });
+
   test('drainInbox maps packets and opened', () async {
     respond((c) => {
           'packets': [
