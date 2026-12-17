@@ -1,11 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
-// The SimpleX mobile C ABI owns each controller. All GHC calls run on a
-// long-lived isolate and returned C strings are released by the caller.
+// The command isolate owns the controller for its entire lifetime. Only
+// chat_recv_msg_wait runs concurrently, as in the upstream mobile client.
 typedef _Handle = Pointer<Void>;
 typedef _String = Pointer<Utf8>;
 
@@ -104,7 +105,7 @@ void _serve((SendPort, String) config) {
       final engine = runtime ??= _Runtime(DynamicLibrary.open(config.$2));
       if (key != null) {
         engine.open(path, key);
-        reply.send(const <String, Object>{});
+        reply.send({'address': engine.controllers[path]!.address});
       } else {
         reply.send(engine.run(path, command));
       }
@@ -121,8 +122,95 @@ abstract interface class SimplexTransport {
   Future<bool> drain();
 }
 
+// A blocking wait must never hold up a send or database command. Pass only
+// an activity signal across isolates. The durable encrypted inbox remains
+// the source of truth, including after a missed signal or process restart.
+void _receiveActivity((SendPort, String, int) init) {
+  final (reply, library, address) = init;
+  final receive = DynamicLibrary.open(library)
+      .lookupFunction<
+        _String Function(_Handle, Int32),
+        _String Function(_Handle, int)
+      >('chat_recv_msg_wait');
+  final ctrl = Pointer<Void>.fromAddress(address);
+  final requests = ReceivePort();
+  requests.listen((next) {
+    if (next != true) {
+      requests.close();
+      return;
+    }
+    var changed = false;
+    for (var i = 0; i < 64; i++) {
+      // Microseconds. Coalesce bursts for at most 1 ms per extra event.
+      final data = receive(ctrl, i == 0 ? 500000 : 1000);
+      if (data == nullptr) {
+        requests.close();
+        return;
+      }
+      final empty = data.cast<Uint8>().value == 0;
+      malloc.free(data);
+      if (empty) break;
+      changed = true;
+    }
+    reply.send(changed);
+  });
+  reply.send(requests.sendPort);
+}
+
 class NativeSimplex implements SimplexTransport {
-  NativeSimplex._(this._port, this._path);
+  NativeSimplex._(this._port, this._path, this._library);
+  final String _library;
+  late final int _address;
+
+  Stream<void> get activity {
+    final replies = ReceivePort();
+    final exited = Completer<void>();
+    SendPort? worker;
+    var stopped = false;
+    late final StreamController<void> events;
+    void finish() {
+      replies.close();
+      if (!exited.isCompleted) exited.complete();
+      if (!events.isClosed) unawaited(events.close());
+    }
+
+    Future<void> start() async {
+      replies.listen((message) {
+        if (message == null) {
+          finish();
+        } else if (message is SendPort) {
+          worker = message;
+          message.send(!stopped);
+        } else if (message is bool && !stopped) {
+          worker?.send(true);
+          if (message) events.add(null);
+        }
+      });
+      try {
+        await Isolate.spawn(
+          _receiveActivity,
+          (replies.sendPort, _library, _address),
+          debugName: 'SimpleX events',
+          onExit: replies.sendPort,
+          onError: replies.sendPort,
+          errorsAreFatal: true,
+        );
+      } catch (_) {
+        finish();
+      }
+    }
+
+    events = StreamController<void>(
+      onListen: start,
+      onCancel: () {
+        stopped = true;
+        worker?.send(false);
+        return exited.future;
+      },
+    );
+    return events.stream;
+  }
+
   final SendPort _port;
   final String _path;
   static Future<SendPort>? _worker;
@@ -143,8 +231,12 @@ class NativeSimplex implements SimplexTransport {
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(key) || path.contains('\x00')) {
       throw const FormatException();
     }
-    final client = NativeSimplex._(await (_worker ??= _start(library)), path);
-    await client._request(key: key);
+    final client = NativeSimplex._(
+      await (_worker ??= _start(library)),
+      path,
+      library,
+    );
+    client._address = (await client._request(key: key))['address'] as int;
     return client;
   }
 

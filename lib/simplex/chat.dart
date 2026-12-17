@@ -142,6 +142,9 @@ class SimplexChat {
     return saved['itemStatus']['type'] as String;
   }
 
+  Stream<void>? get activity =>
+      _transport is NativeSimplex ? _transport.activity : null;
+
   Future<bool> changed() => _transport.drain();
 
   _RelayPool? _pool;

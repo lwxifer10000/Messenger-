@@ -1,3 +1,4 @@
+import 'dart:async' show StreamController;
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +22,10 @@ const localPolicy = (
 
 class Mailbox implements SimplexChat {
   late Mailbox other;
+  @override
+  Stream<void>? activity;
+  StreamController<void>? notifications;
+  int drainCount = 0;
   final frames = <String>[];
   bool linked = false;
   final networks = <String>[];
@@ -66,7 +71,11 @@ class Mailbox implements SimplexChat {
   }
 
   @override
-  Future<bool> changed() async => true;
+  Future<bool> changed() async {
+    drainCount++;
+    return true;
+  }
+
   @override
   Future<List<String>> relayHosts() async => [];
   @override
@@ -104,7 +113,12 @@ class Mailbox implements SimplexChat {
       return item;
     }
     submissions[item] = failUpload ? 'sndError' : 'sndSent';
-    if (!failUpload && !hold) other.frames.add(text);
+    if (!failUpload && !hold) {
+      other.frames.add(text);
+      if (other.notifications?.hasListener == true) {
+        other.notifications!.add(null);
+      }
+    }
     return item;
   }
 
@@ -615,6 +629,63 @@ void main() {
     },
   );
 
+  test(
+    'Native activity wakes a background inbox before the maintenance tick',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      final events = StreamController<void>.broadcast();
+      x.other = y;
+      y.other = x;
+      y.activity = events.stream;
+      y.notifications = events;
+      final (a, b) = await pair(x, y);
+      expect(events.hasListener, isTrue);
+      a.mesh.offline = b.mesh.offline = true;
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+      }
+      await waitFor(
+        () => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty,
+      );
+      b.mesh.emit('relayVisibility', {'background': true});
+      final m = await a.core.sendText(b.id, 'mesaj în fundal');
+      await waitFor(() => m.status == 'delivered', 1400);
+      expect(y.drainCount, 0);
+      expect(
+        b.state.msgs(a.id)!.where((row) => row.text == m.text),
+        hasLength(1),
+      );
+      await events.close();
+      b.mesh.emit('relayVisibility', {'background': false});
+      await waitFor(() => y.drainCount > 0);
+      final next = await a.core.sendText(
+        b.id,
+        'primire după oprirea ascultătorului',
+      );
+      await waitFor(() => next.status == 'delivered');
+      expect(
+        b.state.msgs(a.id)!.where((row) => row.text == next.text),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('Radio-only and opt-out release the SimpleX event listener', () async {
+    final x = Mailbox(), y = Mailbox();
+    final events = StreamController<void>.broadcast();
+    x.other = y;
+    y.other = x;
+    y.activity = events.stream;
+    final (a, b) = await pair(x, y);
+    expect(events.hasListener, isTrue);
+    b.mesh.emit('radioOnly', {'enabled': true});
+    await waitFor(() => !events.hasListener && !y.running);
+    b.mesh.emit('radioOnly', {'enabled': false});
+    await waitFor(() => events.hasListener && b.core.mobile.available(a.id));
+    await b.core.mobile.disable();
+    expect(events.hasListener, isFalse);
+    await events.close();
+  });
   group('Automatic MQTT standby', () {
     late User a, b;
     late Bus bus;

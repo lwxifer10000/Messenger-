@@ -14,6 +14,8 @@ class MobileFallback {
   final _busy = <String>{};
   final _lastProbe = <String, int>{};
   Timer? _timer;
+  StreamSubscription<void>? _receiver;
+  bool _notified = false, _receiverFailed = false;
   bool _enabled = false, _polling = false, _closed = false;
   bool failed = false;
   int _lastSync = 0, _lastProbeScan = 0;
@@ -441,12 +443,37 @@ class MobileFallback {
     }
   }
 
+  void _listen(SimplexChat engine) {
+    if (_receiver != null || _receiverFailed) return;
+    final activity = engine.activity;
+    if (activity == null) return;
+    _receiver = activity.listen(
+      (_) {
+        if (!_allowed || _receiver == null) return;
+        _notified = true;
+        if (!_polling) fire(sync());
+      },
+      onDone: () {
+        // Fall back to the original drain loop if a worker fails.
+        _receiver = null;
+        _receiverFailed = true;
+        _lastSync = 0;
+        if (_allowed) _watch();
+      },
+    );
+    _watch();
+  }
+
   void _watch() {
     _refreshMqtt();
     _timer?.cancel();
     _timer = Timer.periodic(
       Duration(
-        milliseconds: _core.tm(_background ? 'smpBackground' : 'smpPoll'),
+        milliseconds: _background
+            ? _core.tm('smpBackground')
+            : _receiver == null
+            ? _core.tm('smpPoll')
+            : 1000,
       ),
       (_) => fire(sync()),
     );
@@ -469,6 +496,10 @@ class MobileFallback {
       _stopping ??= _stopClient().whenComplete(() => _stopping = null);
 
   Future<void> _stopClient() async {
+    final receiver = _receiver;
+    _receiver = null;
+    _receiverFailed = _notified = false;
+    await receiver?.cancel();
     final client = _client;
     if (client == null || !client.running) return;
     try {
@@ -601,15 +632,18 @@ class MobileFallback {
           _hosts = const [];
         }
       }
-      final changed = await engine.changed();
+      if (!current()) return;
+      _listen(engine);
+      final changed = _receiver == null ? await engine.changed() : _notified;
+      _notified = false;
       if (!current() || offline) return;
       final time = now();
       final sweep =
           _lastSync == 0 ||
           time < _lastSync ||
           time - _lastSync >= _core.tm('smpReview');
-      // A foreground tick usually just drains an empty native event queue.
-      // Keep contact discovery and database work out of that fast path.
+      // Notifications wake the inbox immediately. A slower timer still
+      // checks health, discovers new contacts and repairs missed events.
       final probe =
           sweep || time < _lastProbeScan || time - _lastProbeScan >= 2000;
       final review =
@@ -730,7 +764,9 @@ class MobileFallback {
       }
     } finally {
       _polling = false;
-      if (_epoch != epoch && _allowed) fire(sync());
+      if (_allowed && (_epoch != epoch || (_notified && !failed))) {
+        fire(sync());
+      }
     }
   }
 
