@@ -1,12 +1,16 @@
-# Messenger 0.66.73
+# Messenger 0.66.74
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.73) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.74) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.73/Messenger-v0.66.73-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.73.md) · [Verificări și limite](AUDIT-0.66.73.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.74/Messenger-v0.66.74-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.74.md) · [Verificări și limite](AUDIT-0.66.74.md)
+
+## Confirmări de citire
+
+Activează **Setări → Securitate → Confirmări de citire** pe ambele telefoane. Opțiunea este oprită inițial. Două bife conturate arată livrarea. Două bife pline arată că destinatarul a deschis conversația și aplicația lui a confirmat citirea. Confirmările se aplică mesajelor noi din conversațiile individuale compatibile, prin SimpleX, Wi-Fi local și Bluetooth.
 
 ## Remedieri după audit
 
@@ -53,7 +57,7 @@ Capturi de test cu date simulate. Vezi și [bara](test/goldens/messenger-compose
 
 Deschide **Setări → Actualizări → Verifică acum**. Alege **Actualizează** în mesajul afișat sau **Instalează** în setări. La prima instalare din aplicație, Android îți poate cere să permiți instalarea din Messenger. Confirmă actualizarea în fereastra Android. Dacă pornești din 0.66.68, după acordarea permisiunii poate fi necesar să revii și să apeși încă o dată **Instalează**.
 
-În conversații, cercul punctat arată că trimiterea este în curs sau că mesajul așteaptă o conexiune. O bifă încercuită indică preluarea pentru livrare sau o livrare parțială în grup. Două bife apar după confirmarea livrării. Ele nu spun dacă destinatarul a citit mesajul.
+În conversații, cercul punctat arată că trimiterea este în curs sau că mesajul așteaptă o conexiune. O bifă încercuită indică preluarea pentru livrare sau o livrare parțială în grup. Două bife apar după confirmarea livrării. Două bife pline indică citirea confirmată într-un chat individual.
 
 Formele vectoriale pentru trimitere, preluare și livrare provin din [Signal Android](https://github.com/signalapp/Signal-Android/tree/a5642218c72b961f98ebc60be5b2255c04f171cb/app/src/main/res/drawable) de la Signal Messenger, LLC și colaboratori, sub [licența GNU AGPLv3](LICENSE). Messenger le redă în Flutter cu nuanțele temei conversației.
 
@@ -91,7 +95,7 @@ Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează r
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.73.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.74.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -446,7 +450,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pachetul 0.66.73 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetul 0.66.74 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

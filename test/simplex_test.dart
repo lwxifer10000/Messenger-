@@ -841,6 +841,24 @@ void main() {
     },
   );
 
+  test('read receipts use SMP, persist and never duplicate chat text', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a,b) = await cellular(x,y);
+    for(final who in [a,b]) {await who.core.saveSettings({'readReceipts':true});}
+    final m = await a.core.sendText(b.id, 'Salut online');
+    await waitFor(()=>m.status=='delivered');
+    expect(m['readByPeer'],isNull);
+    await waitFor(()=>b.core.chatOf(a.id)!.unread > 0);
+    b.core.markRead(a.id);
+    await waitFor(()=>m['readByPeer']==true,5000);
+    expect(m.status,'delivered');
+    await a.core.db.waitForMessage(m.id);
+    final row = await a.core.db.get('messages', m.id) as Map;
+    expect(row['readByPeer'],true);
+    expect(b.state.msgs(a.id)!.where((r)=>r.text==m.text),hasLength(1));
+    expect(await a.core.db.isQueued(m.id),isFalse);
+  });
+
   test('a lost SMP receipt check is retried without sending the original text again', () async {
     final x = Mailbox(), y = Mailbox();
     final (a, b) = await cellular(x, y);

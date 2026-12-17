@@ -194,6 +194,35 @@ void main() {
   tearDown(() => js.now = () => DateTime.now().millisecondsSinceEpoch);
 
   group('messaging', () {
+    test('local read receipts require opt-in and match only the actual peer', () async {
+      final a=await user('Alice'), b=await user('Bob');
+      addTearDown(a.core.close);
+      addTearDown(b.core.close);
+      connect(a.mesh,b.mesh);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a,b);
+      expect(b.state.settings.readReceipts,isFalse);
+      final old=await a.core.sendText(b.id,'old');
+      await waitFor(()=>old.status=='delivered');
+      await a.core.saveSettings({'readReceipts':true});
+      await b.core.saveSettings({'readReceipts':true});
+      final one=await a.core.sendText(b.id,'one');
+      final two=await a.core.sendText(b.id,'two');
+      await waitFor(()=>two.status=='delivered' && one.status=='delivered');
+      expect(one['readByPeer'],isNull);
+      b.core.markRead(a.id);
+      await waitFor(()=>one['readByPeer']==true && two['readByPeer']==true,3500);
+      expect(old['readByPeer'],isNull);
+      final pending=await a.core.sendText(b.id,'cancel pending');
+      await waitFor(()=>pending.status=='delivered' && b.core.chatOf(a.id)!.unread>0);
+      b.core.markRead(a.id);
+      await b.core.saveSettings({'readReceipts':false});
+      expect(b.core.chatOf(a.id)!['pendingReads'],isNull);
+      await pause(450);
+      expect(pending['readByPeer'],isNull);
+      expect(pending.status,'delivered');
+    });
+
     test('Alice -> Bob (PreKey), Bob -> Alice, several messages', () async {
       final a = await user('Alice'), b = await user('Bob');
       final contact = await a.core.addContactFromLink(b.link);

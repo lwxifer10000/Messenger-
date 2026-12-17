@@ -58,6 +58,10 @@ mixin _Contacts on _Base {
     if (hex(ids.tag) != r.tag || f == me.id) return;
     final msg = jsonDecode(unutf8(r.plaintext));
     final m = msg is Map ? Map<String, Object?>.from(msg) : null;
+    if (m?['t'] == 'readV1') {
+      if (!fromLora && contactOf(f)?.ik == b64(r.ik)) await _acceptReads(f, m!['ids']);
+      return;
+    }
     if (m?['t'] == 'smpRoute') {
       final peer=contactOf(f);
       if (mobile.enabled && peer?.ik==b64(r.ik)) fire(mobile._pair(f,m!));

@@ -1280,6 +1280,12 @@ class _SettingsViewState extends State<SettingsView> {
           ],
         ),
         _toggle(
+          t('readReceipts'),
+          t('readReceiptsHint'),
+          s.settings.readReceipts,
+          (on) => api.saveSettings({'readReceipts': on}),
+        ),
+        _toggle(
           t('autoVideoPreview'),
           t('autoVideoHint'),
           s.settings.autoVideoPreview,

@@ -34,6 +34,11 @@ extension _Internet on _Base {
       }
       final body = jsonDecode(unutf8(r.plaintext));
       if (body is! Map<String, dynamic>) return;
+      if (body['t'] == 'readV1') {
+        await _acceptReads(id, body['ids']);
+        accepted = true;
+        return;
+      }
       if (body['t'] == 'rtcFile') {
         documents.receiveInternet(id, body);
         accepted = true;

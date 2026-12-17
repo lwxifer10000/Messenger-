@@ -16,6 +16,9 @@ num _msgNum(num v) =>
 // in-flight future so two workers never mutate the same recipient list at once.
 class _DeliveryQueue {
   final active = <String>{};
+  final readTimers = <String, Timer>{};
+  final reading = <String>{};
+  int readRevision = 0;
   final smsOpening = <String>{};
   final wake = <String>{};
   final timers = <String, Timer>{};
@@ -28,6 +31,8 @@ class _DeliveryQueue {
 
   void close() {
     closed = true;
+    for (final timer in readTimers.values) { timer.cancel(); }
+    readTimers.clear();
     radioGrace?.cancel();
     radioAttempts.clear();
     for (final check in checks.values) {
@@ -71,6 +76,7 @@ mixin _Msgs on _Base {
       'undelivered': [...recips],
       'delivered': 0,
       'total': recips.length,
+      if (_readsAllowed(chatId)) 'askRead': true,
       ...extra,
     });
     return (m: m, recips: recips);
@@ -140,6 +146,7 @@ mixin _Msgs on _Base {
     final re = m.re;
     return {
       't': 'msg',
+      if (m['askRead'] == true && state.settings.readReceipts) 'askRead': true,
       'id': m.id,
       'text': m.text,
       'ts': m.ts,
@@ -482,6 +489,7 @@ mixin _Msgs on _Base {
     final re = m.re;
     final body = <String, Object?>{
       't': 'att',
+      if (m['askRead'] == true && state.settings.readReceipts) 'askRead': true,
       'id': m.id,
       'attId': aid,
       if (document) 'name': att['name'],
@@ -704,6 +712,7 @@ mixin _Msgs on _Base {
   @override
   void resendFor(String id, {bool radio = false}) {
     final q = _delivery;
+    if (!radio && state.settings.readReceipts) _wakeReads(id);
     if (!radio && q.radioAttempts.isNotEmpty) _resumeRadioAttempts();
     if (q.closed || !state.outbox.values.any((m) => _eligible(m, id, radio))) {
       return;
@@ -875,6 +884,7 @@ mixin _Msgs on _Base {
           'chatId': chatId,
           'from': f,
           'text': text,
+          if (m['askRead'] == true && chatId == f) 'askRead': true,
           're': ?re,
         }, meshPixels(text) == null ? text : t('meshPhoto'));
       case 'att':
@@ -982,6 +992,7 @@ mixin _Msgs on _Base {
       state.msgs(chatId)?.removeWhere((item) => item.id == mid);
       rethrow;
     }
+    _awaitVisibility(msg);
     clearTyping(chatId, from);
     touchChat(
       chatId,
@@ -1054,6 +1065,16 @@ mixin _Msgs on _Base {
 
   @override
   Future<void> removeMessage(String chatId, String localId) async {
+    if (localId.startsWith('$chatId.')) {
+      final owner = chatOf(chatId);
+      if (owner != null) {
+        for (final field in ['unseenIds','pendingReads']) {
+          if (owner[field] == null) continue;
+          final ids = _ids(owner, field)..remove(localId.substring(chatId.length+1));
+          owner.put(field, ids.isEmpty ? null : ids);
+        }
+      }
+    }
     // Stop retries synchronously, before any history or media read.
     final previous = state.msgs(chatId);
     final sending = state.outbox[localId];
@@ -1260,6 +1281,7 @@ mixin _Msgs on _Base {
   void markRead(String chatId) {
     final chat = chatOf(chatId);
     if (chat != null && chat.unread != 0) {
+      _chatVisible(chat);
       chat.unread = 0;
       fire(persistChat(chat));
     }
@@ -1460,6 +1482,7 @@ mixin _Msgs on _Base {
           'chatId': chatId,
           'from': f,
           'att': att,
+          if (msg['askRead'] == true && chatId == f) 'askRead': true,
           'text': ?caption,
           're': ?re,
         },

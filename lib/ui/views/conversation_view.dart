@@ -858,6 +858,7 @@ class ChatViewState extends State<ChatView> {
       return g;
     }
     if (m.status == 'delivered' && !isGroup) {
+      if (m['readByPeer'] == true) return t('readByPeer');
       final path = routeName(m['deliveryRoute']);
       if (path != null) return t('routeDelivered', {'path': path});
       if (m['viaInternet'] == true) return t('netDelivered');

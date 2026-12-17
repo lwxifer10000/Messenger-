@@ -5,11 +5,12 @@ import '../shared_widgets.dart' show RSpin;
 
 part 'signal_receipt_paths.dart';
 
-/// An unfilled pair confirms delivery. There is no remote read receipt.
+/// An outlined pair means delivered. A filled pair means read.
 enum ReceiptState {
   pending,
   sent,
   delivered,
+  read,
   failed;
 
   static ReceiptState forMessage(Msg m) {
@@ -18,7 +19,7 @@ enum ReceiptState {
     if (m.status == 'failed' || m.status == 'smsUnknown') return failed;
     if (m.status == 'smsSubmitted') return sent;
     if (m.status == 'delivered' && (m.undelivered?.isEmpty ?? true)) {
-      return delivered;
+      return m['readByPeer'] == true ? read : delivered;
     }
     if (m.delivered > 0) return sent;
     return pending;
@@ -49,7 +50,10 @@ class MessageReceipt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget glyph = CustomPaint(
-      size: Size(state == ReceiptState.delivered ? 18 : 12, 12),
+      size: Size(
+        state == ReceiptState.delivered || state == ReceiptState.read ? 18 : 12,
+        12,
+      ),
       painter: _ReceiptPainter(state, color),
     );
     if (state == ReceiptState.pending && sending) {
@@ -86,6 +90,23 @@ class _ReceiptPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;
+    if (state == ReceiptState.read) {
+      // Draw a transparent tick inside each filled circle, matching the
+      // background of the message bubble in either theme.
+      for (final x in [6.0, 12.0]) {
+        final circle = Path()
+          ..addOval(Rect.fromCircle(center: Offset(x, 6), radius: 5.85));
+        final tick = _sentGlyph.first.shift(Offset(x - 6, 0));
+        final cut = Path.combine(PathOperation.difference, circle, tick);
+        final front = Path()
+          ..addOval(Rect.fromCircle(center: const Offset(12, 6), radius: 6.5));
+        canvas.drawPath(
+          x == 6 ? Path.combine(PathOperation.difference, cut, front) : cut,
+          paint,
+        );
+      }
+      return;
+    }
     if (state == ReceiptState.failed) {
       paint
         ..style = PaintingStyle.stroke

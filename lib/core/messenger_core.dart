@@ -34,6 +34,7 @@ import 'observable_collections.dart';
 import 'app_state.dart';
 
 part 'messenger_messages.dart';
+part 'messenger_reads.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
 part 'messenger_rtc.dart';
@@ -990,7 +991,14 @@ abstract class _Base {
     logTimer?.cancel();
     logTimer = Timer.periodic(
       const Duration(seconds: 60),
-      (_) => fire(flushPendingLogs()),
+      (_) {
+        fire(flushPendingLogs());
+        if (state.settings.readReceipts) {
+          for (final chat in state.chats) {
+            if (chat['pendingReads'] != null) _wakeReads(chat.id);
+          }
+        }
+      },
     );
     fire(flushPendingLogs());
   }
@@ -1489,12 +1497,25 @@ abstract class _Base {
     for (final k in const [
       'autoUpdate',
       'autoVideoPreview',
+      'readReceipts',
       'backgroundRelay',
       'appLock',
       'hidden',
       'dev',
     ]) {
       if (patch[k] is bool) state.settings[k] = patch[k];
+    }
+    if (patch['readReceipts'] == false) {
+      _delivery.readRevision++;
+      for (final timer in _delivery.readTimers.values) { timer.cancel(); }
+      _delivery.readTimers.clear();
+      for (final chat in state.chats.toList()) {
+        if (chat['unseenIds'] != null || chat['pendingReads'] != null) {
+          chat.remove('unseenIds');
+          chat.remove('pendingReads');
+          await persistChat(chat);
+        }
+      }
     }
     if (patch['hidden'] == false) {
       for (final n in state.neighbors.toList()) {

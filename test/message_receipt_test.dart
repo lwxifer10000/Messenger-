@@ -25,6 +25,8 @@ void main() {
     expect(ReceiptState.forMessage(m), ReceiptState.sent);
     m.status = 'delivered';
     expect(ReceiptState.forMessage(m), ReceiptState.delivered);
+    m['readByPeer'] = true;
+    expect(ReceiptState.forMessage(m), ReceiptState.read);
     m.status = 'failed';
     m['attachmentMissing'] = true;
     expect(ReceiptState.forMessage(m), ReceiptState.failed);
@@ -89,6 +91,9 @@ void main() {
     await show(ReceiptState.delivered);
     expect(tester.getSize(paint), const Size(18, 12));
     expect(tester.getRect(paint).right, slot.right);
+    expect(tester.getRect(receipt), slot);
+    await show(ReceiptState.read);
+    expect(tester.getSize(paint), const Size(18, 12));
     expect(tester.getRect(receipt), slot);
   });
 
