@@ -391,6 +391,45 @@ void main() {
       await waitFor(() => b.state.call?.status == 'ended');
       expect(left.closed && right.closed, true);
     });
+    test('adaptive WebRTC reaches 720p and 48 kbps both ways', () async {
+      network(b, 'wifi', 3);
+      await waitFor(() => b.core.internet.path == InternetPath.wifi &&
+          b.core.rtc.available(a.id), 15000);
+      await call();
+      final timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        voiceA.say(7);
+        voiceB.say(8);
+      });
+      try {
+        a.core.calls.video!.toggle();
+        b.core.calls.video!.toggle();
+        await waitFor(() => cameraA.quality == 3 && cameraB.quality == 3 &&
+            a.core.calls.video!.remote.value?.length == _hdFrame.length &&
+            b.core.calls.video!.remote.value?.length == _hdFrame.length,
+            16000);
+        for (final u in [a, b]) {
+          expect(u.state.call!['audioRate'], 48000);
+          expect(u.state.call!['relayRttMs'], greaterThan(0));
+          expect(u.core.calls.video!.economy, false);
+          expect(u.core.calls.video!.receivedFps, greaterThan(0));
+          expect(u.core.calls.video!.sentFps, greaterThan(0));
+        }
+        expect(voiceA.played, contains(8));
+        expect(voiceB.played, contains(7));
+        expect(bus.dials, 0);
+        expect(a.core.calls.video!.remote.value, _hdFrame);
+        expect(b.core.calls.video!.remote.value, _hdFrame);
+        a.core.calls.video!.toggleEconomy();
+        await waitFor(() => cameraA.quality == 1);
+        expect(cameraA.starts, 1);
+        expect(cameraB.quality, 3);
+        timer.cancel();
+        a.core.hangUp();
+        await waitFor(() => b.state.call?.status == 'ended');
+      } finally {
+        timer.cancel();
+      }
+    });
     test('distinguish paired chat, consent, cellular validation and offline', () async {
       await a.core.rtc.configure(b.id, null);
       expect(a.core.mobile.paired(b.id), true);
@@ -1044,10 +1083,8 @@ void main() {
     });
     try {
       final video = a.core.calls.video!;
-      expect(video.economy, isTrue);
+      expect(video.economy, isFalse);
       video.toggle();
-      await waitFor(() => cameraA.quality == 1, 2000);
-      video.toggleEconomy();
       await waitFor(() => cameraA.quality == 2, 3000);
       expect(a.core.internet.hdReady(b.id), isFalse);
       await waitFor(
@@ -1057,12 +1094,14 @@ void main() {
         16000,
       );
       expect(b.core.calls.video!.remote.value, _hdFrame);
+      expect(a.state.call!['audioRate'], 48000);
       expect(cameraA.starts, 1);
       expect(cameraB.starts, 0);
       expect(voiceB.played, contains(7));
       expect(voiceA.played, contains(8));
       video.stop();
       await waitFor(() => !a.core.internet.hdReady(b.id), 2000);
+      timer.cancel();
       a.core.hangUp();
     } finally {
       timer.cancel();
@@ -1088,13 +1127,13 @@ void main() {
     a.core.calls.video!.toggle();
     await waitFor(() => b.core.calls.video!.remote.value != null, 3000);
     expect(b.core.calls.video!.remote.value, _frame);
-    expect(cameraA.quality, 1);
+    expect(cameraA.quality, 2);
     expect(cameraB.starts, 0);
     b.core.calls.video!.toggle();
     await waitFor(() => a.core.calls.video!.remote.value != null, 3000);
     expect(a.core.calls.video!.remote.value, _frame);
     a.core.calls.video!.toggleEconomy();
-    await waitFor(() => cameraA.quality == 2, 3000);
+    await waitFor(() => cameraA.quality == 1, 3000);
     final id = b.state.call!.id;
     network(b, 'mobile', 2);
     await waitFor(
@@ -1108,6 +1147,7 @@ void main() {
       3000,
     );
     expect(b.state.call!.id, id);
+    expect(a.core.calls.video!.economy, true);
     expect(a.state.outbox, isEmpty);
     expect(b.state.outbox, isEmpty);
     a.core.hangUp();
@@ -1147,7 +1187,12 @@ void main() {
     expect(routes.hdReady(b.id), isFalse);
     await sample();
     expect(routes.hdReady(b.id), isTrue);
+    expect(routes.fastVideo(b.id), isFalse);
+    await sample();
+    await sample();
+    expect(routes.fastVideo(b.id), isTrue);
     time += 5000;
+    expect(routes.fastVideo(b.id), isFalse);
     expect(routes.hdReady(b.id), isFalse);
     await sample();
     expect(routes.hdReady(b.id), isFalse);
@@ -1289,7 +1334,7 @@ void main() {
       );
       await waitFor(() => a.state.call?['internetPath'] == 'mobile', 2000);
       expect(a.state.call!.id, callId);
-      expect(a.core.calls.video!.economy, true);
+      expect(a.core.calls.video!.economy, false);
     },
   );
 

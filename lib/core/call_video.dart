@@ -11,12 +11,19 @@ typedef CallPath = ({String medium, int kbps, int rttMs});
 bool isInternetCall(CallPath? path) =>
     path?.medium == 'mobile' || path?.medium == 'internet';
 
-const relayHdBudget = 4800;
+// Pacing ceilings, not speed measurements. Promote in two stages and
+// leave 45% of each ceiling for voice, protocol overhead and other traffic.
+const relayHdBudget = 8000;
+// The ordered MQTT stream shares a TCP queue with audio. Limit it to
+// 20 fps to reduce stalls on full-size frames. WebRTC can reach 24 fps.
+const mqttFastBudget = 12000;
+const relayFastBudget = 14400;
 
 int relayVideoBudget(int rttMs) => switch (rttMs) {
   >= 700 => 240,
   >= 350 => 500,
   >= 180 => 1100,
+  > 0 => 3200,
   _ => 2000,
 };
 
@@ -25,11 +32,12 @@ int relayVideoBudget(int rttMs) => switch (rttMs) {
   if (path == null) return (bitrate: 16000, level: 0);
   if (isInternetCall(path)) {
     if (path.kbps >= relayHdBudget && path.rttMs > 0 && path.rttMs <= 120) {
-      return (bitrate: 24000, level: 3);
+      return (bitrate: 48000, level: 3);
     }
     if (path.rttMs >= 700) return (bitrate: 16000, level: 1);
     if (path.rttMs >= 350) return (bitrate: 20000, level: 1);
-    return (bitrate: 24000, level: 2);
+    if (path.rttMs >= 180) return (bitrate: 32000, level: 2);
+    return (bitrate: path.rttMs == 0 ? 40000 : 48000, level: 2);
   }
   final wifi = const {'lan', 'wifi-aware', 'wifi-direct'}.contains(path.medium);
   final speed = path.kbps;
@@ -49,8 +57,18 @@ int relayVideoBudget(int rttMs) => switch (rttMs) {
 // estimated link capacity available for audio, other traffic and overhead.
 int frameIntervalMs(int level, int bytes, int kbps, {bool local = false}) {
   final minimum = switch (level) {
-    3 => local ? 42 : 67,
-    2 => local ? 50 : 100,
+    3 =>
+      local || kbps >= relayFastBudget
+          ? 42
+          : kbps >= mqttFastBudget
+          ? 50
+          : 67,
+    2 =>
+      local
+          ? 50
+          : kbps >= 3200
+          ? 67
+          : 100,
     _ => 200,
   };
   if (kbps <= 0) return minimum;
@@ -58,10 +76,12 @@ int frameIntervalMs(int level, int bytes, int kbps, {bool local = false}) {
   return budget > minimum ? budget.ceil() : minimum;
 }
 
-// Small HD frames can use the local 15 fps ceiling after three fast
-// authenticated replies. Never raise the existing relay byte budget.
-int relayIntervalMs(int interval, int rttMs) =>
-    rttMs > 0 && rttMs <= 65 ? interval : (interval < 100 ? 100 : interval);
+// Even small frames must slow down when the last measured round trip grows.
+int relayIntervalMs(int interval, int rttMs) {
+  if (rttMs > 0 && rttMs <= 90) return interval;
+  final minimum = rttMs > 90 && rttMs <= 120 ? 67 : 100;
+  return interval < minimum ? minimum : interval;
+}
 
 abstract interface class CallCamera {
   Future<bool> permission();
@@ -151,12 +171,6 @@ class CallVideo {
   final String? Function()? internet;
   final int Function()? rttMs;
   final bool Function()? waitForHandover;
-  String? _onRelay;
-  void _syncRoute() {
-    final current = internet?.call();
-    if (current != null && current != _onRelay) _economy = true;
-    _onRelay = current;
-  }
 
   final int Function() speed;
   bool _economy = false;
@@ -171,7 +185,6 @@ class CallVideo {
   }
 
   int get captureLevel {
-    _syncRoute();
     final cap = _economy ? 1 : (hd ? 3 : 2);
     final limit = js.now() < _congestedUntil ? _ceiling : 3;
     return pathLevel().clamp(0, level).clamp(0, cap).clamp(0, limit);
@@ -186,6 +199,11 @@ class CallVideo {
   final remote = ValueNotifier<Uint8List?>(null);
   int generation = 0;
   int level = 0;
+  // Count complete media frames only. Never count previews or camera-off
+  // markers, and do not add a timer or rebuild the view for each frame.
+  int _framesOut = 0, _framesIn = 0;
+  int _sampleAt = js.now();
+  int sentFps = 0, receivedFps = 0;
   int _lastRx = 0;
   int _lastSeq = -1;
   bool _enabled = false;
@@ -213,7 +231,14 @@ class CallVideo {
   }
 
   void tick(int quality) {
-    _syncRoute();
+    final now = js.now();
+    final elapsed = now - _sampleAt;
+    if (elapsed >= 900 || elapsed < 0) {
+      sentFps = elapsed > 0 ? (_framesOut * 1000 / elapsed).round() : 0;
+      receivedFps = elapsed > 0 ? (_framesIn * 1000 / elapsed).round() : 0;
+      _framesOut = _framesIn = 0;
+      _sampleAt = now;
+    }
     level = quality;
     if (level > 0) _releaseHandover();
     if (level == 0 && _requested && _handover == null) {
@@ -222,19 +247,21 @@ class CallVideo {
     if (level == 0 || js.now() - _lastRx >= 3000) remote.value = null;
   }
 
-  void receive(int seq, Uint8List plain) {
-    if (_closed || seq <= _lastSeq) return;
+  bool receive(int seq, Uint8List plain) {
+    if (_closed || seq <= _lastSeq) return false;
     if (plain.length == 1 && plain.first == 255) {
       remote.value = null;
     } else if (isVideoImage(plain)) {
       if (level > 0 && pathLevel() > 0) {
+        _framesIn++;
         remote.value = plain;
         _lastRx = js.now();
       }
     } else {
-      return;
+      return false;
     }
     _lastSeq = seq;
+    return true;
   }
 
   void toggle() {
@@ -284,10 +311,13 @@ class CallVideo {
       await camera.start(_front, hd: hd);
       if (token != generation) return;
       update({'cameraOn': true, 'cameraPending': false});
+      final clock = Stopwatch()..start();
+      var nextFrame = 0;
       while (token == generation) {
         final paused = _handover;
         if (paused != null) {
           await paused.future;
+          nextFrame = clock.elapsedMilliseconds;
           continue;
         }
         final epoch = _streamEpoch;
@@ -302,7 +332,6 @@ class CallVideo {
           stop(problem: 'callVideoNetwork');
           return;
         }
-        final clock = Stopwatch()..start();
         final frame = await camera
             .next(quality)
             .timeout(const Duration(seconds: 5));
@@ -313,26 +342,31 @@ class CallVideo {
           local.value = frame;
           final accepted = await send(frame, token);
           if (token != generation) return;
-          if (!accepted) {
+          if (accepted) {
+            _framesOut++;
+          } else {
             // The writer is still busy. Don't let a burst of JPEGs delay voice.
             _ceiling = quality > 1 ? quality - 1 : 1;
             _congestedUntil = js.now() + 4000;
           }
         }
         final budget = speed();
+        final onRelay = internet?.call() != null;
         final interval = frameIntervalMs(
           quality,
           frame.length,
-          _onRelay != null && _economy ? budget.clamp(1, 600) : budget,
-          local: _onRelay == null && hd && !_economy,
+          onRelay && _economy ? budget.clamp(1, 600) : budget,
+          local: !onRelay && hd && !_economy,
         );
-        final paced = _onRelay != null && interval < 100
+        final paced = onRelay && interval < 100
             ? relayIntervalMs(interval, rttMs?.call() ?? 0)
             : interval;
-        final remaining = paced - clock.elapsedMilliseconds;
-        await Future<void>.delayed(
-          Duration(milliseconds: remaining > 0 ? remaining : 0),
-        );
+        // Pace against a monotonic deadline. Never send a burst to make up
+        // for a late camera frame or time spent waiting for the network.
+        nextFrame += paced;
+        final now = clock.elapsedMilliseconds;
+        if (nextFrame < now) nextFrame = now;
+        await Future<void>.delayed(Duration(milliseconds: nextFrame - now));
       }
     } catch (_) {
       if (token == generation) stop(problem: 'callVideoError');

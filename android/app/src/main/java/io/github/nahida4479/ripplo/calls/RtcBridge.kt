@@ -170,7 +170,8 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             val channel = dc ?: return false
             if (pipe != null || !opened || data.size !in 1..60030) return false
             val limit = if (data[0].toInt() == 4) 65536L else 131072L
-            if (channel.bufferedAmount() > limit) return false
+            // Include this frame in the budget. Audio keeps its own headroom.
+            if (channel.bufferedAmount() + data.size > limit) return false
             return channel.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
         }
         // The worker is paced by DirectFile acknowledgements. Payloads never

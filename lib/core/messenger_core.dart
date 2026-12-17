@@ -26,6 +26,7 @@ import '../util/mesh_thumbnail.dart';
 import '../util/document_name.dart';
 import 'direct_document.dart';
 import 'call_audio_engine.dart';
+import 'call_feedback.dart';
 import 'call_manager.dart';
 import 'call_video.dart';
 import 'diagnostic_log.dart';
@@ -262,12 +263,15 @@ abstract class _Base {
         final n = callLink(id, node);
         if (n == null) {
           if (rtc.active(id) || (!internet.callReady(id) && canInviteRtc(id))) {
+            final meter = rtc._session?.feedback;
+            final rtt = meter?.rttMs ?? 0;
             return (
               medium: internet.path == InternetPath.mobile
                   ? 'mobile'
                   : 'internet',
-              kbps: relayVideoBudget(0),
-              rttMs: 0,
+              kbps: meter?.fast == true ? relayFastBudget :
+                  meter?.hdReady == true ? relayHdBudget : relayVideoBudget(rtt),
+              rttMs: rtt,
             );
           }
           if (!internet.callReady(id)) return null;
@@ -277,7 +281,8 @@ abstract class _Base {
             medium: internet.path == InternetPath.mobile
                 ? 'mobile'
                 : 'internet',
-            kbps: internet.hdReady(id) ? relayHdBudget : relayVideoBudget(rtt),
+            kbps: internet.fastVideo(id) ? mqttFastBudget :
+                internet.hdReady(id) ? relayHdBudget : relayVideoBudget(rtt),
             rttMs: rtt,
           );
         }

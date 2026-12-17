@@ -19,7 +19,7 @@ import 'support/fixtures.dart' show fixturePng;
 class _Voice implements CallAudio, AdaptiveAudio, LossConcealment {
   int concealed = 0;
   @override
-  void concealBatch() => concealed++;
+  void concealBatch([int frames = callBatch]) => concealed++;
   void batch() =>
       capture(List.generate(callBatch, (_) => Uint8List.fromList([1, 2, 3])));
   late void Function(List<Uint8List>) capture;
@@ -161,13 +161,73 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   }
 
+  testWidgets('live video rates fit the compact call details', (
+    tester,
+  ) async {
+    a.path = b.path = (medium: 'mobile', kbps: 3200, rttMs: 65);
+    await a.connect(b);
+    final video = a.calls.video!;
+    for (var i = 0; i < 21; i++) {
+      video.receive(i, _image);
+      video.receive(i, _image); // Duplicate frames must not inflate FPS.
+    }
+    await tick(tester);
+    expect(video.receivedFps, 21);
+    video.remote.value = null;
+    a.state.call = {...?a.state.call, 'simplexCall': true};
+    await pumpScreen(
+      tester,
+      CallOverlay(
+        state: a.state,
+        video: video,
+        onRing: (_) {},
+        onKeepAwake: (_) {},
+      ),
+      theme: Brightness.dark,
+      settle: false,
+    );
+    tester.view.physicalSize = const Size(640, 1300);
+    await tester.pump();
+    await tester.tap(find.textContaining('48 kbps'));
+    await tester.pump();
+    expect(find.textContaining('21 fps'), findsOneWidget);
+    expect(find.textContaining('48 kbps'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await end(tester);
+  });
+
+  testWidgets('packet loss reduces internet quality without killing video', (
+    tester,
+  ) async {
+    a.path = b.path = (medium: 'mobile', kbps: 3200, rttMs: 40);
+    await a.connect(b);
+    final video = a.calls.video!;
+    video.toggle();
+    await tester.pump();
+    b.voice.speak();
+    await tester.pump();
+    await a.calls.onMedia(b.sent.single, null, relayPeer: 'b');
+    for (var i = 0; i < 3; i++) {
+      b.voice.speak();
+      await tester.pump();
+    }
+    await a.calls.onMedia(b.sent.last, null, relayPeer: 'b');
+    await tick(tester);
+    expect(a.voice.rate, 16000);
+    expect(video.captureLevel, 1);
+    expect(a.camera.stops, 0);
+    await end(tester);
+  });
+
   testWidgets('mobile HD ramps up in Auto and falls back on a slow reply', (
     tester,
   ) async {
     a.path = b.path = (medium: 'mobile', kbps: 2000, rttMs: 50);
     await a.connect(b);
     final video = a.calls.video!;
-    expect(video.economy, isTrue);
+    expect(video.economy, isFalse);
+    video.toggleEconomy();
     a.path = (medium: 'mobile', kbps: relayHdBudget, rttMs: 120);
     await tick(tester, 2);
     expect(video.level, 2);
@@ -185,7 +245,8 @@ void main() {
     final small = frameIntervalMs(3, 18000, relayHdBudget);
     final large = frameIntervalMs(3, 59000, relayHdBudget);
     expect(relayIntervalMs(small, 65), 67);
-    expect(relayIntervalMs(small, 66), 100);
+    expect(relayIntervalMs(small, 90), 67);
+    expect(relayIntervalMs(small, 121), 100);
     expect(relayIntervalMs(small, 0), 100);
     expect(relayIntervalMs(large, 30), large);
     expect(large, greaterThan(100));
@@ -210,8 +271,8 @@ void main() {
       callQuality((medium: 'wifi-direct', kbps: 12000, rttMs: 80), false).level,
       3,
     );
-    expect(frameIntervalMs(3, 24000, 14000), 67);
-    expect(frameIntervalMs(2, 18000, 5000), 100);
+    expect(frameIntervalMs(3, 24000, relayFastBudget), 42);
+    expect(frameIntervalMs(2, 18000, 5000), 67);
     expect(frameIntervalMs(1, 18000, 600), greaterThan(400));
     expect(frameIntervalMs(3, 60000, 12000), greaterThan(67));
   });
@@ -388,8 +449,7 @@ void main() {
       a.path = b.path = mobile(100);
       await a.connect(b);
       final video = a.calls.video!;
-      expect(video.economy, true);
-      video.toggleEconomy();
+      expect(video.economy, false);
       video.toggle();
       await tester.pump();
       expect(video.captureLevel, 2);
@@ -407,7 +467,7 @@ void main() {
       expect(video.captureLevel, 1);
       await tick(tester);
       expect(video.captureLevel, 2);
-      expect(a.voice.rate, 24000);
+      expect(a.voice.rate, 48000);
       expect(a.camera.starts.length, 1);
       expect(a.camera.stops, 0);
       await end(tester);

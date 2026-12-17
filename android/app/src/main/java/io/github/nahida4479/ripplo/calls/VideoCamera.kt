@@ -24,6 +24,20 @@ import kotlin.math.abs
 internal object VideoPlane {
     const val MAX_BYTES = 60000
 
+    // Track the quality actually encoded, including the fallback attempt.
+    // Avoid oscillating between a large JPEG and very low quality.
+    fun nextQuality(quality: Int, bytes: Int): Int = when {
+        bytes > MAX_BYTES -> maxOf(44, quality - 12)
+        bytes > 57000 -> maxOf(44, quality - 3)
+        bytes < 40000 -> minOf(85, quality + 3)
+        bytes < 50000 -> minOf(85, quality + 1)
+        else -> quality
+    }
+
+    fun retryQuality(quality: Int, bytes: Int): Int =
+        (quality * 52000L / maxOf(1, bytes)).toInt().coerceIn(40, 62)
+
+
     fun choose(sizes: List<Pair<Int, Int>>, hd: Boolean): Pair<Int, Int>? {
         if (hd && (1280 to 720) in sizes) return 1280 to 720
         return sizes.filter { (w, h) -> w in 2..1280 && h in 2..960 }
@@ -109,7 +123,7 @@ internal class VideoCamera(
         }
     }
     private var output = ByteArrayOutputStream()
-    private var hdQuality = 68
+    private var hdQuality = 76
 
     init {
         channel.setMethodCallHandler { call, result ->
@@ -230,7 +244,7 @@ internal class VideoCamera(
         pending = null
         pixels = ByteArray(0)
         output = ByteArrayOutputStream()
-        hdQuality = 68
+        hdQuality = 76
         val old = reader
         reader = null
         runCatching { session?.close() }
@@ -318,20 +332,15 @@ internal class VideoCamera(
             }
             val hd = w > 640 || h > 480
             val yuv = YuvImage(pixels, ImageFormat.NV21, w, h, null)
-            val quality = if (hd) hdQuality else if (level >= 2) 72 else 52
-            for (q in intArrayOf(quality, if (hd) 40 else 34)) {
+            var q = if (hd) hdQuality else if (level >= 2) 80 else 52
+            for (attempt in 0..1) {
                 output.reset()
                 output.write(turns)
                 if (!yuv.compressToJpeg(Rect(0, 0, w, h), q, output)) continue
                 val size = output.size()
-                if (hd) {
-                    hdQuality = when {
-                        size > VideoPlane.MAX_BYTES -> maxOf(44, q - 12)
-                        size < 43000 -> minOf(72, hdQuality + 2)
-                        else -> hdQuality
-                    }
-                }
+                if (hd) hdQuality = VideoPlane.nextQuality(q, size)
                 if (size <= VideoPlane.MAX_BYTES) return output.toByteArray()
+                q = if (hd) VideoPlane.retryQuality(q, size) else 34
             }
             step *= 2
         }

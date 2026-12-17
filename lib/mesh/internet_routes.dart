@@ -201,6 +201,8 @@ class InternetRoutes {
 
   bool hdReady(String id) => _callPaths(id).firstOrNull?.hdReady ?? false;
 
+  bool fastVideo(String id) => _callPaths(id).firstOrNull?.fastVideo ?? false;
+
   int callRttMs(String id) => _callPaths(id).firstOrNull?.rttMs ?? 0;
 
   void switchCallRelay(String id) {
@@ -381,7 +383,7 @@ class _Peer {
   bool get callReady =>
       calls && online && _callSession != null && equal(_remote!, _callSession!);
 
-  int _goodVideo = 0, _lastVideoReply = 0;
+  int _goodVideo = 0, _fastVideo = 0, _lastVideoReply = 0;
   bool _afterVideo = false;
 
   bool get hdReady {
@@ -393,8 +395,10 @@ class _Peer {
         rttMs <= 120;
   }
 
+  bool get fastVideo => hdReady && _fastVideo >= 5 && rttMs <= 90;
+
   void _clearVideo() {
-    _goodVideo = _lastVideoReply = 0;
+    _goodVideo = _fastVideo = _lastVideoReply = 0;
     _afterVideo = false;
   }
 
@@ -417,7 +421,7 @@ class _Peer {
     // A challenge immediately AFTER a video frame shares the same TCP
     // stream. Its authenticated reply reflects media queueing as well as RTT.
     final elapsed = js.now() - _lastProbe;
-    if (elapsed >= (video ? 2000 : 5000)) {
+    if (elapsed >= (video ? 1200 : 5000)) {
       probe(sample: true, afterVideo: video);
     }
     return true;
@@ -646,6 +650,13 @@ class _Peer {
               _goodVideo = gap < 0 || gap >= 5000
                   ? 1
                   : (_goodVideo + 1).clamp(1, 3);
+              if (_rtt > 90) {
+                _fastVideo = 0;
+              } else {
+                _fastVideo = gap < 0 || gap >= 5000
+                    ? 1
+                    : (_fastVideo + 1).clamp(1, 5);
+              }
               _lastVideoReply = _measuredAt;
             }
             _afterVideo = false;

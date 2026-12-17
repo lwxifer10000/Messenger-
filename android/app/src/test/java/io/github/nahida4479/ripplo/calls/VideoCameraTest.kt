@@ -5,6 +5,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VideoCameraTest {
+    @Test fun hdUsesAvailableSpaceWithoutCrossingQualityCaps() {
+        assertEquals(85, VideoPlane.nextQuality(84, 30000))
+        assertEquals(76, VideoPlane.nextQuality(76, 55000))
+        assertEquals(73, VideoPlane.nextQuality(76, 59000))
+        assertEquals(64, VideoPlane.nextQuality(76, 64000))
+        assertEquals(44, VideoPlane.nextQuality(46, 70000))
+    }
+
+    @Test fun retryTracksActualOverflow() {
+        assertEquals(62, VideoPlane.retryQuality(80, 61000))
+        assertEquals(52, VideoPlane.retryQuality(80, 80000))
+        assertEquals(40, VideoPlane.retryQuality(80, 200000))
+    }
+
     @Test fun hdRequiresNegotiationAndARealCameraMode() {
         val sizes = listOf(1920 to 1080, 640 to 480, 1280 to 720, 320 to 240)
         assertEquals(1280 to 720, VideoPlane.choose(sizes, true))

@@ -14,6 +14,7 @@ const callRate = 48000;
 const callFrame = 960;
 const callFrameBytes = callFrame * 2;
 const callBatch = 3;
+const fastCallBatch = 2;
 const callBitrate = 16000;
 const callJitter = 0.1;
 const callMaxAhead = 0.4;
@@ -139,7 +140,7 @@ class _NativeEnc implements OpusEnc, AdaptiveAudio {
 }
 
 abstract interface class LossConcealment {
-  void concealBatch();
+  void concealBatch([int frames = callBatch]);
 }
 
 class _NativeDec implements OpusDec {
@@ -388,7 +389,9 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
     try {
       final out = _enc!.encode(pcm);
       _pending.add(out);
-      if (_pending.length >= callBatch) {
+      // Reduce capture latency on healthy internet calls (40 instead of
+      // 60 ms). Keep the existing wire format and low-bandwidth batching.
+      if (_pending.length >= (_target >= 40000 ? fastCallBatch : callBatch)) {
         _sent += _pending.length;
         final batch = List<Uint8List>.of(_pending);
         _pending.clear();
@@ -405,15 +408,16 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
   // Only conceal an isolated missing batch. Reserve space for the real
   // packet that follows so synthesis cannot displace fresh speech.
   @override
-  void concealBatch() {
+  void concealBatch([int frames = callBatch]) {
+    if (frames != callBatch && frames != fastCallBatch) return;
     final decoder = _dec;
     if (!_started || _stopped || decoder is! _NativeDec || _recv == 0) return;
-    if (_nextTime - _clockMs() / 1000 + 2 * callBatch * callFrame / callRate >
+    if (_nextTime - _clockMs() / 1000 + 2 * frames * callFrame / callRate >
         callMaxAhead) {
       return;
     }
     try {
-      for (var i = 0; i < callBatch; i++) {
+      for (var i = 0; i < frames; i++) {
         _playPcm(decoder.conceal());
         _concealed++;
       }

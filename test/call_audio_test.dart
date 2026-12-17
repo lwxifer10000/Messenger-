@@ -255,6 +255,50 @@ void main() {
     );
 
     test(
+      'Opus operates at 48 kbps with 40 ms packets and shorter concealment',
+      () async {
+        final mic = FakeBackend(), speaker = FakeBackend();
+        var time = 0;
+        final tx = OpusCallAudio(mic, codecs: codecs, clockMs: () => time);
+        final rx = OpusCallAudio(speaker, codecs: codecs, clockMs: () => time);
+        final batches = <List<Uint8List>>[];
+        await tx.start(batches.add);
+        await rx.start((_) {});
+        tx.setBitrate(48000);
+        for (var i = 0; i < 100; i++) {
+          mic.emit(sine(i, 0.5));
+        }
+        await Future<void>.delayed(Duration.zero);
+        expect(batches, hasLength(50));
+        var bytes = 0;
+        for (final batch in batches) {
+          expect(batch, hasLength(fastCallBatch));
+          for (final frame in batch) {
+            bytes += frame.length;
+          }
+          time += 40;
+          rx.play(unpackFrames(packFrames(batch)));
+        }
+        expect(bytes * 8 / 2000, inInclusiveRange(39, 62));
+        expect(speaker.played, hasLength(100));
+        time += 40;
+        rx.concealBatch(fastCallBatch);
+        expect(rx.stats()['concealed'], 2);
+        expect(rx.stats()['errors'], 0);
+        expect(rx.stats()['recv'], 100);
+        tx.setBitrate(16000);
+        for (var i = 0; i < 3; i++) {
+          mic.emit(sine(i, 0.5));
+        }
+        await Future<void>.delayed(Duration.zero);
+        expect(batches.last, hasLength(callBatch));
+        tx.stop();
+        rx.stop();
+      },
+      skip: codecs == null ? 'No libopus.so.0' : false,
+    );
+
+    test(
       'encoder runs at the configured bitrate',
       () {
         final enc = codecs!.encoder();

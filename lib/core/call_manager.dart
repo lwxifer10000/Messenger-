@@ -347,10 +347,12 @@ class Calls {
   }
 
   ({int bitrate, int level}) _quality(_Call c) {
-    final q = callQuality(
-      path?.call(c.peer, c.node),
-      c.reconnecting || c.slowTicks > 0 || !hasNeighbor(c.peer, c.node),
-    );
+    final route = path?.call(c.peer, c.node);
+    final interrupted = c.reconnecting || !hasNeighbor(c.peer, c.node);
+    if (!interrupted && c.slowTicks > 0 && isInternetCall(route)) {
+      return (bitrate: 16000, level: 1);
+    }
+    final q = callQuality(route, interrupted || c.slowTicks > 0);
     if (!c.hd && q.level == 3) return (bitrate: q.bitrate, level: 2);
     return q;
   }
@@ -666,6 +668,7 @@ class Calls {
     String? relayPeer,
     bool Function()? active,
     void Function()? onAudio,
+    void Function()? onVideo,
   }) async {
     final c = _cur;
     if (c == null || !c.live || (relayPeer != null && relayPeer != c.peer)) {
@@ -681,7 +684,9 @@ class Calls {
           Uint8List.sublistView(bytes, 1),
         );
         if (c.live && active?.call() != false) {
-          c.video?.receive(image.seq, image.plain);
+          if (c.video?.receive(image.seq, image.plain) == true) {
+            onVideo?.call();
+          }
         }
       } catch (_) {}
       return;
@@ -714,9 +719,9 @@ class Calls {
           !c.reconnecting &&
           now - c.lastRx >= 0 &&
           now - c.lastRx <= 250 &&
-          frames.length == callBatch &&
+          (frames.length == callBatch || frames.length == fastCallBatch) &&
           audio is LossConcealment) {
-        audio.concealBatch();
+        audio.concealBatch(frames.length);
       }
     }
     c.lastRx = now;

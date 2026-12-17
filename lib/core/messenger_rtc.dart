@@ -18,6 +18,7 @@ class _RtcSession {
   final String peer, id;
   final bool caller;
   RtcLink? link;
+  CallFeedback? feedback;
   bool connected = false, answered = false;
   bool resumable = false, moving = false;
   bool mqttResume = false, mqttPending = false;
@@ -203,7 +204,11 @@ class SimplexCalls {
   Future<bool> _send(String peer, Uint8List packet) async {
     final s = _session;
     if (s == null || !s.connected || !active(peer)) return false;
-    return s.link!.send(packet);
+    final feedback = s.feedback;
+    feedback?.sent(packet);
+    final ok = await s.link!.send(packet);
+    if (!ok) feedback?.resetVideo();
+    return ok;
   }
 
   Future<bool> _post(String peer, Map<String, Object?> msg) async {
@@ -240,6 +245,7 @@ class SimplexCalls {
       return;
     }
     s.link = null;
+    s.feedback = null;
     fire(link.close());
     _core.calls.reconnectingRtc(s.peer, s.id);
   }
@@ -440,6 +446,15 @@ class SimplexCalls {
       return false;
     }
     final link = s.link = _create!();
+    final feedback = s.feedback = CallFeedback();
+    void acknowledge(Uint8List bytes) {
+      if (!identical(_session, s) || !identical(link, s.link) || !s.connected) {
+        return;
+      }
+      final reply = feedback.reply(bytes);
+      if (reply != null) fire(link.send(reply));
+    }
+
     s.generation = _core.internet.generation;
     bool current() =>
         identical(s, _session) && identical(s.link, link) && active(s.peer);
@@ -452,12 +467,18 @@ class SimplexCalls {
               s.connected &&
               bytes.isNotEmpty &&
               bytes.length <= 60030) {
+            if (bytes.first == CallFeedback.receiptTag) {
+              feedback.receive(bytes);
+              return;
+            }
             fire(
               _core.calls.onMedia(
                 bytes,
                 null,
                 relayPeer: s.peer,
                 active: current,
+                onAudio: () => acknowledge(bytes),
+                onVideo: () => acknowledge(bytes),
               ),
             );
           }

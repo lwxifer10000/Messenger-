@@ -484,9 +484,16 @@ class _CallOverlayState extends State<CallOverlay> {
                     ),
                     if (_details && stats != null)
                       Text(
-                        latency + t('callStats', {...stats}),
+                        [
+                          if (cameraOn || video.receivedFps > 0)
+                            t('callVideoRates', {
+                              'out': video.sentFps,
+                              'in': video.receivedFps,
+                            }),
+                          latency + t('callStats', {...stats}),
+                        ].join('\n'),
                         style: grey.copyWith(fontSize: 12),
-                        maxLines: 3,
+                        maxLines: 4,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                       ),
