@@ -13,7 +13,7 @@ import 'native.dart';
 bool get simplexSupported =>
     Platform.isAndroid && Abi.current() == Abi.androidArm64;
 
-Future<SimplexChat> openSimplex() async {
+Future<SimplexChat> openMobileRelay() async {
   final id = app.state.profile?.ripploId;
   if (!simplexSupported ||
       id == null ||
@@ -25,9 +25,9 @@ Future<SimplexChat> openSimplex() async {
   final db = app.core.db;
   final scope = sha256.convert(utf8.encode(id)).toString();
   final root = await getApplicationSupportDirectory();
-  final dir = Directory('${root.path}/smp/$scope');
+  final dir = Directory('${root.path}/mobile-smp/$scope');
   await dir.create(recursive: true);
-  final slot = 'simplex/$scope';
+  final slot = 'mobileSmpKey/$scope';
   var key = await db.get('kv', slot) as String?;
   if (key == null) {
     // Don't overwrite an existing encrypted database when the key is missing.

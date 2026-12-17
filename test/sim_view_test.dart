@@ -38,6 +38,7 @@ void main() {
     WidgetTester tester, {
     bool conflict = false,
     bool attachment = false,
+    bool relayed = false,
   }) async {
     final bridge = tester.binding.defaultBinaryMessenger;
     bridge.setMockMethodCallHandler(SimTools.channel, (call) async {
@@ -79,6 +80,7 @@ void main() {
         'delivered': 0,
         'text': body,
         'undelivered': [id],
+        if (relayed) 'smpAt': {id: sc.nowMs - 119000},
         if (attachment) 'att': {'kind': 'file', 'name': 'test.pdf', 'size': 30},
       },
     ]);
@@ -104,6 +106,15 @@ void main() {
     await tester.tap(find.text(text).last);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Relay confirmation replaces error and SMS shortcut', (tester) async {
+    await chat(tester, relayed: true);
+    expect(find.text(t('mobilePending')), findsOneWidget);
+    expect(find.text(t('outOfMeshRange')), findsNothing);
+    expect(find.text('SMS'), findsNothing);
+    expect(find.text(t('retry')), findsNothing);
+    expect(calls, isEmpty);
+  });
 
   testWidgets(
     'SMS shortcut previews only the failed text and never sends on tap',

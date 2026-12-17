@@ -2,7 +2,13 @@ import 'dart:convert';
 
 import 'native.dart';
 
-typedef SxContact = ({int id, String name, int unread});
+typedef SxContact = ({
+  int id,
+  int connection,
+  int latest,
+  String name,
+  int unread,
+});
 typedef SxText = ({
   int id,
   bool mine,
@@ -118,10 +124,13 @@ class SimplexChat {
 
   Future<bool> changed() => _transport.drain();
 
-  Future<String> invite() async {
-    final r = await _ask('/_connect $_uid incognito=off', {'invitation'});
+  Future<({int connection, String link})> invite() async {
+    final r = await _ask('/_connect $_uid incognito=on', {'invitation'});
     final link = r['connLinkInvitation'];
-    return link['connFullLink'] as String;
+    return (
+      connection: r['connection']['pccConnId'] as int,
+      link: link['connFullLink'] as String,
+    );
   }
 
   static bool validLink(String s) =>
@@ -131,7 +140,7 @@ class SimplexChat {
       ).hasMatch(s) &&
       !s.contains(RegExp(r'[\s\x00]'));
 
-  Future<void> join(String raw) async {
+  Future<int> join(String raw) async {
     final link = raw.trim();
     if (!validLink(link)) throw const SxException('sxBadLink');
     final p = await _ask('/_connect plan $_uid $link', {'connectionPlan'});
@@ -142,7 +151,10 @@ class SimplexChat {
     }
     final full = p['connLink']['connFullLink'] as String;
     if (!validLink(full)) throw const SxException('sxBadLink');
-    await _ask('/_connect $_uid incognito=off $full', {'sentConfirmation'});
+    final joined = await _ask('/_connect $_uid incognito=on $full', {
+      'sentConfirmation',
+    });
+    return joined['connection']['pccConnId'] as int;
   }
 
   Future<List<SxContact>> contacts() async {
@@ -152,9 +164,16 @@ class SimplexChat {
       final info = chat['chatInfo'];
       if (info['type'] != 'direct') continue;
       final c = info['contact'];
-      if (c['activeConn'] == null || c['chatDeleted'] == true) continue;
+      if (c['activeConn']?['connStatus']?['type'] != 'ready' ||
+          c['chatDeleted'] == true) {
+        continue;
+      }
       out.add((
         id: c['contactId'] as int,
+        connection: c['activeConn']['connId'] as int,
+        latest: (chat['chatItems'] as List).isEmpty
+            ? 0
+            : chat['chatItems'].last['meta']['itemId'] as int,
         name: c['localDisplayName'] as String,
         unread: chat['chatStats']['unreadCount'] as int,
       ));
@@ -162,8 +181,8 @@ class SimplexChat {
     return out;
   }
 
-  Future<List<SxText>> history(int id, {int? before}) async {
-    final page = before == null ? '' : 'before=$before ';
+  Future<List<SxText>> history(int id, {int? after}) async {
+    final page = after == null ? '' : 'after=$after ';
     final r = await _ask('/_get chat @$id ${page}count=100', {'apiChat'});
     final items = r['chat']['chatItems'] as List;
     final texts = <SxText>[];
@@ -186,8 +205,47 @@ class SimplexChat {
     return texts;
   }
 
+  // Include non-message rows in the cursor so a page of control events
+  // cannot block messages that arrived while this phone was disconnected.
+  Future<({int cursor, List<String> frames})> packets(int id, int after) async {
+    // after=0 is not a valid item ID. On first contact find the oldest
+    // pending page instead of discarding messages beyond the newest 100.
+    Future<List> page(String range) async {
+      final result = await _ask('/_get chat @$id ${range}count=100', {
+        'apiChat',
+      });
+      return result['chat']['chatItems'] as List;
+    }
+
+    var items = await page('');
+    while (items.length == 100 && items.first['meta']['itemId'] > after) {
+      final older = await page('before=${items.first['meta']['itemId']} ');
+      if (older.isEmpty || older.last['meta']['itemId'] <= after) break;
+      items = older;
+    }
+    final out = <String>[];
+    var cursor = after;
+    for (final item in items) {
+      if (item['meta']['itemId'] <= after) continue;
+      final meta = item['meta'];
+      final itemId = meta['itemId'] as int;
+      if (itemId > cursor) cursor = itemId;
+      final content = item['content'];
+      if (meta['itemDeleted'] != null || content['type'] != 'rcvMsgContent') {
+        continue;
+      }
+      final message = content['msgContent'];
+      if (message['type'] != 'text') continue;
+      final text = message['text'] as String;
+      if (text.startsWith('M1.') && text.length <= 12000) {
+        out.add(text.substring(3));
+      }
+    }
+    return (cursor: cursor, frames: out);
+  }
+
   Future<void> send(int id, String text) async {
-    if (text.trim().isEmpty || text.length > 1000) {
+    if (text.trim().isEmpty || text.length > 12000) {
       throw const SxException('sxInvalidText');
     }
     final msg = jsonEncode([

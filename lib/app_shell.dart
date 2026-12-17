@@ -25,8 +25,6 @@ import 'util/avatar_image_processing.dart';
 import 'util/js_compat.dart' as js;
 import 'ui/views/conversation_view.dart';
 import 'ui/views/sms_view.dart';
-import 'simplex/account.dart';
-import 'ui/views/simplex_view.dart';
 import 'ui/views/chat_list_view.dart';
 import 'ui/views/contact_profile_view.dart';
 import 'ui/views/permissions_gate_view.dart';
@@ -283,8 +281,6 @@ Widget _view(RipploApp a, String location, Key key) {
     );
   }
   switch (location) {
-    case '/simplex':
-      return SimplexView(key: key, onBack: router.back);
     case '/sms':
       return SmsView(key: key, onBack: router.back);
     case '/radio':
@@ -309,9 +305,6 @@ Widget _view(RipploApp a, String location, Key key) {
       return ChatsView(
         key: key,
         state: state,
-        onSimplex: a.live && simplexSupported && bridge.mesh is bridge.MeshBridge
-            ? () => router.push('/simplex')
-            : null,
         onSms:
             a.live &&
                 defaultTargetPlatform == TargetPlatform.android &&

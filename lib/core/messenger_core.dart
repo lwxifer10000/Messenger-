@@ -12,6 +12,7 @@ import '../data/app_database.dart';
 import '../crypto/contact_card_codec.dart';
 import '../crypto/database_vault.dart';
 import '../translations.dart';
+import '../simplex/chat.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
 import '../mesh/mesh_packet.dart';
 import '../mesh/internet_routes.dart';
@@ -30,6 +31,7 @@ import 'app_state.dart';
 
 part 'messenger_messages.dart';
 part 'messenger_internet.dart';
+part 'messenger_mobile.dart';
 part 'messenger_handover.dart';
 part 'messenger_transfers.dart';
 part 'messenger_contacts.dart';
@@ -64,6 +66,7 @@ const defaultTiming = <String, int>{
   'fileCheck': 12000,
   'netAck': 12000,
   'switchDelay': 650,
+  'smpPoll': 2000,
   'localAck': 6000,
   'radioGrace': 3500,
   'tries': 4,
@@ -190,6 +193,7 @@ abstract class _Base {
     CallCamera? camera,
     this.raw,
     this.relayDial,
+    this.mobileFactory,
   }) : state = state ?? RipploState(),
        timing = {...defaultTiming, ...timing} {
     this.notifier =
@@ -338,6 +342,8 @@ abstract class _Base {
     );
   }
 
+  final Future<SimplexChat> Function()? mobileFactory;
+  late MobileFallback mobile;
   final RelayDial? relayDial;
   late InternetRoutes internet;
   Future<void> setInternetRelays(String id, List<String> addresses) async {
@@ -642,6 +648,7 @@ abstract class _Base {
 
   Future<void> init() async {
     if (_delivery.closed) _delivery = _DeliveryQueue();
+    mobile = MobileFallback._(this,mobileFactory);
     internet = InternetRoutes(
       dial: relayDial ?? MqttRelay.connect,
       receiptTimeout: Duration(milliseconds: tm('netAck')),
@@ -726,6 +733,7 @@ abstract class _Base {
         await db.del('kv', 'needsSessionReset');
       }
       await _loadRelays(restored);
+      await mobile._restore(restored);
     }
     state.ready = true;
   }
@@ -765,7 +773,10 @@ abstract class _Base {
       ),
     );
     unsubs.add(mesh.on('neighbor', onNeighbor));
-    unsubs.add(mesh.on('networkRoute', internet.networkChanged));
+    unsubs.add(mesh.on('networkRoute', (event){
+      internet.networkChanged(event);
+      mobile._network();
+    }));
     unsubs.add(mesh.on('relayVisibility', internet.visibilityChanged));
     if (calls.relayAlert != null) {
       unsubs.add(
@@ -775,7 +786,10 @@ abstract class _Base {
     unsubs.add(
       mesh.on(
         'radioOnly',
-        (e) => internet.restrictToRadio(e['enabled'] == true),
+        (e) {
+          internet.restrictToRadio(e['enabled'] == true);
+          mobile._network();
+        },
       ),
     );
     unsubs.add(mesh.on('loraReach', (e) => onLoraReach('${e['dest']}')));
@@ -806,6 +820,7 @@ abstract class _Base {
     calls.hangup();
     _delivery.close();
     internet.close();
+    await mobile._close();
     logTimer?.cancel();
     logTimer = null;
     for (final u in unsubs) {
@@ -1246,6 +1261,7 @@ abstract class _Base {
   Future<void> deleteContact(String id) async {
     if (state.call?.peer == id) calls.hangup();
     internet.remove(id);
+    await mobile._forget(id);
     await db.del('relays', id);
     await deleteChat(id);
     final c = contactOf(id);
@@ -1398,5 +1414,6 @@ class Core extends _Base with _Msgs, _Contacts {
     super.camera,
     super.raw,
     super.relayDial,
+    super.mobileFactory,
   });
 }

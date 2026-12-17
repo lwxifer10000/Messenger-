@@ -4,7 +4,8 @@ extension _Internet on _Base {
   bool _online(String id) => internet.status(id) == RelayStatus.online;
   bool _canRelay(Msg m) =>
       m.att == null && m.text != null && meshPixels(m.text!) == null;
-  bool _reachable(String id) => _direct(id) || _online(id);
+  bool _reachable(String id) =>
+      _direct(id) || _online(id) || mobile.available(id);
 
   Future<void> _configure(
     String id,
@@ -155,8 +156,9 @@ extension _Internet on _Base {
   Future<bool> _relayInput(
     String id,
     Uint8List payload,
-    bool Function() active,
-  ) async {
+    bool Function() active, {
+    bool smp = false,
+  }) async {
     bool accepted = false;
     final session = _delivery;
     bool enabled() =>
@@ -179,7 +181,20 @@ extension _Internet on _Base {
         return;
       }
       final body = jsonDecode(unutf8(r.plaintext));
-      if (body is! Map<String, dynamic> || !_msgWireId(body['id'])) return;
+      if (body is! Map<String, dynamic>) return;
+      if (!smp && body['t'] == 'smpRoute') {
+        if (mobile.enabled) {
+          fire(mobile._pair(id, body));
+          accepted = true;
+        }
+        return;
+      }
+      if (!_msgWireId(body['id'])) return;
+      if (smp && body['t'] == 'smpReceipt') {
+        await mobile._delivered(id, body['id'] as String);
+        accepted = true;
+        return;
+      }
       final chat = routeChat(id, body);
       if (chat == null) return;
       final local = '$id.${body['id']}';
@@ -206,6 +221,7 @@ extension _Internet on _Base {
           saved['chatId'] == chat &&
           saved['from'] == id &&
           saved['text'] == text;
+      if (smp && accepted) fire(mobile._ack(id, body['id'] as String));
     });
     await queue;
     return accepted;

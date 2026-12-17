@@ -27,6 +27,7 @@ import '../../crypto/contact_card_codec.dart' show RipploError;
 import '../../services/app_updater.dart' show projectUrl;
 import '../../services/power_mode.dart';
 import '../../translations.dart';
+import '../../simplex/account.dart' show simplexSupported;
 import '../../mesh/native_mesh_bridge.dart' as bridge;
 import '../../mesh/dev/desktop_loopback_mesh.dart' show DevMesh;
 import '../theme.dart';
@@ -1098,12 +1099,97 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
+  bool _mobileBusy = false;
+
+  Future<void> _changeMobile(bool enable) async {
+    if (_mobileBusy) return;
+    final relay = api.core.mobile;
+    setState(() => _mobileBusy = true);
+    try {
+      if (!enable) {
+        await relay.disable();
+        return;
+      }
+      if (api.core.internet.radioOnly) {
+        toast(t('mobileRadio'));
+        return;
+      }
+      final policy = await relay.policy();
+      if (!mounted || relay != api.core.mobile) return;
+      var reveal = false;
+      var consent = false;
+      ui.hideTabs = true;
+      try {
+        await _loraDialog(
+          t('mobileFallback'),
+          t('mobileDisclosure', {'providers': policy.providers}),
+          StatefulBuilder(
+            builder: (ctx, update) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                RBtn(
+                  text: t('mobileTerms'),
+                  kind: RBtnKind.ghost,
+                  onTap: () => update(() => reveal = !reveal),
+                ),
+                if (reveal)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: RHint(policy.text),
+                  ),
+                const SizedBox(height: 12),
+                RBtn(
+                  text: t(policy.requiredIds.isEmpty ? 'mobileOn' : 'mobileAgree'),
+                  onTap: () {
+                    consent = true;
+                    Navigator.of(ctx).pop();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      } finally {
+        ui.hideTabs = false;
+      }
+      if (consent && mounted && relay == api.core.mobile) {
+        await relay.enable(policy);
+      }
+    } catch (_) {
+      if (mounted) toast(t('mobileError'));
+    } finally {
+      if (mounted) setState(() => _mobileBusy = false);
+    }
+  }
+
   Widget _network(RipploState s) {
+    final relay = simplexSupported && s.ready && identical(s, api.state) &&
+            !s.devCrypto && !s.insecureStorage && api.core.mobile.supported
+        ? api.core.mobile
+        : null;
     final c = context.rc;
     return RCard(
       children: [
         if (s.neighbors.isEmpty) _hintRow(t('noNeighbors')),
-        if (Platform.isAndroid && !s.devCrypto) _hintRow(t('netSettings')),
+        if (relay != null)
+          _toggle(
+            t('mobileFallback'),
+            _mobileBusy
+                ? t('mobileBusy')
+                : !relay.enabled
+                ? t('mobileHint')
+                : api.core.internet.radioOnly
+                ? t('mobileRadio')
+                : relay.failed
+                ? t('mobileError')
+                : relay.count == 0
+                ? t('mobilePairing')
+                : t('mobileCount', {'n': relay.count}),
+            relay.enabled,
+            _changeMobile,
+          )
+        else if (Platform.isAndroid && !s.devCrypto)
+          _hintRow(t('netSettings')),
         for (final n in s.neighbors) ...[
           RRow(
             onTap: () => _toggleNet(n),

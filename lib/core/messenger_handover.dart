@@ -141,6 +141,69 @@ extension _Handover on _Base {
     }
 
     if (internet.radioOnly) return byRadio();
+    if (relay && mobile.available(rid)) {
+      // Only Messenger text can be queued on SMP. Never mirror a successful
+      // local transmission or interfere with the dedicated LoRa-only mode.
+      bool valid() =>
+          active() &&
+          !m.retryPaused &&
+          m['manualRetryOnly'] != true &&
+          (m.undelivered?.contains(rid) ?? false);
+      final tried = <String>{};
+      for (var i = 0; i < 2 && valid(); i++) {
+        final n = _localLink(rid);
+        if (n == null || !tried.add('${n.node}/${n.medium}')) break;
+        final local = await buildPacket(peer, body);
+        if (!valid()) return txFail;
+        final sent = await transmit(local, tm('localAck'), n.node);
+        if (sent.ok) {
+          m['deliveryRoute'] = const {'ble', 'l2cap'}.contains(n.medium)
+              ? 'bluetooth'
+              : 'localWifi';
+          return sent;
+        }
+      }
+      if (valid() &&
+          state.neighbors.any(
+            (n) => !n.lora && !tried.contains('${n.node}/${n.medium}'),
+          )) {
+        final local = await buildPacket(peer, body);
+        if (!valid()) return txFail;
+        final sent = await transmit(local, tm('localAck'), 'local');
+        if (sent.ok) return sent;
+      }
+      if (valid() && _hasRadio && !mobile.pending(m, rid)) {
+        final small = await buildPacket(peer, body, peer.cardAck);
+        if (valid() && small.length <= _radioLimit) {
+          session.radioAt[rid] = now();
+          final sent = await transmit(small, null, 'radio');
+          if (sent.ok) {
+            m['deliveryRoute'] = 'radio';
+            return sent;
+          }
+        }
+      }
+      if (!valid() || internet.radioOnly) return txFail;
+      if (!mobile.pending(m, rid)) {
+        try {
+          await mobile._post(rid, body, message: m);
+        } catch (_) {
+          // A manually configured relay may still work if SMP rejected the send.
+          if (!valid() || !_online(rid) || mobile.pending(m, rid)) rethrow;
+          final packet = await buildPacket(peer, body);
+          if (!valid()) return txFail;
+          final sent = await _sendInternet(rid, packet);
+          if (sent.ok) {
+            m['deliveryRoute'] = internet.path.name;
+            m['viaInternet'] = true;
+            return sent;
+          }
+        }
+      }
+      // Broker acceptance is not a delivery receipt. Keep the same message
+      // in the durable outbox until a Signal-authenticated ACK arrives.
+      return txFail;
+    }
     bool switching() =>
         relay &&
         (internet.status(rid) == RelayStatus.switching ||

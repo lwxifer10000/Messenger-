@@ -584,7 +584,7 @@ mixin _Msgs on _Base {
           (m) =>
               !m.attachmentMissing &&
               _eligible(m, id, false) &&
-              (_direct(id) || _canRelay(m)),
+              (_direct(id) || (_canRelay(m) && !mobile.pending(m,id))),
         )) {
       return;
     }
@@ -656,6 +656,7 @@ mixin _Msgs on _Base {
       if (!reachable()) return;
       if (!radio && !_direct(id) && !_canRelay(m)) continue;
       if (!await db.isQueued(m.id)) continue;
+      if (!radio && mobile.pending(m,id) && !_direct(id)) continue;
       while (q.sending.containsKey(m.id)) {
         await q.sending[m.id];
       }
@@ -671,6 +672,7 @@ mixin _Msgs on _Base {
       // Keep local failures queued for a manual retry or the next reconnect.
       // Other messages can still use this connection.
       if (m.attachmentMissing && !radio) continue;
+      if (!radio && mobile.pending(m,id)) continue;
       // Never use a radio ACK to replay the whole queue. Stop on a failed
       // route instead of making every queued item time out in turn.
       if (radio || (_eligible(m, id, false) && (_direct(id) || _canRelay(m)))) {

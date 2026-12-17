@@ -56,7 +56,6 @@ class ChatsView extends StatefulWidget {
     this.state,
     this.radioShortcut,
     this.onSms,
-    this.onSimplex,
     this.onOpenSettings,
     this.onOpenChat,
     this.onAddContact,
@@ -65,7 +64,7 @@ class ChatsView extends StatefulWidget {
 
   final RipploState? state;
   final Widget? radioShortcut;
-  final VoidCallback? onSms, onSimplex;
+  final VoidCallback? onSms;
   final VoidCallback? onOpenSettings;
   final ValueChanged<String>? onOpenChat;
   final VoidCallback? onAddContact;
@@ -142,22 +141,6 @@ class _ChatsViewState extends State<ChatsView> {
             label: t('search'),
             onChanged: (v) => setState(() => _q = v),
           ),
-          if (!_archive && q.isEmpty && widget.onSimplex != null)
-            RListRow(
-              onTap: widget.onSimplex,
-              children: [
-                const RIconFrame(LucideIcons.shieldCheck),
-                Expanded(child: RListName(t('sxTitle'))),
-                RotatedBox(
-                  quarterTurns: 2,
-                  child: Lucide(
-                    LucideIcons.chevronLeft,
-                    size: 18,
-                    color: context.rc.text2,
-                  ),
-                ),
-              ],
-            ),
           if (!_archive && q.isEmpty && widget.onSms != null)
             RListRow(
               onTap: widget.onSms,

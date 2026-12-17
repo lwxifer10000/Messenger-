@@ -247,6 +247,7 @@ class ChatViewState extends State<ChatView> {
       simAvailable &&
       contact?.conflict != true &&
       m.waiting &&
+      !m.awaitingRelay &&
       !m.unsent &&
       m.from == 'me' &&
       m.total == 1 &&
@@ -680,6 +681,10 @@ class ChatViewState extends State<ChatView> {
     if (c != null && c.loraAt > 0 && js.now() - c.loraAt < 30 * 60000) {
       return t('viaLora');
     }
+    if (widget.live && Platform.isAndroid && c != null &&
+        api.core.mobile.available(c.id)) {
+      return t('mobileReady');
+    }
     for (final p in st.people) {
       if (p.id == cid) {
         return js.now() - p.seenAt < 10 * 60000
@@ -770,6 +775,7 @@ class ChatViewState extends State<ChatView> {
 
   String statusLabel(Msg m) {
     if (m.waiting && m.attachmentMissing) return t('mediaMissing');
+    if (m.awaitingRelay) return t('mobilePending');
     final g = groupLabel(m);
     if (g != null && (m.status == 'delivered' || m.status == 'out_of_range')) {
       return g;
@@ -1774,7 +1780,12 @@ class ChatViewState extends State<ChatView> {
     final restHere = offsetId == m.id && offsetRest;
     final status = m.status;
     final Widget? below;
-    if (out && (status == 'out_of_range' || status == 'failed')) {
+    if (out && m.awaitingRelay) {
+      below = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+        child: Text(statusLabel(m), style: _s(context, 11, c.text2)),
+      );
+    } else if (out && (status == 'out_of_range' || status == 'failed')) {
       below = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         child: ConstrainedBox(

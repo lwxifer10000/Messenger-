@@ -62,17 +62,22 @@ Future<void> main(List<String> args) async {
   try {
     final a = await make('Mara');
     final b = await make('Ion');
-    final link = await a.invite();
+    final offer = await a.invite();
+    final link = offer.link;
     if (!Uri.decodeFull(link).contains('127.0.0.1')) {
       throw StateError('Not a local invitation');
     }
-    await b.join(link);
+    final joined = await b.join(link);
     Future<int> contact(SimplexChat user) => until(() async {
       await user.changed();
       return (await user.contacts()).firstOrNull?.id;
     });
     final ma = await contact(a);
     final ion = await contact(b);
+    if ((await a.contacts()).single.connection != offer.connection ||
+        (await b.contacts()).single.connection != joined) {
+      throw StateError('Connection changed');
+    }
     const text = 'Bună 👋\n/_stop "șț"';
     Future<SxText> delivered(SimplexChat user, int contact, String msg) =>
         until(() async {
@@ -87,17 +92,22 @@ Future<void> main(List<String> args) async {
     await b.read(ion, [received.id]);
     stdout.writeln('PASS invitation, encrypted Unicode chat, read status');
     await b.stop();
-    await a.send(ma, 'offline');
+    await a.send(ma, 'M1.offline');
     await until(() async {
       await a.changed();
       final sent = (await a.history(
         ma,
-      )).where((m) => m.body == 'offline').single;
+      )).where((m) => m.body == 'M1.offline').single;
       return sent.status == 'sndSent' ? true : null;
     });
     await a.stop();
     await b.start();
-    await delivered(b, ion, 'offline');
+    await delivered(b, ion, 'M1.offline');
+    final page = await b.packets(ion, 0);
+    if (page.frames.single != 'offline' ||
+        (await b.packets(ion, page.cursor)).frames.isNotEmpty) {
+      throw StateError('Cursor failed');
+    }
     await b.stop();
     stdout.writeln('PASS SMP store and forward with sender stopped');
   } finally {

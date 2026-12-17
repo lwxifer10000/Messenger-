@@ -206,6 +206,16 @@ class _ContactViewState extends State<ContactView> {
           tint: tint,
           hint: hint,
         ),
+        if (widget.live && Platform.isAndroid && !truthy(c.request) &&
+            api.core.mobile.enabled)
+          RCard(
+            pad: true,
+            children: [
+              RHint(t(api.core.mobile.available(c.id)
+                  ? 'mobileReady'
+                  : 'mobilePairing')),
+            ],
+          ),
         if (widget.live &&
             Platform.isAndroid &&
             !truthy(c.request) &&

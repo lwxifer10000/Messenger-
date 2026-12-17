@@ -12,11 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 888);
-    expect(ro.length, 890);
-    expect(ro['sxTitle'], 'Mesaje SimpleX');
-    expect(en['sxSent'], 'Sent to relay');
-    expect(ro['sxSent'], 'Trimis releului');
+    expect(en.length, 866);
+    expect(ro.length, 868);
     expect(en['documentConfirming'], 'Checking storage');
     expect(ro['documentConfirming'], 'Se verifică salvarea');
     expect(en['newMessage'], 'New message');
