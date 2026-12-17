@@ -323,9 +323,12 @@ class _CallOverlayState extends State<CallOverlay> {
     }
   }
 
-  String _recoveryLabel(CallInfo call) => call['repairRtc'] == true
-      ? 'callRtcRecovery'
-      : 'callReconnecting';
+  String _recoveryLabel(CallInfo call) {
+    if (call['repairRtc'] != true) return 'callReconnecting';
+    return call['wifiHandover'] == true && call['simplexCall'] != true
+        ? 'callWifiHandover'
+        : 'callRtcRecovery';
+  }
 
   String _status(CallInfo c) {
     if (c.status == 'ended') return t('call_${c.reason}');

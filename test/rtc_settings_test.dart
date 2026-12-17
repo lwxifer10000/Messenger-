@@ -56,7 +56,7 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
       expect(find.text(t('rtcDirectHint')), findsOneWidget);
-      await tester.tap(find.byType(RSwitch));
+      await tester.tap(find.byType(RSwitch).first);
       await tester.pumpAndSettle();
       expect(find.byType(EditableText), findsNWidgets(3));
       expect(
@@ -66,6 +66,7 @@ void main() {
             .obscureText,
         true,
       );
+      await tester.ensureVisible(find.text(t('mobileOn')));
       await tester.tap(find.text(t('mobileOn')));
       await tester.pumpAndSettle();
       expect(find.text(t('rtcInvalid')), findsOneWidget);
@@ -73,4 +74,48 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  for (final theme in Brightness.values) {
+    testWidgets('Wi-Fi handover is opt-in on a small screen ($theme)', (
+      tester,
+    ) async {
+      locale.value = 'ro';
+      RtcOptions? selected;
+      await pumpScreen(
+        tester,
+        Builder(
+          builder: (context) => Center(
+            child: RBtn(
+              text: 'Open',
+              onTap: () => showGeneralDialog<void>(
+                context: context,
+                transitionDuration: Duration.zero,
+                pageBuilder: (context, _, _) => RtcSettings(
+                  initial: const RtcOptions.direct(),
+                  apply: (v) async {
+                    selected = v;
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+        theme: theme,
+      );
+      tester.view.physicalSize = const Size(640, 1360);
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final handover = find.byType(RSwitch).last;
+      expect(tester.widget<RSwitch>(handover).value, false);
+      await tester.ensureVisible(handover);
+      await tester.tap(handover);
+      await tester.pumpAndSettle();
+      expect(tester.widget<RSwitch>(handover).value, true);
+      await tester.ensureVisible(find.text(t('save')));
+      await tester.tap(find.text(t('save')));
+      await tester.pumpAndSettle();
+      expect(selected?.wifiHandover, true);
+      expect(selected?.relayOnly, false);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

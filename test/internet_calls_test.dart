@@ -438,6 +438,147 @@ void main() {
           voiceB.played.contains(n), 5000);
     }
 
+    Future<void> localStart({bool outgoing = true, bool incoming = true,
+        bool turn = false}) async {
+      for (final (u, other, enabled) in [(a, b, outgoing), (b, a, incoming)]) {
+        network(u, 'wifi', 3);
+        u.mesh.offline = false;
+        await u.core.rtc.configure(other.id, turn
+            ? RtcOptions.turn('turn.example:5349', 'user', 'test',
+                wifiHandover: enabled)
+            : RtcOptions.direct(wifiHandover: enabled));
+      }
+      connect(a.mesh, b.mesh);
+      await waitFor(() => a.core.neighborOf(b.id, null) != null &&
+          b.core.neighborOf(a.id, null) != null &&
+          a.core.rtc.available(b.id) && b.core.rtc.available(a.id), 15000);
+      await call();
+      expect(a.state.call!['internetPath'], isNull);
+      expect(left.started || right.started, false);
+      await speak(60);
+    }
+
+    void loseWifi(User u, User other) {
+      u.mesh.offline = true;
+      u.mesh.neighbors.clear();
+      u.core.onNeighbor({
+        'node': other.mesh.node, 'medium': 'lan', 'up': false, 'kbps': 0,
+      });
+    }
+
+    test('local Wi-Fi moves to SimpleX without ringing again', () async {
+      await localStart();
+      final id = a.state.call!.id;
+      final since = a.state.call!.startedAt;
+      expect(a.state.call!['wifiHandover'], true);
+      a.core.calls.video!.toggle();
+      await waitFor(() => cameraA.starts == 1);
+      network(a, 'mobile', 4);
+      loseWifi(a, b);
+      loseWifi(b, a);
+      await waitFor(() => left.started && right.started &&
+          a.core.rtc.connected && b.core.rtc.connected, 20000);
+      await speak(62);
+      b.core.calls.video!.toggle();
+      await waitFor(() => a.core.calls.video!.remote.value != null &&
+          b.core.calls.video!.remote.value != null &&
+          left.sent.any((p) => p.first == 4) &&
+          right.sent.any((p) => p.first == 4), 5000);
+      expect(a.state.call!.id, id);
+      expect(b.state.call!.id, id);
+      expect(a.state.call!.startedAt, since);
+      expect(a.state.call!['simplexCall'], true);
+      expect(a.state.call!['internetPath'], 'mobile');
+      expect(b.state.call!['repairRtc'], false);
+      expect(cameraA.starts, 1);
+      expect(alerts(), 0);
+      expect(bus.dials, 0);
+      a.core.hangUp();
+      await waitFor(() => b.state.call?.status == 'ended');
+    });
+
+    test('local Wi-Fi stale on both phones after a mobile switch', () async {
+      await localStart();
+      a.mesh.neighbors.clear();
+      b.mesh.neighbors.clear();
+      network(a, 'mobile', 4);
+      await waitFor(() => a.core.rtc.connected && b.core.rtc.connected, 15000);
+      await speak(34);
+      expect(alerts(), 0);
+    });
+
+    test('local Wi-Fi brief interruption keeps the local call', () async {
+      await localStart();
+      final id = a.state.call!.id;
+      loseWifi(a, b);
+      loseWifi(b, a);
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+      a.mesh.offline = b.mesh.offline = false;
+      connect(a.mesh, b.mesh);
+      await waitFor(() => a.core.neighborOf(b.id, null) != null &&
+          b.core.neighborOf(a.id, null) != null);
+      await speak(36);
+      expect(a.state.call!.id, id);
+      expect(a.state.call!['repairRtc'], isNot(true));
+      expect(left.started || right.started, false);
+    });
+
+    test('local Wi-Fi hangup before negotiation ends both calls', () async {
+      await localStart();
+      loseWifi(a, b);
+      loseWifi(b, a);
+      a.core.hangUp();
+      await waitFor(() => b.state.call?.status == 'ended', 3000);
+      expect(left.started || right.started, false);
+    });
+
+    test('local Wi-Fi requires both consents before the invitation', () async {
+      await localStart(incoming: false);
+      await b.core.rtc.configure(a.id, const RtcOptions.direct(wifiHandover: true));
+      expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
+      expect(b.core.calls.wifiRole(a.id, b.state.call!.id!), isNull);
+      network(a, 'mobile', 4);
+      loseWifi(a, b);
+      loseWifi(b, a);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(left.started || right.started, false);
+    });
+
+    test('local Wi-Fi respects caller opt-out', () async {
+      await localStart(outgoing: false);
+      expect(b.core.calls.wifiRole(a.id, b.state.call!.id!), isNull);
+      expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
+    });
+
+    test('local Wi-Fi caller recovers after offline gap using TURN only', () async {
+      await localStart(turn: true);
+      a.core.setMuted(true);
+      network(a, 'none', 4);
+      loseWifi(a, b);
+      b.mesh.neighbors.clear(); // The recipient still sees a stale LAN route.
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(left.started || right.started, false);
+      network(a, 'mobile', 5);
+      await waitFor(() => a.core.rtc.connected && b.core.rtc.connected, 20000);
+      expect(left.options?.relayOnly, true);
+      expect(right.options?.relayOnly, true);
+      expect(a.state.call!.muted, true);
+      a.core.setMuted(false);
+      await speak(70);
+    });
+
+    test('local Wi-Fi revocation prevents a new link', () async {
+      await localStart();
+      await a.core.rtc.configure(b.id, const RtcOptions.direct());
+      expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
+      await speak(84);
+      loseWifi(b, a);
+      loseWifi(a, b);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(left.started, false);
+      expect(a.core.rtc.connected, false);
+    });
+
     test('live handover restores encrypted audio and video in the same call', () async {
       network(b, 'wifi', 3);
       await waitFor(() => b.core.internet.path == InternetPath.wifi &&

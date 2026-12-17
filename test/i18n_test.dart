@@ -12,8 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 926);
-    expect(ro.length, 928);
+    expect(en.length, 929);
+    expect(ro.length, 931);
     expect(en['documentConfirming'], 'Checking storage');
     expect(ro['documentConfirming'], 'Se verifică salvarea');
     expect(en['newMessage'], 'New message');

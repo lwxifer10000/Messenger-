@@ -43,6 +43,7 @@ class _RtcSettingsState extends State<RtcSettings> {
   late final user = TextEditingController(text: widget.initial?.user);
   late final password = TextEditingController(text: widget.initial?.password);
   late bool turn = widget.initial?.relayOnly ?? false;
+  late bool wifiHandover = widget.initial?.wifiHandover ?? false;
   bool busy = false;
   String? error;
 
@@ -64,8 +65,13 @@ class _RtcSettingsState extends State<RtcSettings> {
       final settings = disable
           ? null
           : turn
-          ? RtcOptions.turn(host.text.trim(), user.text.trim(), password.text)
-          : const RtcOptions.direct();
+          ? RtcOptions.turn(
+              host.text.trim(),
+              user.text.trim(),
+              password.text,
+              wifiHandover: wifiHandover,
+            )
+          : RtcOptions.direct(wifiHandover: wifiHandover);
       await widget.apply(settings);
       if (mounted) Navigator.of(context).pop();
     } on FormatException {
@@ -122,6 +128,17 @@ class _RtcSettingsState extends State<RtcSettings> {
             maxLength: 512,
           ),
         ],
+        RRow(
+          children: [
+            Expanded(child: RLabel(t('rtcWifiHandover'))),
+            RSwitch(
+              label: t('rtcWifiHandover'),
+              value: wifiHandover,
+              onChanged: busy ? null : (v) => setState(() => wifiHandover = v),
+            ),
+          ],
+        ),
+        RHint(t('rtcWifiHint')),
         if (error != null) RHint(t(error!), color: context.rc.warn),
         RBtn(
           text: t(widget.initial == null ? 'mobileOn' : 'save'),

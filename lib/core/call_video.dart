@@ -144,11 +144,13 @@ class CallVideo {
     required this.speed,
     this.internet,
     this.rttMs,
+    this.waitForHandover,
   });
 
   final bool hd;
   final String? Function()? internet;
   final int Function()? rttMs;
+  final bool Function()? waitForHandover;
   String? _onRelay;
   void _syncRoute() {
     final current = internet?.call();
@@ -291,6 +293,12 @@ class CallVideo {
         final epoch = _streamEpoch;
         final quality = captureLevel;
         if (quality == 0) {
+          // A route may disappear between two camera frames, before the
+          // periodic call monitor has a chance to pause this stream.
+          if (waitForHandover?.call() == true) {
+            suspendForHandover();
+            continue;
+          }
           stop(problem: 'callVideoNetwork');
           return;
         }

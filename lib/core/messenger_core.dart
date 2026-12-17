@@ -217,7 +217,7 @@ abstract class _Base {
       final n = neighborOf(id, node);
       // Once both people opt in, retain video on Internet instead of dropping
       // to voice-only Bluetooth when the local Wi-Fi link disappears.
-      if (rtc.owns(id)) return null;
+      if (rtc._carriesMedia(id)) return null;
       if ((internet.callReady(id) || canInviteRtc(id)) &&
           (calls.prefersRelay(id) ||
               n?.medium == 'ble' ||
@@ -237,6 +237,7 @@ abstract class _Base {
     final Object alerts = mesh;
     calls = Calls(
       beforeMedia: (peer, id) => rtc._wait(peer, id),
+      allowWifiHandover: (peer) => rtc._allowsWifi(peer),
       recoverRtc: (peer, id, silence) => rtc._recover(peer, id, silence),
       onFinished: (peer, id) => rtc._finish(peer, id),
       relayAlert: alerts is RelayCallAlerts && alerts.supportsRelayAlerts
@@ -303,12 +304,12 @@ abstract class _Base {
       onStall: (id) => internet.switchCallRelay(id),
       sendVideo: (id, bytes, node) async {
         final n = callLink(id, node);
-        if (rtc.owns(id)) return rtc._send(id, bytes);
+        if (rtc._carriesMedia(id)) return rtc._send(id, bytes);
         if (n == null) return internet.sendMedia(id, bytes);
         return AndroidCallCamera.transmit(n.node, bytes);
       },
       sendMedia: (id, bytes, node) {
-        if (rtc.owns(id)) {
+        if (rtc._carriesMedia(id)) {
           if (!rtc.active(id) || !rtc.connected) return false;
           fire(rtc._send(id, bytes));
           return true;
@@ -345,6 +346,11 @@ abstract class _Base {
           }
           if (!valid()) return false;
           if (rtc.owns(id)) return await rtc._signal(id, body);
+          if (body['k'] == 'end' && this.state.call?.id == body['id'] &&
+              this.state.call?['wifiHandover'] == true &&
+              rtc._allowsWifi(id) && rtc.available(id) && !internet.callReady(id)) {
+            return await rtc._post(id, body);
+          }
           if (offering && !viaMqtt && rtc.available(id)) {
             // Only probe when MQTT already has mutual permission. After an
             // offer is dispatched, never race a second transport against it.

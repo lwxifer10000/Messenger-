@@ -4,8 +4,16 @@ import 'package:flutter/services.dart';
 import '../util/byte_encoding.dart' show hex, random;
 
 class RtcOptions {
-  const RtcOptions.direct() : server = '', user = '', password = '';
-  RtcOptions.turn(this.server, this.user, this.password) {
+  const RtcOptions.direct({this.wifiHandover = false})
+    : server = '',
+      user = '',
+      password = '';
+  RtcOptions.turn(
+    this.server,
+    this.user,
+    this.password, {
+    this.wifiHandover = false,
+  }) {
     final parts = server.split(':');
     final port = parts.length == 2 ? int.tryParse(parts.last) : null;
     if (server.length > 255 ||
@@ -30,6 +38,7 @@ class RtcOptions {
     }
   }
   final String server, user, password;
+  final bool wifiHandover;
   bool get relayOnly => server.isNotEmpty;
   Map<String, String> get values =>
       relayOnly ? {'server': server, 'user': user, 'password': password} : {};

@@ -19,7 +19,7 @@ class _RtcSession {
   final bool caller;
   RtcLink? link;
   bool connected = false, answered = false;
-  bool resumable = false;
+  bool resumable = false, moving = false;
   int revision = 0, generation = -1;
   Stopwatch? lastAttempt;
 
@@ -87,6 +87,23 @@ class SimplexCalls {
   bool owns(String peer) => _session?.peer == peer;
   bool active(String peer) => owns(peer) && allowed(peer);
   bool get connected => _session?.connected == true;
+  bool _carriesMedia(String peer) => owns(peer) && !_session!.moving;
+
+  bool _allowsWifi(String peer) =>
+      options(peer)?.wifiHandover == true &&
+      allowed(peer) &&
+      _core.mobile.paired(peer);
+
+  // The key, permissions and sequence counters stay with the live local call.
+  // Reserve only the WebRTC transport, without ringing or re-accepting it.
+  _RtcSession _attach(String peer, String id, int role) {
+    final s = _RtcSession(peer, id, role == 0)
+      ..moving = true
+      ..resumable = true;
+    s.ready.complete(true);
+    _session = s;
+    return s;
+  }
 
   String get _root => 'rtcCalls/${_core.me.id}/';
   Future<void> _restore(bool reset) async {
@@ -100,9 +117,15 @@ class SimplexCalls {
       try {
         final row = await _core.db.get('kv', k);
         if (row is! Map || row['v'] != 1) continue;
+        final move = row['wifiHandover'] == true;
         _options[peer] = row['mode'] == 'direct'
-            ? const RtcOptions.direct()
-            : RtcOptions.turn(row['server'], row['user'], row['password']);
+            ? RtcOptions.direct(wifiHandover: move)
+            : RtcOptions.turn(
+                row['server'],
+                row['user'],
+                row['password'],
+                wifiHandover: move,
+              );
       } catch (_) {
         // Never downgrade an unreadable relay-only setting to direct.
       }
@@ -124,6 +147,7 @@ class SimplexCalls {
       await _core.db.put('kv', '$_root$peer', {
         'v': 1,
         'mode': value.relayOnly ? 'turn' : 'direct',
+        if (value.wifiHandover) 'wifiHandover': true,
         ...value.values,
       });
       _core.documents.cancelInternet(peer);
@@ -140,7 +164,7 @@ class SimplexCalls {
     }
     final s = _session;
     if (s == null || (peer != null && peer != s.peer)) return;
-    _core.calls.hangup();
+    if (!s.moving) _core.calls.hangup();
     _finish(s.peer, s.id);
   }
 
@@ -221,8 +245,26 @@ class SimplexCalls {
   // Invoked by the existing call timer. Android can change network
   // generations without losing audio. Do not disturb a flowing stream.
   bool _recover(String peer, String id, int silenceMs) {
-    final s = _session;
-    if (s == null || s.peer != peer || s.id != id || !_canResume(s)) {
+    var s = _session;
+    if (s == null) {
+      final role = _core.calls.wifiRole(peer, id);
+      if (role == null) return false;
+      // Preserve a working local or mutually enabled MQTT path. Wait out
+      // brief Wi-Fi flaps before starting ICE or sharing any candidates.
+      if (_core.internet.callReady(peer)) return false;
+      // Android can report cellular service before the LAN neighbor expires.
+      // Keep Wi-Fi Direct or Bluetooth while media still arrives.
+      if (_core._direct(peer) &&
+          (_core.internet.path != InternetPath.mobile || silenceMs < 4000)) {
+        return false;
+      }
+      if (silenceMs < 2000 || !available(peer)) return true;
+      s = _attach(peer, id, role);
+    }
+    if (s.peer != peer || s.id != id || !_canResume(s)) return false;
+    if (s.moving &&
+        silenceMs < 2000 &&
+        (_core._direct(peer) || _core.internet.callReady(peer))) {
       return false;
     }
     final changed = _core.internet.generation != s.generation;
@@ -333,6 +375,17 @@ class SimplexCalls {
         (open) {
           if (!current()) return;
           s.connected = open;
+          if (open && s.moving) {
+            if (!_canResume(s)) return;
+            s.moving = false;
+            _core.state.call = {
+              ...?_core.state.call,
+              'simplexCall': true,
+              'internetPath': _core.internet.path == InternetPath.mobile
+                  ? 'mobile'
+                  : 'internet',
+            };
+          }
           if (!s.ready.isCompleted) s.ready.complete(open);
           if (!open) _failed(s, link);
         },
@@ -415,7 +468,27 @@ class SimplexCalls {
     } catch (_) {
       return;
     }
-    final s = _session;
+    var s = _session;
+    if (s == null &&
+        (kind == 'resumeRequest' || kind == 'resumeOffer' || kind == 'end')) {
+      final role = _core.calls.wifiRole(peer, id);
+      if (role == null) return;
+      if (kind == 'end') {
+        await _core.calls.onSignal(peer, msg, viaRelay: true);
+        return;
+      }
+      final rev = msg['rev'];
+      if (rev is! int) return;
+      if (kind == 'resumeRequest') {
+        if (role != 1 || rev != 0) return;
+      } else if (role != 0 ||
+          rev < 1 ||
+          rev > 0x7fffffff ||
+          !validRtcSdp(msg['sdp'])) {
+        return;
+      }
+      s = _attach(peer, id, role);
+    }
     if (kind == 'offer') {
       if (_ended.containsKey('$peer/$id')) return;
       if (s != null ||

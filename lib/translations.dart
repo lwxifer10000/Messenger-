@@ -6,6 +6,9 @@ import 'data/theme_language_prefs.dart';
 
 const Map<String, String> _en = {
   'rtcTitle': 'SimpleX calls',
+  'rtcWifiHandover': 'Continue Wi-Fi calls over the internet',
+  'rtcWifiHint': 'Enable on both phones before calling. If local Wi-Fi drops, Messenger can use mobile data and the WebRTC settings above. Data charges may apply.',
+  'callWifiHandover': 'Switching to the internet…',
   'rtcEnabled': 'SimpleX calls enabled',
   'rtcIntro': 'Enable on both phones. SimpleX carries encrypted invitations. After you answer, WebRTC connects the call. You can also use this route for files up to 2 GB after confirmation.',
   'rtcTurn': 'Use only my TURN relay',
@@ -987,6 +990,9 @@ const Map<String, String> _en = {
 };
 const Map<String, String> _ro = {
   'rtcTitle': 'Apeluri prin SimpleX',
+  'rtcWifiHandover': 'Continuă apelurile Wi-Fi prin internet',
+  'rtcWifiHint': 'Activați pe ambele telefoane înainte de apel. Dacă se întrerupe legătura Wi-Fi locală, Messenger poate folosi datele mobile și setările WebRTC de mai sus. Se pot aplica tarife de date.',
+  'callWifiHandover': 'Se trece la internet…',
   'rtcEnabled': 'Apeluri prin SimpleX activate',
   'rtcIntro': 'Activează pe ambele telefoane. SimpleX transmite invitația criptată. După ce răspunzi, WebRTC conectează apelul. Poți folosi aceeași conexiune pentru fișiere de până la 2 GB, după confirmare.',
   'rtcTurn': 'Folosește doar releul meu TURN',

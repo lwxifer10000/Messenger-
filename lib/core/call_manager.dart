@@ -73,6 +73,7 @@ class _Call {
   int stalledTicks = 0;
   int zeroTicks = 0;
   bool relayRinging = false;
+  bool wifiHandover = false;
   String? node;
   int goneAt = 0;
   int preferRelayUntil = 0;
@@ -95,6 +96,7 @@ class Calls {
     this.relayAlert,
     this.beforeMedia,
     this.recoverRtc,
+    this.allowWifiHandover,
     this.onFinished,
     this.path,
     Map<String, int> timing = const {},
@@ -114,6 +116,32 @@ class Calls {
   final Future<bool> Function(String peer, String id)? beforeMedia;
   final void Function(String peer, String id)? onFinished;
   final bool Function(String peer, String id, int silenceMs)? recoverRtc;
+
+  final bool Function(String peer)? allowWifiHandover;
+
+  bool _offerHandover(String peer) =>
+      allowWifiHandover?.call(peer) == true &&
+      const {
+        'lan',
+        'wifi-direct',
+        'wifi-aware',
+      }.contains(path?.call(peer, null)?.medium);
+
+  // The local invitation and its acceptance must both carry the capability.
+  // Never infer permission from a contact setting changed during a call.
+  int? wifiRole(String peer, String id) {
+    final c = _cur;
+    if (c == null ||
+        !c.live ||
+        c.done ||
+        c.peer != peer ||
+        c.idB64 != id ||
+        !c.wifiHandover ||
+        allowWifiHandover?.call(peer) != true) {
+      return null;
+    }
+    return c.role;
+  }
 
   void reconnectingRtc(String peer, String id) {
     final c = _cur;
@@ -258,6 +286,10 @@ class Calls {
         (image, token) => _sendVideo(c, image, token),
         () => _quality(c).level,
         hd: c.hd,
+        waitForHandover: () =>
+            c.live &&
+            !hasNeighbor(c.peer, c.node) &&
+            wifiRole(c.peer, c.idB64) != null,
         speed: () => path?.call(c.peer, c.node)?.kbps ?? 0,
         internet: () => _internetPath(c),
         rttMs: () => path?.call(c.peer, c.node)?.rttMs ?? 0,
@@ -269,6 +301,7 @@ class Calls {
       'status': 'active',
       'startedAt': js.now(),
       'videoCapable': c.videoCapable,
+      if (c.wifiHandover) 'wifiHandover': true,
     });
     _adapt(c);
     js.fire(speaker());
@@ -395,7 +428,7 @@ class Calls {
                 : c.heard
                 ? _t['silence']!
                 : _t['first']!) ||
-        c.goneAt != 0 && now - c.goneAt >= _t['gone']!) {
+        !repairing && c.goneAt != 0 && now - c.goneAt >= _t['gone']!) {
       _finish(c, 'lost', 'end');
       return;
     }
@@ -473,6 +506,7 @@ class Calls {
     if (!hasNeighbor(peer, null)) throw RipploError('call_no_link');
     final raw = random(_keyLen);
     final c = _Call(peer, 0, random(_idLen));
+    c.wifiHandover = !preferMqtt && _offerHandover(peer);
     _cur = c;
     state.call = {
       'peer': peer,
@@ -494,6 +528,7 @@ class Calls {
       signal(peer, {
         't': 'call',
         'k': 'offer',
+        if (c.wifiHandover) 'wifiRtc': 1,
         if (camera != null) 'video': 1,
         if (camera != null) 'hd': 1,
         'id': c.idB64,
@@ -532,6 +567,7 @@ class Calls {
       return;
     }
     final c = _Call(f, 1, id);
+    c.wifiHandover = !viaRelay && msg['wifiRtc'] == 1 && _offerHandover(f);
     if (viaRelay) c.preferRelayUntil = js.now() + 60000;
     c.videoCapable = camera != null && msg['video'] == 1;
     c.hd = c.videoCapable && msg['hd'] == 1;
@@ -569,6 +605,11 @@ class Calls {
     final c = _cur;
     if (c == null || c.peer != f || msg['id'] != c.idB64) return;
     if (k == 'accept' && c.role == 0 && _ringing) {
+      c.wifiHandover =
+          c.wifiHandover &&
+          !viaRelay &&
+          msg['wifiRtc'] == 1 &&
+          allowWifiHandover?.call(f) == true;
       if (viaRelay) c.preferRelayUntil = js.now() + 6000;
       c.videoCapable = camera != null && msg['video'] == 1;
       c.hd = c.videoCapable && msg['hd'] == 1;
@@ -594,10 +635,12 @@ class Calls {
     final c = _cur;
     if (c == null || c.role != 1 || !_ringing) return;
     c.ringTimer?.cancel();
+    c.wifiHandover = c.wifiHandover && _offerHandover(c.peer);
     js.fire(
       signal(c.peer, {
         't': 'call',
         'k': 'accept',
+        if (c.wifiHandover) 'wifiRtc': 1,
         'id': c.idB64,
         if (c.videoCapable) 'video': 1,
         if (c.hd) 'hd': 1,
