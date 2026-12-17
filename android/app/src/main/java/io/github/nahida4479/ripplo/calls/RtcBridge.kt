@@ -6,11 +6,47 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.nio.ByteBuffer
 import org.webrtc.*
+
+// Keep at most one video message for less than a frame at 30 fps. A full
+// SCTP send buffer is not packet loss. Once send() is attempted, never retry.
+internal class RtcVideoSlot {
+    companion object {
+        const val LIMIT = 65536L
+        const val WAIT_MS = 30L
+    }
+
+    private class Pending(val bytes: ByteArray, val until: Long, val reply: (Boolean) -> Unit)
+    @Volatile private var pending: Pending? = null
+    val waiting get() = pending != null
+
+    // Called on the UI looper. Timeouts refer only to their own message.
+    fun hold(bytes: ByteArray, now: Long, reply: (Boolean) -> Unit): () -> Unit {
+        check(!waiting)
+        val item = Pending(bytes, now + WAIT_MS, reply)
+        pending = item
+        return { if (pending === item) cancel() }
+    }
+
+    fun drain(now: Long, buffered: Long, send: (ByteArray) -> Boolean) {
+        val item = pending ?: return
+        if (now >= item.until) return cancel()
+        if (buffered + item.bytes.size > LIMIT) return
+        pending = null
+        item.reply(runCatching { send(item.bytes) }.getOrDefault(false))
+    }
+
+    fun cancel() {
+        val item = pending ?: return
+        pending = null
+        item.reply(false)
+    }
+}
 
 /** Only a data channel. Capture, permissions and authenticated media stay in Messenger. */
 class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
@@ -76,7 +112,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                     current.remote(SessionDescription.Type.ANSWER, requireNotNull(call.argument("sdp")))
                     reply.success(true)
                 }
-                "send" -> reply.success(current.send(requireNotNull(call.argument("data"))))
+                "send" -> current.submit(requireNotNull(call.argument("data")), reply)
                 "close" -> { current.close(); reply.success(true) }
                 else -> reply.notImplemented()
             }
@@ -94,6 +130,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         PeerConnection.Observer, DataChannel.Observer {
         private var pc: PeerConnection? = null
         private var dc: DataChannel? = null
+        private val video = RtcVideoSlot()
         private var described = false
         private var opened = false
         private fun emit(event: String, value: Any? = null) {
@@ -114,6 +151,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         fun close() {
             if (sessions[token] !== this) return
             sessions.remove(token)
+            video.cancel()
             pipe?.release(cancel = true)
             dc?.unregisterObserver()
             dc?.dispose()
@@ -166,10 +204,33 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             described = true
             emit("description", sdp)
         }
-        fun send(data: ByteArray): Boolean {
+        fun submit(data: ByteArray, reply: MethodChannel.Result) {
+            val channel = dc ?: return reply.success(false)
+            if (pipe != null || !opened || data.size !in 1..60030) return reply.success(false)
+            if (data[0].toInt() == 4) {
+                if (data.size == 31) video.cancel()
+                if (video.waiting) return reply.success(false)
+                if (data.size > 31 && channel.bufferedAmount() + data.size > RtcVideoSlot.LIMIT) {
+                    val timeout = video.hold(data, SystemClock.elapsedRealtime()) { reply.success(it) }
+                    ui.postDelayed({ timeout() }, RtcVideoSlot.WAIT_MS)
+                    // Catch a drain racing the transition to waiting.
+                    drainVideo()
+                    return
+                }
+            }
+            reply.success(send(data))
+        }
+
+        private fun drainVideo() {
+            if (!video.waiting) return
+            val buffered = runCatching { dc!!.bufferedAmount() }.getOrElse { return video.cancel() }
+            video.drain(SystemClock.elapsedRealtime(), buffered, ::send)
+        }
+
+        private fun send(data: ByteArray): Boolean {
             val channel = dc ?: return false
             if (pipe != null || !opened || data.size !in 1..60030) return false
-            val limit = if (data[0].toInt() == 4) 65536L else 131072L
+            val limit = if (data[0].toInt() == 4) RtcVideoSlot.LIMIT else 131072L
             // Include this frame in the budget. Audio keeps its own headroom.
             if (channel.bufferedAmount() + data.size > limit) return false
             return channel.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
@@ -207,7 +268,9 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (state == PeerConnection.IceConnectionState.FAILED) post { fail() }
         }
         override fun onDataChannel(channel: DataChannel) = post { channel.dispose(); fail() }
-        override fun onBufferedAmountChange(previousAmount: Long) {}
+        override fun onBufferedAmountChange(previousAmount: Long) {
+            if (video.waiting) post { drainVideo() }
+        }
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
         override fun onIceCandidate(candidate: IceCandidate) {}

@@ -65,6 +65,8 @@ class AvcAdaptation {
   int rate = 0;
   int _reported = 0, _remoteFps = 0, _good = 0, _poor = 0, _hold = 0;
   int _lastReport = -1, _lastSample = -1, _smooth = 0, _slow = 0, _cooldown = 0;
+  int _marginal = 0;
+  (int, int)? _target;
   String? _route;
 
   void report(int seq, int mask, int fps, int now) {
@@ -92,7 +94,8 @@ class AvcAdaptation {
   void _select(int tier, int fps) {
     level = tier;
     rate = fps;
-    _good = _poor = _smooth = _slow = 0;
+    _good = _poor = _smooth = _slow = _marginal = 0;
+    _target = null;
   }
 
   void reset() {
@@ -145,24 +148,50 @@ class AvcAdaptation {
   }) {
     if (_route != null && route != _route) reset();
     _route = route;
-    final base = sd && !hd ? 2 : 3;
     final fresh = _lastSample != _lastReport;
     _lastSample = _lastReport;
     if ((!hd && !sd) ||
         now < _reported ||
         now - _reported > 3500 ||
         rtt <= 0 ||
-        rtt > 200 ||
+        rtt > (hd ? 200 : 150) ||
         kbps < (hd ? 8000 : 2000)) {
       if (rate != 0) _hold = 6;
-      _select(base, 0);
+      _select(sd && !hd ? 2 : 3, 0);
       return;
     }
+    const bandwidth = [0, 0, 2000, 8000, 8000, 11000, 12000];
+    const latency = [0, 0, 150, 200, 200, 140, 100];
     bool supports(int target) =>
         _initialRate(target, limit) != 0 &&
-        kbps >= const [0, 0, 2000, 8000, 8000, 11000, 12000][target] &&
-        rtt <= const [0, 0, 150, 200, 200, 140, 100][target];
-    if (level < base || !hd && level != 2) {
+        kbps >= bandwidth[target] &&
+        rtt <= latency[target];
+    final fps = sent < _remoteFps ? sent : _remoteFps;
+    // Keep an already flowing picture across a narrow threshold crossing.
+    // Never use this grace period to start a profile, or to override
+    // receiver limits, stale feedback, congestion or a large drop.
+    final marginal = level >= 3 && (!hd || !supports(level));
+    if (marginal &&
+        rate != 0 &&
+        rate <= limit &&
+        _common(level, rate) &&
+        fresh &&
+        !busy &&
+        fps >= (rate == 60 ? 46 : 20) &&
+        kbps * 10 >= bandwidth[level] * 9 &&
+        rtt <= (hd ? latency[level] + (rate == 60 ? 0 : 10) : 90) &&
+        _marginal < 2) {
+      if (rate == 60) {
+        _select(level, 30);
+        _cooldown = 15;
+      }
+      _marginal++;
+      _good = _smooth = 0;
+      return;
+    }
+    _marginal = 0;
+    final base = sd && !hd ? 2 : 3;
+    if (level < base && rate == 0 || !hd && level != 2) {
       _select(
         base,
         rate != 0 && supports(base) ? _initialRate(base, limit) : 0,
@@ -177,7 +206,6 @@ class AvcAdaptation {
     }
     if (_hold > 0) _hold--;
     if (_cooldown > 0) _cooldown--;
-    final fps = sent < _remoteFps ? sent : _remoteFps;
     // Keep room for voice and retransmission pressure. A 60 fps trial
     // starts only after six separate healthy receiver reports at 30 fps.
     final headroom =
@@ -216,17 +244,32 @@ class AvcAdaptation {
     _smooth = rate == 30 && headroom && _cooldown == 0 && fps >= 26
         ? _smooth + 1
         : 0;
-    if (++_good < (rate == 0 ? 4 : 6)) return;
+    // Count samples for one specific resolution AND rate. A brief peak
+    // after a long period at lower bandwidth must not trigger a restart.
+    (int, int)? target;
     if (hd) {
       for (var candidate = level + 1; candidate <= 6; candidate++) {
         if (supports(candidate)) {
-          _select(candidate, _initialRate(candidate, limit));
-          return;
+          target = (candidate, _initialRate(candidate, limit));
+          break;
         }
       }
     }
     if (rate < 30 && supports(level) && _initialRate(level, limit) == 30) {
-      _select(level, 30);
+      target ??= (level, 30);
+    }
+    if (_target != target) {
+      _target = target;
+      _good = 0;
+    }
+    if (target != null &&
+        ++_good >=
+            (rate == 0
+                ? 4
+                : level == 2
+                ? 3
+                : 6)) {
+      _select(target.$1, target.$2);
     } else if (_smooth >= 6) {
       _select(level, 60);
     }
@@ -281,6 +324,7 @@ typedef AvcUnit = ({
 class AvcAssembler {
   int _id = -1, _seq = -1, _level = 0, _turns = 0, _key = 0;
   List<Uint8List?> _parts = [];
+  int? get pendingKey => _parts.isNotEmpty && _key.isOdd ? _id : null;
   void clear() => _parts = [];
 
   AvcUnit? accept(int seq, Uint8List part) {
@@ -340,17 +384,43 @@ class AvcPlayer {
   final void Function(Uint8List, int) render;
   final void Function()? needKey;
   int mask = 0;
-  final _assembler = AvcAssembler();
+  var _assembler = AvcAssembler();
+  AvcAssembler? _ahead;
+  AvcUnit? _prediction;
   int _cadence = 0;
   int _epoch = 0, _level = 0, _id = -1, _textureId = -1, _empty = 0;
   bool _busy = false;
   final _pending = <AvcUnit>[];
 
+  void _forgetPrediction() {
+    _ahead = null;
+    _prediction = null;
+  }
+
   int? accept(int seq, Uint8List part) {
-    final frame = _assembler.accept(seq, part);
-    if (frame == null || mask & rateBit(frame.level, frame.fps) == 0) {
+    final key = _assembler.pendingKey;
+    // On unordered WebRTC a small predicted frame can overtake the last
+    // fragment of an IDR. Save only its immediate successor. Do not advance
+    // the replay watermark until the key is complete. A second gap or a
+    // newer IDR resumes normal loss recovery without a playout delay.
+    if (key != null &&
+        part.length > _header &&
+        part.first == avcPart &&
+        part[3].isEven &&
+        ByteData.sublistView(part).getUint32(4) == key + 1) {
+      _prediction ??= (_ahead ??= AvcAssembler()).accept(seq, part);
       return null;
     }
+    final frame = _assembler.accept(seq, part);
+    if (frame == null) {
+      if (key != _assembler.pendingKey) _forgetPrediction();
+      return null;
+    }
+    final following = _prediction;
+    final afterKey = frame.id == key && _ahead?._id == frame.id + 1;
+    if (afterKey) _assembler = _ahead!;
+    _forgetPrediction();
+    if (mask & rateBit(frame.level, frame.fps) == 0) return null;
     // Drop obsolete predictions on a new key frame. Keep a complete GOP
     // prefix queued during decoder setup instead of dropping the first IDR.
     if (frame.key) _pending.clear();
@@ -359,8 +429,17 @@ class AvcPlayer {
       return null;
     }
     _pending.add(frame);
+    var complete = frame.seq;
+    if (afterKey &&
+        following != null &&
+        following.seq > frame.seq &&
+        following.level == frame.level &&
+        mask & rateBit(following.level, following.fps) != 0) {
+      _pending.add(following);
+      complete = following.seq;
+    }
     if (!_busy) unawaited(_drain());
-    return frame.seq;
+    return complete;
   }
 
   Future<void> _drain() async {
@@ -430,6 +509,7 @@ class AvcPlayer {
 
   void clear() {
     _pending.clear();
+    _forgetPrediction();
     _assembler.clear();
     if (_level == 0) return;
     _epoch++;

@@ -4,6 +4,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AvcProfileTest {
+    @Test fun onlyMatchingProfilesCanConsumeAPreparedEncoderOnce() {
+        val released = mutableListOf<Int>()
+        val slot = AvcStandby<String, Int> { released.add(it) }
+        val id = slot.begin("front-1080-30")
+        assertTrue(slot.offer(id, 1))
+        assertFalse(slot.offer(id, 2))
+        assertNull(slot.take("front-1080-60"))
+        assertEquals(listOf(2, 1), released)
+        assertTrue(slot.offer(slot.begin("back-720-30"), 3))
+        slot.clear(id)
+        assertEquals(3, slot.take("back-720-30"))
+        assertNull(slot.take("back-720-30"))
+        assertEquals(listOf(2, 1), released)
+    }
+
+    @Test fun stopTimeoutAndColdStartInvalidateLatePreparations() {
+        val released = mutableListOf<Int>()
+        val slot = AvcStandby<Int, Int> { released.add(it) }
+        val stopped = slot.begin(4)
+        slot.clear()
+        assertFalse(slot.offer(stopped, 1))
+        val slow = slot.begin(5)
+        assertNull(slot.take(5))
+        assertFalse(slot.offer(slow, 2))
+        val current = slot.begin(6)
+        assertTrue(slot.offer(current, 3))
+        slot.clear(current)
+        slot.clear(current)
+        assertNull(slot.take(6))
+        assertEquals(listOf(1, 2, 3), released)
+    }
+
     @Test fun surfaceFlipAndCropDoNotCountAsAPhoneRotation() {
         fun matrix(a: Float, b: Float, c: Float, d: Float) = FloatArray(16).apply {
             this[0] = a; this[1] = b; this[4] = c; this[5] = d

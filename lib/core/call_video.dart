@@ -232,6 +232,37 @@ class CallVideo {
   final bool adaptiveFps;
   int _limit = 30;
   bool _checkingLimit = false, _busyWriter = false;
+  (int, int, bool)? _preparingFrom;
+  int _prepareId = 0;
+
+  (int, int, bool) get _mode =>
+      _preparingFrom ?? (_auto.level, _auto.rate, _auto.fastCapable);
+
+  void _cancelPreparation() {
+    _prepareId++;
+    _preparingFrom = null;
+  }
+
+  Future<void> _prepareUpgrade((int, int, bool) current) async {
+    final id = ++_prepareId;
+    _preparingFrom = current;
+    try {
+      // The old capture loop continues delivering frames during setup.
+      // Preparation is optional. No promotion may wait on it indefinitely.
+      await avcChannel
+          .invokeMethod<bool>('avcPrepare', {
+            'front': _front,
+            'level': _auto.level,
+            'fps': _auto.rate,
+            'fast': _auto.rate >= 30 && _auto.fastCapable,
+          })
+          .timeout(const Duration(milliseconds: 240));
+    } catch (_) {
+      // The regular avcStart path also works with a single hardware encoder.
+    } finally {
+      if (id == _prepareId) _preparingFrom = null;
+    }
+  }
 
   Future<void> _checkLimit() async {
     if (_checkingLimit) return;
@@ -252,11 +283,12 @@ class CallVideo {
     }
   }
 
-  bool get _useSurface =>
-      avc &&
-      _auto.rate != 0 &&
-      !_withholdVideo &&
-      captureLevel >= (_auto.level == 2 ? 2 : 3);
+  bool get _useSurface {
+    if (!avc || _mode.$2 == 0 || _withholdVideo) return false;
+    // Let the feedback controller switch directly between HD and SD.
+    // A single SD path reading must not tear down AVC between fragments.
+    return captureLevel >= (adaptiveFps ? 2 : 3);
+  }
 
   // The Android texture refreshes itself. Rebuild Flutter only for a new
   // surface, geometry or orientation, not on every high-rate picture.
@@ -322,6 +354,7 @@ class CallVideo {
   void toggleEconomy() {
     if (_closed) return;
     _economy = !_economy;
+    _cancelPreparation();
     _auto.reset();
     update({'videoEconomy': _economy});
   }
@@ -427,6 +460,7 @@ class CallVideo {
     if (_closed) return;
     _clearRemote();
     if (!_enabled || _handover != null) return;
+    _cancelPreparation();
     _auto.reset();
     _streamEpoch++;
     _handover = Completer<void>();
@@ -455,21 +489,31 @@ class CallVideo {
           unawaited(_checkLimit());
         }
         if (_enabled) {
+          _cancelPreparation();
+          final previous = _mode;
+          final capture = captureLevel;
+          final surface = quality >= 2 && capture >= 2 && !_withholdVideo;
+          final keepHd =
+              previous.$1 >= 3 &&
+              previous.$2 != 0 &&
+              hd &&
+              pathLevel() == 3 &&
+              now >= _congestedUntil;
           _auto.sample(
             now: now,
             sent: sentFps,
             kbps: speed(),
             rtt: rttMs?.call() ?? 0,
-            hd: quality == 3 && captureLevel == 3 && !_withholdVideo,
-            sd:
-                adaptiveFps &&
-                quality == 2 &&
-                captureLevel == 2 &&
-                !_withholdVideo,
+            hd: surface && (quality == 3 && capture == 3 || keepHd),
+            sd: adaptiveFps && surface,
             busy: _busyWriter,
             limit: adaptiveFps ? _limit : 24,
             route: medium?.call() ?? '',
           );
+          if (_auto.rate != 0 &&
+              (previous.$2 == 0 || _auto.level > previous.$1)) {
+            unawaited(_prepareUpgrade(previous));
+          }
           _busyWriter = false;
         }
         // Only reveal video capabilities to the authenticated caller
@@ -568,14 +612,22 @@ class CallVideo {
   // Camera2 owns the frame clock in surface mode. Never send dependent
   // pictures after a refused part. Await the next IDR instead.
   Future<void> _highVideo(int token, int epoch, int tier) async {
-    var rate = _auto.rate;
-    final fastSession = rate >= 30 && _auto.fastCapable;
+    var rate = _mode.$2;
+    final fastSession = rate >= 30 && _mode.$3;
     bool active() =>
         token == generation &&
         epoch == _streamEpoch &&
         _useSurface &&
-        _auto.level == tier &&
-        (_auto.rate == 24) == (rate == 24);
+        _mode.$1 == tier &&
+        (_mode.$2 == 24) == (rate == 24);
+    // Finish the last in-flight picture before a promotion. Never extend
+    // a downgrade, stop, camera switch, hold or network handover.
+    bool canFinish() =>
+        active() ||
+        token == generation &&
+            epoch == _streamEpoch &&
+            _useSurface &&
+            _mode.$1 > tier;
     // Android transfers the active lens to the encoder. Keep the last
     // picture visible until its replacement has actually been sent.
     try {
@@ -589,9 +641,9 @@ class CallVideo {
       if (texture == null) throw StateError('camera');
       var needKey = true;
       while (active()) {
-        if (rate != _auto.rate) {
+        if (rate != _mode.$2) {
           if (!fastSession) break;
-          final next = _auto.rate;
+          final next = _mode.$2;
           if (await avcChannel.invokeMethod<bool>('avcRate', {'fps': next}) !=
               true) {
             throw StateError('camera rate');
@@ -602,13 +654,13 @@ class CallVideo {
         final bytes = await avcChannel
             .invokeMethod<Uint8List>('avcFrame', {})
             .timeout(const Duration(milliseconds: 2200));
-        if (!active()) break;
+        if (!canFinish()) break;
         if (bytes == null || bytes.length < 3) throw StateError('encoder');
         final id = ++_frameId;
         if (needKey && bytes[1] == 0) continue;
         var accepted = false;
         for (final part in avcParts(bytes, tier, id, fps: rate)) {
-          if (!active()) return;
+          if (!canFinish()) return;
           if (part[8] != 0) {
             // Let the previous fragment leave the bounded transport queue.
             await Future<void>.delayed(
@@ -618,12 +670,12 @@ class CallVideo {
                     .clamp(4, 18),
               ),
             );
-            if (!active()) return;
+            if (!canFinish()) return;
           }
           accepted = await send(part, token);
           if (!accepted) break;
         }
-        if (!active()) return;
+        if (!canFinish()) return;
         needKey = !accepted;
         if (!accepted) {
           _busyWriter = true;
@@ -717,7 +769,7 @@ class CallVideo {
           return;
         }
         if (_useSurface) {
-          await _highVideo(token, epoch, _auto.level);
+          await _highVideo(token, epoch, _mode.$1);
           nextFrame = clock.elapsedMilliseconds;
           continue;
         }
@@ -782,6 +834,7 @@ class CallVideo {
             : interval;
         // Pace against a monotonic deadline. Never send a burst to make up
         // for a late camera frame or time spent waiting for the network.
+        if (_useSurface) continue;
         nextFrame += paced;
         final now = clock.elapsedMilliseconds;
         if (nextFrame < now) nextFrame = now;
@@ -797,6 +850,7 @@ class CallVideo {
     _waitingForPath?.cancel();
     _waitingForPath = null;
     _requested = false;
+    _cancelPreparation();
     _auto.reset();
     _busyWriter = false;
     _framesOut = sentFps = 0;

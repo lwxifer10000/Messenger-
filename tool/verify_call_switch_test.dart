@@ -17,6 +17,21 @@ void main() {
       () async {
         final profiles = <int>[];
         final displayed = <int>[];
+        final prepared = <int>[];
+        final reused = <int>[];
+        final gaps = <int>[];
+        final clock = Stopwatch()..start();
+        int? ready, lastFrame, lastLevel;
+        var decoderLevel = 0;
+        void picture(int level) {
+          final now = clock.elapsedMilliseconds;
+          if (lastFrame != null && lastLevel != level && level > 0) {
+            gaps.add(now - lastFrame!);
+          }
+          lastLevel = level;
+          lastFrame = now;
+        }
+
         var frame = 0, stops = 0, opens = 0, blanks = 0;
         var budget = 14400;
         final bridge = binding.defaultBinaryMessenger;
@@ -37,12 +52,28 @@ void main() {
               return 30;
             case 'frame':
               return Uint8List.fromList([3, 255, 216, 1, 255, 217]);
+            case 'avcPrepare':
+              final level = call.arguments['level'] as int;
+              prepared.add(level);
+              // Of the 75 ms of simulated setup, only the first 50 ms
+              // can run while the old capture session is still sending.
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+              ready = level;
+              return true;
             case 'avcStart':
-              profiles.add(call.arguments['level'] as int);
+              final level = call.arguments['level'] as int;
+              profiles.add(level);
               frame = 0;
-              await Future<void>.delayed(const Duration(milliseconds: 75));
+              if (ready == level) {
+                reused.add(level);
+              } else {
+                await Future<void>.delayed(const Duration(milliseconds: 50));
+              }
+              ready = null;
+              await Future<void>.delayed(const Duration(milliseconds: 25));
               return 63;
             case 'avcOpen':
+              decoderLevel = call.arguments['level'] as int;
               await Future<void>.delayed(const Duration(milliseconds: 55));
               return 64;
             case 'avcFrame':
@@ -52,6 +83,7 @@ void main() {
                 ..[0] = 3
                 ..[1] = key ? 1 : 0;
             case 'avcDecode':
+              picture(decoderLevel);
               return [1, call.arguments['turns'], 0];
           }
           return null;
@@ -87,6 +119,8 @@ void main() {
         void observe(Uint8List? bytes, bool peer) {
           if (bytes == null) {
             blanks++;
+          } else if (peer && isVideoImage(bytes)) {
+            picture(0);
           } else if (isTexture(bytes)) {
             if (bytes[2] != 3) sideways++;
             if (peer && (displayed.isEmpty || displayed.last != bytes[1])) {
@@ -108,9 +142,13 @@ void main() {
           }
           // ignore: avoid_print
           print(
-            '$route requested $profiles shown $displayed opens $opens stops $stops blank updates $blanks wrong rotations $sideways',
+            '$route requested $profiles shown $displayed opens $opens stops $stops blank updates $blanks wrong rotations $sideways '
+            'reused $reused switch gaps (ms) $gaps',
           );
           expect(profiles, [4, 5, 6, 4]);
+          expect(prepared, [4, 5, 6]);
+          expect(reused, prepared);
+          expect(gaps, hasLength(4));
           expect(displayed, profiles);
           expect((opens, stops), (1, 0));
           expect((blanks, sideways), (0, 0));

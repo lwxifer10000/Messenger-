@@ -177,6 +177,79 @@ void main() {
       player.clear();
     },
   );
+  for (final split in [true, false]) {
+    testWidgets('a prediction can overtake a split IDR (split=$split)', (
+      tester,
+    ) async {
+      final bridge = tester.binding.defaultBinaryMessenger;
+      final decoded = <int>[];
+      var requests = 0;
+      bridge.setMockMethodCallHandler(avcChannel, (call) async {
+        if (call.method == 'avcOpen') return 42;
+        if (call.method == 'avcDecode') {
+          decoded.add((call.arguments['bytes'] as Uint8List).first);
+          return 1;
+        }
+        return null;
+      });
+      addTearDown(() => bridge.setMockMethodCallHandler(avcChannel, null));
+      final player = AvcPlayer((_, _) {}, needKey: () => requests++)
+        ..mask = 112;
+      final key = avcParts(
+        Uint8List(70000)
+          ..[1] = 1
+          ..[2] = 8,
+        5,
+        8,
+      ).toList();
+      final next = avcParts(
+        Uint8List(split ? 86000 : 100)..[2] = 9,
+        5,
+        9,
+      ).toList();
+      expect(player.accept(1, key.first), isNull);
+      expect(player.accept(3, next.first), isNull);
+      expect(player.accept(3, next.first), isNull);
+      expect(decoded, isEmpty);
+      expect(player.accept(2, key.last), split ? 2 : 3);
+      if (split) expect(player.accept(4, next.last), 4);
+      await tester.pump();
+      expect(decoded, [8, 9]);
+      expect(requests, 0);
+      expect(player.accept(1, key.first), isNull);
+      expect(player.accept(3, next.first), isNull);
+      player.clear();
+    });
+  }
+
+  testWidgets(
+    'a second gap asks for sync and a new IDR supersedes the old one',
+    (tester) async {
+      final bridge = tester.binding.defaultBinaryMessenger;
+      var requests = 0, decoded = 0;
+      bridge.setMockMethodCallHandler(
+        avcChannel,
+        (call) async => call.method == 'avcOpen' ? 42 : 1,
+      );
+      addTearDown(() => bridge.setMockMethodCallHandler(avcChannel, null));
+      final player = AvcPlayer(
+        (_, count) => decoded += count,
+        needKey: () => requests++,
+      )..mask = 112;
+      final key = avcParts(Uint8List(70000)..[1] = 1, 5, 2).toList();
+      player.accept(1, key.first);
+      player.accept(3, avcParts(Uint8List(800), 5, 3).single);
+      player.accept(4, avcParts(Uint8List(800), 5, 4).single);
+      await tester.pump();
+      expect((decoded, requests), (0, 1));
+      player.accept(5, avcParts(Uint8List(800)..[1] = 1, 4, 5).single);
+      await tester.pump();
+      expect((decoded, requests), (1, 1));
+      expect(player.accept(2, key.last), isNull);
+      player.clear();
+    },
+  );
+
   group('adaptive camera cadence', () {
     const all = 0x7c7c70;
     var seq = 0;
@@ -249,10 +322,76 @@ void main() {
       auto.available = 0x0c0c00;
       tick(4, kbps: 3200, sd: true);
       expect((auto.level, auto.rate), (2, 30));
+      tick(2, kbps: 9000);
+      expect((auto.level, auto.rate), (2, 30));
       tick(1, kbps: 9000);
       expect((auto.level, auto.rate), (3, 30));
       tick(1, kbps: 3200, sd: true);
       expect((auto.level, auto.rate), (2, 30));
+    });
+
+    test('a spike cannot spend lower quality samples on QHD or UHD', () {
+      tick(4, kbps: 8500);
+      for (var i = 0; i < 10; i++) {
+        tick(5, kbps: 10990, limit: 30);
+        tick(1, kbps: 11010, limit: 30);
+        expect(auto.level, 4);
+      }
+      tick(5, kbps: 11010, limit: 30);
+      expect(auto.level, 5);
+      tick(5, rtt: 101, limit: 30);
+      tick(1, rtt: 98, limit: 30);
+      expect(auto.level, 5);
+      tick(5, rtt: 98, limit: 30);
+      expect(auto.level, 6);
+    });
+
+    test(
+      'brief dips are absorbed and persistent pressure lowers resolution',
+      () {
+        tick(16);
+        for (var i = 0; i < 10; i++) {
+          tick(2, kbps: 11990, rtt: 104, limit: 30);
+          expect((auto.level, auto.rate), (6, 30));
+          tick(1, kbps: 12010, limit: 30);
+        }
+        tick(3, kbps: 11990, limit: 30);
+        expect((auto.level, auto.rate), (5, 30));
+        tick(1, kbps: 8500);
+        expect((auto.level, auto.rate), (4, 30));
+        tick(1, sd: true, kbps: 3200);
+        expect((auto.level, auto.rate), (2, 30));
+      },
+    );
+
+    test('a shallow Wi-Fi dip keeps Full HD only with healthy feedback', () {
+      tick(4, kbps: 8200, path: 'lan');
+      tick(2, sd: true, kbps: 7900, rtt: 83, path: 'lan');
+      expect((auto.level, auto.rate), (4, 30));
+      tick(1, kbps: 8100, path: 'lan');
+      tick(1, sd: true, kbps: 7900, path: 'lan', busy: true);
+      expect((auto.level, auto.rate), (2, 30));
+    });
+
+    test('receiver withdrawal and thermal limits skip the grace period', () {
+      tick(16);
+      tick(1, kbps: 11990, mask: all & ~0x404040);
+      expect((auto.level, auto.rate), (5, 30));
+      tick(1, kbps: 10990, limit: 24);
+      expect((auto.level, auto.rate), (4, 24));
+      tick(1, mask: 0);
+      expect(auto.rate, 0);
+    });
+
+    test('SD promotion needs consecutive reports for the same profile', () {
+      tick(4, kbps: 3200, sd: true);
+      for (var i = 0; i < 5; i++) {
+        tick(2, kbps: 8100);
+        tick(1, sd: true, kbps: 5400);
+        expect(auto.level, 2);
+      }
+      tick(3, kbps: 8600);
+      expect((auto.level, auto.rate), (3, 30));
     });
 
     test('a Full HD downgrade keeps the negotiated HD hardware profile', () {

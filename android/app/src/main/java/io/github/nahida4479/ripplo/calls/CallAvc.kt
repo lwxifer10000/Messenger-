@@ -1,6 +1,7 @@
 package io.github.nahida4479.ripplo.calls
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
@@ -20,6 +21,45 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
 import java.util.ArrayDeque
+import java.util.concurrent.atomic.AtomicBoolean
+
+// Only the capture handler accesses the slot. A late worker must never
+// install an encoder after stop, camera switch or a cold start.
+internal class AvcStandby<K, T : Any>(private val dispose: (T) -> Unit) {
+    private var ticket = 0L
+    private var key: K? = null
+    private var value: T? = null
+
+    fun begin(target: K): Long {
+        clear()
+        key = target
+        return ticket
+    }
+
+    fun offer(id: Long, prepared: T): Boolean {
+        if (id != ticket || key == null || value != null) {
+            dispose(prepared)
+            return false
+        }
+        value = prepared
+        return true
+    }
+
+    fun take(target: K): T? {
+        val selected = if (key == target) value else null
+        if (selected != null) value = null
+        clear()
+        return selected
+    }
+
+    fun clear(id: Long = ticket) {
+        if (id != ticket) return
+        ticket++
+        key = null
+        value?.let(dispose)
+        value = null
+    }
+}
 
 internal data class AvcProfile(val level: Int, val width: Int, val height: Int, val bitrate: Int) {
     fun bitrateAt(fps: Int) = if (fps == 60) bitrate + minOf(bitrate / 2, 1_500_000) else bitrate
@@ -91,6 +131,9 @@ internal class CallAvc(
     private val main = Handler(Looper.getMainLooper())
     private var thread: HandlerThread? = null
     private var writer: Writer? = null
+    private data class Mode(val front: Boolean, val profile: AvcProfile, val fps: Int, val ceiling: Int)
+    private val standby = AvcStandby<Mode, Writer> { it.release() }
+    private val preparing = AtomicBoolean()
     private var reader: Reader? = null
     // Texture entries belong to the UI thread, not to an individual codec.
     private var previewOutput: Output? = null
@@ -180,7 +223,7 @@ internal class CallAvc(
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         val activity = host()
-        val encoding = call.method in setOf("avcStart", "avcStop", "avcFrame", "avcRate", "avcSync")
+        val encoding = call.method in setOf("avcStart", "avcPrepare", "avcStop", "avcFrame", "avcRate", "avcSync")
         val h = if (encoding) capture() ?: return result.error("camera", null, null) else worker()
         val front = call.argument<Boolean>("front") == true
         val level = call.argument<Int>("level")
@@ -207,16 +250,59 @@ internal class CallAvc(
                     "avcLimit" -> result.success(thermalLimit(activity))
                     "avcRate" -> result.success(writer?.changeRate(fps) == true)
                     "avcSync" -> { writer?.requestKey(); result.success(null) }
+                    "avcPrepare" -> {
+                        val mode = Mode(front, profile!!, fps, ceiling)
+                        val memory = activity?.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                        val cap = codec(mode.profile, true, ceiling)?.getCapabilitiesForType(mime)
+                        if (memory?.isLowRamDevice != false || thermalLimit(activity) < 60 ||
+                            (cap?.maxSupportedInstances ?: 0) < 2 || !preparing.compareAndSet(false, true)) {
+                            result.success(false)
+                            return@post
+                        }
+                        val ticket = standby.begin(mode)
+                        // Configure only. Never open a second camera or submit
+                        // frames to two encoders. Keep both media handlers free.
+                        Thread({
+                            val candidate = Writer(h)
+                            val ready = runCatching { candidate.prepare(display!!, mode) }.isSuccess
+                            if (!h.post {
+                                preparing.set(false)
+                                if (!ready) {
+                                    candidate.release()
+                                    result.success(false)
+                                } else {
+                                    val accepted = standby.offer(ticket, candidate)
+                                    if (accepted) h.postDelayed({ standby.clear(ticket) }, 800L)
+                                    result.success(accepted)
+                                }
+                            }) {
+                                preparing.set(false)
+                                candidate.release()
+                                result.success(false)
+                            }
+                        }, "MessengerAvcPrepare").start()
+                    }
                     "avcStart" -> {
+                        val mode = Mode(front, profile!!, fps, ceiling)
                         endJpeg()
                         writer?.close()
-                        val w = Writer(output!!, h)
-                        writer = w
-                        w.open(manager!!, display!!, front, profile!!, fps, ceiling)
-                        result.success(output.entry.id())
+                        val prepared = standby.take(mode)
+                        fun start(w: Writer) {
+                            writer = w
+                            if (w !== prepared) w.prepare(display!!, mode)
+                            w.open(manager!!, output!!, mode)
+                        }
+                        if (prepared == null) start(Writer(h)) else try {
+                            start(prepared)
+                        } catch (_: Exception) {
+                            prepared.close()
+                            start(Writer(h))
+                        }
+                        result.success(output!!.entry.id())
                     }
                     "avcFrame" -> writer?.next(result) ?: result.success(null)
                     "avcStop" -> {
+                        standby.clear()
                         writer?.close()
                         output?.release()
                         result.success(null)
@@ -230,6 +316,7 @@ internal class CallAvc(
                             reader = r
                             r.open(target, fps, ceiling)
                         }
+                        reader?.switching = true
                         result.success(out.entry.id())
                     }
                     "avcDecode" -> result.success(reader?.push(call.argument<ByteArray>("bytes")!!,
@@ -250,7 +337,7 @@ internal class CallAvc(
     fun stop() {
         val out = previewOutput
         previewOutput = null
-        capture()?.post { writer?.close(); out?.release() }
+        capture()?.post { standby.clear(); writer?.close(); out?.release() }
     }
 
     fun detach() {
@@ -264,7 +351,7 @@ internal class CallAvc(
         thread = null
     }
 
-    private inner class Writer(val output: Output, val handler: Handler) {
+    private inner class Writer(val handler: Handler) {
         var encoder: MediaCodec? = null
         var input: Surface? = null
         var session: CameraCaptureSession? = null
@@ -297,8 +384,14 @@ internal class CallAvc(
             pending = null
             queue.clear()
             runCatching { session?.close() }
+            release()
+        }
+
+        fun release() {
             runCatching { encoder?.release() }
+            encoder = null
             input?.release()
+            input = null
         }
 
         fun next(result: MethodChannel.Result) {
@@ -306,11 +399,8 @@ internal class CallAvc(
             if (queue.isEmpty()) pending = result else result.success(queue.removeFirst())
         }
 
-        fun open(manager: CameraManager, display: Display, front: Boolean, p: AvcProfile, fps: Int, ceiling: Int) {
-            val id = camera(manager, front)
-            val info = manager.getCameraCharacteristics(id)
-            val preview = preview(info, p, ceiling) ?: error("preview")
-            val local = output.create(preview.width, preview.height)
+        fun prepare(display: Display, mode: Mode) {
+            val (_, p, fps, ceiling) = mode
             val enc = MediaCodec.createByCodecName(codec(p, true, ceiling)!!.name)
             encoder = enc
             val format = MediaFormat.createVideoFormat(mime, p.width, p.height).apply {
@@ -359,8 +449,17 @@ internal class CallAvc(
                 }
             }, handler)
             enc.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val surface = enc.createInputSurface()
-            input = surface
+            input = enc.createInputSurface()
+        }
+
+        fun open(manager: CameraManager, output: Output, mode: Mode) {
+            val (front, p, fps, ceiling) = mode
+            val id = camera(manager, front)
+            val info = manager.getCameraCharacteristics(id)
+            val preview = preview(info, p, ceiling) ?: error("preview")
+            val local = output.create(preview.width, preview.height)
+            val enc = encoder!!
+            val surface = input!!
             enc.start()
             lens.use(manager, id, handler, ::close) { device ->
                 if (writer !== this@Writer) return@use
@@ -399,6 +498,7 @@ internal class CallAvc(
     }
 
     private inner class Reader(val output: Output) {
+        var switching = true
         var decoder: MediaCodec? = null
         var startUs = 0L
         var pictures = 0L
@@ -465,9 +565,11 @@ internal class CallAvc(
             val info = MediaCodec.BufferInfo()
             var rendered = 0
             var shownTurns = turns
-            fun drain() {
+            fun drain(deadlineNs: Long = 0L) {
                 while (true) {
-                    val out = dec.dequeueOutputBuffer(info, 0)
+                    val waitUs = if (deadlineNs == 0L) 0L else
+                        ((deadlineNs - System.nanoTime()) / 1000L).coerceAtLeast(0L)
+                    val out = dec.dequeueOutputBuffer(info, waitUs)
                     if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         val format = dec.outputFormat
                         require(format.getInteger(MediaFormat.KEY_WIDTH) in 1..3840 &&
@@ -483,6 +585,7 @@ internal class CallAvc(
                         rendered++
                     }
                     dec.releaseOutputBuffer(out, show)
+                    if (show && deadlineNs != 0L) return
                 }
             }
             drain()
@@ -497,7 +600,10 @@ internal class CallAvc(
             val pts = startUs + AvcProfile.nextTimestamp(pictures++, rate)
             turnsByTime.queued(pts, turns)
             dec.queueInputBuffer(index, 0, bytes.size, pts, 0)
-            drain()
+            // A new IDR can be ready just after queueInputBuffer. Give it
+            // up to 8 ms once, instead of waiting for the next network frame.
+            drain(if (switching) System.nanoTime() + 8_000_000L else 0L)
+            switching = false
             if (rendered == 0) return 0
             val applied = runCatching {
                 output.entry.surfaceTexture().getTransformMatrix(surfaceMatrix)

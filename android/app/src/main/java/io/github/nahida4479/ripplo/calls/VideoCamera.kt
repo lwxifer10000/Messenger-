@@ -222,7 +222,8 @@ internal class VideoCamera(
             val activity = host()
             try {
                 if (call.method.startsWith("avc")) {
-                    if (call.method == "avcStart" && (activity == null || !granted(activity))) {
+                    if ((call.method == "avcStart" || call.method == "avcPrepare") &&
+                        (activity == null || !granted(activity))) {
                         result.error("permission", null, null)
                     } else avc.handle(call, result)
                     return@setMethodCallHandler

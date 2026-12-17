@@ -1,8 +1,8 @@
-# Messenger 0.66.56
+# Messenger 0.66.57
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.56) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.57) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Pe Android ARM64, textele pot trece automat prin internet când legăturile locale nu livrează. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
@@ -42,13 +42,19 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.56](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.56/Messenger-v0.66.56.apk) · [Ghidul versiunii](VERSIUNE-0.66.56.md)
+[Descarcă APK-ul 0.66.57](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.57/Messenger-v0.66.57.apk) · [Ghidul versiunii](VERSIUNE-0.66.57.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Apeluri video pe Wi-Fi și date mobile în 0.66.57
+
+Messenger evită schimbările repetate de rezoluție când semnalul oscilează. Pe telefoanele compatibile pregătește următoarea rezoluție în timp ce transmite imaginea curentă. Receptorul poate recupera primul cadru al noii rezoluții când fragmentele ajung în altă ordine.
+
+[Cum verifici apelul](VERSIUNE-0.66.57.md) · [Comparația cu 0.66.56 și limitele simulărilor](AUDIT-0.66.57.md)
 
 ## Imaginea interlocutorului în 0.66.56
 
