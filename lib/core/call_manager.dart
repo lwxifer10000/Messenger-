@@ -49,6 +49,17 @@ class _Call {
   bool done = false;
   bool heard = false;
   int lastSeq = -1;
+  int reordered = 0;
+  int missed = 0;
+  Timer? reorderTimer;
+  ({int seq, bool Function()? active, void Function() play})? pendingVoice;
+
+  void discardPending() {
+    reorderTimer?.cancel();
+    reorderTimer = null;
+    pendingVoice = null;
+  }
+
   int videoSeq = 0;
   bool videoCapable = false;
   bool hd = false;
@@ -146,6 +157,7 @@ class Calls {
   void reconnectingRtc(String peer, String id) {
     final c = _cur;
     if (c == null || !c.live || c.peer != peer || c.idB64 != id) return;
+    c.discardPending();
     c.reconnecting = true;
     c.video?.suspendForHandover();
     _set({'reconnecting': true, 'repairRtc': true, 'warn': ''});
@@ -208,6 +220,7 @@ class Calls {
     c.done = true;
     _stopAlert(c, reason == 'missed' ? 'missed' : 'closed');
     c.live = false;
+    c.discardPending();
     c.video?.close();
     c.ringTimer?.cancel();
     c.watch?.cancel();
@@ -490,7 +503,7 @@ class Calls {
         : '';
     final link = path?.call(c.peer, c.node);
     _set({
-      'stats': st,
+      'stats': {...st, 'reordered': c.reordered, 'missed': c.missed},
       'warn': warn,
       'relayRttMs': isInternetCall(link) && link!.rttMs > 0 ? link.rttMs : null,
     });
@@ -708,13 +721,81 @@ class Calls {
     } catch (_) {
       return;
     }
+    final seq = opened.seq;
+    final pending = c.pendingVoice;
+    if (pending != null) {
+      if (pending.active?.call() == false) {
+        c.discardPending();
+      } else if (pending.seq == seq) {
+        return; // A duplicate cannot postpone the deadline or get a receipt.
+      } else if (seq > pending.seq) {
+        _flushVoice(c);
+      }
+    }
+
+    // WebRTC has unordered delivery. Decryption can also complete out of
+    // order on an ordered relay. Hold at most one authenticated packet for
+    // less than a PCM frame. An overdue stream must resume immediately.
+    final elapsed = js.now() - c.lastRx;
+    // After two packet durations, waiting would delay concealment of a
+    // real loss. Use only the remaining margin, never more than 18 ms.
+    final wait = min(
+      18,
+      frames.length * 2 * callFrame * 1000 ~/ callRate - elapsed,
+    );
     onAudio?.call();
+    if (relayPeer != null &&
+        c.heard &&
+        !c.reconnecting &&
+        seq == c.lastSeq + 2 &&
+        elapsed >= 0 &&
+        wait > 0 &&
+        (frames.length == callBatch || frames.length == fastCallBatch)) {
+      c.pendingVoice = (
+        seq: seq,
+        active: active,
+        play: () => _playVoice(c, seq, frames, node, true),
+      );
+      c.reorderTimer = Timer(
+        Duration(milliseconds: wait),
+        () => _flushVoice(c),
+      );
+      return;
+    }
+    _playVoice(c, seq, frames, node, relayPeer != null);
+    if (c.pendingVoice != null) _flushVoice(c);
+  }
+
+  void _flushVoice(_Call c) {
+    final pending = c.pendingVoice;
+    c.discardPending();
+    if (pending == null ||
+        !identical(c, _cur) ||
+        !c.live ||
+        pending.active?.call() == false ||
+        pending.seq <= c.lastSeq) {
+      return;
+    }
+    if (pending.seq == c.lastSeq + 1) c.reordered++;
+    pending.play();
+  }
+
+  void _playVoice(
+    _Call c,
+    int seq,
+    List<Uint8List> frames,
+    String? node,
+    bool relay,
+  ) {
     final now = js.now();
     if (c.heard) {
-      final missing = opened.seq - c.lastSeq - 1;
-      if (state.call?['repairRtc'] != true) c.lost += missing;
+      final missing = seq - c.lastSeq - 1;
+      if (state.call?['repairRtc'] != true) {
+        c.lost += missing;
+        c.missed += missing;
+      }
       final Object? audio = c.audio;
-      if (relayPeer != null &&
+      if (relay &&
           missing == 1 &&
           !c.reconnecting &&
           now - c.lastRx >= 0 &&
@@ -726,7 +807,7 @@ class Calls {
     }
     c.lastRx = now;
     c.received++;
-    c.lastSeq = opened.seq;
+    c.lastSeq = seq;
     c.heard = true;
     c.goneAt = 0;
     if (c.reconnecting) {

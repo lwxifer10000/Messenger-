@@ -25,6 +25,7 @@ class _Voice implements CallAudio, AdaptiveAudio, LossConcealment {
   late void Function(List<Uint8List>) capture;
   int rate = 0;
   int played = 0;
+  final order = <int>[];
   bool stopped = false;
   @override
   Future<void> start(void Function(List<Uint8List>) callback) async =>
@@ -35,7 +36,11 @@ class _Voice implements CallAudio, AdaptiveAudio, LossConcealment {
   @override
   void setBitrate(int value) => rate = value;
   @override
-  void play(List<Uint8List> frames) => played++;
+  void play(List<Uint8List> frames) {
+    played++;
+    order.add(frames.first.first);
+  }
+
   @override
   void stop() => stopped = true;
   @override
@@ -161,9 +166,177 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   }
 
-  testWidgets('live video rates fit the compact call details', (
+  Future<void> startPackets(
+    WidgetTester tester, {
+    int frames = fastCallBatch,
+  }) async {
+    a.path = b.path = (medium: 'mobile', kbps: 3200, rttMs: 40);
+    await a.connect(b);
+    for (final tag in [1, 2, 3, 4]) {
+      b.voice.capture(List.generate(frames, (_) => Uint8List.fromList([tag])));
+      await tester.pump();
+    }
+    await a.calls.onMedia(b.sent[0], null, relayPeer: 'b');
+    expect(a.voice.order, [1]);
+  }
+
+  testWidgets('short inversion restores genuine speech once, in order', (
     tester,
   ) async {
+    await startPackets(tester);
+    now += 45;
+    var acknowledgements = 0;
+    for (final index in [2, 2]) {
+      await a.calls.onMedia(
+        b.sent[index],
+        null,
+        relayPeer: 'b',
+        onAudio: () => acknowledgements++,
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 12));
+    expect(a.voice.order, [1]);
+    expect(acknowledgements, 1);
+    await a.calls.onMedia(b.sent[1], null, relayPeer: 'b');
+    await a.calls.onMedia(b.sent[1], null, relayPeer: 'b');
+    expect(a.voice.order, [1, 2, 3]);
+    await tick(tester);
+    expect(a.voice.concealed, 0);
+    expect(a.state.call!.stats!['reordered'], 1);
+    expect(a.state.call!.stats!['missed'], 0);
+    expect(a.voice.rate, 48000);
+    await end(tester);
+  });
+
+  testWidgets(
+    'an invalid predecessor cannot delay or replace loss concealment',
+    (tester) async {
+      await startPackets(tester, frames: callBatch);
+      now += 42;
+      await a.calls.onMedia(b.sent[2], null, relayPeer: 'b');
+      await tester.pump(const Duration(milliseconds: 17));
+      final corrupt = Uint8List.fromList(b.sent[1]);
+      corrupt.last ^= 1;
+      await a.calls.onMedia(corrupt, null, relayPeer: 'b');
+      await a.calls.onMedia(b.sent[2], null, relayPeer: 'b');
+      expect(a.voice.order, [1]);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(a.voice.order, [1, 3]);
+      expect(a.voice.concealed, 1);
+      await a.calls.onMedia(b.sent[1], null, relayPeer: 'b');
+      await tick(tester);
+      expect(a.voice.order, [1, 3]);
+      expect(a.state.call!.stats!['missed'], 1);
+      expect(a.state.call!.stats!['reordered'], 0);
+      await end(tester);
+    },
+  );
+
+  testWidgets('40 ms voice packets cannot wait past a second packet duration', (
+    tester,
+  ) async {
+    await startPackets(tester);
+    now += 76;
+    await a.calls.onMedia(b.sent[2], null, relayPeer: 'b');
+    await tester.pump(const Duration(milliseconds: 3));
+    expect(a.voice.order, [1]);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(a.voice.order, [1, 3]);
+    expect(a.voice.concealed, 1);
+    await end(tester);
+  });
+
+  testWidgets(
+    'another packet releases the pending batch without extending the queue',
+    (tester) async {
+      await startPackets(tester);
+      for (final i in [2, 3, 1]) {
+        await a.calls.onMedia(b.sent[i], null, relayPeer: 'b');
+      }
+      expect(a.voice.order, [1, 3, 4]);
+      await end(tester);
+      expect(a.voice.concealed, 1);
+    },
+  );
+
+  testWidgets('retired links, handover and hangup discard queued speech', (
+    tester,
+  ) async {
+    await startPackets(tester);
+    var active = true;
+    await a.calls.onMedia(
+      b.sent[2],
+      null,
+      relayPeer: 'b',
+      active: () => active,
+    );
+    active = false;
+    await tester.pump(const Duration(milliseconds: 25));
+    expect(a.voice.order, [1]);
+    await a.calls.onMedia(b.sent[2], null, relayPeer: 'b');
+    a.calls.reconnectingRtc('b', a.state.call!.id!);
+    await tester.pump(const Duration(milliseconds: 25));
+    expect(a.voice.order, [1]);
+    await a.calls.onMedia(b.sent[1], null, relayPeer: 'b');
+    await a.calls.onMedia(b.sent[3], null, relayPeer: 'b');
+    await end(tester);
+    expect(a.voice.order, [1, 2]);
+    expect(a.voice.concealed, 0);
+  });
+
+  test('JPEG targets follow the transport budget and the frame interval', () {
+    for (final speed in [relayFastBudget, mqttFastBudget, relayHdBudget]) {
+      final bytes = relayJpegTarget(3, speed, 40);
+      expect(bytes, inInclusiveRange(36000, 42000));
+      expect(frameIntervalMs(3, bytes, speed), frameIntervalMs(3, 0, speed));
+    }
+    expect(relayJpegTarget(2, 3200, 40), inInclusiveRange(14000, 15000));
+    expect(relayJpegTarget(1, 240, 850), 4000);
+    expect(relayJpegTarget(2, 0, 0), 0);
+  });
+
+  testWidgets(
+    'the Android camera receives a soft JPEG target only on internet routes',
+    (tester) async {
+      const channel = MethodChannel('messenger/callVideo');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final requests = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'permission') return true;
+        if (call.method == 'frame') {
+          requests.add(call.arguments);
+          return _image;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      String? route = 'mobile';
+      final camera = CallVideo(
+        AndroidCallCamera(),
+        (_) {},
+        (_, _) async => true,
+        () => 3,
+        hd: true,
+        speed: () => mqttFastBudget,
+        internet: () => route,
+        rttMs: () => 50,
+      );
+      camera.tick(3);
+      camera.toggle();
+      await tester.pump();
+      expect(requests.single, {
+        'level': 3,
+        'targetBytes': relayJpegTarget(3, mqttFastBudget, 50),
+      });
+      route = null;
+      await tester.pump(const Duration(milliseconds: 65));
+      expect(requests.last, 3);
+      camera.close();
+      await tester.pump(const Duration(seconds: 6));
+    },
+  );
+
+  testWidgets('live video rates fit the compact call details', (tester) async {
     a.path = b.path = (medium: 'mobile', kbps: 3200, rttMs: 65);
     await a.connect(b);
     final video = a.calls.video!;
@@ -174,7 +347,11 @@ void main() {
     await tick(tester);
     expect(video.receivedFps, 21);
     video.remote.value = null;
-    a.state.call = {...?a.state.call, 'simplexCall': true};
+    a.state.call = {
+      ...?a.state.call,
+      'simplexCall': true,
+      'stats': {...?a.state.call?.stats, 'reordered': 3, 'missed': 1},
+    };
     await pumpScreen(
       tester,
       CallOverlay(
@@ -191,6 +368,10 @@ void main() {
     await tester.tap(find.textContaining('48 kbps'));
     await tester.pump();
     expect(find.textContaining('21 fps'), findsOneWidget);
+    expect(
+      find.textContaining(t('callVoiceGaps', {'reordered': 3, 'missed': 1})),
+      findsOneWidget,
+    );
     expect(find.textContaining('48 kbps'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

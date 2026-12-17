@@ -83,6 +83,15 @@ int relayIntervalMs(int interval, int rttMs) {
   return interval < minimum ? minimum : interval;
 }
 
+// Use the very same byte allowance as the packet pacer. The camera can
+// then trim a JPEG a little before sacrificing entire frames to the timer.
+int relayJpegTarget(int level, int kbps, int rttMs) {
+  if (kbps <= 0) return 0;
+  final interval = relayIntervalMs(frameIntervalMs(level, 0, kbps), rttMs);
+  final allowance = (interval * kbps * 0.55 / 8).floor() - 70;
+  return allowance.clamp(4000, 57000);
+}
+
 abstract interface class CallCamera {
   Future<bool> permission();
   Future<void> start(bool front, {required bool hd});
@@ -139,6 +148,12 @@ class AndroidCallCamera implements CallCamera, CameraRotation {
   @override
   Future<Uint8List?> next(int level) =>
       _channel.invokeMethod<Uint8List>('frame', level);
+
+  Future<Uint8List?> nextPaced(int level, int targetBytes) =>
+      _channel.invokeMethod<Uint8List>('frame', {
+        'level': level,
+        'targetBytes': targetBytes,
+      });
 
   @override
   Future<void> stop() => _channel.invokeMethod<void>('stop');
@@ -332,9 +347,18 @@ class CallVideo {
           stop(problem: 'callVideoNetwork');
           return;
         }
-        final frame = await camera
-            .next(quality)
-            .timeout(const Duration(seconds: 5));
+        final source = camera;
+        final target = source is AndroidCallCamera && internet?.call() != null
+            ? relayJpegTarget(
+                quality,
+                _economy ? speed().clamp(1, 600) : speed(),
+                rttMs?.call() ?? 0,
+              )
+            : 0;
+        final request = source is AndroidCallCamera && target > 0
+            ? source.nextPaced(quality, target)
+            : source.next(quality);
+        final frame = await request.timeout(const Duration(seconds: 5));
         if (token != generation) return;
         if (epoch != _streamEpoch) continue;
         if (frame == null) throw StateError('camera');
@@ -342,6 +366,7 @@ class CallVideo {
           local.value = frame;
           final accepted = await send(frame, token);
           if (token != generation) return;
+          if (epoch != _streamEpoch) continue;
           if (accepted) {
             _framesOut++;
           } else {

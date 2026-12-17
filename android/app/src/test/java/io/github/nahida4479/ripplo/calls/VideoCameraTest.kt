@@ -5,6 +5,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VideoCameraTest {
+    @Test fun pacedJpegConvergesAndHoldsNearItsBudget() {
+        assertEquals(71, VideoPlane.pacedQuality(76, 55000, 41000, true))
+        assertEquals(74, VideoPlane.pacedQuality(76, 42500, 41000, true))
+        assertEquals(76, VideoPlane.pacedQuality(76, 39000, 41000, true))
+        assertEquals(79, VideoPlane.pacedQuality(76, 22000, 41000, true))
+        var quality = 85
+        repeat(30) { quality = VideoPlane.pacedQuality(quality, quality * 700, 41000, true) }
+        assertTrue(quality * 700 in 36900..41000)
+    }
+
+    @Test fun pacedJpegBoundsDetailAndHandlesOversizeFrames() {
+        assertEquals(44, VideoPlane.pacedQuality(45, 60001, 41000, true))
+        assertEquals(38, VideoPlane.pacedQuality(39, 20000, 5000, false))
+        assertEquals(80, VideoPlane.pacedQuality(79, 2000, 10000, false))
+        assertEquals(85, VideoPlane.pacedQuality(85, 2000, 41000, true))
+        assertEquals(64, VideoPlane.pacedQuality(76, 61000, Int.MAX_VALUE, true))
+    }
+
     @Test fun hdUsesAvailableSpaceWithoutCrossingQualityCaps() {
         assertEquals(85, VideoPlane.nextQuality(84, 30000))
         assertEquals(76, VideoPlane.nextQuality(76, 55000))

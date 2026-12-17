@@ -386,7 +386,8 @@ class _CallOverlayState extends State<CallOverlay> {
       final route = c['simplexCall'] == true
           ? 'SimpleX · WebRTC'
           : switch (c['internetPath']) {
-              'mobile' => mqtt ? "MQTT · ${t('routeMobile')}" : t('routeMobile'),
+              'mobile' =>
+                mqtt ? "MQTT · ${t('routeMobile')}" : t('routeMobile'),
               'internet' => mqtt ? 'MQTT' : t('callInternet'),
               _ => null,
             };
@@ -407,6 +408,12 @@ class _CallOverlayState extends State<CallOverlay> {
       final rtt = c['relayRttMs'];
       final latency = route != null && rtt is int && rtt > 0
           ? "${t('callRoundTrip', {'ms': rtt})} · "
+          : '';
+      final voiceGaps =
+          stats != null &&
+              ((stats['reordered'] as int? ?? 0) > 0 ||
+                  (stats['missed'] as int? ?? 0) > 0)
+          ? t('callVoiceGaps', stats)
           : '';
       final warn = c.warn;
       _video = c.status == 'active' && c['videoCapable'] == true
@@ -490,10 +497,11 @@ class _CallOverlayState extends State<CallOverlay> {
                               'out': video.sentFps,
                               'in': video.receivedFps,
                             }),
+                          if (voiceGaps.isNotEmpty) voiceGaps,
                           latency + t('callStats', {...stats}),
                         ].join('\n'),
                         style: grey.copyWith(fontSize: 12),
-                        maxLines: 4,
+                        maxLines: voiceGaps.isEmpty ? 4 : 5,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                       ),
@@ -796,7 +804,8 @@ class _CallOverlayState extends State<CallOverlay> {
                           SizedBox(
                             width: double.infinity,
                             child: Text(
-                              latency +
+                              (voiceGaps.isEmpty ? '' : '$voiceGaps\n') +
+                                  latency +
                                   t('callStats', {
                                     ...stats,
                                   }).replaceAll(RegExp(r' {2,}'), ' '),

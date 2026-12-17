@@ -34,6 +34,21 @@ internal object VideoPlane {
         else -> quality
     }
 
+    // Aim just below the per-frame network allowance. Use a soft target:
+    // keep detail in difficult scenes and let the sender space frames out.
+    fun pacedQuality(quality: Int, bytes: Int, target: Int, hd: Boolean): Int {
+        val budget = target.coerceIn(4000, MAX_BYTES)
+        val adjustment = when {
+            bytes > MAX_BYTES -> -12
+            bytes > budget * 5 / 4 -> -5
+            bytes > budget -> -2
+            bytes < budget * 2 / 3 -> 3
+            bytes < budget * 9 / 10 -> 1
+            else -> 0
+        }
+        return (quality + adjustment).coerceIn(if (hd) 44 else 38, if (hd) 85 else 80)
+    }
+
     fun retryQuality(quality: Int, bytes: Int): Int =
         (quality * 52000L / maxOf(1, bytes)).toInt().coerceIn(40, 62)
 
@@ -124,6 +139,9 @@ internal class VideoCamera(
     }
     private var output = ByteArrayOutputStream()
     private var hdQuality = 76
+    private var targetBytes = 0
+    // Keep distinct estimates across resolution changes and LAN handover.
+    private val paced = intArrayOf(52, 80, 76)
 
     init {
         channel.setMethodCallHandler { call, result ->
@@ -190,7 +208,9 @@ internal class VideoCamera(
                             if (reader == null || pending != null) result.success(null)
                             else {
                                 pending = result
-                                level = call.arguments as? Int ?: 1
+                                val options = call.arguments as? Map<*, *>
+                                level = (options?.get("level") as? Int ?: call.arguments as? Int ?: 1).coerceIn(1, 3)
+                                targetBytes = options?.get("targetBytes") as? Int ?: 0
                             }
                         }
                     }
@@ -245,6 +265,10 @@ internal class VideoCamera(
         pixels = ByteArray(0)
         output = ByteArrayOutputStream()
         hdQuality = 76
+        paced[0] = 52
+        paced[1] = 80
+        paced[2] = 76
+        targetBytes = 0
         val old = reader
         reader = null
         runCatching { session?.close() }
@@ -332,13 +356,16 @@ internal class VideoCamera(
             }
             val hd = w > 640 || h > 480
             val yuv = YuvImage(pixels, ImageFormat.NV21, w, h, null)
-            var q = if (hd) hdQuality else if (level >= 2) 80 else 52
+            val profile = if (hd) 2 else if (level >= 2) 1 else 0
+            var q = if (targetBytes > 0) paced[profile] else if (hd) hdQuality else if (level >= 2) 80 else 52
             for (attempt in 0..1) {
                 output.reset()
                 output.write(turns)
                 if (!yuv.compressToJpeg(Rect(0, 0, w, h), q, output)) continue
                 val size = output.size()
-                if (hd) hdQuality = VideoPlane.nextQuality(q, size)
+                if (targetBytes > 0) {
+                    paced[profile] = VideoPlane.pacedQuality(q, size, targetBytes, hd)
+                } else if (hd) hdQuality = VideoPlane.nextQuality(q, size)
                 if (size <= VideoPlane.MAX_BYTES) return output.toByteArray()
                 q = if (hd) VideoPlane.retryQuality(q, size) else 34
             }
