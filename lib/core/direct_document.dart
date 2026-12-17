@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../simplex/rtc.dart';
@@ -29,6 +30,7 @@ class TransferOffer {
     this.durationMs,
     this.config,
     this.repair = false,
+    this.photo = false,
   });
   final String peer, name, id;
   final int size;
@@ -37,17 +39,21 @@ class TransferOffer {
   // Thumbnails are generated independently on each device.
   Uint8List? preview;
   int? durationMs;
-  bool get video => RegExp(
-    r'\.(mp4|mov|webm|mkv|m4v|3gp|avi)$',
-    caseSensitive: false,
-  ).hasMatch(name);
+  bool get video =>
+      !photo &&
+      RegExp(
+        r'\.(mp4|mov|webm|mkv|m4v|3gp|avi)$',
+        caseSensitive: false,
+      ).hasMatch(name);
   final RtcOptions? config;
   bool get internet => config != null;
   late final String _localToken = hex(random(16));
   RtcLink? _link;
   bool _answered = false, _nativeReady = false;
 
-  final bool repair;
+  final bool repair, photo;
+  bool inHistory = false;
+  bool _saving = false;
   bool recovering = false;
   final _clock = Stopwatch();
   int? _sampleTime;
@@ -94,12 +100,20 @@ class DirectDocuments extends ChangeNotifier {
     this.route,
     this.signal,
     this.alert, {
+    this.storePhoto,
+    this.alertPhoto,
     this.options,
     this.post,
     this.createLink,
     this.channel = documentChannel,
   });
   final MethodChannel channel;
+  final Future<bool> Function(
+    TransferOffer offer,
+    String mime,
+    Uint8List bytes,
+  )?
+  storePhoto;
   final RtcOptions? Function(String peer)? options;
   final Future<void> Function(String peer, Map<String, Object?> msg)? post;
   final RtcLink Function(String token)? createLink;
@@ -216,6 +230,7 @@ class DirectDocuments extends ChangeNotifier {
           'name': f.name,
           'key': b64(f._key),
           'repair': 1,
+          'photo': f.photo,
         });
       } catch (_) {
         if (_live(f)) await _stop();
@@ -249,6 +264,7 @@ class DirectDocuments extends ChangeNotifier {
   )
   signal;
   final void Function(String peer) alert;
+  final void Function(String peer)? alertPhoto;
   TransferOffer? current;
   Timer? _timer;
 
@@ -259,6 +275,7 @@ class DirectDocuments extends ChangeNotifier {
     String token, {
     Uint8List? preview,
     int? durationMs,
+    bool photo = false,
   }) {
     final local = route(peer, size);
     final config = local == null && size > 0 && size <= otherFileMax
@@ -276,6 +293,7 @@ class DirectDocuments extends ChangeNotifier {
       random(32),
       hex(random(16)),
       token: token,
+      photo: photo && config != null && storePhoto != null,
       preview: preview,
       durationMs: durationMs,
       config: config,
@@ -336,6 +354,15 @@ class DirectDocuments extends ChangeNotifier {
       key,
       id,
       config: config,
+      photo:
+          config != null &&
+          storePhoto != null &&
+          (data['photo'] == true ||
+              (!data.containsKey('photo') &&
+                  RegExp(
+                    r'\.(jpe?g|png|gif|webp|heic|heif|avif)$',
+                    caseSensitive: false,
+                  ).hasMatch(documentName(data['name'])))),
       repair: data['repair'] == 1,
     );
     current = offer;
@@ -343,10 +370,47 @@ class DirectDocuments extends ChangeNotifier {
       if (identical(current, offer) && !offer.started) cancel();
     });
     notifyListeners();
-    alert(peer);
+    (offer.photo ? alertPhoto ?? alert : alert)(peer);
   }
 
-  Future<void> start(TransferOffer offer) async {
+  Future<bool> _photoReady(TransferOffer f, Object? args) async {
+    if (!_live(f) ||
+        !_permitted(f) ||
+        !f.photo ||
+        f.inHistory ||
+        f._saving ||
+        args is! Map ||
+        args['file'] != f._localToken) {
+      return false;
+    }
+    final path = args['path'], mime = args['mime'];
+    if (path is! String ||
+        mime is! String ||
+        !const {
+          'image/jpeg',
+          'image/png',
+          'image/webp',
+          'image/gif',
+        }.contains(mime)) {
+      return false;
+    }
+    f._saving = true;
+    try {
+      final file = File(path);
+      final length = await file.length();
+      if (length <= 0 || length > inlineFileMax) return false;
+      final bytes = await file.readAsBytes();
+      if (!_live(f) || !_permitted(f) || bytes.length != length) return false;
+      f.inHistory = await storePhoto!(f, mime, bytes);
+      return f.inHistory;
+    } catch (_) {
+      return false;
+    } finally {
+      f._saving = false;
+    }
+  }
+
+  Future<void> start(TransferOffer offer, {bool exportOriginal = false}) async {
     if (!identical(current, offer) || offer.started || offer.outcome != null) {
       return;
     }
@@ -361,7 +425,11 @@ class DirectDocuments extends ChangeNotifier {
         if (!offer.incoming) await discard(offer.token!);
         return;
       }
+      final photo = offer.photo && !(offer.incoming && exportOriginal);
       channel.setMethodCallHandler((call) async {
+        if (call.method == 'photoReady') {
+          return photo && await _photoReady(offer, call.arguments);
+        }
         final n = call.arguments;
         if (call.method == 'streamReady' &&
             offer.internet &&
@@ -382,16 +450,22 @@ class DirectDocuments extends ChangeNotifier {
         }
       });
       final result = channel
-          .invokeMethod<bool>(offer.incoming ? 'saveStream' : 'sendStream', {
-            'node': node,
-            if (offer.internet) 'file': offer._localToken,
-            'size': offer.size,
-            'name': offer.name,
-            'token': offer.token,
-            if (offer.incoming && offer.video) 'offerId': offer.id,
-            'key': offer._key,
-            'repair': offer.repair,
-          })
+          .invokeMethod<bool>(
+            offer.incoming
+                ? (photo ? 'receivePhoto' : 'saveStream')
+                : 'sendStream',
+            {
+              if (photo) 'photo': true,
+              'node': node,
+              if (offer.internet) 'file': offer._localToken,
+              'size': offer.size,
+              'name': offer.name,
+              'token': offer.token,
+              if (offer.incoming && offer.video) 'offerId': offer.id,
+              'key': offer._key,
+              'repair': offer.repair,
+            },
+          )
           .then((ok) => ok == true, onError: (Object _) => false);
       if (!offer.incoming && !offer.internet) {
         await signal(offer.peer, node!, {
@@ -404,7 +478,7 @@ class DirectDocuments extends ChangeNotifier {
           'ts': DateTime.now().millisecondsSinceEpoch,
         });
       }
-      success = await result;
+      success = await result && (!photo || !offer.incoming || offer.inHistory);
     } catch (_) {
       await _stop();
     } finally {

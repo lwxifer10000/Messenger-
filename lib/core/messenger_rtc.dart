@@ -11,7 +11,7 @@ class _RtcSession {
   bool posted = false;
   Timer? retry;
   int revision = 0, generation = -1;
-  Stopwatch? lastAttempt;
+  Stopwatch? lastAttempt, reopened;
 
   final ready = Completer<bool>();
 }
@@ -35,6 +35,7 @@ class SimplexCalls {
     if (_options.containsKey(id)) return _options[id];
     return _core.mobile.paired(id) ? const RtcOptions.direct() : null;
   }
+
   bool allowed(String id) =>
       options(id) != null &&
       !_core._delivery.closed &&
@@ -189,7 +190,9 @@ class SimplexCalls {
   // or addresses in logs or in the end-of-call notification.
   void _diagnose(_RtcSession s, String stage) {
     final call = _core.state.call;
-    if (!identical(_session, s) || call?.id != s.id || call?.status == 'active') {
+    if (!identical(_session, s) ||
+        call?.id != s.id ||
+        call?.status == 'active') {
       return;
     }
     _core.state.call = {...?call, 'rtcFailure': stage};
@@ -209,9 +212,15 @@ class SimplexCalls {
   // Exactly one fresh ICE exchange after acceptance, even if both phones
   // observe failure at once. Only the original recipient can create an offer.
   void _retrySetup(_RtcSession s) {
-    if (!_settingUp(s) || s.revision != 0 || !available(s.peer)) return;
+    if (!_settingUp(s) || s.revision != 0) return;
     s.retry?.cancel();
     _core.state.call = {...?_core.state.call, 'retryingIce': true};
+    // Wi-Fi loss during acceptance may temporarily leave Android with no
+    // validated default route. The call's original setup deadline still applies.
+    if (!available(s.peer)) {
+      s.retry = Timer(const Duration(milliseconds: 350), () => _retrySetup(s));
+      return;
+    }
     if (s.caller) {
       fire(_post(s.peer, {'id': s.id, 'k': 'resumeRequest', 'rev': 0}));
     } else {
@@ -226,8 +235,7 @@ class SimplexCalls {
       if (_settingUp(s) &&
           s.revision == 0 &&
           s.posted &&
-          stage == 'ice' &&
-          available(s.peer)) {
+          (stage == 'ice' || s.generation != _core.internet.generation)) {
         s.link = null;
         s.feedback = null;
         fire(link.close());
@@ -253,20 +261,29 @@ class SimplexCalls {
       if (role == null) return false;
       // Android can report cellular service before the LAN neighbor expires.
       // Keep Wi-Fi Direct or Bluetooth while media still arrives.
-      if (_core._direct(peer) &&
-          (_core.internet.path != InternetPath.mobile || silenceMs < 4000)) {
-        return false;
-      }
-      if (silenceMs < 2000 || !available(peer)) return true;
+      final mobile = _core.internet.path == InternetPath.mobile;
+      if (_core._direct(peer) && (!mobile || silenceMs < 1250)) return false;
+      // Coalesce short LAN flaps, but cut over promptly once Android has
+      // validated cellular data. Never require either party to answer again.
+      if (silenceMs < (mobile ? 650 : 1800) || !available(peer)) return true;
       s = _attach(peer, id, role);
     }
     if (s.peer != peer || s.id != id || !_canResume(s)) return false;
-    if (s.moving && silenceMs < 2000 && _core._direct(peer)) {
+    if (s.moving &&
+        s.revision == 0 &&
+        silenceMs < 1250 &&
+        _core._direct(peer)) {
+      return false;
+    }
+    // The last received frame may predate the entire ICE exchange.
+    // Give the new route time to receive media without resetting the
+    // overall call deadline on each attempted repair.
+    if (s.connected && (s.reopened?.elapsedMilliseconds ?? 2000) < 2000) {
       return false;
     }
     final changed = _core.internet.generation != s.generation;
-    if (s.connected && silenceMs < 2000) return false;
-    if (s.connected && silenceMs < (changed ? 3000 : 6000)) return true;
+    if (s.connected && silenceMs < (changed ? 1500 : 3000)) return false;
+    if (s.connected && !changed && silenceMs < 5000) return true;
     if (!available(peer)) return true;
     if (s.caller) {
       // Only the original recipient generates SDP offers. This avoids
@@ -420,6 +437,12 @@ class SimplexCalls {
           }
           if (open) {
             s.retry?.cancel();
+            s.lastAttempt = null;
+            s.generation = _core.internet.generation;
+            if (s.revision > 0) {
+              s.reopened = Stopwatch()..start();
+              _core.calls.transportReady(s.peer, s.id);
+            }
             if (!s.ready.isCompleted) s.ready.complete(true);
           } else {
             final stage = link is AndroidRtcLink ? link.failureStage : null;

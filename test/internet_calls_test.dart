@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:convert' as convert;
 import 'dart:typed_data';
 
@@ -296,6 +297,81 @@ void main() {
           expect(again.rtc.available(b.id), isFalse);
         }
         expect(left.started, isFalse);
+      });
+    }
+
+    test('a pending receipt survives receiver restart with the chat unopened', () async {
+      y.failUpload = true;
+      final m = await a.core.sendText(b.id, 'mesaj cu confirmare restantă');
+      await waitFor(() => y.submissions.containsValue('sndError'));
+      expect(m.status, isNot('delivered'));
+      await b.core.close();
+      cores.remove(b.core);
+      y.failUpload = false;
+      final after = Core(
+        mesh: b.mesh, raw: b.core.raw, notifier: (_) {},
+        mobileFactory: () async => y, rtcFactory: () => right,
+      );
+      cores.add(after);
+      await after.init();
+      network(b,'wifi',3);
+      await waitFor(() => m.status == 'delivered',5000);
+      expect(after.state.chats.singleWhere((c)=>c.id==a.id).unread,greaterThan(0));
+      expect(await after.db.keysByPrefix('kv','smpReceipts/${b.id}'),isEmpty);
+      expect(y.frames,hasLength(1));
+    });
+
+    for (final incoming in [true,false]) {
+      test('Internet photo persists in encrypted chat history incoming=$incoming', () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        final bridge = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final commands = <MethodCall>[];
+        final done = Completer<bool>();
+        bridge.setMockMethodCallHandler(documentChannel, (command) async {
+          commands.add(command);
+          return done.future;
+        });
+        addTearDown(() => bridge.setMockMethodCallHandler(documentChannel, null));
+        final bytes = fixturePng(64,48);
+        final dir = await Directory.systemTemp.createTemp('photo-view');
+        addTearDown(() => dir.delete(recursive:true));
+        final path = (await File('${dir.path}/test.png').writeAsBytes(bytes)).path;
+        final docs = a.core.documents;
+        if (incoming) {
+          docs.receiveInternet(b.id,{
+            't':'rtcFile','k':'invite','v':1,'id':'1'*32, 'size':bytes.length,
+            'name':'view.png','key':convert.base64.encode(Uint8List(32)),
+            'photo':true,'ts':DateTime.now().millisecondsSinceEpoch,
+          });
+        } else {
+          expect(docs.stage(b.id,'view.png',bytes.length,'token',photo:true),true);
+        }
+        final f=docs.current!;
+        final transfer=docs.start(f);
+        await waitFor(()=>commands.isNotEmpty);
+        expect(commands.single.method,incoming?'receivePhoto':'sendStream');
+        expect(commands.single.arguments['photo'],true);
+        Future<bool> commit(Object token) async {
+          const codec=StandardMethodCodec();
+          final result=Completer<bool>();
+          await bridge.handlePlatformMessage(documentChannel.name,codec.encodeMethodCall(
+              MethodCall('photoReady',{'file':token,'path':path,'mime':'image/png'})),
+            (reply)=>result.complete(codec.decodeEnvelope(reply!) as bool));
+          return result.future;
+        }
+        expect(await commit('stale'),false);
+        expect(await commit(commands.single.arguments['file']),true);
+        expect(await commit(commands.single.arguments['file']),false);
+        done.complete(true);
+        await transfer;
+        expect(f.inHistory,true);
+        final row=a.state.msgs(b.id)!.singleWhere((m)=>m.att?.kind=='image');
+        expect(row.status,incoming?'received':'delivered');
+        expect(row.att!.bytes,bytes);
+        final saved=await a.core.db.get('messages',row.id) as Map;
+        expect(saved['att']['bytes'],isNull);
+        expect(await a.core.db.getBin('blobs',row.att!.attId!),bytes);
+        expect(a.state.outbox.containsKey(row.id),false);
       });
     }
 
@@ -809,6 +885,35 @@ void main() {
         a.core.hangUp();
       });
     }
+    test('Wi-Fi lost during ICE after acceptance waits for cellular validation', () async {
+      network(a, 'wifi', 3);
+      await waitFor(()=>a.core.internet.path==InternetPath.wifi && a.core.rtc.available(b.id));
+      right.stall=true;
+      final first=left,second=right;
+      await a.core.startCall(b.id);
+      await waitFor(()=>b.state.call?.status=='ringing');
+      final id=a.state.call!.id;
+      final connected=b.core.acceptCall();
+      await waitFor(()=>first.started && second.started && a.state.call?.status=='connecting');
+      await pause(120);
+      network(a,'none',4);
+      await waitFor(()=>a.core.internet.path==InternetPath.none);
+      newLinks();
+      first.connection(false);
+      await pause(650);
+      expect(a.state.call!.status,'connecting');
+      expect(left.started,false);
+      network(a,'mobile',5);
+      await waitFor(()=>right.opened && left.opened,10000);
+      await connected;
+      expect(a.state.call!.id,id);
+      expect(b.state.call!.id,id);
+      expect(a.state.call!.status,'active');
+      expect(b.state.call!.status,'active');
+      await speak(12);
+      a.core.hangUp();
+    });
+
     test('a failed WebRTC negotiation stops both peers', () async {
       right.reject = true;
       await a.core.startCall(b.id);

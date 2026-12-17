@@ -73,6 +73,7 @@ const defaultTiming = <String, int>{
   'smpBackground': 2000,
   'smpReview': 15000,
   'smpHandoff': 5000,
+  'smpReceiptCheck': 8000,
   'smpRetry': 120000,
   'localAck': 6000,
   'radioGrace': 3500,
@@ -430,9 +431,58 @@ abstract class _Base {
   },(id){
     if(!silentNow)notifier((title:contactOf(id)?.name??'',body:t('streamIncoming'),chatId:id));
   }, options:(peer)=> _filePeer(peer) && rtc.available(peer) ? rtc.options(peer) : null,
+     alertPhoto:(id){
+       if(!silentNow && chatOf(id)?['alerts']!='off'){
+         notifier((title:contactOf(id)?.name??'',body:t('notifPhoto'),chatId:id));
+       }
+     },
+     storePhoto: _storeChatPhoto,
      post:(peer,body)=>mobile._post(peer,body),
      createLink:(token)=>rtcFactory?.call() ?? AndroidRtcLink.file(token),
   );
+  // The transfer already authenticated every block. Save the normal image
+  // record directly instead of starting a second local mesh transmission.
+  Future<bool> _storeChatPhoto(TransferOffer offer, String mime, Uint8List bytes) async {
+    final peer = offer.peer;
+    final session = _delivery;
+    final mid = offer.incoming ? '$peer.${offer.id}' : offer.id;
+    bool valid() => !session.closed && identical(session, _delivery) &&
+        identical(documents.current, offer) && _filePeer(peer) &&
+        !unsent.contains(mid);
+    if (!valid() || bytes.isEmpty || bytes.length > maxFile ||
+        !offer.photo || !offer.internet || await db.hasMsg(mid)) {
+      return false;
+    }
+    final aid = hex(random(16));
+    final storage = db;
+    await storage.putBin('blobs', aid, bytes);
+    if (!valid()) {
+      await storage.del('blobs', aid);
+      return false;
+    }
+    final photo = addMsg({
+      'id': mid, 'chatId': peer, 'ts': now(),
+      'from': offer.incoming ? peer : 'me',
+      'status': offer.incoming ? 'received' : 'delivered',
+      'viaInternet': true,
+      'deliveryRoute': 'internet',
+      if (!offer.incoming) ...{
+        'total': 1, 'delivered': 1, 'undelivered': <String>[], 'progress': 1,
+      },
+      'att': {'attId': aid, 'kind': 'image', 'mime': mime,
+          'size': bytes.length, 'bytes': bytes},
+    });
+    try {
+      await storage.waitForMessage(mid);
+    } catch (_) {
+      state.msgs(peer)?.removeWhere((m)=>m.id == mid);
+      await storage.del('blobs', aid);
+      rethrow;
+    }
+    if (valid()) touchChat(peer, '', photo.ts, offer.incoming ? 1 : 0, 'image');
+    return true;
+  }
+
   final Map<String, int> timing;
   final CoreAudio audio;
   final RawStore? raw;

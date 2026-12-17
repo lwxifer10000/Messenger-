@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
+import 'package:ripplo/core/direct_document.dart';
+import 'package:ripplo/simplex/rtc.dart';
+import 'package:ripplo/util/byte_encoding.dart' show b64;
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/chat_document.dart';
 import 'package:ripplo/ui/components/location_sheet.dart';
@@ -11,6 +14,65 @@ import 'support/pump_screen.dart';
 void main() {
   setUpAll(setUpGoldens);
   setUp(() => locale.value = 'ro');
+  for (final large in [false, true]) {
+    testWidgets(
+      'photo auto-open requires a visible chat and bounded size large=$large',
+      (tester) async {
+        final docs = DirectDocuments(
+          (peer, n) => null,
+          (_, _, _) async {},
+          (_) {},
+          options: (_) => const RtcOptions.direct(),
+          storePhoto: (_, _, _) async => true,
+          post: (_, _) async {},
+        );
+        final commands = <String>[];
+        final bridge = tester.binding.defaultBinaryMessenger;
+        bridge.setMockMethodCallHandler(documentChannel, (call) async {
+          commands.add(call.method);
+          return false;
+        });
+        addTearDown(() {
+          docs.cancel(remote: true);
+          bridge.setMockMethodCallHandler(documentChannel, null);
+        });
+        docs.receiveInternet('a', {
+          't': 'rtcFile',
+          'k': 'invite',
+          'v': 1,
+          'photo': true,
+          'id': 'ab' * 16,
+          'name': 'poza.jpg',
+          'size': inlineFileMax + (large ? 1 : 0),
+          'key': b64(Uint8List(32)),
+          'ts': DateTime.now().millisecondsSinceEpoch,
+        });
+        var open = false;
+        await pumpScreen(
+          tester,
+          DirectFileBar(docs, 'a', canAutoReceive: () => open),
+          theme: Brightness.dark,
+        );
+        expect(commands, isEmpty);
+        expect(find.textContaining(t('photoOpenChat')), findsOneWidget);
+        open = true;
+        await pumpScreen(
+          tester,
+          DirectFileBar(docs, 'a', canAutoReceive: () => open),
+          theme: Brightness.dark,
+        );
+        await tester.pumpAndSettle();
+        if (large) {
+          expect(commands, isEmpty);
+          expect(find.text(t('photoLargeChat')), findsOneWidget);
+          await tester.tap(find.bySemanticsLabel(t('photoOpenChat')).first);
+          await tester.pumpAndSettle();
+        }
+        expect(commands, ['receivePhoto']);
+      },
+    );
+  }
+
   testWidgets('picker preserves binary data and handles cancellation', (
     tester,
   ) async {

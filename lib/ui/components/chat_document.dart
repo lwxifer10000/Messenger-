@@ -125,6 +125,7 @@ class ChatDocuments {
             documentName(item['name']),
             size,
             token,
+            photo: type.startsWith('image/'),
             preview: frame is Uint8List && frame.length <= 512 * 1024
                 ? frame
                 : null,
@@ -289,7 +290,13 @@ String transferTime(int seconds) {
 }
 
 class DirectFileBar extends StatelessWidget {
-  const DirectFileBar(this.documents, this.id, {super.key});
+  const DirectFileBar(
+    this.documents,
+    this.id, {
+    super.key,
+    this.canAutoReceive,
+  });
+  final bool Function()? canAutoReceive;
   final DirectDocuments documents;
   final String id;
   @override
@@ -299,7 +306,20 @@ class DirectFileBar extends StatelessWidget {
       final f = documents.current;
       if (f == null || f.peer != id) return const SizedBox.shrink();
       final c = context.rc;
+      if (f.inHistory && f.outcome != null) return const SizedBox.shrink();
       final ready = !f.started && f.outcome == null;
+      final showPhoto = ready && f.photo && f.incoming;
+      // Do not open an unsolicited peer-to-peer link for a background chat.
+      if (showPhoto && f.size <= inlineFileMax && canAutoReceive != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted &&
+              ModalRoute.isCurrentOf(context) != false &&
+              canAutoReceive!() &&
+              identical(documents.current, f)) {
+            documents.start(f);
+          }
+        });
+      }
       final playable =
           f.video &&
           ((!f.incoming && ready) ||
@@ -325,6 +345,8 @@ class DirectFileBar extends StatelessWidget {
           ? (f.done > 0
                 ? '${(100 * f.done / f.size).floor()}%'
                 : t(f.incoming ? 'documentConfirming' : 'documentPending'))
+          : f.photo
+          ? t(f.incoming ? 'photoOpenChat' : 'photoSendChat')
           : t(f.incoming ? 'streamIncoming' : 'streamPrompt');
       return Container(
         margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
@@ -340,7 +362,9 @@ class DirectFileBar extends StatelessWidget {
           children: [
             Row(
               children: [
-                if (f.video)
+                if (f.photo)
+                  Lucide(LucideIcons.picture, color: c.accent, size: 23)
+                else if (f.video)
                   Semantics(
                     button: playable,
                     label: playable ? t('play') : t('galleryVideo'),
@@ -416,7 +440,19 @@ class DirectFileBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (ready && f.video)
+                if (showPhoto) ...[
+                  if (f.size > inlineFileMax)
+                    RIconBtn(
+                      icon: LucideIcons.download,
+                      label: t('documentSave'),
+                      onTap: () => documents.start(f, exportOriginal: true),
+                    ),
+                  RIconBtn(
+                    icon: LucideIcons.picture,
+                    label: t('photoOpenChat'),
+                    onTap: () => documents.start(f),
+                  ),
+                ] else if (ready && f.video)
                   Pressable(
                     label: t(f.incoming ? 'documentSave' : 'send'),
                     onTap: () => documents.start(f),
@@ -448,6 +484,14 @@ class DirectFileBar extends StatelessWidget {
                 ),
               ],
             ),
+            if (showPhoto && f.size > inlineFileMax)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, right: 8),
+                child: Text(
+                  t('photoLargeChat'),
+                  style: TextStyle(fontSize: 13, color: c.text2),
+                ),
+              ),
             if (ready && f.internet)
               Padding(
                 padding: const EdgeInsets.only(top: 6, right: 8),

@@ -65,6 +65,7 @@ class _Call {
   bool videoCapable = false;
   bool hd = false;
   bool directCapable = false;
+  bool movingMedia = false;
   bool reopenVideo = false;
   int mediaAttempt = 0;
   final retiredOffers = <int>{};
@@ -169,10 +170,33 @@ class Calls {
     final c = _cur;
     if (c == null || !c.live || c.peer != peer || c.idB64 != id) return;
     c.discardPending();
-    c.media?.fail();
+    _moveMedia(c);
     c.reconnecting = true;
     c.video?.suspendForHandover();
     _set({'reconnecting': true, 'repairRtc': true, 'warn': ''});
+  }
+
+  // Retire the Android transport without sending an end-of-video signal
+  // into its replacement. Keep the same UI controller, keys and counters.
+  void _moveMedia(_Call c) {
+    final old = c.media;
+    if (old == null || c.movingMedia) return;
+    final id = old.offerId;
+    if (id != null && c.retiredOffers.length < 128) c.retiredOffers.add(id);
+    old.close();
+    c.movingMedia = true;
+    c.media = null;
+    c.video?.detachTransport();
+    _set({'directRtc':false,'mediaRoute':null,'viaTurn':null,
+      'uploadLimited':false,'videoStats':null,'videoProblem':null});
+  }
+
+  void transportReady(String peer, String id) {
+    final c = _cur;
+    if (c == null || !c.live || c.done || c.peer != peer || c.idB64 != id) return;
+    if (c.movingMedia && directConfig?.call(c.peer,c.node) != null) {
+      _prepareVideo(c,retry:true);
+    }
   }
 
   void transportFailed(String peer, String id) {
@@ -337,6 +361,12 @@ class Calls {
           event: (name, value) => _directEvent(c, name, value),
         );
       }
+      if (c.movingMedia && c.media != null && c.video != null) {
+        c.movingMedia = false;
+        c.video!.attachTransport(c.media!);
+        _set({'videoCapable':true,'videoProblem':null});
+        return;
+      }
       c.videoCapable = c.media != null;
     }
     if (c.videoCapable) {
@@ -381,6 +411,7 @@ class Calls {
         c.video?.directConnected();
         _set({
           'directRtc': true,
+          'repairRtc': false,
           'warn': '',
           'reconnecting': false,
           'stats': null,
@@ -411,6 +442,11 @@ class Calls {
         final old=c.media;
         final wasStarted=old?.started==true;
         final wasConnected=old?.connected==true;
+        if (wasConnected && data == 'ice' &&
+            (wifiRole(c.peer,c.idB64)!=null || state.call?['simplexCall']==true)) {
+          reconnectingRtc(c.peer,c.idB64);
+          return;
+        }
         final id=old?.offerId;
         if(id!=null && c.retiredOffers.length<128)c.retiredOffers.add(id);
         c.video?.close();
@@ -579,16 +615,29 @@ class Calls {
     final now = js.now();
     // A LAN neighbor can disappear briefly during network selection. Restore
     // the control when a permitted route returns, without starting capture.
-    if (c.reopenVideo && c.media == null && directConfig?.call(c.peer,c.node) != null) {
+    if (c.reopenVideo && !c.movingMedia && c.media == null && directConfig?.call(c.peer,c.node) != null) {
       _prepareVideo(c,retry:true);
       if (c.videoCapable) _set({'videoCapable':true,'videoProblem':null});
     }
+    final silence = now - c.lastRx;
+    // A native call uses authenticated control pulses, not the fallback
+    // audio packets. Its old route can still be listed after Wi-Fi is lost.
+    final repairing = silence < _t['recovery']! &&
+        recoverRtc?.call(c.peer,c.idB64,silence) == true;
+    if (repairing && state.call?['repairRtc'] != true) {
+      reconnectingRtc(c.peer,c.idB64);
+    }
+    if (!repairing && c.movingMedia) transportReady(c.peer,c.idB64);
     final media = c.media;
     if (media != null && !media.closed) {
       final config = directConfig?.call(c.peer, c.node);
       if (config == null ||
           config.lan != media.config.lan) {
-        media.fail();
+        if (wifiRole(c.peer,c.idB64)!=null || state.call?['simplexCall']==true) {
+          reconnectingRtc(c.peer,c.idB64);
+        } else {
+          media.fail();
+        }
       } else {
         media.tick();
       }
@@ -598,13 +647,6 @@ class Calls {
       if (state.call?['speaker'] != null) js.fire(speaker());
       _set({'videoLevel': 3, 'callMedium': path?.call(c.peer, c.node)?.medium});
       return;
-    }
-    final silence = now - c.lastRx;
-    final repairing =
-        silence < _t['recovery']! &&
-        recoverRtc?.call(c.peer, c.idB64, silence) == true;
-    if (repairing && state.call?['repairRtc'] != true) {
-      reconnectingRtc(c.peer, c.idB64);
     }
     // Android may leave a stale LAN neighbor visible for a few seconds.
     if (!repairing && silence >= 2000 && now >= c.preferRelayUntil) {

@@ -669,6 +669,44 @@ void main() {
   });
 
   test(
+    'mobile to Wi-Fi confirms a saved unread message even if first receipt upload fails',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final (a, b) = await pair(x, y);
+      path(a, 'mobile', 2);
+      a.mesh.offline = b.mesh.offline = true;
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+      }
+      await waitFor(
+        () =>
+            a.core.mobile.available(b.id) &&
+            a.state.neighbors.isEmpty &&
+            b.state.neighbors.isEmpty,
+      );
+      y.failUpload = true;
+      final m = await a.core.sendText(b.id, 'Fără deschiderea conversației');
+      await waitFor(() => y.submissions.containsValue('sndError'));
+      expect(m.status, isNot('delivered'));
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isTrue);
+      final key = 'smpReceipts/${b.id}/${a.id}/${m.id}';
+      expect(await b.core.db.get('kv', key), true);
+      b.mesh.emit('relayVisibility', {'background': true});
+      y.failUpload = false;
+      await waitFor(() => m.status == 'delivered', 4000);
+      expect(
+        b.state.chats.singleWhere((c) => c.id == a.id).unread,
+        greaterThan(0),
+      );
+      expect(await b.core.db.get('kv', key), isNull);
+      expect(b.state.msgs(a.id)!.where((v) => v.text == m.text), hasLength(1));
+      expect(y.frames, hasLength(1));
+    },
+  );
+
+  test(
     'Native activity wakes a background inbox before the maintenance tick',
     () async {
       final x = Mailbox(), y = Mailbox();
@@ -778,6 +816,30 @@ void main() {
     );
     return (a, b);
   }
+
+  test(
+    'a lost uploaded receipt is recovered without sending the text twice',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      final (a, b) = await cellular(x, y);
+      a.core.timing['smpReceiptCheck'] = 1200;
+      y.hold = true;
+      final m = await a.core.sendText(b.id, 'Recepție confirmată');
+      await waitFor(() => y.submissions.containsValue('sndSent'));
+      expect(m.status, isNot('delivered'));
+      y.hold = false;
+      await waitFor(() => m.status == 'delivered', 5000);
+      expect(y.frames.length, 2);
+      expect(
+        b.state.msgs(a.id)!.where((row) => row.text == m.text),
+        hasLength(1),
+      );
+      expect(
+        b.state.chats.singleWhere((c) => c.id == a.id).unread,
+        greaterThan(0),
+      );
+    },
+  );
 
   for (final failure in ['reject', 'stall']) {
     test('SimpleX $failure preserves the outbox until recovery', () async {

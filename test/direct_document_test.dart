@@ -83,6 +83,31 @@ void main() {
       'name': 'clip.mp4',
     };
     test(
+      'Internet photo offers use a private photo stream instead of a document',
+      () async {
+        files = DirectDocuments(
+          (peer, n) => null,
+          (_, _, _) async {},
+          (_) {},
+          options: (_) => const RtcOptions.direct(),
+          storePhoto: (_, _, _) async => true,
+        );
+        await select([
+          {
+            'token': 'source',
+            'size': 123456,
+            'type': 'image/jpeg',
+            'name': 'gallery.jpg',
+          },
+        ]);
+        expect(commands.single.arguments['stream'], true);
+        expect(files.current!.photo, true);
+        expect(files.current!.video, false);
+        expect(errors, isEmpty);
+      },
+    );
+
+    test(
       'mixed selection keeps small previews and streams exactly 2 GB',
       () async {
         await select([

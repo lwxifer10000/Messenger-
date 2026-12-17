@@ -55,6 +55,23 @@ extension _Internet on _Base {
         accepted = true;
         return;
       }
+      if (body['t'] == 'smpReceiptCheck') {
+        final mid = body['id'] as String;
+        final local = '$id.$mid';
+        await db.waitForMessage(local);
+        final row = await db.get('messages', local);
+        if (enabled() &&
+            !unsent.contains(local) &&
+            row is Map &&
+            row['from'] == id &&
+            row['status'] == 'received' &&
+            row['att'] == null &&
+            row['text'] is String) {
+          await mobile._ack(id, mid, lane);
+          accepted = true;
+        }
+        return;
+      }
       if (body['t'] == 'smpReceipt') {
         await mobile._delivered(id, body['id'] as String);
         accepted = true;
@@ -88,13 +105,14 @@ extension _Internet on _Base {
       await db.waitForMessage(local);
       final saved = await db.get('messages', local);
       accepted =
-          enabled() &&
+          !session.closed &&
+          mobile._known(id) &&
           saved is Map &&
           saved['status'] == 'received' &&
           saved['chatId'] == chat &&
           saved['from'] == id &&
           saved['text'] == text;
-      if (accepted) fire(mobile._ack(id, body['id'] as String, lane));
+      if (accepted) await mobile._ack(id, body['id'] as String, lane);
     });
     await queue;
     return accepted;

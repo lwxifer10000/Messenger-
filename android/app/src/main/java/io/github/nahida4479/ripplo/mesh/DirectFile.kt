@@ -197,7 +197,7 @@ internal class DirectFile(
         if (adaptive) runCatching { emit(frame(RECEIPT, size)) }
     }
 
-    fun receive(output: OutputStream) {
+    fun receive(output: OutputStream, commit: () -> Unit = {}) {
         var offset = 0L
         output.use {
             while (offset < size) {
@@ -230,6 +230,8 @@ internal class DirectFile(
                 if (offset < size) report(offset)
             }
         }
+        // A private chat photo also has to be committed to encrypted history.
+        commit()
         // The stream is now fully authenticated and closed. Losing a receipt
         // must never remove the user's completed document.
         report(offset)

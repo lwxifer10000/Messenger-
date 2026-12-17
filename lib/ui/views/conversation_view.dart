@@ -540,7 +540,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   void _refreshVisibility() {
-    if (mounted && (chat?.unread ?? 0) > 0) setState(() {});
+    if (mounted && ((chat?.unread ?? 0) > 0 || api.core.documents.current?.peer == id)) setState(() {});
   }
 
   bool get _canRead =>
@@ -1477,7 +1477,11 @@ class ChatViewState extends State<ChatView> {
         _header(context, c),
         if (banner != null) _banner(context, c, banner!),
         Expanded(child: _log(context, c)),
-        if(widget.live && Platform.isAndroid && !isGroup)DirectFileBar(api.core.documents,id),
+        if (widget.live && Platform.isAndroid && !isGroup)
+          DirectFileBar(api.core.documents, id, canAutoReceive: () =>
+              mounted && _historyReady && _canRead && !mediaLocked &&
+              contact?.conflict == false && contact?.verification != 'none' &&
+              st.call == null),
         if (!shortPanel && replyTo != null) _replyBar(context, c),
         if (!shortPanel && staged.isNotEmpty) _stagedRow(context, c),
         if (isGroup &&

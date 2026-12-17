@@ -20,7 +20,7 @@ class DirectFileTest {
         for (m in listOf("lora","mqtt","smp","mobile","")) assertFalse(DirectFile.allowed(123,m))
     }
 
-    private fun copy(input: InputStream, output: OutputStream, size: Long, corrupt: Boolean = false) {
+    private fun copy(input: InputStream, output: OutputStream, size: Long, corrupt: Boolean = false, commit: () -> Unit = {}) {
         lateinit var sender: DirectFile
         lateinit var receiver: DirectFile
         val key = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
@@ -32,7 +32,7 @@ class DirectFileTest {
             true
         }, { sent = it })
         receiver = DirectFile("peer",size,key,{ sender.enqueue(it);true },{})
-        val task = FutureTask<Unit> { try { receiver.receive(output) } catch (e: Exception) { receiver.abort(); throw e } }
+        val task = FutureTask<Unit> { try { receiver.receive(output,commit) } catch (e: Exception) { receiver.abort(); throw e } }
         Thread(task).apply { isDaemon=true;start() }
         try {
             sender.send(input)
@@ -46,6 +46,19 @@ class DirectFileTest {
         val out = ByteArrayOutputStream()
         copy(ByteArrayInputStream(data),out,data.size.toLong())
         assertArrayEquals(data,out.toByteArray())
+    }
+
+    @Test fun noReceiptUntilChatStorageSucceeds() {
+        val out = ByteArrayOutputStream()
+        var attempted = false
+        val attempt = runCatching {
+            copy(ByteArrayInputStream(ByteArray(31)), out, 31) {
+                attempted = out.size() == 31
+                throw java.io.IOException("storage full")
+            }
+        }
+        assertTrue(attempted)
+        assertTrue(attempt.isFailure)
     }
 
     @Test fun rejectsTamperingAndLengthMismatch() {

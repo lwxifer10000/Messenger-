@@ -96,7 +96,11 @@ class _Phone {
       state: state,
       recoverRtc: repair ? (_, _, ms) => ms >= 2000 : null,
       camera: video ? android ?? camera : null,
-      directConfig: config == null ? null : (_, _) => config,
+      directConfig: config == null
+          ? null
+          : (_, _) => path?.medium == 'mobile'
+                ? const DirectConfig(lan: false)
+                : config,
       supported: () => true,
       newAudio: () async => voice,
       hasNeighbor: (_, _) => path != null,
@@ -401,6 +405,73 @@ void main() {
       await end(tester);
     },
   );
+
+  for (final stopped in [false, true]) {
+    testWidgets(
+      'Android Wi-Fi to cellular preserves active camera unless stopped=$stopped',
+      (tester) async {
+        const channel = MethodChannel('messenger/directRtc');
+        const permission = MethodChannel('messenger/callVideo');
+        final bridge = tester.binding.defaultBinaryMessenger;
+        final commands = <MethodCall>[];
+        bridge.setMockMethodCallHandler(channel, (call) async {
+          commands.add(call);
+          return true;
+        });
+        bridge.setMockMethodCallHandler(permission, (_) async => true);
+        addTearDown(() {
+          bridge.setMockMethodCallHandler(channel, null);
+          bridge.setMockMethodCallHandler(permission, null);
+        });
+        a = _Phone(
+          android: AndroidCallCamera(),
+          config: const DirectConfig(lan: true),
+        );
+        await a.calls.start('b');
+        final id = a.signals.single['id'] as String;
+        await a.calls.onSignal('b', {
+          'k': 'accept',
+          'id': id,
+          'directRtc': 1,
+          'reopenVideo': 1,
+        });
+        final video = a.calls.video!;
+        video.toggle();
+        await tester.pump();
+        final old = video.media!;
+        await old.onNative(MethodCall('connected', {'token': id}));
+        await tester.pump();
+        video.switchCamera();
+        await tester.pump();
+        expect(a.state.call?['cameraOn'], true);
+        a.calls.reconnectingRtc('b', id);
+        expect(old.closed, true);
+        expect(a.state.call?['cameraPending'], true);
+        if (stopped) video.toggle();
+        a.path = (medium: 'mobile', kbps: 4000, rttMs: 50);
+        a.calls.transportReady('b', id);
+        await tester.pump();
+        final next = video.media!;
+        expect(a.calls.video, same(video));
+        expect(next.token, isNot(id));
+        expect(next.config.lan, isFalse);
+        expect(a.voice.stopped, isFalse);
+        expect(a.state.call?.id, id);
+        expect(next.started, !stopped);
+        await next.start();
+        await next.onNative(MethodCall('connected', {'token': next.token}));
+        await tester.pump();
+        final capture = commands.where(
+          (c) => c.method == 'camera' && c.arguments['token'] == next.token,
+        );
+        expect(capture.length, stopped ? 0 : 1);
+        if (!stopped) expect(capture.single.arguments['front'], false);
+        expect(a.state.call?['cameraOn'], !stopped);
+        expect(a.state.call?['repairRtc'], false);
+        await end(tester);
+      },
+    );
+  }
 
   testWidgets(
     'Wi-Fi retains a working video button after a failed media start',

@@ -57,7 +57,10 @@ class MobileFallback {
     _readyReply.remove(id);
     _lastSync = _lastProbeScan = 0;
     _core.state.touch();
-    if (!use) _core.rtc._cancel(id);
+    if (!use) {
+      _core.rtc._cancel(id);
+      await _dropReceipts(id);
+    }
     if (use) await sync();
   }
 
@@ -106,6 +109,8 @@ class MobileFallback {
   final _primaryHosts = <String, Set<String>>{};
   List<String>? _hosts;
   int _lastReview = 0;
+  final _askedReceipt = <(String, String)>{};
+  int _lastInbox = 0;
 
   int routeCount(String id) => selected(id) ? (_lanes[id]?.length ?? 0) : 0;
   bool _healthy(int lane) => (_penaltyUntil[lane] ?? 0) <= now();
@@ -322,6 +327,7 @@ class MobileFallback {
   Future<void> _restore(bool restored) async {
     if (!supported) return;
     if (restored) {
+      await _restoreReceipts(true);
       await _core.db.del('kv', _setting);
       for (final k in await _core.db.keysByPrefix('kv', _setting)) {
         await _core.db.del('kv', k);
@@ -339,6 +345,7 @@ class MobileFallback {
       }
       // Version 0.66.38 saved true for all contacts.
       _enabled = true;
+      await _restoreReceipts(false);
       _watch();
       fire(sync());
     }
@@ -399,6 +406,7 @@ class MobileFallback {
     _core.rtc._cancel();
     _enabled = false;
     _timer?.cancel();
+    await _dropReceipts();
     _ready.clear();
     _lastProbe.clear();
     _readyReply.clear();
@@ -435,6 +443,8 @@ class MobileFallback {
 
   Future<void> _forget(String id) async {
     _ready.remove(id);
+    _askedReceipt.removeWhere((k) => k.$1 == id);
+    await _dropReceipts(id);
     _slots.remove(id);
     _spares.remove(id);
     _lanes.remove(id);
@@ -465,6 +475,9 @@ class MobileFallback {
   void _network() {
     if (!enabled || _closed) return;
     _epoch++;
+    for (final r in _receipts.values) {
+      r.next = 0;
+    }
     _latency.clear();
     _samples.clear();
     _lastSync = 0;
@@ -535,6 +548,7 @@ class MobileFallback {
       final changed = _receiver == null ? await engine.changed() : _notified;
       _notified = false;
       if (!current() || offline) return;
+      _flushReceipts();
       final time = now();
       final sweep =
           _lastSync == 0 ||
@@ -546,7 +560,10 @@ class MobileFallback {
           sweep || time < _lastProbeScan || time - _lastProbeScan >= 2000;
       final review =
           time - _lastReview >= 1000 && _core.state.outbox.isNotEmpty;
-      if (review) _lastReview = time;
+      if (review) {
+        _lastReview = time;
+        _askedReceipt.removeWhere((k) => !_core.state.outbox.containsKey(k.$2));
+      }
       if (!probe && !changed && !review) return;
       if (probe) _lastProbeScan = time;
       for (final id
@@ -581,7 +598,14 @@ class MobileFallback {
           );
         }
       }
-      if (!current() || !(changed || sweep || review)) return;
+      // A missed isolate notification must not defer an unread message
+      // until the next foreground event or the full route maintenance sweep.
+      final checkInbox =
+          _background &&
+          _receiver != null &&
+          (time < _lastInbox || time - _lastInbox >= 4000);
+      if (!current() || !(changed || sweep || review || checkInbox)) return;
+      _lastInbox = time;
       if (sweep) _lastSync = time;
       final peers = await engine.contacts();
       if (!current()) return;
@@ -604,9 +628,7 @@ class MobileFallback {
         _ready[id] = open.first.id;
         if (!current()) return;
         if (fresh || sweep) fire(_reserve(id, open.first.id));
-        final retry = await _review(id, open.first.id, engine, time, sweep);
-        if (!current()) return;
-        if (fresh || sweep || retry) _core.resendFor(id);
+        if (fresh) _flushReceipts();
         if ((fresh || sweep) &&
             _core.unsends.any((u) => (u['to'] as List).contains(id))) {
           fire(_core.flushUnsends());
@@ -653,6 +675,11 @@ class MobileFallback {
             if (page.cursor < peer.latest) _lastSync = 0;
           }
         }
+        // Process received packets before potentially slow upload queries.
+        if (!current()) return;
+        final retry = await _review(id, open.first.id, engine, time, sweep);
+        if (!current()) return;
+        if (fresh || sweep || retry) _core.resendFor(id);
       }
       if (failed) {
         failed = false;
@@ -775,6 +802,20 @@ class MobileFallback {
       if (!available(id)) break;
       final at = _value(m, 'smpAt', id);
       final item = _value(m, 'smpItems', id);
+      // One bounded request can recover a lost return packet without
+      // re-sending the user's text, even after an older client was updated.
+      if (at != null &&
+          item == 0 &&
+          !m.unsent &&
+          !m.retryPaused &&
+          _core._canRelay(m) &&
+          (m.undelivered?.contains(id) ?? false) &&
+          time - at >= _core.tm('smpReceiptCheck') &&
+          time - at < 3600000 &&
+          _askedReceipt.length < 512 &&
+          _askedReceipt.add((id, m.id))) {
+        fire(_post(id, {'t': 'smpReceiptCheck', 'id': m.id}));
+      }
       if (at == null ||
           item == null ||
           item <= 0 ||
@@ -834,6 +875,7 @@ class MobileFallback {
     Map<String, Object?> body, {
     Msg? message,
     int? lane,
+    void Function(int via, int item)? submitted,
   }) async {
     final peer = _core.contactOf(id);
     if (peer == null || !available(id)) return;
@@ -865,6 +907,7 @@ class MobileFallback {
       }
     }
     if (item == null || via == null) throw const SxException('sxRequestFailed');
+    submitted?.call(via, item);
     if (message != null &&
         !message.unsent &&
         (message.undelivered?.contains(id) ?? false)) {
@@ -887,8 +930,111 @@ class MobileFallback {
     }
   }
 
-  Future<void> _ack(String id, String mid, int? lane) =>
-      _post(id, {'t': 'smpReceipt', 'id': mid}, lane: lane);
+  final _receipts = <(String, String), _SmpReceipt>{};
+  String get _receiptRoot => 'smpReceipts/${_core.me.id}';
+
+  // An enqueue is not proof of upload. Keep only the peer and message IDs in
+  // encrypted storage until SimpleX reports submission, including after restart.
+  Future<void> _restoreReceipts(bool reset) async {
+    for (final key in await _core.db.keysByPrefix('kv', _receiptRoot)) {
+      final parts = key.substring(_receiptRoot.length + 1).split('/');
+      if (reset ||
+          parts.length != 2 ||
+          !_known(parts[0]) ||
+          !_msgWireId(parts[1])) {
+        await _core.db.del('kv', key);
+        continue;
+      }
+      final row = await _core.db.get('messages', '${parts[0]}.${parts[1]}');
+      if (row is! Map ||
+          row['from'] != parts[0] ||
+          row['status'] != 'received') {
+        await _core.db.del('kv', key);
+        continue;
+      }
+      _receipts[(parts[0], parts[1])] = _SmpReceipt();
+    }
+  }
+
+  Future<void> _ack(String peer, String mid, int? lane) async {
+    if (_closed || !_known(peer)) return;
+    final k = (peer, mid);
+    if (_receipts.containsKey(k)) return;
+    final r = _SmpReceipt()
+      ..lane = lane
+      ..working = true;
+    _receipts[k] = r;
+    try {
+      await _core.db.put('kv', '$_receiptRoot/$peer/$mid', true);
+    } finally {
+      r.working = false;
+      _flushReceipts();
+    }
+  }
+
+  void _flushReceipts() {
+    if (!_allowed || offline) return;
+    var active = _receipts.values.where((r) => r.working).length;
+    for (final entry in _receipts.entries.toList()) {
+      if (active >= 4) break;
+      final r = entry.value;
+      if (r.working || !available(entry.key.$1) || now() < r.next) continue;
+      active++;
+      r.working = true;
+      fire(_sendReceipt(entry.key, r));
+    }
+  }
+
+  Future<void> _sendReceipt((String, String) k, _SmpReceipt r) async {
+    final (id, mid) = k;
+    bool current() => identical(_receipts[k], r) && available(id);
+    try {
+      if (r.item == null) {
+        await _post(
+          id,
+          {'t': 'smpReceipt', 'id': mid},
+          lane: r.lane,
+          submitted: (via, item) {
+            r.lane = via;
+            r.item = item;
+            r.sent = now();
+          },
+        );
+      }
+      if (!current() || r.item == null) return;
+      final status = await _client!
+          .submission(r.lane!, r.item!)
+          .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
+      if (!current()) return;
+      if (status == 'sndSent' || status == 'sndRcvd') {
+        await _core.db.del('kv', '$_receiptRoot/$id/$mid');
+        if (identical(_receipts[k], r)) _receipts.remove(k);
+        return;
+      }
+      if (!status.startsWith('sndError') &&
+          now() - r.sent < _core.tm('smpHandoff')) {
+        r.next = now() + 400;
+        return;
+      }
+    } catch (_) {
+      // A stale connection must not consume the receipt or block the inbox.
+    } finally {
+      r.working = false;
+    }
+    if (!current()) return;
+    final previous = r.lane;
+    r.item = null;
+    r.lane = _routes(id).where((n) => n != previous && _healthy(n)).firstOrNull;
+    r.next = now() + min(60000, 500 * (1 << min(r.failures++, 7)));
+  }
+
+  Future<void> _dropReceipts([String? peer]) async {
+    for (final k in _receipts.keys.toList()) {
+      if (peer != null && k.$1 != peer) continue;
+      _receipts.remove(k);
+      await _core.db.del('kv', '$_receiptRoot/${k.$1}/${k.$2}');
+    }
+  }
 
   Future<void> _delivered(String id, String mid) async {
     final m = _core.state.outbox[mid];
@@ -903,6 +1049,7 @@ class MobileFallback {
     if (via != null && sentAt != null) _confirmed(id, via, sentAt);
     m.undelivered = m.undelivered!.where((x) => x != id).toList();
     m.delivered = m.total - m.undelivered!.length;
+    _askedReceipt.remove((id, mid));
     m['deliveryRoute'] = 'smp';
     m['viaInternet'] = true;
     if (m.undelivered!.isEmpty) {
@@ -914,4 +1061,10 @@ class MobileFallback {
     await _core.persistMsg(m);
     _core.state.touch();
   }
+}
+
+class _SmpReceipt {
+  int? lane, item;
+  int next = 0, sent = 0, failures = 0;
+  bool working = false;
 }

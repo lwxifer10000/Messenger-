@@ -226,7 +226,25 @@ class CallVideo {
     this.medium,
   });
 
-  final DirectCall? media;
+  DirectCall? media;
+
+  // Keep the user's existing request and selected lens across a transport
+  // change, never across hangup, camera-off, PiP dismissal or a new call.
+  void detachTransport() {
+    if (_closed || media == null) return;
+    generation++;
+    _enabled = false;
+    local.value = null;
+    _clearRemote();
+    _framesIn = _framesOut = sentFps = receivedFps = 0;
+    update({'cameraOn': false, 'cameraPending': _requested});
+  }
+
+  void attachTransport(DirectCall next) {
+    if (_closed || media?.closed != true) return;
+    media = next;
+    if (_requested && !_audioOnly) unawaited(next.start());
+  }
   final String Function()? medium;
   // The Android texture refreshes itself. Rebuild Flutter only for a new
   // surface, geometry or orientation, not on every high-rate picture.
