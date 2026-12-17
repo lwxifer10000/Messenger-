@@ -237,6 +237,7 @@ abstract class _Base {
     final Object alerts = mesh;
     calls = Calls(
       beforeMedia: (peer, id) => rtc._wait(peer, id),
+      recoverRtc: (peer, id, silence) => rtc._recover(peer, id, silence),
       onFinished: (peer, id) => rtc._finish(peer, id),
       relayAlert: alerts is RelayCallAlerts && alerts.supportsRelayAlerts
           ? (peer, id, phase) {

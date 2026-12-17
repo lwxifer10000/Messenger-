@@ -19,6 +19,10 @@ class _RtcSession {
   final bool caller;
   RtcLink? link;
   bool connected = false, answered = false;
+  bool resumable = false;
+  int revision = 0, generation = -1;
+  Stopwatch? lastAttempt;
+
   final ready = Completer<bool>();
 }
 
@@ -191,6 +195,109 @@ class SimplexCalls {
     }
   }
 
+  // Recovery is negotiated by both devices and confined to the active
+  // call. Keep the existing frame key, sequence counters and audio engine.
+  bool _canResume(_RtcSession s) {
+    final call = _core.state.call;
+    return s.resumable &&
+        identical(s, _session) &&
+        active(s.peer) &&
+        call?.id == s.id &&
+        call?.status == 'active';
+  }
+
+  void _failed(_RtcSession s, RtcLink link) {
+    if (!identical(_session, s) || !identical(link, s.link)) return;
+    s.connected = false;
+    if (!_canResume(s)) {
+      _core.calls.transportFailed(s.peer, s.id);
+      return;
+    }
+    s.link = null;
+    fire(link.close());
+    _core.calls.reconnectingRtc(s.peer, s.id);
+  }
+
+  // Invoked by the existing call timer. Android can change network
+  // generations without losing audio. Do not disturb a flowing stream.
+  bool _recover(String peer, String id, int silenceMs) {
+    final s = _session;
+    if (s == null || s.peer != peer || s.id != id || !_canResume(s)) {
+      return false;
+    }
+    final changed = _core.internet.generation != s.generation;
+    if (s.connected && silenceMs < 2000) return false;
+    if (s.connected && silenceMs < (changed ? 3000 : 6000)) return true;
+    if (!available(peer)) return true;
+    if (s.caller) {
+      // Only the original recipient generates SDP offers. This avoids
+      // competing offers if both radios switch at the same time.
+      if ((s.lastAttempt?.elapsedMilliseconds ?? 4000) >= 4000) {
+        s.lastAttempt = Stopwatch()..start();
+        fire(_post(peer, {'id': id, 'k': 'resumeRequest', 'rev': s.revision}));
+      }
+    } else {
+      _offerResume(s);
+    }
+    return true;
+  }
+
+  void _offerResume(_RtcSession s) {
+    if (s.caller || !_canResume(s) || !available(s.peer)) return;
+    // Allow time for ICE gathering and an SMP round trip before retrying.
+    if ((s.lastAttempt?.elapsedMilliseconds ?? 12000) < 12000) return;
+    _replaceLink(s, s.revision + 1, null);
+  }
+
+  void _replaceLink(_RtcSession s, int revision, String? offer) {
+    final old = s.link;
+    s.link = null;
+    s.connected = s.answered = false;
+    s.revision = revision;
+    s.lastAttempt = Stopwatch()..start();
+    _core.calls.reconnectingRtc(s.peer, s.id);
+    if (old != null) fire(old.close());
+    fire(
+      _negotiate(s, offer, {
+        'id': s.id,
+        'k': offer == null ? 'resumeOffer' : 'resumeAnswer',
+        'rev': revision,
+      }),
+    );
+  }
+
+  void _resumeSignal(_RtcSession s, Map<String, dynamic> msg) {
+    final rev = msg['rev'];
+    if (!_canResume(s) || rev is! int || rev < 0 || rev > 0x7fffffff) return;
+    switch (msg['k']) {
+      case 'resumeRequest':
+        if (rev == s.revision) _offerResume(s);
+      case 'resumeOffer':
+        if (!s.caller || rev <= s.revision || !validRtcSdp(msg['sdp'])) return;
+        _replaceLink(s, rev, msg['sdp']);
+      case 'resumeAnswer':
+        if (s.caller ||
+            rev == 0 ||
+            rev != s.revision ||
+            s.answered ||
+            s.link == null ||
+            !validRtcSdp(msg['sdp'])) {
+          return;
+        }
+        fire(_applyAnswer(s, msg['sdp']));
+    }
+  }
+
+  Future<void> _applyAnswer(_RtcSession s, String description) async {
+    final link = s.link!;
+    s.answered = true;
+    try {
+      await link.answer(description);
+    } catch (_) {
+      _failed(s, link);
+    }
+  }
+
   // The receiving phone makes the SDP offer only when its user answers.
   Future<bool> _negotiate(
     _RtcSession s,
@@ -201,7 +308,9 @@ class SimplexCalls {
       return false;
     }
     final link = s.link = _create!();
-    bool current() => identical(s, _session) && active(s.peer);
+    s.generation = _core.internet.generation;
+    bool current() =>
+        identical(s, _session) && identical(s.link, link) && active(s.peer);
     try {
       final sdp = await link.start(
         _options[s.peer]!,
@@ -225,7 +334,7 @@ class SimplexCalls {
           if (!current()) return;
           s.connected = open;
           if (!s.ready.isCompleted) s.ready.complete(open);
-          if (!open) _core.calls.transportFailed(s.peer, s.id);
+          if (!open) _failed(s, link);
         },
       );
       if (current() &&
@@ -236,7 +345,7 @@ class SimplexCalls {
     } catch (_) {
       // Keep local SDP, ICE server details and credentials out of diagnostics.
     }
-    if (current()) _core.calls.transportFailed(s.peer, s.id);
+    if (current()) _failed(s, link);
     return false;
   }
 
@@ -249,7 +358,10 @@ class SimplexCalls {
     }
     final s = _session;
     if (s == null || s.peer != peer || s.id != id) return false;
-    if (msg['k'] == 'accept') return _negotiate(s, null, msg);
+    if (msg['k'] == 'offer') return _post(peer, {...msg, 'resume': 1});
+    if (msg['k'] == 'accept') {
+      return _negotiate(s, null, {...msg, if (s.resumable) 'resume': 1});
+    }
     return _post(peer, msg);
   }
 
@@ -282,7 +394,16 @@ class SimplexCalls {
       return;
     }
     if (id.length > 16 ||
-        !const {'offer', 'accept', 'answer', 'end', 'decline'}.contains(kind)) {
+        !const {
+          'offer',
+          'accept',
+          'answer',
+          'end',
+          'decline',
+          'resumeRequest',
+          'resumeOffer',
+          'resumeAnswer',
+        }.contains(kind)) {
       return;
     }
     try {
@@ -304,7 +425,7 @@ class SimplexCalls {
         }
         return;
       }
-      _session = _RtcSession(peer, id, false);
+      _session = _RtcSession(peer, id, false)..resumable = msg['resume'] == 1;
       await _core.calls.onSignal(peer, msg, viaRelay: true);
       if (_core.state.call?.id != id || _core.state.call?.status != 'ringing') {
         _finish(peer, id);
@@ -315,23 +436,32 @@ class SimplexCalls {
     }
     if (kind == 'end' || kind == 'decline') _remember(peer, id);
     if (s == null || s.peer != peer || s.id != id) return;
+    if (kind == 'resumeRequest' ||
+        kind == 'resumeOffer' ||
+        kind == 'resumeAnswer') {
+      _resumeSignal(s, msg);
+      return;
+    }
     if (kind == 'accept') {
-      if (!s.caller || s.link != null || !validRtcSdp(msg['sdp'])) return;
+      if (!s.caller ||
+          s.revision != 0 ||
+          s.ready.isCompleted ||
+          s.link != null ||
+          !validRtcSdp(msg['sdp'])) {
+        return;
+      }
+      s.resumable = msg['resume'] == 1;
       fire(_negotiate(s, msg['sdp'], {'id': id, 'k': 'answer'}));
       fire(_core.calls.onSignal(peer, msg, viaRelay: true));
     } else if (kind == 'answer') {
       if (s.caller ||
+          s.revision != 0 ||
           s.link == null ||
           s.answered ||
           !validRtcSdp(msg['sdp'])) {
         return;
       }
-      s.answered = true;
-      try {
-        await s.link!.answer(msg['sdp']);
-      } catch (_) {
-        _core.calls.transportFailed(peer, id);
-      }
+      await _applyAnswer(s, msg['sdp']);
     } else {
       await _core.calls.onSignal(peer, msg, viaRelay: true);
     }

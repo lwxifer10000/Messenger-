@@ -80,9 +80,10 @@ const _slow = (medium: 'wifi-aware', kbps: 850, rttMs: 170);
 const _ble = (medium: 'ble', kbps: 130, rttMs: 120);
 
 class _Phone {
-  _Phone({bool video = true}) {
+  _Phone({bool video = true, bool repair = false}) {
     calls = Calls(
       state: state,
+      recoverRtc: repair ? (_, _, ms) => ms >= 2000 : null,
       camera: video ? camera : null,
       supported: () => true,
       newAudio: () async => voice,
@@ -439,6 +440,23 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('WebRTC recovery is bounded by the last authenticated audio', (
+    tester,
+  ) async {
+    a = _Phone(repair: true);
+    await a.connect(b);
+    b.voice.speak();
+    await tester.pump();
+    await a.calls.onMedia(b.sent.single, 'b');
+    await tick(tester, 20);
+    expect(a.state.call?.status, 'active');
+    expect(a.state.call?['repairRtc'], true);
+    await a.calls.onMedia(b.sent.single, 'b');
+    await tick(tester, 10);
+    expect(a.state.call?.reason, 'lost');
+    await end(tester);
+  });
+
   testWidgets('only fresh authenticated voice restores the original call', (
     tester,
   ) async {
@@ -611,6 +629,41 @@ void main() {
     },
   );
   for (final video in [false, true]) {
+    testWidgets('recovery label fits a narrow active call, video=$video', (
+      tester,
+    ) async {
+      if (!video) b = _Phone(video: false);
+      await a.connect(b);
+      a.state.call!['simplexCall'] = true;
+      a.calls.reconnectingRtc('b', a.state.call!.id!);
+      await pumpScreen(
+        tester,
+        CallOverlay(
+          state: a.state,
+          video: a.calls.video,
+          onRing: (_) {},
+          onKeepAwake: (_) {},
+        ),
+        theme: video ? Brightness.dark : Brightness.light,
+        settle: false,
+      );
+      tester.view.physicalSize = const Size(640, 1300);
+      await tester.pump();
+      expect(find.text(t('callRtcRecovery')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      b.voice.speak();
+      await tester.pump();
+      await a.calls.onMedia(b.sent.single, 'b');
+      expect(a.state.call?['repairRtc'], false);
+      // The state batches its listener notification in a microtask.
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(t('callRtcRecovery')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await end(tester);
+    });
+  }
+  for (final video in [false, true]) {
     testWidgets(
       'PiP keeps a private compact surface until Android restores it, video=$video',
       (tester) async {
@@ -645,7 +698,9 @@ void main() {
         expect(actions, contains('enter'));
         expect(callInPip.value, true);
         tester.view.physicalSize = const Size(340, 340);
+        a.calls.reconnectingRtc('b', a.state.call!.id!);
         await tester.pump();
+        expect(find.bySemanticsLabel(t('callRtcRecovery')), findsOneWidget);
         expect(tester.takeException(), isNull);
         final id = a.state.call!.id;
         a.calls.hangup();

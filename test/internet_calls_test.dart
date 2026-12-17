@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' as convert;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -28,6 +29,7 @@ class _LoopRtc implements RtcLink {
   late void Function(Uint8List) receive;
   late void Function(bool) connection;
   bool started = false, closed = false, reject = false, opened = false;
+  RtcOptions? options;
   final sent = <Uint8List>[];
   static const sdp =
       'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 127.0.0.1 10001 typ host\r\n';
@@ -39,6 +41,7 @@ class _LoopRtc implements RtcLink {
     void Function(Uint8List) packet,
     void Function(bool) state,
   ) async {
+    options = config;
     started = true;
     receive = packet;
     connection = state;
@@ -420,6 +423,168 @@ void main() {
 
     int alerts() => (b.mesh as _AlertMesh).alerts
         .where((entry) => entry.$3 == 'ringing').length;
+
+    void newLinks() {
+      left = _LoopRtc();
+      right = _LoopRtc();
+      left.other = right;
+      right.other = left;
+    }
+
+    Future<void> speak(int n) async {
+      voiceA.say(n);
+      voiceB.say(n + 1);
+      await waitFor(() => voiceA.played.contains(n + 1) &&
+          voiceB.played.contains(n), 5000);
+    }
+
+    test('live handover restores encrypted audio and video in the same call', () async {
+      network(b, 'wifi', 3);
+      await waitFor(() => b.core.internet.path == InternetPath.wifi &&
+          b.core.rtc.available(a.id), 15000);
+      await call();
+      await speak(20);
+      final id = a.state.call!.id;
+      final since = a.state.call!.startedAt;
+      final previous = left, other = right;
+      a.core.calls.video!.toggle();
+      b.core.calls.video!.toggle();
+      await waitFor(() => a.core.calls.video!.remote.value != null &&
+          b.core.calls.video!.remote.value != null);
+      newLinks();
+      network(b, 'mobile', 4);
+      other.connection(false);
+      expect(b.state.call!['repairRtc'], true);
+      await waitFor(() => left.started && right.started &&
+          a.core.rtc.connected && b.core.rtc.connected, 20000);
+      expect(previous.closed && other.closed, true);
+      // A stale event from either retired channel must not close the new one.
+      previous.connection(false);
+      other.connection(false);
+      expect(a.core.rtc.connected && b.core.rtc.connected, true);
+      await speak(30);
+      await waitFor(() => a.core.calls.video!.remote.value != null &&
+          b.core.calls.video!.remote.value != null &&
+          left.sent.any((p) => p.first == 4) &&
+          right.sent.any((p) => p.first == 4), 5000);
+      expect(a.state.call!.id, id);
+      expect(b.state.call!.id, id);
+      expect(a.state.call!.startedAt, since);
+      expect(a.state.call!['reconnecting'], false);
+      expect(b.state.call!['repairRtc'], false);
+      expect(cameraA.starts, 1);
+      expect(cameraB.starts, 1);
+      expect(alerts(), 1);
+      expect(bus.dials, 0);
+      a.core.hangUp();
+      await waitFor(() => b.state.call?.status == 'ended');
+    });
+
+    test('both links can fail together without changing TURN or mute', () async {
+      final cfg = RtcOptions.turn('turn.example:5349', 'user', 'test');
+      await a.core.rtc.configure(b.id, cfg);
+      await b.core.rtc.configure(a.id, cfg);
+      await call();
+      await speak(10);
+      final id = a.state.call!.id;
+      a.core.setMuted(true);
+      final oldA = left, oldB = right;
+      newLinks();
+      network(a, 'wifi', 3);
+      network(b, 'wifi', 3);
+      oldA.connection(false);
+      oldB.connection(false);
+      await waitFor(() => left.started && right.started &&
+          a.core.rtc.connected && b.core.rtc.connected, 6000);
+      expect(left.options, same(cfg));
+      expect(right.options, same(cfg));
+      expect(a.state.call!.muted, true);
+      expect(a.state.call!.id, id);
+      expect(alerts(), 1);
+      expect(a.state.call!['repairRtc'], true);
+      voiceB.say(40);
+      await waitFor(() => voiceA.played.contains(40));
+      expect(a.state.call!['repairRtc'], false);
+    });
+
+    test('caller requests repair after offline interval and camera stays off', () async {
+      await call();
+      await speak(10);
+      a.core.calls.video!.toggle();
+      await waitFor(() => a.state.call!['cameraOn'] == true);
+      final oldA = left;
+      newLinks();
+      network(a, 'none', 3);
+      await waitFor(() => a.core.internet.path == InternetPath.none);
+      oldA.connection(false);
+      a.core.calls.video!.toggle();
+      await pause(1200);
+      expect(left.started || right.started, false);
+      network(a, 'wifi', 4);
+      await waitFor(() => left.started && right.started &&
+          a.core.rtc.connected && b.core.rtc.connected, 6000);
+      await speak(33);
+      expect(a.state.call!['cameraOn'], false);
+      expect(cameraA.starts, 1);
+      expect(cameraA.stops, 1);
+      expect(alerts(), 1);
+    });
+
+    test('a healthy path change keeps the working channel', () async {
+      await call();
+      final oldA = left;
+      newLinks();
+      network(a, 'wifi', 3);
+      for (int n = 0; n < 7; n++) {
+        await speak(50 + n);
+        await pause(500);
+      }
+      expect(left.started || right.started, false);
+      expect(oldA.closed, false);
+      expect(a.state.call?.status, 'active');
+    });
+
+    test('silent channel after switching networks triggers one repair', () async {
+      await call();
+      await speak(70);
+      newLinks();
+      network(a, 'wifi', 3);
+      await waitFor(() => left.started && right.started &&
+          a.core.rtc.connected && b.core.rtc.connected, 7500);
+      await speak(72);
+      expect(alerts(), 1);
+      expect(a.state.call?['repairRtc'], false);
+    });
+
+    test('hangup during repair cancels late responses and does not ring', () async {
+      await call();
+      final old = left;
+      newLinks();
+      old.connection(false);
+      y.slow = true;
+      await waitFor(() => right.started);
+      a.core.hangUp();
+      await waitFor(() => b.state.call == null && a.state.call == null);
+      await pause(1500);
+      expect(left.started, false);
+      expect(right.closed, true);
+      expect(alerts(), 1);
+      expect(a.core.rtc.owns(b.id) || b.core.rtc.owns(a.id), false);
+    });
+
+    test('a legacy peer retains the original link failure behavior', () async {
+      b.mesh.sealHook = (tag, bytes) {
+        final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;
+        msg.remove('resume');
+        return b.mesh.sig.signalSeal(tag, Uint8List.fromList(
+            convert.utf8.encode(convert.jsonEncode(msg))));
+      };
+      await call();
+      left.connection(false);
+      expect(a.state.call?.reason, 'lost');
+      expect(a.core.rtc.owns(b.id), false);
+      expect(alerts(), 1);
+    });
 
     test('dual routes prefer a confirmed SimpleX peer and ring once', () async {
       await bothRoutes();

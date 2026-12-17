@@ -15,6 +15,7 @@ import 'call_video.dart';
 const _defaultTiming = <String, int>{
   'ring': 45000,
   'silence': 15000,
+  'recovery': 30000,
   'first': 30000,
   'hold': 2500,
   'stale': 120000,
@@ -93,6 +94,7 @@ class Calls {
     this.onStall,
     this.relayAlert,
     this.beforeMedia,
+    this.recoverRtc,
     this.onFinished,
     this.path,
     Map<String, int> timing = const {},
@@ -111,6 +113,16 @@ class Calls {
   _Call? _cur;
   final Future<bool> Function(String peer, String id)? beforeMedia;
   final void Function(String peer, String id)? onFinished;
+  final bool Function(String peer, String id, int silenceMs)? recoverRtc;
+
+  void reconnectingRtc(String peer, String id) {
+    final c = _cur;
+    if (c == null || !c.live || c.peer != peer || c.idB64 != id) return;
+    c.reconnecting = true;
+    c.video?.suspendForHandover();
+    _set({'reconnecting': true, 'repairRtc': true, 'warn': ''});
+  }
+
   void transportFailed(String peer, String id) {
     final c = _cur;
     if (c != null && c.peer == peer && c.idB64 == id && !c.done) {
@@ -363,14 +375,26 @@ class Calls {
   void _tick(_Call c) {
     if (!c.live) return;
     final now = js.now();
+    final silence = now - c.lastRx;
+    final repairing =
+        silence < _t['recovery']! &&
+        recoverRtc?.call(c.peer, c.idB64, silence) == true;
+    if (repairing && state.call?['repairRtc'] != true) {
+      reconnectingRtc(c.peer, c.idB64);
+    }
     // Android may leave a stale LAN neighbor visible for a few seconds.
-    if (now - c.lastRx >= 2000 && now >= c.preferRelayUntil) {
+    if (!repairing && silence >= 2000 && now >= c.preferRelayUntil) {
       if (_internetPath(c) != null) onStall?.call(c.peer);
       c.preferRelayUntil = now + 6000;
     }
     final present = hasNeighbor(c.peer, c.node);
     if (!present && c.goneAt == 0) c.goneAt = now;
-    if (now - c.lastRx >= (c.heard ? _t['silence']! : _t['first']!) ||
+    if (silence >=
+            (repairing
+                ? _t['recovery']!
+                : c.heard
+                ? _t['silence']!
+                : _t['first']!) ||
         c.goneAt != 0 && now - c.goneAt >= _t['gone']!) {
       _finish(c, 'lost', 'end');
       return;
@@ -638,7 +662,7 @@ class Calls {
     final now = js.now();
     if (c.heard) {
       final missing = opened.seq - c.lastSeq - 1;
-      c.lost += missing;
+      if (state.call?['repairRtc'] != true) c.lost += missing;
       final Object? audio = c.audio;
       if (relayPeer != null &&
           missing == 1 &&
@@ -657,7 +681,18 @@ class Calls {
     c.goneAt = 0;
     if (c.reconnecting) {
       c.reconnecting = false;
-      _set({'reconnecting': false});
+      final repaired = state.call?['repairRtc'] == true;
+      if (repaired) {
+        c.slowTicks = 0;
+        c.lost = 0;
+        // Restore a small video stream before ramping back up normally.
+        if (c.video != null && _quality(c).level > 0) c.video!.tick(1);
+      }
+      _set({
+        'reconnecting': false,
+        'repairRtc': false,
+        if (repaired && c.video != null) 'videoLevel': c.video!.level,
+      });
     }
     if (node != null && node.isNotEmpty) c.node = node;
     c.audio!.play(frames);

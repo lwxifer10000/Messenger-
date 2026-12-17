@@ -205,10 +205,21 @@ class _CallOverlayState extends State<CallOverlay> {
                       color: const Color(0xFFFFFFFF),
                     ),
                     const SizedBox(width: 4),
-                    _CallClock(
-                      call,
-                      const TextStyle(fontSize: 12, color: Color(0xFFFFFFFF)),
-                    ),
+                    if (call['reconnecting'] == true)
+                      Semantics(
+                        liveRegion: true,
+                        label: t(_recoveryLabel(call)),
+                        child: const Lucide(
+                          LucideIcons.refreshCw,
+                          size: 15,
+                          color: Color(0xFFFFFFFF),
+                        ),
+                      )
+                    else
+                      _CallClock(
+                        call,
+                        const TextStyle(fontSize: 12, color: Color(0xFFFFFFFF)),
+                      ),
                   ],
                 ),
               ),
@@ -312,6 +323,10 @@ class _CallOverlayState extends State<CallOverlay> {
     }
   }
 
+  String _recoveryLabel(CallInfo call) => call['repairRtc'] == true
+      ? 'callRtcRecovery'
+      : 'callReconnecting';
+
   String _status(CallInfo c) {
     if (c.status == 'ended') return t('call_${c.reason}');
     if (c['checkingRoute'] == true) return t('callCheckingRoute');
@@ -362,6 +377,7 @@ class _CallOverlayState extends State<CallOverlay> {
       final pad = MediaQuery.paddingOf(context);
       final body = RipploText.body;
       final grey = rs(context, body.copyWith(fontSize: 16), rc.text2);
+      final recovery = _recoveryLabel(c);
       final mqtt = c['mqttCall'] == true || c['relayOffer'] == true;
       final route = c['simplexCall'] == true
           ? 'SimpleX · WebRTC'
@@ -397,7 +413,7 @@ class _CallOverlayState extends State<CallOverlay> {
         final cameraOn = c['cameraOn'] == true;
         final requested = cameraOn || c['cameraPending'] == true;
         final warning = c['reconnecting'] == true
-            ? 'callReconnecting'
+            ? recovery
             : c['videoProblem'] as String? ??
                   (warn != null && warn != '' && warn != false
                       ? 'callWarn_$warn'
@@ -745,7 +761,11 @@ class _CallOverlayState extends State<CallOverlay> {
                             -1,
                             child: c.status == 'active'
                                 ? c['reconnecting'] == true
-                                      ? Text(t('callReconnecting'), style: grey)
+                                      ? Text(
+                                          t(recovery),
+                                          style: grey,
+                                          textAlign: TextAlign.center,
+                                        )
                                       : _CallClock(c, grey)
                                 : Text(_status(c), style: grey),
                           ),

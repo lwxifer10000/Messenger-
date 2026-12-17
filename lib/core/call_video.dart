@@ -192,10 +192,31 @@ class CallVideo {
   bool _closed = false;
   bool _requested = false;
 
+  // Pause only a camera already running in this call. Stopping it (including
+  // lifecycle and privacy actions) invalidates the loop and the pending frame.
+  Completer<void>? _handover;
+  int _streamEpoch = 0;
+
+  void suspendForHandover() {
+    if (_closed) return;
+    remote.value = null;
+    if (!_enabled || _handover != null) return;
+    _streamEpoch++;
+    _handover = Completer<void>();
+  }
+
+  void _releaseHandover() {
+    _handover?.complete();
+    _handover = null;
+  }
+
   void tick(int quality) {
     _syncRoute();
     level = quality;
-    if (level == 0 && _requested) stop(problem: 'callVideoNetwork');
+    if (level > 0) _releaseHandover();
+    if (level == 0 && _requested && _handover == null) {
+      stop(problem: 'callVideoNetwork');
+    }
     if (level == 0 || js.now() - _lastRx >= 3000) remote.value = null;
   }
 
@@ -262,6 +283,12 @@ class CallVideo {
       if (token != generation) return;
       update({'cameraOn': true, 'cameraPending': false});
       while (token == generation) {
+        final paused = _handover;
+        if (paused != null) {
+          await paused.future;
+          continue;
+        }
+        final epoch = _streamEpoch;
         final quality = captureLevel;
         if (quality == 0) {
           stop(problem: 'callVideoNetwork');
@@ -272,6 +299,7 @@ class CallVideo {
             .next(quality)
             .timeout(const Duration(seconds: 5));
         if (token != generation) return;
+        if (epoch != _streamEpoch) continue;
         if (frame == null) throw StateError('camera');
         if (isVideoImage(frame) && captureLevel >= quality) {
           local.value = frame;
@@ -307,6 +335,7 @@ class CallVideo {
     if (!_requested) return;
     _requested = false;
     generation++;
+    _releaseHandover();
     local.value = null;
     resolution.value = null;
     if (_enabled) {
