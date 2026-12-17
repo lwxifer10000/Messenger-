@@ -66,6 +66,7 @@ class _Call {
   int outQuiet = 0;
   int lastRecv = 0;
   bool fellBack = false;
+  bool relayRinging = false;
   String? node;
   int goneAt = 0;
   int preferRelayUntil = 0;
@@ -85,6 +86,7 @@ class Calls {
     this.camera,
     this.sendVideo,
     this.onStall,
+    this.relayAlert,
     this.path,
     Map<String, int> timing = const {},
   }) : _t = {..._defaultTiming, ...timing};
@@ -102,6 +104,26 @@ class Calls {
   _Call? _cur;
   final CallCamera? camera;
   final void Function(String peer)? onStall;
+  final void Function(String peer, String id, String phase)? relayAlert;
+
+  void _stopAlert(_Call c, String phase) {
+    if (!c.relayRinging) return;
+    c.relayRinging = false;
+    relayAlert?.call(c.peer, c.idB64, phase);
+  }
+
+  void declineRelay(Object? peer, Object? id) {
+    final c = _cur;
+    if (c == null ||
+        !c.relayRinging ||
+        !_ringing ||
+        c.peer != peer ||
+        c.idB64 != id) {
+      return;
+    }
+    hangup();
+  }
+
   final Future<bool> Function(String peer, Uint8List packet, String? node)?
   sendVideo;
   final CallPath? Function(String peer, String? node)? path;
@@ -128,6 +150,7 @@ class Calls {
   void _finish(_Call c, String reason, String? tell) {
     if (c.done) return;
     c.done = true;
+    _stopAlert(c, reason == 'missed' ? 'missed' : 'closed');
     c.live = false;
     c.video?.close();
     c.ringTimer?.cancel();
@@ -149,6 +172,7 @@ class Calls {
   }
 
   Future<void> _begin(_Call c) async {
+    _stopAlert(c, 'answered');
     c.ringTimer?.cancel();
     _set({'status': 'connecting'});
     try {
@@ -399,6 +423,7 @@ class Calls {
     state.call = {
       'peer': f,
       'dir': 'in',
+      if (viaRelay) 'relayOffer': true,
       'status': 'ringing',
       'internetPath': _internetPath(c),
       'muted': false,
@@ -406,7 +431,12 @@ class Calls {
       'id': c.idB64,
     };
     c.key = importCallKey(raw);
-    notify(f);
+    if (viaRelay && relayAlert != null) {
+      c.relayRinging = true;
+      relayAlert!(f, c.idB64, 'ringing');
+    } else {
+      notify(f);
+    }
     c.ringTimer = Timer(
       Duration(milliseconds: _t['ring']!),
       () => _finish(c, 'missed', null),

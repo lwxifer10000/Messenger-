@@ -2,6 +2,7 @@ package io.github.nahida4479.ripplo.platform
 
 import android.content.Context
 import android.util.Base64
+import android.os.SystemClock
 import io.github.nahida4479.ripplo.MainActivity
 import io.github.nahida4479.ripplo.R
 import io.github.nahida4479.ripplo.calls.Ringer
@@ -22,34 +23,54 @@ internal object Opener {
     private val INVITED = HashMap<String, Long>()
     private val RNG = SecureRandom()
     private val NONE = arrayOf<String?>(null, null)
-    private var ringingCall: String? = null
-    private var ringingPeer: String? = null
-    private var ringingName: String? = null
-    private var ringingToken: String? = null
-    private var ringingAt = 0L
+    private val ring = IncomingRing(SystemClock::elapsedRealtime)
 
     class Result(val sealed: ByteArray, val callId: String?, val retain: Boolean)
 
     @Synchronized
-    fun forgetRinging() {
-        ringingCall = null
-        ringingPeer = null
-        ringingName = null
-        ringingToken = null
-        ringingAt = 0
+    fun forgetRinging() = ring.clear()
+
+    // Only the original local call flow can show the main activity over keyguard.
+    @Synchronized
+    fun peek(token: String?): Boolean = ring.peek(token)?.relay == false
+
+    @Synchronized
+    fun matches(token: String?, peer: String, id: String): Boolean =
+        ring.peek(token)?.let { it.peer == peer && it.id == id } == true
+
+    @Synchronized
+    fun redeem(token: String?, peer: String): IncomingRing.Offer? = ring.take(token, peer)
+
+    @Synchronized
+    fun decline(ctx: Context, token: String?, peer: String, id: String): IncomingRing.Offer? {
+        val offer = ring.take(token, peer, id) ?: return null
+        finish(ctx, peer, id, offer.relay)
+        return offer
     }
 
     @Synchronized
-    fun peek(token: String?): Boolean =
-        !token.isNullOrEmpty() && token == ringingToken &&
-            System.currentTimeMillis() - ringingAt <= Notifier.RING_MS + 5000
+    fun finish(ctx: Context, peer: String, id: String, relay: Boolean): IncomingRing.Offer? {
+        val old = ring.finish(peer, id, relay) ?: return null
+        Ringer.stop()
+        Notifier.cancelCall(ctx)
+        return old
+    }
 
     @Synchronized
-    fun redeem(token: String?): String? {
-        if (token.isNullOrEmpty() || token != ringingToken) return null
-        if (System.currentTimeMillis() - ringingAt > Notifier.RING_MS + 5000) return null
-        ringingToken = null
-        return ringingCall
+    fun present(ctx: Context, offer: IncomingRing.Offer): Boolean {
+        val token = SignalCore.hex(ByteArray(16).also { RNG.nextBytes(it) })
+        if (!ring.show(offer, token)) return false
+        val remaining = (offer.until - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+        val posted = try {
+            Notifier.incomingCall(ctx, offer, token, remaining)
+        } catch (_: RuntimeException) { false }
+        if (!posted) {
+            ring.clear()
+            return false
+        }
+        Ringer.startFor(ctx, remaining)
+        if (!offer.relay) MainActivity.armOverLock(ctx, remaining + 5000)
+        return true
     }
 
     fun process(ctx: Context, payload: ByteArray): Result? {
@@ -183,36 +204,13 @@ internal object Opener {
             val ts = msg.optLong("ts", 0)
             val fresh = ts == 0L || System.currentTimeMillis() - ts <= STALE_MS
             if (!consented || !fresh || decode(msg.optString("key"), 32) == null) return NONE
-            val raw = ByteArray(16)
-            RNG.nextBytes(raw)
-            val token = SignalCore.hex(raw)
-            synchronized(this) {
-                val now = System.currentTimeMillis()
-                if (ringingCall != null && now - ringingAt <= Notifier.RING_MS) return NONE
-                ringingCall = callId
-                ringingPeer = id
-                ringingName = shown
-                ringingToken = token
-                ringingAt = now
-            }
-            if (!Notifier.incomingCall(ctx, shown, callId, id, token)) {
-                forgetRinging()
-                return NONE
-            }
-            Ringer.startFor(ctx, Notifier.RING_MS)
-            MainActivity.armOverLock(ctx, Notifier.RING_MS + 5000)
-            return arrayOf("1", callId)
+            val offer = IncomingRing.Offer(id, callId, shown, false, SystemClock.elapsedRealtime() + Notifier.RING_MS)
+            if (present(ctx, offer)) return arrayOf("1", callId)
         }
         if (k == "end") {
-            val peerName = synchronized(this) {
-                if (callId == ringingCall && id == ringingPeer) ringingName.also { forgetRinging() } else null
-            }
-            if (peerName != null) {
-                Ringer.stop()
-                Notifier.cancelCall(ctx)
-                Notifier.missedCall(ctx, peerName, id)
-                return arrayOf("1", callId)
-            }
+            val ended = finish(ctx, id, callId, false) ?: return NONE
+            Notifier.missedCall(ctx, ended.title, id)
+            return arrayOf("1", callId)
         }
         return NONE
     }

@@ -32,7 +32,6 @@ class OpenIntent {
   ({String peer, String id, int until})? _want;
   bool _sawCall = false;
   bool _hadCall = false;
-  List<Object?>? _last;
   Timer? _poll;
   Timer? _guard;
   Unsub? _off;
@@ -88,8 +87,28 @@ class OpenIntent {
     final answer = o['answer'];
     final chat = o['chatId'];
     if (js.truthy(answer)) {
-      _want = (peer: '$chat', id: '$answer', until: _now() + _answerWindow);
-      await enterLocked();
+      if (chat is! String || !_chatId.hasMatch(chat) || answer is! String) {
+        return;
+      }
+      _want = null;
+      if (o['relay'] == true) {
+        // A live internet offer always precedes the Android notification.
+        // Never save this action for a future incoming call.
+        final c = state.call;
+        if (c == null ||
+            c['relayOffer'] != true ||
+            c.dir != 'in' ||
+            c.status != 'ringing' ||
+            c.peer != chat ||
+            c.id != answer) {
+          return;
+        }
+        js.fire(acceptCall());
+      } else {
+        await enterLocked();
+        _want = (peer: chat, id: answer, until: _now() + _answerWindow);
+        _onState();
+      }
     }
     go(chat);
   }
@@ -107,19 +126,10 @@ class OpenIntent {
       }
     }
     final c = state.call;
-    final key = [c?.status, c?.peer, c?.dir, c?.id];
-    final last = _last;
-    if (last != null &&
-        last[0] == key[0] &&
-        last[1] == key[1] &&
-        last[2] == key[2] &&
-        last[3] == key[3]) {
-      return;
-    }
-    _last = key;
     final w = _want;
     if (w != null &&
         c != null &&
+        c['relayOffer'] != true &&
         c.status == 'ringing' &&
         c.dir == 'in' &&
         c.peer == w.peer &&

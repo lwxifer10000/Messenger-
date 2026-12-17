@@ -215,7 +215,18 @@ abstract class _Base {
       return n;
     }
 
+    final Object alerts = mesh;
     calls = Calls(
+      relayAlert: alerts is RelayCallAlerts && alerts.supportsRelayAlerts
+          ? (peer, id, phase) {
+              final redact =
+                  this.state.settings.appLock || this.state.lockedCall;
+              final name = !redact && phase == 'ringing'
+                  ? contactOf(peer)?.name
+                  : null;
+              fire(alerts.relayCallAlert(peer, id, phase, name));
+            }
+          : null,
       camera:
           camera ??
           (mesh.isNative && Platform.isAndroid ? AndroidCallCamera() : null),
@@ -754,6 +765,11 @@ abstract class _Base {
     );
     unsubs.add(mesh.on('neighbor', onNeighbor));
     unsubs.add(mesh.on('networkRoute', internet.networkChanged));
+    if (calls.relayAlert != null) {
+      unsubs.add(
+        mesh.on('relayDecline', (e) => calls.declineRelay(e['peer'], e['id'])),
+      );
+    }
     unsubs.add(
       mesh.on(
         'radioOnly',

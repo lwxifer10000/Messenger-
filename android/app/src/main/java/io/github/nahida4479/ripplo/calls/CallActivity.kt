@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -14,7 +15,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.nahida4479.ripplo.MainActivity
 import io.github.nahida4479.ripplo.R
-import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.platform.Notifier
 import io.github.nahida4479.ripplo.platform.Opener
 import java.lang.ref.WeakReference
@@ -24,12 +24,13 @@ class CallActivity : Activity() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_CALL = "callId"
         const val EXTRA_PEER = "peer"
+        const val EXTRA_UNTIL = "until"
         const val EXTRA_TOKEN = "token"
         private var current: WeakReference<CallActivity>? = null
 
         @JvmStatic
         fun dismiss() {
-            current?.get()?.finish()
+            current?.get()?.let { activity -> activity.runOnUiThread { activity.finish() } }
         }
     }
 
@@ -42,12 +43,21 @@ class CallActivity : Activity() {
         } else {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
-        val incoming = intent
+        render(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        render(intent)
+    }
+
+    private fun render(incoming: Intent) {
         val callId = incoming.getStringExtra(EXTRA_CALL)
         val peer = incoming.getStringExtra(EXTRA_PEER)
         val token = incoming.getStringExtra(EXTRA_TOKEN)
         val title = incoming.getStringExtra(EXTRA_TITLE)
-        if (callId == null || peer == null || token == null) {
+        if (callId == null || peer == null || token == null || !Opener.matches(token, peer, callId)) {
             finish()
             return
         }
@@ -85,8 +95,17 @@ class CallActivity : Activity() {
         root.addView(gap, grow)
         root.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         setContentView(root)
-        decline.setOnClickListener { declineCall(callId) }
-        answer.setOnClickListener { answerCall(peer, token) }
+        val until = incoming.getLongExtra(EXTRA_UNTIL, 0)
+        root.postDelayed({
+            if (intent === incoming && !isFinishing) finish()
+        }, (until - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
+        decline.setOnClickListener {
+            CallActionReceiver.decline(this, token, peer, callId)
+            finish()
+        }
+        answer.setOnClickListener {
+            if (Opener.matches(token, peer, callId)) answerCall(peer, token) else finish()
+        }
     }
 
     private fun button(text: Int, color: String): Button {
@@ -99,14 +118,6 @@ class CallActivity : Activity() {
         bg.setCornerRadius(999f)
         b.setBackground(bg)
         return b
-    }
-
-    private fun declineCall(callId: String) {
-        Ringer.stop()
-        Notifier.cancelCall(this)
-        Opener.forgetRinging()
-        MeshEngine.get(this).dropCall(callId)
-        finish()
     }
 
     private fun answerCall(peer: String, token: String) {

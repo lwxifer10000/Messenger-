@@ -16,6 +16,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import io.github.nahida4479.ripplo.platform.IncomingRing
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Base64
@@ -189,6 +191,7 @@ class RipploMeshPlugin :
         "signalSafetyNumber" to ::signalSafetyNumber,
         "signalForget" to ::signalForget,
         "notify" to ::notifyUser,
+        "relayCallAlert" to ::relayCallAlert,
     )
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -236,6 +239,7 @@ class RipploMeshPlugin :
         videoCamera?.detach()
         videoCamera = null
         if (live !== this) return
+        clearRelayOffer()
         live = null
         Diag.sink = null
         Ringer.stop()
@@ -315,6 +319,14 @@ class RipploMeshPlugin :
             else -> JSONObject()
         }
         val c = Call(args, result)
+        // Serialize notification actions with onNewIntent, pause and resume.
+        if (call.method == "relayCallAlert" || call.method == "takeOpen" ||
+            call.method == "startRing" || call.method == "stopRing") {
+            Call.post {
+                try { h(c) } catch (e: Exception) { c.reject("alert_failed") }
+            }
+            return
+        }
         callExec.execute {
             try {
                 h(c)
@@ -346,14 +358,23 @@ class RipploMeshPlugin :
         if (chat == null || !CHAT_ID.matches(chat)) return
         val o = JSONObject()
         o.put("chatId", chat)
-        val callId = Opener.redeem(token)
-        if (callId != null) o.put("answer", callId)
+        val offer = Opener.redeem(token, chat)
+        if (offer != null) {
+            o.put("answer", offer.id)
+            if (offer.relay) {
+                o.put("relay", true)
+                clearRelayOffer()
+            }
+        } else if (token != null) return
         pendingOpen = o
         emit("open", JSONObject())
     }
 
     private fun takeOpen(call: Call) {
         val s = pendingOpen
+        // Launching MainActivity from a call action may precede onResume.
+        // Wait for the visible activity before Dart tries to start the mic.
+        if (s?.optBoolean("relay") == true && !foreground) return call.resolve()
         pendingOpen = null
         val r = JSONObject()
         if (s != null) r.put("open", s)
@@ -434,9 +455,52 @@ class RipploMeshPlugin :
         call.resolve(r)
     }
 
+    private var relayOffer: IncomingRing.Offer? = null
+    private var relayTimeout: Runnable? = null
+    private val alertHandler = Handler(Looper.getMainLooper())
+
+    private fun clearRelayOffer(missed: Boolean = false) {
+        val offer = relayOffer ?: return
+        relayOffer = null
+        relayTimeout?.let { alertHandler.removeCallbacks(it) }
+        relayTimeout = null
+        val posted = Opener.finish(context, offer.peer, offer.id, true)
+        if (posted != null && missed && !foreground) {
+            Notifier.missedCall(context, offer.title, offer.peer)
+        }
+    }
+
+    private fun relayCallAlert(call: Call) {
+        val id = need(call, "id")
+        val peer = need(call, "peer")
+        val phase = need(call, "phase")
+        if (live !== this || !CHAT_ID.matches(peer) || !Regex("[A-Za-z0-9+/]{11}=").matches(id)) {
+            return call.reject("bad_args")
+        }
+        val old = relayOffer
+        if (phase == "ringing") {
+            if (old?.peer == peer && old.id == id) return call.resolve()
+            clearRelayOffer()
+            val title = call.getString("title")?.takeIf { it.isNotBlank() } ?: context.getString(io.github.nahida4479.ripplo.R.string.app_name)
+            val offer = IncomingRing.Offer(peer, id, title, true, SystemClock.elapsedRealtime() + Notifier.RING_MS)
+            relayOffer = offer
+            relayTimeout = Runnable {
+                if (relayOffer === offer) clearRelayOffer(missed = true)
+            }.also { alertHandler.postDelayed(it, Notifier.RING_MS) }
+            if (!foreground) Opener.present(context, offer)
+        } else if (old?.peer == peer && old.id == id) {
+            clearRelayOffer(missed = phase == "missed")
+        }
+        call.resolve()
+    }
+
     fun onHostPause() {
         foreground = false
         videoCamera?.stop()
+        if (live === this) relayOffer?.let {
+            Ringer.stop()
+            Opener.present(context, it)
+        }
         if (::engine.isInitialized) engine.setJsAttached(false)
     }
 
@@ -450,6 +514,11 @@ class RipploMeshPlugin :
         Ringer.stop()
         Notifier.cancelCall(context)
         Opener.forgetRinging()
+        relayOffer?.let {
+            val left = it.until - SystemClock.elapsedRealtime()
+            if (left > 0) Ringer.startFor(context, left)
+        }
+        if (pendingOpen?.optBoolean("relay") == true) emit("open", JSONObject())
         attachInbox()
     }
 
@@ -533,7 +602,7 @@ class RipploMeshPlugin :
     }
 
     private fun startRing(call: Call) {
-        Ringer.start(context)
+        if (foreground) Ringer.startFor(context, Notifier.RING_MS)
         call.resolve()
     }
 
@@ -1781,6 +1850,14 @@ class RipploMeshPlugin :
 
         @JvmStatic
         fun callTokenValid(token: String?): Boolean = Opener.peek(token)
+
+        internal fun declineRelay(peer: String, id: String) {
+            val plugin = live ?: return
+            val offer = plugin.relayOffer ?: return
+            if (peer != offer.peer || id != offer.id) return
+            plugin.clearRelayOffer()
+            plugin.emit("relayDecline", JSONObject().put("peer", peer).put("id", id))
+        }
 
         private fun b64(s: String): ByteArray = Base64.decode(s, Base64.DEFAULT)
 

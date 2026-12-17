@@ -56,6 +56,61 @@ void main() {
     expect(accepted, 1);
   });
 
+  test(
+    'answer received after the call is already ringing is not lost',
+    () async {
+      intent.start();
+      ring();
+      await settle();
+      mesh.open = {'chatId': chat, 'answer': 'c1'};
+      await intent.take();
+      await settle();
+      expect(accepted, 1);
+    },
+  );
+
+  test('live relay answer requires the current incoming offer', () async {
+    intent.start();
+    await settle();
+    ring();
+    await settle();
+    mesh.open = {'chatId': chat, 'answer': 'c1', 'relay': true};
+    await intent.take();
+    expect(accepted, 0);
+    state.call!['relayOffer'] = true;
+    await settle();
+    expect(accepted, 0);
+    mesh.open = {'chatId': chat, 'answer': 'c2', 'relay': true};
+    await intent.take();
+    mesh.open = {'chatId': 'ZZZZZZ', 'answer': 'c1', 'relay': true};
+    await intent.take();
+    expect(opened, isEmpty);
+    mesh.open = {'chatId': chat, 'answer': 'c1', 'relay': true};
+    await intent.take();
+    await settle();
+    expect(accepted, 1);
+    expect(opened, [chat]);
+    expect(state.lockedCall, false);
+  });
+
+  test(
+    'late relay button cannot arm auto-answer for a subsequent call',
+    () async {
+      intent.start();
+      await settle();
+      mesh.open = {'chatId': chat, 'answer': 'c1', 'relay': true};
+      await intent.take();
+      ring();
+      state.call!['relayOffer'] = true;
+      await settle();
+      expect(accepted, 0);
+      expect(opened, isEmpty);
+      mesh.open = {'chatId': chat, 'answer': 'c1'};
+      await intent.take();
+      expect(accepted, 0);
+    },
+  );
+
   test('no answer token never auto-accepts', () async {
     intent.start();
     await settle();

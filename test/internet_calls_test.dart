@@ -9,10 +9,26 @@ import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/mesh/internet_routes.dart';
 import 'package:ripplo/mesh/mqtt_relay.dart';
+import 'package:ripplo/mesh/native_mesh_bridge.dart' show RelayCallAlerts;
 
 import 'core_msgs_test.dart' hide main;
 import 'internet_routes_test.dart' show Bus, StableMesh;
 import 'support/fixtures.dart' show fixturePng;
+
+class _AlertMesh extends StableMesh implements RelayCallAlerts {
+  final alerts = <(String, String, String, String?)>[];
+  @override
+  bool get supportsRelayAlerts => true;
+  @override
+  Future<void> relayCallAlert(
+    String peer,
+    String id,
+    String phase,
+    String? title,
+  ) async {
+    alerts.add((peer, id, phase, title));
+  }
+}
 
 class _Audio implements CallAudio {
   late void Function(List<Uint8List>) capture;
@@ -90,7 +106,7 @@ void main() {
     _Camera camera,
     RelayDial dial,
   ) async {
-    final mesh = StableMesh();
+    final mesh = _AlertMesh();
     final core = Core(
       mesh: mesh,
       raw: MemoryRawStore(),
@@ -364,6 +380,56 @@ void main() {
       await a.core.setInternetRelays(b.id, ['different.example']);
       expect(a.core.internet.callsEnabled(b.id), false);
       expect(await a.core.db.get('relays', b.id), ['different.example:8883']);
+    },
+  );
+
+  test('only the matching Android decline ends a ringing offer', () async {
+    await prepare();
+    await a.core.startCall(b.id);
+    await waitFor(() => b.state.call?.status == 'ringing', 3000);
+    final id = b.state.call!.id!;
+    final alerts = (b.mesh as _AlertMesh).alerts;
+    expect(alerts, [(a.id, id, 'ringing', 'Mara')]);
+    expect((a.mesh as _AlertMesh).alerts, isEmpty);
+    b.mesh.emit('relayDecline', {'peer': b.id, 'id': id});
+    b.mesh.emit('relayDecline', {'peer': a.id, 'id': 'stale'});
+    expect(b.state.call?.status, 'ringing');
+    b.mesh.emit('relayDecline', {'peer': a.id, 'id': id});
+    await waitFor(() => a.state.call?.reason == 'declined', 2000);
+    expect(alerts.last, (a.id, id, 'closed', null));
+    expect(cameraA.starts + cameraB.starts, 0);
+    expect(b.state.call?.reason, 'declined');
+  });
+
+  test(
+    'app lock hides caller and remote cancellation clears once as missed',
+    () async {
+      await prepare();
+      b.state.settings.appLock = true;
+      await a.core.startCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing', 3000);
+      final id = b.state.call!.id!;
+      a.core.hangUp();
+      await waitFor(() => b.state.call?.reason == 'missed', 2000);
+      expect((b.mesh as _AlertMesh).alerts, [
+        (a.id, id, 'ringing', null),
+        (a.id, id, 'missed', null),
+      ]);
+    },
+  );
+
+  test(
+    'accept clears notification before audio and ignores a late decline',
+    () async {
+      await prepare();
+      await call();
+      final id = b.state.call!.id!;
+      expect((b.mesh as _AlertMesh).alerts.last, (a.id, id, 'answered', null));
+      b.mesh.emit('relayDecline', {'peer': a.id, 'id': id});
+      expect(b.state.call?.status, 'active');
+      expect(cameraB.starts, 0);
+      b.core.hangUp();
+      expect((b.mesh as _AlertMesh).alerts, hasLength(2));
     },
   );
 

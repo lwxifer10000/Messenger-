@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter/services.dart';
@@ -346,8 +347,19 @@ abstract interface class RoutedMesh {
   Future<int> sendVia(Uint8List packet, String via);
 }
 
+abstract interface class RelayCallAlerts {
+  bool get supportsRelayAlerts;
+  Future<void> relayCallAlert(
+    String peer,
+    String id,
+    String phase,
+    String? title,
+  );
+}
+
 class MeshBridge
     implements
+        RelayCallAlerts,
         RoutedMesh,
         InboxReceipts,
         Mesh,
@@ -950,6 +962,22 @@ class MeshBridge
   @override
   Future<Map<String, Object?>> backupRestore(String code) async =>
       _map(await _call('backupRestore', {'code': code}));
+
+  @override
+  bool get supportsRelayAlerts => Platform.isAndroid;
+
+  @override
+  Future<void> relayCallAlert(
+    String peer,
+    String id,
+    String phase,
+    String? title,
+  ) => _ignore('relayCallAlert', {
+    'peer': peer,
+    'id': id,
+    'phase': phase,
+    'title': ?title,
+  });
 
   @override
   Future<void> notify(String title, String body, String? chatId) async {

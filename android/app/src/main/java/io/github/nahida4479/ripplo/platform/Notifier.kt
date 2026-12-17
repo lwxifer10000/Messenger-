@@ -90,7 +90,8 @@ internal object Notifier {
         if (action != null) i.action = action
         if (chat != null) i.putExtra(EXTRA_CHAT, chat)
         if (answer != null) i.putExtra(EXTRA_ANSWER, answer)
-        return PendingIntent.getActivity(ctx, req, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val flags = if (answer != null) PendingIntent.FLAG_CANCEL_CURRENT else PendingIntent.FLAG_UPDATE_CURRENT
+        return PendingIntent.getActivity(ctx, req, i, PendingIntent.FLAG_IMMUTABLE or flags)
     }
 
     private fun allowed(ctx: Context): Boolean =
@@ -159,18 +160,23 @@ internal object Notifier {
         message(ctx, id, ctx.getString(R.string.invite_title), ctx.getString(R.string.invite_text, name))
     }
 
-    fun incomingCall(ctx: Context, title: String, callId: String, peerId: String, token: String): Boolean {
-        if (!allowed(ctx)) return false
+    fun incomingCall(ctx: Context, offer: IncomingRing.Offer, token: String, remaining: Long): Boolean {
+        if (!allowed(ctx) || !NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return false
+        val (peerId, callId, title) = offer
         createChannels(ctx)
+        val manager = ctx.getSystemService(NotificationManager::class.java) ?: return false
+        if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(CH_CALLS)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val screen = Intent(ctx, CallActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
-            .putExtra(CallActivity.EXTRA_TITLE, title).putExtra(CallActivity.EXTRA_CALL, callId)
+            .putExtra(CallActivity.EXTRA_TITLE, if (offer.relay) ctx.getString(R.string.app_name) else title)
+            .putExtra(CallActivity.EXTRA_UNTIL, offer.until).putExtra(CallActivity.EXTRA_CALL, callId)
             .putExtra(CallActivity.EXTRA_PEER, peerId).putExtra(CallActivity.EXTRA_TOKEN, token)
-        val show = PendingIntent.getActivity(ctx, ID_CALL, screen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val show = PendingIntent.getActivity(ctx, ID_CALL, screen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
         val answer = openChat(ctx, ID_CALL + 1, peerId, token)
         val decline = PendingIntent.getBroadcast(
             ctx, ID_CALL + 2,
-            Intent(ctx, CallActionReceiver::class.java).setAction(CallActionReceiver.DECLINE).putExtra("callId", callId),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            Intent(ctx, CallActionReceiver::class.java).setAction(CallActionReceiver.DECLINE).putExtra("callId", callId)
+                .putExtra(CallActivity.EXTRA_PEER, peerId).putExtra(CallActivity.EXTRA_TOKEN, token),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT
         )
         val generic = builder(ctx, CH_CALLS)
             .setContentTitle(ctx.getString(R.string.app_name))
@@ -185,10 +191,12 @@ internal object Notifier {
             .setPublicVersion(generic)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setTimeoutAfter(RING_MS)
-            .setFullScreenIntent(show, true)
+            .setTimeoutAfter(remaining)
+            .apply {
+                if (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()) setFullScreenIntent(show, true)
+            }
             .setContentIntent(show)
-            .addAction(NotificationCompat.Action.Builder(0, ctx.getString(R.string.call_answer), answer).setAuthenticationRequired(false).build())
+            .addAction(NotificationCompat.Action.Builder(0, ctx.getString(R.string.call_answer), answer).setAuthenticationRequired(offer.relay).build())
             .addAction(0, ctx.getString(R.string.call_decline), decline)
             .build()
         return try {
