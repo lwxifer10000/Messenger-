@@ -58,6 +58,11 @@ int frameIntervalMs(int level, int bytes, int kbps) {
   return budget > minimum ? budget.ceil() : minimum;
 }
 
+// Small HD frames can use the local 15 fps ceiling after three fast
+// authenticated replies. Never raise the existing relay byte budget.
+int relayIntervalMs(int interval, int rttMs) =>
+    rttMs > 0 && rttMs <= 65 ? interval : (interval < 100 ? 100 : interval);
+
 abstract interface class CallCamera {
   Future<bool> permission();
   Future<void> start(bool front, {required bool hd});
@@ -116,10 +121,12 @@ class CallVideo {
     required this.hd,
     required this.speed,
     this.internet,
+    this.rttMs,
   });
 
   final bool hd;
   final String? Function()? internet;
+  final int Function()? rttMs;
   String? _onRelay;
   void _syncRoute() {
     final current = internet?.call();
@@ -251,8 +258,9 @@ class CallVideo {
           frame.length,
           _onRelay != null && _economy ? budget.clamp(1, 600) : budget,
         );
-        // Cap mobile HD at 10 fps even for very small images.
-        final paced = _onRelay != null && interval < 100 ? 100 : interval;
+        final paced = _onRelay != null && interval < 100
+            ? relayIntervalMs(interval, rttMs?.call() ?? 0)
+            : interval;
         final remaining = paced - clock.elapsedMilliseconds;
         await Future<void>.delayed(
           Duration(milliseconds: remaining > 0 ? remaining : 0),

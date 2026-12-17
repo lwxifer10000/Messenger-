@@ -213,6 +213,7 @@ class Calls {
         hd: c.hd,
         speed: () => path?.call(c.peer, c.node)?.kbps ?? 0,
         internet: () => _internetPath(c),
+        rttMs: () => path?.call(c.peer, c.node)?.rttMs ?? 0,
       );
     }
     c.lastRx = js.now();

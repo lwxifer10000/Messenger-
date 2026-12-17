@@ -95,6 +95,29 @@ OpusCodecs? loadSystemOpus() {
 }
 
 void main() {
+  test('microphone handles unaligned PCM and muting preserves capture bytes', () async {
+    final backend = FakeBackend();
+    final inputs = <Int16List>[];
+    final audio = OpusCallAudio(
+      backend,
+      codecs: OpusCodecs(() => FakeEnc(inputs), () => FakeDec(() => 0)),
+    );
+    await audio.start((_) {});
+    final src = constant(700);
+    final bytes = Uint8List(callFrameBytes + 1)
+      ..setAll(1, Uint8List.sublistView(src));
+    backend.ctl.add(Uint8List.sublistView(bytes, 1));
+    await Future<void>.delayed(Duration.zero);
+    audio.setMuted(true);
+    backend.emit(src);
+    await Future<void>.delayed(Duration.zero);
+    expect(inputs.first.first, 700);
+    expect(inputs.last.every((v) => v == 0), isTrue);
+    expect(src.first, 700);
+    audio.stop();
+    await backend.ctl.close();
+  });
+
   testWidgets('notification ends only its own audio session once', (tester) async {
     const channel = MethodChannel('test/activeAudio');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

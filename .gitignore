@@ -32,3 +32,5 @@ key.properties
 .graphifyignore
 linux/
 docs/
+
+/android/app/src/main/jniLibs/*/libsimplex.so

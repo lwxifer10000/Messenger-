@@ -179,6 +179,17 @@ void main() {
     await end(tester);
   });
 
+  test('fast relay HD keeps the byte cap and backs off on slower links', () {
+    final small = frameIntervalMs(3, 18000, relayHdBudget);
+    final large = frameIntervalMs(3, 59000, relayHdBudget);
+    expect(relayIntervalMs(small, 65), 67);
+    expect(relayIntervalMs(small, 66), 100);
+    expect(relayIntervalMs(small, 0), 100);
+    expect(relayIntervalMs(large, 30), large);
+    expect(large, greaterThan(100));
+    expect(relayIntervalMs(frameIntervalMs(1, 2000, 600), 30), 200);
+  });
+
   test('HD needs a measured fast link and video is paced by frame size', () {
     expect(callQuality(_hd, false).level, 3);
     expect(callQuality((medium: 'lan', kbps: 20000, rttMs: 0), false).level, 2);

@@ -353,6 +353,8 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
     _dec = null;
   }
 
+  final _silence = Int16List(callFrame);
+
   void _capture(Uint8List bytes) {
     if (_stopped) return;
     _frames++;
@@ -360,8 +362,13 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
       _errors++;
       return;
     }
-    final pcm = Uint8List.fromList(bytes).buffer.asInt16List();
-    if (_muted) pcm.fillRange(0, pcm.length, 0);
+    // The encoder consumes samples synchronously. Keep the platform
+    // buffer read-only and copy only unaligned method-channel payloads.
+    final pcm = _muted
+        ? _silence
+        : bytes.offsetInBytes.isEven
+            ? Int16List.sublistView(bytes)
+            : Uint8List.fromList(bytes).buffer.asInt16List();
     _micPeak = math.max(_micPeak, _peak(pcm));
     try {
       final out = _enc!.encode(pcm);
