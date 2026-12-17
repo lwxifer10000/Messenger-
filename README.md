@@ -1,14 +1,16 @@
-# Messenger 0.66.59
+# Messenger 0.66.60
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.59) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.60) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Pe Android ARM64, textele pot trece automat prin internet când legăturile locale nu livrează. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
-[APK pentru ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.59/Messenger-v0.66.59-arm64-v8a.apk) · [APK pentru ARM pe 32 de biți](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.59/Messenger-v0.66.59-armeabi-v7a.apk) · [Instalare și apeluri](VERSIUNE-0.66.59.md)
+[APK pentru ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.60/Messenger-v0.66.60-arm64-v8a.apk) · [APK pentru ARM pe 32 de biți](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.60/Messenger-v0.66.60-armeabi-v7a.apk) · [Instalare](VERSIUNE-0.66.60.md)
 
-## Apeluri RingRTC în 0.66.59
+Versiunea 0.66.60 (cod Android 6660) actualizează pachetele APK și păstrează funcțiile din 0.66.59.
+
+## Apeluri RingRTC
 
 Messenger folosește un singur profil de cameră pentru apelurile RingRTC, **HD 720p la maximum 30 FPS**. Indicatorul afișează conexiunea, profilul și ritmul de redare. Atingerea lui nu mai schimbă calitatea. Schimbarea între camera frontală și cea din spate păstrează sesiunea video deschisă.
 
