@@ -410,7 +410,7 @@ void main() {
         for (final u in [a, b]) {
           expect(u.state.call!['audioRate'], 48000);
           expect(u.state.call!['relayRttMs'], greaterThan(0));
-          expect(u.core.calls.video!.economy, false);
+          expect(u.core.calls.video!.hd, true);
           expect(u.core.calls.video!.receivedFps, greaterThan(0));
           expect(u.core.calls.video!.sentFps, greaterThan(0));
         }
@@ -419,8 +419,7 @@ void main() {
         expect(bus.dials, 0);
         expect(a.core.calls.video!.remote.value, _hdFrame);
         expect(b.core.calls.video!.remote.value, _hdFrame);
-        a.core.calls.video!.toggleEconomy();
-        await waitFor(() => cameraA.quality == 1);
+        expect(cameraA.quality, 3);
         expect(cameraA.starts, 1);
         expect(cameraB.quality, 3);
         timer.cancel();
@@ -1088,7 +1087,7 @@ void main() {
     });
     try {
       final video = a.core.calls.video!;
-      expect(video.economy, isFalse);
+      expect(video.hd, isTrue);
       video.toggle();
       await waitFor(() => cameraA.quality == 2, 3000);
       expect(a.core.internet.hdReady(b.id), isFalse);
@@ -1137,8 +1136,7 @@ void main() {
     b.core.calls.video!.toggle();
     await waitFor(() => a.core.calls.video!.remote.value != null, 3000);
     expect(a.core.calls.video!.remote.value, _frame);
-    a.core.calls.video!.toggleEconomy();
-    await waitFor(() => cameraA.quality == 1, 3000);
+    expect(cameraA.starts, 1);
     final id = b.state.call!.id;
     network(b, 'mobile', 2);
     await waitFor(
@@ -1152,7 +1150,7 @@ void main() {
       3000,
     );
     expect(b.state.call!.id, id);
-    expect(a.core.calls.video!.economy, true);
+    expect(cameraA.starts, 1);
     expect(a.state.outbox, isEmpty);
     expect(b.state.outbox, isEmpty);
     a.core.hangUp();
@@ -1339,7 +1337,7 @@ void main() {
       );
       await waitFor(() => a.state.call?['internetPath'] == 'mobile', 2000);
       expect(a.state.call!.id, callId);
-      expect(a.core.calls.video!.economy, false);
+      expect(a.core.calls.video!.hd, true);
     },
   );
 

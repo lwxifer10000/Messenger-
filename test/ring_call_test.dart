@@ -252,12 +252,79 @@ void main() {
       expect(ma.length, 1);
       expect(await r.camera(true, false), true);
       expect(ma.last.arguments['front'], false);
-      r.economy(true);
-      expect(ma.last.arguments['low'], true);
+      expect(ma.map((m) => m.method), ['start', 'camera']);
       expect(await r.camera(false, false), true);
       r.close();
       expect(await r.camera(true, false), false);
       expect(ma.last.method, 'end');
+    },
+  );
+
+  testWidgets(
+    'RingRTC stays on HD while the route varies and the lens switches',
+    (tester) async {
+      const permission = MethodChannel('messenger/callVideo');
+      var requests = 0;
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(permission, (
+        call,
+      ) async {
+        expect(call.method, 'permission');
+        requests++;
+        return true;
+      });
+      addTearDown(
+        () => binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          permission,
+          null,
+        ),
+      );
+      await a.start();
+      await a.onNative(const MethodCall('connected', {'token': 'one'}));
+      var quality = 1;
+      final video = CallVideo(
+        AndroidCallCamera(),
+        (_) {},
+        (_, _) async => true,
+        () => quality,
+        hd: true,
+        speed: () => 400,
+        ring: a,
+      );
+      video.toggle();
+      await tester.pump();
+      for (final level in [3, 0, 1, 2, 0, 3]) {
+        quality = level;
+        video.tick(level);
+        expect(video.captureLevel, 3);
+      }
+      const sample = {
+        'texture': 6,
+        'width': 1280,
+        'height': 720,
+        'self': true,
+        'fps': 29,
+      };
+      video.ringFrame(sample);
+      final original = video.local.value;
+      expect(original, isNotNull);
+      expect(video.sentFps, 29);
+      video.switchCamera();
+      await tester.pump();
+      expect(video.front, isFalse);
+      expect(requests, 1);
+      expect(video.local.value, same(original));
+      expect(ma.map((c) => c.method), ['start', 'camera', 'camera']);
+      expect(ma.last.arguments['on'], isTrue);
+      expect(ma.last.arguments['front'], isFalse);
+      video.dismissVideo();
+      await tester.pump();
+      expect(ma.last.arguments['on'], isFalse);
+      video.ringFrame(sample);
+      video.switchCamera();
+      expect(video.local.value, isNull);
+      expect(video.sentFps, 0);
+      expect(requests, 1);
+      video.close();
     },
   );
 
@@ -279,11 +346,19 @@ void main() {
         'texture': 42,
         'width': 720,
         'height': 1280,
-        'count': 4,
+        'fps': 28,
         'self': false,
       };
       video.ringFrame(frame);
       expect(video.remote.value![2], 1);
+      expect(video.receivedFps, 28);
+      final original = video.remote.value;
+      video.ringFrame({...frame, 'fps': 30});
+      expect(video.remote.value, same(original));
+      expect(video.receivedFps, 30);
+      video.ringFrame({...frame, 'width': 360, 'height': 640});
+      expect(video.remote.value, same(original));
+      expect(video.receivedFps, 30);
       expect(surfaceTurns(video.remote.value!), 1);
       expect(
         video.receive(88, Uint8List.fromList([1, 255, 216, 2, 255, 217])),

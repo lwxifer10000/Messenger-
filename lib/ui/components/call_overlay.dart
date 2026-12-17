@@ -593,7 +593,6 @@ class _CallOverlayState extends State<CallOverlay> {
                                   Widget feed(bool self, bool small) => _Frame(
                                     self ? local! : remote!,
                                     key: ValueKey(self ? 'self' : 'peer'),
-                                    source: self ? video : null,
                                     mirror: self && _mirror && video.front,
                                     thumbnail: small,
                                   );
@@ -695,7 +694,7 @@ class _CallOverlayState extends State<CallOverlay> {
                                   left: mini ? 60 : 8,
                                   child: Align(
                                     alignment: Alignment.topRight,
-                                    child: _VideoMode(video, c, cameraOn),
+                                    child: _VideoStatus(video, c),
                                   ),
                                 ),
                             ],
@@ -1030,15 +1029,13 @@ const _cameraIcon = LucideData('CallVideo', [
   14,
 ]);
 
-class _VideoMode extends StatelessWidget {
-  const _VideoMode(this.video, this.call, this.cameraOn);
+class _VideoStatus extends StatelessWidget {
+  const _VideoStatus(this.video, this.call);
   final CallVideo video;
   final CallInfo call;
-  final bool cameraOn;
 
   @override
   Widget build(BuildContext context) {
-    final economy = video.economy;
     final medium = video.medium?.call() ?? call['internetPath'];
     final local = const {'lan', 'wifi-direct', 'wifi-aware'}.contains(medium);
     final connection = switch (medium) {
@@ -1086,92 +1083,73 @@ class _VideoMode extends StatelessWidget {
       'out': video.sentFps,
       'in': video.receivedFps,
     });
-    return Pressable(
-      label: [
-        network,
-        label,
-        t(economy ? 'callUseAuto' : 'callUseEconomy'),
-      ].join(', '),
-      radius: 16,
-      toggled: economy,
-      onTap: video.toggleEconomy,
-      builder: (_, pressed) => Container(
+    return Semantics(
+      label: [network, t('callHdOnly'), label].join(', '),
+      excludeSemantics: true,
+      child: Container(
         key: const ValueKey('callVideoStatus'),
         constraints: const BoxConstraints(minHeight: 44),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: pressed ? context.rc.accent : const Color(0xDB17191E),
+          color: const Color(0xDB17191E),
           borderRadius: BorderRadius.circular(16),
         ),
-        child: ValueListenableBuilder<String?>(
-          valueListenable: video.resolution,
-          builder: (_, size, _) => FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Lucide(
-                      economy
-                          ? LucideIcons.batteryCharging
-                          : local || medium == 'wifi'
-                          ? LucideIcons.wifi
-                          : LucideIcons.radioTower,
-                      color: const Color(0xFFFFFFFF),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Lucide(
+                    local || medium == 'wifi'
+                        ? LucideIcons.wifi
+                        : LucideIcons.radioTower,
+                    color: const Color(0xFFFFFFFF),
+                    size: 14,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    network,
+                    style: rs(
+                      context,
+                      RipploText.sub.copyWith(fontSize: 13),
+                      const Color(0xFFFFFFFF),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('HD 720p', style: rateStyle),
+                  const SizedBox(width: 8),
+                  Lucide(arrow, size: 14, color: const Color(0xFF91CCFF)),
+                  Text(
+                    '${video.receivedFps}',
+                    key: const ValueKey('receivedFps'),
+                    style: rateStyle,
+                  ),
+                  const SizedBox(width: 5),
+                  RotatedBox(
+                    quarterTurns: 2,
+                    child: Lucide(
+                      arrow,
                       size: 14,
+                      color: const Color(0xFF91CCFF),
                     ),
-                    const SizedBox(width: 5),
-                    Text(
-                      network,
-                      style: rs(
-                        context,
-                        RipploText.sub.copyWith(fontSize: 13),
-                        const Color(0xFFFFFFFF),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (cameraOn) ...[
-                      Text(
-                        [
-                          t(economy ? 'callEconomy' : 'callAuto'),
-                          ?size,
-                        ].join(' · '),
-                        style: rateStyle,
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Lucide(arrow, size: 14, color: const Color(0xFF91CCFF)),
-                    Text(
-                      '${video.receivedFps}',
-                      key: const ValueKey('receivedFps'),
-                      style: rateStyle,
-                    ),
-                    const SizedBox(width: 5),
-                    RotatedBox(
-                      quarterTurns: 2,
-                      child: Lucide(
-                        arrow,
-                        size: 14,
-                        color: const Color(0xFF91CCFF),
-                      ),
-                    ),
-                    Text(
-                      '${video.sentFps} FPS',
-                      key: const ValueKey('sentFps'),
-                      style: rateStyle,
-                    ),
-                  ],
-                ),
-              ],
-            ),
+                  ),
+                  Text(
+                    '${video.sentFps} FPS',
+                    key: const ValueKey('sentFps'),
+                    style: rateStyle,
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -1185,12 +1163,10 @@ class _Frame extends StatefulWidget {
   const _Frame(
     this.bytes, {
     super.key,
-    this.source,
     this.thumbnail = false,
     this.mirror = false,
   });
   final bool mirror;
-  final CallVideo? source;
   final bool thumbnail;
   final Uint8List bytes;
 
@@ -1251,16 +1227,6 @@ class _FrameState extends State<_Frame> {
         frame.image.dispose();
         return;
       }
-      final source = widget.source;
-      if (source != null &&
-          source.local.value != null &&
-          !isTexture(source.local.value)) {
-        source.resolution.value = width == 1280 && height == 720
-            ? 'HD 720p'
-            : width >= 640 && height >= 360
-            ? 'SD $width × $height'
-            : '$width × $height';
-      }
       setState(() {
         image?.dispose();
         previousTexture = null;
@@ -1306,7 +1272,7 @@ class _FrameState extends State<_Frame> {
               ),
             ),
           );
-    return widget.mirror && widget.source != null
+    return widget.mirror
         ? Transform.flip(flipX: true, child: upright)
         : upright;
   }

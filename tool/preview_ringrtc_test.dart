@@ -121,7 +121,7 @@ void main() {
         final im = await boundary.toImage(pixelRatio: 1.5);
         final data = await im.toByteData(format: ui.ImageByteFormat.png);
         File(
-          'docs/ringrtc-0.66.58-$name.png',
+          'docs/ringrtc-0.66.59-$name.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         im.dispose();
       });

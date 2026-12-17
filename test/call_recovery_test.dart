@@ -694,33 +694,32 @@ void main() {
     a.state.call = {...a.state.call!, 'simplexCall': true, 'cameraOn': true};
     video.sentFps = 19;
     video.local.value = textureFrame(9, 4, 1);
-    video.resolution.value = 'Full HD 1080p';
+    final original = video.local.value;
     await tester.pump();
     expect(find.textContaining('WebRTC'), findsWidgets);
     expect(find.text('19 FPS'), findsOneWidget);
     expect(find.byType(Texture), findsNWidgets(2));
     await tester.tap(status);
     await tester.pump();
-    expect(video.economy, isTrue);
+    expect(find.text('HD 720p'), findsOneWidget);
+    expect(find.textContaining('Auto'), findsNothing);
+    expect(find.textContaining('Econom'), findsNothing);
+    expect(video.local.value, same(original));
     await tester.pumpWidget(const SizedBox.shrink());
     await end(tester);
   });
 
-  testWidgets('mobile HD ramps up in Auto and falls back on a slow reply', (
+  testWidgets('transport simulator updates pacing on a slow mobile reply', (
     tester,
   ) async {
     a.path = b.path = (medium: 'mobile', kbps: 2000, rttMs: 50);
     await a.connect(b);
     final video = a.calls.video!;
-    expect(video.economy, isFalse);
-    video.toggleEconomy();
     a.path = (medium: 'mobile', kbps: relayHdBudget, rttMs: 120);
     await tick(tester, 2);
     expect(video.level, 2);
     await tick(tester);
     expect(video.level, 3);
-    expect(video.captureLevel, 1);
-    video.toggleEconomy();
     expect(video.captureLevel, 3);
     a.path = (medium: 'mobile', kbps: relayHdBudget, rttMs: 240);
     expect(video.captureLevel, 3);
@@ -766,7 +765,7 @@ void main() {
   });
 
   testWidgets(
-    'HD negotiated by both peers respects economy and bandwidth changes',
+    'simulated HD link reacts to bandwidth without reopening capture',
     (tester) async {
       a.path = b.path = _hd;
       await a.connect(b);
@@ -776,11 +775,9 @@ void main() {
       await tester.pump();
       expect(a.camera.hdStarts, [true]);
       expect(a.camera.levels, [3]);
-      a.calls.video!.toggleEconomy();
       await tester.pump(const Duration(milliseconds: 90));
-      expect(a.camera.levels.last, 1);
+      expect(a.camera.levels.last, 3);
       expect(b.calls.video!.captureLevel, 3);
-      a.calls.video!.toggleEconomy();
       a.path = _fast;
       await tick(tester);
       expect(a.calls.video!.captureLevel, 2);
@@ -922,7 +919,8 @@ void main() {
       expect(find.textContaining('HD 720p'), findsOneWidget);
       await tester.tap(find.textContaining('HD 720p'));
       await tester.pump();
-      expect(b.calls.video!.economy, isTrue);
+      expect(find.text('HD 720p'), findsOneWidget);
+      expect(b.calls.video!.remote.value, frame);
       await tester.pumpWidget(const SizedBox.shrink());
       await end(tester);
     },
@@ -936,7 +934,6 @@ void main() {
       a.path = b.path = mobile(100);
       await a.connect(b);
       final video = a.calls.video!;
-      expect(video.economy, false);
       video.toggle();
       await tester.pump();
       expect(video.captureLevel, 2);

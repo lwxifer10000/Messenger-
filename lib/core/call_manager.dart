@@ -323,7 +323,7 @@ class Calls {
         _set,
         (image, token) => _sendVideo(c, image, token),
         () => _quality(c).level,
-        hd: c.hd,
+        hd: c.ring != null || c.hd,
         ring: c.ring,
         checkPath: checkVideoPath == null
             ? null
@@ -379,6 +379,8 @@ class Calls {
         if (data is Map) c.video?.ringFrame(data);
       case 'remoteOff':
         c.video?.ringRemoteOff();
+      case 'cameraError':
+        c.video?.stop(problem: 'callHdUnavailable');
       case 'cameraOff':
         c.video?.stop();
       case 'reconnecting':

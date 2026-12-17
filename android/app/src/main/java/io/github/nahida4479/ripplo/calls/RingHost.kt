@@ -56,12 +56,12 @@ internal class RingHost(
         audio.onVoiceStop = { active?.finish(false) }
     }
 
-    fun pauseCamera() {
+    fun pauseCamera(error: Boolean = false) {
         active?.let { s ->
             if (s.cameraWanted) {
                 s.cameraWanted = false
-                s.run { s.manager?.setVideoEnable(false, false) }
-                s.emit("cameraOff")
+                s.run { s.enableVideo(false) }
+                s.emit(if (error) "cameraError" else "cameraOff")
             }
         }
     }
@@ -96,17 +96,20 @@ internal class RingHost(
             when (call.method) {
                 "end" -> s.finish(false)
                 "signal" -> s.run { s.receive(call) }
-                "economy" -> s.run {
-                    s.manager!!.updateDataMode(if (call.argument<Boolean>("low") == true) DataMode.LOW else DataMode.NORMAL)
-                }
                 "camera" -> {
                     val enable = call.argument<Boolean>("on") == true
                     if (enable && (!s.connected || !cameraAllowed())) return result.success(false)
+                    val switching = enable && s.cameraWanted
                     s.cameraWanted = enable
                     s.run {
                         if (enable && !s.cameraWanted) return@run
-                        s.camera!!.front = call.argument<Boolean>("front") != false
-                        s.manager!!.setVideoEnable(enable, false)
+                        try {
+                            if (enable) s.camera!!.select(call.argument<Boolean>("front") != false)
+                            if (!switching) s.enableVideo(enable)
+                        } catch (e: Exception) {
+                            if (!enable) throw e
+                            main.post { if (active === s) pauseCamera(error = true) }
+                        }
                     }
                 }
                 else -> return result.notImplemented()
@@ -135,15 +138,22 @@ internal class RingHost(
         private var accepted = false
         private val preview = sink(true)
         private val playback = sink(false)
+        private var remotePaused = false
         private val relay = options.argument<String>("server")
 
         override fun recipientEquals(remote: Remote?) = remote === this
 
+        fun enableVideo(enable: Boolean) {
+            if (enable) preview.resume() else preview.pause()
+            manager!!.setVideoEnable(enable, false)
+        }
+
         private fun sink(self: Boolean) = RingSink(textures.createSurfaceTexture(),
-            if (self) "RingPreview" else "RingRemote") { id, w, h, count ->
+            if (self) "RingPreview" else "RingRemote") { id, w, h, fps ->
             post {
-                if (!self || cameraWanted) emit("frame", mapOf("self" to self, "texture" to id,
-                    "width" to w, "height" to h, "count" to count))
+                if ((self && !cameraWanted) || (!self && remotePaused)) return@post
+                emit("frame", mapOf("self" to self, "texture" to id,
+                    "width" to w, "height" to h, "fps" to fps))
             }
         }
 
@@ -193,8 +203,8 @@ internal class RingHost(
             egl = root
             preview.init(root.eglBaseContext)
             playback.init(root.eglBaseContext)
-            camera = RingCamera(context, root.eglBaseContext, { cameraWanted && !closed }) {
-                post { pauseCamera() }
+            camera = RingCamera(context, root.eglBaseContext, { cameraWanted && !closed }, ::run) {
+                post { pauseCamera(error = true) }
             }
             val m = requireNotNull(CallManager.createCallManager(this, root, AudioConfig()))
             manager = m
@@ -253,7 +263,11 @@ internal class RingHost(
                 require(caller == outgoing && (currentId == null || currentId == id))
                 currentId = id
                 manager!!.proceed(id, preview, playback, camera!!, ice(), relay != null, DataMode.NORMAL,
-                    500, VideoConfig().apply {
+                    null, VideoConfig().apply {
+                        // RingRTC intersects these flags with both device capabilities
+                        // and the negotiated codecs. Keep software HEVC off.
+                        enableHardwareH265Encode = true
+                        enableHardwareH265Decode = true
                         enableHardwareVp9Encode = true
                         enableHardwareVp9Decode = true
                         enableSoftwareVp9Decode = true
@@ -273,7 +287,15 @@ internal class RingHost(
                     audio.useRingAudio { muted -> run { manager!!.setAudioEnable(!muted) } }
                     emit("connected")
                 }
-                CallEvent.REMOTE_VIDEO_DISABLE -> emit("remoteOff")
+                CallEvent.REMOTE_VIDEO_DISABLE -> {
+                    remotePaused = true
+                    playback.pause()
+                    emit("remoteOff")
+                }
+                CallEvent.REMOTE_VIDEO_ENABLE -> {
+                    remotePaused = false
+                    playback.resume()
+                }
                 CallEvent.RECONNECTING -> emit("reconnecting", true)
                 CallEvent.RECONNECTED -> emit("reconnecting", false)
                 else -> Unit
@@ -290,9 +312,7 @@ internal class RingHost(
         override fun onSendBusy(id: CallId, r: Remote, d: Int, b: Boolean) = post { finish(true) }
         override fun onCallEnded(r: Remote, reason: CallEndReason, summary: CallSummary) = post { finish(true) }
         override fun onCallConcluded(r: Remote) = post { finish(true) }
-        override fun onAudioLevels(r: Remote, mic: Int, out: Int) = post {
-            if (connected) emit("levels", listOf(mic, out))
-        }
+        override fun onAudioLevels(r: Remote, mic: Int, out: Int) {}
         override fun onNetworkRouteChanged(r: Remote, route: NetworkRoute) {}
         override fun onLowBandwidthForVideo(r: Remote, recovered: Boolean) {}
         // No Signal account, group services or external HTTP client.

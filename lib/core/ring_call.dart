@@ -199,7 +199,7 @@ class RingCall {
       case 'frame':
       case 'remoteOff':
       case 'cameraOff':
-      case 'levels':
+      case 'cameraError':
       case 'reconnecting':
         if (!connected) return false;
       default:
@@ -315,10 +315,6 @@ class RingCall {
       !closed &&
       connected &&
       await _invoke('camera', {'on': on, 'front': front});
-
-  void economy(bool low) {
-    if (!closed && connected) unawaited(_invoke('economy', {'low': low}));
-  }
 
   void fail({bool notify = true}) {
     if (closed) return;

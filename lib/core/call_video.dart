@@ -256,24 +256,26 @@ class CallVideo {
     }
     final self = data['self'] == true;
     if (self && (!_enabled || !_requested)) return;
-    final w = data['width'] as int, h = data['height'] as int;
-    final count = data['count'] as int;
-    final portrait = h > w;
-    final side = portrait ? w : h;
-    // EGL already rotated the pixels. Mark both source and applied turns.
-    final frame = textureFrame(
-      data['texture'] as int,
-      side >= 720 ? 3 : 2,
-      portrait ? 1 : 0,
-      applied: portrait ? 1 : 0,
-    );
+    final w = data['width'], h = data['height'];
+    final fps = data['fps'], id = data['texture'];
+    final portrait = w == 720 && h == 1280;
+    if (!portrait && !(w == 1280 && h == 720) ||
+        fps is! int ||
+        fps < 0 ||
+        id is! int ||
+        id < 0) {
+      return;
+    }
+    // The pinned HD surface is upright already. EGL counts completed swaps.
+    final turns = portrait ? 1 : 0;
+    final frame = textureFrame(id, 3, turns, applied: turns);
     if (self) {
-      _framesOut += count;
-      resolution.value = side >= 720 ? 'HD 720p' : '${side}p';
+      _lastTx = js.now();
+      sentFps = fps;
       _present(local, frame);
     } else {
       _lastRx = js.now();
-      _framesIn += count;
+      receivedFps = fps;
       _present(remote, frame);
     }
   }
@@ -294,20 +296,14 @@ class CallVideo {
   final void Function()? checkPath;
 
   final int Function() speed;
-  bool _economy = false;
-  bool get economy => _economy;
   int _congestedUntil = 0;
   int _ceiling = 3;
 
-  void toggleEconomy() {
-    if (_closed) return;
-    _economy = !_economy;
-    ring?.economy(_economy);
-    update({'videoEconomy': _economy});
-  }
-
+  // RingRTC has one camera profile. Packet pacing applies only to injected
+  // frame sources in the transport tests.
   int get captureLevel {
-    final cap = _economy ? 1 : (hd ? 3 : 2);
+    if (ring != null) return ring!.connected && !ring!.closed ? 3 : 0;
+    final cap = hd ? 3 : 2;
     final limit = js.now() < _congestedUntil ? _ceiling : 3;
     return pathLevel().clamp(0, level).clamp(0, cap).clamp(0, limit);
   }
@@ -317,7 +313,6 @@ class CallVideo {
   final Future<bool> Function(Uint8List, int) send;
   final int Function() pathLevel;
   final local = ValueNotifier<Uint8List?>(null);
-  final resolution = ValueNotifier<String?>(null);
   final remote = ValueNotifier<Uint8List?>(null);
   int generation = 0;
   int level = 0;
@@ -326,7 +321,7 @@ class CallVideo {
   int _framesOut = 0, _framesIn = 0;
   int _sampleAt = js.now();
   int sentFps = 0, receivedFps = 0;
-  int _lastRx = 0;
+  int _lastRx = 0, _lastTx = 0;
   int _lastSeq = -1;
   bool _enabled = false;
   bool _front = true;
@@ -423,6 +418,13 @@ class CallVideo {
         (now < _lastHold || now - _lastHold >= 4000)) {
       _reportVisibility();
     }
+    if (ring != null) {
+      level = captureLevel;
+      if (now - _lastTx >= 2000) sentFps = 0;
+      if (now - _lastRx >= 2000) receivedFps = 0;
+      if (level == 0 || now - _lastRx >= 3000) _clearRemote();
+      return;
+    }
     final elapsed = now - _sampleAt;
     if (elapsed >= 900 || elapsed < 0) {
       sentFps = elapsed > 0 ? (_framesOut * 1000 / elapsed).round() : 0;
@@ -430,7 +432,7 @@ class CallVideo {
       _framesOut = _framesIn = 0;
       _sampleAt = now;
     }
-    level = ring?.connected == true && ring?.closed == false ? 3 : quality;
+    level = quality;
     if (level > 0) _releaseHandover();
     if (level == 0 && _handover == null) _probe(now);
     if (_waitingForPath != null) {
@@ -441,7 +443,7 @@ class CallVideo {
       } else if (!_localLink) {
         stop(problem: _routeError);
       }
-    } else if (level == 0 && _requested && _handover == null && ring == null) {
+    } else if (level == 0 && _requested && _handover == null) {
       stop(problem: _routeError);
     }
     if (level == 0 || js.now() - _lastRx >= 3000) _clearRemote();
@@ -482,7 +484,24 @@ class CallVideo {
   }
 
   void switchCamera() {
-    if (!_enabled) return;
+    if (!_enabled || _closed || _audioOnly) return;
+    final session = ring;
+    if (session != null) {
+      final token = generation;
+      _front = !_front;
+      final front = _front;
+      js.fire(
+        session.camera(true, front).then<void>((ok) {
+          if (_closed || token != generation || front != _front) return;
+          if (!ok) {
+            stop(problem: 'callVideoError');
+          } else {
+            update({'cameraOn': true});
+          }
+        }),
+      );
+      return;
+    }
     stop();
     _front = !_front;
     js.fire(_start());
@@ -597,8 +616,8 @@ class CallVideo {
         final interval = frameIntervalMs(
           quality,
           frame.length,
-          onRelay && _economy ? budget.clamp(1, 600) : budget,
-          local: !onRelay && hd && !_economy,
+          budget,
+          local: !onRelay && hd,
         );
         final paced = onRelay && interval < 100
             ? relayIntervalMs(interval, rttMs?.call() ?? 0, kbps: budget)
@@ -624,7 +643,6 @@ class CallVideo {
     generation++;
     _releaseHandover();
     local.value = null;
-    resolution.value = null;
     if (_enabled) {
       _enabled = false;
       final source = camera;

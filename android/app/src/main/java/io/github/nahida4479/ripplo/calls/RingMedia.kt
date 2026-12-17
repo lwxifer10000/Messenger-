@@ -11,22 +11,77 @@ internal class RingCamera(
     private val context: Context,
     private val egl: EglBase.Context,
     private val allowed: () -> Boolean,
+    private val dispatch: (() -> Unit) -> Unit,
     private val fail: () -> Unit,
 ) : CameraControl {
     private var observer: CapturerObserver? = null
     private var capture: CameraVideoCapturer? = null
     private var texture: SurfaceTextureHelper? = null
-    var front = true
-    private var ticket = 0
+    private val enumerator: CameraEnumerator by lazy {
+        if (Camera2Enumerator.isSupported(context)) Camera2Enumerator(context)
+        else Camera1Enumerator(true)
+    }
+    private val names = mutableMapOf<Boolean, String>()
+    private var requestedFront = true
+    private var currentFront = true
+    private var switching = false
+    @Volatile private var ticket = 0
 
     override fun hasCapturer() = true
     override fun initCapturer(observer: CapturerObserver) { this.observer = observer }
     override fun setOrientation(orientation: Int?) {} // WebRTC reads the display rotation.
-    override fun flip() { front = !front; capture?.switchCamera(null) }
+    override fun flip() = select(!requestedFront)
+
+    // Choose only an exact HD camera. Prefer a lens capable of 30 fps on
+    // devices exposing multiple rear/front cameras, caching within this call.
+    private fun lens(front: Boolean): String? {
+        names[front]?.let { return it }
+        var best: String? = null
+        var fastest = -1
+        for (name in enumerator.deviceNames) {
+            val fps = runCatching {
+                val matches = if (front) enumerator.isFrontFacing(name) else enumerator.isBackFacing(name)
+                if (!matches) return@runCatching null
+                enumerator.getSupportedFormats(name)?.filter { HdProfile.supports(it.width, it.height) }
+                    ?.maxOfOrNull { it.framerate.max }
+            }.getOrNull() ?: continue
+            if (fps > fastest) {
+                best = name
+                fastest = fps
+                if (fps >= HdProfile.FPS * 1000) break
+            }
+        }
+        if (best != null) names[front] = best
+        return best
+    }
+
+    @Synchronized fun select(front: Boolean) {
+        requestedFront = front
+        val active = capture ?: return
+        if (switching || front == currentFront || !allowed()) return
+        val name = lens(front) ?: return fail()
+        val id = ticket
+        switching = true
+        // Keep the track, EGL helper and session alive across a lens change.
+        // If the user taps twice while switching, converge on the latest request.
+        active.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            override fun onCameraSwitchDone(isFrontCamera: Boolean) = dispatch {
+                if (id == ticket && allowed()) {
+                    switching = false
+                    currentFront = isFrontCamera
+                    if (currentFront != front) fail() else select(requestedFront)
+                }
+            }
+            override fun onCameraSwitchError(message: String) {
+                if (id == ticket && allowed()) fail()
+            }
+        }, name)
+    }
 
     @Synchronized override fun setEnabled(enable: Boolean) {
         if (!enable) {
             ticket++
+            switching = false
             val old = capture
             capture = null
             runCatching { old?.stopCapture() }
@@ -37,11 +92,9 @@ internal class RingCamera(
         }
         if (capture != null || !allowed()) return
         val id = ++ticket
-        val enumerator: CameraEnumerator = if (Camera2Enumerator.isSupported(context))
-            Camera2Enumerator(context) else Camera1Enumerator(true)
-        val name = enumerator.deviceNames.firstOrNull {
-            if (front) enumerator.isFrontFacing(it) else enumerator.isBackFacing(it)
-        } ?: error("No camera")
+        currentFront = requestedFront
+        val name = lens(currentFront) ?: return fail()
+        if (!allowed()) return
         val capturer = enumerator.createCapturer(name, object : CameraVideoCapturer.CameraEventsHandler {
             private fun error() { if (id == ticket && allowed()) fail() }
             override fun onCameraError(message: String) = error()
@@ -50,59 +103,73 @@ internal class RingCamera(
             override fun onCameraOpening(cameraName: String) {}
             override fun onFirstFrameAvailable() {}
             override fun onCameraClosed() {}
-        }) ?: error("No capturer")
+        }) ?: return fail()
         capture = capturer
         val helper = requireNotNull(SurfaceTextureHelper.create("RingCamera", egl))
         texture = helper
         capturer.initialize(helper, context, requireNotNull(observer))
-        if (allowed()) capturer.startCapture(1280, 720, 30) else setEnabled(false)
+        if (allowed()) capturer.startCapture(HdProfile.WIDTH, HdProfile.HEIGHT, HdProfile.FPS)
+        else setEnabled(false)
     }
 }
 
-/** Render on the GPU. Only texture metadata and frame counts reach Dart. */
+/** Fixed HD output surfaces. A change in the remote encoder's bandwidth
+ * allocation must not reallocate Flutter's buffer or move the picture. */
 internal class RingSink(
     val entry: TextureRegistry.SurfaceTextureEntry,
     name: String,
     private val report: (Long, Int, Int, Int) -> Unit
 ) : VideoSink {
     private val renderer = EglRenderer(name)
-    private var width = 0
-    private var height = 0
-    private var count = 0
-    private var previous = 0L
+    private val timing = HdPlayout()
+    @Volatile private var portrait: Boolean? = null
     @Volatile private var enabled = false
+    @Volatile private var paused = false
+
+    fun pause() { paused = true }
+
+    fun resume() {
+        timing.restart()
+        paused = false
+    }
 
     fun init(egl: EglBase.Context) {
         renderer.init(egl, EglBase.CONFIG_PLAIN, GlRectDrawer())
+        renderer.addRenderListener {
+            if (enabled && !paused) {
+                val vertical = portrait == true
+                val fps = timing.rendered(SystemClock.elapsedRealtime(), vertical)
+                if (fps >= 0) report(entry.id(),
+                    if (vertical) HdProfile.HEIGHT else HdProfile.WIDTH,
+                    if (vertical) HdProfile.WIDTH else HdProfile.HEIGHT, fps)
+            }
+        }
+        entry.setOnFrameConsumedListener { timing.consumed(SystemClock.elapsedRealtime()) }
         renderer.createEglSurface(entry.surfaceTexture())
         enabled = true
     }
 
     override fun onFrame(frame: VideoFrame) {
-        if (!enabled) return
+        if (!enabled || paused) return
         val w = frame.rotatedWidth
         val h = frame.rotatedHeight
-        if (w !in 1..3840 || h !in 1..3840) return
-        val changed = width != w || height != h
-        if (changed) {
-            width = w
-            height = h
-            entry.surfaceTexture().setDefaultBufferSize(w, h)
+        if (w <= 0 || h <= 0) return
+        val vertical = h > w
+        if (!timing.submit(SystemClock.elapsedRealtime(), vertical)) return
+        if (portrait != vertical) {
+            val width = if (vertical) HdProfile.HEIGHT else HdProfile.WIDTH
+            val height = if (vertical) HdProfile.WIDTH else HdProfile.HEIGHT
+            renderer.setLayoutAspectRatio(width.toFloat() / height)
+            entry.surfaceTexture().setDefaultBufferSize(width, height)
+            portrait = vertical
         }
-        // EglRenderer already applies VideoFrame.rotation. Mirroring is
-        // restricted to the optional local preview in Flutter.
+        // EglRenderer applies rotation once and replaces pending stale frames.
         renderer.onFrame(frame)
-        val now = SystemClock.elapsedRealtime()
-        count++
-        if (changed || now - previous >= 450L) {
-            report(entry.id(), w, h, count)
-            previous = now
-            count = 0
-        }
     }
 
     fun close() {
         enabled = false
+        entry.setOnFrameConsumedListener(null)
         runCatching { renderer.release() }
     }
 }
