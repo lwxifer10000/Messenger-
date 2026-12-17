@@ -21,6 +21,23 @@ class Mailbox implements SimplexChat {
   late Mailbox other;
   final frames = <String>[];
   bool linked = false;
+  final networks = <String>[];
+  final submissions = <int, String>{};
+  bool failUpload = false;
+  int reconnects = 0;
+  int stopDelay = 0;
+  @override
+  Future<void> network(String transport, {required bool online}) async {
+    networks.add('$transport/$online');
+  }
+
+  @override
+  Future<void> reconnect() async {
+    reconnects++;
+  }
+
+  @override
+  Future<String> submission(int contact, int item) async => submissions[item]!;
   @override
   bool running = false;
   @override
@@ -41,16 +58,19 @@ class Mailbox implements SimplexChat {
 
   @override
   Future<void> stop() async {
+    if (stopDelay > 0) await pause(stopDelay);
     running = false;
   }
 
   @override
   Future<bool> changed() async => true;
   @override
-  Future<({int connection, String link})> invite() async =>
+  Future<List<String>> relayHosts() async => [];
+  @override
+  Future<({int connection, String link})> invite({String? host}) async =>
       (connection: 1, link: 'simplex:/invitation#test');
   @override
-  Future<int> join(String link) async {
+  Future<int> join(String link, {String? host}) async {
     other.linked = linked = true;
     return 1;
   }
@@ -69,11 +89,14 @@ class Mailbox implements SimplexChat {
     frames: [for (final f in frames.skip(after)) f.substring(3)],
   );
   @override
-  Future<void> send(int id, String text) async {
+  Future<int> send(int id, String text) async {
     if (!running || id != 3 || !text.startsWith('M1.')) {
       throw StateError('bad packet');
     }
-    other.frames.add(text);
+    final item = submissions.length + 1;
+    submissions[item] = failUpload ? 'sndError' : 'sndSent';
+    if (!failUpload) other.frames.add(text);
+    return item;
   }
 
   @override
@@ -85,6 +108,15 @@ class LocalEngine extends SimplexChat {
   LocalEngine(this.native, this.smp) : super(native);
   final NativeSimplex native;
   final String smp;
+  String? secondary;
+  @override
+  Future<({int connection, String link})> invite({String? host}) => super
+      .invite(host: host ?? (secondary == null ? null : smp.split('@').last));
+  @override
+  Future<int> join(String link, {String? host}) => super.join(
+    link,
+    host: host ?? (secondary == null ? null : smp.split('@').last),
+  );
   bool configured = false;
   @override
   Future<SxPolicy> prepare() async {
@@ -112,6 +144,21 @@ class LocalEngine extends SimplexChat {
         'deleted': false,
       },
     ];
+    final file = Platform.environment['TEST_SMP_SECOND'];
+    if (file != null) {
+      final server = File(file).readAsStringSync().trim();
+      if (!RegExp(r'^smp://[^@]+@127\.0\.0\.[12]:[0-9]+$').hasMatch(server)) {
+        throw StateError('Loopback only');
+      }
+      secondary = server;
+      groups.singleWhere((g) => g['operator'] == null)['smpServers'].add({
+        'server': server,
+        'preset': false,
+        'enabled': true,
+        'roles': {},
+        'deleted': false,
+      });
+    }
     final setup = await native.command('/_servers 1 ${jsonEncode(groups)}');
     if (setup['result']?['type'] != 'cmdOk') {
       throw StateError('Server setup failed');
@@ -127,7 +174,14 @@ Future<User> phone(String name, SimplexChat client) async {
   final core = Core(
     mesh: mesh,
     raw: MemoryRawStore(),
-    timing: {...timing, 'smpPoll': 120, 'localAck': 500, 'resend': 1200},
+    timing: {
+      ...timing,
+      'smpPoll': 120,
+      'localAck': 500,
+      'resend': 1200,
+      'smpReview': client is LocalEngine ? 15000 : 400,
+      'smpRetry': client is LocalEngine ? 120000 : 3000,
+    },
     mobileFactory: () async => client,
     notifier: (_) {},
   );
@@ -135,7 +189,7 @@ Future<User> phone(String name, SimplexChat client) async {
   addTearDown(core.close);
   await core.createProfile(name);
   final u = User(mesh, core, core.state.profile!.ripploId, core.myInviteLink());
-  path(u, 'mobile', 1);
+  path(u, 'wifi', 1);
   return u;
 }
 
@@ -164,7 +218,60 @@ Future<void> offline(SimplexChat one, SimplexChat two) async {
   await waitFor(() => local.status == 'delivered');
   if (two is Mailbox) expect(two.frames, isEmpty);
   a.mesh.offline = b.mesh.offline = true;
-  path(b, 'none', 2);
+  for (final (u, peer) in [(a, b), (b, a)]) {
+    u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+    path(u, 'mobile', 2);
+  }
+  await waitFor(() => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty);
+  await waitFor(
+    () =>
+        b.core.internet.path.name == 'mobile' && b.core.mobile.available(a.id),
+  );
+  if (one is Mailbox) {
+    await waitFor(
+      () => one.networks.contains('cellular/true') && one.reconnects > 0,
+    );
+  }
+  await waitFor(
+    () =>
+        a.core.internet.path.name == 'mobile' && a.core.mobile.available(b.id),
+  );
+  final forward = await a.core.sendText(b.id, 'mesaj prin date');
+  await waitFor(() => forward.status == 'delivered');
+  final reverse = await b.core.sendText(a.id, 'răspuns prin date');
+  await waitFor(() => reverse.status == 'delivered');
+  expect(
+    a.state.msgs(b.id)!.where((m) => m.text == reverse.text),
+    hasLength(1),
+  );
+  expect(
+    b.state.msgs(a.id)!.where((m) => m.text == forward.text),
+    hasLength(1),
+  );
+  if (one is LocalEngine && one.secondary != null) {
+    await waitFor(
+      () =>
+          a.core.mobile.routeCount(b.id) > 1 &&
+          b.core.mobile.routeCount(a.id) > 1,
+      25000,
+    );
+    final contacts = await one.contacts();
+    final hosts = await Future.wait(
+      contacts.map((c) => one.contactServers(c.id)),
+    );
+    expect(hosts.expand((x) => x).toSet().length, 2);
+    final ready = Platform.environment['TEST_STOP_PRIMARY_MARKER'];
+    if (ready != null) {
+      File(ready).writeAsStringSync('ready');
+      await waitFor(() => File('$ready.stopped').existsSync());
+      final m = await a.core.sendText(b.id, 'după oprirea releului');
+      await waitFor(() => m.status == 'delivered', 20000);
+      expect(b.state.msgs(a.id)!.where((v) => v.text == m.text), hasLength(1));
+      expect(m['deliveryRoute'], 'smp');
+      return;
+    }
+  }
+  path(b, 'none', 3);
   await waitFor(() => !two.running);
   final msg = await a.core.sendText(b.id, 'Fără Wi-Fi 👋');
   await waitFor(() => msg['smpAt'] != null);
@@ -172,14 +279,14 @@ Future<void> offline(SimplexChat one, SimplexChat two) async {
   expect(msg.status, isNot('delivered'));
   expect(a.state.outbox.containsKey(msg.id), true);
   if (one is LocalEngine) {
-    await waitForNativeSend(one);
+    await waitFor(() => msg.relaySubmitted);
   }
-  path(a, 'none', 2);
+  path(a, 'none', 3);
   await waitFor(() => !one.running);
-  path(b, 'mobile', 3);
+  path(b, 'mobile', 4);
   await waitFor(() => b.state.msgs(a.id)?.any((m) => m.text == msg.text));
   expect(msg.status, isNot('delivered'));
-  path(a, 'mobile', 3);
+  path(a, 'mobile', 4);
   await waitFor(() => msg.status == 'delivered');
   expect(a.state.outbox.containsKey(msg.id), false);
   expect(b.state.msgs(a.id)!.where((m) => m.text == msg.text), hasLength(1));
@@ -187,19 +294,6 @@ Future<void> offline(SimplexChat one, SimplexChat two) async {
     b.state.msgs(a.id)!.where((m) => m.text?.startsWith('M1.') == true),
     isEmpty,
   );
-}
-
-Future<void> waitForNativeSend(LocalEngine engine) async {
-  final id = (await engine.contacts()).single.id;
-  for (int n = 0; n < 100; n++) {
-    if ((await engine.history(
-      id,
-    )).any((m) => m.mine && m.status == 'sndSent')) {
-      return;
-    }
-    await pause(120);
-  }
-  fail('No SMP send confirmation');
 }
 
 class _Local implements SimplexTransport {
@@ -253,7 +347,17 @@ class _Local implements SimplexTransport {
     }
     if (cmd == '/_start main=on') return ok('chatStarted');
     if (cmd == '/_stop') return ok('chatStopped');
-    if (cmd.startsWith('/_send ')) return ok('newChatItems');
+    if (cmd.startsWith('/_send ')) {
+      return ok('newChatItems', {
+        'chatItems': [
+          {
+            'chatItem': {
+              'meta': {'itemId': 9},
+            },
+          },
+        ],
+      });
+    }
     if (cmd.startsWith('/_connect plan')) {
       return ok('connectionPlan', {
         'connectionPlan': {
@@ -382,6 +486,122 @@ void main() {
       containsAllInOrder(['unu', 'doi']),
     );
   });
+  test(
+    'Direct Wi-Fi to cellular transition reopens sockets on both phones and ignores stale callbacks',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final (a, b) = await pair(x, y);
+      a.mesh.offline = b.mesh.offline = true;
+      for (final u in [a, b]) {
+        u.mesh.emit('networkRoute', {
+          'kind': 'mobile',
+          'generation': 2,
+          'validated': false,
+        });
+      }
+      await waitFor(
+        () =>
+            x.networks.last == 'cellular/false' &&
+            y.networks.last == 'cellular/false',
+      );
+      final m = await a.core.sendText(b.id, 'în așteptare');
+      await waitFor(() => m.waiting);
+      expect(y.frames, isEmpty);
+      for (final u in [a, b]) {
+        u.mesh.emit('networkRoute', {
+          'kind': 'mobile',
+          'generation': 3,
+          'validated': true,
+        });
+        path(u, 'none', 2);
+      }
+      await waitFor(() => m.status == 'delivered');
+      for (final client in [x, y]) {
+        expect(client.networks, [
+          'wifi/true',
+          'cellular/false',
+          'cellular/true',
+        ]);
+        expect(client.reconnects, 1);
+      }
+      expect(y.frames, hasLength(1));
+    },
+  );
+  test(
+    'A slow shutdown cannot leave the new data connection stopped',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final (a, b) = await pair(x, y);
+      a.mesh.offline = b.mesh.offline = true;
+      x.stopDelay = 200;
+      path(a, 'none', 2);
+      await waitFor(() => x.networks.last == 'none/false');
+      path(a, 'mobile', 3);
+      await pause(350);
+      expect(x.running, true);
+      expect(x.networks.last, 'cellular/true');
+      final m = await a.core.sendText(b.id, 'pe mobil');
+      await waitFor(() => m.status == 'delivered');
+    },
+  );
+  test(
+    'A rejected native upload is retried and broker acceptance alone never delivers',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final (a, b) = await pair(x, y);
+      a.mesh.offline = b.mesh.offline = true;
+      path(b, 'none', 2);
+      await waitFor(() => !y.running);
+      x.failUpload = true;
+      final m = await a.core.sendText(b.id, 'mesaj');
+      await waitFor(() => m.awaitingRelay);
+      expect(x.submissions[1], 'sndError');
+      x.failUpload = false;
+      await waitFor(() => y.frames.isNotEmpty, 2500);
+      await waitFor(() => (m['smpItems'] as Map)[b.id] == 0);
+      expect(m.status, isNot('delivered'));
+      expect(y.frames, hasLength(1));
+      path(b, 'mobile', 3);
+      await waitFor(() => m.status == 'delivered');
+      expect(y.frames, hasLength(1));
+    },
+  );
+  test(
+    'SimpleX can be selected independently of MQTT and other contacts',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final (a, b) = await pair(x, y);
+      final third = await phone('Dan', Mailbox());
+      await a.core.addContactFromLink(third.link);
+      final relay = a.core.mobile;
+      await relay.disable();
+      await relay.enable(await relay.policy(), only: b.id);
+      await waitFor(() => relay.available(b.id));
+      expect(relay.selected(third.id), false);
+      expect(a.core.internet.addresses(b.id), isEmpty);
+      await relay.select(third.id, true);
+      await relay.select(b.id, false);
+      expect(relay.available(b.id), false);
+      expect(relay.selected(third.id), true);
+      a.mesh.offline = b.mesh.offline = true;
+      final queued = await a.core.sendText(b.id, 'în coadă');
+      await waitFor(() => queued.waiting);
+      expect(y.frames, isEmpty);
+      await relay.select(b.id, true);
+      await waitFor(() => queued.status == 'delivered');
+      expect(queued['deliveryRoute'], 'smp');
+      expect(y.frames, hasLength(1));
+    },
+  );
+
   test('Radio only and opt-out both stop transport', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

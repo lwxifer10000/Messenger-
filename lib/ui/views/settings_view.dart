@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../components/backup_card.dart';
+import '../components/relay_consent.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
 import '../components/radio_layout.dart';
@@ -1110,51 +1111,7 @@ class _SettingsViewState extends State<SettingsView> {
         await relay.disable();
         return;
       }
-      if (api.core.internet.radioOnly) {
-        toast(t('mobileRadio'));
-        return;
-      }
-      final policy = await relay.policy();
-      if (!mounted || relay != api.core.mobile) return;
-      var reveal = false;
-      var consent = false;
-      ui.hideTabs = true;
-      try {
-        await _loraDialog(
-          t('mobileFallback'),
-          t('mobileDisclosure', {'providers': policy.providers}),
-          StatefulBuilder(
-            builder: (ctx, update) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                RBtn(
-                  text: t('mobileTerms'),
-                  kind: RBtnKind.ghost,
-                  onTap: () => update(() => reveal = !reveal),
-                ),
-                if (reveal)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: RHint(policy.text),
-                  ),
-                const SizedBox(height: 12),
-                RBtn(
-                  text: t(policy.requiredIds.isEmpty ? 'mobileOn' : 'mobileAgree'),
-                  onTap: () {
-                    consent = true;
-                    Navigator.of(ctx).pop();
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      } finally {
-        ui.hideTabs = false;
-      }
-      if (consent && mounted && relay == api.core.mobile) {
-        await relay.enable(policy);
-      }
+      await enableSimplexRelay(context);
     } catch (_) {
       if (mounted) toast(t('mobileError'));
     } finally {
@@ -1180,8 +1137,12 @@ class _SettingsViewState extends State<SettingsView> {
                 ? t('mobileHint')
                 : api.core.internet.radioOnly
                 ? t('mobileRadio')
+                : relay.offline
+                ? t('net_offline')
                 : relay.failed
                 ? t('mobileError')
+                : relay.reconnecting
+                ? t('net_switching')
                 : relay.count == 0
                 ? t('mobilePairing')
                 : t('mobileCount', {'n': relay.count}),

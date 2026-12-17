@@ -56,7 +56,7 @@ class _OutboxSheetState extends State<OutboxSheet> {
         : m.waiting && m.attachmentMissing
         ? t('mediaMissing')
         : m.awaitingRelay
-        ? t('mobilePending')
+        ? t(m.relaySubmitted ? 'mobileSubmitted' : 'mobilePending')
         : t('status_${m.status}');
     return RCard(
       key: ValueKey(m.id),

@@ -16,10 +16,252 @@ class MobileFallback {
   Timer? _timer;
   bool _enabled = false, _polling = false, _closed = false;
   bool failed = false;
-  int _lastSync = 0;
+  int _lastSync = 0, _lastProbeScan = 0;
+  bool _background = false;
+  bool _all = true;
+  final _exceptions = <String>{};
+
+  bool selected(String id) => enabled && (_all != _exceptions.contains(id));
+
+  Future<void> _saveSelection(bool all, Set<String> exceptions) async {
+    await _core.db.put('kv', _setting, {
+      'all': all,
+      'exceptions': exceptions.toList(),
+    });
+    _all = all;
+    _exceptions
+      ..clear()
+      ..addAll(exceptions);
+  }
+
+  Future<void> select(String id, bool use) async {
+    if (!enabled || _closed || _core.contactOf(id) == null) {
+      throw StateError('unavailable');
+    }
+    final next = {..._exceptions};
+    if (use == _all) {
+      next.remove(id);
+    } else {
+      next.add(id);
+    }
+    if (!_all && next.isEmpty) {
+      await disable();
+      return;
+    }
+    await _saveSelection(_all, next);
+    _ready.remove(id);
+    _lastProbe.remove(id);
+    _lastSync = _lastProbeScan = 0;
+    _core.state.touch();
+    if (use) await sync();
+    if (!use && _core._online(id)) _core.resendFor(id);
+  }
+
+  // Independent authenticated SMP connections, with a separate cursor for
+  // each inbox. A second queue must exist before the first host goes down.
+  final _lanes = <String, List<int>>{};
+  final _spares = <String, Map<String, int>>{};
+  final _nextSpare = <String, int>{};
+  final _provisioning = <String>{};
+  final _penaltyUntil = <int, int>{};
+  final _preferred = <String, int>{};
+  final _latency = <int, int>{};
+  final _samples = <int, int>{};
+
+  // Learn from real Messenger receipts. Very late delivery is often due to
+  // an offline recipient. Do not rank the server by that waiting period.
+  void _confirmed(String id, int via, int sentAt) {
+    final elapsed = now() - sentAt;
+    if (!_healthy(via) || elapsed < 0 || elapsed > 12000) return;
+    final old = _latency[via];
+    _latency[via] = old == null ? elapsed : (old * 3 + elapsed) ~/ 4;
+    _samples[via] = (_samples[via] ?? 0) + 1;
+    final paths = _routes(id).where(_healthy).toList();
+    if (paths.isEmpty) return;
+    final measured = paths.where(_latency.containsKey).toList()
+      ..sort((a, b) => _latency[a]!.compareTo(_latency[b]!));
+    if (measured.isEmpty) return;
+    final best = measured.first;
+    // Sample an unmeasured alternative with the next real text on a slow
+    // path, without transmitting duplicate probes to every public server.
+    final untried = paths.where((n) => !_latency.containsKey(n)).firstOrNull;
+    if (untried != null &&
+        (_latency[best]! > 1000 || (_samples[best] ?? 0) >= 3)) {
+      _preferred[id] = untried;
+    } else {
+      final previous = _preferred[id];
+      _preferred[id] =
+          previous != null &&
+              measured.contains(previous) &&
+              _latency[previous]! <= _latency[best]! + 75
+          ? previous
+          : best;
+    }
+  }
+
+  final _primaryHosts = <String, Set<String>>{};
+  List<String>? _hosts;
+  int _lastReview = 0;
+
+  int routeCount(String id) => selected(id) ? (_lanes[id]?.length ?? 0) : 0;
+  bool _healthy(int lane) => (_penaltyUntil[lane] ?? 0) <= now();
+
+  List<int> _routes(String id, {int? first}) {
+    final current = _lanes[id] ?? const <int>[];
+    final pref = first ?? _preferred[id];
+    return [
+      if (pref != null &&
+          current.contains(pref) &&
+          (_healthy(pref) || first != null))
+        pref,
+      for (final n in current)
+        if (n != pref && _healthy(n)) n,
+      for (final n in current)
+        if (!_healthy(n) && n != first) n,
+    ];
+  }
+
+  void _down(String id, int lane) {
+    _penaltyUntil[lane] = now() + 120000;
+    _preferred.remove(id);
+    _latency.remove(lane);
+    _samples.remove(lane);
+    _nextSpare.remove(id);
+    _lastSync = 0;
+  }
+
+  Future<void> _addLane(
+    String id,
+    String host,
+    int conn, {
+    String? offer,
+  }) async {
+    if (!available(id)) return;
+    final db = _core.db;
+    await db.put('kv', '${_key(id)}/$conn', {'conn': conn, 'offer': ?offer});
+    if (!available(id)) return;
+    final spares = _spares.putIfAbsent(id, () => {});
+    spares[host] = conn;
+    await db.put('kv', '${_key(id)}/spares', {...spares});
+    _lastSync = 0;
+  }
+
+  Future<void> _reserve(String id, int primary) async {
+    if (!available(id) ||
+        _core.me.id.compareTo(id) >= 0 ||
+        (_nextSpare[id] ?? 0) > now() ||
+        !_provisioning.add(id)) {
+      return;
+    }
+    _nextSpare[id] = now() + 45000;
+    try {
+      final hosts = _hosts;
+      if (hosts == null || hosts.length < 2) return;
+      final client = _client!;
+      final used = _primaryHosts[id] ??= await client.contactServers(primary);
+      final extras = _spares[id] ?? {};
+      if (!available(id)) return;
+      final live = _lanes[id] ?? [];
+      if (live.where(_healthy).length >= 2) return;
+      final candidates = hosts
+          .where((h) => !used.contains(h) && !extras.containsKey(h))
+          .toList();
+      String? target, link;
+      for (final e in extras.entries) {
+        final row = await _core.db.get('kv', '${_key(id)}/${e.value}');
+        if (row is Map &&
+            row['offer'] is String &&
+            (row['attempts'] ?? 0) < 3) {
+          target = e.key;
+          link = row['offer'] as String;
+          await _core.db.put('kv', '${_key(id)}/${e.value}', {
+            ...row,
+            'attempts': (row['attempts'] ?? 0) + 1,
+          });
+          break;
+        }
+      }
+      if (target == null) {
+        if (candidates.isEmpty) return;
+        // Spread new queues across the entire eligible preset pool.
+        candidates.shuffle(Random.secure());
+        for (final candidate in candidates) {
+          if (!available(id)) return;
+          try {
+            final next = await client.invite(host: candidate);
+            target = candidate;
+            link = next.link;
+            await _addLane(id, target, next.connection, offer: link);
+            break;
+          } on SxException {
+            continue;
+          }
+        }
+      }
+      if (target != null && link != null && available(id)) {
+        await _post(id, {
+          't': 'smpStandby',
+          'v': 1,
+          'host': target,
+          'offer': link,
+        });
+      }
+    } finally {
+      _provisioning.remove(id);
+    }
+  }
+
+  bool _matchesHost(String link, String host) {
+    try {
+      final args = Uri.parse(link).fragment;
+      final query = Uri.splitQueryString(args.substring(args.indexOf('?') + 1));
+      final smp = query['smp'];
+      if (smp == null || !smp.startsWith('smp://')) return false;
+      final server = smp.substring(6).split('/').first.split('@').last;
+      return server.split(',').first.toLowerCase() == host;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  Future<void> _acceptReserve(String id, Map body) async {
+    final host = body['host'], link = body['offer'];
+    if (!available(id) ||
+        _core.me.id.compareTo(id) <= 0 ||
+        body['v'] != 1 ||
+        host is! String ||
+        !(_hosts?.contains(host) ?? false) ||
+        link is! String ||
+        !SimplexChat.validLink(link) ||
+        !_matchesHost(link, host) ||
+        (_spares[id]?.containsKey(host) ?? false) ||
+        !_provisioning.add(id)) {
+      return;
+    }
+    try {
+      final slot = await _client!.join(link, host: host);
+      await _addLane(id, host, slot);
+    } finally {
+      _provisioning.remove(id);
+    }
+  }
+
+  int _epoch = 0, _reported = -1, _lastReconnect = 0;
+  Future<void>? _stopping;
+  bool get offline =>
+      _core.internet.path == InternetPath.none || !_core.internet.validated;
+  bool get reconnecting => _allowed && _reported != _epoch;
+  bool paired(String id) => _ready.containsKey(id) && _known(id);
+  String get _transport => switch (_core.internet.path) {
+    InternetPath.mobile => 'cellular',
+    InternetPath.wifi => 'wifi',
+    InternetPath.none => 'none',
+    _ => 'other',
+  };
+
   bool get enabled => _enabled;
   bool get supported => _open != null;
-  int get count => _ready.length;
+  int get count => _ready.keys.where(selected).length;
   bool get _allowed =>
       enabled &&
       !_closed &&
@@ -28,7 +270,8 @@ class MobileFallback {
 
   bool _known(String id) {
     final peer = _core.contactOf(id);
-    return peer != null &&
+    return selected(id) &&
+        peer != null &&
         peer.ik != null &&
         !peer.conflict &&
         _core.consented(peer) &&
@@ -38,8 +281,9 @@ class MobileFallback {
   bool available(String id) =>
       _allowed &&
       _client?.running == true &&
-      _ready.containsKey(id) &&
-      _known(id);
+      _reported == _epoch &&
+      !offline &&
+      paired(id);
   String get _setting => 'smpFallback/${_core.me.id}';
   String _key(String id) => '$_setting/$id';
 
@@ -54,15 +298,19 @@ class MobileFallback {
 
   Future<SxPolicy> policy() async => (await _engine()).prepare();
 
-  // Called only by the explicit consent action under Settings > Network.
-  Future<void> enable(SxPolicy policy) async {
+  // A contact-level opt-in must never enroll unrelated contacts.
+  Future<void> enable(SxPolicy policy, {String? only}) async {
+    if (only != null && _core.contactOf(only) == null) {
+      throw StateError('contact');
+    }
     if (_closed || _core.internet.radioOnly) throw StateError('radio');
     final engine = await _engine();
     if (engine.name == null) await engine.create('M${hex(random(8))}');
     await engine.accept(policy);
     if (_closed) return;
-    await _core.db.put('kv', _setting, true);
+    await _saveSelection(only == null, {?only});
     _enabled = true;
+    _epoch++;
     _watch();
     await sync();
   }
@@ -74,9 +322,34 @@ class MobileFallback {
       for (final k in await _core.db.keysByPrefix('kv', '$_setting/')) {
         await _core.db.del('kv', k);
       }
-    } else if (await _core.db.get('kv', _setting) == true) {
+    } else {
+      final config = await _core.db.get('kv', _setting);
+      if (config is Map &&
+          config['all'] is bool &&
+          config['exceptions'] is List) {
+        _all = config['all'] as bool;
+        _exceptions.addAll((config['exceptions'] as List).whereType<String>());
+      } else if (config != true) {
+        return;
+      }
+      // Version 0.66.38 saved true for all contacts.
       _enabled = true;
       _watch();
+      fire(sync());
+    }
+  }
+
+  void _visibility(Map<String, Object?> event) {
+    final background = event['background'];
+    if (background is! bool || background == _background || _closed) return;
+    _background = background;
+    if (!enabled) return;
+    _watch();
+    if (background) return;
+    final away = event['awayMs'];
+    if (away is int && away >= 15000) {
+      _network();
+    } else {
       fire(sync());
     }
   }
@@ -84,7 +357,9 @@ class MobileFallback {
   void _watch() {
     _timer?.cancel();
     _timer = Timer.periodic(
-      Duration(milliseconds: _core.tm('smpPoll')),
+      Duration(
+        milliseconds: _core.tm(_background ? 'smpBackground' : 'smpPoll'),
+      ),
       (_) => fire(sync()),
     );
     _core.state.touch();
@@ -95,44 +370,92 @@ class MobileFallback {
     _timer?.cancel();
     _ready.clear();
     _lastProbe.clear();
+    _lastSync = _lastProbeScan = 0;
     _core.state.touch();
     await _core.db.del('kv', _setting);
-    await _client?.stop();
+    await _stop();
+  }
+
+  Future<void> _stop() =>
+      _stopping ??= _stopClient().whenComplete(() => _stopping = null);
+
+  Future<void> _stopClient() async {
+    final client = _client;
+    if (client == null || !client.running) return;
+    try {
+      await client.network('none', online: false);
+    } finally {
+      await client.stop();
+    }
   }
 
   Future<void> _close() async {
     _closed = true;
     _timer?.cancel();
     try {
-      await _client?.stop();
+      await _stop();
     } catch (_) {}
   }
 
   Future<void> _forget(String id) async {
     _ready.remove(id);
     _slots.remove(id);
+    _spares.remove(id);
+    _lanes.remove(id);
+    _nextSpare.remove(id);
+    _primaryHosts.remove(id);
+    _preferred.remove(id);
+    if (supported) {
+      for (final k in await _core.db.keysByPrefix('kv', '${_key(id)}/')) {
+        await _core.db.del('kv', k);
+      }
+    }
     _loaded.remove(id);
     _lastProbe.remove(id);
+    if (enabled && !_all && _exceptions.contains(id)) {
+      final next = {..._exceptions}..remove(id);
+      if (next.isEmpty) {
+        await disable();
+      } else {
+        await _saveSelection(false, next);
+      }
+    }
     if (supported) await _core.db.del('kv', _key(id));
   }
 
+  // The Android default may change directly from Wi-Fi to cellular without
+  // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
     if (!enabled || _closed) return;
+    _epoch++;
+    _latency.clear();
+    _samples.clear();
     _lastSync = 0;
+    _core.state.touch();
     if (!_allowed) {
-      _ready.clear();
-      _core.state.touch();
-      if (_client != null) fire(_client!.stop());
+      fire(_stop());
     } else {
       fire(sync());
     }
   }
 
+  void reconnect() {
+    if (!_allowed) return;
+    _lastProbe.clear();
+    _network();
+  }
+
   Future<void> sync() async {
     if (!_allowed || _polling) return;
     _polling = true;
+    final epoch = _epoch;
+    bool current() => _allowed && epoch == _epoch;
     try {
+      await _stopping;
+      if (!current()) return;
       final engine = await _engine();
+      if (!current()) return;
+      final wasRunning = engine.running;
       if (!engine.running) {
         final rules = await engine.prepare();
         if (rules.requiredIds.isNotEmpty || engine.name == null) {
@@ -146,16 +469,58 @@ class MobileFallback {
         }
         _lastSync = 0;
       }
+      if (!current()) return;
+      final rebound = _reported != epoch;
+      if (rebound) {
+        await engine.network(_transport, online: !offline);
+        if (!current()) return;
+        if (wasRunning && !offline) {
+          await engine.reconnect();
+          _lastReconnect = now();
+        }
+        if (!current()) return;
+        _reported = epoch;
+        _lastSync = 0;
+        _core.state.touch();
+      }
+      if (_hosts == null) {
+        try {
+          _hosts = await engine.relayHosts();
+        } catch (_) {
+          // A configuration error cannot block an already paired contact.
+          _hosts = const [];
+        }
+      }
       final changed = await engine.changed();
-      if (!_allowed) return;
+      if (!current() || offline) return;
       final time = now();
       final sweep =
-          _lastSync == 0 || time < _lastSync || time - _lastSync >= 30000;
-      for (final id in _core.state.contacts.keys.toList()) {
+          _lastSync == 0 ||
+          time < _lastSync ||
+          time - _lastSync >= _core.tm('smpReview');
+      // A foreground tick usually just drains an empty native event queue.
+      // Keep contact discovery and database work out of that fast path.
+      final probe =
+          sweep || time < _lastProbeScan || time - _lastProbeScan >= 2000;
+      final review =
+          time - _lastReview >= 1000 && _core.state.outbox.isNotEmpty;
+      if (review) _lastReview = time;
+      if (!probe && !changed && !review) return;
+      if (probe) _lastProbeScan = time;
+      for (final id
+          in probe ? _core.state.contacts.keys.toList() : const <String>[]) {
         if (!_known(id) || !_allowed) continue;
         if (!_loaded.contains(id)) {
           final row = await _core.db.get('kv', _key(id));
+          final spares = await _core.db.get('kv', '${_key(id)}/spares');
           if (!_known(id)) continue;
+          if (spares is Map) {
+            _spares[id] = {
+              for (final e in spares.entries)
+                if (e.key is String && e.value is int)
+                  e.key as String: e.value as int,
+            };
+          }
           _loaded.add(id);
           if (row is Map && row['conn'] is int) _slots[id] = row['conn'] as int;
         }
@@ -174,55 +539,74 @@ class MobileFallback {
           );
         }
       }
-      if (!_allowed || !(changed || sweep)) return;
-      _lastSync = time;
+      if (!current() || !(changed || sweep || review)) return;
+      if (sweep) _lastSync = time;
       final peers = await engine.contacts();
-      if (!_allowed) return;
+      if (!current()) return;
       final links = {for (final p in peers) p.connection: p};
       for (final entry in _slots.entries.toList()) {
         final id = entry.key;
-        final peer = links[entry.value];
-        if (peer == null || !_known(id)) {
+        final queued = [entry.value, ...?_spares[id]?.values];
+        final open = [
+          for (final slot in queued)
+            if (links[slot] != null) links[slot]!,
+        ];
+        if (open.isEmpty || !_known(id)) {
           if (_ready.remove(id) != null) _core.state.touch();
+          _lanes.remove(id);
           continue;
         }
-        final contact = peer.id;
-        final fresh = _ready[id] != contact;
-        _ready[id] = contact;
-        if (!_allowed) return;
-        if (fresh || sweep) _core.resendFor(id);
+        final fresh =
+            _ready[id] != open.first.id || _lanes[id]?.length != open.length;
+        _lanes[id] = [for (final p in open) p.id];
+        _ready[id] = open.first.id;
+        if (!current()) return;
+        if (fresh || sweep) fire(_reserve(id, open.first.id));
+        final retry = await _review(id, open.first.id, engine, time, sweep);
+        if (!current()) return;
+        if (fresh || sweep || retry) _core.resendFor(id);
         if (fresh) _core.state.touch();
-        final row = await _core.db.get('kv', _key(id));
-        if (row is! Map || row['conn'] != entry.value) continue;
-        final last = (row['cursor'] as int?) ?? 0;
-        final previous = row['latest'];
-        if (!fresh && previous == peer.latest && last >= peer.latest) continue;
-        final page = await engine.packets(contact, last);
-        if (!available(id)) continue;
-        for (final packet in page.frames) {
-          if (!available(id)) return;
-          try {
-            await _core._relayInput(
-              id,
-              unb64(packet),
-              () => available(id),
-              smp: true,
-            );
-          } on FormatException {
+        for (final peer in open) {
+          if (!available(id)) break;
+          final slot = peer.connection;
+          final key = slot == entry.value ? _key(id) : '${_key(id)}/$slot';
+          final row = await _core.db.get('kv', key);
+          if (row is! Map || row['conn'] != slot) continue;
+          final last = (row['cursor'] as int?) ?? 0;
+          if (!fresh &&
+              row['latest'] == peer.latest &&
+              last >= peer.latest &&
+              row['offer'] == null) {
             continue;
           }
-        }
-        if (available(id) &&
-            _slots[id] == entry.value &&
-            (last != page.cursor ||
-                previous != peer.latest ||
-                row['offer'] != null)) {
-          await _core.db.put('kv', _key(id), {
-            'conn': entry.value,
-            'cursor': page.cursor,
-            'latest': peer.latest,
-          });
-          if (page.cursor < peer.latest) _lastSync = 0;
+          final page = await engine.packets(peer.id, last);
+          if (!available(id)) break;
+          for (final packet in page.frames) {
+            if (!available(id)) break;
+            try {
+              await _core._relayInput(
+                id,
+                unb64(packet),
+                () => available(id),
+                smp: true,
+                lane: peer.id,
+              );
+            } on FormatException {
+              continue;
+            }
+          }
+          if (available(id) &&
+              _slots[id] == entry.value &&
+              (last != page.cursor ||
+                  row['latest'] != peer.latest ||
+                  row['offer'] != null)) {
+            await _core.db.put('kv', key, {
+              'conn': slot,
+              'cursor': page.cursor,
+              'latest': peer.latest,
+            });
+            if (page.cursor < peer.latest) _lastSync = 0;
+          }
         }
       }
       if (failed) {
@@ -236,14 +620,17 @@ class MobileFallback {
       }
     } finally {
       _polling = false;
+      if (_epoch != epoch && _allowed) fire(sync());
     }
   }
 
   Future<void> _control(String id, Map<String, Object?> msg) async {
-    if (!_allowed || !_known(id)) return;
+    if (!_allowed || offline || !_known(id)) return;
     final peer = _core.contactOf(id)!;
     final packet = await _core.buildPacket(peer, msg, true);
-    if (!_allowed || !identical(peer, _core.contactOf(id))) return;
+    if (!_allowed || !_known(id) || !identical(peer, _core.contactOf(id))) {
+      return;
+    }
     if (_core._direct(id)) {
       if ((await _core.transmit(packet, null, 'local')).ok) return;
     }
@@ -251,7 +638,13 @@ class MobileFallback {
   }
 
   Future<void> _pair(String id, Map msg) async {
-    if (!_allowed || !_known(id) || msg['v'] != 1 || !_busy.add(id)) return;
+    if (!_allowed ||
+        offline ||
+        !_known(id) ||
+        msg['v'] != 1 ||
+        !_busy.add(id)) {
+      return;
+    }
     final peer = _core.contactOf(id);
     bool active() =>
         _allowed && identical(peer, _core.contactOf(id)) && _known(id);
@@ -289,9 +682,7 @@ class MobileFallback {
           return;
         }
         final link = msg['offer'];
-        if (saved != null ||
-            link is! String ||
-            !link.startsWith('simplex:/invitation#')) {
+        if (saved != null || link is! String || !SimplexChat.validLink(link)) {
           return;
         }
         final slot = await engine.join(link);
@@ -305,16 +696,96 @@ class MobileFallback {
     }
   }
 
+  int? _value(Msg m, String key, String id) {
+    final values = m[key];
+    final v = values is Map ? values[id] : null;
+    return v is int ? v : null;
+  }
+
   bool pending(Msg m, String id) {
-    final sent = m['smpAt'];
-    final at = sent is Map ? sent[id] : null;
-    return at is int && now() >= at && now() - at < 3600000;
+    if (!selected(id)) return false;
+    final at = _value(m, 'smpAt', id);
+    if (at == null) return false;
+    final age = now() - at;
+    // Zero denotes a verified upload. Older Messenger versions only saved
+    // the enqueue time, which is not evidence that the broker got the item.
+    final submitted = _value(m, 'smpItems', id) == 0;
+    return age >= 0 && age < (submitted ? 3600000 : _core.tm('smpRetry'));
+  }
+
+  // Check only unresolved uploads for this peer. A SimpleX sndRcvd is still
+  // not a Messenger receipt. Only the authenticated smpReceipt clears outbox.
+  Future<bool> _review(
+    String id,
+    int contact,
+    SimplexChat engine,
+    int time,
+    bool sweep,
+  ) async {
+    var retry = false;
+    for (final m in _core.state.outbox.values.toList()) {
+      if (!available(id)) break;
+      final at = _value(m, 'smpAt', id);
+      final item = _value(m, 'smpItems', id);
+      if (at == null ||
+          item == null ||
+          item <= 0 ||
+          m.unsent ||
+          !(m.undelivered?.contains(id) ?? false)) {
+        continue;
+      }
+      String status;
+      try {
+        status = await engine.submission(
+          _value(m, 'smpVia', id) ?? contact,
+          item,
+        );
+      } catch (_) {
+        continue;
+      }
+      if (!available(id) ||
+          _value(m, 'smpItems', id) != item ||
+          m.unsent ||
+          !(m.undelivered?.contains(id) ?? false)) {
+        continue;
+      }
+      if (status == 'sndSent' || status == 'sndRcvd') {
+        (m['smpItems'] as Map)[id] = 0;
+        await _core.persistMsg(m);
+        _core.state.touch();
+      } else if ((status.startsWith('sndError') || time - at >= 5000) &&
+          _routes(id).any((n) => n != _value(m, 'smpVia', id) && _healthy(n))) {
+        final previous = _value(m, 'smpVia', id) ?? contact;
+        _down(id, previous);
+        (m['smpItems'] as Map).remove(id);
+        (m['smpAt'] as Map).remove(id);
+        if ((m['smpAt'] as Map).isEmpty) m.remove('smpAt');
+        await _core.persistMsg(m);
+        retry = true;
+      } else if (sweep && time - at >= _core.tm('smpReview')) {
+        if (time - _lastReconnect >= 30000) {
+          await engine.reconnect();
+          _lastReconnect = time;
+        }
+        if ((status == 'sndError' || status == 'sndErrorAuth') &&
+            _value(m, 'smpItems', id) == item &&
+            available(id)) {
+          (m['smpItems'] as Map).remove(id);
+          (m['smpAt'] as Map).remove(id);
+          if ((m['smpAt'] as Map).isEmpty) m.remove('smpAt');
+          await _core.persistMsg(m);
+          retry = true;
+        }
+      }
+    }
+    return retry;
   }
 
   Future<void> _post(
     String id,
     Map<String, Object?> body, {
     Msg? message,
+    int? lane,
   }) async {
     final peer = _core.contactOf(id);
     if (peer == null || !available(id)) return;
@@ -327,10 +798,32 @@ class MobileFallback {
             !(message.undelivered?.contains(id) ?? false))) {
       return;
     }
-    await _client!.send(_ready[id]!, 'M1.${b64(decodePacket(packet).payload)}');
+    int? item, via;
+    final frame = 'M1.${b64(decodePacket(packet).payload)}';
+    for (final n in _routes(id, first: lane)) {
+      if (!available(id)) return;
+      try {
+        item = await _client!.send(n, frame);
+        via = n;
+        break;
+      } on SxException {
+        _down(id, n);
+      }
+    }
+    if (item == null || via == null) throw const SxException('sxRequestFailed');
     if (message != null &&
         !message.unsent &&
         (message.undelivered?.contains(id) ?? false)) {
+      final routes = message['smpVia'];
+      message['smpVia'] = <String, Object?>{
+        if (routes is Map) ...routes.cast<String, Object?>(),
+        id: via,
+      };
+      final previous = message['smpItems'];
+      message['smpItems'] = <String, Object?>{
+        if (previous is Map) ...previous.cast<String, Object?>(),
+        id: item,
+      };
       final old = message['smpAt'];
       message['smpAt'] = <String, Object?>{
         if (old is Map) ...old.cast<String, Object?>(),
@@ -340,8 +833,8 @@ class MobileFallback {
     }
   }
 
-  Future<void> _ack(String id, String mid) =>
-      _post(id, {'t': 'smpReceipt', 'id': mid});
+  Future<void> _ack(String id, String mid, int? lane) =>
+      _post(id, {'t': 'smpReceipt', 'id': mid}, lane: lane);
 
   Future<void> _delivered(String id, String mid) async {
     final m = _core.state.outbox[mid];
@@ -351,13 +844,18 @@ class MobileFallback {
         !(m.undelivered?.contains(id) ?? false)) {
       return;
     }
+    final via = _value(m, 'smpVia', id);
+    final sentAt = _value(m, 'smpAt', id);
+    if (via != null && sentAt != null) _confirmed(id, via, sentAt);
     m.undelivered = m.undelivered!.where((x) => x != id).toList();
     m.delivered = m.total - m.undelivered!.length;
-    m['deliveryRoute'] = 'internet';
+    m['deliveryRoute'] = 'smp';
     m['viaInternet'] = true;
     if (m.undelivered!.isEmpty) {
       m.status = 'delivered';
       m.remove('smpAt');
+      m.remove('smpItems');
+      m.remove('smpVia');
     }
     await _core.persistMsg(m);
     _core.state.touch();

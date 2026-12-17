@@ -111,6 +111,10 @@ extension type Msg(ObsMap m) implements ObsMap {
   set progress(num? v) => m.put('progress', v);
   bool get retryPaused => m['retryPaused'] == true;
   bool get attachmentMissing => m['attachmentMissing'] == true;
+  bool get relaySubmitted {
+    final items = m['smpItems'];
+    return awaitingRelay && items is Map && items[chatId] == 0;
+  }
   bool get awaitingRelay =>
       waiting && !retryPaused && total == 1 && m['smpAt'] is Map;
   bool get waiting => status == 'failed' || status == 'out_of_range';

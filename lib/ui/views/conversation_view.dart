@@ -682,8 +682,14 @@ class ChatViewState extends State<ChatView> {
       return t('viaLora');
     }
     if (widget.live && Platform.isAndroid && c != null &&
-        api.core.mobile.available(c.id)) {
-      return t('mobileReady');
+        api.core.mobile.enabled && api.core.mobile.paired(c.id)) {
+      final relay = api.core.mobile;
+      if (api.core.internet.radioOnly) return t('mobileRadio');
+      if (relay.offline) return t('net_offline');
+      if (relay.failed) return t('mobileError');
+      if (relay.reconnecting) return t('net_switching');
+      final path = routeName(api.core.internet.path.name);
+      return path == null ? t('mobileReady') : t('routeCurrent', {'path': path});
     }
     for (final p in st.people) {
       if (p.id == cid) {
@@ -775,7 +781,7 @@ class ChatViewState extends State<ChatView> {
 
   String statusLabel(Msg m) {
     if (m.waiting && m.attachmentMissing) return t('mediaMissing');
-    if (m.awaitingRelay) return t('mobilePending');
+    if (m.awaitingRelay) return t(m.relaySubmitted ? 'mobileSubmitted' : 'mobilePending');
     final g = groupLabel(m);
     if (g != null && (m.status == 'delivered' || m.status == 'out_of_range')) {
       return g;

@@ -66,7 +66,10 @@ const defaultTiming = <String, int>{
   'fileCheck': 12000,
   'netAck': 12000,
   'switchDelay': 650,
-  'smpPoll': 2000,
+  'smpPoll': 180,
+  'smpBackground': 2000,
+  'smpReview': 15000,
+  'smpRetry': 120000,
   'localAck': 6000,
   'radioGrace': 3500,
   'tries': 4,
@@ -648,7 +651,7 @@ abstract class _Base {
 
   Future<void> init() async {
     if (_delivery.closed) _delivery = _DeliveryQueue();
-    mobile = MobileFallback._(this,mobileFactory);
+    mobile = MobileFallback._(this, mobileFactory);
     internet = InternetRoutes(
       dial: relayDial ?? MqttRelay.connect,
       receiptTimeout: Duration(milliseconds: tm('netAck')),
@@ -773,11 +776,15 @@ abstract class _Base {
       ),
     );
     unsubs.add(mesh.on('neighbor', onNeighbor));
-    unsubs.add(mesh.on('networkRoute', (event){
+    unsubs.add(mesh.on('networkRoute', (event) {
+      final previous = internet.generation;
       internet.networkChanged(event);
-      mobile._network();
+      if (previous != internet.generation) mobile._network();
     }));
-    unsubs.add(mesh.on('relayVisibility', internet.visibilityChanged));
+    unsubs.add(mesh.on('relayVisibility', (event) {
+      internet.visibilityChanged(event);
+      mobile._visibility(event);
+    }));
     if (calls.relayAlert != null) {
       unsubs.add(
         mesh.on('relayDecline', (e) => calls.declineRelay(e['peer'], e['id'])),

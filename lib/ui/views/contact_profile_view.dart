@@ -7,6 +7,7 @@ import '../../core/app_state.dart';
 import '../../translations.dart';
 import '../qr_code_encoder.dart';
 import '../components/contact_internet.dart';
+import '../components/relay_consent.dart';
 import '../components/chat_media_viewer.dart';
 import '../components/chat_video.dart';
 import '../ui_request_state.dart';
@@ -206,16 +207,6 @@ class _ContactViewState extends State<ContactView> {
           tint: tint,
           hint: hint,
         ),
-        if (widget.live && Platform.isAndroid && !truthy(c.request) &&
-            api.core.mobile.enabled)
-          RCard(
-            pad: true,
-            children: [
-              RHint(t(api.core.mobile.available(c.id)
-                  ? 'mobileReady'
-                  : 'mobilePairing')),
-            ],
-          ),
         if (widget.live &&
             Platform.isAndroid &&
             !truthy(c.request) &&
@@ -224,6 +215,18 @@ class _ContactViewState extends State<ContactView> {
           ContactInternet(
             key: ValueKey(widget.id),
             status: api.core.internet.status(c.id),
+            allowAutomatic: true,
+            bestRelay: api.core.internet.bestRelay(c.id),
+            smpCount: api.core.mobile.routeCount(c.id),
+            smpEnabled: api.core.mobile.selected(c.id),
+            smpPaired: api.core.mobile.paired(c.id),
+            smpOffline: api.core.mobile.offline,
+            smpConnecting: api.core.mobile.reconnecting,
+            smpFailed: api.core.mobile.failed,
+            onSmpChanged: api.core.mobile.supported && !_state.insecureStorage
+                ? _selectSimplex
+                : null,
+            onReconnect: api.core.mobile.reconnect,
             path: api.core.internet.path,
             radioOnly: api.core.internet.radioOnly,
             endpoints: api.core.internet.addresses(c.id),
@@ -328,6 +331,15 @@ class _ContactViewState extends State<ContactView> {
       );
     },
   );
+
+  Future<void> _selectSimplex(bool value) async {
+    final relay = api.core.mobile;
+    if (value && !relay.enabled) {
+      await enableSimplexRelay(context, contact: widget.id);
+    } else {
+      await relay.select(widget.id, value);
+    }
+  }
 
   Widget _statusCard(
     BuildContext context,

@@ -39,6 +39,7 @@ void main() {
     bool conflict = false,
     bool attachment = false,
     bool relayed = false,
+    bool submitted = false,
   }) async {
     final bridge = tester.binding.defaultBinaryMessenger;
     bridge.setMockMethodCallHandler(SimTools.channel, (call) async {
@@ -81,6 +82,7 @@ void main() {
         'text': body,
         'undelivered': [id],
         if (relayed) 'smpAt': {id: sc.nowMs - 119000},
+        if (submitted) 'smpItems': {id: 0},
         if (attachment) 'att': {'kind': 'file', 'name': 'test.pdf', 'size': 30},
       },
     ]);
@@ -106,6 +108,14 @@ void main() {
     await tester.tap(find.text(text).last);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Relay upload is distinct from delivery', (tester) async {
+    await chat(tester, relayed: true, submitted: true);
+    expect(find.text(t('mobileSubmitted')), findsOneWidget);
+    expect(find.text(t('mobilePending')), findsNothing);
+    expect(find.text(t('netDelivered')), findsNothing);
+    expect(find.text('SMS'), findsNothing);
+  });
 
   testWidgets('Relay confirmation replaces error and SMS shortcut', (tester) async {
     await chat(tester, relayed: true);

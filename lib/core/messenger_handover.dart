@@ -185,11 +185,29 @@ extension _Handover on _Base {
       }
       if (!valid() || internet.radioOnly) return txFail;
       if (!mobile.pending(m, rid)) {
+        // The automatic MQTT preset has live, measured peer presence.
+        // Fall through to the store-and-forward route if nobody confirms.
+        final automaticMqtt = _online(rid) && internet.automatic(rid);
+        if (automaticMqtt) {
+          final packet = await buildPacket(peer, body, true);
+          if (!valid()) return txFail;
+          final sent = await _sendInternet(rid, packet);
+          if (sent.ok) {
+            m['deliveryRoute'] = internet.path.name;
+            m['viaInternet'] = true;
+            return sent;
+          }
+        }
         try {
           await mobile._post(rid, body, message: m);
         } catch (_) {
           // A manually configured relay may still work if SMP rejected the send.
-          if (!valid() || !_online(rid) || mobile.pending(m, rid)) rethrow;
+          if (automaticMqtt ||
+              !valid() ||
+              !_online(rid) ||
+              mobile.pending(m, rid)) {
+            rethrow;
+          }
           final packet = await buildPacket(peer, body);
           if (!valid()) return txFail;
           final sent = await _sendInternet(rid, packet);

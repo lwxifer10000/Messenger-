@@ -4,6 +4,17 @@ import 'dart:typed_data';
 
 import '../util/byte_encoding.dart';
 
+/// This preset is only applied after an explicit per-contact action.
+const publicMqttRelays = [
+  'test.mosquitto.org:8886',
+  'broker.emqx.io:8883',
+  'broker.hivemq.com:8883',
+];
+
+bool publicMqttPool(List<String> names) =>
+    names.length == publicMqttRelays.length &&
+    names.toSet().containsAll(publicMqttRelays);
+
 /// Explicit TLS only. No URLs, credentials, wildcards or discovery.
 class RelayAddress {
   const RelayAddress._(this.host, this.port);

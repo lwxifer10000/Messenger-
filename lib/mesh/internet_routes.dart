@@ -63,6 +63,9 @@ class InternetRoutes {
   final Duration switchDelay;
   Timer? _switch;
   int _generation = -1;
+  int get generation => _generation;
+  bool _validated = true;
+  bool get validated => _validated;
   InternetPath _path = InternetPath.unknown;
   InternetPath get path => _path;
   bool _radioOnly = false;
@@ -78,6 +81,7 @@ class InternetRoutes {
     final path = InternetPath.values.where((k) => k.name == kind).firstOrNull;
     if (path == null) return;
     _generation = g;
+    _validated = event['validated'] != false || path == InternetPath.unknown;
     _path = path;
     _rebind();
   }
@@ -169,10 +173,28 @@ class InternetRoutes {
   bool callReady(String id) =>
       _ready && (_routes[id]?.any((p) => p.callReady) ?? false);
 
+  // Compare only paths with authenticated presence. Coarse latency bands
+  // avoid swapping brokers due to small scheduling differences.
+  List<_Peer> _ranked(String id) {
+    final paths = _routes[id] ?? const <_Peer>[];
+    final result = paths.where((p) => p.online).toList();
+    result.sort((a, b) {
+      final quality = a.cost.compareTo(b.cost);
+      return quality != 0
+          ? quality
+          : paths.indexOf(a).compareTo(paths.indexOf(b));
+    });
+    return result;
+  }
+
+  String? bestRelay(String id) =>
+      _ranked(id).firstOrNull?.broker.address.toString();
+  bool automatic(String id) => publicMqttPool(addresses(id));
+
   Iterable<_Peer> _callPaths(String id) sync* {
     final best = _preferred[id];
     if (best != null && best.callReady) yield best;
-    for (final p in _routes[id] ?? const <_Peer>[]) {
+    for (final p in _ranked(id)) {
       if (p != best && p.callReady) yield p;
     }
   }
@@ -214,10 +236,11 @@ class InternetRoutes {
   void remove(String id) => configure(id, [], Uint8List(0), first: false);
 
   Future<bool> send(String id, Uint8List envelope) async {
-    final paths = _routes[id];
-    if (paths == null) return false;
+    final paths = _ranked(id);
     for (final p in paths) {
-      if (p.online && await p.send(envelope)) return true;
+      if (p.online && await p.send(envelope, alternate: paths.length > 1)) {
+        return true;
+      }
     }
     return false;
   }
@@ -411,6 +434,17 @@ class _Peer {
   int _lastProbe = 0, _measuredAt = 0, _rtt = 0, _skipped = 0, _backoff = 0;
   bool _sample = false;
 
+  int _latency = 0, _penaltyUntil = 0, _losses = 0;
+  int get cost {
+    final base = _latency == 0 ? 500 : _latency;
+    return base ~/ 25 + (js.now() < _penaltyUntil ? 500 + _losses * 20 : 0);
+  }
+
+  void _sampleLatency(int ms) {
+    if (ms <= 0 || ms > 12000) return;
+    _latency = _latency == 0 ? ms : (_latency * 3 + ms) ~/ 4;
+  }
+
   int get rttMs {
     final age = js.now() - _measuredAt;
     return age >= 0 && age < 12000 ? _rtt : 0;
@@ -442,6 +476,7 @@ class _Peer {
     _remote = _challenge = _callSession = null;
     _expiry?.cancel();
     _lastProbe = _measuredAt = _rtt = _backoff = _skipped = 0;
+    _latency = 0;
     _sample = false;
     _clearVideo();
     _answered = false;
@@ -495,7 +530,11 @@ class _Peer {
     unawaited(_write(_hello, concat([_challenge!, _session])));
   }
 
-  Future<bool> send(Uint8List envelope, {bool call = false}) async {
+  Future<bool> send(
+    Uint8List envelope, {
+    bool call = false,
+    bool alternate = false,
+  }) async {
     final remote = _remote;
     if (remote == null || envelope.isEmpty || envelope.length > 65536) {
       return false;
@@ -505,6 +544,9 @@ class _Peer {
     final key = hex(token);
     final done = Completer<bool>();
     _waiting[key] = done;
+    final started = js.now();
+    final initial = _session;
+    bool ok = false;
     try {
       if (!await _write(
         call ? _callSignal : _message,
@@ -512,13 +554,30 @@ class _Peer {
       )) {
         return false;
       }
-      return await done.future.timeout(
-        call && broker.owner.receiptTimeout > const Duration(seconds: 4)
-            ? const Duration(seconds: 4)
-            : broker.owner.receiptTimeout,
+      final cap = Duration(
+        milliseconds: call
+            ? 4000
+            : alternate
+            ? 3000
+            : 12000,
+      );
+      ok = await done.future.timeout(
+        broker.owner.receiptTimeout < cap ? broker.owner.receiptTimeout : cap,
         onTimeout: () => false,
       );
+      return ok;
     } finally {
+      if (initial == _session) {
+        if (ok) {
+          _sampleLatency(js.now() - started);
+          _losses = _penaltyUntil = 0;
+        } else {
+          _losses = (_losses + 1).clamp(1, 5);
+          _penaltyUntil = js.now() + 30000 * _losses;
+          broker.check(urgent: true);
+        }
+        broker.owner.changed();
+      }
       _waiting.remove(key);
     }
   }
@@ -579,6 +638,7 @@ class _Peer {
             _measuredAt = js.now();
             final elapsed = _measuredAt - _lastProbe;
             _rtt = elapsed < 0 || elapsed > 12000 ? 0 : elapsed.clamp(1, 12000);
+            _sampleLatency(_rtt);
             if (!samePeer || _rtt == 0 || _rtt > 120) {
               _clearVideo();
             } else if (_afterVideo) {

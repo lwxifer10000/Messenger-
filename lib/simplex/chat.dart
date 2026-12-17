@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'native.dart';
 
+part 'relay_pool.dart';
+
 typedef SxContact = ({
   int id,
   int connection,
@@ -122,9 +124,60 @@ class SimplexChat {
     running = false;
   }
 
+  Future<void> network(String transport, {required bool online}) async {
+    final info = jsonEncode({'networkType': transport, 'online': online});
+    await _ask('/_network info $info', {'cmdOk'});
+  }
+
+  Future<void> reconnect() async {
+    await _ask('/reconnect', {'cmdOk'});
+  }
+
+  Future<String> submission(int contact, int item) async {
+    final reply = await _ask('/_get item info @$contact $item', {
+      'chatItemInfo',
+    });
+    final saved = reply['chatItem']['chatItem']['meta'];
+    if (saved['itemId'] != item) throw const SxException('sxRequestFailed');
+    return saved['itemStatus']['type'] as String;
+  }
+
   Future<bool> changed() => _transport.drain();
 
-  Future<({int connection, String link})> invite() async {
+  _RelayPool? _pool;
+  Future<void> _config = Future.value();
+
+  Future<List<String>> relayHosts() async {
+    final pool = _pool ??= await _RelayPool.load(this);
+    return pool.hosts.toList();
+  }
+
+  Future<Set<String>> contactServers(int id) async {
+    final info = await _ask('/_info @$id', {'contactInfo'});
+    final stats = info['connectionStats_'] as Map;
+    return {
+      for (final side in ['rcv', 'snd'])
+        for (final q in stats['${side}QueuesInfo'] as List)
+          _host(q['${side}Server'] as String),
+    };
+  }
+
+  // Serialise invitations and joins so a temporary queue selection for one
+  // peer cannot influence the next. Sending uses the existing queue address.
+  Future<T> _openOn<T>(String? host, Future<T> Function() open) {
+    final result = _config.then((_) async {
+      if (host == null) return open();
+      final pool = _pool ??= await _RelayPool.load(this);
+      return pool.onServer(this, host, open);
+    });
+    _config = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<({int connection, String link})> invite({String? host}) =>
+      _openOn(host, _invite);
+
+  Future<({int connection, String link})> _invite() async {
     final r = await _ask('/_connect $_uid incognito=on', {'invitation'});
     final link = r['connLinkInvitation'];
     return (
@@ -140,7 +193,10 @@ class SimplexChat {
       ).hasMatch(s) &&
       !s.contains(RegExp(r'[\s\x00]'));
 
-  Future<int> join(String raw) async {
+  Future<int> join(String raw, {String? host}) =>
+      _openOn(host, () => _join(raw));
+
+  Future<int> _join(String raw) async {
     final link = raw.trim();
     if (!validLink(link)) throw const SxException('sxBadLink');
     final p = await _ask('/_connect plan $_uid $link', {'connectionPlan'});
@@ -244,7 +300,7 @@ class SimplexChat {
     return (cursor: cursor, frames: out);
   }
 
-  Future<void> send(int id, String text) async {
+  Future<int> send(int id, String text) async {
     if (text.trim().isEmpty || text.length > 12000) {
       throw const SxException('sxInvalidText');
     }
@@ -253,9 +309,11 @@ class SimplexChat {
         'msgContent': {'type': 'text', 'text': text},
       },
     ]);
-    await _ask('/_send @$id live=off ttl=default sign=off json $msg', {
-      'newChatItems',
-    });
+    final result = await _ask(
+      '/_send @$id live=off ttl=default sign=off json $msg',
+      {'newChatItems'},
+    );
+    return result['chatItems'].single['chatItem']['meta']['itemId'] as int;
   }
 
   Future<void> read(int id, Iterable<int> ids) async {

@@ -29,7 +29,8 @@ extension _Internet on _Base {
     }
     final endpoints = addresses.map(RelayAddress.parse).toList();
     final names = endpoints.map((e) => e.toString()).toList();
-    if (names.length > 2 || names.toSet().length != names.length) {
+    if ((names.length > 2 && !publicMqttPool(names)) ||
+        names.toSet().length != names.length) {
       throw const FormatException('relay list');
     }
     final ik = unb64(contact.ik!);
@@ -158,6 +159,7 @@ extension _Internet on _Base {
     Uint8List payload,
     bool Function() active, {
     bool smp = false,
+    int? lane,
   }) async {
     bool accepted = false;
     final session = _delivery;
@@ -182,6 +184,11 @@ extension _Internet on _Base {
       }
       final body = jsonDecode(unutf8(r.plaintext));
       if (body is! Map<String, dynamic>) return;
+      if (smp && body['t'] == 'smpStandby') {
+        fire(mobile._acceptReserve(id, body));
+        accepted = true;
+        return;
+      }
       if (!smp && body['t'] == 'smpRoute') {
         if (mobile.enabled) {
           fire(mobile._pair(id, body));
@@ -221,7 +228,7 @@ extension _Internet on _Base {
           saved['chatId'] == chat &&
           saved['from'] == id &&
           saved['text'] == text;
-      if (smp && accepted) fire(mobile._ack(id, body['id'] as String));
+      if (smp && accepted) fire(mobile._ack(id, body['id'] as String, lane));
     });
     await queue;
     return accepted;

@@ -1,8 +1,8 @@
-# Messenger 0.66.38
+# Messenger 0.66.39
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.38) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.39) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Pe Android ARM64, textele pot trece automat prin internet când legăturile locale nu livrează. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
@@ -42,7 +42,7 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.38](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.38/Messenger-v0.66.38.apk) · [Ghidul versiunii](VERSIUNE-0.66.38.md)
+[Descarcă APK-ul 0.66.39](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.39/Messenger-v0.66.39.apk) · [Ghidul versiunii](VERSIUNE-0.66.39.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
@@ -50,9 +50,14 @@ Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
 
-## Date mobile de rezervă pe Android ARM64
+## Relee automate pe Android
 
-Activați **Setări → Rețea → Date mobile de rezervă** pe ambele telefoane când puteți comunica local și aveți internet. Așteptați să apară **Rută de rezervă prin internet pregătită** în profilul contactului. Scrieți apoi în aceeași conversație Messenger. Dacă Wi-Fi local, Bluetooth și LoRa nu livrează textul, Messenger poate folosi releele SimpleX prin conexiunea la internet a telefonului. Nu este necesară altă aplicație. Vezi [activarea, confirmarea și limitele versiunii 0.66.38](VERSIUNE-0.66.38.md).
+În conversație, apasă pe numele contactului și alege **Configurează releele**. Actualizează ambele telefoane.
+
+- **MQTT → Releu automat** alege între Mosquitto, EMQX și HiveMQ după timpul de răspuns și confirmările primite. Se activează explicit pentru fiecare contact pe ambele telefoane. Operatorii serviciilor publice de test pot vedea adresa IP și orele conectării.
+- **Relee SimpleX** pe Android ARM64 poate păstra temporar textele criptate pentru destinatarii offline. Asocierile valide din 0.66.38 se păstrează. Pentru comutare automată așteaptă **SimpleX · 2 rute asociate**. La prima asociere activați opțiunea când puteți comunica local și aveți internet.
+
+Vezi [configurarea, capturile și limitele versiunii 0.66.39](VERSIUNE-0.66.39.md).
 
 Pentru compilare rulează mai întâi `bash tool/simplex/android.sh`. Biblioteca ARM64 provine din [SimpleX Chat v7.1.7, AGPLv3](https://github.com/simplex-chat/simplex-chat/tree/v7.1.7).
 
@@ -172,7 +177,7 @@ Messenger preferă legătura directă. Dacă ai configurat relee pentru contact,
 
 ## Internet prin Wi-Fi și date mobile
 
-În conversație, apasă pe numele contactului și alege **Configurează releele**. Ambele telefoane trebuie să activeze o adresă MQTT cu TLS comună. Poți alege un al doilea releu pentru cazul în care primul devine indisponibil. Opțiunea este oprită implicit. Mesajele rămân pe telefonul expeditorului până la reconectare. Citește [ghidul pentru date mobile și confidențialitate](VERSIUNE-0.66.0.md).
+Dacă legăturile locale nu livrează textul, Messenger încearcă MQTT automat când contactul este online, apoi SimpleX dacă este activ. Poți folosi fiecare opțiune separat. Rămâne disponibilă și configurarea manuală a releelor MQTT cu TLS. Modul exclusiv radio oprește rutele prin internet.
 
 ## Fișiere în conversații și grupuri
 

@@ -33,6 +33,7 @@ class Bus {
   final packets = <({String address, String topic, Uint8List body})>[];
   final drop = <String>{};
   int dials = 0;
+  final delay = <String, int>{};
   bool tamper = false;
   bool loseReceipt = false;
   bool duplicate = false;
@@ -75,7 +76,12 @@ class Wire implements MonitoredRelay {
     if (bus.tamper) payload.last ^= 1;
     for (final w in bus.clients.toList()) {
       if (w.address == address && w.topics.contains(topic)) {
-        scheduleMicrotask(() => w.input(topic, payload));
+        final ms = bus.delay[address] ?? 0;
+        if (ms == 0) {
+          scheduleMicrotask(() => w.input(topic, payload));
+        } else {
+          Timer(Duration(milliseconds: ms), () => w.input(topic, payload));
+        }
         if (bus.duplicate) scheduleMicrotask(() => w.input(topic, payload));
       }
     }
@@ -711,6 +717,35 @@ void main() {
       bus.tamper = false;
       await a.core.retry(m.id);
       expect(m.status, 'delivered');
+    },
+  );
+
+  test(
+    'Automatic MQTT ranks by RTT, retries the next two, then skips failed relays',
+    () async {
+      await prepare();
+      bus.delay[publicMqttRelays.first] = 60;
+      bus.delay[publicMqttRelays[1]] = 30;
+      await pair(publicMqttRelays);
+      await pause(450);
+      final net = a.core.internet;
+      expect(net.bestRelay(b.id), publicMqttRelays.last);
+      bus.drop.addAll(publicMqttRelays.skip(1));
+      bus.packets.clear();
+      final m = await a.core.sendText(b.id, 'trei rute');
+      await waitFor(() => m.status == 'delivered', 5000);
+      expect(
+        bus.packets.map((p) => p.address).toSet().toList(),
+        publicMqttRelays.reversed.toList(),
+      );
+      expect(net.bestRelay(b.id), publicMqttRelays.first);
+      bus.packets.clear();
+      final n = await a.core.sendText(b.id, 'releu disponibil');
+      await waitFor(() => n.status == 'delivered', 5000);
+      expect(bus.packets.map((p) => p.address).toSet(), {
+        publicMqttRelays.first,
+      });
+      expect(b.state.msgs(a.id)!.where((x) => x.text == m.text), hasLength(1));
     },
   );
 

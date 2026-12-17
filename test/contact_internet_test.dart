@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/mesh/internet_routes.dart';
+import 'package:ripplo/mesh/mqtt_relay.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/contact_internet.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
@@ -10,12 +11,18 @@ void main() {
   setUpAll(setUpGoldens);
   final saved = <List<String>>[];
   final calls = <bool>[];
+  final smpChanges = <bool>[];
   setUp(() {
     locale.value = 'ro';
     saved.clear();
     calls.clear();
+    smpChanges.clear();
   });
-  Future<void> panel(WidgetTester tester, {bool active = false}) async {
+  Future<void> panel(
+    WidgetTester tester, {
+    bool active = false,
+    bool smp = false,
+  }) async {
     await pumpScreen(
       tester,
       SafeArea(
@@ -26,6 +33,10 @@ void main() {
             children: [
               const RSection('Mara'),
               ContactInternet(
+                allowAutomatic: smp,
+                onSmpChanged: smp
+                    ? (value) async => smpChanges.add(value)
+                    : null,
                 status: active ? RelayStatus.online : RelayStatus.off,
                 endpoints: active ? ['relay.example.org:8883'] : [],
                 onCallsChanged: (v) async => calls.add(v),
@@ -40,6 +51,50 @@ void main() {
       theme: Brightness.dark,
     );
   }
+
+  testWidgets(
+    'SimpleX is selectable without entering or saving MQTT addresses',
+    (tester) async {
+      await panel(tester, smp: true);
+      await tester.tap(find.text(t('netEdit')));
+      await tester.pumpAndSettle();
+      expect(find.text(t('smpRelays')), findsOneWidget);
+      expect(find.byType(EditableText), findsNothing);
+      expect(smpChanges, isEmpty);
+      await tester.tap(find.byType(RSwitch));
+      await tester.pumpAndSettle();
+      expect(smpChanges, [true]);
+      expect(saved, isEmpty);
+      await tester.tap(find.text('MQTT'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditableText), findsNWidgets(2));
+      expect(find.text(t('netDemo')), findsOneWidget);
+      expect(saved, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Auto MQTT requires saving and shows all three TLS providers', (
+    tester,
+  ) async {
+    await panel(tester, smp: true);
+    await tester.tap(find.text(t('netEdit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MQTT'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(RSwitch).last);
+    await tester.tap(find.byType(RSwitch).last);
+    await tester.pumpAndSettle();
+    for (final address in publicMqttRelays) {
+      expect(find.text(address), findsOneWidget);
+    }
+    expect(saved, isEmpty);
+    await tester.ensureVisible(find.text(t('mqttEnable')));
+    await tester.tap(find.text(t('mqttEnable')));
+    await tester.pumpAndSettle();
+    expect(saved.single, publicMqttRelays);
+    expect(smpChanges, isEmpty);
+  });
 
   testWidgets('editing does not connect and cancel leaves data private', (
     tester,

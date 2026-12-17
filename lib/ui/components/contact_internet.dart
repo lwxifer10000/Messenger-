@@ -6,6 +6,7 @@ import '../shared_widgets.dart';
 
 String? routeName(Object? code) => switch (code) {
   'mobile' => t('routeMobile'),
+  'smp' => 'SimpleX',
   'wifi' => t('routeWifi'),
   'vpn' => t('routeVpn'),
   'bluetooth' => t('routeBluetooth'),
@@ -26,13 +27,28 @@ class ContactInternet extends StatefulWidget {
     this.callsEnabled = false,
     this.callsReady = false,
     this.onCallsChanged,
+    this.smpEnabled = false,
+    this.smpPaired = false,
+    this.smpConnecting = false,
+    this.smpOffline = false,
+    this.smpFailed = false,
+    this.onSmpChanged,
+    this.onReconnect,
+    this.allowAutomatic = false,
+    this.bestRelay,
+    this.smpCount = 0,
   });
   final RelayStatus status;
   final InternetPath path;
   final bool radioOnly;
   final List<String> endpoints;
   final Future<void> Function(List<String>) apply;
-  final bool callsEnabled, callsReady;
+  final bool callsEnabled, callsReady, allowAutomatic;
+  final int smpCount;
+  final String? bestRelay;
+  final bool smpEnabled, smpPaired, smpConnecting, smpOffline, smpFailed;
+  final Future<void> Function(bool)? onSmpChanged;
+  final VoidCallback? onReconnect;
   final Future<void> Function(bool)? onCallsChanged;
   @override
   State<ContactInternet> createState() => _ContactInternetState();
@@ -40,7 +56,7 @@ class ContactInternet extends StatefulWidget {
 
 class _ContactInternetState extends State<ContactInternet> {
   final primary = TextEditingController(), backup = TextEditingController();
-  bool editing = false, busy = false;
+  bool editing = false, busy = false, showMqtt = false, automatic = false;
   String? error;
   @override
   void dispose() {
@@ -49,14 +65,14 @@ class _ContactInternetState extends State<ContactInternet> {
     super.dispose();
   }
 
-  Future<void> _toggleCalls(bool value) async {
-    if (busy || widget.onCallsChanged == null) return;
+  Future<void> _toggle(bool value, Future<void> Function(bool)? change) async {
+    if (busy || change == null) return;
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      await widget.onCallsChanged!(value);
+      await change(value);
     } catch (_) {
       if (mounted) setState(() => error = 'netFailed');
     } finally {
@@ -69,6 +85,8 @@ class _ContactInternetState extends State<ContactInternet> {
     backup.text = widget.endpoints.length > 1 ? widget.endpoints[1] : '';
     setState(() {
       editing = true;
+      automatic = publicMqttPool(widget.endpoints);
+      showMqtt = widget.endpoints.isNotEmpty;
       error = null;
     });
   }
@@ -82,6 +100,8 @@ class _ContactInternetState extends State<ContactInternet> {
     try {
       final endpoints = disable
           ? <String>[]
+          : automatic
+          ? [...publicMqttRelays]
           : [
               RelayAddress.parse(primary.text).toString(),
               if (backup.text.trim().isNotEmpty)
@@ -106,6 +126,19 @@ class _ContactInternetState extends State<ContactInternet> {
     final c = context.rc;
     final active = widget.status != RelayStatus.off;
     final path = routeName(widget.path.name);
+    final smp = widget.onSmpChanged != null;
+    final enabled = smp && widget.smpEnabled;
+    final smpStatus = widget.radioOnly
+        ? 'netRadioOnly'
+        : widget.smpOffline
+        ? 'net_offline'
+        : widget.smpFailed
+        ? 'net_retry'
+        : widget.smpConnecting
+        ? 'net_switching'
+        : widget.smpPaired
+        ? 'mobileReady'
+        : 'mobilePairing';
     final tint = switch (widget.status) {
       RelayStatus.online => c.ok,
       RelayStatus.retry => c.warn,
@@ -122,20 +155,33 @@ class _ContactInternetState extends State<ContactInternet> {
                 children: gapped([
                   RIconFrame(
                     LucideIcons.wifi,
-                    color: active ? c.accent : c.text2,
+                    color: active || enabled ? c.accent : c.text2,
                   ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         RLabel(t('netTitle')),
-                        RHint(
-                          active && widget.radioOnly
-                              ? t('netRadioOnly')
-                              : t('net_${widget.status.name}'),
-                          color: tint,
-                        ),
-                        if (active && !widget.radioOnly && path != null)
+                        if (enabled)
+                          RHint(
+                            !widget.radioOnly &&
+                                    !widget.smpOffline &&
+                                    !widget.smpFailed &&
+                                    !widget.smpConnecting &&
+                                    widget.smpCount > 1
+                                ? t('smpRouteCount', {'n': widget.smpCount})
+                                : 'SimpleX · ${t(smpStatus)}',
+                          ),
+                        if (active || !enabled)
+                          RHint(
+                            active && widget.radioOnly
+                                ? t('netRadioOnly')
+                                : '${active && smp ? "MQTT · " : ""}${t("net_${widget.status.name}")}',
+                            color: tint,
+                          ),
+                        if ((active || enabled) &&
+                            !widget.radioOnly &&
+                            path != null)
                           RHint(t('routeCurrent', {'path': path})),
                       ],
                     ),
@@ -143,11 +189,28 @@ class _ContactInternetState extends State<ContactInternet> {
                 ], 12),
               ),
               if (!editing) ...[
+                if (active &&
+                    widget.bestRelay != null &&
+                    widget.endpoints.length > 1)
+                  RHint(
+                    t('mqttBest', {'addr': widget.bestRelay!}),
+                    color: c.ok,
+                  ),
                 if (active)
                   for (final addr in widget.endpoints)
                     RMono(addr, color: c.text2),
                 if (active && !widget.radioOnly) RHint(t('netHandover')),
-                if (!active) RHint(t('netSummary')),
+                if (!active && !enabled) RHint(t('netSummary')),
+                if (enabled &&
+                    !widget.radioOnly &&
+                    !widget.smpOffline &&
+                    !widget.smpConnecting &&
+                    widget.onReconnect != null)
+                  REntry(
+                    LucideIcons.refreshCw,
+                    t('mobileReconnect'),
+                    onTap: widget.onReconnect,
+                  ),
                 if (active && widget.onCallsChanged != null) ...[
                   REntry(
                     LucideIcons.phone,
@@ -165,7 +228,9 @@ class _ContactInternetState extends State<ContactInternet> {
                     trailing: RSwitch(
                       value: widget.callsEnabled,
                       label: t('netCalls'),
-                      onChanged: busy ? null : _toggleCalls,
+                      onChanged: busy
+                          ? null
+                          : (value) => _toggle(value, widget.onCallsChanged),
                     ),
                   ),
                   RHint(t('netCallsHint')),
@@ -180,48 +245,109 @@ class _ContactInternetState extends State<ContactInternet> {
                   RBtn(
                     block: true,
                     kind: RBtnKind.danger,
-                    text: t('netStop'),
+                    text: t(smp ? 'mqttStop' : 'netStop'),
                     onTap: busy ? null : () => save(disable: true),
                   ),
               ] else ...[
-                RHint(t('netGuide')),
-                RLabel(t('netPrimary')),
-                RField(
-                  controller: primary,
-                  enabled: !busy,
-                  hint: 'relay.example.org:8883',
-                  maxLength: 259,
-                  keyboardType: TextInputType.url,
-                ),
-                RLabel(t('netSecondary')),
-                RField(
-                  controller: backup,
-                  enabled: !busy,
-                  hint: 'relay2.example.org:8883',
-                  maxLength: 259,
-                  keyboardType: TextInputType.url,
-                ),
-                RHint(t('netPrivacy')),
+                if (smp) ...[
+                  REntry(
+                    LucideIcons.shieldCheck,
+                    t('smpRelays'),
+                    subtitle: RHint(t('smpGuide')),
+                    trailing: RSwitch(
+                      value: enabled,
+                      label: t('smpRelays'),
+                      onChanged: busy
+                          ? null
+                          : (v) => _toggle(v, widget.onSmpChanged),
+                    ),
+                  ),
+                  REntry(
+                    LucideIcons.wifi,
+                    'MQTT',
+                    subtitle: RHint(
+                      active
+                          ? widget.endpoints.join(' · ')
+                          : 'test.mosquitto.org · TLS',
+                    ),
+                    onTap: busy
+                        ? null
+                        : () => setState(() => showMqtt = !showMqtt),
+                    trailing: RotatedBox(
+                      quarterTurns: showMqtt ? 3 : 1,
+                      child: Lucide(
+                        LucideIcons.chevronRight,
+                        size: 18,
+                        color: c.text2,
+                      ),
+                    ),
+                  ),
+                ],
+                if (!smp || showMqtt) ...[
+                  if (widget.allowAutomatic)
+                    REntry(
+                      LucideIcons.refreshCw,
+                      t('mqttAuto'),
+                      subtitle: RHint(t('mqttAutoHint')),
+                      trailing: RSwitch(
+                        value: automatic,
+                        label: t('mqttAuto'),
+                        onChanged: busy
+                            ? null
+                            : (v) => setState(() => automatic = v),
+                      ),
+                    ),
+                  if (automatic) ...[
+                    for (final addr in publicMqttRelays)
+                      RMono(addr, color: c.text2),
+                    RHint(t('mqttPublic')),
+                  ] else ...[
+                    RHint(t('netGuide')),
+                    RLabel(t('netPrimary')),
+                    RField(
+                      controller: primary,
+                      enabled: !busy,
+                      hint: 'relay.example.org:8883',
+                      maxLength: 259,
+                      keyboardType: TextInputType.url,
+                    ),
+                    RLabel(t('netSecondary')),
+                    RField(
+                      controller: backup,
+                      enabled: !busy,
+                      hint: 'relay2.example.org:8883',
+                      maxLength: 259,
+                      keyboardType: TextInputType.url,
+                    ),
+                    RHint(t('netPrivacy')),
+                    RBtn(
+                      block: true,
+                      sm: true,
+                      kind: RBtnKind.ghost,
+                      text: t('netDemo'),
+                      onTap: busy
+                          ? null
+                          : () {
+                              primary.text = 'test.mosquitto.org:8886';
+                            },
+                    ),
+                    RHint(t('netDemoHint')),
+                  ],
+                  RBtn(
+                    block: true,
+                    text: t(
+                      active
+                          ? 'save'
+                          : smp || automatic
+                          ? 'mqttEnable'
+                          : 'netEnable',
+                    ),
+                    onTap: busy ? null : save,
+                  ),
+                ],
                 RBtn(
                   block: true,
-                  sm: true,
-                  kind: RBtnKind.ghost,
-                  text: t('netDemo'),
-                  onTap: busy
-                      ? null
-                      : () {
-                          primary.text = 'test.mosquitto.org:8886';
-                        },
-                ),
-                RHint(t('netDemoHint')),
-                RBtn(
-                  block: true,
-                  text: t(active ? 'save' : 'netEnable'),
-                  onTap: busy ? null : save,
-                ),
-                RBtn(
-                  block: true,
-                  text: t('cancel'),
+                  text: t(smp ? 'close' : 'cancel'),
                   kind: RBtnKind.ghost,
                   onTap: busy
                       ? null
