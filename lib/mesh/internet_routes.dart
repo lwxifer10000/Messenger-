@@ -177,6 +177,8 @@ class InternetRoutes {
     }
   }
 
+  bool hdReady(String id) => _callPaths(id).firstOrNull?.hdReady ?? false;
+
   int callRttMs(String id) => _callPaths(id).firstOrNull?.rttMs ?? 0;
 
   void switchCallRelay(String id) {
@@ -356,16 +358,46 @@ class _Peer {
   bool get callReady =>
       calls && online && _callSession != null && equal(_remote!, _callSession!);
 
+  int _goodVideo = 0, _lastVideoReply = 0;
+  bool _afterVideo = false;
+
+  bool get hdReady {
+    final age = js.now() - _lastVideoReply;
+    return _goodVideo >= 3 &&
+        age >= 0 &&
+        age < 5000 &&
+        rttMs > 0 &&
+        rttMs <= 120;
+  }
+
+  void _clearVideo() {
+    _goodVideo = _lastVideoReply = 0;
+    _afterVideo = false;
+  }
+
   Future<bool> media(Uint8List frame) async {
     if (!callReady) return false;
-    // Reuse the authenticated v1 challenge instead of adding a new packet
-    // type or a timer for every contact. Sample only during live media.
-    if (js.now() - _lastProbe >= 5000) probe(sample: true);
-    return _write(
+    final video = frame.first == 4;
+    final origin = _session;
+    final sent = await _write(
       _callMedia,
-      concat([_remote!, _session, frame]),
-      video: frame.first == 4,
+      concat([_remote!, origin, frame]),
+      video: video,
     );
+    if (origin != _session || !callReady) return false;
+    if (!sent || (video && frame.length == 31)) {
+      // A refused write or the one-byte encrypted camera-off marker
+      // cancels the previous promotion, including an outstanding sample.
+      _clearVideo();
+      return sent;
+    }
+    // A challenge immediately AFTER a video frame shares the same TCP
+    // stream. Its authenticated reply reflects media queueing as well as RTT.
+    final elapsed = js.now() - _lastProbe;
+    if (elapsed >= (video ? 2000 : 5000)) {
+      probe(sample: true, afterVideo: video);
+    }
+    return true;
   }
 
   final _Broker broker;
@@ -411,6 +443,7 @@ class _Peer {
     _expiry?.cancel();
     _lastProbe = _measuredAt = _rtt = _backoff = _skipped = 0;
     _sample = false;
+    _clearVideo();
     _answered = false;
     _seen.clear();
     for (final response in _waiting.values) {
@@ -452,7 +485,9 @@ class _Peer {
     }
   }
 
-  void probe({bool sample = false}) {
+  void probe({bool sample = false, bool afterVideo = false}) {
+    if (_afterVideo) _clearVideo();
+    _afterVideo = afterVideo;
     _lastProbe = js.now();
     _sample = sample;
     _answered = false;
@@ -465,6 +500,7 @@ class _Peer {
     if (remote == null || envelope.isEmpty || envelope.length > 65536) {
       return false;
     }
+    if (call) _clearVideo();
     final token = random(16);
     final key = hex(token);
     final done = Completer<bool>();
@@ -515,6 +551,7 @@ class _Peer {
             if (_remote != null && !equal(_remote!, clear.sublist(17))) {
               _remote = _callSession = _challenge = null;
               _rtt = 0;
+              _clearVideo();
               _answered = false;
               broker.owner.changed();
             }
@@ -536,11 +573,22 @@ class _Peer {
             }
             _challenge = null;
             final remote = clear.sublist(17);
-            final sampleOnly = _sample && callReady && equal(_remote!, remote);
+            final samePeer = callReady && equal(_remote!, remote);
+            final sampleOnly = _sample && samePeer;
             _sample = false;
             _measuredAt = js.now();
             final elapsed = _measuredAt - _lastProbe;
             _rtt = elapsed < 0 || elapsed > 12000 ? 0 : elapsed.clamp(1, 12000);
+            if (!samePeer || _rtt == 0 || _rtt > 120) {
+              _clearVideo();
+            } else if (_afterVideo) {
+              final gap = _measuredAt - _lastVideoReply;
+              _goodVideo = gap < 0 || gap >= 5000
+                  ? 1
+                  : (_goodVideo + 1).clamp(1, 3);
+              _lastVideoReply = _measuredAt;
+            }
+            _afterVideo = false;
             _backoff = _skipped = 0;
             _remote = remote;
             // Separate capability message leaves v1 text-only handshakes intact.
@@ -552,6 +600,7 @@ class _Peer {
               _remote = _callSession = _challenge = null;
               _answered = false;
               _rtt = 0;
+              _clearVideo();
               broker.owner.changed();
             });
             if (!sampleOnly) {

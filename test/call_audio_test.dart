@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/call_audio_engine.dart';
 import 'package:ripplo/core/call_manager.dart';
@@ -94,6 +95,39 @@ OpusCodecs? loadSystemOpus() {
 }
 
 void main() {
+  testWidgets('notification ends only its own audio session once', (tester) async {
+    const channel = MethodChannel('test/activeAudio');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final events = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      events.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final audio = MethodChannelCallAudio(methods: channel);
+    var ended = 0;
+    audio.onSystemEnd = () => ended++;
+    await audio.start(raw: false);
+    final token = events.single.arguments['session'] as String;
+    expect(token, hasLength(32));
+    Future<void> end(String key) async {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall('audioEnded', key)),
+        (_) {},
+      );
+    }
+
+    await end('stale');
+    expect(ended, 0);
+    await end(token);
+    await end(token);
+    expect(ended, 1);
+    await audio.stop();
+    expect(events.last.method, 'audioStop');
+    expect(events.last.arguments['session'], token);
+  });
+
   group('opus', () {
     final codecs = loadSystemOpus();
 

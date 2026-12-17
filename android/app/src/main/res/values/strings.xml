@@ -21,4 +21,6 @@
     <string name="update_available">Messenger %1$s is available. Open the app to update.</string>
     <string name="update_ready">Update ready. Tap to install.</string>
     <string name="updated_text">Messenger was updated. Tap to open.</string>
+    <string name="voice_active">Ongoing call</string>
+    <string name="voice_hangup">End call</string>
 </resources>

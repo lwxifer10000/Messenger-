@@ -159,6 +159,26 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   }
 
+  testWidgets('mobile HD ramps up in Auto and falls back on a slow reply', (
+    tester,
+  ) async {
+    a.path = b.path = (medium: 'mobile', kbps: 2000, rttMs: 50);
+    await a.connect(b);
+    final video = a.calls.video!;
+    expect(video.economy, isTrue);
+    a.path = (medium: 'mobile', kbps: relayHdBudget, rttMs: 120);
+    await tick(tester, 2);
+    expect(video.level, 2);
+    await tick(tester);
+    expect(video.level, 3);
+    expect(video.captureLevel, 1);
+    video.toggleEconomy();
+    expect(video.captureLevel, 3);
+    a.path = (medium: 'mobile', kbps: relayHdBudget, rttMs: 121);
+    expect(video.captureLevel, 2);
+    await end(tester);
+  });
+
   test('HD needs a measured fast link and video is paced by frame size', () {
     expect(callQuality(_hd, false).level, 3);
     expect(callQuality((medium: 'lan', kbps: 20000, rttMs: 0), false).level, 2);

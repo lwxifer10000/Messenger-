@@ -1,10 +1,10 @@
-# Messenger 0.66.35
+# Messenger 0.66.36
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.35) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.36) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În 0.66.35, Messenger adaptează apelurile prin internet la întârzierea dintre telefoane și reduce verificările pentru contactele indisponibile în fundal. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
+Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. În 0.66.36 poți trimite video HD prin internet pe o conexiune stabilă și poți închide un apel activ din notificarea Android. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
 > **Recomandăm un telefon secundar.** Poți pierde MMS-uri incompatibile. Dacă depinzi de MMS sau RCS, păstrează aplicația implicită actuală. Transferurile MMS pot fi taxate.
 
@@ -42,13 +42,17 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.35](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.35/Messenger-v0.66.35.apk) · [Ghidul versiunii](VERSIUNE-0.66.35.md)
+[Descarcă APK-ul 0.66.36](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.36/Messenger-v0.66.36.apk) · [Ghidul versiunii](VERSIUNE-0.66.36.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Video HD prin internet și apeluri cu ecranul blocat
+
+Într-un apel prin internet, pornește camera și apasă **Economic** pentru a selecta **Automat**. Pe o conexiune stabilă, Messenger poate trimite până la 720p la maximum 10 cadre pe secundă. Dacă blochezi ecranul, camera se oprește. Un serviciu Android ajută conversația audio să continue și afișează butonul **Încheie apelul**. Vezi [configurarea, captura și limitele versiunii 0.66.36](VERSIUNE-0.66.36.md).
 
 ## Apeluri pe conexiuni mobile instabile
 

@@ -11,6 +11,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.Process
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -21,7 +22,11 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-internal class CallAudio(private val ctx: Context, private val messenger: BinaryMessenger) :
+internal class CallAudio(
+    private val ctx: Context,
+    private val messenger: BinaryMessenger,
+    private val activeChanged: (Boolean) -> Unit,
+) :
     MethodChannel.MethodCallHandler,
     EventChannel.StreamHandler {
     private var methods: MethodChannel? = null
@@ -50,6 +55,7 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
     private var savedMode = AudioManager.MODE_NORMAL
     private var savedSpeaker = false
     private var routed = false
+    private var session: String? = null
 
     fun attach() {
         val m = MethodChannel(messenger, "ripplo/audio")
@@ -81,7 +87,16 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
         try {
             when (call.method) {
                 "audioStart" -> {
+                    val token = requireNotNull(call.argument<String>("session"))
                     start(call.argument<Boolean>("raw") ?: false)
+                    session = token
+                    activeChanged(true)
+                    VoiceService.start(ctx, token) {
+                        if (session == token) {
+                            stopAll()
+                            methods?.invokeMethod("audioEnded", token)
+                        }
+                    }
                     result.success(null)
                 }
                 "audioPlay" -> {
@@ -102,7 +117,7 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
                     result.success(null)
                 }
                 "audioStop" -> {
-                    stopAll()
+                    if (session == call.argument<String>("session")) stopAll()
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -155,12 +170,18 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build(),
             )
-            .setBufferSizeInBytes(maxOf(min, RATE))
+            .setBufferSizeInBytes(maxOf(min, VoicePlayout.MAX_FRAMES * 2))
+            .apply {
+                if (Build.VERSION.SDK_INT >= 26) setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            }
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         if (t.state != AudioTrack.STATE_INITIALIZED) {
             t.release()
             throw IllegalStateException("audio_failed")
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            runCatching { t.setStartThresholdInFrames(VoicePlayout().primeFrames) }
         }
         queue.clear()
         queuedBytes.set(0)
@@ -237,7 +258,7 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
                 val frame = if (muted) ByteArray(FRAME_BYTES) else buf.copyOf()
                 Call.post {
                     val s = sink
-                    if (s != null) s.success(frame)
+                    if (s != null && record === r) s.success(frame)
                 }
             }
         } catch (e: IllegalStateException) {
@@ -250,7 +271,7 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
     private fun playLoop(t: AudioTrack) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         var started = false
-        var primed = 0
+        val playout = VoicePlayout()
         try {
             while (track === t) {
                 val c = queue.poll(20, TimeUnit.MILLISECONDS)
@@ -258,7 +279,7 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
                     if (started && backlogFrames(t) <= 0) {
                         t.pause()
                         started = false
-                        primed = 0
+                        playout.underrun()
                     }
                     continue
                 }
@@ -270,12 +291,9 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
                     off += n
                     writtenFrames += n / 2
                 }
-                if (!started) {
-                    primed += c.size
-                    if (primed >= PRIME_BYTES) {
-                        t.play()
-                        started = true
-                    }
+                if (!started && playout.ready(off / 2)) {
+                    t.play()
+                    started = true
                 }
             }
         } catch (e: IllegalStateException) {
@@ -286,7 +304,7 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
     private fun play(pcm: ByteArray) {
         val t = track ?: return
         val backlog = maxOf(0L, backlogFrames(t)) + queuedBytes.get() / 2
-        if (backlog > DROP_FRAMES) return
+        if (!VoicePlayout.fits(backlog, pcm.size / 2)) return
         queuedBytes.addAndGet(pcm.size)
         queue.add(pcm)
     }
@@ -347,6 +365,12 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
 
     @Suppress("DEPRECATION")
     private fun stopAll() {
+        val token = session
+        session = null
+        if (token != null) {
+            activeChanged(false)
+            runCatching { VoiceService.stop(ctx, token) }
+        }
         stopCapture()
         stopTrack()
         if (routed) {
@@ -363,7 +387,5 @@ internal class CallAudio(private val ctx: Context, private val messenger: Binary
     companion object {
         private const val RATE = 48000
         private const val FRAME_BYTES = 960 * 2
-        private const val PRIME_BYTES = RATE / 10 * 2
-        private const val DROP_FRAMES = RATE * 400L / 1000
     }
 }

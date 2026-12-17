@@ -102,6 +102,7 @@ class RipploMeshPlugin :
     private var methods: MethodChannel? = null
     private var events: EventChannel? = null
     private var callAudio: CallAudio? = null
+    @Volatile private var voiceActive = false
     private var videoCamera: VideoCamera? = null
 
     @Volatile
@@ -219,7 +220,12 @@ class RipploMeshPlugin :
         val e = EventChannel(binding.binaryMessenger, "ripplo/mesh/events", JSONMethodCodec.INSTANCE)
         e.setStreamHandler(this)
         events = e
-        val ca = CallAudio(context, binding.binaryMessenger)
+        val ca = CallAudio(context, binding.binaryMessenger) { active ->
+            voiceActive = active
+            if (live === this && !foreground) {
+                if (active) attachInbox() else engine.setJsAttached(false)
+            }
+        }
         ca.attach()
         callAudio = ca
         videoCamera = VideoCamera(binding.binaryMessenger, engine::sendApp) {
@@ -507,7 +513,7 @@ class RipploMeshPlugin :
             Ringer.stop()
             Opener.present(context, it)
         }
-        if (::engine.isInitialized) engine.setJsAttached(false)
+        if (::engine.isInitialized && live === this) engine.setJsAttached(canDeliver())
     }
 
     fun onHostResume() {
@@ -536,7 +542,7 @@ class RipploMeshPlugin :
         attachInbox()
     }
 
-    private fun canDeliver() = live === this && foreground && drained && sink != null
+    private fun canDeliver() = live === this && (foreground || voiceActive) && drained && sink != null
 
     private fun attachInbox() {
         if (!canDeliver()) return

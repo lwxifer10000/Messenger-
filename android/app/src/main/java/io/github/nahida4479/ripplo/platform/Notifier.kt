@@ -18,6 +18,7 @@ import io.github.nahida4479.ripplo.MainActivity
 import io.github.nahida4479.ripplo.R
 import io.github.nahida4479.ripplo.calls.CallActionReceiver
 import io.github.nahida4479.ripplo.calls.CallActivity
+import io.github.nahida4479.ripplo.calls.VoiceService
 
 internal object Notifier {
     const val CH_RELAY = "mesh_relay"
@@ -31,6 +32,7 @@ internal object Notifier {
     const val EXTRA_RADIO = "messenger.radio"
     private const val ID_RADIO = 4106
     const val ID_CALL = 4105
+    const val ID_VOICE = 4110
     const val CH_CALLS = "calls"
     const val EXTRA_CHAT = "ripplo.chat"
     const val EXTRA_ANSWER = "ripplo.answer"
@@ -71,6 +73,27 @@ internal object Notifier {
     }
 
     private fun open(ctx: Context) = openChat(ctx, 0, null, null)
+
+    fun voice(ctx: Context, token: String): Notification {
+        createChannels(ctx)
+        val stop = Intent(ctx, CallActionReceiver::class.java).setAction(VoiceService.END)
+            .putExtra(VoiceService.TOKEN, token)
+        val end = PendingIntent.getBroadcast(ctx, ID_VOICE, stop,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
+        return builder(ctx, CH_CALLS)
+            .setContentTitle(ctx.getString(R.string.app_name))
+            .setContentText(ctx.getString(R.string.voice_active))
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setUsesChronometer(true)
+            .setContentIntent(open(ctx))
+            .addAction(0, ctx.getString(R.string.voice_hangup), end)
+            .build()
+    }
 
     fun relay(ctx: Context): Notification {
         createChannels(ctx)

@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:opus_dart/opus_dart.dart';
 import 'package:opus_flutter/opus_flutter.dart' as opus_flutter;
 
+import '../util/byte_encoding.dart' show random, hex;
+
 const callRate = 48000;
 const callFrame = 960;
 const callFrameBytes = callFrame * 2;
@@ -195,14 +197,43 @@ class MethodChannelCallAudio implements CallAudioBackend {
 
   final MethodChannel _m;
   final EventChannel _e;
+  final _session = hex(random(16));
+  void Function()? onSystemEnd;
+  bool _listening = false;
 
   @override
   Stream<Uint8List> get pcm =>
       _e.receiveBroadcastStream().where((e) => e is Uint8List).cast();
 
   @override
-  Future<void> start({required bool raw}) =>
-      _m.invokeMethod<void>('audioStart', {'raw': raw});
+  Future<void> start({required bool raw}) async {
+    _listening = true;
+    _m.setMethodCallHandler((call) async {
+      if (_listening &&
+          call.method == 'audioEnded' &&
+          call.arguments == _session) {
+        final end = onSystemEnd;
+        onSystemEnd = null;
+        end?.call();
+      }
+    });
+    try {
+      await _m.invokeMethod<void>('audioStart', {
+        'raw': raw,
+        'session': _session,
+      });
+    } catch (_) {
+      _detach();
+      rethrow;
+    }
+  }
+
+  void _detach() {
+    if (!_listening) return;
+    _listening = false;
+    _m.setMethodCallHandler(null);
+    onSystemEnd = null;
+  }
 
   @override
   Future<void> play(Uint8List pcm) =>
@@ -216,7 +247,10 @@ class MethodChannelCallAudio implements CallAudioBackend {
   Future<void> fallback() => _m.invokeMethod<void>('audioFallback');
 
   @override
-  Future<void> stop() => _m.invokeMethod<void>('audioStop');
+  Future<void> stop() {
+    _detach();
+    return _m.invokeMethod<void>('audioStop', {'session': _session});
+  }
 }
 
 double _peak(Int16List s) {
@@ -249,6 +283,12 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
   }
 
   final CallAudioBackend _backend;
+
+  set onSystemEnd(void Function() callback) {
+    final backend = _backend;
+    if (backend is MethodChannelCallAudio) backend.onSystemEnd = callback;
+  }
+
   final OpusCodecs _codecs;
   final int Function() _clockMs;
 

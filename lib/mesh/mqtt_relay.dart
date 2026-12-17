@@ -174,34 +174,56 @@ class MqttRelay implements MonitoredRelay {
   int _audioWrites = 0;
   bool _videoWrite = false;
 
-  // QoS 0, no retain. Never grow the TLS write buffer indefinitely if Android
-  // has just lost its default network. Voice can pass a pending video write.
+  // SecureSocket rejects add() while flush() is pending. Share one ordered
+  // writer across media, probes, messages and MQTT pings after SUBACK.
+  bool _writing = false;
+  final _pending = <({Uint8List frame, bool? video})>[];
+  int _pendingBytes = 0;
+
+  // QoS 0, no retain. Reserve room for voice behind a single video frame.
   bool publishLive(String topic, Uint8List payload, bool video) {
     if (_closed ||
+        !_ready.isCompleted ||
         (video ? _videoWrite || _audioWrites > 1 : _audioWrites >= 4)) {
       return false;
     }
-    publish(topic, payload);
-    if (video) {
-      _videoWrite = true;
-    } else {
-      _audioWrites++;
-    }
-    unawaited(_drain(video));
-    return true;
+    return _enqueue(mqttFrame(0x30, concat([_field(topic), payload])), video);
   }
 
-  Future<void> _drain(bool video) async {
+  bool _enqueue(Uint8List frame, [bool? video]) {
+    if (_closed ||
+        _pending.length >= 128 ||
+        _pendingBytes + frame.length > 1024 * 1024) {
+      return false;
+    }
+    if (video == true) _videoWrite = true;
+    if (video == false) _audioWrites++;
+    _pending.add((frame: frame, video: video));
+    _pendingBytes += frame.length;
+    if (!_writing) unawaited(_drain());
+    return !_closed;
+  }
+
+  Future<void> _drain() async {
+    _writing = true;
     try {
-      await socket.flush().timeout(const Duration(seconds: 3));
+      while (!_closed && _pending.isNotEmpty) {
+        final batch = _pending.toList(growable: false);
+        _pending.clear();
+        _pendingBytes = 0;
+        for (final item in batch) {
+          socket.add(item.frame);
+        }
+        await socket.flush().timeout(const Duration(seconds: 3));
+        for (final item in batch) {
+          if (item.video == true) _videoWrite = false;
+          if (item.video == false) _audioWrites--;
+        }
+      }
     } catch (_) {
       close();
     } finally {
-      if (video) {
-        _videoWrite = false;
-      } else {
-        _audioWrites--;
-      }
+      _writing = false;
     }
   }
 
@@ -214,7 +236,11 @@ class MqttRelay implements MonitoredRelay {
   bool _closed = false, _connected = false;
   final _clock = Stopwatch()..start();
   late final _health = RelayHealth(
-    () => socket.add([0xc0, 0]),
+    () {
+      if (!_enqueue(Uint8List.fromList([0xc0, 0]))) {
+        throw const SocketException('MQTT busy');
+      }
+    },
     close,
     () => _clock.elapsedMilliseconds,
   );
@@ -340,11 +366,8 @@ class MqttRelay implements MonitoredRelay {
     if (_closed || !_ready.isCompleted) {
       throw const SocketException('MQTT unavailable');
     }
-    try {
-      socket.add(mqttFrame(0x30, concat([_field(topic), payload])));
-    } catch (_) {
-      close();
-      rethrow;
+    if (!_enqueue(mqttFrame(0x30, concat([_field(topic), payload])))) {
+      throw const SocketException('MQTT busy');
     }
   }
 
@@ -352,6 +375,8 @@ class MqttRelay implements MonitoredRelay {
   void close() {
     if (_closed) return;
     _closed = true;
+    _pending.clear();
+    _pendingBytes = 0;
     _health.close();
     socket.destroy();
     if (!_ready.isCompleted) {

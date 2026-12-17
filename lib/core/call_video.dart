@@ -11,6 +11,8 @@ typedef CallPath = ({String medium, int kbps, int rttMs});
 bool isInternetCall(CallPath? path) =>
     path?.medium == 'mobile' || path?.medium == 'internet';
 
+const relayHdBudget = 4800;
+
 int relayVideoBudget(int rttMs) => switch (rttMs) {
   >= 700 => 240,
   >= 350 => 500,
@@ -22,6 +24,9 @@ int relayVideoBudget(int rttMs) => switch (rttMs) {
   if (unstable) return (bitrate: 12000, level: 0);
   if (path == null) return (bitrate: 16000, level: 0);
   if (isInternetCall(path)) {
+    if (path.kbps >= relayHdBudget && path.rttMs > 0 && path.rttMs <= 120) {
+      return (bitrate: 24000, level: 3);
+    }
     if (path.rttMs >= 700) return (bitrate: 16000, level: 1);
     if (path.rttMs >= 350) return (bitrate: 20000, level: 1);
     return (bitrate: 24000, level: 2);
@@ -246,7 +251,9 @@ class CallVideo {
           frame.length,
           _onRelay != null && _economy ? budget.clamp(1, 600) : budget,
         );
-        final remaining = interval - clock.elapsedMilliseconds;
+        // Cap mobile HD at 10 fps even for very small images.
+        final paced = _onRelay != null && interval < 100 ? 100 : interval;
+        final remaining = paced - clock.elapsedMilliseconds;
         await Future<void>.delayed(
           Duration(milliseconds: remaining > 0 ? remaining : 0),
         );

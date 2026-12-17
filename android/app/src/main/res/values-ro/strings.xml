@@ -17,4 +17,6 @@
     <string name="update_available">Messenger %1$s este disponibil. Deschide aplicația pentru actualizare.</string>
     <string name="update_ready">Actualizarea este pregătită. Atinge pentru instalare.</string>
     <string name="updated_text">Messenger a fost actualizat. Atinge pentru a deschide.</string>
+    <string name="voice_active">Apel în desfășurare</string>
+    <string name="voice_hangup">Încheie apelul</string>
 </resources>

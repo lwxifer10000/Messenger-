@@ -183,7 +183,13 @@ class Calls {
         c.audio!.stop();
         return;
       }
-      await c.audio!.start((frames) => js.fire(_sendFrames(c, frames)));
+      final audio = c.audio!;
+      if (audio is OpusCallAudio) {
+        audio.onSystemEnd = () {
+          if (identical(_cur, c) && !c.done) hangup();
+        };
+      }
+      await audio.start((frames) => js.fire(_sendFrames(c, frames)));
     } catch (_) {
       try {
         c.audio?.stop();

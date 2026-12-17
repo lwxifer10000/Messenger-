@@ -9,7 +9,12 @@ import io.github.nahida4479.ripplo.platform.Opener
 
 class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context?, intent: Intent?) {
-        if (ctx == null || intent == null || intent.action != DECLINE) return
+        if (ctx == null || intent == null) return
+        if (intent.action == VoiceService.END) {
+            VoiceService.hangUp(ctx, intent.getStringExtra(VoiceService.TOKEN))
+            return
+        }
+        if (intent.action != DECLINE) return
         decline(ctx, intent.getStringExtra(CallActivity.EXTRA_TOKEN),
             intent.getStringExtra(CallActivity.EXTRA_PEER) ?: return,
             intent.getStringExtra(CallActivity.EXTRA_CALL) ?: return)

@@ -240,7 +240,7 @@ abstract class _Base {
             medium: internet.path == InternetPath.mobile
                 ? 'mobile'
                 : 'internet',
-            kbps: relayVideoBudget(rtt),
+            kbps: internet.hdReady(id) ? relayHdBudget : relayVideoBudget(rtt),
             rttMs: rtt,
           );
         }

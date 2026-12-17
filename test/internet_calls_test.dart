@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -57,6 +58,11 @@ final _frame = Uint8List.fromList([
   ...img.encodeJpg(img.decodePng(fixturePng(320, 180))!, quality: 52),
 ]);
 
+final _hdFrame = Uint8List.fromList([
+  1,
+  ...img.encodeJpg(img.decodePng(fixturePng(1280, 720))!, quality: 55),
+]);
+
 class _Camera implements CallCamera {
   int starts = 0;
   int stops = 0;
@@ -71,7 +77,7 @@ class _Camera implements CallCamera {
   @override
   Future<Uint8List?> next(int level) async {
     quality = level;
-    return _frame;
+    return level == 3 ? _hdFrame : _frame;
   }
 
   @override
@@ -178,6 +184,44 @@ void main() {
     );
   }
 
+  Future<void> verifyHd() async {
+    await call();
+    final timer = Timer.periodic(const Duration(milliseconds: 150), (_) {
+      voiceA.say(7);
+      voiceB.say(8);
+    });
+    try {
+      final video = a.core.calls.video!;
+      expect(video.economy, isTrue);
+      video.toggle();
+      await waitFor(() => cameraA.quality == 1, 2000);
+      video.toggleEconomy();
+      await waitFor(() => cameraA.quality == 2, 3000);
+      expect(a.core.internet.hdReady(b.id), isFalse);
+      await waitFor(
+        () =>
+            cameraA.quality == 3 &&
+            b.core.calls.video?.remote.value?.length == _hdFrame.length,
+        16000,
+      );
+      expect(b.core.calls.video!.remote.value, _hdFrame);
+      expect(cameraA.starts, 1);
+      expect(cameraB.starts, 0);
+      expect(voiceB.played, contains(7));
+      expect(voiceA.played, contains(8));
+      video.stop();
+      await waitFor(() => !a.core.internet.hdReady(b.id), 2000);
+      a.core.hangUp();
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  test('video samples allow HD and camera off clears the promotion', () async {
+    await prepare();
+    await verifyHd();
+  });
+
   Future<void> exchange() async {
     await call();
     expect(a.state.call!['internetPath'], 'mobile');
@@ -220,6 +264,42 @@ void main() {
     expect(cameraA.stops, 1);
     expect(cameraB.stops, 1);
   }
+
+  test('HD requires three fresh video replies after a lost probe', () async {
+    await prepare();
+    final routes = a.core.internet;
+    final original = js.now;
+    var time = original() + 15000;
+    js.now = () => time;
+    addTearDown(() => js.now = original);
+    final frame = Uint8List(64)
+      ..[0] = 4
+      ..[1] = 1;
+
+    Future<void> sample({bool lose = false}) async {
+      time += 2100;
+      bus.packets.clear();
+      bus.tamper = lose;
+      expect(await routes.sendMedia(b.id, frame), isTrue);
+      await waitFor(() => bus.packets.length >= (lose ? 2 : 3), 1000);
+      await pause(40);
+      bus.tamper = false;
+    }
+
+    await sample();
+    await sample();
+    expect(routes.hdReady(b.id), isFalse);
+    await sample(lose: true);
+    await sample();
+    await sample();
+    expect(routes.hdReady(b.id), isFalse);
+    await sample();
+    expect(routes.hdReady(b.id), isTrue);
+    time += 5000;
+    expect(routes.hdReady(b.id), isFalse);
+    await sample();
+    expect(routes.hdReady(b.id), isFalse);
+  });
 
   test(
     'RTT samples expire, return with media and reset on network change',
@@ -473,6 +553,19 @@ void main() {
 
   final ca = Platform.environment['MESSENGER_TEST_CA'];
   if (ca != null) {
+    test(
+      'local Mosquitto TLS carries an HD frame with two-way audio',
+      () async {
+        final context = SecurityContext(withTrustedRoots: false)
+          ..setTrustedCertificates(ca);
+        await prepare(
+          dial: (addr, topics, input, down) =>
+              MqttRelay.connect(addr, topics, input, down, context: context),
+          addresses: ['127.0.0.1:18660'],
+        );
+        await verifyHd();
+      },
+    );
     test(
       'real local Mosquitto TLS carries both media streams and reconnects',
       () async {
