@@ -177,4 +177,195 @@ void main() {
       player.clear();
     },
   );
+  group('adaptive camera cadence', () {
+    const all = 0x7c7c70;
+    var seq = 0;
+    setUp(() {
+      seq = 0;
+      auto.available = all;
+    });
+    void tick(
+      int count, {
+      int? sent,
+      int? received,
+      int rtt = 40,
+      int kbps = 14400,
+      int limit = 60,
+      int mask = all,
+      bool busy = false,
+      bool fresh = true,
+      bool sd = false,
+      String path = 'mobile',
+    }) {
+      for (var i = 0; i < count; i++) {
+        now += 1000;
+        if (fresh) seq++;
+        final delivered = auto.rate == 60 ? 58 : 29;
+        auto.report(seq, mask, received ?? delivered, now);
+        auto.sample(
+          now: now,
+          sent: sent ?? delivered,
+          kbps: kbps,
+          rtt: rtt,
+          limit: limit,
+          busy: busy,
+          hd: !sd,
+          sd: sd,
+          route: path,
+        );
+      }
+    }
+
+    test(
+      '60 requires sustained delivery in both directions at this resolution',
+      () {
+        tick(4, sent: 19, received: 18);
+        expect((auto.level, auto.rate), (4, 30));
+        tick(6);
+        expect((auto.level, auto.rate), (5, 30));
+        tick(6);
+        expect((auto.level, auto.rate), (6, 30));
+        tick(9, received: 24);
+        tick(5);
+        expect(auto.rate, 30);
+        tick(1);
+        expect((auto.level, auto.rate), (6, 60));
+        tick(1, sent: 60, received: 55);
+        expect(auto.rate, 60);
+        tick(1, received: 37);
+        expect(auto.rate, 60);
+        tick(1, received: 38);
+        expect(auto.rate, 30);
+        tick(10);
+        expect(auto.rate, 30);
+        tick(11);
+        expect(auto.rate, 60);
+        tick(1, rtt: 108);
+        expect((auto.level, auto.rate), (5, 30));
+      },
+    );
+
+    test('SD and HD cameras can reach 60 without higher profiles', () {
+      auto.available = 0x0c0c00;
+      tick(10, kbps: 3200, sd: true);
+      expect((auto.level, auto.rate), (2, 60));
+      tick(1, kbps: 2200, sd: true);
+      expect((auto.level, auto.rate), (2, 30));
+      tick(22, kbps: 9000);
+      expect((auto.level, auto.rate), (3, 60));
+      tick(1, path: 'wifi');
+      expect(auto.rate, 0);
+    });
+
+    test(
+      'receiver limits, battery saver and thermal pressure override a fast sender',
+      () {
+        tick(30, mask: limitedProfiles(all, 30));
+        expect(auto.rate, 30);
+        tick(7);
+        expect(auto.rate, 60);
+        tick(1, limit: 30);
+        expect(auto.rate, 30);
+        tick(1, limit: 24);
+        expect(auto.rate, 24);
+        tick(20, mask: legacyAvc);
+        expect(auto.rate, 24);
+        tick(1, mask: 0);
+        expect(auto.rate, 0);
+      },
+    );
+
+    test(
+      'delayed and replayed feedback never promotes; stale feedback ends AVC',
+      () {
+        tick(4);
+        tick(3, fresh: false);
+        expect(auto.rate, 30);
+        tick(1, fresh: false);
+        expect(auto.rate, 0);
+        tick(10, mask: 0x7c0000);
+        expect(auto.rate, 0);
+      },
+    );
+
+    test(
+      'busy transmitter, weak link and slow hardware reduce cadence first',
+      () {
+        auto.available = 0x101010;
+        tick(10);
+        expect(auto.rate, 60);
+        tick(1, busy: true);
+        expect(auto.rate, 30);
+        tick(22);
+        expect(auto.rate, 60);
+        tick(1, kbps: 9000);
+        expect(auto.rate, 30);
+        tick(3, sent: 16);
+        expect(auto.rate, 24);
+        tick(1, kbps: 4000);
+        expect(auto.rate, 0);
+      },
+    );
+
+    test('camera failure retries the same resolution before lowering it', () {
+      tick(4);
+      auto.failed(4, 30, fastSession: true);
+      expect((auto.level, auto.rate, auto.fastCapable), (4, 30, false));
+      auto.failed(4, 30, fastSession: false);
+      expect((auto.level, auto.rate), (4, 24));
+      auto.failed(4, 24, fastSession: false);
+      expect(auto.rate, 0);
+    });
+
+    test(
+      'wire cadence is bound to the whole frame and legacy bytes stay unchanged',
+      () {
+        final bytes = Uint8List(60000)..[1] = 1;
+        final receiver = AvcAssembler();
+        final slow = avcParts(bytes, 4, 1, fps: 30).toList();
+        final fast = avcParts(bytes, 4, 1, fps: 60).toList();
+        expect(avcParts(bytes, 4, 2).first[3], 1);
+        expect(avcParts(bytes, 4, 2, fps: 120), isEmpty);
+        expect(receiver.accept(1, fast.first), isNull);
+        expect(receiver.accept(2, slow.last), isNull);
+        final complete = receiver.accept(3, fast.last);
+        expect(complete?.fps, 60);
+        expect(complete?.key, true);
+        expect(
+          receiver.accept(4, Uint8List.fromList(slow.first)..[3] = 9),
+          isNull,
+        );
+      },
+    );
+
+    testWidgets(
+      'dynamic cadence updates decoder timing without replacing its texture',
+      (tester) async {
+        final bridge = tester.binding.defaultBinaryMessenger;
+        final decoded = <int>[];
+        var opens = 0;
+        bridge.setMockMethodCallHandler(avcChannel, (call) async {
+          if (call.method == 'avcOpen') {
+            opens++;
+            return 8;
+          }
+          if (call.method == 'avcDecode') {
+            decoded.add(call.arguments['fps'] as int);
+            return 1;
+          }
+          return null;
+        });
+        addTearDown(() => bridge.setMockMethodCallHandler(avcChannel, null));
+        final player = AvcPlayer((_, _) {})..mask = all;
+        for (final fps in [30, 60, 30]) {
+          final bytes = Uint8List.fromList([0, seq == 0 ? 1 : 0, 3]);
+          player.accept(++seq, avcParts(bytes, 4, seq, fps: fps).single);
+          await tester.pump();
+        }
+        expect(opens, 1);
+        expect(decoded, [30, 60, 30]);
+        player.clear();
+      },
+    );
+  });
 }

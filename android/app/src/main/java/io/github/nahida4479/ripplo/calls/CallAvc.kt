@@ -10,6 +10,8 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -21,15 +23,35 @@ import io.flutter.view.TextureRegistry
 import java.util.ArrayDeque
 
 internal data class AvcProfile(val level: Int, val width: Int, val height: Int, val bitrate: Int) {
+    fun bitrateAt(fps: Int) = if (fps == 60) bitrate + minOf(bitrate / 2, 1_500_000) else bitrate
+
     companion object {
         const val MAX_FRAME = 448000
         val all = listOf(
+            AvcProfile(2, 640, 360, 600_000),
+            AvcProfile(3, 1280, 720, 1_600_000),
             AvcProfile(4, 1920, 1080, 3_000_000),
             AvcProfile(5, 2560, 1440, 5_000_000),
             AvcProfile(6, 3840, 2160, 8_500_000),
         )
         fun mask(available: (AvcProfile) -> Boolean) =
             all.filter(available).fold(0) { bits, p -> bits or (1 shl p.level) }
+
+        // One byte per cadence. Only the original three AVC profiles are
+        // meaningful to a 24 fps peer. Higher rates require explicit support.
+        fun capabilities(rates: Boolean, supported: (AvcProfile, Int) -> Boolean): Int {
+            val legacy = mask { it.level >= 4 && supported(it, 24) }
+            if (!rates) return legacy
+            val normal = mask { supported(it, 30) }
+            val fast = mask { normal and (1 shl it.level) != 0 && supported(it, 60) }
+            return legacy or (normal shl 8) or (fast shl 16)
+        }
+
+        // Include both surfaces in the frame period. Allow fractional
+        // 29.97/59.94 modes. Zero means the device did not publish a duration.
+        fun fits(fps: Int, nanos: Long) = nanos >= 0L && nanos <= 1_010_000_000L / fps
+
+        fun nextTimestamp(index: Long, fps: Int) = index * 1_000_000L / fps
     }
 }
 
@@ -58,12 +80,12 @@ internal class CallAvc(
             }
     }
 
-    private fun codec(p: AvcProfile, encode: Boolean) = codecs.firstOrNull {
+    private fun codec(p: AvcProfile, encode: Boolean, fps: Int) = codecs.firstOrNull {
         it.isEncoder == encode && runCatching {
             val cap = it.getCapabilitiesForType(mime)
             val video = cap.videoCapabilities!!
-            video.areSizeAndRateSupported(p.width, p.height, 24.0) &&
-                (!encode || video.bitrateRange.contains(p.bitrate) &&
+            video.areSizeAndRateSupported(p.width, p.height, fps.toDouble()) &&
+                (!encode || video.bitrateRange.contains(p.bitrateAt(fps)) &&
                     MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface in cap.colorFormats)
         }.getOrDefault(false)
     }
@@ -75,15 +97,41 @@ internal class CallAvc(
         }
     }
 
-    private fun profiles(manager: CameraManager, front: Boolean): Int {
+    private fun exposure(info: CameraCharacteristics, fps: Int) =
+        info[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]
+            ?.filter { if (fps == 24) it.upper in 24..30 else it.upper == fps }
+            ?.minByOrNull { it.upper * 100 - it.lower }
+
+    private fun preview(info: CameraCharacteristics, p: AvcProfile, fps: Int): android.util.Size? {
+        val map = info[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP] ?: return null
+        return map.getOutputSizes(SurfaceTexture::class.java)?.filter {
+            it.width <= minOf(1280, p.width) && it.width * 9 == it.height * 16 &&
+                AvcProfile.fits(fps, map.getOutputMinFrameDuration(SurfaceTexture::class.java, it))
+        }?.maxByOrNull { it.width }
+    }
+
+    private fun profiles(manager: CameraManager, front: Boolean, rates: Boolean): Int {
         val info = manager.getCameraCharacteristics(camera(manager, front))
         val map = info[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!
         val sizes = map.getOutputSizes(MediaCodec::class.java) ?: return 0
-        return AvcProfile.mask { p ->
-            sizes.any { size ->
-                size.width == p.width && size.height == p.height &&
-                    map.getOutputMinFrameDuration(MediaCodec::class.java, size) <= 42_000_000L
-            } && codec(p, true) != null
+        return AvcProfile.capabilities(rates) { p, fps ->
+            runCatching {
+                (fps == 24 || exposure(info, fps) != null) &&
+                    sizes.any { size ->
+                        size.width == p.width && size.height == p.height &&
+                            AvcProfile.fits(fps, map.getOutputMinFrameDuration(MediaCodec::class.java, size))
+                    } && preview(info, p, fps) != null && codec(p, true, fps) != null
+            }.getOrDefault(false)
+        }
+    }
+
+    private fun thermalLimit(activity: Activity?): Int {
+        if (Build.VERSION.SDK_INT < 29 || activity == null) return 24
+        val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return when {
+            power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE -> 24
+            power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE || power.isPowerSaveMode -> 30
+            else -> 60
         }
     }
 
@@ -104,6 +152,9 @@ internal class CallAvc(
         val h = worker()
         val front = call.argument<Boolean>("front") == true
         val level = call.argument<Int>("level")
+        val rates = call.argument<Boolean>("rates") == true
+        val fps = call.argument<Int>("fps") ?: 24
+        val ceiling = if (call.argument<Boolean>("fast") == true) 60 else fps
         val profile = AvcProfile.all.firstOrNull { it.level == level }
         val display = activity?.windowManager?.defaultDisplay
         val manager = activity?.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
@@ -112,13 +163,17 @@ internal class CallAvc(
         h.post {
             try {
                 when (call.method) {
-                    "avcProfiles" -> result.success(if (manager == null) 0 else profiles(manager, front))
-                    "avcReceivers" -> result.success(AvcProfile.mask { codec(it, false) != null })
+                    "avcProfiles" -> result.success(if (manager == null) 0 else profiles(manager, front, rates))
+                    "avcReceivers" -> result.success(AvcProfile.capabilities(rates) { p, rate ->
+                        codec(p, false, rate) != null
+                    })
+                    "avcLimit" -> result.success(thermalLimit(activity))
+                    "avcRate" -> result.success(writer?.changeRate(fps) == true)
                     "avcStart" -> {
                         writer?.close()
                         val w = Writer(output!!, h)
                         writer = w
-                        w.open(manager!!, display!!, front, profile!!)
+                        w.open(manager!!, display!!, front, profile!!, fps, ceiling)
                         result.success(output.entry.id())
                     }
                     "avcFrame" -> writer?.next(result) ?: result.success(null)
@@ -127,10 +182,10 @@ internal class CallAvc(
                         reader?.close()
                         val r = Reader(output!!)
                         reader = r
-                        r.open(profile!!)
+                        r.open(profile!!, fps, ceiling)
                         result.success(output.entry.id())
                     }
-                    "avcDecode" -> result.success(reader?.push(call.argument<ByteArray>("bytes")!!) ?: -1)
+                    "avcDecode" -> result.success(reader?.push(call.argument<ByteArray>("bytes")!!, fps) ?: -1)
                     "avcClose" -> { reader?.close(); result.success(null) }
                     else -> result.notImplemented()
                 }
@@ -162,10 +217,17 @@ internal class CallAvc(
         var config = ByteArray(0)
         var waitingKey = true
         val queue = ArrayDeque<ByteArray>()
+        var updateRate: ((Int) -> Unit)? = null
+
+        fun changeRate(fps: Int): Boolean {
+            val change = updateRate ?: return false
+            return runCatching { change(fps); true }.getOrDefault(false)
+        }
 
         fun close() {
             if (writer !== this) return
             writer = null
+            updateRate = null
             pending?.success(null)
             pending = null
             queue.clear()
@@ -182,21 +244,20 @@ internal class CallAvc(
         }
 
         @SuppressLint("MissingPermission")
-        fun open(manager: CameraManager, display: Display, front: Boolean, p: AvcProfile) {
+        fun open(manager: CameraManager, display: Display, front: Boolean, p: AvcProfile, fps: Int, ceiling: Int) {
             val id = camera(manager, front)
             val info = manager.getCameraCharacteristics(id)
             val angle = info[CameraCharacteristics.SENSOR_ORIENTATION] ?: 0
-            val map = info[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!
-            val preview = map.getOutputSizes(SurfaceTexture::class.java)
-                .filter { it.width <= 1280 && it.width * 9 == it.height * 16 }.maxByOrNull { it.width }!!
+            val preview = preview(info, p, ceiling) ?: error("preview")
             val local = output.create(preview.width, preview.height)
-            val enc = MediaCodec.createByCodecName(codec(p, true)!!.name)
+            val enc = MediaCodec.createByCodecName(codec(p, true, ceiling)!!.name)
             encoder = enc
             val format = MediaFormat.createVideoFormat(mime, p.width, p.height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, p.bitrate)
-                setInteger(MediaFormat.KEY_FRAME_RATE, 24)
-                setFloat("max-fps-to-encoder", 24f)
+                setInteger(MediaFormat.KEY_BIT_RATE, p.bitrateAt(fps))
+                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                setInteger(MediaFormat.KEY_OPERATING_RATE, ceiling)
+                setFloat("max-fps-to-encoder", ceiling.toFloat())
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                 setInteger("max-bframes", 0)
                 setInteger(MediaFormat.KEY_PRIORITY, 0)
@@ -245,21 +306,30 @@ internal class CallAvc(
                     if (writer !== this@Writer) return device.close()
                     cameraDevice = device
                     try {
-                        val request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                        fun request(rate: Int) = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                             addTarget(surface)
                             addTarget(local)
-                            info[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]
-                                ?.filter { it.upper in 24..30 && it.lower >= 15 }
-                                ?.minByOrNull { it.upper * 100 - it.lower }?.let {
-                                    set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
-                                }
+                            val range = exposure(info, rate)
+                            require(rate == 24 || range != null)
+                            if (range != null) set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
                         }.build()
                         device.createCaptureSession(listOf(surface, local), object : CameraCaptureSession.StateCallback() {
                             override fun onConfigured(s: CameraCaptureSession) {
                                 if (writer !== this@Writer) return s.close()
                                 session = s
-                                try { s.setRepeatingRequest(request, null, handler) }
-                                catch (_: Exception) { close() }
+                                try {
+                                    s.setRepeatingRequest(request(fps), null, handler)
+                                    // Change cadence on the live capture session. Never discard
+                                    // predictive frames to simulate a slower camera.
+                                    if (ceiling == 60) updateRate = { rate ->
+                                        require(rate == 30 || rate == 60)
+                                        enc.setParameters(Bundle().apply {
+                                            putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, p.bitrateAt(rate))
+                                            putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+                                        })
+                                        s.setRepeatingRequest(request(rate), null, handler)
+                                    }
+                                } catch (_: Exception) { close() }
                             }
                             override fun onConfigureFailed(s: CameraCaptureSession) { s.close(); close() }
                         }, handler)
@@ -273,20 +343,25 @@ internal class CallAvc(
 
     private inner class Reader(val output: Output) {
         var decoder: MediaCodec? = null
-        var pts = 0L
-        fun open(p: AvcProfile) {
-            val dec = MediaCodec.createByCodecName(codec(p, false)!!.name)
+        var startUs = 0L
+        var pictures = 0L
+        var rate = 24
+        fun open(p: AvcProfile, fps: Int, ceiling: Int) {
+            rate = fps
+            val dec = MediaCodec.createByCodecName(codec(p, false, ceiling)!!.name)
             decoder = dec
             val format = MediaFormat.createVideoFormat(mime, p.width, p.height).apply {
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AvcProfile.MAX_FRAME)
+                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                setInteger(MediaFormat.KEY_OPERATING_RATE, ceiling)
                 setInteger(MediaFormat.KEY_PRIORITY, 0)
-                if (Build.VERSION.SDK_INT >= 30 && codec(p, false)!!.getCapabilitiesForType(mime)
+                if (Build.VERSION.SDK_INT >= 30 && codec(p, false, ceiling)!!.getCapabilitiesForType(mime)
                         .isFeatureSupported("low-latency")) setInteger("low-latency", 1)
             }
             dec.configure(format, output.create(p.width, p.height), null, 0)
             dec.start()
         }
-        fun push(bytes: ByteArray): Int {
+        fun push(bytes: ByteArray, fps: Int): Int {
             require(bytes.size in 1..AvcProfile.MAX_FRAME)
             val dec = decoder!!
             val info = MediaCodec.BufferInfo()
@@ -309,8 +384,13 @@ internal class CallAvc(
             val index = dec.dequeueInputBuffer(8000)
             if (index < 0) return -1
             dec.getInputBuffer(index)!!.apply { clear(); put(bytes) }
+            if (rate != fps) {
+                startUs += AvcProfile.nextTimestamp(pictures, rate)
+                rate = fps
+                pictures = 0
+            }
+            val pts = startUs + AvcProfile.nextTimestamp(pictures++, rate)
             dec.queueInputBuffer(index, 0, bytes.size, pts, 0)
-            pts += 41667
             drain()
             return rendered
         }

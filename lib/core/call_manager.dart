@@ -64,6 +64,7 @@ class _Call {
   bool videoCapable = false;
   bool hd = false;
   bool avc = false;
+  bool adaptiveFps = false;
   CallVideo? video;
   bool reconnecting = false;
   int lost = 0;
@@ -302,6 +303,7 @@ class Calls {
         () => _quality(c).level,
         hd: c.hd,
         avc: c.avc,
+        adaptiveFps: c.adaptiveFps,
         medium: () {
           final link = path?.call(c.peer, c.node);
           return isInternetCall(link)
@@ -557,6 +559,7 @@ class Calls {
         if (camera != null) 'video': 1,
         if (camera != null) 'hd': 1,
         if (camera is AndroidCallCamera) 'avc': 1,
+        if (camera is AndroidCallCamera) 'adaptiveFps': 1,
         'id': c.idB64,
         'key': b64(raw),
         'ts': js.now(),
@@ -598,6 +601,7 @@ class Calls {
     c.videoCapable = camera != null && msg['video'] == 1;
     c.hd = c.videoCapable && msg['hd'] == 1;
     c.avc = c.hd && camera is AndroidCallCamera && msg['avc'] == 1;
+    c.adaptiveFps = c.avc && msg['adaptiveFps'] == 1;
     _cur = c;
     state.call = {
       'peer': f,
@@ -641,6 +645,7 @@ class Calls {
       c.videoCapable = camera != null && msg['video'] == 1;
       c.hd = c.videoCapable && msg['hd'] == 1;
       c.avc = c.hd && camera is AndroidCallCamera && msg['avc'] == 1;
+      c.adaptiveFps = c.avc && msg['adaptiveFps'] == 1;
       await _begin(c);
     } else if (k == 'decline') {
       _finish(c, msg['r'] == 'busy' ? 'busy' : 'declined', null);
@@ -673,6 +678,7 @@ class Calls {
         if (c.videoCapable) 'video': 1,
         if (c.hd) 'hd': 1,
         if (c.avc) 'avc': 1,
+        if (c.adaptiveFps) 'adaptiveFps': 1,
       }),
     );
     await _begin(c);

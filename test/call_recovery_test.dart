@@ -86,11 +86,11 @@ const _slow = (medium: 'wifi-aware', kbps: 850, rttMs: 170);
 const _ble = (medium: 'ble', kbps: 130, rttMs: 120);
 
 class _Phone {
-  _Phone({bool video = true, bool repair = false}) {
+  _Phone({bool video = true, bool repair = false, CallCamera? android}) {
     calls = Calls(
       state: state,
       recoverRtc: repair ? (_, _, ms) => ms >= 2000 : null,
-      camera: video ? camera : null,
+      camera: video ? android ?? camera : null,
       supported: () => true,
       newAudio: () async => voice,
       hasNeighbor: (_, _) => path != null,
@@ -165,6 +165,38 @@ void main() {
     a.calls.hangup();
     b.calls.hangup();
     await tester.pump(const Duration(seconds: 6));
+  }
+
+  for (final legacy in [true, false]) {
+    testWidgets('adaptive FPS requires two capable peers, legacy=$legacy', (
+      tester,
+    ) async {
+      final bridge = tester.binding.defaultBinaryMessenger;
+      bridge.setMockMethodCallHandler(
+        avcChannel,
+        (call) async => call.method == 'avcReceivers' ? 0x7c7c70 : 60,
+      );
+      addTearDown(() => bridge.setMockMethodCallHandler(avcChannel, null));
+      a = _Phone(android: AndroidCallCamera())..path = _hd;
+      b = _Phone(android: AndroidCallCamera())..path = _hd;
+      await a.calls.start('b');
+      final offer = Map.of(a.signals.first);
+      expect(offer['adaptiveFps'], 1);
+      if (legacy) offer.remove('adaptiveFps');
+      await b.calls.onSignal('a', offer);
+      await b.calls.accept();
+      expect(b.signals.first['adaptiveFps'], legacy ? null : 1);
+      await a.calls.onSignal('b', b.signals.first);
+      expect(a.calls.video!.adaptiveFps, !legacy);
+      expect(b.calls.video!.adaptiveFps, !legacy);
+      expect(a.calls.video!.avc, isTrue);
+      // A legacy receiver must still be sent its original 3-byte report.
+      b.calls.video!.receive(1, _image);
+      await tick(tester);
+      expect(b.sent.single.length, legacy ? 33 : 35);
+      await a.calls.onMedia(b.sent.single, 'b');
+      await end(tester);
+    });
   }
 
   Future<void> startPackets(
