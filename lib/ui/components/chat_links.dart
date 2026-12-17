@@ -31,6 +31,7 @@ Future<void> openChatLink(ChatLink link) async {
     if (id == null ||
         await _player.invokeMethod<bool>('play', {
               'id': id,
+              'ro': locale.value == 'ro',
               'provider': link.provider,
               'close': t('close'),
               'page': t('playerPage'),
@@ -46,7 +47,15 @@ Future<void> openChatLink(ChatLink link) async {
 }
 
 class LinkedMessage extends StatefulWidget {
-  const LinkedMessage(this.text, this.fg, {super.key});
+  const LinkedMessage(
+    this.text,
+    this.fg, {
+    super.key,
+    this.autoVideo = false,
+    this.pool,
+  });
+  final bool autoVideo;
+  final VideoPreviewPool? pool;
   final String text;
   final Color fg;
   @override
@@ -127,14 +136,21 @@ class _LinkedMessageState extends State<LinkedMessage> {
           style: TextStyle(fontSize: 15, color: widget.fg),
         ),
         for (final link in unique.values.take(3))
-          _LinkCard(link, key: ValueKey(link.uri)),
+          _LinkCard(
+            link,
+            widget.autoVideo && link.video,
+            widget.pool,
+            key: ValueKey((link.uri, widget.autoVideo)),
+          ),
       ],
     );
   }
 }
 
 class _LinkCard extends StatefulWidget {
-  const _LinkCard(this.link, {super.key});
+  const _LinkCard(this.link, this.auto, this.pool, {super.key});
+  final bool auto;
+  final VideoPreviewPool? pool;
   final ChatLink link;
   @override
   State<_LinkCard> createState() => _LinkCardState();
@@ -146,20 +162,53 @@ class _LinkCardState extends State<_LinkCard> {
   Uint8List? cover;
   bool opening = false;
 
+  bool loading = false;
+  Timer? _timer;
+  ScrollPosition? _position;
+  bool _requested = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!widget.auto || _requested) return;
+    _position?.removeListener(_schedule);
+    _position = Scrollable.maybeOf(context)?.position;
+    _position?.addListener(_schedule);
+    _schedule();
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    if (_requested) return;
+    _timer = Timer(const Duration(milliseconds: 220), () {
+      if (!mounted || info != null || _requested) return;
+      final tile = context.findRenderObject() as RenderBox?;
+      if (tile == null || !tile.attached || !tile.hasSize) return;
+      final bounds = tile.localToGlobal(Offset.zero) & tile.size;
+      if (!bounds.overlaps(Offset.zero & MediaQuery.sizeOf(context))) return;
+      unawaited(_load(automatic: true));
+    });
+  }
+
   @override
   void dispose() {
+    _timer?.cancel();
+    _position?.removeListener(_schedule);
     active?.close();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    if (active != null) return;
-    final reader = LinkReader();
-    setState(() => active = reader);
+  Future<void> _load({bool automatic = false}) async {
+    if (loading) return;
+    _requested = true;
+    _position?.removeListener(_schedule);
+    _timer?.cancel();
+    setState(() => loading = true);
     try {
-      final (result, bytes) = await reader
-          .preview(widget.link)
-          .timeout(const Duration(seconds: 12));
+      final (result, bytes) = widget.link.video
+          ? await (widget.pool ?? VideoPreviewPool.shared).load(widget.link)
+          : await (active = LinkReader())
+                .preview(widget.link)
+                .timeout(const Duration(seconds: 12));
       if (!mounted) return;
       info = result;
       if (bytes != null) {
@@ -182,10 +231,11 @@ class _LinkCardState extends State<_LinkCard> {
         }
       }
     } catch (_) {
-      if (mounted && info == null) toast(t('linkFailed'));
+      if (mounted && info == null && !automatic) toast(t('linkFailed'));
     } finally {
-      reader.close();
-      if (mounted) setState(() => active = null);
+      active?.close();
+      active = null;
+      if (mounted) setState(() => loading = false);
     }
   }
 
@@ -232,40 +282,69 @@ class _LinkCardState extends State<_LinkCard> {
                 children: [
                   if (cover case final bytes?)
                     SizedBox(
-                      height: 128,
+                      height: link.provider == 'tiktok' ? 210 : 146,
                       width: double.infinity,
-                      child: Image.memory(
-                        bytes,
-                        fit: BoxFit.cover,
-                        cacheWidth: 520,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.memory(
+                            bytes,
+                            fit: BoxFit.cover,
+                            cacheWidth: 520,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                          if (link.video)
+                            Center(
+                              child: Container(
+                                width: 46,
+                                height: 46,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: const Color(0x9b090c12),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: const Color(0x71ffffff),
+                                  ),
+                                ),
+                                child: Lucide(
+                                  LucideIcons.play,
+                                  size: 22,
+                                  color: const Color(0xffffffff),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   Padding(
                     padding: const EdgeInsets.all(11),
                     child: Row(
                       children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: link.video
-                                ? tint
-                                : tint.withValues(alpha: .14),
-                            borderRadius: BorderRadius.circular(12),
+                        if (cover == null || !link.video)
+                          Container(
+                            width: 40,
+                            height: 40,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: link.video
+                                  ? tint
+                                  : tint.withValues(alpha: .14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Lucide(
+                              opening
+                                  ? LucideIcons.refreshCw
+                                  : link.video
+                                  ? LucideIcons.play
+                                  : LucideIcons.externalLink,
+                              size: 20,
+                              color: link.video
+                                  ? const Color(0xffffffff)
+                                  : tint,
+                            ),
                           ),
-                          child: Lucide(
-                            opening
-                                ? LucideIcons.refreshCw
-                                : link.video
-                                ? LucideIcons.play
-                                : LucideIcons.externalLink,
-                            size: 20,
-                            color: link.video ? const Color(0xffffffff) : tint,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
+                        if (cover == null || !link.video)
+                          const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -283,7 +362,13 @@ class _LinkCardState extends State<_LinkCard> {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                link.host,
+                                link.video && info != null
+                                    ? [
+                                        link.title,
+                                        if (info!.description.isNotEmpty)
+                                          info!.description,
+                                      ].join(' · ')
+                                    : link.host,
                                 textDirection: TextDirection.ltr,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -295,7 +380,7 @@ class _LinkCardState extends State<_LinkCard> {
                       ],
                     ),
                   ),
-                  if (info?.description.isNotEmpty == true)
+                  if (!link.video && info?.description.isNotEmpty == true)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(11, 0, 11, 10),
                       child: Text(
@@ -325,16 +410,14 @@ class _LinkCardState extends State<_LinkCard> {
                 child: Row(
                   children: [
                     Lucide(
-                      active == null
-                          ? LucideIcons.picture
-                          : LucideIcons.refreshCw,
+                      !loading ? LucideIcons.picture : LucideIcons.refreshCw,
                       color: c.accent,
                       size: 15,
                     ),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        t(active == null ? 'linkLoad' : 'linkLoading'),
+                        t(!loading ? 'linkLoad' : 'linkLoading'),
                         style: TextStyle(
                           color: c.accent,
                           fontSize: 12,

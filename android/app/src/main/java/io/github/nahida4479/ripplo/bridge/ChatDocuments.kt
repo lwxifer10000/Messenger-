@@ -221,6 +221,16 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             return result.success(null)
         }
         val activity = host?.activity ?: return result.error("unavailable", null, null)
+        if (call.method == "previewGallery") {
+            val id = call.argument<String>("offerId")
+            val uri = savedVideo?.takeIf { it.first == id }?.second ?: return result.success(null)
+            val context = activity.applicationContext
+            worker.execute {
+                val preview = runCatching { PreviewFrame.extract(context, uri) }.getOrNull()
+                main.post { result.success(if (savedVideo?.first == id) preview else null) }
+            }
+            return
+        }
         if (call.method == "playGallery") {
             return result.success(runCatching { play(activity, call) }.getOrDefault(false))
         }

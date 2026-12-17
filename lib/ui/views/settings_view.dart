@@ -1282,6 +1282,12 @@ class _SettingsViewState extends State<SettingsView> {
             _twoLine(context, t('signal'), t('signalInfo')),
           ],
         ),
+        _toggle(
+          t('autoVideoPreview'),
+          t('autoVideoHint'),
+          s.settings.autoVideoPreview,
+          (on) => api.saveSettings({'autoVideoPreview': on}),
+        ),
         if (_mesh.isNative)
           _toggle(
             t('appLock'),

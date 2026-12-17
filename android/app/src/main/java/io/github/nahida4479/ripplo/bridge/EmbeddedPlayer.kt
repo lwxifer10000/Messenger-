@@ -19,9 +19,9 @@ import io.flutter.plugin.common.MethodChannel
 internal object VideoProvider {
     fun embed(provider: String, id: String): String? = when {
         provider == "youtube" && Regex("[a-zA-Z0-9_-]{11}").matches(id) ->
-            "https://www.youtube-nocookie.com/embed/$id?playsinline=1&rel=0&autoplay=1"
+            "https://www.youtube-nocookie.com/embed/$id?playsinline=1&rel=0&autoplay=1&controls=0&enablejsapi=1&hl=ro&cc_lang_pref=ro&cc_load_policy=1&iv_load_policy=3"
         provider == "tiktok" && Regex("[0-9]{10,24}").matches(id) ->
-            "https://www.tiktok.com/player/v1/$id?autoplay=1&controls=1"
+            "https://www.tiktok.com/player/v1/$id?autoplay=1&controls=0&loop=1&force_muted=0&rel=0&music_info=0&description=0&closed_caption=0"
         else -> null
     }
 
@@ -90,7 +90,7 @@ internal class EmbeddedPlayer : FlutterPlugin, ActivityAware {
                     ?: return@setMethodCallHandler result.success(false)
                 try {
                     show(a, provider, id, url, call.argument<String>("close") ?: "Close",
-                        call.argument<String>("page") ?: "Website")
+                        call.argument<String>("page") ?: "Website", call.argument<Boolean>("ro") == true)
                     result.success(true)
                 } catch (_: RuntimeException) {
                     dialog?.dismiss()
@@ -102,7 +102,7 @@ internal class EmbeddedPlayer : FlutterPlugin, ActivityAware {
     }
 
     @Suppress("SetJavaScriptEnabled")
-    private fun show(a: Activity, provider: String, id: String, url: String, close: String, page: String) {
+    private fun show(a: Activity, provider: String, id: String, url: String, close: String, page: String, ro: Boolean) {
         val youtube = provider == "youtube"
         val modal = MovieDialog(a, if (youtube) "YouTube" else "TikTok", close)
         val web = WebView(a)
@@ -161,15 +161,9 @@ internal class EmbeddedPlayer : FlutterPlugin, ActivityAware {
         }
         modal.show()
         dialog = modal
-        val ratio = if (youtube) "16/9" else "9/16"
-        val width = if (youtube) "177.7778vh" else "56.25vh"
-        // Android app ID as the HTTPS referrer for the official iframe player.
-        val html = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-          <meta name="referrer" content="strict-origin-when-cross-origin">
-          <style>body{margin:0;display:grid;place-items:center;height:100vh;background:#000}
-          iframe{border:0;width:min(100vw,$width);aspect-ratio:$ratio}</style>
-          <iframe allowfullscreen allow="autoplay; encrypted-media; fullscreen; picture-in-picture" src="$url"></iframe>"""
-        web.loadDataWithBaseURL("https://" + a.packageName + "/", html, "text/html", "UTF-8", null)
+        val origin = "https://" + a.packageName
+        val html = PlayerPage.render(youtube, url, origin, ro)
+        web.loadDataWithBaseURL("$origin/", html, "text/html", "UTF-8", null)
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) { activity = binding.activity }

@@ -34,9 +34,9 @@ class TransferOffer {
   final int size;
   final Uint8List _key;
   final String? token;
-  // Preview stays on the sender. Only the authenticated file is sent.
-  final Uint8List? preview;
-  final int? durationMs;
+  // Thumbnails are generated independently on each device.
+  Uint8List? preview;
+  int? durationMs;
   bool get video => RegExp(
     r'\.(mp4|mov|webm|mkv|m4v|3gp|avi)$',
     caseSensitive: false,
@@ -417,8 +417,34 @@ class DirectDocuments extends ChangeNotifier {
                   ? 'streamUnconfirmed'
                   : 'streamInterrupted');
         if (!success) _decline(offer);
+        if (success && offer.incoming && offer.video) {
+          unawaited(_previewSaved(offer));
+        }
         notifyListeners();
       }
+    }
+  }
+
+  Future<void> _previewSaved(TransferOffer offer) async {
+    try {
+      final result = await channel
+          .invokeMapMethod<String, Object?>('previewGallery', {
+            'offerId': offer.id,
+          })
+          .timeout(const Duration(seconds: 8));
+      if (!identical(current, offer) || offer.outcome != 'documentSaved') {
+        return;
+      }
+      final frame = result?['frame'];
+      if (frame is! Uint8List || frame.isEmpty || frame.length > 512 * 1024) {
+        return;
+      }
+      offer.preview = frame;
+      final duration = result?['durationMs'];
+      if (duration is int && duration > 0) offer.durationMs = duration;
+      notifyListeners();
+    } catch (_) {
+      // The file is already saved even if its provider cannot seek or decode.
     }
   }
 

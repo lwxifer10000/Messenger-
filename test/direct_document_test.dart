@@ -184,6 +184,30 @@ void main() {
     expect(signals.single.containsKey('token'), isFalse);
     expect(f.outcome, 'status_delivered');
   });
+  test(
+    'generate incoming video thumbnail only after successful save',
+    () async {
+      final saved = Completer<bool>();
+      final paths = <String>[];
+      platform.setMockMethodCallHandler(documentChannel, (c) async {
+        paths.add(c.method);
+        if (c.method == 'saveStream') return saved.future;
+        return {'frame': Uint8List(15), 'durationMs': 4300};
+      });
+      files.receive('a', invite());
+      final f = files.current!;
+      final result = files.start(f);
+      expect(f.preview, isNull);
+      expect(paths, ['saveStream']);
+      saved.complete(true);
+      await result;
+      await Future<void>.delayed(Duration.zero);
+      expect(paths, ['saveStream', 'previewGallery']);
+      expect(f.preview?.length, 15);
+      expect(f.durationMs, 4300);
+    },
+  );
+
   test('no document written before consent, stops are bound to peer', () async {
     files.receive('a', invite());
     files.receive('b', invite());
@@ -194,8 +218,9 @@ void main() {
     expect(alerts, 1);
     expect(commands, isEmpty);
     await files.start(f);
-    expect(commands.single.method, 'saveStream');
-    expect(commands.single.arguments['repair'], false);
+    expect(commands.map((c) => c.method), ['saveStream', 'previewGallery']);
+    expect(commands.first.arguments['repair'], false);
+    expect(commands.last.arguments['offerId'], f.id);
     expect(f.outcome, 'documentSaved');
   });
   test(

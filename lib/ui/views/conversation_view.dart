@@ -209,6 +209,7 @@ class ChatView extends StatefulWidget {
     this.live = true,
     this.initialText = '',
     this.typingFreeze,
+    this.videoPreviews,
     this.simCore,
     this.lock,
   });
@@ -218,6 +219,7 @@ class ChatView extends StatefulWidget {
   final VoidCallback? onBack;
   final void Function(String id)? onOpenContact;
   final bool live;
+  final VideoPreviewPool? videoPreviews;
   final String initialText;
   final Duration? typingFreeze;
   final Core? simCore;
@@ -2313,7 +2315,13 @@ class ChatViewState extends State<ChatView> {
     }
     final txt = point == null && !symbol && pixels == null ? m.text : null;
     final linked = txt != null && ChatLink.scan(txt).isNotEmpty;
-    if (linked) kids.add(LinkedMessage(txt, fg, key: ValueKey(m.id)));
+    if (linked) {
+      kids.add(LinkedMessage(txt, fg, key: ValueKey(m.id),
+          pool: widget.videoPreviews,
+          autoVideo: !out && st.settings.autoVideoPreview &&
+              !js.truthy(contact?.request) &&
+              (widget.live ? !_callCore.internet.radioOnly : widget.videoPreviews != null)));
+    }
     kids.add(
       _Trail(
         span: !linked && txt != null && txt.isNotEmpty

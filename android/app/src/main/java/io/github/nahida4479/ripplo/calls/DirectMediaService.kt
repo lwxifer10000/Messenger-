@@ -425,7 +425,11 @@ class DirectMediaService : Service() {
                         val codec = all[outbound["codecId"]]?.members?.get("mimeType") as? String
                         val inbound = all.values.firstOrNull { it.type == "inbound-rtp" &&
                             it.members["kind"] == "video" }?.members
+                        val source = all[outbound["mediaSourceId"]]?.members
+                        val fpsIn = (source?.get("framesPerSecond") as? Number)?.toDouble()
+                            ?.takeIf { it in 0.0..240.0 }?.let { Math.round(it).toInt() }
                         val metrics = mapOf(
+                            "inputFps" to fpsIn, "cameraCap" to camera?.captureFps,
                             "fps" to rate?.first, "kbps" to rate?.second,
                             "width" to outbound["frameWidth"], "height" to outbound["frameHeight"],
                             "rxWidth" to inbound?.get("frameWidth"), "rxHeight" to inbound?.get("frameHeight"),

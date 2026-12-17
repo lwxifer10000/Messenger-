@@ -5,6 +5,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DocumentIOTest {
+    @Test fun playersUseOfficialControlsAndOnlyTrustedMessages() {
+        val tt = VideoProvider.embed("tiktok", "7331234567890123456")!!
+        assertTrue(tt.contains("loop=1"))
+        assertTrue(tt.contains("force_muted=0"))
+        assertTrue(tt.contains("controls=0"))
+        val yt = VideoProvider.embed("youtube", "jNQXAC9IVRw")!!
+        for (parameter in listOf("controls=0", "enablejsapi=1", "hl=ro", "cc_lang_pref=ro", "rel=0"))
+            assertTrue(yt.contains(parameter))
+        val page = PlayerPage.render(true, yt, "https://org.meshchat.messenger", true)
+        assertTrue(page.contains("origin=https://org.meshchat.messenger"))
+        assertTrue(page.contains("onPlaybackQualityChange"))
+        assertFalse(page.contains("setPlaybackQuality"))
+        assertTrue(page.contains("e.origin!==tt || e.source!==frame.contentWindow"))
+        assertTrue(page.contains("send('unMute')"))
+    }
+
     @Test fun videoPlayerUsesOnlyKnownHostsAndIdentifiers() {
         assertTrue(VideoProvider.embed("youtube", "qxX-9_ghdEr")!!.startsWith("https://www.youtube-nocookie.com/embed/"))
         assertTrue(VideoProvider.embed("tiktok", "1234567890123456789")!!.startsWith("https://www.tiktok.com/player/v1/"))

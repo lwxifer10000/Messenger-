@@ -145,6 +145,32 @@ class HdPlayoutTest {
         assertEquals(30, HdProfile.captureRate(0, 60))
     }
 
+    @Test fun preferNormalFixedSixtyOnlyForEligibleLenses() {
+        val ranges = listOf(15 to 30, 30 to 60, 60 to 60, 120 to 120)
+        assertEquals(60 to 60, HdProfile.fastRange(60, ranges))
+        assertEquals(30 to 60, HdProfile.fastRange(60, ranges.take(2)))
+        assertNull(HdProfile.fastRange(30, ranges))
+        assertNull(HdProfile.fastRange(60, listOf(15 to 30, 30 to 120)))
+        assertEquals(60000 to 60000, HdProfile.fastRange(60, listOf(60000 to 60000)))
+        assertEquals(30, HdProfile.normalRate(30000))
+    }
+
+    @Test fun fastCaptureKeepsCamera2Orientation() {
+        assertEquals(listOf(270, 0, 90, 180), (0..3).map { HdProfile.orientation(270, it, true) })
+        assertEquals(listOf(90, 0, 270, 180), (0..3).map { HdProfile.orientation(90, it, false) })
+    }
+
+    @Test fun moderateUplinksRecoverToFortyFive() {
+        val rate = HdCadence()
+        repeat(2) { rate.sample("bandwidth", 2_000_000) }
+        repeat(4) { assertNull(rate.sample("none", 3_500_000)) }
+        assertEquals(45, rate.sample("none", 3_500_000))
+        repeat(4) { assertNull(rate.sample("none", 5_200_000)) }
+        assertEquals(60, rate.sample("none", 5_200_000))
+        assertNull(rate.sample("bandwidth", 3_700_000))
+        assertEquals(45, rate.sample("bandwidth", 3_700_000))
+    }
+
     @Test fun avoidOscillationOnVariableUplinks() {
         val rate = HdCadence()
         assertNull(rate.sample("cpu", null))

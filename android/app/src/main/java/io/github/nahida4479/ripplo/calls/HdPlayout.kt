@@ -15,6 +15,19 @@ internal object HdProfile {
         return minOf(cameraMax, normalMax, FPS).coerceAtLeast(1)
     }
 
+    // Camera2 range values may be expressed in fps or milli-fps by the HAL.
+    fun normalRate(raw: Int) = if (raw >= 1000) raw / 1000 else raw
+
+    fun fastRange(maxFps: Int, ranges: List<Pair<Int, Int>>): Pair<Int, Int>? {
+        if (maxFps < FPS) return null
+        return ranges.filter { (lo, hi) ->
+            normalRate(hi) == FPS && lo in 1..hi && (lo >= 1000) == (hi >= 1000)
+        }.maxByOrNull { normalRate(it.first) }
+    }
+
+    fun orientation(sensor: Int, rotation: Int, front: Boolean) =
+        (sensor + (if (front) 90 else -90) * rotation + 360) % 360
+
     // Advertise the receive ceiling to the peer. Keep WebRTC's packet time,
     // FEC and negotiated codec list. Only touch our own Opus audio section.
     fun voiceOffer(sdp: String): String {
@@ -44,27 +57,33 @@ internal object HdProfile {
     fun supports(width: Int, height: Int) = width == WIDTH && height == HEIGHT
 }
 
-// Two consecutive constrained samples reduce output. Recovery needs five
-// healthy samples. Change the frame adapter only, never restart the camera.
+// Avoid locking calls at 30 when a stable intermediate uplink can
+// support 45. Hold each change across multiple independent RTCP reports.
 internal class HdCadence {
     private var target = HdProfile.FPS
+    private var pending = 0
     private var count = 0
 
     fun sample(reason: String?, availableBps: Long?): Int? {
-        val strained = reason == "cpu" || reason == "bandwidth" ||
-            (availableBps != null && availableBps in 1L..2_800_000L)
-        val healthy = (reason == "none" || reason == null) &&
-            (availableBps == null || availableBps >= 4_000_000L)
-        val full = target == HdProfile.FPS
-        if (if (full) !strained else !healthy) {
-            count = 0
-            return null
+        val bw = availableBps?.takeIf { it > 0 }
+        val goal = when {
+            reason == "cpu" || (bw != null && bw <= 2_800_000L) -> 30
+            reason == "bandwidth" -> when {
+                bw == null || bw < 3_300_000L -> 30
+                bw >= 5_000_000L -> target
+                else -> minOf(45, target)
+            }
+            reason != null && reason != "none" -> target
+            bw == null || bw >= 4_000_000L -> 60
+            bw >= 3_300_000L -> maxOf(45, target)
+            else -> target
         }
-        count++
-        if (count < (if (full) 2 else 5)) return null
+        if (goal != pending || goal == target) count = 0
+        pending = goal
+        if (goal == target || ++count < (if (goal < target) 2 else 5)) return null
         count = 0
-        target = if (full) HdProfile.BASE_FPS else HdProfile.FPS
-        return target
+        target = goal
+        return goal
     }
 }
 

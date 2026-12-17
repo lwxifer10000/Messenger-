@@ -1214,7 +1214,18 @@ class _VideoStatusState extends State<_VideoStatus> {
                         "RX ${stats['rxWidth']} × ${stats['rxHeight']}",
                         style: rateStyle,
                       ),
-                    if (stats['cap'] != null)
+                    if (stats['inputFps'] != null)
+                      Text(
+                        t('videoInputRate', {'n': stats['inputFps']}),
+                        style: rateStyle,
+                      ),
+                    if (stats['cameraCap'] != null)
+                      Text(
+                        t('videoCameraCap', {'n': stats['cameraCap']}),
+                        style: rateStyle,
+                      ),
+                    if (stats['cap'] != null &&
+                        stats['cameraCap'] != stats['cap'])
                       Text(
                         t('videoFpsCap', {'n': stats['cap']}),
                         style: rateStyle,

@@ -101,6 +101,78 @@ void main() {
     expect(parsed.description, 'Salut!');
     expect(parsed.image.toString(), 'https://exemplu.ro/cover.jpg');
   });
+  test('video preview removes trackers and restricts thumbnail redirects', () {
+    final youtube = ChatLink.parse('https://youtu.be/$yt?si=private')!;
+    expect(
+      videoCanonical(youtube).toString(),
+      'https://www.youtube.com/watch?v=$yt',
+    );
+    final tiktok = ChatLink.parse(
+      'https://www.tiktok.com/@test/video/$tt?tracking=abc',
+    )!;
+    expect(
+      videoCanonical(tiktok).toString(),
+      'https://www.tiktok.com/@test/video/$tt',
+    );
+    expect(videoHost('youtube', 'i.ytimg.com', true), isTrue);
+    expect(videoHost('youtube', 'i.ytimg.com.example.org', true), isFalse);
+    expect(videoHost('tiktok', 'p16-sign.tiktokcdn-us.com', true), isTrue);
+    expect(videoHost('tiktok', 'tracking.example.org', true), isFalse);
+    expect(videoHost('tiktok', 'faketiktok.com', true), isFalse);
+  });
+  test('automatic video lookup coalesces URLs and uses memory again', () async {
+    var count = 0;
+    final pool = VideoPreviewPool((link) async {
+      count++;
+      return ((title: 'Demo', description: '', image: null), Uint8List(15));
+    });
+    final url = ChatLink.parse('https://youtu.be/$yt')!;
+    await Future.wait([
+      pool.load(url),
+      pool.load(ChatLink.parse('https://www.youtube.com/watch?v=$yt')!),
+    ]);
+    expect((await pool.load(url)).$1.title, 'Demo');
+    expect(count, 1);
+  });
+  testWidgets(
+    'auto previews only fetch video metadata, stop after removal and never start playback',
+    (tester) async {
+      final lookups = <String>[];
+      final pool = VideoPreviewPool((link) async {
+        lookups.add(link.provider!);
+        throw const FormatException();
+      });
+      Widget message(String text) => SizedBox(
+        width: 280,
+        child: LinkedMessage(
+          text,
+          const Color(0xffffffff),
+          autoVideo: true,
+          pool: pool,
+        ),
+      );
+      await pumpScreen(
+        tester,
+        message('https://www.tiktok.com/@user/video/$tt'),
+        theme: Brightness.dark,
+        settle: false,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(lookups, isEmpty);
+      await pumpScreen(
+        tester,
+        message('https://youtu.be/$yt https://example.org'),
+        theme: Brightness.dark,
+        settle: false,
+      );
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pump();
+      expect(lookups, ['youtube']);
+      expect(find.text(t('linkLoad')), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('in-app video player gets only a provider and ID after tap', (
     tester,
   ) async {

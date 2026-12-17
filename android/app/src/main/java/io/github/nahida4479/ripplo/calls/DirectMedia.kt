@@ -17,12 +17,13 @@ internal class DirectCamera(
 ) {
     private var observer: CapturerObserver? = null
     private var capture: CameraVideoCapturer? = null
+    private var fast: FastCamera? = null
     private var texture: SurfaceTextureHelper? = null
     private val enumerator: CameraEnumerator by lazy {
         if (Camera2Enumerator.isSupported(context)) Camera2Enumerator(context)
         else Camera1Enumerator(true)
     }
-    private data class Lens(val name: String, val fps: Int)
+    private data class Lens(val name: String, val fps: Int, val fast: android.util.Range<Int>?)
     private val names = mutableMapOf<Boolean, Lens>()
     @Volatile var captureFps = 0
         private set
@@ -44,13 +45,17 @@ internal class DirectCamera(
                 enumerator.getSupportedFormats(name)?.filter { HdProfile.supports(it.width, it.height) }
                     ?.maxOfOrNull { it.framerate.max }
             }.getOrNull() ?: continue
-            val normal = if (enumerator !is Camera2Enumerator) HdProfile.FPS else runCatching {
+            val ranges = if (enumerator !is Camera2Enumerator) null else runCatching {
                 context.getSystemService(CameraManager::class.java).getCameraCharacteristics(name)
                     .get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-                    ?.maxOfOrNull { it.upper }
-            }.getOrNull() ?: HdProfile.BASE_FPS
+                    ?.map { it.lower to it.upper }
+            }.getOrNull()
+            val normal = if (enumerator !is Camera2Enumerator) HdProfile.FPS else
+                ranges?.maxOfOrNull { HdProfile.normalRate(it.second) } ?: HdProfile.BASE_FPS
             val fps = HdProfile.captureRate(max, normal)
-            if (best == null || fps > best.fps) best = Lens(name, fps)
+            val chosen = HdProfile.fastRange(fps, ranges.orEmpty())
+            if (best == null || fps > best.fps) best = Lens(name, fps,
+                chosen?.let { android.util.Range(it.first, it.second) })
             if (fps == HdProfile.FPS) break
         }
         if (best != null) names[front] = best
@@ -73,11 +78,12 @@ internal class DirectCamera(
 
     @Synchronized fun select(front: Boolean) {
         requestedFront = front
-        val active = capture ?: return
+        val active = capture
+        if (active == null && fast == null) return
         if (switching || front == currentFront || !allowed()) return
         val next = lens(front) ?: return fail()
         // switchCamera reuses the previous lens's requested frame rate.
-        if (rate(next, front) != captureFps) {
+        if (active == null || rate(next, front) != captureFps || (next.fast != null && front !in conservative)) {
             setEnabled(false)
             if (allowed()) setEnabled(true)
             return
@@ -104,6 +110,8 @@ internal class DirectCamera(
         if (!enable) {
             ticket++
             switching = false
+            fast?.close()
+            fast = null
             val old = capture
             capture = null
             runCatching { old?.stopCapture() }
@@ -112,12 +120,23 @@ internal class DirectCamera(
             texture = null
             return
         }
-        if (capture != null || !allowed()) return
+        if (capture != null || fast != null || !allowed()) return
         val id = ++ticket
         currentFront = requestedFront
         val chosen = lens(currentFront) ?: return fail()
         captureFps = rate(chosen, currentFront)
         if (!allowed()) return
+        if (chosen.fast != null && captureFps == HdProfile.FPS) {
+            val helper = requireNotNull(SurfaceTextureHelper.create("DirectCamera", egl))
+            texture = helper
+            try {
+                val session = FastCamera(context, chosen.name, currentFront, chosen.fast,
+                    helper, requireNotNull(observer)) { recover(id) }
+                fast = session
+                session.start()
+            } catch (_: Exception) { recover(id) }
+            return
+        }
         val capturer = enumerator.createCapturer(chosen.name, object : CameraVideoCapturer.CameraEventsHandler {
             private fun error() { if (id == ticket && allowed()) recover(id) }
             override fun onCameraError(message: String) = error()

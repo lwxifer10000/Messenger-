@@ -1400,6 +1400,7 @@ abstract class _Base {
   Future<void> saveSettings(Map<String, Object?> patch) async {
     for (final k in const [
       'autoUpdate',
+      'autoVideoPreview',
       'backgroundRelay',
       'appLock',
       'hidden',

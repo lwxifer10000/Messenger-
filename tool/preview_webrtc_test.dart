@@ -76,6 +76,18 @@ void main() {
         'videoLevel': 3,
         'speaker': true,
         'directRtc': true,
+        'videoStats': {
+          'fps': 59,
+          'cap': 60,
+          'cameraCap': 60,
+          'inputFps': 60,
+          'width': 1280,
+          'height': 720,
+          'rxWidth': 1280,
+          'rxHeight': 720,
+          'codec': 'VP8',
+          'kbps': 5120,
+        },
         'mediaRoute': 'wifi',
         'callMedium': 'lan',
         'muted': false,
@@ -93,7 +105,7 @@ void main() {
     video.local.value = await tester.runAsync(() => picture(2));
     video.remote.value = await tester.runAsync(() => picture(9));
     video.sentFps = 30;
-    video.receivedFps = 29;
+    video.receivedFps = 58;
     final key = GlobalKey();
     await pumpScreen(
       tester,
@@ -114,7 +126,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 170)),
       );
       await tester.pump();
-      expect(find.textContaining('WebRTC'), findsOneWidget);
+      expect(find.textContaining('HD 720p'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.runAsync(() async {
         final boundary =
@@ -122,13 +134,17 @@ void main() {
         final im = await boundary.toImage(pixelRatio: 1.5);
         final data = await im.toByteData(format: ui.ImageByteFormat.png);
         File(
-          'docs/webrtc-0.66.63-$name.png',
+          'docs/webrtc-0.66.68-$name.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         im.dispose();
       });
     }
 
+    await save('compact');
+    await tester.tap(find.byKey(const ValueKey('callVideoStatus')));
     await save('wifi');
+    expect(find.text('Cameră · 60 FPS'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('callVideoStatus')));
     expect(find.text('Wi-Fi LAN'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('callThumbnail')));
     medium = 'mobile';
@@ -138,9 +154,10 @@ void main() {
       'simplexCall': true,
       'internetPath': 'mobile',
       'mediaRoute': 'mobile',
+      'videoStats': {'fps': 44, 'cameraCap': 60, 'cap': 45},
       'uploadLimited': true,
     };
-    video.receivedFps = 26;
+    video.receivedFps = 44;
     video.sentFps = 28;
     await save('mobile');
     expect(find.text('Trimitere lentă'), findsOneWidget);
