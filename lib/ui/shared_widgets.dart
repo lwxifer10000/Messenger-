@@ -152,7 +152,14 @@ class _PressableState extends State<Pressable> {
 }
 
 class RSpin extends StatefulWidget {
-  const RSpin({super.key, required this.child, this.active = true});
+  const RSpin({
+    super.key,
+    required this.child,
+    this.active = true,
+    this.duration = kSpinDuration,
+  });
+
+  final Duration duration;
 
   final Widget child;
   final bool active;
@@ -164,7 +171,7 @@ class RSpin extends StatefulWidget {
 class _RSpinState extends State<RSpin> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: kSpinDuration,
+    duration: widget.duration,
   );
 
   @override
@@ -176,6 +183,10 @@ class _RSpinState extends State<RSpin> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(RSpin old) {
     super.didUpdateWidget(old);
+    if (widget.duration != old.duration) {
+      _c.stop();
+      _c.duration = widget.duration;
+    }
     _sync();
   }
 

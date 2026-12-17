@@ -51,6 +51,7 @@ import io.github.nahida4479.ripplo.platform.Diag
 import io.github.nahida4479.ripplo.platform.Notifier
 import io.github.nahida4479.ripplo.platform.Opener
 import io.github.nahida4479.ripplo.update.UpdateEngine
+import io.github.nahida4479.ripplo.update.ReleaseSource
 import io.github.nahida4479.ripplo.update.UpdateJobService
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -276,6 +277,7 @@ class RipploMeshPlugin :
     }
 
     override fun onDetachedFromActivity() {
+        pending.remove(REQ_INSTALL_SOURCE)?.reject("install_permission")
         unbind()
     }
 
@@ -1438,6 +1440,14 @@ class RipploMeshPlugin :
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode == REQ_INSTALL_SOURCE) {
+            val call = pending.remove(requestCode) ?: return false
+            // Some Android builds return RESULT_CANCELED even after granting
+            // access. Use the actual permission, and never reopen settings.
+            if (UpdateEngine.canInstall(context)) installUpdate(call, false)
+            else call.reject("install_permission")
+            return true
+        }
         if (requestCode != REQ_FOLDER && requestCode != REQ_CREATE && requestCode != REQ_RESTORE && requestCode != REQ_MAP) return false
         val call = pending.remove(requestCode) ?: return false
         when (requestCode) {
@@ -1827,24 +1837,24 @@ class RipploMeshPlugin :
         call.resolve()
     }
 
-    private fun installUpdate(call: Call) {
+    private fun installUpdate(call: Call) = installUpdate(call, call.getBoolean("prompt", false))
+
+    private fun installUpdate(call: Call, prompt: Boolean) {
         val url = call.getString("url", "")
         val sha = call.getString("sha256", "").lowercase(Locale.getDefault())
         if (!url.startsWith("https://") || !sha.matches(Regex("[0-9a-f]{64}"))) {
             call.reject("bad arguments")
             return
         }
+        if (runCatching { ReleaseSource.validate(url) }.isFailure) return call.reject("invalid_update")
         if (!UpdateEngine.canInstall(context)) {
-            if (call.getBoolean("prompt", false)) {
-                try {
-                    activity?.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
-                } catch (ignored: RuntimeException) {
-                }
-            }
-            call.reject("install_permission")
-            return
+            if (!prompt) return call.reject("install_permission")
+            if (pending.containsKey(REQ_INSTALL_SOURCE)) return call.reject("busy")
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + context.packageName))
+            return launch(call, intent, REQ_INSTALL_SOURCE)
         }
-        if (!UpdateEngine.busy.compareAndSet(false, true)) {
+        if (installCall != null || !UpdateEngine.busy.compareAndSet(false, true)) {
             call.reject("busy")
             return
         }
@@ -1890,6 +1900,7 @@ class RipploMeshPlugin :
         private const val REQ_RESTORE = 7103
         private const val REQ_PERMS = 7104
         private const val REQ_MAP = 7105
+        private const val REQ_INSTALL_SOURCE = 7106
         private val CHAT_ID = Regex("^[0-9A-HJKMNP-TV-Z]{16}$|^[A-Za-z0-9_-]{6,32}$")
         private const val BACKUP_FILE = "Ripplo-backup.rbk"
 

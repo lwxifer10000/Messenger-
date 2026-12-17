@@ -68,8 +68,8 @@ String? hashOf(Map rel, String name) {
   return null;
 }
 
-String _assetUrl(String tag) =>
-    '$projectUrl/releases/download/$tag/Messenger-$tag.apk';
+String _assetUrl(String tag, [String suffix = '']) =>
+    '$projectUrl/releases/download/$tag/Messenger-$tag$suffix.apk';
 String _rawUrl(String tag, String suffix) =>
     '$_raw/${tag.substring(1)}/Messenger-$tag$suffix.apk';
 
@@ -86,7 +86,8 @@ bool validInstall(String? url, String? sha) {
   ).firstMatch(url);
   if (file == null) return false;
   final tag = file[1]!, suffix = file[2] ?? '';
-  return (suffix.isEmpty && url == _assetUrl(tag)) ||
+  return ((suffix.isEmpty || _versionTag.hasMatch(tag)) &&
+          url == _assetUrl(tag, suffix)) ||
       (_versionTag.hasMatch(tag) && url == _rawUrl(tag, suffix));
 }
 
@@ -94,9 +95,9 @@ String? _download(Map release, String tag, String suffix) {
   final assets = release['assets'];
   if (assets is! List) return null;
   for (final asset in assets.whereType<Map>()) {
-    if (suffix.isEmpty && asset['name'] == 'Messenger-$tag.apk') {
-      return asset['browser_download_url'] == _assetUrl(tag)
-          ? _assetUrl(tag)
+    if (asset['name'] == 'Messenger-$tag$suffix.apk') {
+      return asset['browser_download_url'] == _assetUrl(tag, suffix)
+          ? _assetUrl(tag, suffix)
           : null;
     }
   }
@@ -119,6 +120,7 @@ Future<GhResponse> httpGhFetch(String url, Map<String, String> headers) async {
   final c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
     final req = await c.getUrl(Uri.parse(url));
+    req.headers.set(HttpHeaders.userAgentHeader, 'Messenger-Android-Updater');
     headers.forEach(req.headers.set);
     final res = await req.close().timeout(const Duration(seconds: 30));
     final h = <String, String>{};
@@ -231,16 +233,38 @@ class Updater {
     try {
       final dev = native && await isDev();
       final url = '$releasesUrl?per_page=30';
-      final releases =
-          (await getJson(url, maxAge: manual ? 60000 : null) as List)
-              .whereType<Map>()
-              .where((r) => r['draft'] != true)
-              .toList();
-      // Only a test build can offer a newer test release. Android's
-      // unattended updater continues to use the stable /latest endpoint.
-      final testing = releases.any(
-        (r) => r['tag_name'] == 'v$cur' && r['prerelease'] == true,
-      );
+      final releases = (await getJson(url, maxAge: manual ? 0 : null) as List)
+          .whereType<Map>()
+          .where((r) => r['draft'] != true)
+          .toList();
+      // Verify the installed channel before showing a preview, even if
+      // the installed version is older than GitHub's first results page.
+      final installed = 'v$cur';
+      final own = releases.where((r) => r['tag_name'] == installed).firstOrNull;
+      var testing = own?['prerelease'] == true;
+      if (!dev &&
+          own == null &&
+          _versionTag.hasMatch(installed) &&
+          releases.any(
+            (r) =>
+                r['prerelease'] == true &&
+                _versionTag.hasMatch('${r['tag_name']}') &&
+                newer(r['tag_name'], cur),
+          )) {
+        try {
+          final info = await getJson(
+            '$releasesUrl/tags/$installed',
+            maxAge: _day,
+          );
+          testing =
+              info is Map &&
+              info['tag_name'] == installed &&
+              info['draft'] != true &&
+              info['prerelease'] == true;
+        } catch (_) {
+          // Unconfirmed channel. Only stable versions are eligible.
+        }
+      }
       String? tag, download, hash;
       for (final r in releases) {
         final candidate = r['tag_name'];
@@ -274,7 +298,7 @@ class Updater {
           tag != null &&
           (dev ? devBuild(tag) > await currentBuild() : newer(tag, cur));
       u.checkedAt = _now();
-      if (u.available) promptUpdate();
+      if (u.available) promptUpdate(manual: manual);
     } catch (e) {
       u.error = _explain(e);
     } finally {
@@ -284,9 +308,11 @@ class Updater {
     }
   }
 
-  void promptUpdate() {
+  void promptUpdate({bool manual = false}) {
     final u = state.update;
-    if (ui.confirm != null || _now() - u.promptedAt < _promptGap) return;
+    if (ui.confirm != null || (!manual && _now() - u.promptedAt < _promptGap)) {
+      return;
+    }
     u.promptedAt = _now();
     final offered = u.apkUrl;
     final checksum = u.sha256;
@@ -299,7 +325,10 @@ class Updater {
       onOk: () async {
         if (!u.available || u.apkUrl != offered || u.sha256 != checksum) return;
         if (direct) {
-          return install();
+          await install();
+          final error = u.error;
+          if (error != null) ui.toast(error);
+          return;
         }
         final url = u.url;
         if (url != null && url.startsWith('https://')) openUrl?.call(url);
@@ -312,7 +341,7 @@ class Updater {
     if (u.installing) return;
     final url = u.apkUrl, sha = u.sha256;
     if (!u.available || !validInstall(url, sha)) {
-      u.error = 'invalid_update';
+      u.error = t('updateInvalid');
       return;
     }
     u.installing = true;
@@ -326,7 +355,22 @@ class Updater {
       await mesh.installUpdate(url!, sha!, prompt);
     } catch (e) {
       final m = e is MeshError ? e.message : '$e';
-      u.error = m == 'install_permission' ? t('err_install_permission') : m;
+      u.error = switch (m) {
+        'install_permission' => t('err_install_permission'),
+        'invalid_update' ||
+        'hash mismatch' ||
+        'wrong package' ||
+        'no signature' ||
+        'signature mismatch' ||
+        'old_update' ||
+        'too large' => t('updateInvalid'),
+        'download failed' || 'update failed' => t('updateRetry'),
+        'busy' => t('updateBusy'),
+        _ when m.startsWith('install failed 3:') || m == 'install failed 3' =>
+          t('updateCancelled'),
+        _ when m.startsWith('install failed') => t('updateRetry'),
+        _ => m,
+      };
     } finally {
       off();
       u.progress = null;

@@ -205,6 +205,70 @@ void main() {
     'prerelease': true,
   };
 
+  test(
+    'official ARM64 asset goes to the installer, mirrors are refused',
+    () async {
+      final asset = apk.replaceFirst('.apk', '-arm64-v8a.apk');
+      String url = asset;
+      respond = (_) => {
+        ...release(body: '<!-- messenger-abi -->'),
+        'assets': [
+          {
+            'name': 'Messenger-v1.2.3-arm64-v8a.apk',
+            'browser_download_url': url,
+            'digest': 'sha256:$hex',
+          },
+        ],
+      };
+      final u = make();
+      await u.checkUpdate(true);
+      await ui.confirm!.onOk();
+      expect(mesh.installs.single, (asset, hex, true));
+      await make(abi: Abi.androidArm).checkUpdate();
+      expect(state.update.available, isFalse);
+      for (final invalid in [
+        asset.replaceFirst('github.com', 'github.com.invalid'),
+        '$asset?other=1',
+        asset.replaceFirst('v1.2.3/', 'v3.0.0/'),
+      ]) {
+        url = invalid;
+        await u.checkUpdate(true);
+        expect(state.update.available, isFalse);
+        expect(validInstall(invalid, hex), isFalse);
+      }
+    },
+  );
+
+  test('preview channel survives more than one page of releases', () async {
+    for (final (tag, draft, expected) in [
+      ('v1.0.0', false, true),
+      ('v0.9.9', false, false),
+      ('v1.0.0', true, false),
+    ]) {
+      respond = (url) => url.endsWith('/tags/v1.0.0')
+          ? {'tag_name': tag, 'draft': draft, 'prerelease': true}
+          : [branchRelease()];
+      await make().checkUpdate(true);
+      expect(state.update.available, expected);
+    }
+  });
+
+  test(
+    'manual recheck after dismissal bypasses only automatic prompt delay',
+    () async {
+      final u = make();
+      await u.checkUpdate();
+      final pending = ui.confirm;
+      await u.checkUpdate(true);
+      expect(ui.confirm, same(pending));
+      ui.confirm = null;
+      await u.checkUpdate();
+      expect(ui.confirm, isNull);
+      await u.checkUpdate(true);
+      expect(ui.confirm, isNotNull);
+    },
+  );
+
   test('only Android ARM64 receives the architecture-specific APK', () async {
     const cpus = {Abi.androidArm64: 'arm64-v8a'};
     final notes = StringBuffer('<!-- messenger-abi -->\n');

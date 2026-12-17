@@ -29,6 +29,8 @@ class InstallReceiver : BroadcastReceiver() {
                         RipploMeshPlugin.installResult(false, -1, "cannot open installer")
                     }
                 }
+            } else {
+                RipploMeshPlugin.installResult(false, -1, "cannot open installer")
             }
             return
         }

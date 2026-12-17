@@ -5,6 +5,7 @@ import '../../translations.dart';
 import '../shared_widgets.dart';
 import '../components/carrier_controls.dart';
 import '../components/sim_tools.dart';
+import '../components/message_receipt.dart';
 import 'chat_list_view.dart';
 import 'mms_view.dart';
 
@@ -1018,6 +1019,8 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   Widget bubble(SmsRow m) {
     final c = context.rc;
     final incoming = m.incoming;
+    final receipt = ReceiptState.forSms(m.label);
+    final color = receipt == ReceiptState.failed ? c.danger : c.text2;
     final label = [
       formatChatTime(m.time),
       if (access!.sims[m.sim] != null && access!.sims[m.sim]! > 0)
@@ -1050,13 +1053,17 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              label,
-              style: rs(
-                context,
-                RipploText.sub,
-                m.kind == 5 || m.label == 'smsUndelivered' ? c.danger : c.text2,
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(label, style: rs(context, RipploText.sub, color)),
+                ),
+                if (!incoming) ...[
+                  const SizedBox(width: 4),
+                  MessageReceipt(state: receipt, color: color),
+                ],
+              ],
             ),
           ],
         ),

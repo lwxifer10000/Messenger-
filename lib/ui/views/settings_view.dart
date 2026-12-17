@@ -1303,7 +1303,9 @@ class _SettingsViewState extends State<SettingsView> {
     final u = s.update;
     final c = context.rc;
     final fromPlay = s.fromPlay;
-    final progress = u.progress;
+    final progress = u.progress?.toDouble().clamp(0.0, 1.0);
+    final direct = u.available && _android && (u.apkUrl ?? '').isNotEmpty;
+    final busy = u.checking || u.installing;
     return RCard(
       children: [
         RawGestureDetector(
@@ -1336,50 +1338,39 @@ class _SettingsViewState extends State<SettingsView> {
             ],
           ),
         if (!fromPlay && js.truthy(u.error)) _hintRow(u.error!),
-        if (!fromPlay && progress != null)
-          RRow(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: SizedBox(
-                    height: 16,
-                    child: Stack(
-                      children: [
-                        ColoredBox(
-                          color: c.surface2,
-                          child: const SizedBox.expand(),
-                        ),
-                        FractionallySizedBox(
-                          widthFactor: progress.toDouble().clamp(0, 1),
-                          child: ColoredBox(
-                            color: c.accent,
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                      ],
+        if (!fromPlay && u.installing && progress != null)
+          if (progress >= 1)
+            _hintRow(t('updateConfirm'))
+          else
+            RRow(
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: progress > 0 ? progress : null,
+                      backgroundColor: c.surface2,
+                      color: c.accent,
+                      minHeight: 6,
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        if (!fromPlay)
+                const SizedBox(width: 12),
+                _val('${(progress * 100).round()}%'),
+              ],
+            ),
+        if (!fromPlay && !u.installing)
           RRow(
             children: [
               _acts([
+                if (direct)
+                  _sm(t('install'), busy ? null : () => widget.onInstall?.call()),
                 _sm(
                   t(u.checking ? 'checking' : 'checkNow'),
-                  u.checking ? null : () => widget.onCheckUpdate?.call(true),
+                  busy ? null : () => widget.onCheckUpdate?.call(true),
+                  ghost: direct,
                 ),
-                if (u.available && _android && (u.apkUrl ?? '').isNotEmpty)
-                  _sm(
-                    t('install'),
-                    u.installing || u.checking
-                        ? null
-                        : () => widget.onInstall?.call(),
-                  )
-                else if (u.available)
+                if (u.available && !direct)
                   _sm(t('openRelease'), () => _open(u.url ?? '')),
               ], start: true),
             ],

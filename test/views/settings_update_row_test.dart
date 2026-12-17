@@ -19,6 +19,7 @@ void main() {
       s.state.update.available = true;
       s.state.update.apkUrl = 'https://x/a.apk';
       final c = ScrollController();
+      var installs = 0;
       await pumpScreen(
         tester,
         SettingsView(
@@ -26,6 +27,9 @@ void main() {
           mesh: FakeMesh(),
           controller: c,
           android: true,
+          onInstall: () async {
+            installs++;
+          },
           theme: ThemeController(mode: 'dark'),
         ),
         theme: Brightness.dark,
@@ -41,6 +45,20 @@ void main() {
       expect(tester.takeException(), isNull);
       final r = tester.getRect(find.text(t('install')));
       expect(r.right, lessThanOrEqualTo(w));
+      await tester.ensureVisible(find.text(t('install')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('install')));
+      expect(installs, 1);
+      s.state.update
+        ..installing = true
+        ..progress = .57;
+      await tester.pumpAndSettle();
+      expect(find.text('57%'), findsOneWidget);
+      expect(find.text(t('install')), findsNothing);
+      s.state.update.progress = 1;
+      await tester.pumpAndSettle();
+      expect(find.text(t('updateConfirm')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
 }

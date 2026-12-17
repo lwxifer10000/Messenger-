@@ -25,6 +25,7 @@ import '../../translations.dart';
 import '../../data/attachment_file_cache.dart';
 import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
+import '../components/message_receipt.dart';
 import '../components/contact_internet.dart' show routeName;
 import '../components/chat_document.dart';
 import '../components/chat_links.dart';
@@ -1946,7 +1947,9 @@ class ChatViewState extends State<ChatView> {
           ),
         ),
       );
-    } else if (out && (shown == m.id || status == 'delivered')) {
+    } else if (out &&
+        (shown == m.id ||
+            (status == 'delivered' && statusLabel(m) != t('status_delivered')))) {
       below = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         child: ConstrainedBox(
@@ -2034,6 +2037,7 @@ class ChatViewState extends State<ChatView> {
         0,
       ),
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () => toggleStatus(m),
         onSecondaryTap: out ? () => confirmUnsend(m) : null,
         child: bubble,
@@ -2335,30 +2339,22 @@ class ChatViewState extends State<ChatView> {
 
   Widget _meta(BuildContext context, Msg m, Color fg) {
     final kids = <Widget>[
-      Text('${timeLabel(m.ts)} ', style: _s(context, 11, fg)),
+      Text(
+        m.from == 'me' ? timeLabel(m.ts) : '${timeLabel(m.ts)} ',
+        style: _s(context, 11, fg),
+      ),
     ];
-    if (m.from == 'me') {
-      switch (m.status) {
-        case 'encrypting':
-          kids.add(RSpin(child: Lucide(LucideIcons.lock, size: 12, color: fg)));
-        case 'sending':
-          final pr = m.progress;
-          kids.add(
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: gapped([
-                Lucide(LucideIcons.check, size: 14, color: fg),
-                if (m.att != null && pr != null && pr < 1)
-                  Text('${(pr * 100).floor()}%', style: _s(context, 11, fg)),
-              ], 2),
-            ),
-          );
-        case 'delivered':
-          kids.add(Lucide(LucideIcons.checkCheck, size: 14, color: fg));
-        case 'failed':
-          kids.add(Lucide(LucideIcons.circleAlert, size: 14, color: fg));
+    if (m.from == 'me' && !m.unsent) {
+      final progress = m.progress;
+      if (m.status == 'sending' && m.att != null && progress != null && progress < 1) {
+        kids.add(Text(' ${(progress * 100).floor()}%', style: _s(context, 11, fg)));
       }
+      kids.add(MessageReceipt(
+        state: ReceiptState.forMessage(m),
+        sending: widget.live && (m.status == 'sending' || m.status == 'encrypting'),
+        color: fg,
+        label: statusLabel(m),
+      ));
     }
     return Opacity(
       opacity: .75,
@@ -2367,7 +2363,7 @@ class ChatViewState extends State<ChatView> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
-          children: gapped(kids, 3),
+          children: kids,
         ),
       ),
     );
@@ -3057,6 +3053,11 @@ class _RenderTrail extends RenderBox
     size = constraints.constrain(
       Size(width, math.max(th, base + _top + _m.size.height + _bottom)),
     );
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    transform.translateByDouble(_mOffset.dx, _mOffset.dy, 0, 1);
   }
 
   @override

@@ -578,7 +578,12 @@ const Map<String, String> _en = {
   'err_rate_limit':
       'GitHub is limiting requests from this network. Try again after {time}.',
   'err_install_permission':
-      'Allow Messenger to install apps in the settings that just opened, then tap Install again',
+      'To update, allow Messenger to install apps in Android settings.',
+  'updateInvalid': 'Update blocked. The package, version or signature could not be verified.',
+  'updateRetry': 'Update failed. Check your connection and free storage, then try again.',
+  'updateBusy': 'Another update is already in progress.',
+  'updateCancelled': 'Installation cancelled. You can try again at any time.',
+  'updateConfirm': 'Confirm the update in Android',
   'changePhoto': 'Change profile picture',
   'removePhoto': 'Clear photo',
   'photoHint':
@@ -1583,7 +1588,12 @@ const Map<String, String> _ro = {
   'err_rate_limit':
       'GitHub limitează cererile din această rețea. Încearcă din nou după {time}.',
   'err_install_permission':
-      'În setările deschise, permite aplicației Messenger să instaleze aplicații, apoi apasă din nou pe „Instalează”',
+      'Pentru actualizare, permite ca Messenger să instaleze aplicații în setările Android.',
+  'updateInvalid': 'Actualizare blocată. Pachetul, versiunea sau semnătura nu a putut fi verificată.',
+  'updateRetry': 'Actualizarea a eșuat. Verifică rețeaua și spațiul liber, apoi încearcă din nou.',
+  'updateBusy': 'O altă actualizare este deja în curs.',
+  'updateCancelled': 'Instalare anulată. Poți încerca din nou oricând.',
+  'updateConfirm': 'Confirmă actualizarea în Android',
   'changePhoto': 'Schimbă fotografia de profil',
   'removePhoto': 'Elimină fotografia',
   'photoHint':

@@ -30,7 +30,7 @@ internal object UpdateEngine {
     val busy = AtomicBoolean()
     private const val RELEASES = "https://api.github.com/repos/lwxifer10000/Messenger-/releases"
     private const val LATEST = "$RELEASES/latest"
-    private const val DEV_LIST = "$RELEASES?per_page=30"
+    private const val RELEASE_LIST = "$RELEASES?per_page=30"
     private const val MAX_FAILS = 3
     private const val MAX_APK = 300L * 1024 * 1024
     private val TAG: Pattern = Pattern.compile("^v(\\d+)\\.(\\d+)\\.(\\d+)")
@@ -43,7 +43,7 @@ internal object UpdateEngine {
         fun on(fraction: Double)
     }
 
-    class Release(val tag: String, val apkUrl: String, val sha: String, val build: Long = 0L)
+    class Release(val tag: String, val apkUrl: String, val sha: String, val build: Long = 0L, val preview: Boolean = false)
 
     fun autoEnabled(ctx: Context): Boolean =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("auto", true)
@@ -64,7 +64,7 @@ internal object UpdateEngine {
     private fun nums(v: String): IntArray {
         val m = TAG.matcher(if (v.startsWith("v")) v else "v$v")
         if (!m.find()) return intArrayOf(0, 0, 0)
-        return intArrayOf(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)))
+        return intArrayOf(m.group(1)?.toIntOrNull() ?: 0, m.group(2)?.toIntOrNull() ?: 0, m.group(3)?.toIntOrNull() ?: 0)
     }
 
     fun isDev(ctx: Context): Boolean = ctx.packageName.endsWith(".dev")
@@ -79,6 +79,7 @@ internal object UpdateEngine {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = 30000
+        c.setRequestProperty("User-Agent", "Messenger-Android-Updater")
         c.setRequestProperty("Accept", "application/vnd.github+json")
         try {
             if (c.responseCode != 200) return null
@@ -99,10 +100,29 @@ internal object UpdateEngine {
 
     fun latest(ctx: Context): Release? {
         if (!isDev(ctx)) {
-            val body = fetch(LATEST) ?: return null
-            return parse(JSONObject(body), null)
+            val current = installedVersion(ctx) ?: return null
+            val installed = "v$current"
+            val feed = fetch(RELEASE_LIST)?.let { org.json.JSONArray(it) }
+            val entries = (0 until (feed?.length() ?: 0)).mapNotNull { feed?.optJSONObject(it) }
+                .filterNot { it.optBoolean("draft", false) }
+            // Stable builds do not subscribe to the preview channel. An
+            // older installed release may have fallen off the first page.
+            val own = entries.firstOrNull { it.optString("tag_name") == installed }
+                ?: if (entries.isNotEmpty() && TAG.matcher(installed).matches()) runCatching {
+                    fetch("$RELEASES/tags/$installed")?.let { JSONObject(it) }
+                }.getOrNull() else null
+            val testing = own?.optString("tag_name") == installed &&
+                own.optBoolean("prerelease", false) && !own.optBoolean("draft", false)
+            var found: Release? = null
+            for (entry in entries) {
+                if (entry.optBoolean("prerelease", false) && !testing) continue
+                val r = runCatching { parse(entry, null) }.getOrNull() ?: continue
+                if (newer(r.tag, found?.tag ?: current)) found = r
+            }
+            if (found != null || entries.any { !it.optBoolean("prerelease", false) }) return found
+            return fetch(LATEST)?.let { parse(JSONObject(it), null) }?.takeUnless { it.preview }
         }
-        val body = fetch(DEV_LIST) ?: return null
+        val body = fetch(RELEASE_LIST) ?: return null
         val list = org.json.JSONArray(body)
         var best: JSONObject? = null
         var top = -1L
@@ -122,7 +142,7 @@ internal object UpdateEngine {
 
     private fun parse(j: JSONObject, build: Long?): Release? {
         val tag = j.getString("tag_name")
-        if (build == null && !TAG.matcher(tag).find()) return null
+        if (j.optBoolean("draft", false) || build == null && !TAG.matcher(tag).matches()) return null
         val notes = j.optString("body", "")
         val suffix = if (build == null && notes.contains("<!-- messenger-abi -->")) {
             val abi = Build.SUPPORTED_ABIS.firstOrNull {
@@ -148,7 +168,7 @@ internal object UpdateEngine {
             fromNotes(notes, name)
         }
         if (apkUrl == null || !apkUrl.startsWith("https://") || sha == null || !sha.matches(SHA256)) return null
-        return Release(tag, apkUrl, sha, build ?: 0L)
+        return Release(tag, apkUrl, sha, build ?: 0L, build == null && j.optBoolean("prerelease", false))
     }
 
     private fun fromNotes(body: String, name: String): String? {
@@ -203,6 +223,7 @@ internal object UpdateEngine {
                     }
                 }
             }
+            if (got == 0L || (total > 0 && got != total)) throw Exception("download failed")
             if (SignalCore.hex(md.digest()) != sha) throw Exception("hash mismatch")
         } finally {
             c.disconnect()
@@ -228,13 +249,17 @@ internal object UpdateEngine {
         if (archive == null || ctx.packageName != archive.packageName) throw Exception("wrong package")
         val installed = pm.getPackageInfo(ctx.packageName, flags)
         if (certs(archive) != certs(installed)) throw Exception("signature mismatch")
+        if (archive.longVersionCode <= installed.longVersionCode) throw Exception("old_update")
     }
 
     private fun install(ctx: Context, apk: File, call: Call?) {
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
-        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(
+            if (call == null) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+            else PackageInstaller.SessionParams.USER_ACTION_REQUIRED
+        )
         val id = pi.createSession(params)
         try {
             pi.openSession(id).use { session ->
@@ -269,7 +294,8 @@ internal object UpdateEngine {
             if (r == null || !fresh || r.tag == sp.getString("attempted", "")) return
             tag = r.tag
             if (tag == sp.getString("failTag", "") && sp.getInt("fails", 0) >= MAX_FAILS) return
-            if (!canInstall(ctx)) {
+            // Preview updates must be selected by the user in Messenger.
+            if (r.preview || !canInstall(ctx)) {
                 if (r.tag != sp.getString("notified", "")) {
                     sp.edit().putString("notified", r.tag).apply()
                     Notifier.updateAvailable(ctx, r.tag)
