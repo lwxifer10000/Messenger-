@@ -108,21 +108,17 @@ void main() {
     expect(s.chats.length, 2);
   });
 
-  test('diag keeps a 400 line ring and feeds the sink', () async {
+  test('diagnostics stay local and bound untrusted entries', () async {
     final got = <String>[];
     final clock = js.now;
     final print0 = debugPrint;
-    debugPrint = (String? m, {int? wrapWidth}) {};
+    debugPrint = (String? m, {int? wrapWidth}) => got.add(m ?? '');
     addTearDown(() {
       js.now = clock;
       debugPrint = print0;
     });
     js.now = () =>
         DateTime.utc(2026, 1, 15, 10, 30, 5, 7).millisecondsSinceEpoch;
-    setDiagSink((t) async {
-      got.add(t);
-      throw StateError('sink errors are swallowed');
-    });
     diagClear();
     for (var i = 0; i < 405; i++) {
       diagLog('l$i');
@@ -130,9 +126,10 @@ void main() {
     final lines = diagText().split('\n');
     expect(lines.length, 400);
     expect(lines.first, '10:30:05.007 l5');
-    expect(got.last, 'js 10:30:05.007 l404');
-    expect(got.length, 405);
-    setDiagSink(null);
+    expect(got, isEmpty);
+    diagLog('invalid\n${'x' * 1000}');
+    expect(diagText().split('\n'), hasLength(400));
+    expect(diagText().split('\n').last.length, lessThan(560));
     diagClear();
     expect(diagText(), '');
     await Future<void>.delayed(Duration.zero);

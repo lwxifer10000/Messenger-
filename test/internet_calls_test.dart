@@ -300,6 +300,26 @@ void main() {
       });
     }
 
+    test('a cancellation arriving before the SMP offer cannot start ringing', () async {
+      network(b, 'none', 3);
+      await waitFor(() => !y.running);
+      final start = y.frames.length;
+      await a.core.startCall(b.id);
+      await waitFor(() => y.frames.length == start + 1);
+      a.core.hangUp();
+      await waitFor(() => y.frames.length == start + 2);
+      final offer = y.frames.removeAt(start);
+      y.frames.add(offer);
+      final marker = await a.core.sendText(b.id, 'După închidere');
+      network(b, 'wifi', 4);
+      await waitFor(() => marker.status == 'delivered', 4000);
+      expect(b.state.call, isNull);
+      expect((b.mesh as _AlertMesh).alerts, isEmpty);
+      expect(right.started, isFalse);
+      await call();
+      expect(b.state.call?.status, 'active');
+    });
+
     test('a pending receipt survives receiver restart with the chat unopened', () async {
       y.failUpload = true;
       final m = await a.core.sendText(b.id, 'mesaj cu confirmare restantă');

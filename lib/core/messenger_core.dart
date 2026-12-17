@@ -65,6 +65,25 @@ const kinds = ['image', 'video', 'voice', 'file'];
 const resetGap = 10 * 60 * 1000;
 const typingTag = 2;
 const dlogBodyMax = 45000;
+const _logTextLimit = 400000;
+
+// Bound the decoded text while inflating, including multi-byte UTF-8 split
+// between chunks. The previous length check ran only after full allocation.
+class _LogText implements Sink<String> {
+  final buffer = StringBuffer();
+
+  @override
+  void add(String part) {
+    if (part.length > _logTextLimit - buffer.length) {
+      throw const FormatException('Log too large');
+    }
+    buffer.write(part);
+  }
+
+  @override
+  void close() {}
+}
+
 const defaultTiming = <String, int>{
   'ack': 60000,
   'chunkAck': 20000,
@@ -206,7 +225,6 @@ abstract class _Base {
        timing = {...defaultTiming, ...timing} {
     this.notifier =
         notifier ?? (n) => fire(mesh.notify(n.title, n.body, n.chatId));
-    if (mesh.isNative) setDiagSink(mesh.usbLog);
     // A configured SMP route can invite a peer, but cannot carry media
     // from an already active LAN call without a negotiated RTC session.
     bool canInviteRtc(String id) =>
@@ -415,6 +433,16 @@ abstract class _Base {
         chatOf(peer)?.type == 'direct' && (c.addedVia=='incoming' || c.cardAck);
   }
 
+  // Transfer offers have no caption that could mention the recipient.
+  void _alertOffer(String id, String label) {
+    final chat = chatOf(id);
+    if (silentNow || chat == null ||
+        const {'off', 'mentions'}.contains(chat['alerts'])) {
+      return;
+    }
+    notifier((title: contactOf(id)?.name ?? '', body: t(label), chatId: id));
+  }
+
   late final documents=DirectDocuments((peer,size){
     if (!_filePeer(peer)) return null;
     final n=neighborOf(peer,contactOf(peer)?['node'] as String?);
@@ -428,14 +456,9 @@ abstract class _Base {
     final envelope=await mesh.signalSeal(hex(tagOf(c)),utf8(jsonEncode(body)));
     if(_delivery.closed || !identical(contactOf(id),c))return;
     await mesh.sendApp(node,concat([Uint8List.fromList([typingTag]),envelope]));
-  },(id){
-    if(!silentNow)notifier((title:contactOf(id)?.name??'',body:t('streamIncoming'),chatId:id));
-  }, options:(peer)=> _filePeer(peer) && rtc.available(peer) ? rtc.options(peer) : null,
-     alertPhoto:(id){
-       if(!silentNow && chatOf(id)?['alerts']!='off'){
-         notifier((title:contactOf(id)?.name??'',body:t('notifPhoto'),chatId:id));
-       }
-     },
+  }, (id) => _alertOffer(id, 'streamIncoming'),
+     options:(peer)=> _filePeer(peer) && rtc.available(peer) ? rtc.options(peer) : null,
+     alertPhoto:(id) => _alertOffer(id, 'notifPhoto'),
      storePhoto: _storeChatPhoto,
      post:(peer,body)=>mobile._post(peer,body),
      createLink:(token)=>rtcFactory?.call() ?? AndroidRtcLink.file(token),
@@ -562,9 +585,24 @@ abstract class _Base {
 
   Future<String?> unpackLog(Map<String, Object?> body) async {
     final raw = body['raw'], z = body['z'];
-    if (raw is String) return raw;
-    if (z is! String) return null;
-    return unutf8(gzip.decode(unb64(z)));
+    if (raw is String) return raw.length <= _logTextLimit ? raw : null;
+    if (z is! String || z.length > dlogBodyMax) return null;
+    try {
+      final result = _LogText();
+      final decoder = gzip.decoder
+          .fuse(const Utf8Decoder(allowMalformed: true))
+          .startChunkedConversion(result);
+      final input = unb64(z);
+      for (var start = 0; start < input.length; start += 512) {
+        decoder.add(Uint8List.sublistView(
+          input, start, min(start + 512, input.length),
+        ));
+      }
+      decoder.close();
+      return result.buffer.toString();
+    } on FormatException {
+      return null;
+    }
   }
 
   Chat? chatOf(String id) {

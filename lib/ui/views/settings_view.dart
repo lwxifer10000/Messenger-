@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
@@ -363,9 +362,8 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Future<void> _usbSend(DevLog l) async {
-    final who = l.name.isNotEmpty ? l.name : l.from;
     final ok = await _mesh.usbLog(
-      'RECEIVED LOG from $who ${localeDateTime(l.ts, 'en')}\n${l.text}',
+      'RECEIVED LOG ${localeDateTime(l.ts, 'en')}\n${l.text}',
     );
     toast(t(ok ? 'logSent' : 'logNotSent'));
   }
@@ -478,7 +476,6 @@ class _SettingsViewState extends State<SettingsView> {
             ? ' out'
             : ' in'}',
     ];
-    debugPrint('ripplo net ${jsonEncode(detail)}');
     if (mounted) setState(() => _detail = detail);
   }
 

@@ -532,6 +532,9 @@ class SimplexCalls {
     } catch (_) {
       return;
     }
+    // Different SMP lanes can deliver cancellation before invitation.
+    // Remember it even if no live session or local handover exists yet.
+    if (kind == 'end' || kind == 'decline') _remember(peer, id);
     var s = _session;
     if (s == null &&
         (kind == 'resumeRequest' || kind == 'resumeOffer' || kind == 'end')) {
@@ -573,7 +576,6 @@ class SimplexCalls {
       }
       return;
     }
-    if (kind == 'end' || kind == 'decline') _remember(peer, id);
     if (s == null || s.peer != peer || s.id != id) return;
     if (kind == 'resumeRequest' ||
         kind == 'resumeOffer' ||

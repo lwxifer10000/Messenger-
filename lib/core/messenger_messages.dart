@@ -343,14 +343,39 @@ mixin _Msgs on _Base {
     return m;
   }
 
+  // The composer restores the draft on error. Until the first encrypted
+  // write commits, this item must not become the persisted chat preview.
+  Future<void> _commitOutgoing(Msg m, String preview, [String? kind]) async {
+    final storage = db;
+    final session = _delivery;
+    try {
+      await storage.waitForMessage(m.id);
+    } catch (_) {
+      m.unsent = true;
+      state.outbox.remove(m.id);
+      state.msgs(m.chatId)?.removeWhere((item) => item.id == m.id);
+      try {
+        // The outbox index is written before the actual row.
+        await storage.delMsg(m.id);
+      } catch (_) {
+        // Startup also removes dangling outbox entries.
+      }
+      rethrow;
+    }
+    if (m.unsent || session.closed) return;
+    final chat = chatOf(m.chatId);
+    if (chat != null && chat.lastTs <= m.ts) {
+      touchChat(m.chatId, preview, m.ts, 0, kind);
+    }
+  }
+
   @override
   Future<Msg> sendText(String chatId, Object? text, [String? replyTo]) async {
     if (text is! String || text.trim().isEmpty) throw RipploError('empty');
     if (text.length > maxText) throw RipploError('too_long');
     final re = truthy(replyTo) ? localRef(chatId, replyTo!) : null;
     final o = newOutgoing(chatId, {'text': text, 're': ?re});
-    touchChat(chatId, meshPixels(text) == null ? text : t('meshPhoto'), o.m.ts);
-    await db.waitForMessage(o.m.id);
+    await _commitOutgoing(o.m, meshPixels(text) == null ? text : t('meshPhoto'));
     if (o.m.unsent) return o.m;
     fire(_track(o.m, fanout(o.m, textBody(o.m, groupOf(chatId)), o.recips)));
     return o.m;
@@ -378,9 +403,11 @@ mixin _Msgs on _Base {
     }
     final cap = captionOf(caption);
     recipientsOf(chatId);
+    final chat = chatOf(chatId);
+    final session = _delivery;
+    final storage = db;
     final bytes = file.bytes;
     final attId = hex(random(16));
-    await db.putBin('blobs', attId, bytes);
     final att = <String, Object?>{
       'kind': kind,
       'mime': kind == 'file' ? 'application/octet-stream' : safeMime(file.type),
@@ -397,20 +424,31 @@ mixin _Msgs on _Base {
       att['wave'] = [for (final v in wave) toInt32(v).clamp(0, 255)];
     }
     final re = truthy(replyTo) ? localRef(chatId, replyTo!) : null;
-    final o = newOutgoing(chatId, {
-      'att': att,
-      'progress': 0,
-      'text': ?cap,
-      're': ?re,
-    });
-    touchChat(
-      chatId,
-      cap ?? (kind == 'file' ? documentName(name) : ''),
-      o.m.ts,
-      0,
-      kind,
-    );
-    await db.waitForMessage(o.m.id);
+    final ({Msg m, List<String> recips}) o;
+    try {
+      await storage.putBin('blobs', attId, bytes);
+      if (session.closed || !identical(chat, chatOf(chatId))) {
+        throw RipploError('no_chat');
+      }
+      o = newOutgoing(chatId, {
+        'att': att,
+        'progress': 0,
+        'text': ?cap,
+        're': ?re,
+      });
+      await _commitOutgoing(
+        o.m,
+        cap ?? (kind == 'file' ? documentName(name) : ''),
+        kind,
+      );
+    } catch (_) {
+      try {
+        await storage.del('blobs', attId);
+      } catch (_) {
+        // Return the original storage error to the composer.
+      }
+      rethrow;
+    }
     if (o.m.unsent) return o.m;
     fire(_track(o.m, runAttachment(o.m, bytes, o.recips)));
     return o.m;
@@ -908,7 +946,7 @@ mixin _Msgs on _Base {
         } catch (_) {
           text = null;
         }
-        if (text == null || text.length > 400000) return;
+        if (text == null) return;
         state.devLogs = [
           {'id': id, 'from': f, 'name': sender.name, 'ts': now(), 'text': text},
           for (final x in state.devLogs)

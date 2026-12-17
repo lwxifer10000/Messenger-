@@ -169,7 +169,7 @@ internal class LoraScan(private val ctx: Context) {
         }
         seenBle = synchronized(found) { all.size }
         val out = synchronized(found) { found.values.toList() }
-        Diag.i("lora ble scan: $seenBle devices, ${out.size} meshtastic" + out.joinToString("") { " [${it.name} ${it.id}]" })
+        Diag.i("lora ble scan: $seenBle devices, ${out.size} meshtastic")
         out
     }
 
@@ -193,7 +193,7 @@ internal class LoraScan(private val ctx: Context) {
             } finally {
                 sock.close()
             }
-            Diag.i("lora remembered radio $host answers")
+            Diag.i("lora remembered radio answers")
             LoraFound(id, prefs.getString("lastTcpName", null) ?: host, "tcp")
         } catch (e: Exception) {
             null
@@ -212,7 +212,7 @@ internal class LoraScan(private val ctx: Context) {
             broadSearch.allow(android.os.SystemClock.elapsedRealtime(), manual)) {
             for (f in probe(net)) out.putIfAbsent(f.id, f)
         }
-        Diag.i("lora wi-fi look: ${out.size} radio(s)" + out.values.joinToString("") { " [${it.name} ${it.id}]" })
+        Diag.i("lora wi-fi look: ${out.size} radio(s)")
         out.values.toList()
     }
 

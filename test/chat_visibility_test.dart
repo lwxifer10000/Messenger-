@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:record/record.dart';
+import 'package:ripplo/ui/ui_request_state.dart';
 import 'package:ripplo/core/app_instances.dart' as api;
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/crypto/database_vault.dart';
@@ -29,6 +31,31 @@ void incoming(Chat chat) {
     },
   ]);
   chat.unread++;
+}
+
+class _TestRecorder implements AudioRecorder {
+  int cancelled = 0;
+  int disposed = 0;
+  int stopped = 0;
+
+  @override
+  Future<void> cancel() async {
+    cancelled++;
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed++;
+  }
+
+  @override
+  Future<String?> stop() async {
+    stopped++;
+    return null;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -67,6 +94,67 @@ void main() {
       expect(chat.unread, 0);
     },
   );
+
+  testWidgets(
+    'incoming messages behind a call wait for the chat to be visible',
+    (tester) async {
+      final chat = api.core.ensureChat('e', 'direct', 'Ela');
+      await pumpScreen(tester, const ChatView(id: 'e'), theme: Brightness.dark);
+      addTearDown(() => api.state.call = null);
+      api.state.call = {'peer': 'e', 'dir': 'in', 'status': 'ringing'};
+      incoming(chat);
+      await tester.pumpAndSettle();
+      expect(chat.unread, 1);
+      api.state.call = {...api.state.call!, 'status': 'active'};
+      await tester.pumpAndSettle();
+      expect(chat.unread, 1);
+      api.state.call = null;
+      await tester.pumpAndSettle();
+      expect(chat.unread, 0);
+    },
+  );
+
+  for (final interruption in ['call', 'background']) {
+    testWidgets('a $interruption interrupts voice recording only once', (
+      tester,
+    ) async {
+      final chat = api.core.ensureChat('v', 'direct', 'Vera');
+      await pumpScreen(tester, const ChatView(id: 'v'), theme: Brightness.dark);
+      final state = tester.state<ChatViewState>(find.byType(ChatView));
+      final mic = _TestRecorder();
+      state.recorder = mic;
+      state.rec = true;
+      if (interruption == 'call') {
+        api.state.call = {'peer': 'p', 'dir': 'in', 'status': 'ringing'};
+      } else {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      }
+      await tester.pump();
+      // A late pointer-up after interruption must not queue a voice message.
+      await state.stopRec(false);
+      if (interruption == 'call') {
+        api.state.call = null;
+      } else {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      await tester.pump();
+      expect(state.rec, isFalse);
+      expect(mic.cancelled, 1);
+      expect(mic.disposed, 1);
+      expect(mic.stopped, 0);
+      expect(api.state.msgs(chat.id) ?? [], isEmpty);
+      expect(ui.toastText, isNotEmpty);
+      ui.reset();
+    });
+  }
 
   testWidgets('a covered route leaves incoming messages unread', (
     tester,

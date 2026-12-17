@@ -522,7 +522,10 @@ class ChatViewState extends State<ChatView> {
     if (widget.live) {
       widget.lock?.addListener(_refreshVisibility);
       ui.addListener(_refreshVisibility);
-      _lifecycle = AppLifecycleListener(onResume: _refreshVisibility);
+      _lifecycle = AppLifecycleListener(
+        onResume: _refreshVisibility,
+        onHide: _interruptVoice,
+      );
       fire(_open());
     }
   }
@@ -540,6 +543,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   void _refreshVisibility() {
+    if (widget.lock?.locked == true) _interruptVoice();
     if (mounted && ((chat?.unread ?? 0) > 0 || api.core.documents.current?.peer == id)) setState(() {});
   }
 
@@ -547,6 +551,7 @@ class ChatViewState extends State<ChatView> {
       Notifications.foreground() &&
       widget.lock?.locked != true &&
       !st.lockedCall &&
+      st.call == null &&
       !ui.hasSheet &&
       viewer == null &&
       tool == null && _card == null;
@@ -582,6 +587,7 @@ class ChatViewState extends State<ChatView> {
   void _onState() {
     if (!mounted) return;
     if (viewer case final m? when m.unsent || m.att == null) viewer = null;
+    if (st.call != null || st.lockedCall) _interruptVoice();
     if (_voice?.unsent == true) {
       fire(stopAudio());
     }
@@ -663,18 +669,7 @@ class ChatViewState extends State<ChatView> {
     focus.dispose();
     scroll.dispose();
     drag?.press?.cancel();
-    tick?.cancel();
-    amp?.cancel();
-    final r = recorder;
-    if (r != null) {
-      fire(() async {
-        try {
-          await r.cancel();
-        } catch (_) {}
-        await r.dispose();
-        await deleteMedia(recPath);
-      }());
-    }
+    if (recorder != null) fire(_finishRecording(true));
     _audioRevision++;
     final a = audio;
     final f = audioFile;
@@ -914,7 +909,8 @@ class ChatViewState extends State<ChatView> {
     final items = staged;
     var queued = 0;
     final recipient = id;
-    final to = replyTo?.id;
+    final reply = replyTo;
+    final to = reply?.id;
     setState(() {
       choosingAttachment = false;
       staged = [];
@@ -955,11 +951,19 @@ class ChatViewState extends State<ChatView> {
         for (final item in items.skip(queued)) { item.release(); }
         return;
       }
-      if (queued < items.length) {
-        setState(() => staged = [...items.skip(queued), ...staged]);
+      setState(() {
+        if (queued == 0 && text.text.isEmpty && staged.isEmpty &&
+            reply != null && !reply.unsent) {
+          replyTo ??= reply;
+        }
+        if (queued < items.length) staged = [...items.skip(queued), ...staged];
+        if (text.text.isEmpty && v.isNotEmpty) text.text = v;
+      });
+      if (e is RipploError) {
+        fail(e);
+      } else {
+        toast(t('saveFailed'));
       }
-      if (text.text.isEmpty && v.isNotEmpty) text.text = v;
-      fail(e);
     }
   }
 
@@ -1298,8 +1302,22 @@ class ChatViewState extends State<ChatView> {
   bool _holding = false;
   bool _abortVoice = false;
 
+  bool _finishingVoice = false;
+
+  void _interruptVoice() {
+    if (!mounted) return;
+    if (_voice != null) fire(stopAudio());
+    _holdTimer?.cancel();
+    _holding = false;
+    _voicePointer = null;
+    final interrupted = recorder != null || (_startingVoice && !_abortVoice);
+    _abortVoice = true;
+    if (recorder != null) fire(stopRec(true));
+    if (interrupted) toast(t('voiceInterrupted'));
+  }
+
   void _voiceDown(PointerDownEvent event) {
-    if (_voicePointer != null || _startingVoice || rec) return;
+    if (_voicePointer != null || _startingVoice || _finishingVoice || rec) return;
     _voicePointer = event.pointer;
     _voiceOrigin = event.position;
     _holdTimer = Timer(const Duration(milliseconds: 320), () {
@@ -1334,7 +1352,10 @@ class ChatViewState extends State<ChatView> {
   }
 
   Future<void> startRec() async {
-    if (_startingVoice || rec) return;
+    if (_startingVoice || _finishingVoice || rec || st.call != null ||
+        st.lockedCall || widget.lock?.locked == true || !Notifications.foreground()) {
+      return;
+    }
     _closePanel();
     focus.unfocus();
     if (_loraBlocksAttachments()) return;
@@ -1353,6 +1374,7 @@ class ChatViewState extends State<ChatView> {
       return;
     }
     AudioRecorder? r;
+    String? path;
     try {
       r = AudioRecorder();
       if (!await r.hasPermission()) {
@@ -1364,7 +1386,12 @@ class ChatViewState extends State<ChatView> {
         await r.dispose();
         return;
       }
-      final path = await newMediaPath('.m4a');
+      path = await newMediaPath('.m4a');
+      if (!mounted || _abortVoice) {
+        await r.dispose();
+        await deleteMedia(path);
+        return;
+      }
       await r.start(
         const RecordConfig(encoder: AudioEncoder.aacLc),
         path: path,
@@ -1375,11 +1402,10 @@ class ChatViewState extends State<ChatView> {
         await deleteMedia(path);
         return;
       }
-      recorder = r;
-      recPath = path;
       samples.clear();
       startedAt = js.now();
       amp = r.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) {
+        if (!mounted || !identical(recorder, r)) return;
         final peak = a.current.isFinite
             ? math.pow(10, a.current / 20).toDouble().clamp(0.0, 1.0)
             : 0.0;
@@ -1392,6 +1418,8 @@ class ChatViewState extends State<ChatView> {
           }
         });
       });
+      recorder = r;
+      recPath = path;
       tick = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() => recSec++);
       });
@@ -1404,39 +1432,65 @@ class ChatViewState extends State<ChatView> {
       try {
         await r?.dispose();
       } catch (_) {}
-      toast(t('micDenied'));
+      await deleteMedia(path);
+      if (mounted && !_abortVoice) toast(t('micDenied'));
     }
   }
 
   Future<void> stopRec(bool cancel) async {
+    if (recorder == null || _finishingVoice) return;
+    _finishingVoice = true;
+    try {
+      if (mounted) setState(() => rec = false);
+      await _finishRecording(cancel);
+    } finally {
+      _finishingVoice = false;
+    }
+  }
+
+  Future<void> _finishRecording(bool cancel) async {
+    // Take ownership before the first await. Releasing a finger or disposing
+    // the chat cannot send a recording that was just interrupted.
+    final r = recorder!;
+    final planned = recPath;
+    final stream = amp;
+    final seconds = math.max(1, ((js.now() - startedAt) / 1000).round());
+    final recipient = id;
+    recorder = null;
+    recPath = null;
+    amp = null;
     _holding = false;
     _voicePointer = null;
     tick?.cancel();
-    await amp?.cancel();
-    amp = null;
-    if (mounted) setState(() => rec = false);
-    final r = recorder;
-    final planned = recPath;
-    recorder = null;
-    recPath = null;
-    if (r == null) return;
     String? out;
     try {
-      out = await r.stop();
+      await stream?.cancel();
     } catch (_) {}
     try {
-      await r.dispose();
-    } catch (_) {}
-    out ??= planned;
-    if (cancel || out == null) {
-      await deleteMedia(out);
-      return;
+      if (cancel) {
+        await r.cancel();
+      } else {
+        out = await r.stop();
+      }
+    } catch (_) {
+      if (!cancel && mounted) toast(t('micDenied'));
+    } finally {
+      try {
+        await r.dispose();
+      } catch (_) {}
+      if (planned != out) await deleteMedia(planned);
     }
-    final seconds = math.max(1, ((js.now() - startedAt) / 1000).round());
+    if (out == null) return;
     Uint8List bytes;
     try {
-      bytes = await File(out).readAsBytes();
+      final file = File(out);
+      if (await file.length() > api.maxFile) {
+        if (mounted) toast(t('fileTooBig'));
+        return;
+      }
+      bytes = await file.readAsBytes();
     } catch (_) {
+      if (mounted) toast(t('micDenied'));
       return;
     } finally {
       await deleteMedia(out);
@@ -1453,7 +1507,7 @@ class ChatViewState extends State<ChatView> {
     if (_loraBlocksAttachments()) return;
     try {
       await api.sendAttachment(
-        id,
+        recipient,
         (bytes: bytes, type: 'audio/mp4', duration: null),
         'voice',
         duration: seconds,
@@ -1480,8 +1534,7 @@ class ChatViewState extends State<ChatView> {
         if (widget.live && Platform.isAndroid && !isGroup)
           DirectFileBar(api.core.documents, id, canAutoReceive: () =>
               mounted && _historyReady && _canRead && !mediaLocked &&
-              contact?.conflict == false && contact?.verification != 'none' &&
-              st.call == null),
+              contact?.conflict == false && contact?.verification != 'none'),
         if (!shortPanel && replyTo != null) _replyBar(context, c),
         if (!shortPanel && staged.isNotEmpty) _stagedRow(context, c),
         if (isGroup &&

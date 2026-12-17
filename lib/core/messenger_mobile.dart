@@ -59,6 +59,7 @@ class MobileFallback {
     _core.state.touch();
     if (!use) {
       _core.rtc._cancel(id);
+      _askedReceipt.removeWhere((k, _) => k.$1 == id);
       await _dropReceipts(id);
     }
     if (use) await sync();
@@ -109,7 +110,8 @@ class MobileFallback {
   final _primaryHosts = <String, Set<String>>{};
   List<String>? _hosts;
   int _lastReview = 0;
-  final _askedReceipt = <(String, String)>{};
+  final _askedReceipt = <(String, String), ({int tries, int next})>{};
+  final _checking = <(String, String)>{};
   int _lastInbox = 0;
 
   int routeCount(String id) => selected(id) ? (_lanes[id]?.length ?? 0) : 0;
@@ -407,6 +409,7 @@ class MobileFallback {
     _enabled = false;
     _timer?.cancel();
     await _dropReceipts();
+    _askedReceipt.clear();
     _ready.clear();
     _lastProbe.clear();
     _readyReply.clear();
@@ -443,7 +446,7 @@ class MobileFallback {
 
   Future<void> _forget(String id) async {
     _ready.remove(id);
-    _askedReceipt.removeWhere((k) => k.$1 == id);
+    _askedReceipt.removeWhere((k, _) => k.$1 == id);
     await _dropReceipts(id);
     _slots.remove(id);
     _spares.remove(id);
@@ -560,9 +563,11 @@ class MobileFallback {
           sweep || time < _lastProbeScan || time - _lastProbeScan >= 2000;
       final review =
           time - _lastReview >= 1000 && _core.state.outbox.isNotEmpty;
+      if (_core.state.outbox.isEmpty) _askedReceipt.clear();
       if (review) {
         _lastReview = time;
-        _askedReceipt.removeWhere((k) => !_core.state.outbox.containsKey(k.$2));
+        _askedReceipt.removeWhere((k, _) =>
+            _core.state.outbox[k.$2]?.undelivered?.contains(k.$1) != true);
       }
       if (!probe && !changed && !review) return;
       if (probe) _lastProbeScan = time;
@@ -802,19 +807,11 @@ class MobileFallback {
       if (!available(id)) break;
       final at = _value(m, 'smpAt', id);
       final item = _value(m, 'smpItems', id);
-      // One bounded request can recover a lost return packet without
-      // re-sending the user's text, even after an older client was updated.
-      if (at != null &&
-          item == 0 &&
-          !m.unsent &&
-          !m.retryPaused &&
-          _core._canRelay(m) &&
-          (m.undelivered?.contains(id) ?? false) &&
-          time - at >= _core.tm('smpReceiptCheck') &&
-          time - at < 3600000 &&
-          _askedReceipt.length < 512 &&
-          _askedReceipt.add((id, m.id))) {
-        fire(_post(id, {'t': 'smpReceiptCheck', 'id': m.id}));
+      // An uploaded check can itself be lost. Retry only the request for
+      // confirmation, with increasing delays and a bounded number in flight.
+      if (at != null && item == 0 && time - at < 3600000 &&
+          time - at >= _core.tm('smpReceiptCheck') && _core._canRelay(m)) {
+        _checkReceipt(id, m, time);
       }
       if (at == null ||
           item == null ||
@@ -870,28 +867,57 @@ class MobileFallback {
     return retry;
   }
 
+  void _checkReceipt(String id, Msg m, int time) {
+    final key = (id, m.id);
+    final old = _askedReceipt[key];
+    final tries = old?.tries ?? 0;
+    bool needed() =>
+        identical(_core.state.outbox[m.id], m) &&
+        _value(m, 'smpItems', id) == 0 &&
+        !m.unsent &&
+        !m.retryPaused &&
+        (m.undelivered?.contains(id) ?? false);
+    if (tries >= 3 ||
+        (old == null && _askedReceipt.length >= 512) ||
+        (old != null && time < old.next) ||
+        _checking.length >= 4 ||
+        !needed() ||
+        !_checking.add(key)) {
+      return;
+    }
+    _askedReceipt[key] = (
+      tries: tries + 1,
+      next: time + (_core.tm('smpReceiptCheck') << (tries + 1)),
+    );
+    fire(_post(id, {'t': 'smpReceiptCheck', 'id': m.id}, needed: needed)
+        .whenComplete(() => _checking.remove(key)));
+  }
+
   Future<void> _post(
     String id,
     Map<String, Object?> body, {
     Msg? message,
+    bool Function()? needed,
     int? lane,
     void Function(int via, int item)? submitted,
   }) async {
     final peer = _core.contactOf(id);
     if (peer == null || !available(id)) return;
+    bool current() =>
+        available(id) &&
+        identical(peer, _core.contactOf(id)) &&
+        (needed == null || needed()) &&
+        (message == null ||
+            (!message.unsent &&
+                !message.retryPaused &&
+                message['manualRetryOnly'] != true &&
+                (message.undelivered?.contains(id) ?? false)));
     final packet = await _core.buildPacket(peer, body, true);
-    if (!available(id) || !identical(peer, _core.contactOf(id))) return;
-    if (message != null &&
-        (message.unsent ||
-            message.retryPaused ||
-            message['manualRetryOnly'] == true ||
-            !(message.undelivered?.contains(id) ?? false))) {
-      return;
-    }
+    if (!current()) return;
     int? item, via;
     final frame = 'M1.${b64(decodePacket(packet).payload)}';
     for (final n in _routes(id, first: lane)) {
-      if (!available(id)) return;
+      if (!current()) return;
       try {
         item = await _client!
             .send(n, frame)
@@ -911,6 +937,7 @@ class MobileFallback {
     if (message != null &&
         !message.unsent &&
         (message.undelivered?.contains(id) ?? false)) {
+      _askedReceipt.remove((id, message.id));
       final routes = message['smpVia'];
       message['smpVia'] = <String, Object?>{
         if (routes is Map) ...routes.cast<String, Object?>(),

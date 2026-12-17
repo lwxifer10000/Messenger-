@@ -1,6 +1,5 @@
 package io.github.nahida4479.ripplo.platform
 
-import android.util.Log
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
@@ -8,18 +7,23 @@ import java.util.Locale
 
 internal object Diag {
     private const val MAX = 600
+    private val address = Regex("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
+    private val controls = Regex("[\\p{Cntrl}]")
+
+    // Keep diagnostics local and bounded, including platform error messages.
+    private fun clean(value: String): String =
+        controls.replace(address.replace(value.take(530), "[device]"), " ").take(512)
+
     private val lines = ArrayDeque<String>()
     private var added = 0L
     private val clock = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     fun i(m: String) {
         add(m)
-        Log.i("ripplo", m)
     }
 
     fun w(m: String) {
         add("! $m")
-        Log.w("ripplo", m)
     }
 
     fun interface StageSink {
@@ -30,11 +34,10 @@ internal object Diag {
     var sink: StageSink? = null
 
     fun stage(medium: String, node: String?, stage: String, detail: String?) {
-        val n = if (node.isNullOrEmpty()) "-" else node.take(8)
-        val d = detail ?: ""
+        val n = if (node.isNullOrEmpty()) "-" else clean(node).take(8)
+        val d = clean(detail ?: "")
         val suffix = if (d.isEmpty()) "" else " $d"
         add("$medium $n $stage$suffix")
-        Log.i("ripplo", "$medium $n $stage $d")
         sink?.onStage(medium, n, stage, d)
     }
 
@@ -42,7 +45,7 @@ internal object Diag {
     private fun add(m: String) {
         if (lines.size >= MAX) lines.removeFirst()
         added++
-        lines.addLast(clock.format(Date()) + " " + m)
+        lines.addLast(clock.format(Date()) + " " + clean(m))
     }
 
     @Synchronized

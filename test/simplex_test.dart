@@ -841,6 +841,24 @@ void main() {
     },
   );
 
+  test('a lost SMP receipt check is retried without sending the original text again', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    a.core.timing['smpReceiptCheck'] = 450;
+    y.hold = true;
+    final m = await a.core.sendText(b.id, 'Text unic');
+    await waitFor(() => y.submissions.containsValue('sndSent'));
+    // The first acknowledgement and the first check are both lost.
+    x.hold = true;
+    await waitFor(() => x.submissions.length >= 2);
+    expect(m.status, isNot('delivered'));
+    y.hold = x.hold = false;
+    await waitFor(() => m.status == 'delivered', 4500);
+    expect(y.frames, hasLength(2));
+    expect(b.state.msgs(a.id)!.where((r) => r.text == m.text), hasLength(1));
+    expect(await a.core.db.isQueued(m.id), isFalse);
+  });
+
   for (final failure in ['reject', 'stall']) {
     test('SimpleX $failure preserves the outbox until recovery', () async {
       final x = Mailbox(), y = Mailbox();

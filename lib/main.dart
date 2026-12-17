@@ -48,6 +48,7 @@ Future<void> main() async {
         Notifications.foreground() &&
         !lock.locked &&
         !state.lockedCall &&
+        state.call == null &&
         !ui.hasSheet,
     hidePreview: () =>
         state.settings.appLock || lock.locked || state.lockedCall,

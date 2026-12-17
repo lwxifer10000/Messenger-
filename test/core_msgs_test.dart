@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/core/diagnostic_log.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/crypto/contact_card_codec.dart';
@@ -607,6 +608,32 @@ void main() {
   });
 
   group('developer logs', () {
+    test('nearby discovery keeps the contact name and unknown packet data out of diagnostics', () async {
+      final a = await user('Ana'), b = await user('Victor');
+      addTearDown(a.core.close);
+      addTearDown(b.core.close);
+      diagClear();
+      connect(a.mesh, b.mesh);
+      await waitFor(() => a.state.neighbors.any((n) => n['card'] != null));
+      await a.core.onApp(decodePacket(encodePacket(
+        type: PacketType.app, payload: utf8(jsonEncode({'t': 'private note'})),
+      )), b.mesh.node);
+      expect(diagText(), contains('hello in'));
+      expect(diagText(), isNot(contains('Victor')));
+      expect(diagText(), isNot(contains('private note')));
+      diagClear();
+    });
+
+    test('diagnostic imports enforce limits before accepting text', () async {
+      final a = await user('Ana');
+      addTearDown(a.core.close);
+      final text = 'Ș' * 400000;
+      expect((await a.core.unpackLog(await a.core.packLog(text)))?.length, 400000);
+      expect(await a.core.unpackLog({'raw': 'x' * 400001}) == null, true);
+      expect(await a.core.unpackLog(await a.core.packLog('x' * 400001)) == null, true);
+      expect(await a.core.unpackLog(await a.core.packLog('Ș' * 700000)) == null, true);
+    });
+
     test('sends a log to a contact and deletes it again', () async {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);

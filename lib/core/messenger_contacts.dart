@@ -395,9 +395,13 @@ mixin _Contacts on _Base {
     }
     final nb = state.neighbors.where((n) => n.node == from).firstOrNull;
     if (raw is! Map) return;
-    diagLog('app in ${cut(from, 0, 8)} ${raw['t']}${nb == null ? ' (no neighbor)' : ''}');
     final msg = Map<String, Object?>.from(raw);
     final t = msg['t'];
+    final kind = switch (t) {
+      'hello' || 'bye' || 'bridge' || 'challenge' || 'proof' => t,
+      _ => 'other',
+    };
+    diagLog('app in ${cut(from, 0, 8)} $kind${nb == null ? ' (no neighbor)' : ''}');
     if (t == 'bridge') {
       bridges.add(from);
       if (nb != null) nb['bridge'] = true;
@@ -413,7 +417,7 @@ mixin _Contacts on _Base {
         return;
       }
       diagLog(
-        'hello in ${cut(from, 0, 8)} ${v.name}${nb != null ? '' : ' (no neighbor)'}',
+        'hello in ${cut(from, 0, 8)}${nb != null ? '' : ' (no neighbor)'}',
       );
       if (nb != null) nb['unsupported'] = false;
       if (v.id == me.id) return;

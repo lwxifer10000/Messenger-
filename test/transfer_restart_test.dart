@@ -93,6 +93,44 @@ void main() {
     caption: 'Traseu',
   );
 
+  for (final kind in ['text', 'image']) {
+    test('a rejected first $kind write rolls back preview, queue and data', () async {
+      await waitFor(() => a.state.outbox.isEmpty);
+      final previous = a.core.chatOf(b.id)!.lastText;
+      final rows = a.state.msgs(b.id)!.length;
+      final blobs = await source.store.keys('blobs');
+      source.store.fail = 'messages';
+      await expectLater(
+        kind == 'text' ? a.core.sendText(b.id, 'Traseu') : send(kind),
+        throwsStateError,
+      );
+      source.store.fail = null;
+      expect(a.state.msgs(b.id), hasLength(rows));
+      expect(a.core.chatOf(b.id)!.lastText, previous);
+      expect(a.state.outbox, isEmpty);
+      expect(await source.store.keys('kv', prefix: 'outbox'), isEmpty);
+      expect(await source.store.keys('blobs'), blobs);
+      await restart();
+      expect(a.core.chatOf(b.id)!.lastText, previous);
+      expect(a.state.outbox, isEmpty);
+      final retry = await a.core.sendText(b.id, 'Traseu');
+      await waitFor(() => retry.status == 'delivered');
+      await waitFor(() => b.state.msgs(a.id)?.any((m) => m.text == 'Traseu'));
+      expect(b.state.msgs(a.id)!.where((m) => m.text == 'Traseu'), hasLength(1));
+    });
+  }
+
+  test('silent and mentions-only chats do not alert for uncaptioned transfers', () async {
+    final chat = b.core.chatOf(a.id)!;
+    for (final mode in ['off','mentions','all']) {
+      chat['alerts'] = mode;
+      target.alerts.clear();
+      b.core.documents.alert(a.id);
+      b.core.documents.alertPhoto!(a.id);
+      expect(target.alerts, hasLength(mode == 'all' ? 2 : 0));
+    }
+  });
+
   List<int> recordChunks() {
     final parts = <int>[];
     source.sendHook = (raw) async {
