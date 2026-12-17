@@ -32,7 +32,7 @@ void main() {
     expect(ReceiptState.forMessage(m), ReceiptState.failed);
   });
 
-  test('partial group and unconfirmed SMS never get a pair of checks', () {
+  test('partial groups never get a pair of checks', () {
     final s = RipploState();
     final m = Msg(
       s.map({
@@ -49,11 +49,6 @@ void main() {
     m.undelivered = [];
     m.delivered = 2;
     expect(ReceiptState.forMessage(m), ReceiptState.delivered);
-    expect(ReceiptState.forSms('smsUnconfirmed'), ReceiptState.sent);
-    expect(ReceiptState.forSms('smsSent'), ReceiptState.sent);
-    expect(ReceiptState.forSms('smsDelivered'), ReceiptState.delivered);
-    expect(ReceiptState.forSms('smsPending'), ReceiptState.pending);
-    expect(ReceiptState.forSms('smsUndelivered'), ReceiptState.failed);
   });
 
   testWidgets('receipt uses Signal sizes and does not move the time', (

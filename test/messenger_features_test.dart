@@ -47,12 +47,6 @@ void main() {
       0,
     );
   });
-  test('SIM rejects service strings and unrelated URI schemes', () {
-    expect(normalizePhone('+40 (722) 123-456'), '+40722123456');
-    for (final s in ['*123#', 'sms:123', '123?body=test', '123,123', '123\n']) {
-      expect(normalizePhone(s), isNull);
-    }
-  });
   test('emoji insertion keeps the remainder and cursor', () {
     final editor = TextEditingController(text: 'aabb')
       ..selection = const TextSelection(baseOffset: 1, extentOffset: 3);

@@ -171,8 +171,7 @@ extension _Reads on _Base {
           msg.unsent ||
           msg['askRead'] != true ||
           msg['readByPeer'] == true ||
-          msg.status.startsWith('sms') ||
-          msg['deliveryRoute'] == 'sms') {
+          msg.externalCopy) {
         continue;
       }
       // An authenticated read can overtake a delivery ACK on another lane.

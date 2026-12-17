@@ -9,7 +9,6 @@ class RipploRouter extends ChangeNotifier {
   String get location => _stack.last;
   bool get canBack => _stack.length > 1;
   bool get full =>
-      location == '/sms' ||
       location == '/radio' ||
       chatId != null ||
       contactId != null;

@@ -1,12 +1,18 @@
-# Messenger 0.66.75
+# Messenger 0.66.76
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.75) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.76) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.75/Messenger-v0.66.75-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.75.md) · [Verificări și limite](AUDIT-0.66.75.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.76/Messenger-v0.66.76-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.76.md) · [Verificări și limite](AUDIT-0.66.76.md)
+
+## Messenger fără SMS, MMS, agendă sau apeluri prin SIM
+
+**Înainte de actualizare**, dacă Messenger este aplicația SMS implicită, alege altă aplicație în **Setările Android → Aplicații → Aplicații prestabilite → Aplicație SMS**. Copiază întâi în loc sigur ciornele sau atașamentele MMS pe care le ai doar în vechea interfață. Denumirile meniurilor pot diferi între telefoane.
+
+Messenger 0.66.76 elimină accesul la agenda Android, asocierea numerelor cu profilurile, trimiterea și primirea SMS/MMS și opțiunile de apel prin SIM. Apelurile audio și video rămân în Messenger. Poți folosi în continuare datele mobile, Wi-Fi, Bluetooth, Meshtastic și SimpleX XFTP pentru funcțiile compatibile.
 
 ## Fișiere offline prin SimpleX XFTP
 
@@ -47,8 +53,8 @@ Pentru confidențialitate, o înregistrare vocală în curs se anulează când �
 
 - Atinge camera pentru o fotografie sau ține-o apăsată pentru a filma.
 - Ține apăsat microfonul și ridică degetul pentru a trimite mesajul vocal. Glisează la stânga pentru anulare sau în sus pentru a continua înregistrarea fără să ții degetul pe ecran. O atingere scurtă pornește înregistrarea cu butoane de anulare și trimitere.
-- Apasă **+** pentru **Galerie**, **Fișier**, **Contact** și **Locație**. Când scrii, butonul de trimitere apare în dreapta, iar **+** se mută în câmpul de text.
-- Alege **Arată pozele și clipurile recente** dacă vrei să apară miniaturile deasupra celor patru opțiuni. **Galerie** funcționează și fără acces la fotografiile recente.
+- Apasă **+** pentru **Galerie**, **Fișier** și **Locație**. Când scrii, butonul de trimitere apare în dreapta, iar **+** se mută în câmpul de text.
+- Alege **Arată pozele și clipurile recente** dacă vrei să apară miniaturile deasupra celor trei opțiuni. **Galerie** funcționează și fără acces la fotografiile recente.
 
 <p>
   <img src="test/goldens/messenger-compose70-dark.png" width="270" alt="Bara de scriere, cu butonul plus în dreapta">
@@ -101,31 +107,15 @@ Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează r
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.75.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.76.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
-> **Recomandăm un telefon secundar.** Poți pierde MMS-uri incompatibile. Dacă depinzi de MMS sau RCS, păstrează aplicația implicită actuală. Transferurile MMS pot fi taxate.
-
 <p>
-<img src="test/goldens/messenger-sms-options-light.png" width="270" alt="Opțiunile unei conversații SMS">
-<img src="test/goldens/messenger-sms-settings-dark.png" width="270" alt="Setările generale pentru SMS">
 <img src="test/goldens/meshtastic-setup-light.png" width="270" alt="Alegerea unei stații prin Bluetooth, Wi-Fi sau USB">
 <img src="test/goldens/meshtastic-chat-dark.png" width="270" alt="Canalul activ și destinatarul în chatul Meshtastic">
 <img src="test/goldens/settings-radio-dark.png" width="270" alt="Setări LoRa cu stația oprită">
 <img src="test/goldens/settings-radio-connected-light.png" width="270" alt="Setări LoRa cu stația conectată">
-<img src="test/goldens/messenger-mms-album-dark.png" width="270" alt="Selectarea fotografiilor unui MMS">
-<img src="test/goldens/messenger-mms-gallery-light.png" width="270" alt="Galeria unui MMS primit și salvarea unei copii">
-<img src="test/goldens/messenger-mms-compose-dark.png" width="270" alt="MMS nou cu fotografie">
-<img src="test/goldens/messenger-mms-dark.png" width="270" alt="Istoric MMS simulat">
-<img src="test/goldens/messenger-mms-download-light.png" width="270" alt="Confirmarea descărcării unui MMS">
-<img src="test/goldens/messenger-sms-people-dark.png" width="270" alt="Contacte fictive, conversație fixată și alerte oprite">
-<img src="test/goldens/messenger-sms-drafts-dark.png" width="270" alt="Ciornă SMS cu date simulate">
-<img src="test/goldens/messenger-sms-reports-dark.png" width="270" alt="Stări simulate de livrare SMS">
-<img src="test/goldens/messenger-sms-warning-dark.png" width="270" alt="Avertizare despre un MMS nedescărcat">
-<img src="test/goldens/messenger-sms-native-dark.png" width="270" alt="Conversație SMS simulată cu două cartele SIM">
-<img src="test/goldens/messenger-sms-confirm-dark.png" width="270" alt="Confirmarea destinatarului, a cartelei și a segmentelor SMS">
-<img src="test/goldens/messenger-sms-dark.png" width="270" alt="Număr și mesaj de probă pregătite pentru aplicația SMS">
 <img src="test/goldens/messenger-handover-dark.png" width="270" alt="Mesaje de test livrate prin Wi-Fi, date mobile, LoRa și Bluetooth">
 <img src="test/goldens/messenger-documents-dark.png" width="270" alt="Transfer de documente într-o conversație simulată">
 <img src="test/goldens/meshtastic-power-dark.png" width="270" alt="Reconectare Meshtastic și căutare economică cu date simulate">
@@ -230,13 +220,11 @@ Dacă se pierde legătura WebRTC în timpul unui apel prin SimpleX, două telefo
 
 [Configurarea ambelor telefoane](VERSIUNE-0.66.45.md) · [Verificări tehnice](AUDIT-0.66.45.md)
 
-Când ai activat apelurile prin ambele servicii, Messenger verifică ruta SimpleX înainte de a trimite invitația. Dacă răspunsul întârzie, aplicația poate trimite invitația prin MQTT. După o eroare WebRTC poți alege **Reîncearcă prin MQTT**. SIM rămâne opțional.
-
 ## Transferuri și apeluri în 0.66.44
 
 [Apeluri între date mobile și Wi-Fi](VERSIUNE-0.66.44.md) · [Verificări tehnice](AUDIT-0.66.44.md)
 
-Dacă apeși pe telefon în timpul reconectării sau ai activate doar mesajele, în chat vezi ce trebuie configurat pentru SimpleX și MQTT. SIM rămâne la alegerea ta. La transferurile mari poți urmări viteza și timpul rămas. Două telefoane actualizate pot recupera blocuri pierdute cât timp sesiunea rămâne deschisă.
+Dacă apeși pe telefon în timpul reconectării sau ai activate doar mesajele, în chat vezi ce trebuie configurat pentru SimpleX. La transferurile mari poți urmări viteza și timpul rămas. Două telefoane actualizate pot recupera blocuri pierdute cât timp sesiunea rămâne deschisă.
 
 ## Fișiere prin internet în 0.66.43
 
@@ -250,12 +238,9 @@ Limita este 2 GB prin internet sau Bluetooth. Prin Wi-Fi local poți trimite și
 
 [Ce aduce 0.66.42](VERSIUNE-0.66.42.md) · [Audit și verificări rămase](AUDIT-0.66.42.md) · [Exemple de emoji animate](docs/emoji-0.66.42.gif)
 
-Actualizează ambele telefoane. Pentru fișiere mai mari de 2 GB folosește **+ → Fișier** într-o conversație directă prin Wi-Fi. Bluetooth acceptă până la 2 GB. Pentru apeluri pe Android ARM64, opțiunea **Apeluri prin SimpleX** din profilul contactului folosește SMP pentru invitație și WebRTC pentru media. Poți configura separat apelurile prin MQTT.
-
-În **Setări → SMS / MMS** alegi aplicația implicită. SMS-urile recente apar lângă conversațiile Messenger. Opțiunea de rezervă prin SMS este dezactivată inițial și poate genera costuri.
+Actualizează ambele telefoane. Pentru fișiere mai mari de 2 GB folosește **+ → Fișier** într-o conversație directă prin Wi-Fi. Bluetooth acceptă până la 2 GB. Pentru apeluri pe Android ARM64, opțiunea **Apeluri prin SimpleX** din profilul contactului folosește SMP pentru invitație și WebRTC pentru media.
 
 <img src="test/goldens/messenger-attachments-dark.png" width="245" alt="Meniu de atașamente">
-<img src="test/goldens/messenger-sms-unified-light.png" width="245" alt="Conversații simulate și SMS">
 
 ## Primire mai rapidă prin SimpleX
 
@@ -347,39 +332,11 @@ Apasă pe miniatura unui videoclip sau pe numele unui document video ca să îl 
 
 Vezi [capturile și formatele recunoscute în 0.66.13](VERSIUNE-0.66.13.md).
 
-## Opțiuni SMS și MMS
-
-Deschide rotița din conversația SMS pentru opțiunile expeditorului sau pe cea din lista de mesaje pentru setările generale. În **MMS**, apasă pe rândul de descărcare pentru a verifica detaliile înainte de confirmare. Vezi [ghidul și capturile 0.66.11](VERSIUNE-0.66.11.md).
-
 ## Setări LoRa și Meshtastic
 
 În **Setări → LoRa → Configurează stația** poți apăsa **Reîmprospătează** dacă apare o stație nouă. Verifică numele și tipul de conexiune, apoi apasă pe rândul stației dorite. Vezi [ghidul și capturile 0.66.10](VERSIUNE-0.66.10.md).
 
 În **Setări → LoRa** apasă pe rândul dorit pentru hartă, conexiune, alerte sau istoric. Cu stația conectată, ai și acces la chat, canale și noduri. Vezi [capturile și ghidul 0.66.9](VERSIUNE-0.66.9.md).
-
-## MMS prin operator
-
-Deschide **Setări → SMS / MMS → MMS → MMS nou** pentru a selecta cartela și până la cinci fotografii. Limita cartelei se aplică întregului mesaj. Verifică numărul și costurile înainte de confirmare. Mesajele primite se descarcă doar la cerere. Istoricul MMS rămâne local și se pierde la dezinstalare. Vezi [galeria și salvarea fotografiilor în 0.66.8](VERSIUNE-0.66.8.md) și [ghidul 0.66.7 și limitele MMS și RCS](VERSIUNE-0.66.7.md).
-
-## Contacte și notificări SMS
-
-Deschide **Setări → SMS / MMS → Setări → Arată numele și fotografiile** dacă dorești să permiți citirea agendei. Pentru a fixa conversația sau a schimba alertele, intră în setările ei. Răspunsurile din notificări ajung în editor pentru verificarea destinatarului și a cartelei. Vezi [ghidul 0.66.6](VERSIUNE-0.66.6.md).
-
-## Organizarea SMS-urilor
-
-Din **Setări → SMS / MMS** poți căuta în fiecare dosar. Pentru a salva o ciornă, apasă înapoi în editor și alege **Salvează ciorna**. Setările conversației permit arhivarea și blocarea locală a expeditorilor. Mesajele rămân în istoricul Android. Verifică periodic dosarul **Spam** dacă activezi filtrul. Vezi [ghidul 0.66.5](VERSIUNE-0.66.5.md).
-
-## Rapoarte de livrare SMS
-
-În fereastra de confirmare poți activa **Solicită raport de livrare** pentru mesajul curent. Operatorul poate taxa raportul. „Livrat” apare când operatorul confirmă toate segmentele. Citirea mesajului rămâne necunoscută. Vezi [stările de livrare și avertizările din 0.66.4](VERSIUNE-0.66.4.md).
-
-## SMS nativ și Dual SIM
-
-Deschide **Setări → SMS / MMS → Alege aplicația SMS implicită** pentru a folosi istoricul telefonului. Poți răspunde sau alege un număr din agendă. Verifică numărul, cartela și estimarea segmentelor înainte să confirmi. SMS-urile nu au criptare de la un capăt la altul și pot fi taxate. Dacă depinzi de MMS sau RCS, păstrează aplicația implicită actuală. Vezi [activarea și limitele versiunii 0.66.3](VERSIUNE-0.66.3.md).
-
-## Apel prin SIM și SMS pentru un mesaj în așteptare
-
-Într-o conversație individuală, alege **SIM → Alege din agendă** pentru a selecta un număr. Apasă **Salvează** ca să îl asociezi contactului pe acest telefon. Butonul **SMS** de sub un text nelivrat permite copierea lui în aplicația SMS. Retrimiterea în Messenger rămâne în pauză chiar dacă anulezi SMS-ul. Se pot aplica tarife. Vezi [cum reiei trimiterea și ce date primesc aplicațiile telefonului](VERSIUNE-0.66.2.md).
 
 ## Schimbarea conexiunii în timpul conversației
 
@@ -456,7 +413,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pachetul 0.66.75 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetul 0.66.76 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

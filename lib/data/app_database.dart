@@ -217,6 +217,7 @@ class Db {
   static bool isPendingMessage(Map m) =>
       m['from'] == 'me' &&
       m['unsent'] != true &&
+      m['deliveryRoute'] != 'sms' &&
       m['manualRetryOnly'] != true &&
       const {
         'encrypting',

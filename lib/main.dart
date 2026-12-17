@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -14,7 +13,6 @@ import 'services/deep_link_handler.dart';
 import 'services/app_lock.dart';
 import 'data/attachment_file_cache.dart';
 import 'services/local_notifications.dart';
-import 'services/native_sms.dart';
 import 'services/notification_open_intent.dart';
 import 'data/theme_language_prefs.dart';
 import 'services/people_refresh_scheduler.dart';
@@ -89,9 +87,6 @@ Future<void> main() async {
     js.fire(updater.start());
     scheduler.start();
     lock.start();
-    if (defaultTargetPlatform == TargetPlatform.android && mesh.isNative) {
-      js.fire(nativeSms.start(() => router.push('/sms')));
-    }
     startBackup(mesh, state, await updater.version());
     startShare(mesh, ui);
     openIntent.start();

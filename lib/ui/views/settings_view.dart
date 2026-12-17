@@ -130,7 +130,6 @@ class SettingsView extends StatefulWidget {
     this.onPickColor,
     this.onOpenUrl,
     this.onMyCode,
-    this.onSms,
   });
 
   final ThemeController theme;
@@ -147,7 +146,6 @@ class SettingsView extends StatefulWidget {
   final Future<String?> Function(String current)? onPickColor;
   final ValueChanged<String>? onOpenUrl;
   final VoidCallback? onMyCode;
-  final VoidCallback? onSms;
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -1705,13 +1703,6 @@ class _SettingsViewState extends State<SettingsView> {
         _appearance(),
         SectionHead(t('network')),
         _network(s),
-        if (widget.onSms != null) RCard(children:[
-          RRow(onTap:widget.onSms,children:[
-            const RIconFrame(LucideIcons.messageCircle),
-            _twoLine(context,'SMS / MMS',t('smsSetupHint')),
-            const RotatedBox(quarterTurns:2,child:Lucide(LucideIcons.chevronLeft,size:18)),
-          ]),
-        ]),
         if (_loraShown) ...[SectionHead(t('loraTitle')), _loraCard()],
         SectionHead(t('power_title')),
         _powerCard(),

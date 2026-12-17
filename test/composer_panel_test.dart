@@ -8,8 +8,6 @@ import 'package:ripplo/mesh/internet_routes.dart';
 import 'package:ripplo/core/direct_document.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/composer_panel.dart';
-import 'package:ripplo/ui/components/shared_phone.dart';
-import 'package:ripplo/ui/components/sim_tools.dart';
 import 'package:ripplo/ui/views/conversation_view.dart';
 import 'package:ripplo/mesh/native_mesh_bridge.dart' as bridge;
 import 'core_msgs_test.dart' show FakeMesh;
@@ -21,7 +19,6 @@ void main() {
   final plus = find.byKey(const ValueKey('composer-plus'));
   final send = find.byKey(const ValueKey('composer-send'));
   final commands = <MethodCall>[];
-  final contacts = <String>[];
   var access = true;
 
   setUp(() {
@@ -29,7 +26,6 @@ void main() {
     bridge.mesh = FakeMesh();
     api.core.internet = InternetRoutes(changed: () {});
     commands.clear();
-    contacts.clear();
     access = true;
   });
 
@@ -58,13 +54,6 @@ void main() {
       }
       if (call.method == 'requestMedia') return false;
       return null;
-    });
-    bridge.setMockMethodCallHandler(SimTools.channel, (call) async {
-      contacts.add(call.method);
-      if (call.method == 'pickCard') {
-        return {'name': 'Ana Pop', 'number': '+40700000000'};
-      }
-      return true;
     });
     final sc = scene(group ? 'chat-group' : 'chat-empty');
     final id = sc.id!;
@@ -122,31 +111,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  test('only an exact card with a dialable number can be added', () {
-    final card = SharedPhone.from('  Mara\nPop  ', '+40 700 000 000')!;
-    expect(card.name, 'Mara Pop');
-    expect(SharedPhone.parse(card.message)?.number, '+40700000000');
-    for (final value in [
-      '${card.message}\nother',
-      '👤 Ana\n☎ *123#',
-      '👤 Ana\n☎ tel:123',
-      '👤 Ana\n☎ 123;456',
-    ]) {
-      expect(SharedPhone.parse(value), isNull);
-    }
-  });
-
   for (final theme in Brightness.values) {
-    testWidgets('inline strip and four actions ${theme.name}', (tester) async {
+    testWidgets('inline strip and three actions ${theme.name}', (tester) async {
       await start(tester, theme: theme);
       expect(commands, isEmpty);
       expect(find.text('Mesaj Messenger'), findsOneWidget);
       await expectGolden(tester, 'messenger', 'compose70', theme);
       await open(tester);
-      for (final title in ['Galerie', 'Fișier', 'Contact', 'Locație']) {
+      for (final title in ['Galerie', 'Fișier', 'Locație']) {
         expect(find.text(title), findsOneWidget);
       }
       expect(find.text('Sondaj'), findsNothing);
+      expect(find.text('Contact'), findsNothing);
       expect(find.text('1:14'), findsOneWidget);
       expect(find.byType(ComposerPanel), findsOneWidget);
       expect(commands.where((x) => x.method == 'requestMedia'), isEmpty);
@@ -165,20 +141,14 @@ void main() {
   }
 
   testWidgets(
-    'draft survives contact preview, cancellation and send control changes',
+    'draft survives opening and closing the panel',
     (tester) async {
       await start(tester, draft: 'Salut!');
       expect(send, findsOneWidget);
       await open(tester);
-      await tester.tap(find.text(t('sharePerson')));
-      await tester.pumpAndSettle();
-      expect(contacts, ['pickCard']);
-      expect(find.text('Ana Pop'), findsOneWidget);
-      expect(find.text('+40700000000'), findsOneWidget);
-      await tester.tap(find.text(t('cancel')));
+      await tester.tap(plus);
       await tester.pumpAndSettle();
       expect(find.text('Salut!'), findsOneWidget);
-      expect(contacts, ['pickCard']);
       await tester.enterText(find.byType(TextField), '');
       await tester.pumpAndSettle();
       expect(send, findsNothing);
@@ -186,14 +156,12 @@ void main() {
     },
   );
 
-  testWidgets('received contact only opens insert editor on explicit tap', (
+  testWidgets('old phone cards remain readable as text without an address-book action', (
     tester,
   ) async {
     await start(tester, card: true);
-    expect(contacts, isEmpty);
-    await tester.tap(find.text(t('smsAddContact')));
-    await tester.pumpAndSettle();
-    expect(contacts, ['saveCard']);
+    expect(find.text('Adaugă în agendă'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp(r'\+40700000000')), findsWidgets);
   });
 
   testWidgets('camera tap takes a photo and hold opens video capture', (

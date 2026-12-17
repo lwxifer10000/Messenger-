@@ -24,8 +24,6 @@ import 'ui/shared_widgets.dart';
 import 'util/avatar_image_processing.dart';
 import 'util/js_compat.dart' as js;
 import 'ui/views/conversation_view.dart';
-import 'ui/views/sms_view.dart';
-import 'services/native_sms.dart';
 import 'ui/views/chat_list_view.dart';
 import 'ui/views/contact_profile_view.dart';
 import 'ui/views/permissions_gate_view.dart';
@@ -282,8 +280,6 @@ Widget _view(RipploApp a, String location, Key key) {
     );
   }
   switch (location) {
-    case '/sms':
-      return SmsView(key: key, onBack: router.back);
     case '/radio':
       return RadioArrivalView(bridge.mesh, router.back, key: key);
     case '/people':
@@ -294,8 +290,6 @@ Widget _view(RipploApp a, String location, Key key) {
         theme: a.theme,
         state: state,
         backupMeta: () => backupMeta(state, state.update.current),
-        onSms: a.live && defaultTargetPlatform == TargetPlatform.android && bridge.mesh is bridge.MeshBridge
-            ? () => router.push('/sms') : null,
         onCheckUpdate: a.updater == null
             ? null
             : (manual) => a.updater!.checkUpdate(manual),
@@ -308,12 +302,6 @@ Widget _view(RipploApp a, String location, Key key) {
       return ChatsView(
         key: key,
         state: state,
-        onSms:
-            a.live &&
-                defaultTargetPlatform == TargetPlatform.android &&
-                bridge.mesh is bridge.MeshBridge
-            ? () => router.push('/sms')
-            : null,
         radioShortcut: a.live && bridge.mesh is bridge.MeshBridge
             ? RadioShortcut(bridge.mesh, () => router.push('/radio'))
             : null,
@@ -398,10 +386,7 @@ class _ShellState extends State<_Shell> {
         widget.navigator ?? const SizedBox.shrink(),
         if (!_router.full && !ui.hideTabs) _tabs(),
         AddContactSheet(state: _state, onOpenContact: _router.contact),
-        NewChatSheet(state: _state, onOpenChat: _router.chat,
-          onSms: _a.live && defaultTargetPlatform == TargetPlatform.android && bridge.mesh is bridge.MeshBridge
-              ? (number){nativeSms.compose(number); _router.push('/sms');}
-              : null),
+        NewChatSheet(state: _state, onOpenChat: _router.chat),
         if (!_a.lock.locked)
           ShareSheet(state: _state, onOpenChat: _router.chat),
       ],

@@ -139,10 +139,6 @@ abstract final class LucideIcons {
   static const LucideData blocked = LucideData('BlockedCircle', [
     6, 12, 12, 9.5, 9.5, 0, 5.3, 5.3, 1, 18.7, 18.7,
   ]);
-  static const LucideData simCard = LucideData('SimCard', [
-    0, 5, 2, 1, 14, 2, 1, 19, 7, 1, 19, 22, 1, 5, 22, 5,
-    7, 8, 10, 8, 8, 1, 1, 0, 12, 10, 1, 12, 18, 0, 8, 14, 1, 16, 14,
-  ]);
   static const LucideData download = LucideData('DownloadTray', [
     0, 12, 3, 1, 12, 15, 0, 7, 10, 1, 12, 15, 1, 17, 10,
     0, 3, 15, 1, 3, 20, 1, 21, 20, 1, 21, 15,

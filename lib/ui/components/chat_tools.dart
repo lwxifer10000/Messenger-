@@ -6,8 +6,6 @@ import '../../translations.dart';
 import '../shared_widgets.dart';
 import '../ui_request_state.dart';
 
-export 'sim_tools.dart' show normalizePhone, SimTools;
-
 const emojiSets = [
   [
     '😀',

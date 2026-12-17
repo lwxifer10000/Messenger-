@@ -12,8 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 983);
-    expect(ro.length, 985);
+    expect(en.length, 812);
+    expect(ro.length, 814);
     expect(en['voiceInterrupted'], contains('Voice message discarded'));
     expect(ro['voiceInterrupted'], contains('Mesajul vocal a fost anulat'));
     expect(ro['callUploadLimited'], 'Trimitere lentă');
@@ -21,6 +21,7 @@ void main() {
     expect(ro['callVideoChecking'], contains('anula'));
     expect(ro['callVideoWeakWifi'], contains('Apelul audio continuă'));
     for (final table in [ro, en]) {
+      expect(table.keys.where(RegExp(r'^(sms|mms|sim[A-Z]|callChooseSim|sharePerson|status_sms)').hasMatch), isEmpty);
       expect(table['rtcIntro'], contains('WebRTC'));
       expect(table['callHdOnly'], contains('720p'));
       expect(table['callHdOnly'], contains('60 FPS'));

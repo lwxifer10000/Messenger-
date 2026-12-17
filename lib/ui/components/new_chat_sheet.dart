@@ -8,10 +8,9 @@ import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 
 class NewChatSheet extends StatefulWidget {
-  const NewChatSheet({super.key, this.state, this.onOpenChat, this.onSms});
+  const NewChatSheet({super.key, this.state, this.onOpenChat});
 
   final RipploState? state;
-  final ValueChanged<String>? onSms;
   final ValueChanged<String>? onOpenChat;
 
   @override
@@ -142,18 +141,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
               "${t('members', {'n': _picked.length + 1})} / ${api.maxGroup}",
             ),
           ],
-          if (!group && widget.onSms != null)
-            RListRow(
-              onTap: () {
-                _close();
-                widget.onSms!('');
-              },
-              children: [
-                const RIconFrame(LucideIcons.messageCircle),
-                Expanded(child: RListName(t('smsNew'))),
-                Lucide(LucideIcons.chevronRight, size: 18, color: c.text2),
-              ],
-            ),
           if (contacts.isEmpty) REmpty(t('noContacts')),
           for (final k in contacts)
             RListRow(
@@ -166,19 +153,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
                   shield: k.verification == 'none',
                 ),
                 Expanded(child: RListName(k.name)),
-                if (!group &&
-                    widget.onSms != null &&
-                    k['simNumber'] is String &&
-                    !k.conflict)
-                  RBtn(
-                    sm: true,
-                    kind: RBtnKind.ghost,
-                    text: 'SMS',
-                    onTap: () {
-                      _close();
-                      widget.onSms!(k['simNumber'] as String);
-                    },
-                  ),
                 if (_picked.contains(k.id))
                   Lucide(LucideIcons.check, size: 22, color: c.accent),
               ],

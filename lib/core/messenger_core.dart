@@ -15,7 +15,6 @@ import '../translations.dart';
 import '../simplex/chat.dart';
 import '../simplex/rtc.dart';
 import 'direct_call.dart';
-import '../services/native_sms.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
 import '../mesh/mesh_packet.dart';
 import '../mesh/internet_routes.dart';
@@ -839,6 +838,18 @@ abstract class _Base {
       for (final (id, v) in await db.all('contacts'))
         id: {..._obj(v), 'verifyState': 'idle'},
     };
+    // Purge obsolete carrier associations on upgrade and on every restore.
+    // The local Messenger identity, history and verification remain intact.
+    for (final id in state.contacts.keys.toList()) {
+      final peer = contactOf(id);
+      if (peer == null ||
+          (!peer.containsKey('simNumber') && !peer.containsKey('smsFallback'))) {
+        continue;
+      }
+      peer.remove('simNumber');
+      peer.remove('smsFallback');
+      await persistContact(peer);
+    }
     state.chats = [for (final (_, v) in await db.all('chats')) v];
     state.chats.sort((a, b) => b.lastTs.compareTo(a.lastTs));
     final p = await db.get('kv', 'pending');
@@ -880,14 +891,6 @@ abstract class _Base {
       loadMe(profile['name'] as String, (profile['avatar'] as String?) ?? '');
       await dropExpired();
       final restored = await db.get('kv', 'needsSessionReset') != null;
-      if (restored) {
-        for (final id in state.contacts.keys.toList()) {
-          final peer = contactOf(id);
-          if (peer != null && peer.remove('smsFallback') != null) {
-            await persistContact(peer);
-          }
-        }
-      }
       await recoverOutbox(reset: restored);
       // Serialize local recovery with incoming chunks, without waiting for a peer.
       if (!restored) enqueue(_recoverTransfers);

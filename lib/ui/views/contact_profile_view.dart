@@ -9,7 +9,6 @@ import '../qr_code_encoder.dart';
 import '../components/contact_internet.dart';
 import '../components/relay_consent.dart';
 import '../components/rtc_settings.dart';
-import '../components/sim_tools.dart';
 import '../components/chat_media_viewer.dart';
 import '../components/chat_video.dart';
 import '../ui_request_state.dart';
@@ -232,18 +231,6 @@ class _ContactViewState extends State<ContactView> {
             path: api.core.internet.path,
             radioOnly: api.core.internet.radioOnly,
           ),
-        if (widget.live && Platform.isAndroid && !truthy(c.request))
-          RCard(children:[
-            RRow(onTap:()=>_number(c),children:[
-              const RIconFrame(LucideIcons.phone),
-              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                RLabel(t('simTools')),
-                RHint(c['simNumber'] as String? ?? t('simNumber')),
-              ])),
-              if(c['smsFallback'] is int) RHint('SMS',color:rc.ok),
-              RotatedBox(quarterTurns:2,child:Lucide(LucideIcons.chevronLeft,size:18,color:rc.text2)),
-            ])
-          ]),
         _Sec(media.isEmpty ? t('media') : '${t('media')} · ${media.length}'),
         RCard(
           pad: true,
@@ -340,15 +327,6 @@ class _ContactViewState extends State<ContactView> {
       );
     },
   );
-
-  Future<void> _number(Contact c) async {
-    ui.hideTabs=true;
-    try {
-      await showGeneralDialog<void>(context:context, transitionDuration:Duration.zero,
-        barrierColor:const Color(0x00000000),
-        pageBuilder:(ctx,_,_)=>SimTools(c,'',()=>Navigator.of(ctx).pop(),core:api.core));
-    } finally {ui.hideTabs=false;}
-  }
 
   Future<void> _rtcSettings() =>
       showRtcSettings(context, api.core.rtc, widget.id);

@@ -19,7 +19,6 @@ class _DeliveryQueue {
   final readTimers = <String, Timer>{};
   final reading = <String>{};
   int readRevision = 0;
-  final smsOpening = <String>{};
   final wake = <String>{};
   final timers = <String, Timer>{};
   Timer? radioGrace;
@@ -281,75 +280,6 @@ mixin _Msgs on _Base {
     );
   }
 
-  // Only a freshly typed direct text can incur a carrier charge. No replay
-  // on restart, reconnect, withdrawal, receipt timeout or automatic retry.
-  Future<Msg> sendTypedText(String chatId, String text, String? replyTo, NativeSms sms) async {
-    final peer = contactOf(chatId);
-    final number = peer?['simNumber'];
-    final sub = peer?['smsFallback'];
-    final session = _delivery;
-    final generation = internet.generation;
-    bool offline() => !session.closed && identical(session, _delivery) &&
-        internet.generation == generation && internet.path == InternetPath.none &&
-        !internet.radioOnly && state.neighbors.isEmpty && !_reachable(chatId) &&
-        peer != null && identical(contactOf(chatId),peer) &&
-        peer['smsFallback'] == sub && peer['simNumber'] == number &&
-        !peer.conflict && consented(peer) && chatOf(chatId)?.type == 'direct';
-    final eligible = peer != null && sub is int && sub >= 0 && number is String &&
-        RegExp(r'^\+?[0-9]{7,15}$').hasMatch(number) && text.length <= 1000 &&
-        replyTo == null && !text.trimLeft().toLowerCase().startsWith('geo:') &&
-        meshPixels(text) == null && offline();
-    final m = await sendText(chatId,text,replyTo);
-    if (!eligible) return m;
-    await session.sending[m.id];
-    if (!offline() || m.status != 'out_of_range' || m.retryPaused ||
-        m['smpAt'] != null || m['smpItems'] != null || m['smpVia'] != null) {return m;}
-    try {
-      await openPendingSms(peer,m,text,(body) async {
-        final access = await sms.status();
-        if (!access.ready || access.preferred != sub || !offline()) return false;
-        final parts = await sms.segments(sub,body);
-        bool pending() => offline() && !m.unsent && m.retryPaused &&
-          m.status == 'out_of_range' && identical(state.outbox[m.id],m);
-        if(parts < 1 || !pending())return false;
-        // A crash between dispatch and the provider callback must not cause
-        // another send. Store the uncertain state before crossing to Android.
-        m.status='smsUnknown';
-        m['deliveryRoute']='sms';
-        try {
-          await persistMsg(m);
-        } catch (_) {
-          m.status='out_of_range';
-          m.remove('deliveryRoute');
-          await persistMsg(m);
-          return false;
-        }
-        if(!offline() || m.unsent){
-          if(!m.unsent){
-            m.status='out_of_range';
-            m.remove('deliveryRoute');
-            await persistMsg(m);
-          }
-          return false;
-        }
-        try {
-          await sms.send(sub,number,body,parts);
-        } catch (_) {
-          // A lost platform response may follow a successful submission.
-          return true;
-        }
-        if(!m.unsent && !session.closed){
-          m.status='smsSubmitted';
-          await persistMsg(m);
-        }
-        return true;
-      });
-    } catch (_) {
-      // Unavailable role or SIM leaves the encrypted message in the queue.
-    }
-    return m;
-  }
-
   // The composer restores the draft on error. Until the first encrypted
   // write commits, this item must not become the persisted chat preview.
   Future<void> _commitOutgoing(Msg m, String preview, [String? kind]) async {
@@ -559,58 +489,6 @@ mixin _Msgs on _Base {
         });
   }
 
-  // The Android composer reports only that it opened. Keep the encrypted
-  // original pending, and undo only a pause introduced by a failed launch.
-  Future<bool> openPendingSms(
-    Contact peer,
-    Msg m,
-    String preview,
-    Future<bool> Function(String) compose,
-  ) async {
-    final q = _delivery;
-    bool available() =>
-        !q.closed &&
-        identical(contactOf(m.chatId), peer) &&
-        !peer.conflict &&
-        !truthy(peer.request) &&
-        chatOf(m.chatId)?.type == 'direct' &&
-        identical(state.outbox[m.id], m) &&
-        !q.sending.containsKey(m.id) &&
-        m.waiting &&
-        !m.unsent &&
-        m.from == 'me' &&
-        m.total == 1 &&
-        m.delivered == 0 &&
-        m.undelivered?.length == 1 &&
-        m.undelivered?.first == peer.id &&
-        m['manualRetryOnly'] != true &&
-        _canRelay(m) &&
-        preview == m.text &&
-        preview.trim().isNotEmpty;
-    if (!available() || !q.smsOpening.add(m.id)) return false;
-    final wasPaused = m.retryPaused;
-    var opened = false;
-    try {
-      if (!wasPaused) await setRetryPaused(m.id, true);
-      if (!await db.isQueued(m.id) || !available() || !m.retryPaused) {
-        return false;
-      }
-      opened = await compose(preview);
-      return opened;
-    } finally {
-      q.smsOpening.remove(m.id);
-      if (!opened &&
-          !wasPaused &&
-          !q.closed &&
-          identical(state.outbox[m.id], m) &&
-          m.retryPaused &&
-          m.waiting &&
-          !m.unsent) {
-        await setRetryPaused(m.id, false);
-      }
-    }
-  }
-
   Future<void> setRetryPaused(String msgId, bool paused) async {
     final m = state.outbox[msgId];
     if (m == null || m.unsent || !m.waiting || m.retryPaused == paused) return;
@@ -628,8 +506,7 @@ mixin _Msgs on _Base {
     if (m.unsent ||
         m.from != 'me' ||
         !m.waiting ||
-        _delivery.closed ||
-        _delivery.smsOpening.contains(m.id)) {
+        _delivery.closed) {
       return;
     }
     final allowed = recipientsOf(m.chatId);
@@ -1194,7 +1071,7 @@ mixin _Msgs on _Base {
         break;
       }
     }
-    if (m == null || m['deliveryRoute']=='sms') throw RipploError('no_message');
+    if (m == null || m.externalCopy) throw RipploError('no_message');
     final recips = recipientsOf(chatId);
     final g = groupOf(chatId);
     await removeMessage(chatId, localId);

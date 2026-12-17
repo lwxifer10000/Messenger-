@@ -16,8 +16,6 @@ import 'package:video_player/video_player.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../core/messenger_core.dart' show Core;
-import '../../mesh/internet_routes.dart';
-import '../../services/native_sms.dart';
 import '../../simplex/chat.dart' show xftpLimit;
 import '../../crypto/contact_card_codec.dart';
 import '../../services/app_lock.dart';
@@ -27,7 +25,6 @@ import '../../data/attachment_file_cache.dart';
 import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
 import '../components/composer_panel.dart';
-import '../components/shared_phone.dart';
 import '../components/message_receipt.dart';
 import '../components/contact_internet.dart' show routeName;
 import '../components/chat_document.dart';
@@ -214,7 +211,7 @@ class ChatView extends StatefulWidget {
     this.initialText = '',
     this.typingFreeze,
     this.videoPreviews,
-    this.simCore,
+    this.callCore,
     this.lock,
   });
 
@@ -226,7 +223,7 @@ class ChatView extends StatefulWidget {
   final VideoPreviewPool? videoPreviews;
   final String initialText;
   final Duration? typingFreeze;
-  final Core? simCore;
+  final Core? callCore;
   final AppLock? lock;
 
   @override
@@ -256,34 +253,19 @@ class ChatViewState extends State<ChatView> {
   List<StagedMedia> staged = [];
   Msg? viewer;
   String? tool;
-  Msg? smsPending;
   String? callReason;
   String? lastCallOffer;
-  bool get simAvailable =>
-      (Platform.isAndroid || widget.simCore != null) &&
+  bool get canShowCallRoutes =>
+      (Platform.isAndroid || widget.callCore != null) &&
       !isGroup &&
       contact != null &&
       contact?.request == null;
 
-  bool canCopySms(Msg m) =>
-      simAvailable &&
-      contact?.conflict != true &&
-      m.waiting &&
-      !m.awaitingRelay &&
-      !m.unsent &&
-      m.from == 'me' &&
-      m.total == 1 &&
-      m.delivered == 0 &&
-      identical(st.outbox[m.id], m) &&
-      m.att == null &&
-      (m.text?.trim().isNotEmpty ?? false) &&
-      meshPixels(m.text) == null;
+  Core get _callCore => widget.callCore ?? api.core;
 
-  Core get _callCore => widget.simCore ?? api.core;
-
-  bool offerDial(String reason) {
+  bool offerCallRoutes(String reason) {
     if (!mounted ||
-        !simAvailable ||
+        !canShowCallRoutes ||
         contact?.conflict == true ||
         tool != null ||
         viewer != null ||
@@ -291,7 +273,7 @@ class ChatViewState extends State<ChatView> {
       return false;
     }
     callReason = reason;
-    showTool(_callCore.callAccess(id) == null ? 'sim' : 'callRoutes');
+    showTool('callRoutes');
     return true;
   }
 
@@ -388,16 +370,13 @@ class ChatViewState extends State<ChatView> {
     setState(() {
       choosingAttachment = false;
       tool = value;
-      if (value != 'sim' && value != 'callRoutes') {
-        smsPending = null;
+      if (value != 'callRoutes') {
         callReason = null;
       }
     });
   }
 
   bool choosingAttachment = false;
-  SharedPhone? _card;
-  bool _sendingCard = false;
 
   void _togglePanel() {
     focus.unfocus();
@@ -410,39 +389,10 @@ class ChatViewState extends State<ChatView> {
     if (choosingAttachment) setState(() => choosingAttachment = false);
   }
 
-  Future<void> _pickCard() async {
-    _closePanel();
-    final recipient = id;
-    try {
-      final card = await SharedPhone.pick();
-      if (mounted && id == recipient && card != null) {
-        setState(() => _card = card);
-      }
-    } catch (_) {
-      if (mounted) toast(t('simPickError'));
-    }
-  }
-
-  Future<void> _shareCard(SharedPhone card) async {
-    if (_sendingCard || card != _card) return;
-    setState(() => _sendingCard = true);
-    try {
-      // Only Messenger's encrypted routes, never automatic SMS fallback.
-      await api.sendText(id, card.message, replyTo?.id);
-      if (mounted) setState(() { _card = null; replyTo = null; });
-    } catch (e) {
-      if (mounted) fail(e);
-    } finally {
-      if (mounted) setState(() => _sendingCard = false);
-    }
-  }
-
-  bool get _hasOverlay => _card != null || tool != null || choosingAttachment || rec;
+  bool get _hasOverlay => tool != null || choosingAttachment || rec;
 
   void _dismissComposer() {
-    if (_card != null) {
-      if (!_sendingCard) setState(() => _card = null);
-    } else if (tool != null) {
+    if (tool != null) {
       showTool(null);
     } else if (rec) {
       fire(stopRec(true));
@@ -556,7 +506,7 @@ class ChatViewState extends State<ChatView> {
       st.call == null &&
       !ui.hasSheet &&
       viewer == null &&
-      tool == null && _card == null;
+      tool == null;
 
   void _readAfterFrame(BuildContext context) {
     // Listen for the top route changing even while this chat stays mounted.
@@ -594,7 +544,7 @@ class ChatViewState extends State<ChatView> {
       fire(stopAudio());
     }
     final info = st.call;
-    if (simAvailable &&
+    if (canShowCallRoutes &&
         info != null &&
         info.peer == id &&
         info.dir == 'out' &&
@@ -603,7 +553,7 @@ class ChatViewState extends State<ChatView> {
         info.id != lastCallOffer &&
         (info.reason == 'lost' || info.reason == 'unreachable')) {
       lastCallOffer = info.id;
-      offerDial(info['simplexCall'] == true ? 'callDirectFailed' : 'call_${info.reason}');
+      offerCallRoutes(info['simplexCall'] == true ? 'callDirectFailed' : 'call_${info.reason}');
     }
     final n = msgs.length;
     final k = typers.length;
@@ -748,8 +698,6 @@ class ChatViewState extends State<ChatView> {
       return out.join(' + ');
     }
     if (widget.live && Platform.isAndroid && c != null) {
-      if (c['smsFallback'] is int && api.core.internet.path == InternetPath.none &&
-          !api.core.internet.radioOnly && st.neighbors.isEmpty) {return t('smsAuto');}
       if (api.core.rtc.available(c.id)) return t('rtcEnabled');
     }
     if (c != null && c.loraAt > 0 && js.now() - c.loraAt < 30 * 60000) {
@@ -789,7 +737,7 @@ class ChatViewState extends State<ChatView> {
     final ok = c != null && c.verification != 'none';
     final route = routeLine();
     // Keep longer connection names readable in the narrow header.
-    if (ok && (simAvailable || (route != null && route.length > 8))) {
+    if (ok && (canShowCallRoutes || (route != null && route.length > 8))) {
       return '${t('verified')} · ${route ?? t('outOfRange')}';
     }
     return '${ok ? '✓ ${t('verified')}' : '⚠ ${t('notVerified')}'} · ${route ?? t('outOfRange')}';
@@ -803,17 +751,17 @@ class ChatViewState extends State<ChatView> {
   }
 
   Future<void> call() async {
-    if (simAvailable &&
+    if (canShowCallRoutes &&
         _neighborHit() == null &&
         _callCore.callAccess(id)?.ready != true &&
-        offerDial('err_call_no_link')) {
+        offerCallRoutes('err_call_no_link')) {
       return;
     }
     try {
         await _callCore.startCall(id);
     } catch (e) {
       final code = e is RipploError ? e.code : 'call_unsupported';
-      if (code == 'call_no_link' && offerDial('err_call_no_link')) return;
+      if (code == 'call_no_link' && offerCallRoutes('err_call_no_link')) return;
       toast(t('err_$code'));
     }
   }
@@ -873,7 +821,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   void confirmUnsend(Msg m) {
-    if (m['deliveryRoute']=='sms') return;
+    if (m.externalCopy) return;
     ui.confirm = ConfirmRequest(
       title: t('unsendTitle'),
       text: t('unsendText'),
@@ -923,11 +871,7 @@ class ChatViewState extends State<ChatView> {
     });
     try {
       if (items.isEmpty) {
-        if (simAvailable && widget.live && Platform.isAndroid && contact?['smsFallback'] is int) {
-          await api.core.sendTypedText(id, v, to, nativeSms);
-        } else {
-          await api.sendText(id, v, to);
-        }
+        await api.sendText(id, v, to);
         return;
       }
       for (var i = 0; i < items.length; i++) {
@@ -1661,7 +1605,7 @@ class ChatViewState extends State<ChatView> {
         if (tool == 'emoji') EmojiSheet(text, () => showTool(null)),
         if (tool == 'group' && isGroup)
           GroupOptions(chat!, st, text, () => showTool(null)),
-        if (tool == 'callRoutes' && simAvailable && contact?.conflict != true)
+        if (tool == 'callRoutes' && canShowCallRoutes && contact?.conflict != true)
           CallRoutes(
             access: _callCore.callAccess(id),
             reason: callReason!,
@@ -1675,18 +1619,7 @@ class ChatViewState extends State<ChatView> {
               showTool(null);
               fire(call());
             } : null,
-            sim: () => showTool('sim'),
             close: () => showTool(null),
-          ),
-        if (tool == 'sim' && simAvailable)
-          SimTools(
-            contact!,
-            callReason != null ? '' : smsPending?.text ?? text.text,
-            () => showTool(null),
-            key: ObjectKey(contact),
-            core: widget.simCore ?? api.core,
-            pending: smsPending,
-            callReason: callReason,
           ),
         if (tiny != null)
           RSheet(
@@ -1721,20 +1654,6 @@ class ChatViewState extends State<ChatView> {
             dismiss: () => showTool(null),
             pickMedia: () {},
             sendPoint: (point) => fire(sendPoint(point)),
-          ),
-        if (_card case final card?)
-          RSheet(
-            onDismiss: _dismissComposer,
-            children: [
-              RSheetTitle(t('sharePerson')),
-              RSheetText(t('confirmPerson', {'name': name})),
-              Text(card.name, style: rs(context, RipploText.sheetTitle)),
-              Text(card.number, textDirection: TextDirection.ltr,
-                  style: rs(context, RipploText.body, c.text2)),
-              RBtn(text: t('send'), onTap: _sendingCard ? null : () => fire(_shareCard(card))),
-              RBtn(text: t('cancel'), kind: RBtnKind.ghost,
-                  onTap: _sendingCard ? null : _dismissComposer),
-            ],
           ),
       ],
     ));
@@ -1799,21 +1718,6 @@ class ChatViewState extends State<ChatView> {
             Expanded(
               child: Align(alignment: Alignment.centerLeft, child: who),
             ),
-            if (simAvailable)
-              Pressable(
-                label: t('simTools'),
-                onTap: () => showTool('sim'),
-                builder: (_, _) => SizedBox(
-                  width: 42,
-                  height: 44,
-                  child: Center(
-                    child: Text(
-                      'SIM',
-                      style: _s(context, 12, c.accent, w: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ),
             RIconBtn(
               icon: LucideIcons.search,
               size: 20,
@@ -2144,9 +2048,9 @@ class ChatViewState extends State<ChatView> {
     final restHere = offsetId == m.id && offsetRest;
     final status = m.status;
     final Widget? below;
-    if (out && m['deliveryRoute']=='sms') {
+    if (out && m.externalCopy) {
       below = Padding(padding:const EdgeInsets.symmetric(horizontal:4,vertical:3),
-        child:Text(t('status_${m.status}'),style:_s(context,11,c.text2)));
+        child: Text(t('archivedCopy'), style: _s(context, 11, c.text2)));
     } else if (out && m.awaitingRelay) {
       below = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
@@ -2179,31 +2083,6 @@ class ChatViewState extends State<ChatView> {
                   ),
                 ),
               ),
-              if (canCopySms(m))
-                Pressable(
-                  label: t('simShortcut'),
-                  radius: kRadiusPill,
-                  onTap: () {
-                    if (!canCopySms(m)) return;
-                    smsPending = m;
-                    showTool('sim');
-                  },
-                  builder: (_, pressed) => Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 12,
-                    ),
-                    child: Text(
-                      'SMS',
-                      style: _s(
-                        context,
-                        13,
-                        pressed ? c.text2 : c.accent,
-                        w: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
               Pressable(
                 label: t('retry'),
                 radius: kRadiusPill,
@@ -2596,8 +2475,6 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     }
-    final card = m.att == null ? SharedPhone.parse(m.text) : null;
-    if (card != null) kids.add(PhoneBubble(card, fg));
     final point = m.att == null ? ChatPoint.parse(m.text) : null;
     if (point != null) {
       kids.add(
@@ -2618,7 +2495,7 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     }
-    final txt = card == null && point == null && !symbol && pixels == null ? m.text : null;
+    final txt = point == null && !symbol && pixels == null ? m.text : null;
     final linked = txt != null && ChatLink.scan(txt).isNotEmpty;
     if (linked) {
       kids.add(LinkedMessage(txt, fg, key: ValueKey(m.id),
@@ -2645,7 +2522,7 @@ class ChatViewState extends State<ChatView> {
         style: _s(context, 11, fg),
       ),
     ];
-    if (m.from == 'me' && !m.unsent) {
+    if (m.from == 'me' && !m.unsent && !m.externalCopy) {
       final progress = m.progress;
       if (m.status == 'sending' && m.att != null && progress != null && progress < 1) {
         kids.add(Text(' ${(progress * 100).floor()}%', style: _s(context, 11, fg)));
@@ -2960,7 +2837,6 @@ class ChatViewState extends State<ChatView> {
                   fire(pickDocument());
                 }
               },
-              contact: () => fire(_pickCard()),
               location: () => showTool('location'),
               tiny: isGroup || mediaLocked ? null : () {
                 _closePanel();

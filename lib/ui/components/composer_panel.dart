@@ -18,7 +18,6 @@ enum ComposerIcon {
   plus,
   gallery,
   file,
-  contact,
   location,
   send,
 }
@@ -117,14 +116,13 @@ class ComposerPanel extends StatefulWidget {
     super.key,
     required this.gallery,
     required this.file,
-    required this.contact,
     required this.location,
     required this.video,
     required this.recent,
     this.tiny,
     required this.height,
   });
-  final VoidCallback gallery, file, contact, location, video;
+  final VoidCallback gallery, file, location, video;
   final VoidCallback? tiny;
   final void Function(int id, bool video) recent;
   final double height;
@@ -225,7 +223,6 @@ class _ComposerPanelState extends State<ComposerPanel>
     final entries = [
       (ComposerIcon.gallery, 'attach', widget.gallery),
       (ComposerIcon.file, 'documentPick', widget.file),
-      (ComposerIcon.contact, 'sharePerson', widget.contact),
       (ComposerIcon.location, 'location', widget.location),
     ];
     Widget action(ComposerIcon icon, String label, VoidCallback run) =>

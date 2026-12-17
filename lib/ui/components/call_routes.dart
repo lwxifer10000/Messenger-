@@ -11,13 +11,12 @@ class CallRoutes extends StatelessWidget {
     required this.profile,
     required this.reconnect,
     required this.call,
-    required this.sim,
     required this.close,
     required this.reason,
   });
 
   final CallAccess? access;
-  final VoidCallback configure, profile, reconnect, sim, close;
+  final VoidCallback configure, profile, reconnect, close;
   final VoidCallback? call;
   final String reason;
 
@@ -71,7 +70,6 @@ class CallRoutes extends StatelessWidget {
           ),
           if (ready) RBtn(text: t('callAction'), block: true, onTap: call),
         ],
-        RBtn(text: t('callChooseSim'), kind: RBtnKind.ghost, onTap: sim),
         RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: close),
       ],
     );

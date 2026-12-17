@@ -1,0 +1,86 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/data/app_database.dart';
+
+import 'core_msgs_test.dart' show FakeMesh, nodes;
+
+class _Device extends FakeMesh {
+  final key = Uint8List(32);
+
+  @override
+  Future<({Uint8List key, bool insecure})> getDbKey() async =>
+      (key: key, insecure: false);
+}
+
+void main() {
+  test(
+    'opening a previous profile removes only retired associations',
+    () async {
+      nodes.clear();
+      final device = _Device();
+      final store = MemoryRawStore();
+      Core open() => Core(mesh: device, raw: store, notifier: (_) {});
+      final original = open();
+      await original.init();
+      await original.createProfile('Ana');
+      for (final id in ['number', 'both', 'option', 'plain']) {
+        await original.db.put('contacts', id, {
+          'id': id,
+          'name': 'Mara',
+          'verification': 'qr',
+          if (id == 'number' || id == 'both') 'simNumber': '+40700000000',
+          if (id == 'option' || id == 'both') 'smsFallback': 2,
+        });
+      }
+      await original.db.putMsg({
+        'chatId': 'both',
+        'id': 'copy',
+        'from': 'me',
+        'ts': 123,
+        'text': 'Original',
+        'status': 'smsSubmitted',
+        'deliveryRoute': 'sms',
+        'undelivered': ['both'],
+      });
+      await original.close();
+      for (var start = 0; start < 2; start++) {
+        final current = open();
+        await current.init();
+        for (final id in ['number', 'both', 'option', 'plain']) {
+          final saved = await current.db.get('contacts', id) as Map;
+          final contact = current.state.contact(id)!;
+          for (final row in [saved, contact]) {
+            expect(row.containsKey('simNumber'), isFalse);
+            expect(row.containsKey('smsFallback'), isFalse);
+            expect(row['name'], 'Mara');
+            expect(row['verification'], 'qr');
+          }
+        }
+        final copy = (await current.loadMessages('both')).single;
+        expect(copy.text, 'Original');
+        expect(copy.externalCopy, isTrue);
+        expect(copy.waiting, isFalse);
+        expect(current.state.outbox, isEmpty);
+        expect(await current.db.pendingMessages(), isEmpty);
+        await current.close();
+      }
+    },
+  );
+
+  test(
+    'an interrupted legacy dispatch cannot re-enter the encrypted queue',
+    () {
+      expect(
+        Db.isPendingMessage({
+          'from': 'me',
+          'status': 'failed',
+          'undelivered': ['peer'],
+          'deliveryRoute': 'sms',
+        }),
+        isFalse,
+      );
+    },
+  );
+}
