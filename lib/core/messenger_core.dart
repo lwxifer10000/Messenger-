@@ -313,6 +313,16 @@ abstract class _Base {
           rtc.active(id) ||
           canInviteRtc(id),
       onStall: (id) => internet.switchCallRelay(id),
+      checkVideoPath: (id, node) {
+        final n = callLink(id, node);
+        if (n != null && mesh.isNative && Platform.isAndroid) {
+          fire(AndroidCallCamera.checkVideoPath(
+            n.node,
+            discover: isCallBluetooth(n.medium) &&
+                this.state.call?['videoProblem'] == 'callVideoChecking',
+          ));
+        }
+      },
       sendVideo: (id, bytes, node) async {
         final n = callLink(id, node);
         if (rtc._carriesMedia(id)) return rtc._send(id, bytes);
@@ -992,6 +1002,8 @@ abstract class _Base {
     await dbOrNull?.close();
   }
 
+  final _neighborSamples = Expando<Object>();
+
   void onNeighbor(Map<String, Object?> e) {
     final node = e['node'] as String;
     final up = e['up'] == true;
@@ -1031,7 +1043,7 @@ abstract class _Base {
         n['name'] = e['name'] as String? ?? '';
       }
       n['kbps'] = kbps;
-      n['rttMs'] = rttMs;
+      if (changed || rttMs is num) n['rttMs'] = rttMs;
       if (!truthy(n['card']) &&
           !bridges.contains(node) &&
           now() - (askedAt[node] ?? 0) > 5000) {
@@ -1057,6 +1069,8 @@ abstract class _Base {
       fire(flushPendingLogs());
     }
     final snapshot = state.neighbors.firstWhere((n) => n.node == node);
+    final sample = Object();
+    _neighborSamples[snapshot] = sample;
     fire(
       mesh.getNeighbors().then<void>((all) {
         Map<String, Object?>? fresh;
@@ -1068,9 +1082,11 @@ abstract class _Base {
         if (fresh?['links'] != null &&
             cur != null &&
             identical(cur, snapshot) &&
+            identical(_neighborSamples[cur], sample) &&
             cur.medium == medium &&
             fresh?['medium'] == medium) {
           cur['links'] = fresh!['links'];
+          if (fresh['kbps'] is num) cur['kbps'] = fresh['kbps'];
           if (fresh['rttMs'] is num) cur['rttMs'] = fresh['rttMs'];
           if (fresh['name'] is String) cur['name'] = fresh['name'];
         }

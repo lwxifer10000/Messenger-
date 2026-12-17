@@ -462,12 +462,44 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     private val pingRandom = SecureRandom()
 
-    private fun sendPing(link: Link) {
+    private var videoScanAt = 0L
+
+    fun checkVideoPath(node: String, discover: Boolean) {
+        if (!running || loraOnly) return
+        sched.execute {
+            if (running && !loraOnly) {
+                val paths = sortedLinks(node)
+                for (link in paths) sendPing(link, videoCheck = true)
+                // Reuse LAN discovery only on an explicit request over Bluetooth.
+                // Leave the voice connection in place and respect forced transports.
+                if (discover && forceNode == null && paths.isNotEmpty() &&
+                    paths.all { it.medium == "ble" || it.medium == "l2cap" }) {
+                    val now = System.nanoTime()
+                    val scan = synchronized(lock) {
+                        if (videoScanAt != 0L && now - videoScanAt < 20_000_000_000L) false
+                        else {
+                            videoScanAt = now
+                            true
+                        }
+                    }
+                    if (scan) transports.toList().firstOrNull { it is LanTransport }?.rescanNow()
+                }
+            }
+        }
+    }
+
+    private fun sendPing(link: Link, videoCheck: Boolean = false): Unit = synchronized(link) {
         if (link.medium == "lora") return
         if (link.node == null || !link.alive.get()) return
         val now = System.nanoTime()
         val slow = link.medium == "ble" || link.medium == "l2cap" || link.note.contains("coded")
-        val filler = if (slow || power.idleProfile() != IdleProfile.NORMAL) 0 else VideoProbe.filler(
+        if (videoCheck) {
+            if (slow || !VideoProbe.canCheck(link.medium, now, link.probeAt, link.pingStartNanos)) return
+        } else if (link.pingStartNanos != 0L && now - link.pingStartNanos <= QUIET_NANOS) {
+            return // An on-demand check raced the periodic tick.
+        }
+        val filler = if (videoCheck) 16384
+        else if (slow || power.idleProfile() != IdleProfile.NORMAL) 0 else VideoProbe.filler(
             now, link.lastVideoNanos, link.kbps, link.probeAt == 0L || now - link.probeAt > PROBE_NANOS
         )
         val probe = filler > 0
@@ -480,18 +512,20 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         link.pingProbe = probe
         if (probe) link.probeAt = now
         link.pingStartNanos = now
-        link.send(p.encode())
+        if (!link.send(p.encode())) link.pingStartNanos = 0L
     }
 
     private fun onPong(link: Link, p: Packet) {
         val node = link.node
-        if (node == null || p.payload.size < 8 || link.pingStartNanos == 0L) return
-        if (ByteBuffer.wrap(p.payload).long != link.pingNonce) return
-        val ms = maxOf(1L, (System.nanoTime() - link.pingStartNanos) / 1000000L)
-        link.pingStartNanos = 0
-        link.rttMs = ms
-        if (!link.pingProbe) return
-        link.kbps = maxOf(1L, link.pingBits / ms)
+        if (node == null || p.payload.size < 8) return
+        synchronized(link) {
+            if (link.pingStartNanos == 0L || ByteBuffer.wrap(p.payload).long != link.pingNonce) return
+            val ms = maxOf(1L, (System.nanoTime() - link.pingStartNanos) / 1000000L)
+            link.pingStartNanos = 0
+            link.rttMs = ms
+            if (!link.pingProbe) return
+            link.kbps = maxOf(1L, link.pingBits / ms)
+        }
         emitBest(node)
     }
 

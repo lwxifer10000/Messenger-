@@ -95,6 +95,7 @@ class _Phone {
       newAudio: () async => voice,
       hasNeighbor: (_, _) => path != null,
       path: (_, _) => path,
+      checkVideoPath: (peer, node) => checks.add((peer, node)),
       sendMedia: (_, packet, _) {
         if (!writable) return false;
         sent.add(packet);
@@ -110,6 +111,7 @@ class _Phone {
     );
   }
   bool writable = true;
+  final checks = <(String, String?)>[];
   CallPath? path = _fast;
   late Calls calls;
   final state = RipploState();
@@ -166,6 +168,213 @@ void main() {
     b.calls.hangup();
     await tester.pump(const Duration(seconds: 6));
   }
+
+  const staleWifi = (medium: 'lan', kbps: 87, rttMs: 1500);
+
+  testWidgets('camera button shows the local route and cancels a Wi-Fi check', (
+    tester,
+  ) async {
+    a.path = staleWifi;
+    await a.connect(b);
+    await pumpScreen(
+      tester,
+      CallOverlay(
+        state: a.state,
+        video: a.calls.video,
+        onKeepAwake: (_) {},
+        onRing: (_) {},
+      ),
+      theme: Brightness.dark,
+      settle: false,
+    );
+    tester.view.physicalSize = const Size(640, 1300);
+    await tester.pump();
+    expect(find.textContaining('Wi-Fi LAN'), findsOneWidget);
+    expect(find.textContaining('12 kbps'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel(t('callCameraOn')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(t('callVideoChecking')), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel(t('callCancelCheck')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(t('callVideoChecking')), findsNothing);
+    expect(find.bySemanticsLabel(t('callCameraOn')), findsOneWidget);
+    expect(a.camera.starts, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await end(tester);
+  });
+
+  testWidgets('12 kbps audio on stale Wi-Fi starts video from one tap', (
+    tester,
+  ) async {
+    a.path = b.path = staleWifi;
+    await a.connect(b);
+    final video = a.calls.video!;
+    final start = a.state.call!.startedAt;
+    expect(a.voice.rate, 12000);
+    expect(a.checks.single.$1, 'b');
+    expect(b.checks.single.$1, 'a');
+    await tick(tester, 20);
+    video.toggle();
+    expect(a.checks.length, 3);
+    expect(a.state.call!['videoProblem'], 'callVideoChecking');
+    expect(a.camera.starts, isEmpty);
+    a.path = b.path = _hd;
+    await tick(tester);
+    expect(a.camera.starts, [true]);
+    expect(a.camera.levels.first, 1);
+    expect(a.state.call!['videoProblem'], isNull);
+    expect(a.state.call!['cameraOn'], true);
+    await b.calls.onMedia(a.sent.first, 'a');
+    expect(b.calls.video!.remote.value, _image);
+    expect(b.camera.starts, isEmpty);
+    await tick(tester, 2);
+    expect(video.captureLevel, 3);
+    expect(a.camera.starts.length, 1);
+    expect(a.state.call!.startedAt, start);
+    await end(tester);
+  });
+
+  testWidgets('recent voice unlocks a paced Wi-Fi preview on both phones', (
+    tester,
+  ) async {
+    a.path = b.path = (medium: 'wifi-direct', kbps: 261, rttMs: 502);
+    await a.connect(b);
+    a.calls.video!.toggle();
+    expect(a.camera.starts, isEmpty);
+    a.voice.speak();
+    b.voice.speak();
+    await tester.pump();
+    final bad = Uint8List.fromList(b.sent.first)..last ^= 1;
+    await a.calls.onMedia(bad, 'b');
+    await tick(tester);
+    expect(a.camera.starts, isEmpty);
+    await a.calls.onMedia(b.sent.single, 'b');
+    await b.calls.onMedia(a.sent.single, 'a');
+    await tick(tester);
+    expect(a.camera.levels, [1]);
+    await b.calls.onMedia(a.sent.last, 'a');
+    expect(b.calls.video!.remote.value, _image);
+    expect(a.voice.played, 1);
+    expect(b.voice.played, 1);
+    expect(a.voice.rate, 12000);
+    expect(a.state.call!['callMedium'], 'wifi-direct');
+    await end(tester);
+  });
+
+  testWidgets('Wi-Fi packet loss lowers video before stopping capture', (
+    tester,
+  ) async {
+    await a.connect(b);
+    final video = a.calls.video!..toggle();
+    await tester.pump();
+    b.voice.speak();
+    await tester.pump();
+    await a.calls.onMedia(b.sent.single, 'b');
+    for (var batch = 0; batch < 2; batch++) {
+      for (var i = 0; i < 3; i++) {
+        b.voice.speak();
+        await tester.pump();
+      }
+      await a.calls.onMedia(b.sent.last, 'b');
+      await tick(tester);
+      expect(video.level, batch == 0 ? 1 : 0);
+      expect(a.camera.stops, batch);
+    }
+    expect(a.state.call!['videoProblem'], 'callVideoWeakWifi');
+    expect(a.voice.stopped, isFalse);
+    await tick(tester, 5);
+    expect(a.camera.starts.length, 1);
+    await end(tester);
+  });
+
+  testWidgets(
+    'Wi-Fi recovery cannot open a cancelled camera or bypass consent',
+    (tester) async {
+      a.path = staleWifi;
+      await a.connect(b);
+      final video = a.calls.video!;
+      video.toggle();
+      await tick(tester, 2);
+      video.toggle();
+      a.path = _fast;
+      await tick(tester, 3);
+      expect(a.state.call!['cameraPending'], false);
+      expect(a.camera.starts, isEmpty);
+      a.path = staleWifi;
+      await tick(tester);
+      video.toggle();
+      a.camera.allowed = false;
+      a.path = _fast;
+      await tick(tester);
+      expect(a.state.call!['videoProblem'], 'callVideoPermission');
+      expect(a.camera.starts, isEmpty);
+      await end(tester);
+    },
+  );
+
+  for (final link in [staleWifi, _ble]) {
+    testWidgets('bounded video request on ${link.medium} leaves only audio', (
+      tester,
+    ) async {
+      a.path = link;
+      await a.connect(b);
+      a.calls.video!.toggle();
+      await tick(tester, 9);
+      expect(a.state.call!['cameraPending'], false);
+      expect(
+        a.state.call!['videoProblem'],
+        link == _ble ? 'callVideoBluetooth' : 'callVideoWeakWifi',
+      );
+      expect(a.checks.length, lessThanOrEqualTo(4));
+      expect(a.voice.stopped, isFalse);
+      expect(a.sent, isEmpty);
+      a.path = _fast;
+      await tick(tester, 5);
+      expect(a.state.call!['videoProblem'], isNull);
+      expect(a.camera.starts, isEmpty);
+      await end(tester);
+    });
+  }
+
+  testWidgets(
+    'Bluetooth waits for a verified Wi-Fi path before sending video',
+    (tester) async {
+      a.path = _ble;
+      await a.connect(b);
+      a.calls.video!.toggle();
+      await tick(tester, 6);
+      expect(a.state.call!['callMedium'], 'ble');
+      expect(a.sent, isEmpty);
+      expect(a.camera.starts, isEmpty);
+      a.path = _fast;
+      await tick(tester);
+      expect(a.state.call!['callMedium'], 'lan');
+      expect(a.camera.starts, [true]);
+      expect(a.sent.single.first, videoTag);
+      await end(tester);
+    },
+  );
+
+  testWidgets('hangup or audio-only mode cancels an outstanding check', (
+    tester,
+  ) async {
+    a.path = b.path = staleWifi;
+    await a.connect(b);
+    a.calls.video!.toggle();
+    b.calls.video!.toggle();
+    b.calls.video!.dismissVideo();
+    a.calls.hangup();
+    a.path = b.path = _hd;
+    await tick(tester, 10);
+    expect(a.state.call, isNull);
+    expect(b.state.call!['cameraPending'], false);
+    expect(a.camera.starts, isEmpty);
+    expect(b.camera.starts, isEmpty);
+    await end(tester);
+  });
 
   for (final legacy in [true, false]) {
     testWidgets('adaptive FPS requires two capable peers, legacy=$legacy', (

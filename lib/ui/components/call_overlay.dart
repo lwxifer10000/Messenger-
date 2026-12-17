@@ -435,13 +435,20 @@ class _CallOverlayState extends State<CallOverlay> {
       final grey = rs(context, body.copyWith(fontSize: 16), rc.text2);
       final recovery = _recoveryLabel(c);
       final mqtt = c['mqttCall'] == true || c['relayOffer'] == true;
+      final localRoute = switch (c['callMedium']) {
+        'lan' => 'Wi-Fi LAN',
+        'wifi-direct' => 'Wi-Fi Direct',
+        'wifi-aware' => 'Wi-Fi Aware',
+        'l2cap' || 'ble' => 'Bluetooth',
+        _ => null,
+      };
       final route = c['simplexCall'] == true
           ? 'SimpleX · WebRTC'
           : switch (c['internetPath']) {
               'mobile' =>
                 mqtt ? "MQTT · ${t('routeMobile')}" : t('routeMobile'),
               'internet' => mqtt ? 'MQTT' : t('callInternet'),
-              _ => null,
+              _ => localRoute,
             };
       final raw = c.stats;
       final stats = raw == null
@@ -475,6 +482,7 @@ class _CallOverlayState extends State<CallOverlay> {
       if (video != null) {
         final cameraOn = c['cameraOn'] == true;
         final requested = cameraOn || c['cameraPending'] == true;
+        final checking = c['videoProblem'] == 'callVideoChecking';
         final warning = c['reconnecting'] == true
             ? recovery
             : c['videoProblem'] as String? ??
@@ -729,16 +737,22 @@ class _CallOverlayState extends State<CallOverlay> {
                           if (c['speaker'] is bool) _speaker(c),
                           _round(
                             context,
-                            icon: _cameraIcon,
+                            icon: checking
+                                ? LucideIcons.refreshCw
+                                : _cameraIcon,
                             size: 26,
                             bg: requested ? rc.accent : rc.surface2,
                             fg: requested
                                 ? rc.bg
-                                : c['videoLevel'] == 0
+                                : c['videoLevel'] == 0 && localRoute == null
                                 ? rc.text2
                                 : rc.text,
                             label: t(
-                              requested ? 'callCameraOff' : 'callCameraOn',
+                              checking
+                                  ? 'callCancelCheck'
+                                  : requested
+                                  ? 'callCameraOff'
+                                  : 'callCameraOn',
                             ),
                             toggled: requested,
                             onTap: video.toggle,

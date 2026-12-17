@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VideoProbeTest {
+    @Test fun startupCanRecheckWifiWithoutOpeningACamera() {
+        val now = 15_000_000_000L
+        for (medium in listOf("lan", "wifi-direct", "wifi-aware")) {
+            assertTrue(VideoProbe.canCheck(medium, now, 0, 0))
+            assertTrue(VideoProbe.canCheck(medium, now, now - 2_000_000_000L, 0))
+            assertFalse(VideoProbe.canCheck(medium, now, now - 1_999_999_999L, 0))
+        }
+        for (medium in listOf("ble", "l2cap", "lora", "mobile", "")) {
+            assertFalse(VideoProbe.canCheck(medium, now, 0, 0))
+        }
+    }
+
+    @Test fun lostProbeCanBeReplacedButFreshPingIsNotOverwritten() {
+        val now = 12_000_000_000L
+        assertFalse(VideoProbe.canCheck("lan", now, 0, now - 200_000_000L))
+        assertTrue(VideoProbe.canCheck("lan", now, 0, now - 2_000_000_000L))
+        assertFalse(VideoProbe.canCheck("lan", now, now - 500_000_000L, now - 2_000_000_000L))
+    }
+
     @Test fun activeCameraRechecksEvenWhenNormalProbeIsNotDue() {
         val now = 12_000_000_000L
         assertEquals(0, VideoProbe.filler(now, 0, 1000, false))

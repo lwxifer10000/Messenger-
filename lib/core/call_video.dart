@@ -16,6 +16,17 @@ typedef CallPath = ({String medium, int kbps, int rttMs});
 bool isInternetCall(CallPath? path) =>
     path?.medium == 'mobile' || path?.medium == 'internet';
 
+bool isCallWifi(String? medium) =>
+    medium == 'lan' || medium == 'wifi-aware' || medium == 'wifi-direct';
+
+bool isCallBluetooth(String? medium) => medium == 'ble' || medium == 'l2cap';
+
+const videoRouteErrors = {
+  'callVideoNetwork',
+  'callVideoBluetooth',
+  'callVideoWeakWifi',
+};
+
 // Pacing ceilings, not speed measurements. Promote in two stages and
 // leave 45% of each ceiling for voice, protocol overhead and other traffic.
 const relayHdBudget = 8000;
@@ -46,7 +57,7 @@ int relayVideoBudget(int rttMs) => switch (rttMs) {
     if (path.rttMs > VideoStability.maxRtt) return (bitrate: 32000, level: 2);
     return (bitrate: path.rttMs == 0 ? 40000 : 48000, level: 2);
   }
-  final wifi = const {'lan', 'wifi-aware', 'wifi-direct'}.contains(path.medium);
+  final wifi = isCallWifi(path.medium);
   final speed = path.kbps;
   if (path.medium == 'ble' || path.rttMs >= 350 || speed > 0 && speed < 100) {
     return (bitrate: 12000, level: 0);
@@ -132,6 +143,22 @@ class AndroidCallCamera implements CallCamera {
 
   static const _channel = MethodChannel('messenger/callVideo');
 
+  static Future<void> checkVideoPath(
+    String node, {
+    required bool discover,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('checkVideoPath', {
+        'node': node,
+        'discover': discover,
+      });
+    } on PlatformException {
+      // The next ordinary neighbor event can still restore the route.
+    } on MissingPluginException {
+      // Older hosts do not implement on-demand probes.
+    }
+  }
+
   @override
   Future<bool> permission() async =>
       await _channel.invokeMethod<bool>('permission') == true;
@@ -188,6 +215,7 @@ class CallVideo {
     this.internet,
     this.rttMs,
     this.waitForHandover,
+    this.checkPath,
     this.avc = false,
     this.adaptiveFps = false,
     this.medium,
@@ -262,6 +290,7 @@ class CallVideo {
   final String? Function()? internet;
   final int Function()? rttMs;
   final bool Function()? waitForHandover;
+  final void Function()? checkPath;
 
   final int Function() speed;
   bool _economy = false;
@@ -303,6 +332,37 @@ class CallVideo {
   bool get front => _front;
   bool _closed = false;
   bool _requested = false;
+  Timer? _waitingForPath;
+  int _checkStartedAt = 0;
+  int? _lastCheck;
+
+  bool get _localLink =>
+      isCallWifi(medium?.call()) || isCallBluetooth(medium?.call());
+
+  String get _routeError {
+    final link = medium?.call();
+    if (isCallBluetooth(link)) return 'callVideoBluetooth';
+    if (isCallWifi(link)) return 'callVideoWeakWifi';
+    return 'callVideoNetwork';
+  }
+
+  // Both ends need a usable path, even if only one person turns on video.
+  void _probe(int now, {bool tapped = false}) {
+    if (_closed || checkPath == null || !_localLink) return;
+    // Leave a full tick to use the result. A probe racing the timeout can
+    // otherwise trigger needless discovery just as the request expires.
+    if (_waitingForPath != null && now - _checkStartedAt >= 8000) return;
+    final last = _lastCheck;
+    final gap = tapped
+        ? 2000
+        : _waitingForPath != null
+        ? 3000
+        : 12000;
+    final discover = tapped && isCallBluetooth(medium?.call());
+    if (!discover && last != null && now >= last && now - last < gap) return;
+    _lastCheck = now;
+    checkPath!();
+  }
 
   bool _audioOnly = false;
   int _lastHold = 0;
@@ -411,8 +471,17 @@ class CallVideo {
     }
     level = quality;
     if (level > 0) _releaseHandover();
-    if (level == 0 && _requested && _handover == null) {
-      stop(problem: 'callVideoNetwork');
+    if (level == 0 && _handover == null) _probe(now);
+    if (_waitingForPath != null) {
+      if (level > 0 && pathLevel() > 0 && isCallWifi(medium?.call())) {
+        _waitingForPath!.cancel();
+        _waitingForPath = null;
+        js.fire(_open(generation));
+      } else if (!_localLink) {
+        stop(problem: _routeError);
+      }
+    } else if (level == 0 && _requested && _handover == null) {
+      stop(problem: _routeError);
     }
     if (level == 0 || js.now() - _lastRx >= 3000) _clearRemote();
   }
@@ -558,12 +627,28 @@ class CallVideo {
 
   Future<void> _start() async {
     if (_closed || _audioOnly) return;
-    if (level == 0 || pathLevel() == 0) {
-      update({'videoProblem': 'callVideoNetwork'});
-      return;
-    }
     final token = ++generation;
     _requested = true;
+    if (level == 0 || pathLevel() == 0) {
+      if (!_localLink || checkPath == null) {
+        stop(problem: _routeError);
+        return;
+      }
+      // Only a fresh, explicit tap may wait for a route. Never leave an
+      // unattended camera request behind when audio continues on its own.
+      _checkStartedAt = js.now();
+      _waitingForPath = Timer(const Duration(seconds: 9), () {
+        if (token == generation) stop(problem: _routeError);
+      });
+      update({'cameraPending': true, 'videoProblem': 'callVideoChecking'});
+      _probe(_checkStartedAt, tapped: true);
+      return;
+    }
+    await _open(token);
+  }
+
+  Future<void> _open(int token) async {
+    if (_closed || _audioOnly || token != generation) return;
     update({'cameraPending': true, 'videoProblem': null});
     try {
       final allowed = await camera.permission();
@@ -573,7 +658,7 @@ class CallVideo {
         return;
       }
       if (pathLevel() == 0) {
-        stop(problem: 'callVideoNetwork');
+        stop(problem: _routeError);
         return;
       }
       _enabled = true;
@@ -604,7 +689,7 @@ class CallVideo {
             suspendForHandover();
             continue;
           }
-          stop(problem: 'callVideoNetwork');
+          stop(problem: _routeError);
           return;
         }
         if (_useSurface) {
@@ -622,6 +707,8 @@ class CallVideo {
               _economy ? kbps.clamp(1, 600) : kbps,
               rttMs?.call() ?? 0,
             );
+          } else if (quality == 1 && kbps > 0 && kbps < 600) {
+            target = (200 * kbps * 0.55 / 8).floor().clamp(3000, 8000);
           } else if (quality == 3 && kbps >= 8000 && kbps < 12000) {
             // Aim for 15 fps at the lower end of local HD. Faster Wi-Fi
             // keeps the full camera quality range and frame-size pacing.
@@ -683,6 +770,8 @@ class CallVideo {
 
   void stop({String? problem}) {
     if (!_requested) return;
+    _waitingForPath?.cancel();
+    _waitingForPath = null;
     _requested = false;
     _auto.reset();
     _busyWriter = false;

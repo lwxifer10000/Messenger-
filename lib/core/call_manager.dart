@@ -70,6 +70,7 @@ class _Call {
   int lost = 0;
   int received = 0;
   int slowTicks = 0;
+  int severeLoss = 0;
   int stable = 0;
   int bitrate = 0;
   int muteGeneration = 0;
@@ -104,6 +105,7 @@ class Calls {
     this.ensureMic = _noMic,
     this.camera,
     this.sendVideo,
+    this.checkVideoPath,
     this.onStall,
     this.relayAlert,
     this.beforeMedia,
@@ -198,6 +200,7 @@ class Calls {
   final Future<bool> Function(String peer, Uint8List packet, String? node)?
   sendVideo;
   final CallPath? Function(String peer, String? node)? path;
+  final void Function(String peer, String? node)? checkVideoPath;
   CallVideo? get video => _cur?.video;
   final _recentOffers = <String, int>{};
 
@@ -304,6 +307,13 @@ class Calls {
         hd: c.hd,
         avc: c.avc,
         adaptiveFps: c.adaptiveFps,
+        checkPath: checkVideoPath == null
+            ? null
+            : () {
+                if (c.live && identical(_cur, c)) {
+                  checkVideoPath!(c.peer, c.node);
+                }
+              },
         medium: () {
           final link = path?.call(c.peer, c.node);
           return isInternetCall(link)
@@ -377,19 +387,45 @@ class Calls {
       return (bitrate: 16000, level: 1);
     }
     final q = callQuality(route, interrupted || c.slowTicks > 0);
+    // A small Wi-Fi probe includes the whole RTT. Use recent authenticated
+    // audio to allow a paced, low-resolution start even on a marginal sample.
+    // Keep audio priority and stop video for sustained heavy loss.
+    if (q.level == 0 &&
+        !interrupted &&
+        route != null &&
+        isCallWifi(route.medium) &&
+        c.heard &&
+        js.now() - c.lastRx < 1500 &&
+        c.severeLoss < 2 &&
+        route.kbps >= 180 &&
+        route.rttMs < 650) {
+      return (bitrate: q.bitrate, level: 1);
+    }
     if (!c.hd && q.level == 3) return (bitrate: q.bitrate, level: 2);
     return q;
   }
 
   void _adapt(_Call c) {
     final q = _quality(c);
+    final link = path?.call(c.peer, c.node);
+    final route = {
+      'internetPath': isInternetCall(link) ? link!.medium : null,
+      'callMedium': link?.medium,
+      if (q.level > 0 && videoRouteErrors.contains(state.call?['videoProblem']))
+        'videoProblem': null,
+    };
     // Step down immediately. Wait for three healthy samples before stepping up.
     final improving =
         q.bitrate > c.bitrate || (c.video != null && q.level > c.video!.level);
     if (c.bitrate != 0 && improving && ++c.stable < 3) {
       final video = c.video;
-      if (video != null) video.tick(video.level);
-      _set({'internetPath': _internetPath(c)});
+      // Start at the lowest video rate while higher rates wait for stability.
+      if (video != null) {
+        video.tick(
+          video.level == 0 && q.level > 0 ? 1 : min(video.level, q.level),
+        );
+      }
+      _set({...route, if (video != null) 'videoLevel': video.level});
       return;
     }
     c.stable = 0;
@@ -397,13 +433,7 @@ class Calls {
     final audio = c.audio;
     if (audio is AdaptiveAudio) (audio as AdaptiveAudio).setBitrate(q.bitrate);
     c.video?.tick(q.level);
-    _set({
-      'audioRate': q.bitrate,
-      'videoLevel': q.level,
-      'internetPath': _internetPath(c),
-      if (q.level > 0 && state.call?['videoProblem'] == 'callVideoNetwork')
-        'videoProblem': null,
-    });
+    _set({'audioRate': q.bitrate, 'videoLevel': q.level, ...route});
   }
 
   Future<bool> speaker([bool? on]) async {
@@ -466,6 +496,9 @@ class Calls {
     } else if (c.slowTicks > 0) {
       c.slowTicks--;
     }
+    c.severeLoss = c.lost >= 2 && c.lost * 10 >= 3 * (c.received + c.lost)
+        ? c.severeLoss + 1
+        : 0;
     c.lost = c.received = 0;
     _adapt(c);
     // Check capture independently of the remote stream. Both peers may

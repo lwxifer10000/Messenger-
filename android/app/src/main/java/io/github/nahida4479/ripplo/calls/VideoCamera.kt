@@ -109,6 +109,7 @@ internal class VideoCamera(
     messenger: BinaryMessenger,
     textures: io.flutter.view.TextureRegistry,
     private val transmit: (String, ByteArray) -> Boolean,
+    private val checkPath: (String, Boolean) -> Unit,
     private val host: () -> Activity?,
 ) {
     private val channel = MethodChannel(messenger, "messenger/callVideo")
@@ -168,6 +169,11 @@ internal class VideoCamera(
                             permission = result
                             ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.CAMERA), REQUEST)
                         }
+                    }
+                    "checkVideoPath" -> {
+                        val node = call.argument<String>("node")
+                        if (!node.isNullOrEmpty()) checkPath(node, call.argument<Boolean>("discover") == true)
+                        result.success(null)
                     }
                     "sendVideo" -> {
                         val bytes = call.argument<ByteArray>("bytes")
