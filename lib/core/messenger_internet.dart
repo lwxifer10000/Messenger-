@@ -104,6 +104,7 @@ extension _Internet on _Base {
         owner == internet &&
         active() &&
         owner.callReady(id) &&
+        !rtc.owns(id) &&
         identical(contact, contactOf(id)) &&
         canCall(contact);
     var accepted = false;
@@ -186,6 +187,11 @@ extension _Internet on _Base {
       }
       final body = jsonDecode(unutf8(r.plaintext));
       if (body is! Map<String, dynamic>) return;
+      if (smp && body['t'] == 'rtcCall') {
+        await rtc._receive(id, body);
+        accepted = true;
+        return;
+      }
       if (smp && body['t'] == 'smpStandby') {
         fire(mobile._acceptReserve(id, body));
         accepted = true;
@@ -199,6 +205,11 @@ extension _Internet on _Base {
         return;
       }
       if (!_msgWireId(body['id'])) return;
+      if (smp && body['t'] == 'withdrawReceipt') {
+        await _withdrawn(id, body['id'] as String);
+        accepted = true;
+        return;
+      }
       if (smp && body['t'] == 'smpReceipt') {
         await mobile._delivered(id, body['id'] as String);
         accepted = true;
@@ -211,6 +222,14 @@ extension _Internet on _Base {
         await processOpened(r, false);
         accepted =
             enabled() && unsent.contains(local) && !await db.hasMsg(local);
+        if (smp && accepted) {
+          fire(
+            mobile._post(id, {
+              't': 'withdrawReceipt',
+              'id': body['id'],
+            }, lane: lane),
+          );
+        }
         return;
       }
       final text = body['text'];

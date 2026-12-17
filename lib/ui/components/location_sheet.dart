@@ -249,7 +249,7 @@ class _AttachmentSheetState extends State<AttachmentSheet>
         'timeout' => 'gpsTimeout',
         _ => 'gpsUnavailable',
       };
-    } on MissingPluginException {
+    } on Object {
       reason = 'gpsUnavailable';
     }
     if (!mounted || closed) return;
@@ -261,7 +261,12 @@ class _AttachmentSheetState extends State<AttachmentSheet>
   }
 
   Future<void> _paste() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    ClipboardData? data;
+    try {
+      data = await Clipboard.getData(Clipboard.kTextPlain);
+    } on PlatformException {
+      // Access to the clipboard can be denied by the system.
+    }
     if (!mounted || closed || waiting || point != null) return;
     setState(() {
       point = ChatPoint.parse(data?.text, clipboard: true);
@@ -304,34 +309,95 @@ class _AttachmentSheetState extends State<AttachmentSheet>
           ),
         ] else ...[
           if (error != null) RSheetText(t(error!)),
-          if (widget.radioWarning == null)
-            RBtn(
-              text: t('attach'),
-              kind: RBtnKind.ghost,
-              onTap: widget.pickMedia,
-            ),
-          const SizedBox(height: 10),
-          if (widget.pickDocument != null && widget.radioWarning == null) ...[
-            RBtn(
-              text: t('documentPick'),
-              icon: fileIcon,
-              kind: RBtnKind.ghost,
-              onTap: widget.pickDocument,
-            ),
-            const SizedBox(height: 10),
-          ],
-          if (widget.pickTiny != null) ...[
-            RBtn(
-              text: t('meshPhoto'),
-              kind: RBtnKind.ghost,
-              onTap: widget.pickTiny,
-            ),
-            const SizedBox(height: 10),
-          ],
-          RBtn(text: t('sharePoint'), icon: locationPin, onTap: _locate),
-          const SizedBox(height: 10),
-          RBtn(text: t('pastePoint'), kind: RBtnKind.ghost, onTap: _paste),
-          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, box) {
+              final c = context.rc;
+              final actions = [
+                if (widget.radioWarning == null)
+                  (
+                    LucideIcons.picture,
+                    t('attach'),
+                    widget.pickMedia,
+                    c.accent,
+                  ),
+                if (widget.pickDocument != null && widget.radioWarning == null)
+                  (
+                    fileIcon,
+                    t('documentPick'),
+                    widget.pickDocument!,
+                    const Color(0xff9372df),
+                  ),
+                (
+                  locationPin,
+                  t('sharePoint'),
+                  _locate,
+                  const Color(0xff23ae86),
+                ),
+                if (widget.pickTiny != null)
+                  (
+                    LucideIcons.radioTower,
+                    t('meshPhoto'),
+                    widget.pickTiny!,
+                    const Color(0xffdf8f32),
+                  ),
+                (LucideIcons.foldedMap, t('pastePoint'), _paste, c.accent),
+              ];
+              final n = actions.length;
+              final minWidth = MediaQuery.textScalerOf(context).scale(12) > 15
+                  ? 96.0
+                  : 64.0;
+              final cols = (box.maxWidth / minWidth).floor().clamp(1, n);
+              return Wrap(
+                alignment: WrapAlignment.center,
+                runSpacing: 10,
+                children: [
+                  for (final (icon, label, tap, tint) in actions)
+                    SizedBox(
+                      width: box.maxWidth / cols,
+                      child: Pressable(
+                        label: label,
+                        radius: 14,
+                        onTap: tap,
+                        builder: (context, down) => Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 4,
+                            horizontal: 1,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 46,
+                                height: 46,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: tint.withValues(
+                                    alpha: down ? 0.28 : 0.14,
+                                  ),
+                                ),
+                                child: Lucide(icon, size: 22, color: tint),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                label,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: c.text,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 8),
         ],
         RSheetActions(
           children: [

@@ -24,7 +24,9 @@ internal class LinkFrames(private val limit: Long = Link.QUEUE_CAP) {
     fun offer(packet: ByteArray): Boolean = lock.withLock {
         val n = packet.size
         if (closed || bytes + n + 4 > limit) return false
-        val bulk = n > Link.BULK_BYTES && packet[1].toInt() == Packet.DATA
+        val bulk = (n > Link.BULK_BYTES && packet[1].toInt() == Packet.DATA) ||
+            (n > Packet.HEADER && packet[1].toInt() == Packet.APP &&
+                packet[Packet.HEADER] == io.github.nahida4479.ripplo.mesh.DirectFile.TAG)
         val video = n > Packet.HEADER && packet[1].toInt() == Packet.APP && packet[Packet.HEADER].toInt() == 4
         if (video && videoQueued) return false
         if (video) videoQueued = true

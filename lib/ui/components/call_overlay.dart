@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../ui_request_state.dart' show toast;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import '../../core/call_video.dart';
@@ -12,6 +15,61 @@ import '../../mesh/native_mesh_bridge.dart';
 import '../shared_widgets.dart';
 import 'app_icon.dart';
 import '../../util/js_compat.dart' as js;
+
+final callInPip = ValueNotifier<bool>(false);
+const _pipIcon = LucideData('Pip', [
+  7,
+  2,
+  4,
+  20,
+  16,
+  2,
+  2,
+  7,
+  12,
+  11,
+  7,
+  6,
+  1,
+  1,
+]);
+const _speakerIcon = LucideData('Speaker', [
+  0,
+  2,
+  9,
+  1,
+  6,
+  9,
+  1,
+  11,
+  5,
+  1,
+  11,
+  19,
+  1,
+  6,
+  15,
+  1,
+  2,
+  15,
+  5,
+  0,
+  15,
+  9,
+  3,
+  18,
+  12,
+  15,
+  15,
+  0,
+  18,
+  5,
+  3,
+  25,
+  12,
+  18,
+  19,
+]);
 
 class CallOverlay extends StatefulWidget {
   const CallOverlay({
@@ -34,14 +92,182 @@ class CallOverlay extends StatefulWidget {
 class _CallOverlayState extends State<CallOverlay> {
   late final AppLifecycleListener _lifecycle;
   CallVideo? _video;
+  static const _pip = MethodChannel('messenger/callPip');
+  bool _pipSupported = false, _closing = false, _mirror = false;
+  String? _pipId;
+  bool? _pipMute;
+
+  Future<void> _prepare() async {
+    try {
+      final supported = await _pip.invokeMethod<bool>('supported') == true;
+      if (mounted && supported) setState(() => _pipSupported = true);
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted && prefs.getBool('callMirrorFront') == true) {
+        setState(() => _mirror = true);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleMirror() async {
+    setState(() => _mirror = !_mirror);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('callMirrorFront', _mirror);
+  }
+
+  Map<String, Object?> _params(CallInfo c) => {
+    'id': c.id,
+    'muted': c.muted,
+    'mic': t(c.muted ? 'callUnmute' : 'callMute'),
+    'end': t('callEnd'),
+  };
+
+  void _leave() {
+    _pipId = null;
+    _closing = false;
+    callInPip.value = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _enter(CallInfo call) async {
+    if (_state.lockedCall || _pipId != null || call.id == null) return;
+    _pipId = call.id;
+    _pipMute = call.muted;
+    callInPip.value = true;
+    setState(() {});
+    // Draw the private compact content before Android captures the transition.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    if (_state.call?.id != call.id || _state.call?.status != 'active') {
+      _leave();
+      return;
+    }
+    try {
+      if (await _pip.invokeMethod<bool>('enter', _params(call)) == true) return;
+    } catch (_) {}
+    if (mounted) {
+      _leave();
+      toast(t('callPipError'));
+    }
+  }
+
+  Widget _compact(CallInfo? call) {
+    final rc = context.rc;
+    if (call == null || call.id != _pipId || call.status != 'active') {
+      if (!_closing) {
+        _closing = true;
+        js.fire(_pip.invokeMethod<void>('finish', {'id': _pipId}));
+      }
+      return ColoredBox(color: rc.bg);
+    }
+    if (_pipMute != call.muted) {
+      _pipMute = call.muted;
+      js.fire(_pip.invokeMethod<void>('update', _params(call)));
+    }
+    final peer = _state.contact(call.peer);
+    final video = _video;
+    final avatar = Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Avatar(name: peer?.name, photo: peer?.avatar, size: 80),
+      ),
+    );
+    return ColoredBox(
+      color: rc.bg,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (video == null)
+            avatar
+          else
+            ValueListenableBuilder<Uint8List?>(
+              valueListenable: video.remote,
+              builder: (_, frame, _) =>
+                  frame == null ? avatar : _Frame(frame, thumbnail: true),
+            ),
+          Positioned(
+            bottom: 6,
+            left: 6,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xB0000000),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Lucide(
+                      call.muted ? LucideIcons.micOff : LucideIcons.mic,
+                      size: 14,
+                      color: const Color(0xFFFFFFFF),
+                    ),
+                    const SizedBox(width: 4),
+                    _CallClock(
+                      call,
+                      const TextStyle(fontSize: 12, color: Color(0xFFFFFFFF)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (call['cameraOn'] == true)
+            Positioned(
+              top: 6,
+              right: 6,
+              child: Lucide(_cameraIcon, size: 18, color: rc.ok),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _speaker(CallInfo c) => _round(
+    context,
+    icon: _speakerIcon,
+    size: 26,
+    bg: c['speaker'] == true ? context.rc.accent : context.rc.surface2,
+    fg: c['speaker'] == true ? context.rc.bg : context.rc.text,
+    label: t('callSpeaker'),
+    toggled: c['speaker'] == true,
+    onTap: () async {
+      final ok = await api.core.calls.speaker(c['speaker'] != true);
+      if (!ok && mounted && c.id == _state.call?.id) toast(t('callRouteError'));
+    },
+  );
+
+  Widget _miniButton(CallInfo c) =>
+      RIconBtn(icon: _pipIcon, label: t('callPip'), onTap: () => _enter(c));
 
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onPause: () => _video?.stop());
+    _pip.setMethodCallHandler((action) async {
+      if (!mounted || _pipId == null || action.arguments != _pipId) return;
+      if (action.method == 'exit') {
+        _leave();
+        return;
+      }
+      if (_state.call?.id != _pipId || _state.call?.status != 'active') return;
+      switch (action.method) {
+        case 'mute':
+          api.setMuted(true);
+        case 'unmute':
+          api.setMuted(false);
+        case 'end':
+          api.hangUp();
+      }
+    });
+    js.fire(_prepare());
   }
 
   bool _details = false;
+  bool _selfFirst = false;
+  String? _displayCall;
   bool? _ringing;
   bool? _awake;
 
@@ -49,6 +275,13 @@ class _CallOverlayState extends State<CallOverlay> {
 
   @override
   void dispose() {
+    _pip.setMethodCallHandler(null);
+    if (_pipId != null) {
+      js.fire(_pip.invokeMethod<void>('finish', {'id': _pipId}));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => callInPip.value = false,
+      );
+    }
     _lifecycle.dispose();
     _video?.stop();
     _ring(false);
@@ -116,17 +349,25 @@ class _CallOverlayState extends State<CallOverlay> {
       _keepAwake(c != null && c.status != 'ended');
       final incoming = c != null && c.status == 'ringing' && c.dir == 'in';
       _ring(incoming);
+      if (_pipId != null) return _compact(c);
       if (c == null) return const SizedBox.shrink();
+      if (_displayCall != c.id || c['cameraOn'] != true) {
+        _selfFirst = false;
+        _displayCall = c.id;
+      }
+      final mini = _pipSupported && c.status == 'active' && !_state.lockedCall;
       final peer = _state.contact(c.peer);
       final rc = context.rc;
       final pad = MediaQuery.paddingOf(context);
       final body = RipploText.body;
       final grey = rs(context, body.copyWith(fontSize: 16), rc.text2);
-      final route = switch (c['internetPath']) {
-        'mobile' => t('routeMobile'),
-        'internet' => t('callInternet'),
-        _ => null,
-      };
+      final route = c['simplexCall'] == true
+          ? 'SimpleX · WebRTC'
+          : switch (c['internetPath']) {
+              'mobile' => t('routeMobile'),
+              'internet' => t('callInternet'),
+              _ => null,
+            };
       final raw = c.stats;
       final stats = raw == null
           ? null
@@ -236,52 +477,137 @@ class _CallOverlayState extends State<CallOverlay> {
                           builder: (_, remote, _) => Stack(
                             fit: StackFit.expand,
                             children: [
-                              if (remote != null)
-                                _Frame(remote, key: const ValueKey('peer')),
                               ValueListenableBuilder<Uint8List?>(
                                 valueListenable: video.local,
                                 builder: (_, local, _) {
-                                  if (local == null) {
-                                    return remote == null
-                                        ? Center(
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              child: Avatar(
-                                                name: peer?.name,
-                                                photo: peer?.avatar,
-                                                size: 112,
-                                              ),
-                                            ),
-                                          )
-                                        : const SizedBox.shrink();
-                                  }
-                                  if (remote == null) {
-                                    return _Frame(
-                                      local,
-                                      key: const ValueKey('self'),
-                                      source: video,
-                                    );
-                                  }
-                                  return Align(
-                                    alignment: Alignment.bottomRight,
-                                    child: FractionallySizedBox(
-                                      widthFactor: 0.29,
-                                      heightFactor: 0.29,
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(14),
-                                        child: ColoredBox(
-                                          color: rc.surface2,
-                                          child: _Frame(
-                                            local,
-                                            source: video,
-                                            thumbnail: true,
-                                          ),
+                                  if (local == null && remote == null) {
+                                    return Center(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Avatar(
+                                          name: peer?.name,
+                                          photo: peer?.avatar,
+                                          size: 112,
                                         ),
                                       ),
-                                    ),
+                                    );
+                                  }
+                                  Widget feed(bool self, bool small) => _Frame(
+                                    self ? local! : remote!,
+                                    key: ValueKey(self ? 'self' : 'peer'),
+                                    source: self ? video : null,
+                                    mirror: self && _mirror && video.front,
+                                    thumbnail: small,
+                                  );
+                                  final self =
+                                      remote == null ||
+                                      local != null && _selfFirst;
+                                  return Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      feed(self, false),
+                                      if (remote != null && local != null)
+                                        Align(
+                                          alignment: Alignment.bottomRight,
+                                          child: FractionallySizedBox(
+                                            widthFactor: .29,
+                                            heightFactor: .29,
+                                            child: Pressable(
+                                              key: const ValueKey(
+                                                'callThumbnail',
+                                              ),
+                                              label: t(
+                                                self
+                                                    ? 'callShowPeer'
+                                                    : 'callShowSelf',
+                                              ),
+                                              radius: 14,
+                                              onTap: () => setState(
+                                                () => _selfFirst = !self,
+                                              ),
+                                              builder: (_, _) => ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                                child: ColoredBox(
+                                                  color: rc.surface2,
+                                                  child: feed(!self, true),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   );
                                 },
                               ),
+                              if (mini)
+                                Positioned(
+                                  top: 8,
+                                  left: 8,
+                                  child: _miniButton(c),
+                                ),
+                              if (cameraOn && video.camera is CameraRotation)
+                                Positioned(
+                                  left: 8,
+                                  bottom: 8,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: rc.surface2,
+                                      borderRadius: BorderRadius.circular(24),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        RIconBtn(
+                                          label: t('callRotate'),
+                                          child: Text(
+                                            '180°',
+                                            style: grey.copyWith(fontSize: 13),
+                                          ),
+                                          onTap: () =>
+                                              js.fire(video.rotate180()),
+                                        ),
+                                        if (video.front)
+                                          RIconBtn(
+                                            label: t('callMirror'),
+                                            color: _mirror
+                                                ? rc.accent
+                                                : rc.text,
+                                            icon: const LucideData('Mirror', [
+                                              0,
+                                              12,
+                                              3,
+                                              1,
+                                              12,
+                                              21,
+                                              0,
+                                              8,
+                                              6,
+                                              1,
+                                              2,
+                                              18,
+                                              1,
+                                              8,
+                                              18,
+                                              5,
+                                              0,
+                                              16,
+                                              6,
+                                              1,
+                                              22,
+                                              18,
+                                              1,
+                                              16,
+                                              18,
+                                              5,
+                                            ]),
+                                            onTap: () =>
+                                                js.fire(_toggleMirror()),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               if (cameraOn)
                                 Positioned(
                                   top: 8,
@@ -325,6 +651,7 @@ class _CallOverlayState extends State<CallOverlay> {
                             toggled: c.muted,
                             onTap: () => api.setMuted(!c.muted),
                           ),
+                          if (c['speaker'] is bool) _speaker(c),
                           _round(
                             context,
                             icon: _cameraIcon,
@@ -393,6 +720,7 @@ class _CallOverlayState extends State<CallOverlay> {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: gapped(
                       [
+                        if (mini) _miniButton(c),
                         Avatar(
                           name: peer?.name,
                           photo: peer?.avatar,
@@ -485,6 +813,7 @@ class _CallOverlayState extends State<CallOverlay> {
                               ),
                             ]
                           : [
+                              if (c['speaker'] is bool) _speaker(c),
                               _round(
                                 context,
                                 icon: c.muted
@@ -507,7 +836,7 @@ class _CallOverlayState extends State<CallOverlay> {
                                 onTap: () => api.hangUp(),
                               ),
                             ],
-                      40,
+                      c['speaker'] is bool ? 16 : 40,
                     ),
                   ),
               ],
@@ -548,7 +877,9 @@ class _CallClockState extends State<_CallClock> {
   void _schedule(AppLifecycleState? state) {
     _tick?.cancel();
     _tick = null;
-    if (state == null || state == AppLifecycleState.resumed) {
+    if (state == null ||
+        state == AppLifecycleState.resumed ||
+        callInPip.value) {
       _tick = Timer.periodic(
         const Duration(seconds: 1),
         (_) => setState(() {}),
@@ -647,7 +978,14 @@ class _VideoMode extends StatelessWidget {
 // Decode at most one frame at a time without retaining private call images in
 // Flutter's global image cache. Never mirror either camera.
 class _Frame extends StatefulWidget {
-  const _Frame(this.bytes, {super.key, this.source, this.thumbnail = false});
+  const _Frame(
+    this.bytes, {
+    super.key,
+    this.source,
+    this.thumbnail = false,
+    this.mirror = false,
+  });
+  final bool mirror;
   final CallVideo? source;
   final bool thumbnail;
   final Uint8List bytes;
@@ -728,8 +1066,13 @@ class _FrameState extends State<_Frame> {
   }
 
   @override
-  Widget build(BuildContext context) => RotatedBox(
-    quarterTurns: turns,
-    child: RawImage(image: image, fit: BoxFit.contain),
-  );
+  Widget build(BuildContext context) {
+    final upright = RotatedBox(
+      quarterTurns: turns,
+      child: RawImage(image: image, fit: BoxFit.contain),
+    );
+    return widget.mirror && widget.source != null
+        ? Transform.flip(flipX: true, child: upright)
+        : upright;
+  }
 }

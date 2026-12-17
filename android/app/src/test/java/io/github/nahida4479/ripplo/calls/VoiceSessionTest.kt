@@ -39,6 +39,19 @@ class VoiceSessionTest {
         assertTrue(audio.ready(960))
     }
 
+    @Test fun mixerRoundingCannotPreventTheFirstSound() {
+        for (start in listOf(2880, 5760, 11520, 11521, 12288, 16384)) {
+            val cap = VoicePlayout.limit(start)
+            var waiting = 0L
+            while (waiting < start) {
+                assertTrue(VoicePlayout.fits(waiting, 960, cap))
+                waiting += 960
+            }
+            assertFalse(VoicePlayout.fits(cap.toLong(), 960, cap))
+        }
+        assertTrue(VoicePlayout.BUFFER_FRAMES >= 4800)
+    }
+
     @Test fun latencyLimitIncludesTheNextFrame() {
         assertTrue(VoicePlayout.fits(11 * 960L, 960))
         assertFalse(VoicePlayout.fits(12 * 960L, 960))

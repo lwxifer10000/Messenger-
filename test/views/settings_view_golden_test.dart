@@ -99,7 +99,6 @@ void main() {
     'settings-security',
     'settings-updates',
     'settings-about',
-    'settings-contributors',
     'settings-dev',
   ]) {
     for (final theme in Brightness.values) {

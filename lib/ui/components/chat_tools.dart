@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'animated_symbol.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../translations.dart';
@@ -86,6 +87,84 @@ const emojiSets = [
     '🐺',
     '🐰',
   ],
+  [
+    '😜',
+    '🤪',
+    '😝',
+    '😆',
+    '😁',
+    '😃',
+    '😏',
+    '🤭',
+    '🤫',
+    '🤓',
+    '🧐',
+    '😌',
+    '🥺',
+    '😬',
+    '😮',
+    '😲',
+    '😵',
+    '🤯',
+    '😷',
+    '🤒',
+    '🤧',
+    '😤',
+    '😈',
+    '👻',
+  ],
+  [
+    '🎵',
+    '🎶',
+    '🎸',
+    '🎤',
+    '🎧',
+    '🎹',
+    '🎺',
+    '🥁',
+    '🎂',
+    '🎈',
+    '🎊',
+    '🎆',
+    '🎇',
+    '🏆',
+    '⚽',
+    '🏀',
+    '🎯',
+    '🚀',
+    '🌟',
+    '🌈',
+    '💙',
+    '💚',
+    '💛',
+    '💜',
+  ],
+  [
+    '🍉',
+    '🍓',
+    '🍒',
+    '🍎',
+    '🍋',
+    '🍍',
+    '🍇',
+    '🍑',
+    '🍕',
+    '🍔',
+    '🍟',
+    '🍩',
+    '🍫',
+    '☕',
+    '🍺',
+    '🥂',
+    '🐵',
+    '🐣',
+    '🐸',
+    '🐝',
+    '🦋',
+    '🦄',
+    '🐬',
+    '🐳',
+  ],
 ];
 final _symbols = emojiSets.expand((list) => list).toSet();
 bool isChatEmoji(String? value) => _symbols.contains(value);
@@ -120,15 +199,25 @@ class _EmojiSheetState extends State<EmojiSheet> {
     children: [
       const RSheetTitle('Emoji'),
       RSeg<int>(
-        options: const [(0, '😀'), (1, '❤️'), (2, '🌍'), (3, '🕓')],
+        options: const [
+          (0, '😀'),
+          (1, '❤️'),
+          (2, '🌍'),
+          (3, '😜'),
+          (4, '🎵'),
+          (5, '🍉'),
+          (6, '🕓'),
+        ],
         value: index,
         onChanged: (v) => setState(() => index = v),
       ),
-      if (index == 3 && _recent.isEmpty) RSheetText(t('emptyRecent')),
+      if (index == emojiSets.length && _recent.isEmpty)
+        RSheetText(t('emptyRecent')),
       Wrap(
         alignment: WrapAlignment.center,
         children: [
-          for (final symbol in index == 3 ? _recent : emojiSets[index])
+          for (final symbol
+              in index == emojiSets.length ? _recent : emojiSets[index])
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () {
@@ -140,12 +229,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
               },
               child: SizedBox.square(
                 dimension: 48,
-                child: Center(
-                  child: Text(
-                    symbol,
-                    style: rs(context, RipploText.body).copyWith(fontSize: 26),
-                  ),
-                ),
+                child: Center(child: EmojiMotion(symbol, picker: true)),
               ),
             ),
         ],
@@ -159,20 +243,7 @@ class AnimatedSymbol extends StatelessWidget {
   const AnimatedSymbol(this.symbol, {super.key});
   final String symbol;
   @override
-  Widget build(BuildContext context) {
-    final child = Text(
-      symbol,
-      style: rs(context, RipploText.body).copyWith(fontSize: 46),
-    );
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.35, end: 1),
-      duration: const Duration(milliseconds: 800),
-      curve: Curves.elasticOut,
-      builder: (_, v, w) => Transform.scale(scale: v, child: w),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => EmojiMotion(symbol);
 }
 
 class GroupOptions extends StatelessWidget {

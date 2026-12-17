@@ -13,6 +13,7 @@ class MobileFallback {
   final _ready = <String, int>{};
   final _busy = <String>{};
   final _lastProbe = <String, int>{};
+  final _readyReply = <String, int>{};
   Timer? _timer;
   StreamSubscription<void>? _receiver;
   bool _notified = false, _receiverFailed = false;
@@ -132,8 +133,10 @@ class MobileFallback {
     _refreshMqtt();
     _ready.remove(id);
     _lastProbe.remove(id);
+    _readyReply.remove(id);
     _lastSync = _lastProbeScan = 0;
     _core.state.touch();
+    if (!use) _core.rtc._cancel(id);
     if (use) await sync();
     if (!use && _core._online(id)) _core.resendFor(id);
   }
@@ -481,11 +484,13 @@ class MobileFallback {
   }
 
   Future<void> disable() async {
+    _core.rtc._cancel();
     _enabled = false;
     _refreshMqtt();
     _timer?.cancel();
     _ready.clear();
     _lastProbe.clear();
+    _readyReply.clear();
     _lastSync = _lastProbeScan = 0;
     _core.state.touch();
     await _core.db.del('kv', _setting);
@@ -534,6 +539,7 @@ class MobileFallback {
     }
     _loaded.remove(id);
     _lastProbe.remove(id);
+    _readyReply.remove(id);
     if (enabled && !_all && _exceptions.contains(id)) {
       final next = {..._exceptions}..remove(id);
       if (next.isEmpty) {
@@ -564,6 +570,7 @@ class MobileFallback {
   void reconnect() {
     if (!_allowed) return;
     _lastProbe.clear();
+    _readyReply.clear();
     _network();
   }
 
@@ -709,6 +716,10 @@ class MobileFallback {
         final retry = await _review(id, open.first.id, engine, time, sweep);
         if (!current()) return;
         if (fresh || sweep || retry) _core.resendFor(id);
+        if ((fresh || sweep) &&
+            _core.unsends.any((u) => (u['to'] as List).contains(id))) {
+          fire(_core.flushUnsends());
+        }
         if (fresh) _core.state.touch();
         for (final peer in open) {
           if (!available(id)) break;
@@ -821,9 +832,11 @@ class MobileFallback {
         }
       } else {
         if (saved == null && msg['ready'] == true) {
-          if (now() - (_lastProbe[id] ?? 0) > 1000) {
-            _lastProbe[id] = now();
-            await _control(id, {'t': 'smpRoute', 'v': 1});
+          // A proactive probe can precede peer opt-in. Reply once to the
+          // peer's own readiness announcement even if our probe was recent.
+          if (now() - (_readyReply[id] ?? 0) > 1000) {
+            _readyReply[id] = _lastProbe[id] = now();
+            fire(_control(id, {'t': 'smpRoute', 'v': 1}));
           }
           return;
         }

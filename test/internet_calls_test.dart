@@ -17,6 +17,54 @@ import 'core_msgs_test.dart' hide main;
 import 'internet_routes_test.dart' show Bus, StableMesh;
 import 'support/fixtures.dart' show fixturePng;
 
+import 'package:ripplo/simplex/rtc.dart';
+import 'package:ripplo/simplex/chat.dart';
+import 'simplex_test.dart' show Mailbox;
+
+class _LoopRtc implements RtcLink {
+  late _LoopRtc other;
+  late void Function(Uint8List) receive;
+  late void Function(bool) connection;
+  bool started = false, closed = false, reject = false;
+  final sent = <Uint8List>[];
+  static const sdp =
+      'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 127.0.0.1 10001 typ host\r\n';
+
+  @override
+  Future<String> start(
+    RtcOptions config,
+    String? offer,
+    void Function(Uint8List) packet,
+    void Function(bool) state,
+  ) async {
+    started = true;
+    receive = packet;
+    connection = state;
+    if (reject) throw StateError('unreachable');
+    return sdp;
+  }
+
+  @override
+  Future<void> answer(String description) async {
+    expect(description, sdp);
+    connection(true);
+    other.connection(true);
+  }
+
+  @override
+  Future<bool> send(Uint8List frame) async {
+    if (closed || other.closed) return false;
+    sent.add(frame);
+    other.receive(frame);
+    return true;
+  }
+
+  @override
+  Future<void> close() async {
+    closed = true;
+  }
+}
+
 class _AlertMesh extends StableMesh implements RelayCallAlerts {
   final alerts = <(String, String, String, String?)>[];
   @override
@@ -111,8 +159,10 @@ void main() {
     String name,
     _Audio voice,
     _Camera camera,
-    RelayDial dial,
-  ) async {
+    RelayDial dial, {
+    SimplexChat? client,
+    RtcLink Function()? rtc,
+  }) async {
     final mesh = _AlertMesh();
     final core = Core(
       mesh: mesh,
@@ -126,6 +176,8 @@ void main() {
         'callRing': 8000,
       },
       relayDial: dial,
+      mobileFactory: client == null ? null : () async => client,
+      rtcFactory: rtc,
       camera: camera,
       audio: CoreAudio(
         supported: () => true,
@@ -183,6 +235,136 @@ void main() {
       3000,
     );
   }
+
+  group('SimpleX WebRTC', () {
+    late _LoopRtc left, right;
+    late Mailbox x, y;
+    setUp(() async {
+      left = _LoopRtc();
+      right = _LoopRtc();
+      left.other = right;
+      right.other = left;
+      x = Mailbox();
+      y = Mailbox();
+      x.other = y;
+      y.other = x;
+      a = await make(
+        'Mara',
+        voiceA,
+        cameraA,
+        bus.dial,
+        client: x,
+        rtc: () => left,
+      );
+      b = await make(
+        'Ana',
+        voiceB,
+        cameraB,
+        bus.dial,
+        client: y,
+        rtc: () => right,
+      );
+      network(a, 'wifi', 1);
+      network(b, 'wifi', 1);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      connect(a.mesh, b.mesh);
+      await waitFor(() => a.state.neighbors.any((n) => n['card'] != null));
+      for (final u in ([a, b]..sort((x, y) => y.id.compareTo(x.id)))) {
+        await u.core.mobile.enable(await u.core.mobile.policy());
+      }
+      await waitFor(
+        () => a.core.mobile.available(b.id) && b.core.mobile.available(a.id),
+        18000,
+      );
+      for (final (u, other) in [(a, b), (b, a)]) {
+        u.mesh.offline = true;
+        u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
+        network(u, 'mobile', 2);
+        expect(u.core.rtc.available(other.id), false);
+        await u.core.rtc.configure(other.id, const RtcOptions.direct());
+      }
+      await waitFor(
+        () =>
+            a.state.neighbors.isEmpty &&
+            b.state.neighbors.isEmpty &&
+            a.core.rtc.available(b.id) &&
+            b.core.rtc.available(a.id),
+      );
+    });
+
+    test('encrypted audio and video in both directions without MQTT', () async {
+      await call();
+      expect(ready(), false);
+      expect(bus.dials, 0);
+      expect(a.state.call!['simplexCall'], isTrue);
+      expect(b.state.call!['simplexCall'], isTrue);
+      expect(cameraA.starts + cameraB.starts, 0);
+      final controls = x.frames.length + y.frames.length;
+      voiceA.say(7);
+      voiceB.say(8);
+      await waitFor(
+        () => voiceA.played.contains(8) && voiceB.played.contains(7),
+      );
+      a.core.calls.video!.toggle();
+      b.core.calls.video!.toggle();
+      await waitFor(
+        () =>
+            a.core.calls.video!.remote.value != null &&
+            b.core.calls.video!.remote.value != null,
+      );
+      expect(a.core.calls.video!.remote.value, _frame);
+      expect(b.core.calls.video!.remote.value, _frame);
+      expect(left.sent.any((packet) => packet.first == 4), true);
+      expect(
+        left.sent.where((packet) => packet.first == 4).first,
+        isNot(_frame),
+      );
+      expect(x.frames.length + y.frames.length, controls);
+      expect(a.state.outbox, isEmpty);
+      expect(b.state.outbox, isEmpty);
+      a.core.hangUp();
+      await waitFor(() => b.state.call?.status == 'ended');
+      expect(left.closed && right.closed, true);
+    });
+    test('decline never starts ICE, mic capture or video', () async {
+      await a.core.startCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing');
+      b.core.hangUp();
+      await waitFor(() => a.state.call?.reason == 'declined');
+      expect(left.started || right.started, false);
+      expect(cameraA.starts + cameraB.starts, 0);
+      expect(a.core.rtc.owns(b.id), false);
+    });
+    test('radio-only ends a call and closes the data channel', () async {
+      await call();
+      a.mesh.emit('radioOnly', {'enabled': true});
+      await waitFor(() => left.closed);
+      expect(a.state.call?.status, 'ended');
+      expect(a.core.rtc.available(b.id), false);
+    });
+    test('a failed WebRTC negotiation stops both peers', () async {
+      right.reject = true;
+      await a.core.startCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing');
+      await b.core.acceptCall();
+      await waitFor(
+        () =>
+            a.state.call?.status == 'ended' && b.state.call?.status == 'ended',
+      );
+      expect(left.started, false);
+      expect(right.closed, true);
+    });
+    test('no inbound call when the peer has opted out', () async {
+      await b.core.rtc.configure(a.id, null);
+      await a.core.startCall(b.id);
+      await waitFor(() => y.frames.isNotEmpty);
+      await b.core.mobile.sync();
+      expect(b.state.call, isNull);
+      expect(left.started || right.started, false);
+      a.core.hangUp();
+    });
+  });
 
   Future<void> verifyHd() async {
     await call();

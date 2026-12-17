@@ -229,7 +229,7 @@ class RipploMeshPlugin :
         ca.attach()
         callAudio = ca
         videoCamera = VideoCamera(binding.binaryMessenger, engine::sendApp) {
-            if (foreground) activity else null
+            if (foreground || visiblePip) activity else null
         }
     }
 
@@ -502,13 +502,21 @@ class RipploMeshPlugin :
 
     private var pausedAt: Long? = null
 
-    fun onHostPause() {
+    @Volatile private var visiblePip = false
+
+    fun stopPipVideo() {
+        visiblePip = false
+        videoCamera?.stop()
+    }
+
+    fun onHostPause(inPip: Boolean) {
+        visiblePip = inPip
         foreground = false
         if (live === this) {
             pausedAt = SystemClock.elapsedRealtime()
             emit("relayVisibility", JSONObject().put("background", true))
         }
-        videoCamera?.stop()
+        if (!visiblePip) videoCamera?.stop()
         if (live === this) relayOffer?.let {
             Ringer.stop()
             Opener.present(context, it)
@@ -517,6 +525,7 @@ class RipploMeshPlugin :
     }
 
     fun onHostResume() {
+        visiblePip = false
         foreground = true
         videoCamera?.resume()
         if (!::engine.isInitialized) return
@@ -653,6 +662,11 @@ class RipploMeshPlugin :
     }
 
     override fun onPacket(packet: ByteArray, from: String) {
+        if (packet.size in (Packet.HEADER + 31)..(Packet.HEADER + 60030) &&
+            packet[1].toInt() == Packet.APP && packet[Packet.HEADER].toInt() == 4) {
+            if (voiceActive) videoCamera?.inbound(packet)
+            return
+        }
         val data = packetJson(packet, from)
         if (packet[1].toInt() != Packet.DATA) {
             emit("packet", data)

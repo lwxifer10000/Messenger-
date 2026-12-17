@@ -1,3 +1,5 @@
+import 'package:ripplo/ui/views/chat_list_view.dart';
+import 'support/fixtures.dart' show scene;
 import 'package:ripplo/util/byte_encoding.dart' show unb64;
 import 'package:ripplo/ui/components/portraits.dart';
 import 'package:flutter/services.dart';
@@ -899,4 +901,31 @@ void main() {
     expect(ops('send').single.arguments['body'], 'Da, ajung la 10.');
     expect(ops('send').single.arguments['sim'], 43);
   });
+
+  for (final theme in Brightness.values) {
+    testWidgets('SMS thread in chats ${theme.name}', (tester) async {
+      final sc = scene('chats-list');
+      rows.first['date'] = sc.nowMs - 30000;
+      int opens = 0;
+      await pumpScreen(
+        tester,
+        ChatsView(
+          state: sc.state,
+          sms: service,
+          onSms: () {
+            opens++;
+          },
+        ),
+        scene: sc,
+        theme: theme,
+      );
+      expect(find.text(number), findsOneWidget);
+      expect(find.textContaining('SMS  ·  Da,'), findsOneWidget);
+      await expectGolden(tester, 'messenger', 'sms-unified', theme);
+      await tester.tap(find.text(number));
+      expect(opens, 1);
+      expect(service.takeThread()?.thread, 11);
+      expect(service.takeThread(), isNull);
+    });
+  }
 }

@@ -11,6 +11,8 @@ import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
+import java.util.concurrent.atomic.AtomicReference
 import android.view.Display
 import androidx.core.app.ActivityCompat
 import io.flutter.plugin.common.BinaryMessenger
@@ -38,7 +40,7 @@ internal object VideoPlane {
 
     // Camera2 can return padded rows and either planar or interleaved chroma.
     fun copy(src: ByteBuffer, row: Int, pixel: Int, step: Int, width: Int, height: Int,
-             dst: ByteArray, offset: Int, stride: Int) {
+             dst: ByteArray, offset: Int, stride: Int, scratch: ByteArray? = null) {
         // Camera2 luma is contiguous within each row. Avoid a JNI read per pixel.
         if (pixel == 1 && stride == 1 && step == 1) {
             val view = src.duplicate()
@@ -48,19 +50,26 @@ internal object VideoPlane {
             }
             return
         }
+        // A bulk read per row also avoids direct-buffer calls on every
+        // chroma or downsampled pixel. The final row may have no padding.
+        val count = (width - 1) * pixel * step + 1
+        val line = scratch?.takeIf { it.size >= count } ?: ByteArray(count)
+        val view = src.duplicate()
         var i = offset
         for (y in 0 until height) {
-            var p = src.position() + y * step * row
+            view.position(src.position() + y * step * row)
+            view.get(line, 0, count)
+            var p = 0
             for (x in 0 until width) {
-                dst[i] = src.get(p)
+                dst[i] = line[p]
                 p += pixel * step
                 i += stride
             }
         }
     }
 
-    fun turns(sensor: Int, display: Int, front: Boolean) =
-        (sensor + (if (front) display else -display) * 90 + 360) % 360 / 90
+    fun turns(sensor: Int, display: Int, front: Boolean, rotated: Boolean = false) =
+        (sensor + (if (front) display else -display) * 90 + 360 + (if (rotated) 180 else 0)) % 360 / 90
 }
 
 /** No capture on negotiation. Dart requests at most one frame at a time. */
@@ -82,7 +91,23 @@ internal class VideoCamera(
     private var session: CameraCaptureSession? = null
     private var pending: MethodChannel.Result? = null
     private var level = 1
+    @Volatile private var rotated = false
+    private var lens = "front"
     private var pixels = ByteArray(0)
+    private val scratch = ByteArray(1280)
+    private val main = Handler(Looper.getMainLooper())
+    private val latest = AtomicReference<ByteArray?>()
+    private var detached = false
+
+    // LAN video goes to Flutter as binary, without JSON/base64 expansion.
+    // Always replace an unscheduled frame with the newest one.
+    fun inbound(packet: ByteArray) {
+        if (latest.getAndSet(packet) == null) main.post {
+            val frame = latest.getAndSet(null)
+            if (frame != null && !detached) channel.invokeMethod("incomingVideo",
+                frame.copyOfRange(io.github.nahida4479.ripplo.mesh.Packet.HEADER, frame.size))
+        }
+    }
     private var output = ByteArrayOutputStream()
     private var hdQuality = 68
 
@@ -109,11 +134,22 @@ internal class VideoCamera(
                             !node.isNullOrEmpty() && (activity != null || bytes.size == 31) &&
                             transmit(node, bytes))
                     }
+                    "rotate180" -> {
+                        if (activity == null) {
+                            result.error("camera", null, null)
+                            return@setMethodCallHandler
+                        }
+                        rotated = !rotated
+                        activity.getSharedPreferences("cameraRotation", 0).edit().putBoolean(lens, rotated).apply()
+                        result.success(rotated)
+                    }
                     "start" -> {
                         if (activity == null || !granted(activity)) {
                             result.error("permission", null, null)
                             return@setMethodCallHandler
                         }
+                        lens = if (call.argument<Boolean>("front") == true) "front" else "back"
+                        rotated = activity.getSharedPreferences("cameraRotation", 0).getBoolean(lens, false)
                         val manager = activity.getSystemService(Activity.CAMERA_SERVICE) as CameraManager
                         val display = activity.windowManager.defaultDisplay
                         val handler = worker ?: HandlerThread("MessengerVideo").let {
@@ -181,6 +217,8 @@ internal class VideoCamera(
     fun stop() { worker?.post { close() } }
 
     fun detach() {
+        detached = true
+        latest.set(null)
         channel.setMethodCallHandler(null)
         permissionResult(REQUEST, intArrayOf())
         stop()
@@ -220,7 +258,7 @@ internal class VideoCamera(
             try {
                 source.acquireLatestImage()?.use { image ->
                     val reply = pending ?: return@use
-                    val frame = encode(image, VideoPlane.turns(sensor, display.rotation, front))
+                    val frame = encode(image, VideoPlane.turns(sensor, display.rotation, front, rotated))
                     pending = null
                     reply.success(frame)
                 }
@@ -235,6 +273,10 @@ internal class VideoCamera(
                 try {
                     val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                         addTarget(source.surface)
+                        val rates = info[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]
+                        rates?.filter { it.upper == 30 && it.lower in 15..30 }?.minByOrNull { it.lower }?.let {
+                            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
+                        }
                     }.build()
                     camera.createCaptureSession(listOf(source.surface), object : CameraCaptureSession.StateCallback() {
                         override fun onConfigured(s: CameraCaptureSession) {
@@ -272,7 +314,7 @@ internal class VideoCamera(
                 val p = planes[i]
                 val stride = if (i == 0) 1 else 2
                 VideoPlane.copy(p.buffer, p.rowStride, p.pixelStride, step, w / stride, h / stride,
-                    pixels, if (i == 0) 0 else w * h + 2 - i, stride)
+                    pixels, if (i == 0) 0 else w * h + 2 - i, stride, scratch)
             }
             val hd = w > 640 || h > 480
             val yuv = YuvImage(pixels, ImageFormat.NV21, w, h, null)

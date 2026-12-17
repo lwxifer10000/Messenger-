@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -66,6 +67,10 @@ class _Call {
   int outQuiet = 0;
   int lastRecv = 0;
   bool fellBack = false;
+  bool recoveringMic = false;
+  int lastFrames = 0;
+  int stalledTicks = 0;
+  int zeroTicks = 0;
   bool relayRinging = false;
   String? node;
   int goneAt = 0;
@@ -87,6 +92,8 @@ class Calls {
     this.sendVideo,
     this.onStall,
     this.relayAlert,
+    this.beforeMedia,
+    this.onFinished,
     this.path,
     Map<String, int> timing = const {},
   }) : _t = {..._defaultTiming, ...timing};
@@ -102,6 +109,15 @@ class Calls {
   final void Function(String peer, String reason, int ms) log;
   final Map<String, int> _t;
   _Call? _cur;
+  final Future<bool> Function(String peer, String id)? beforeMedia;
+  final void Function(String peer, String id)? onFinished;
+  void transportFailed(String peer, String id) {
+    final c = _cur;
+    if (c != null && c.peer == peer && c.idB64 == id && !c.done) {
+      _finish(c, 'lost', 'end');
+    }
+  }
+
   final CallCamera? camera;
   final void Function(String peer)? onStall;
   final void Function(String peer, String id, String phase)? relayAlert;
@@ -158,6 +174,7 @@ class Calls {
     if (tell != null) {
       js.fire(signal(c.peer, {'t': 'call', 'k': tell, 'id': c.idB64}));
     }
+    onFinished?.call(c.peer, c.idB64);
     c.audio?.stop();
     final startedAt = state.call?.startedAt ?? 0;
     log(c.peer, reason, startedAt != 0 ? js.now() - startedAt : 0);
@@ -175,6 +192,14 @@ class Calls {
     _stopAlert(c, 'answered');
     c.ringTimer?.cancel();
     _set({'status': 'connecting'});
+    if (beforeMedia != null) {
+      final ready = await beforeMedia!(c.peer, c.idB64);
+      if (c.done) return;
+      if (!ready) {
+        _finish(c, 'unreachable', 'end');
+        return;
+      }
+    }
     try {
       await ensureMic();
       if (c.done) return;
@@ -224,6 +249,7 @@ class Calls {
       'videoCapable': c.videoCapable,
     });
     _adapt(c);
+    js.fire(speaker());
     c.watch = Timer.periodic(const Duration(seconds: 1), (_) => _tick(c));
   }
 
@@ -299,6 +325,31 @@ class Calls {
     });
   }
 
+  Future<bool> speaker([bool? on]) async {
+    final c = _cur;
+    final audio = c?.audio;
+    if (c == null || !c.live || audio is! OpusCallAudio) return false;
+    try {
+      final routed = await audio.speaker(on);
+      if (!identical(c, _cur) || !c.live || routed == null) return false;
+      if (state.call?['speaker'] != routed) _set({'speaker': routed});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _recoverMic(_Call c) async {
+    c.recoveringMic = true;
+    try {
+      await c.audio!.fallback();
+    } catch (_) {
+      if (identical(_cur, c) && c.live) _finish(c, 'mic', 'end');
+    } finally {
+      c.recoveringMic = false;
+    }
+  }
+
   void _tick(_Call c) {
     if (!c.live) return;
     final now = js.now();
@@ -324,22 +375,40 @@ class Calls {
     }
     c.lost = c.received = 0;
     _adapt(c);
-    if (c.reconnecting) {
-      c.micQuiet = c.outQuiet = 0;
-      _set({'reconnecting': true, 'warn': ''});
-      return;
-    }
-    final audio = c.audio!;
-    final st = audio.stats();
+    // Check capture independently of the remote stream. Both peers may
+    // stop producing frames, even while the LAN still works.
+    if (state.call?['speaker'] != null) js.fire(speaker());
+    final st = c.audio!.stats();
     final mic = (st['mic'] as num?) ?? 0;
     final out = (st['out'] as num?) ?? 0;
     final recv = (st['recv'] as num?)?.toInt() ?? 0;
+    final frames = st['frames'];
+    final muted = state.call?.muted == true;
     final warnAfter = _t['warn']!;
-    c.micQuiet = state.call?.muted != true && mic < _quiet ? c.micQuiet + 1 : 0;
-    if (c.micQuiet >= warnAfter && !c.fellBack) {
-      c.fellBack = true;
-      c.micQuiet = 0;
-      js.fire(audio.fallback());
+    final stalled = frames is int && frames == c.lastFrames;
+    if (frames is int) c.lastFrames = frames;
+    c.stalledTicks = !muted && stalled ? c.stalledTicks + 1 : 0;
+    c.zeroTicks = !muted && mic == 0 ? c.zeroTicks + 1 : 0;
+    c.micQuiet = !muted && mic < _quiet ? c.micQuiet + 1 : 0;
+    if (!c.recoveringMic && !muted) {
+      // A stalled reader is different from a user who is speaking softly.
+      // Retry the default microphone once on digital silence, and recover
+      // again if the reader dies later in an otherwise healthy call.
+      if (c.stalledTicks >= 3) {
+        _finish(c, 'mic', 'end');
+        return;
+      }
+      if (c.stalledTicks == 1 ||
+          (!c.fellBack && c.zeroTicks >= min(2, warnAfter))) {
+        c.micQuiet = 0;
+        c.fellBack = true;
+        js.fire(_recoverMic(c));
+      }
+    }
+    if (c.reconnecting) {
+      c.outQuiet = 0;
+      _set({'reconnecting': true, 'warn': '', 'stats': st});
+      return;
     }
     c.outQuiet = recv > c.lastRecv && out < _quiet ? c.outQuiet + 1 : 0;
     c.lastRecv = recv;

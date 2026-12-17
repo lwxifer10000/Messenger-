@@ -20,7 +20,6 @@ import '../components/radio_alerts.dart';
 import '../components/radio_history.dart';
 import '../components/radio_channels.dart';
 import '../components/fractional_text_and_section_head.dart';
-import '../../contributor_logins.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/diagnostic_log.dart';
 import '../../core/app_state.dart';
@@ -34,7 +33,6 @@ import '../../mesh/dev/desktop_loopback_mesh.dart' show DevMesh;
 import '../theme.dart';
 import '../ui_request_state.dart';
 import '../shared_widgets.dart';
-import '../../util/avatar_image_processing.dart' show settingsInitials;
 import '../../util/js_compat.dart' as js;
 import '../../util/coded_link_check.dart';
 
@@ -132,6 +130,7 @@ class SettingsView extends StatefulWidget {
     this.onPickColor,
     this.onOpenUrl,
     this.onMyCode,
+    this.onSms,
   });
 
   final ThemeController theme;
@@ -148,6 +147,7 @@ class SettingsView extends StatefulWidget {
   final Future<String?> Function(String current)? onPickColor;
   final ValueChanged<String>? onOpenUrl;
   final VoidCallback? onMyCode;
+  final VoidCallback? onSms;
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -169,7 +169,6 @@ class _SettingsViewState extends State<SettingsView> {
   List<Map<String, Object?>> _devTransports = const [];
   List<Map<String, Object?>> _stageLog = const [];
   final Map<String, String> _forceSpec = {};
-  final Map<String, bool> _broken = {};
   bridge.Unsub? _offStage;
   bridge.Unsub? _offLora;
   bridge.LoraStatus _lora = bridge.LoraStatus.off;
@@ -1713,75 +1712,6 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
-  Widget _contributor(String login) {
-    final c = context.rc;
-    final ini = Container(
-      width: 44,
-      height: 44,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: c.surface2, shape: BoxShape.circle),
-      child: Text(
-        settingsInitials(login),
-        style: rs(
-          context,
-          RipploText.body.copyWith(fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
-    return _Tap(
-      onTap: () => _open('https://github.com/$login'),
-      child: RCard(
-        pad: true,
-        children: [
-          Row(
-            children: gapped([
-              _broken[login] == true
-                  ? ini
-                  : ClipOval(
-                      child: Image.network(
-                        'https://github.com/$login.png?size=96',
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted && _broken[login] != true) {
-                              setState(() => _broken[login] = true);
-                            }
-                          });
-                          return ini;
-                        },
-                      ),
-                    ),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: login,
-                        style: rs(
-                          context,
-                          RipploText.body.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      const TextSpan(text: '\n'),
-                      TextSpan(
-                        text: t('githubProfile'),
-                        style: rs(context, RipploText.rowHint, c.text2),
-                      ),
-                    ],
-                  ),
-                  strutStyle: _strut,
-                ),
-              ),
-              Lucide(LucideIcons.externalLink, size: 18, color: c.text),
-            ], 12),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([_state, locale, widget.theme]),
@@ -1804,6 +1734,13 @@ class _SettingsViewState extends State<SettingsView> {
         _appearance(),
         SectionHead(t('network')),
         _network(s),
+        if (widget.onSms != null) RCard(children:[
+          RRow(onTap:widget.onSms,children:[
+            const RIconFrame(LucideIcons.messageCircle),
+            _twoLine(context,'SMS / MMS',t('smsSetupHint')),
+            const RotatedBox(quarterTurns:2,child:Lucide(LucideIcons.chevronLeft,size:18)),
+          ]),
+        ]),
         if (_loraShown) ...[SectionHead(t('loraTitle')), _loraCard()],
         SectionHead(t('power_title')),
         _powerCard(),
@@ -1819,8 +1756,6 @@ class _SettingsViewState extends State<SettingsView> {
         SectionHead(t('about')),
         _about(s),
         if (s.settings.dev) ...[SectionHead(t('developer')), _developer(s)],
-        SectionHead(t('contributors')),
-        for (final c in contributors) _contributor(c['login']!),
       ];
       return RPage(
         controller: widget.controller,
@@ -1833,26 +1768,6 @@ class _SettingsViewState extends State<SettingsView> {
 
 String _radioLink(String? link) =>
     link == 'usb' ? 'USB' : t(link == 'tcp' ? 'loraWifi' : 'loraBluetooth');
-
-class _Tap extends StatelessWidget implements Margined {
-  const _Tap({required this.onTap, required this.child});
-
-  final VoidCallback onTap;
-  final Widget child;
-
-  @override
-  double get marginTop => 0;
-
-  @override
-  double get marginBottom => kCardMarginBottom;
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTap: onTap,
-    child: child,
-  );
-}
 
 class _Seg extends StatelessWidget {
   const _Seg({

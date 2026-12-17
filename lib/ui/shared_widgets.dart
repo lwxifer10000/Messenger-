@@ -459,7 +459,7 @@ class RBtn extends StatelessWidget {
     final (Color bg, Color fg) = switch (kind) {
       RBtnKind.primary => (c.accent, c.onAccent),
       RBtnKind.ghost => (c.surface2, c.text),
-      RBtnKind.danger => (const Color(0x00000000), c.danger),
+      RBtnKind.danger => (c.danger.withValues(alpha: .08), c.danger),
     };
     final style = rs(context, sm ? RipploText.btnSm : RipploText.btn, fg);
     final content = Row(
@@ -477,7 +477,7 @@ class RBtn extends StatelessWidget {
     );
     Widget w = Pressable(
       onTap: onTap,
-      radius: kRadiusPill,
+      radius: kRadiusButton,
       builder: (context, pressed) => AnimatedScale(
         scale: pressed ? kPressScale : 1,
         duration: motion(context, kMotion),
@@ -485,14 +485,22 @@ class RBtn extends StatelessWidget {
         child: AnimatedContainer(
           duration: motion(context, kMotion),
           curve: kMotionCurve,
-          constraints: BoxConstraints(minHeight: sm ? kBtnSmMin : kBtnMin),
-          padding: EdgeInsets.symmetric(horizontal: sm ? kBtnSmPadX : kBtnPadX),
+          // Keep the full hit target while giving stacked actions breathing room.
+          margin: EdgeInsets.symmetric(vertical: sm ? 2 : 3),
+          constraints: BoxConstraints(minHeight: sm ? kBtnSmMin : kBtnMin - 6),
+          padding: EdgeInsets.symmetric(
+            horizontal: sm ? kBtnSmPadX : kBtnPadX,
+            vertical: sm ? 4 : 7,
+          ),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: pressed ? Color.lerp(bg, c.text, .08) : bg,
-            borderRadius: BorderRadius.circular(kRadiusPill),
+            borderRadius: BorderRadius.circular(kRadiusButton),
             border: kind == RBtnKind.danger
-                ? Border.all(color: c.border, width: kBorderWidth)
+                ? Border.all(
+                    color: c.danger.withValues(alpha: .22),
+                    width: kBorderWidth,
+                  )
                 : null,
           ),
           child: DefaultTextStyle(style: style, child: content),
@@ -600,10 +608,10 @@ class RSection extends StatelessWidget implements Margined {
   final String text;
 
   @override
-  double get marginTop => 16;
+  double get marginTop => 12;
 
   @override
-  double get marginBottom => 8;
+  double get marginBottom => 6;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -665,13 +673,27 @@ class RCard extends StatelessWidget implements Margined {
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
-    Widget body = RRows(children: children);
+    Widget body = RRows(
+      children: [
+        for (final child in children)
+          if (!pad && child is RBtn)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1),
+              child: child,
+            )
+          else
+            child,
+      ],
+    );
     if (pad) body = Padding(padding: const EdgeInsets.all(kPad), child: body);
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: c.surface,
-        border: Border.all(color: borderColor ?? c.border, width: kBorderWidth),
+        border: Border.all(
+          color: borderColor ?? c.border.withValues(alpha: .74),
+          width: kBorderWidth,
+        ),
         borderRadius: BorderRadius.circular(kRadiusCard),
       ),
       child: body,
@@ -708,7 +730,10 @@ class RRow extends StatelessWidget {
         border: first
             ? null
             : Border(
-                top: BorderSide(color: c.border, width: kBorderWidth),
+                top: BorderSide(
+                  color: c.border.withValues(alpha: .65),
+                  width: kBorderWidth,
+                ),
               ),
       ),
       child: DefaultTextStyle(
@@ -788,15 +813,14 @@ class RIconFrame extends StatelessWidget {
       height: kIconFrameSize,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: c.surface2,
-        border: Border.all(color: c.border, width: kBorderWidth),
+        color: (color ?? c.accent).withValues(alpha: .12),
         borderRadius: BorderRadius.circular(kIconFrameRadius),
       ),
       child: Lucide(
         icon,
         size: kIconFrameGlyph,
         strokeWidth: kIconStroke,
-        color: color ?? c.text,
+        color: color ?? Color.lerp(c.accent, c.text, .22),
       ),
     );
   }
@@ -1543,7 +1567,7 @@ class RSheetTitle extends StatelessWidget implements Margined {
   double get marginTop => 4;
 
   @override
-  double get marginBottom => 12;
+  double get marginBottom => 9;
 
   @override
   Widget build(BuildContext context) =>
@@ -1559,7 +1583,7 @@ class RSheetText extends StatelessWidget implements Margined {
   double get marginTop => 0;
 
   @override
-  double get marginBottom => 16;
+  double get marginBottom => 12;
 
   @override
   Widget build(BuildContext context) =>

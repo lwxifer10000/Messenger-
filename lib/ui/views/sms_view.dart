@@ -46,12 +46,21 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   bool requestReport = false, mmsOpen = false;
   SmsDraft? request;
   bool get inbox => thread == null;
+  bool fromChats = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     api.addListener(changed);
+    final direct = api.takeThread();
+    if (direct != null) {
+      fromChats = true;
+      thread = direct.thread;
+      address.text = direct.address;
+      rule = direct.rule;
+      muted = direct.muted;
+    }
     changed();
   }
 
@@ -60,7 +69,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
     generation++;
     api.removeListener(changed);
     WidgetsBinding.instance.removeObserver(this);
-    unawaited(api.watch(false));
+    unawaited(api.observe(this, false));
     debounce?.cancel();
     search.dispose();
     address.dispose();
@@ -92,7 +101,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
       final status = await api.status();
       if (!mounted || generation != stamp) return;
       if (!status.ready) {
-        unawaited(api.watch(false));
+        unawaited(api.observe(this, false));
         setState(() {
           reset();
           folder = 'inbox';
@@ -105,7 +114,7 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
         });
         return;
       }
-      unawaited(api.watch(true));
+      unawaited(api.observe(this, true));
       final d = request;
       request = null;
       setState(() {
@@ -250,6 +259,10 @@ class _SmsViewState extends State<SmsView> with WidgetsBindingObserver {
   }
 
   void closeThread() {
+    if (fromChats) {
+      widget.onBack();
+      return;
+    }
     setState(reset);
     unawaited(refresh());
   }

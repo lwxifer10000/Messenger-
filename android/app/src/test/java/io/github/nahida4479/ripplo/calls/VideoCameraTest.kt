@@ -43,6 +43,23 @@ class VideoCameraTest {
         assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), dst)
     }
 
+    @Test fun interleavedChromaWithPaddingAndNoFinalPadding() {
+        val src = ByteBuffer.allocateDirect(18)
+        for (i in 0 until 18) src.put(i, i.toByte())
+        src.position(1)
+        val out = ByteArray(8)
+        VideoPlane.copy(src, 6, 2, 2, 2, 2, out, 1, 2, ByteArray(1280))
+        assertEquals(1, src.position())
+        assertArrayEquals(byteArrayOf(0, 1, 0, 5, 0, 13, 0, 17), out)
+    }
+
+    @Test fun correctionIsExactlyHalfATurnForEveryOrientationAndLens() {
+        for (sensor in listOf(0, 90, 180, 270)) for (display in 0..3) for (front in listOf(true, false)) {
+            val normal = VideoPlane.turns(sensor, display, front)
+            assertEquals((normal + 2) % 4, VideoPlane.turns(sensor, display, front, true))
+        }
+    }
+
     @Test fun rotationAndLowResolutionPreserveLeftToRightOrder() {
         val dst = ByteArray(4)
         VideoPlane.copy(ByteBuffer.wrap(ByteArray(16) { it.toByte() }), 4, 1, 2, 2, 2, dst, 0, 1)

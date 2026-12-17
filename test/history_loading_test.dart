@@ -58,4 +58,28 @@ void main() {
     expect(att.bytes, isNull);
     expect(await a.core.readMedia(att), [1, 2]);
   });
+
+  test(
+    'withdrawal clears an unopened reply and does not restore a later quote',
+    () async {
+      final a = await user('Ana'), b = await user('Dan');
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      final first = await a.core.sendText(b.id, 'private');
+      final local = '${a.id}.${first.id}';
+      await waitFor(() => b.state.msgs(a.id)?.any((m) => m.id == local));
+      final reply = await b.core.sendText(a.id, 'reply', local);
+      await waitFor(() => reply.status == 'delivered');
+      await b.core.db.waitForMessage(reply.id);
+      final quote = Map.of(reply.re!);
+      b.state.messages.clear();
+      b.core.loaded.clear();
+      await b.core.onAppMessage(a.id, {'t': 'unsend', 'id': first.id});
+      final stored = await b.core.db.get('messages', reply.id) as Map;
+      expect(stored['re'], isNot(contains('text')));
+      expect(stored['text'], 'reply');
+      expect(b.core.parseRe(quote), isNot(contains('text')));
+      expect(await b.core.db.hasMsg(local), false);
+    },
+  );
 }

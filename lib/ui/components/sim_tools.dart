@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:flutter/services.dart';
+import '../../services/native_sms.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_state.dart';
@@ -40,6 +42,9 @@ class _SimToolsState extends State<SimTools> {
     text: widget.contact['simNumber'] as String? ?? '',
   );
   bool busy = false;
+  late bool auto = widget.contact['smsFallback'] is int;
+  bool get supportsAuto =>
+      Platform.isAndroid && menu && !widget.contact.conflict;
   String? issue;
   int? segments;
   bool get menu => widget.pending == null && widget.callReason == null;
@@ -95,6 +100,7 @@ class _SimToolsState extends State<SimTools> {
         if (picked == null) {
           issue = 'simPickError';
         } else {
+          if (picked != number.text) auto = false;
           number.text = picked;
         }
         return;
@@ -107,11 +113,32 @@ class _SimToolsState extends State<SimTools> {
       }
       if (action == 'save') {
         final previous = peer['simNumber'];
+        final old = peer['smsFallback'];
+        int? sim;
+        if (auto && supportsAuto && phone != null) {
+          if (!RegExp(r'^\+?[0-9]{7,15}$').hasMatch(phone)) {
+            issue = 'invalidNumber';
+            return;
+          }
+          final access = await nativeSms.status();
+          if (!current) return;
+          if (!access.ready) {
+            issue = 'smsNeedRole';
+            return;
+          }
+          sim = access.preferred;
+          if (sim == null) {
+            issue = 'smsNoSim';
+            return;
+          }
+        }
+        peer.put('smsFallback', sim);
         peer.put('simNumber', phone);
         try {
           await core.persistContact(peer);
         } catch (_) {
           peer.put('simNumber', previous);
+          peer.put('smsFallback', old);
           issue = 'saveFailed';
           return;
         }
@@ -174,6 +201,9 @@ class _SimToolsState extends State<SimTools> {
         const SizedBox(height: 8),
         RField(
           controller: number,
+          onChanged: (_) {
+            if (auto) setState(() => auto = false);
+          },
           enabled: !busy,
           keyboardType: TextInputType.phone,
           hint: '+40…',
@@ -194,6 +224,25 @@ class _SimToolsState extends State<SimTools> {
         ],
         if (menu) const SizedBox(height: 12),
         if (menu) RSheetText(t('simHint')),
+        if (supportsAuto) ...[
+          RRow(
+            children: [
+              Expanded(child: RLabel(t('smsAuto'))),
+              RSwitch(
+                label: t('smsAuto'),
+                value: auto,
+                onChanged: busy
+                    ? null
+                    : (v) => setState(() {
+                        auto = v;
+                        issue = null;
+                      }),
+              ),
+            ],
+          ),
+          if (auto) RHint(t('smsAutoHint'), color: c.warn),
+          const SizedBox(height: 12),
+        ],
         if (calling) RSheetText(t('simCallHint')),
         if (widget.draft.isNotEmpty && !calling)
           RCard(

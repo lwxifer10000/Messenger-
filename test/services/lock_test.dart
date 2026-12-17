@@ -46,6 +46,16 @@ void main() {
     expect(lock.busy, isFalse);
   });
 
+  test('a clock rollback cannot bypass the lock', () async {
+    mesh.authResult = false;
+    state.settings.appLock = true;
+    lock.away();
+    clock -= 60000;
+    lock.back();
+    await Future<void>.delayed(Duration.zero);
+    expect(lock.showLock, true);
+  });
+
   test('short absence does not lock', () async {
     state.settings.appLock = true;
     lock.away();

@@ -1,3 +1,4 @@
+import 'package:material_ui/material_ui.dart' show Stack, StackFit;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -134,9 +135,45 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(t('attach')), findsOneWidget);
-    expect(find.text(t('sharePoint')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AttachmentSheet),
+        matching: find.text(t('sharePoint')),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text(t('cancel')));
     await tester.pumpAndSettle();
     expect(find.byType(AttachmentSheet), findsNothing);
   });
+
+  for (final theme in Brightness.values) {
+    testWidgets('compact menu with all direct actions ${theme.name}', (
+      tester,
+    ) async {
+      final sc = scene('chat-empty');
+      await pumpScreen(
+        tester,
+        Stack(
+          fit: StackFit.expand,
+          children: [
+            ChatView(id: sc.id!, state: sc.state, live: false),
+            AttachmentSheet(
+              recipient: 'Ana',
+              dismiss: () {},
+              pickMedia: () {},
+              pickDocument: () {},
+              pickTiny: () {},
+              sendPoint: (_) {},
+            ),
+          ],
+        ),
+        scene: sc,
+        theme: theme,
+      );
+      expect(tester.takeException(), isNull);
+      await expectGolden(tester, 'messenger', 'attachments', theme);
+      expect(tester.getSize(find.text(t('sharePoint'))).height, lessThan(48));
+    });
+  }
 }

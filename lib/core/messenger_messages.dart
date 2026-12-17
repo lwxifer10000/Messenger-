@@ -188,6 +188,7 @@ mixin _Msgs on _Base {
       'who': who,
       'mid': who == me.id ? id : '$who.$id',
     };
+    if (unsent.contains(out['mid'])) return out;
     final text = raw['text'];
     if (text is String) out['text'] = cut(text, 0, reText);
     if (kinds.contains(raw['kind'])) out['kind'] = raw['kind'];
@@ -272,6 +273,75 @@ mixin _Msgs on _Base {
         for (final x in state.devLogs) {...x},
       ]),
     );
+  }
+
+  // Only a freshly typed direct text can incur a carrier charge. No replay
+  // on restart, reconnect, withdrawal, receipt timeout or automatic retry.
+  Future<Msg> sendTypedText(String chatId, String text, String? replyTo, NativeSms sms) async {
+    final peer = contactOf(chatId);
+    final number = peer?['simNumber'];
+    final sub = peer?['smsFallback'];
+    final session = _delivery;
+    final generation = internet.generation;
+    bool offline() => !session.closed && identical(session, _delivery) &&
+        internet.generation == generation && internet.path == InternetPath.none &&
+        !internet.radioOnly && state.neighbors.isEmpty && !_reachable(chatId) &&
+        peer != null && identical(contactOf(chatId),peer) &&
+        peer['smsFallback'] == sub && peer['simNumber'] == number &&
+        !peer.conflict && consented(peer) && chatOf(chatId)?.type == 'direct';
+    final eligible = peer != null && sub is int && sub >= 0 && number is String &&
+        RegExp(r'^\+?[0-9]{7,15}$').hasMatch(number) && text.length <= 1000 &&
+        replyTo == null && !text.trimLeft().toLowerCase().startsWith('geo:') &&
+        meshPixels(text) == null && offline();
+    final m = await sendText(chatId,text,replyTo);
+    if (!eligible) return m;
+    await session.sending[m.id];
+    if (!offline() || m.status != 'out_of_range' || m.retryPaused ||
+        m['smpAt'] != null || m['smpItems'] != null || m['smpVia'] != null) {return m;}
+    try {
+      await openPendingSms(peer,m,text,(body) async {
+        final access = await sms.status();
+        if (!access.ready || access.preferred != sub || !offline()) return false;
+        final parts = await sms.segments(sub,body);
+        bool pending() => offline() && !m.unsent && m.retryPaused &&
+          m.status == 'out_of_range' && identical(state.outbox[m.id],m);
+        if(parts < 1 || !pending())return false;
+        // A crash between dispatch and the provider callback must not cause
+        // another send. Store the uncertain state before crossing to Android.
+        m.status='smsUnknown';
+        m['deliveryRoute']='sms';
+        try {
+          await persistMsg(m);
+        } catch (_) {
+          m.status='out_of_range';
+          m.remove('deliveryRoute');
+          await persistMsg(m);
+          return false;
+        }
+        if(!offline() || m.unsent){
+          if(!m.unsent){
+            m.status='out_of_range';
+            m.remove('deliveryRoute');
+            await persistMsg(m);
+          }
+          return false;
+        }
+        try {
+          await sms.send(sub,number,body,parts);
+        } catch (_) {
+          // A lost platform response may follow a successful submission.
+          return true;
+        }
+        if(!m.unsent && !session.closed){
+          m.status='smsSubmitted';
+          await persistMsg(m);
+        }
+        return true;
+      });
+    } catch (_) {
+      // Unavailable role or SIM leaves the encrypted message in the queue.
+    }
+    return m;
   }
 
   @override
@@ -584,7 +654,7 @@ mixin _Msgs on _Base {
           (m) =>
               !m.attachmentMissing &&
               _eligible(m, id, false) &&
-              (_direct(id) || (_canRelay(m) && !mobile.pending(m,id))),
+              (_direct(id) || (_canRelay(m) && !mobile.pending(m, id))),
         )) {
       return;
     }
@@ -656,7 +726,7 @@ mixin _Msgs on _Base {
       if (!reachable()) return;
       if (!radio && !_direct(id) && !_canRelay(m)) continue;
       if (!await db.isQueued(m.id)) continue;
-      if (!radio && mobile.pending(m,id) && !_direct(id)) continue;
+      if (!radio && mobile.pending(m, id) && !_direct(id)) continue;
       while (q.sending.containsKey(m.id)) {
         await q.sending[m.id];
       }
@@ -672,7 +742,7 @@ mixin _Msgs on _Base {
       // Keep local failures queued for a manual retry or the next reconnect.
       // Other messages can still use this connection.
       if (m.attachmentMissing && !radio) continue;
-      if (!radio && mobile.pending(m,id)) continue;
+      if (!radio && mobile.pending(m, id)) continue;
       // Never use a radio ACK to replay the whole queue. Stop on a failed
       // route instead of making every queued item time out in turn.
       if (radio || (_eligible(m, id, false) && (_direct(id) || _canRelay(m)))) {
@@ -947,27 +1017,30 @@ mixin _Msgs on _Base {
 
   @override
   Future<void> removeMessage(String chatId, String localId) async {
-    final list = state.msgs(chatId);
-    final i = list == null ? -1 : list.indexWhere((x) => x.id == localId);
-    Map<String, Object?>? m;
-    if (i >= 0) {
-      m = list![i];
-    } else {
-      for (final x in await db.msgs(chatId)) {
-        if (x['id'] == localId) {
-          m = x;
-          break;
-        }
-      }
+    // Stop retries synchronously, before any history or media read.
+    final previous = state.msgs(chatId);
+    final sending = state.outbox[localId];
+    if (sending != null && sending.chatId == chatId) {
+      sending.unsent = true;
+      state.outbox.remove(localId);
     }
+    // Before the first open, memory may contain only pending messages.
+    // Merge the saved replies before redaction so they are not missed.
+    final list = loaded.contains(chatId)
+        ? state.msgs(chatId)
+        : await loadMessages(chatId);
+    final i = list == null ? -1 : list.indexWhere((x) => x.id == localId);
+    final m = i < 0 ? (sending?.chatId == chatId ? sending : null) : list![i];
     if (m != null) m['unsent'] = true;
-    state.outbox.remove(localId);
     if (i >= 0) list!.removeAt(i);
+    if (!identical(previous, list)) {
+      previous?.removeWhere((msg) => msg.id == localId);
+    }
     final att = m?['att'];
     if (att is Map && att['attId'] is String) {
       await db.del('blobs', att['attId'] as String);
     }
-    await db.delMsg(localId);
+    if (m != null) await db.delMsg(localId);
     for (final x in (list ?? const <Msg>[]).toList()) {
       final re = x.re;
       if (re != null &&
@@ -975,7 +1048,7 @@ mixin _Msgs on _Base {
           (truthy(re['text']) || truthy(re['kind']))) {
         re.remove('text');
         re.remove('kind');
-        fire(persistMsg(x));
+        await persistMsg(x);
       }
     }
     final chat = chatOf(chatId);
@@ -991,7 +1064,7 @@ mixin _Msgs on _Base {
       chat.lastTs = truthy(last?['ts'])
           ? (last!['ts'] as num).toInt()
           : chat.lastTs;
-      fire(persistChat(chat));
+      await persistChat(chat);
     }
   }
 
@@ -1009,16 +1082,44 @@ mixin _Msgs on _Base {
             to.remove(rid);
             continue;
           }
-          TxResult r;
+          if (_delivery.closed || !to.contains(rid)) continue;
+          final body = <String, Object?>{
+            't': 'unsend',
+            'id': u['id'],
+            if (truthy(u['g'])) 'g': u['g'],
+          };
+          TxResult r = txFail;
           try {
-            final packet = await buildPacket(c, {
-              't': 'unsend',
-              'id': u['id'],
-              if (truthy(u['g'])) 'g': u['g'],
-            });
-            r = !_direct(rid) && _online(rid)
-                ? await _sendInternet(rid, packet)
-                : await transmit(packet);
+            if (_direct(rid) ||
+                _hasRadio ||
+                (!mobile.available(rid) && !_online(rid))) {
+              final packet = await buildPacket(c, body);
+              if (!to.contains(rid) || _delivery.closed) continue;
+              r = await transmit(packet);
+            }
+            if (!r.ok && to.contains(rid) && mobile.available(rid)) {
+              final last = u['sentAt'];
+              final previous = last is Map ? last[rid] : null;
+              final elapsed = previous is int ? now() - previous : -1;
+              if (elapsed >= 0 && elapsed < tm('smpRetry')) continue;
+              try {
+                await mobile._post(rid, body);
+                // SMP submission is not a deletion receipt.
+                u['sentAt'] = {if (last is Map) ...last, rid: now()};
+                continue;
+              } on SxException {
+                // A failed handoff can use an already authenticated MQTT path.
+              }
+            }
+            if (!r.ok &&
+                to.contains(rid) &&
+                _online(rid) &&
+                !_delivery.closed) {
+              final packet = await buildPacket(c, body, true);
+              if (to.contains(rid) && _online(rid)) {
+                r = await _sendInternet(rid, packet);
+              }
+            }
           } catch (_) {
             r = txFail;
           }
@@ -1026,7 +1127,7 @@ mixin _Msgs on _Base {
         }
       }
       unsends = unsends.where((u) => (u['to'] as List).isNotEmpty).toList();
-      await db.put('kv', 'unsends', unsends);
+      await _saveWithdrawals();
     } finally {
       flushing = false;
     }
@@ -1041,7 +1142,7 @@ mixin _Msgs on _Base {
         break;
       }
     }
-    if (m == null) throw RipploError('no_message');
+    if (m == null || m['deliveryRoute']=='sms') throw RipploError('no_message');
     final recips = recipientsOf(chatId);
     final g = groupOf(chatId);
     await removeMessage(chatId, localId);
@@ -1050,7 +1151,7 @@ mixin _Msgs on _Base {
       'g': ?g,
       'to': [...recips],
     });
-    await db.put('kv', 'unsends', unsends);
+    await _saveWithdrawals();
     fire(flushUnsends());
   }
 

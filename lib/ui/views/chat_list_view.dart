@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import '../../services/native_sms.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
@@ -56,6 +58,7 @@ class ChatsView extends StatefulWidget {
     this.state,
     this.radioShortcut,
     this.onSms,
+    this.sms,
     this.onOpenSettings,
     this.onOpenChat,
     this.onAddContact,
@@ -65,6 +68,7 @@ class ChatsView extends StatefulWidget {
   final RipploState? state;
   final Widget? radioShortcut;
   final VoidCallback? onSms;
+  final NativeSms? sms;
   final VoidCallback? onOpenSettings;
   final ValueChanged<String>? onOpenChat;
   final VoidCallback? onAddContact;
@@ -74,7 +78,120 @@ class ChatsView extends StatefulWidget {
   State<ChatsView> createState() => _ChatsViewState();
 }
 
-class _ChatsViewState extends State<ChatsView> {
+class _ChatsViewState extends State<ChatsView> with WidgetsBindingObserver {
+  late final _sms = widget.sms ?? nativeSms;
+  final _threads = <int, SmsRow>{};
+  final _unread = <int, int>{};
+  Set<int> _pins = {};
+  Map<String, SmsPerson> _names = {};
+  bool _older = false;
+  int _revision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.onSms != null) {
+      WidgetsBinding.instance.addObserver(this);
+      _sms.addListener(_refresh);
+      _refresh();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  @override
+  void dispose() {
+    _revision++;
+    if (widget.onSms != null) {
+      WidgetsBinding.instance.removeObserver(this);
+      _sms.removeListener(_refresh);
+      unawaited(_sms.observe(this, false));
+    }
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final rev = ++_revision;
+    bool current() => mounted && rev == _revision;
+    try {
+      final status = await _sms.status();
+      if (!current()) return;
+      if (status.ready) {
+        unawaited(_sms.observe(this, true));
+        final rows = await _sms.list(0);
+        final pins = status.pins.isEmpty ? <SmsRow>[] : await _sms.pinned('');
+        if (!current()) return;
+        final first = <int, SmsRow>{};
+        final unread = <int, int>{};
+        final seen = <int>{};
+        for (final row in [...pins, ...rows]) {
+          if (!seen.add(row.id) || row.thread <= 0) continue;
+          first.putIfAbsent(row.thread, () => row);
+          if (row.unread) unread[row.thread] = (unread[row.thread] ?? 0) + 1;
+        }
+        final names = status.contacts
+            ? await _sms.people(first.values.map((r) => r.address))
+            : <String, SmsPerson>{};
+        if (!current()) return;
+        setState(() {
+          _names = names;
+          _threads
+            ..clear()
+            ..addAll(first);
+          _unread
+            ..clear()
+            ..addAll(unread);
+          _pins = status.pins;
+          _older = rows.length == NativeSms.page;
+        });
+        return;
+      }
+    } catch (_) {}
+    if (!current()) return;
+    unawaited(_sms.observe(this, false));
+    setState(() {
+      _threads.clear();
+      _unread.clear();
+      _names = {};
+      _pins = {};
+      _older = false;
+    });
+  }
+
+  Widget _smsRow(BuildContext context, SmsRow row) {
+    final name =
+        _names[row.address]?.name ??
+        (row.address.isEmpty ? t('smsUnknown') : row.address);
+    final count = _unread[row.thread] ?? 0;
+    return RListRow(
+      onTap: () {
+        _sms.openThread(row);
+        widget.onSms!();
+      },
+      children: [
+        Avatar(name: name),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              RListName(name),
+              RListPrev(children: [Text('SMS  ·  ${row.body}')]),
+            ],
+          ),
+        ),
+        RListMeta(
+          children: [
+            Text(formatChatTime(row.time)),
+            if (count > 0) RBadge('$count'),
+          ],
+        ),
+      ],
+    );
+  }
+
   String _q = '';
   bool _archive = false;
 
@@ -96,6 +213,30 @@ class _ChatsViewState extends State<ChatsView> {
                 c.name.toLowerCase().contains(q))
               c,
       ];
+      final merged = <({int ts, bool pin, Widget row})>[
+        for (final c in list)
+          (ts: c.lastTs, pin: c['pinned'] == true, row: _row(context, s, c)),
+        if (!_archive)
+          for (final row in _threads.values)
+            if (q.isEmpty ||
+                row.address.contains(q) ||
+                row.body.toLowerCase().contains(q) ||
+                (_names[row.address]?.name.toLowerCase().contains(q) ?? false))
+              (
+                ts: row.time,
+                pin: _pins.contains(row.thread),
+                row: _smsRow(context, row),
+              ),
+      ];
+      if (_threads.isNotEmpty) {
+        merged.sort(
+          (a, b) => a.pin == b.pin
+              ? b.ts.compareTo(a.ts)
+              : a.pin
+              ? -1
+              : 1,
+        );
+      }
       final requests = [
         for (final id in s.contacts.keys)
           if (s.contact(id) case final c?
@@ -141,22 +282,6 @@ class _ChatsViewState extends State<ChatsView> {
             label: t('search'),
             onChanged: (v) => setState(() => _q = v),
           ),
-          if (!_archive && q.isEmpty && widget.onSms != null)
-            RListRow(
-              onTap: widget.onSms,
-              children: [
-                const RIconFrame(LucideIcons.messageCircle),
-                Expanded(child: RListName(t('smsTitle'))),
-                RotatedBox(
-                  quarterTurns: 2,
-                  child: Lucide(
-                    LucideIcons.chevronLeft,
-                    size: 18,
-                    color: context.rc.text2,
-                  ),
-                ),
-              ],
-            ),
           if (!_archive && q.isEmpty && queued > 0)
             RListRow(
               onTap: () => showGeneralDialog<void>(
@@ -220,7 +345,7 @@ class _ChatsViewState extends State<ChatsView> {
                 ],
               ),
             ),
-          if (s.chats.isEmpty && requests.isEmpty)
+          if (s.chats.isEmpty && requests.isEmpty && _threads.isEmpty)
             SizedBox(
               height: centerH,
               child: DefaultTextStyle(
@@ -251,7 +376,13 @@ class _ChatsViewState extends State<ChatsView> {
                 ),
               ),
             ),
-          for (final c in list) _row(context, s, c),
+          for (final item in merged) item.row,
+          if (_older && !_archive)
+            RBtn(
+              text: t('smsOlder'),
+              kind: RBtnKind.ghost,
+              onTap: widget.onSms,
+            ),
         ],
       );
     },

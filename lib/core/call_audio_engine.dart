@@ -237,14 +237,18 @@ class MethodChannelCallAudio implements CallAudioBackend {
 
   @override
   Future<void> play(Uint8List pcm) =>
-      _m.invokeMethod<void>('audioPlay', {'pcm': pcm});
+      _m.invokeMethod<void>('audioPlay', {'pcm': pcm, 'session': _session});
 
   @override
   Future<void> setMuted(bool on) =>
-      _m.invokeMethod<void>('audioMute', {'on': on});
+      _m.invokeMethod<void>('audioMute', {'on': on, 'session': _session});
 
   @override
-  Future<void> fallback() => _m.invokeMethod<void>('audioFallback');
+  Future<void> fallback() =>
+      _m.invokeMethod<void>('audioFallback', {'session': _session});
+
+  Future<bool?> route([bool? on]) =>
+      _m.invokeMethod<bool>('audioRoute', {'session': _session, 'on': ?on});
 
   @override
   Future<void> stop() {
@@ -283,6 +287,17 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
   }
 
   final CallAudioBackend _backend;
+
+  Future<bool?> speaker([bool? on]) async {
+    final backend = _backend;
+    if (_stopped ||
+        !_started ||
+        backend is! MethodChannelCallAudio ||
+        !Platform.isAndroid) {
+      return null;
+    }
+    return backend.route(on);
+  }
 
   set onSystemEnd(void Function() callback) {
     final backend = _backend;
@@ -357,18 +372,18 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
 
   void _capture(Uint8List bytes) {
     if (_stopped) return;
-    _frames++;
     if (bytes.length != callFrameBytes) {
       _errors++;
       return;
     }
+    _frames++;
     // The encoder consumes samples synchronously. Keep the platform
     // buffer read-only and copy only unaligned method-channel payloads.
     final pcm = _muted
         ? _silence
         : bytes.offsetInBytes.isEven
-            ? Int16List.sublistView(bytes)
-            : Uint8List.fromList(bytes).buffer.asInt16List();
+        ? Int16List.sublistView(bytes)
+        : Uint8List.fromList(bytes).buffer.asInt16List();
     _micPeak = math.max(_micPeak, _peak(pcm));
     try {
       final out = _enc!.encode(pcm);

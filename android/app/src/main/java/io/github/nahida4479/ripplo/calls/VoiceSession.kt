@@ -47,7 +47,13 @@ internal class VoicePlayout {
 
     companion object {
         const val MAX_FRAMES = 11520 // 240 ms
-        fun fits(backlog: Long, incoming: Int) =
-            incoming in 1..MAX_FRAMES && backlog.coerceAtLeast(0) <= MAX_FRAMES - incoming
+        const val BUFFER_FRAMES = 5760 // 120 ms, above both priming thresholds
+
+        // Some Android mixers round the requested buffer up. Before API 31
+        // playback may wait for the full buffer. Allow the last whole frame
+        // through even if filling it would cross the usual backlog cap.
+        fun limit(startFrames: Int) = maxOf(MAX_FRAMES, startFrames + 959)
+        fun fits(backlog: Long, incoming: Int, limit: Int = MAX_FRAMES) =
+            incoming in 1..MAX_FRAMES && backlog.coerceAtLeast(0) <= limit - incoming
     }
 }

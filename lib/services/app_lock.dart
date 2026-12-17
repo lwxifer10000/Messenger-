@@ -58,7 +58,8 @@ class AppLock extends ChangeNotifier {
   }
 
   void back() {
-    final long = _hiddenAt != 0 && _now() - _hiddenAt > _away;
+    final elapsed = _now() - _hiddenAt;
+    final long = _hiddenAt != 0 && (elapsed < 0 || elapsed >= _away);
     _hiddenAt = 0;
     if (long && state.settings.appLock) {
       _set(locked: true);

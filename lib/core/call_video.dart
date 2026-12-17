@@ -47,10 +47,10 @@ int relayVideoBudget(int rttMs) => switch (rttMs) {
 
 // Include capture/encoding time in the interval. Keep at least 45% of the
 // estimated link capacity available for audio, other traffic and overhead.
-int frameIntervalMs(int level, int bytes, int kbps) {
+int frameIntervalMs(int level, int bytes, int kbps, {bool local = false}) {
   final minimum = switch (level) {
-    3 => 67,
-    2 => 100,
+    3 => local ? 42 : 67,
+    2 => local ? 50 : 100,
     _ => 200,
   };
   if (kbps <= 0) return minimum;
@@ -70,7 +70,29 @@ abstract interface class CallCamera {
   Future<void> stop();
 }
 
-class AndroidCallCamera implements CallCamera {
+abstract interface class CameraRotation {
+  Future<bool> rotate180();
+}
+
+class AndroidCallCamera implements CallCamera, CameraRotation {
+  @override
+  Future<bool> rotate180() async =>
+      await _channel.invokeMethod<bool>('rotate180') == true;
+
+  static void Function() listen(Future<void> Function(Uint8List) receive) {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method != 'incomingVideo') return;
+      final data = call.arguments;
+      if (data is Uint8List &&
+          data.length >= 31 &&
+          data.length <= 60030 &&
+          data.first == videoTag) {
+        await receive(data);
+      }
+    });
+    return () => _channel.setMethodCallHandler(null);
+  }
+
   static const _channel = MethodChannel('messenger/callVideo');
 
   @override
@@ -166,6 +188,7 @@ class CallVideo {
   int _lastSeq = -1;
   bool _enabled = false;
   bool _front = true;
+  bool get front => _front;
   bool _closed = false;
   bool _requested = false;
 
@@ -197,6 +220,14 @@ class CallVideo {
     } else {
       js.fire(_start());
     }
+  }
+
+  Future<void> rotate180() async {
+    final source = camera;
+    if (!_enabled || source is! CameraRotation) return;
+    final token = generation;
+    final rotated = await (source as CameraRotation).rotate180();
+    if (token == generation) update({'cameraRotated': rotated});
   }
 
   void switchCamera() {
@@ -257,6 +288,7 @@ class CallVideo {
           quality,
           frame.length,
           _onRelay != null && _economy ? budget.clamp(1, 600) : budget,
+          local: _onRelay == null && hd && !_economy,
         );
         final paced = _onRelay != null && interval < 100
             ? relayIntervalMs(interval, rttMs?.call() ?? 0)

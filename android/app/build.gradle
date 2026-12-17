@@ -86,6 +86,7 @@ flutter {
 }
 
 dependencies {
+    implementation "io.github.webrtc-sdk:android:144.7559.15"
     implementation "androidx.core:core-ktx:1.17.0"
     implementation "androidx.appcompat:appcompat:1.7.1"
     implementation "org.signal:libsignal-android:0.108.5"

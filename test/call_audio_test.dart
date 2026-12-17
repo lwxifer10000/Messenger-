@@ -95,32 +95,38 @@ OpusCodecs? loadSystemOpus() {
 }
 
 void main() {
-  test('microphone handles unaligned PCM and muting preserves capture bytes', () async {
-    final backend = FakeBackend();
-    final inputs = <Int16List>[];
-    final audio = OpusCallAudio(
-      backend,
-      codecs: OpusCodecs(() => FakeEnc(inputs), () => FakeDec(() => 0)),
-    );
-    await audio.start((_) {});
-    final src = constant(700);
-    final bytes = Uint8List(callFrameBytes + 1)
-      ..setAll(1, Uint8List.sublistView(src));
-    backend.ctl.add(Uint8List.sublistView(bytes, 1));
-    await Future<void>.delayed(Duration.zero);
-    audio.setMuted(true);
-    backend.emit(src);
-    await Future<void>.delayed(Duration.zero);
-    expect(inputs.first.first, 700);
-    expect(inputs.last.every((v) => v == 0), isTrue);
-    expect(src.first, 700);
-    audio.stop();
-    await backend.ctl.close();
-  });
+  test(
+    'microphone handles unaligned PCM and muting preserves capture bytes',
+    () async {
+      final backend = FakeBackend();
+      final inputs = <Int16List>[];
+      final audio = OpusCallAudio(
+        backend,
+        codecs: OpusCodecs(() => FakeEnc(inputs), () => FakeDec(() => 0)),
+      );
+      await audio.start((_) {});
+      final src = constant(700);
+      final bytes = Uint8List(callFrameBytes + 1)
+        ..setAll(1, Uint8List.sublistView(src));
+      backend.ctl.add(Uint8List.sublistView(bytes, 1));
+      await Future<void>.delayed(Duration.zero);
+      audio.setMuted(true);
+      backend.emit(src);
+      await Future<void>.delayed(Duration.zero);
+      expect(inputs.first.first, 700);
+      expect(inputs.last.every((v) => v == 0), isTrue);
+      expect(src.first, 700);
+      audio.stop();
+      await backend.ctl.close();
+    },
+  );
 
-  testWidgets('notification ends only its own audio session once', (tester) async {
+  testWidgets('notification ends only its own audio session once', (
+    tester,
+  ) async {
     const channel = MethodChannel('test/activeAudio');
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final events = <MethodCall>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       events.add(call);
@@ -133,6 +139,10 @@ void main() {
     await audio.start(raw: false);
     final token = events.single.arguments['session'] as String;
     expect(token, hasLength(32));
+    await audio.setMuted(true);
+    await audio.fallback();
+    await audio.play(Uint8List(callFrameBytes));
+    expect(events.map((e) => e.arguments['session']), everyElement(token));
     Future<void> end(String key) async {
       await messenger.handlePlatformMessage(
         channel.name,
@@ -154,52 +164,58 @@ void main() {
   group('opus', () {
     final codecs = loadSystemOpus();
 
-    test('sine wave survives an encode decode round trip', () {
-      final mic = FakeBackend();
-      final speaker = FakeBackend();
-      var t = 0;
-      final tx = OpusCallAudio(mic, codecs: codecs, clockMs: () => t);
-      final rx = OpusCallAudio(speaker, codecs: codecs, clockMs: () => t);
-      final sent = <Uint8List>[];
-      tx.start(sent.addAll).then((_) {});
-      rx.start((_) {}).then((_) {});
-      return Future(() async {
-        await Future<void>.delayed(Duration.zero);
-        for (var i = 0; i < 60; i++) {
-          mic.emit(sine(i, 0.5));
+    test(
+      'sine wave survives an encode decode round trip',
+      () {
+        final mic = FakeBackend();
+        final speaker = FakeBackend();
+        var t = 0;
+        final tx = OpusCallAudio(mic, codecs: codecs, clockMs: () => t);
+        final rx = OpusCallAudio(speaker, codecs: codecs, clockMs: () => t);
+        final sent = <Uint8List>[];
+        tx.start(sent.addAll).then((_) {});
+        rx.start((_) {}).then((_) {});
+        return Future(() async {
           await Future<void>.delayed(Duration.zero);
-        }
-        expect(sent.length, 60 ~/ callBatch * callBatch);
-        expect(sent.every((f) => f.length > 1 && f.length < 200), isTrue);
-        for (final f in sent) {
-          t += 20;
-          rx.play([f]);
-        }
-        expect(speaker.played.length, sent.length);
-        final all = BytesBuilder();
-        for (final p in speaker.played.skip(10)) {
-          all.add(p);
-        }
-        final pcm = all.toBytes().buffer.asInt16List();
-        var crossings = 0;
-        var energy = 0.0;
-        var top = 0;
-        for (var i = 1; i < pcm.length; i++) {
-          if ((pcm[i - 1] < 0) != (pcm[i] < 0)) crossings++;
-          energy += pcm[i] * pcm[i];
-          top = math.max(top, pcm[i].abs());
-        }
-        final seconds = pcm.length / callRate;
-        expect(crossings / seconds / 2, closeTo(440, 15));
-        expect(top / 32768, inInclusiveRange(0.35, 0.7));
-        expect(math.sqrt(energy / pcm.length) / 32768, closeTo(0.35, 0.08));
-        final st = rx.stats();
-        expect(st['out'] as double, greaterThan(0.35));
-        expect(st['errors'], 0);
-        tx.stop();
-        rx.stop();
-      });
-    }, skip: codecs == null ? 'libopus.so.0 cannot be loaded in the test VM' : false);
+          for (var i = 0; i < 60; i++) {
+            mic.emit(sine(i, 0.5));
+            await Future<void>.delayed(Duration.zero);
+          }
+          expect(sent.length, 60 ~/ callBatch * callBatch);
+          expect(sent.every((f) => f.length > 1 && f.length < 200), isTrue);
+          for (final f in sent) {
+            t += 20;
+            rx.play([f]);
+          }
+          expect(speaker.played.length, sent.length);
+          final all = BytesBuilder();
+          for (final p in speaker.played.skip(10)) {
+            all.add(p);
+          }
+          final pcm = all.toBytes().buffer.asInt16List();
+          var crossings = 0;
+          var energy = 0.0;
+          var top = 0;
+          for (var i = 1; i < pcm.length; i++) {
+            if ((pcm[i - 1] < 0) != (pcm[i] < 0)) crossings++;
+            energy += pcm[i] * pcm[i];
+            top = math.max(top, pcm[i].abs());
+          }
+          final seconds = pcm.length / callRate;
+          expect(crossings / seconds / 2, closeTo(440, 15));
+          expect(top / 32768, inInclusiveRange(0.35, 0.7));
+          expect(math.sqrt(energy / pcm.length) / 32768, closeTo(0.35, 0.08));
+          final st = rx.stats();
+          expect(st['out'] as double, greaterThan(0.35));
+          expect(st['errors'], 0);
+          tx.stop();
+          rx.stop();
+        });
+      },
+      skip: codecs == null
+          ? 'libopus.so.0 cannot be loaded in the test VM'
+          : false,
+    );
 
     test(
       'Opus conceals 60 ms without counting it as received speech',
@@ -238,16 +254,22 @@ void main() {
           : false,
     );
 
-    test('encoder runs at the configured bitrate', () {
-      final enc = codecs!.encoder();
-      var bytes = 0;
-      for (var i = 0; i < 100; i++) {
-        bytes += enc.encode(sine(i, 0.5)).length;
-      }
-      enc.destroy();
-      final kbps = bytes * 8 / 2 / 1000;
-      expect(kbps, inInclusiveRange(10, 22));
-    }, skip: codecs == null ? 'libopus.so.0 cannot be loaded in the test VM' : false);
+    test(
+      'encoder runs at the configured bitrate',
+      () {
+        final enc = codecs!.encoder();
+        var bytes = 0;
+        for (var i = 0; i < 100; i++) {
+          bytes += enc.encode(sine(i, 0.5)).length;
+        }
+        enc.destroy();
+        final kbps = bytes * 8 / 2 / 1000;
+        expect(kbps, inInclusiveRange(10, 22));
+      },
+      skip: codecs == null
+          ? 'libopus.so.0 cannot be loaded in the test VM'
+          : false,
+    );
   });
 
   group('audio engine', () {
@@ -301,21 +323,24 @@ void main() {
       audio.stop();
     });
 
-    test('jitter buffer plays 16 frames ahead of the clock and then drops', () async {
-      await go([]);
-      final frame = Uint8List.fromList([1]);
-      for (var i = 0; i < 30; i++) {
-        audio.play([frame]);
-      }
-      await Future<void>.delayed(Duration.zero);
-      final st = audio.stats();
-      expect(st['recv'], 30);
-      expect(st['played'], 16);
-      expect(backend.played.length, 16);
-      expect(backend.played.first.length, callFrameBytes);
-      expect(st['out'], closeTo(8000 / 32768, 0.0001));
-      audio.stop();
-    });
+    test(
+      'jitter buffer plays 16 frames ahead of the clock and then drops',
+      () async {
+        await go([]);
+        final frame = Uint8List.fromList([1]);
+        for (var i = 0; i < 30; i++) {
+          audio.play([frame]);
+        }
+        await Future<void>.delayed(Duration.zero);
+        final st = audio.stats();
+        expect(st['recv'], 30);
+        expect(st['played'], 16);
+        expect(backend.played.length, 16);
+        expect(backend.played.first.length, callFrameBytes);
+        expect(st['out'], closeTo(8000 / 32768, 0.0001));
+        audio.stop();
+      },
+    );
 
     test('jitter buffer re-primes after the clock passes the queue', () async {
       await go([]);
@@ -345,11 +370,15 @@ void main() {
     });
 
     test('play is ignored before start and after stop', () async {
-      audio.play([Uint8List.fromList([1])]);
+      audio.play([
+        Uint8List.fromList([1]),
+      ]);
       expect(audio.stats()['recv'], 0);
       await go([]);
       audio.stop();
-      audio.play([Uint8List.fromList([1])]);
+      audio.play([
+        Uint8List.fromList([1]),
+      ]);
       expect(audio.stats()['recv'], 0);
     });
 
@@ -380,7 +409,9 @@ void main() {
     test('start failure rethrows and leaves the engine unusable', () async {
       backend.failStart = true;
       await expectLater(go([]), throwsStateError);
-      audio.play([Uint8List.fromList([1])]);
+      audio.play([
+        Uint8List.fromList([1]),
+      ]);
       expect(audio.stats()['recv'], 0);
     });
 
@@ -429,10 +460,7 @@ void main() {
         notify: (peer) {},
         newAudio: () async => OpusCallAudio(
           backend,
-          codecs: OpusCodecs(
-            () => FakeEnc([]),
-            () => FakeDec(() => incoming),
-          ),
+          codecs: OpusCodecs(() => FakeEnc([]), () => FakeDec(() => incoming)),
         ),
       );
     });
@@ -445,7 +473,11 @@ void main() {
     Future<void> connect() async {
       await calls.start('peer');
       final offer = signals.firstWhere((s) => s['k'] == 'offer');
-      await calls.onSignal('peer', {'t': 'call', 'k': 'accept', 'id': offer['id']});
+      await calls.onSignal('peer', {
+        't': 'call',
+        'k': 'accept',
+        'id': offer['id'],
+      });
       expect(state.call!.status, 'active');
       final key = importCallKey(unb64(offer['key'] as String));
       final id = unb64(offer['id'] as String);
@@ -457,7 +489,9 @@ void main() {
             id,
             1,
             seq++,
-            packFrames([Uint8List.fromList([1, 2, 3])]),
+            packFrames([
+              Uint8List.fromList([1, 2, 3]),
+            ]),
           );
           await calls.onMedia(packet, 'n1');
         }
@@ -465,24 +499,30 @@ void main() {
       running = true;
     }
 
-    test('silent microphone raises callWarn_mic and triggers the raw fallback', () async {
-      micLevel = 0;
-      incoming = 8000;
-      await connect();
-      await Future<void>.delayed(const Duration(milliseconds: 2300));
-      expect(state.call!.warn, 'mic');
-      expect(backend.fallbacks, 1);
-      expect(state.call!.stats!['frames'], isNotNull);
-    });
+    test(
+      'silent microphone raises callWarn_mic and triggers the raw fallback',
+      () async {
+        micLevel = 0;
+        incoming = 8000;
+        await connect();
+        await Future<void>.delayed(const Duration(milliseconds: 2300));
+        expect(state.call!.warn, 'mic');
+        expect(backend.fallbacks, 1);
+        expect(state.call!.stats!['frames'], isNotNull);
+      },
+    );
 
-    test('loud microphone and silent incoming audio raises callWarn_out', () async {
-      micLevel = 8000;
-      incoming = 0;
-      await connect();
-      await Future<void>.delayed(const Duration(milliseconds: 2300));
-      expect(state.call!.warn, 'out');
-      expect(backend.fallbacks, 0);
-    });
+    test(
+      'loud microphone and silent incoming audio raises callWarn_out',
+      () async {
+        micLevel = 8000;
+        incoming = 0;
+        await connect();
+        await Future<void>.delayed(const Duration(milliseconds: 2300));
+        expect(state.call!.warn, 'out');
+        expect(backend.fallbacks, 0);
+      },
+    );
 
     test('everything audible gives no warning', () async {
       micLevel = 8000;
@@ -508,7 +548,11 @@ void main() {
       incoming = -1;
       await calls.start('peer');
       final offer = signals.firstWhere((s) => s['k'] == 'offer');
-      await calls.onSignal('peer', {'t': 'call', 'k': 'accept', 'id': offer['id']});
+      await calls.onSignal('peer', {
+        't': 'call',
+        'k': 'accept',
+        'id': offer['id'],
+      });
       pump = Timer.periodic(
         const Duration(milliseconds: 100),
         (_) => backend.emit(constant(micLevel)),
@@ -518,11 +562,56 @@ void main() {
       expect(state.call!.warn, 'none');
     });
 
+    testWidgets('a stalled reader restarts and recovers on the same call', (
+      tester,
+    ) async {
+      await connect();
+      pump.cancel();
+      await tester.pump(const Duration(seconds: 1));
+      expect(backend.fallbacks, 1);
+      for (var i = 0; i < 4; i++) {
+        backend.emit(constant(8000));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(backend.fallbacks, 1);
+      expect(state.call!.status, 'active');
+      await tester.pump(const Duration(seconds: 1));
+      expect(backend.fallbacks, 2);
+      await tester.pump(const Duration(seconds: 2));
+      expect(state.call!.reason, 'mic');
+      await tester.pump(const Duration(milliseconds: 60));
+    });
+
+    testWidgets(
+      'a muted reader is never restarted and quiet speech keeps audio processing',
+      (tester) async {
+        await connect();
+        pump.cancel();
+        calls.setMuted(true);
+        await tester.pump(const Duration(seconds: 4));
+        calls.setMuted(false);
+        for (var i = 0; i < 4; i++) {
+          backend.emit(constant(8));
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(backend.fallbacks, 0);
+        expect(state.call!.status, 'active');
+        calls.hangup();
+        await tester.pump(const Duration(milliseconds: 60));
+      },
+    );
+
     test('a failing microphone ends the call with reason mic', () async {
       backend.failStart = true;
       await calls.start('peer');
       final offer = signals.firstWhere((s) => s['k'] == 'offer');
-      await calls.onSignal('peer', {'t': 'call', 'k': 'accept', 'id': offer['id']});
+      await calls.onSignal('peer', {
+        't': 'call',
+        'k': 'accept',
+        'id': offer['id'],
+      });
       expect(state.call!.status, 'ended');
       expect(state.call!.reason, 'mic');
       expect(signals.last['k'], 'end');

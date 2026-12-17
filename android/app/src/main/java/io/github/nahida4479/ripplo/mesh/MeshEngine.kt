@@ -524,7 +524,25 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     override fun neighbors(): List<String> = synchronized(lock) { ArrayList(byNode.keys) }
 
+    private val fileSession = java.util.concurrent.atomic.AtomicReference<DirectFile?>()
+
+    fun startFile(session: DirectFile) = fileSession.compareAndSet(null, session)
+    fun endFile(session: DirectFile) = fileSession.compareAndSet(session, null)
+
+    fun sendFile(node: String, size: Long, payload: ByteArray): Boolean {
+        if (loraOnly || payload.firstOrNull() != DirectFile.TAG) return false
+        val packet = Packet(Packet.APP, 1, 0, Packet.newId(), ByteArray(16), payload).encode()
+        if (packet.size > Packet.MAX_PACKET) return false
+        val link = sortedLinks(node).firstOrNull { DirectFile.allowed(size, it.medium) } ?: return false
+        touchWake()
+        return link.send(packet)
+    }
+
     override fun deliver(p: Packet, from: String) {
+        if (p.type == Packet.APP && p.payload.firstOrNull() == DirectFile.TAG) {
+            fileSession.get()?.takeIf { it.node == from }?.enqueue(p.payload)
+            return
+        }
         val l = listener
         if (l != null && jsAttached) l.onPacket(p.encode(), from) else if (p.type == Packet.APP) answerHello(p, from)
     }

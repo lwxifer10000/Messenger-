@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
+import '../../core/direct_document.dart';
 import '../../core/app_instances.dart' as api;
 import '../../translations.dart';
 import '../../util/document_name.dart';
@@ -63,6 +64,10 @@ const fileIcon = LucideData('Document', [
 
 String fileSizeLabel(int size) {
   if (size < 1024) return '$size B';
+  if (size >= 1000000000) {
+    final value = (size / 1000000000).toStringAsFixed(2);
+    return "${locale.value == 'ro' ? value.replaceAll('.', ',') : value} GB";
+  }
   final large = size >= 1048576;
   final value = (size / (large ? 1048576 : 1024)).toStringAsFixed(1);
   final number = locale.value == 'ro' ? value.replaceAll('.', ',') : value;
@@ -70,10 +75,22 @@ String fileSizeLabel(int size) {
 }
 
 class ChatDocuments {
-  static const channel = MethodChannel('messenger/documents');
-  static Future<({String name, Uint8List bytes})?> pick() async {
-    final raw = await channel.invokeMapMethod<String, Object?>('pick');
+  static const channel = documentChannel;
+  static Future<({String name, Uint8List bytes})?> pick({
+    void Function(String, int, String)? onLarge,
+  }) async {
+    final raw = await channel.invokeMapMethod<String, Object?>('pick', {
+      'large': onLarge != null,
+    });
     if (raw == null) return null;
+    final size = raw['size'], token = raw['token'];
+    if (onLarge != null &&
+        size is int &&
+        size > api.maxFile &&
+        token is String) {
+      onLarge(documentName(raw['name']), size, token);
+      return null;
+    }
     final bytes = raw['bytes'];
     if (bytes is! Uint8List) throw const FormatException();
     if (bytes.length > api.maxFile) throw PlatformException(code: 'too_big');
@@ -187,4 +204,71 @@ class DocumentBubble extends StatelessWidget {
       ),
     );
   }
+}
+
+class DirectFileBar extends StatelessWidget {
+  const DirectFileBar(this.documents, this.id, {super.key});
+  final DirectDocuments documents;
+  final String id;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: documents,
+    builder: (context, _) {
+      final f = documents.current;
+      if (f == null || f.peer != id) return const SizedBox.shrink();
+      final c = context.rc;
+      final ready = !f.started && f.outcome == null;
+      final status = f.outcome != null
+          ? t(f.outcome!)
+          : f.started
+          ? (f.done > 0
+                ? '${(100 * f.done / f.size).floor()}%'
+                : t(f.incoming ? 'documentConfirming' : 'documentPending'))
+          : t(f.incoming ? 'streamIncoming' : 'streamPrompt');
+      return Container(
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+        padding: const EdgeInsets.fromLTRB(12, 9, 4, 9),
+        decoration: BoxDecoration(
+          color: c.surface,
+          border: Border.all(color: c.border),
+          borderRadius: BorderRadius.circular(kRadiusCard),
+        ),
+        child: Row(
+          children: [
+            Lucide(fileIcon, color: c.accent, size: 21),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    f.name,
+                    style: rs(context, RipploText.rowLabel),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    '${fileSizeLabel(f.size)} · $status',
+                    style: rs(context, RipploText.body, c.text2),
+                  ),
+                ],
+              ),
+            ),
+            if (ready)
+              RIconBtn(
+                icon: f.incoming ? LucideIcons.download : LucideIcons.send,
+                label: t(f.incoming ? 'documentSave' : 'send'),
+                onTap: () => documents.start(f),
+              ),
+            RIconBtn(
+              icon: LucideIcons.x,
+              label: t(f.outcome == null ? 'cancel' : 'close'),
+              onTap: () => documents.cancel(),
+            ),
+          ],
+        ),
+      );
+    },
+  );
 }

@@ -13,6 +13,8 @@ import '../crypto/contact_card_codec.dart';
 import '../crypto/database_vault.dart';
 import '../translations.dart';
 import '../simplex/chat.dart';
+import '../simplex/rtc.dart';
+import '../services/native_sms.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
 import '../mesh/mesh_packet.dart';
 import '../mesh/internet_routes.dart';
@@ -22,6 +24,7 @@ import '../util/byte_encoding.dart';
 import '../util/js_compat.dart';
 import '../util/mesh_thumbnail.dart';
 import '../util/document_name.dart';
+import 'direct_document.dart';
 import 'call_audio_engine.dart';
 import 'call_manager.dart';
 import 'call_video.dart';
@@ -32,12 +35,13 @@ import 'app_state.dart';
 part 'messenger_messages.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
+part 'messenger_rtc.dart';
 part 'messenger_handover.dart';
 part 'messenger_transfers.dart';
 part 'messenger_contacts.dart';
 
 const maxText = 1000;
-const maxFile = 20 * 1024 * 1024;
+const maxFile = inlineFileMax;
 
 const maxPending = 100 * 1024 * 1024;
 const pendingTtl = 24 * 3600 * 1000;
@@ -198,16 +202,22 @@ abstract class _Base {
     this.raw,
     this.relayDial,
     this.mobileFactory,
+    this.rtcFactory,
   }) : state = state ?? RipploState(),
        timing = {...defaultTiming, ...timing} {
     this.notifier =
         notifier ?? (n) => fire(mesh.notify(n.title, n.body, n.chatId));
     if (mesh.isNative) setDiagSink(mesh.usbLog);
+    // A configured SMP route can invite a peer, but cannot carry media
+    // from an already active LAN call without a negotiated RTC session.
+    bool canInviteRtc(String id) =>
+        this.state.call?.status != 'active' && rtc.available(id);
     Neighbor? callLink(String id, String? node) {
       final n = neighborOf(id, node);
       // Once both people opt in, retain video on Internet instead of dropping
       // to voice-only Bluetooth when the local Wi-Fi link disappears.
-      if (internet.callReady(id) &&
+      if (rtc.owns(id)) return null;
+      if ((internet.callReady(id) || canInviteRtc(id)) &&
           (calls.prefersRelay(id) ||
               n?.medium == 'ble' ||
               n?.medium == 'l2cap')) {
@@ -225,6 +235,8 @@ abstract class _Base {
 
     final Object alerts = mesh;
     calls = Calls(
+      beforeMedia: (peer, id) => rtc._wait(peer, id),
+      onFinished: (peer, id) => rtc._finish(peer, id),
       relayAlert: alerts is RelayCallAlerts && alerts.supportsRelayAlerts
           ? (peer, id, phase) {
               final redact =
@@ -241,6 +253,15 @@ abstract class _Base {
       path: (id, node) {
         final n = callLink(id, node);
         if (n == null) {
+          if (rtc.active(id) || (!internet.callReady(id) && canInviteRtc(id))) {
+            return (
+              medium: internet.path == InternetPath.mobile
+                  ? 'mobile'
+                  : 'internet',
+              kbps: relayVideoBudget(0),
+              rttMs: 0,
+            );
+          }
           if (!internet.callReady(id)) return null;
           final rtt = internet.callRttMs(id);
           // Pacing limits derived from end-to-end delay, not link speed.
@@ -273,14 +294,23 @@ abstract class _Base {
       newAudio: audio.create,
       ensureMic: audio.ensureMic ?? _ensureMic,
       hasNeighbor: (id, node) =>
-          callLink(id, node) != null || internet.callReady(id),
+          callLink(id, node) != null ||
+          internet.callReady(id) ||
+          rtc.active(id) ||
+          canInviteRtc(id),
       onStall: (id) => internet.switchCallRelay(id),
       sendVideo: (id, bytes, node) async {
         final n = callLink(id, node);
+        if (rtc.owns(id)) return rtc._send(id, bytes);
         if (n == null) return internet.sendMedia(id, bytes);
         return AndroidCallCamera.transmit(n.node, bytes);
       },
       sendMedia: (id, bytes, node) {
+        if (rtc.owns(id)) {
+          if (!rtc.active(id) || !rtc.connected) return false;
+          fire(rtc._send(id, bytes));
+          return true;
+        }
         final nb = callLink(id, node);
         if (nb == null) {
           if (!internet.callReady(id)) return false;
@@ -306,6 +336,10 @@ abstract class _Base {
             final packet = await buildPacket(c, body);
             if (!valid()) return false;
             if ((await transmit(packet, 2500, local.node)).ok) return true;
+          }
+          if (valid() &&
+              (rtc.owns(id) || (body['k'] == 'offer' && rtc.available(id)))) {
+            return await rtc._signal(id, body);
           }
           if (!valid() || !internet.callReady(id)) return false;
           final packet = await buildPacket(c, body, true);
@@ -348,6 +382,8 @@ abstract class _Base {
 
   final Future<SimplexChat> Function()? mobileFactory;
   late MobileFallback mobile;
+  final RtcLink Function()? rtcFactory;
+  late SimplexCalls rtc;
   final RelayDial? relayDial;
   late InternetRoutes internet;
   Future<void> setInternetRelays(String id, List<String> addresses) async {
@@ -380,6 +416,26 @@ abstract class _Base {
   final String dbName;
   final RipploState state;
   late final Notifier notifier;
+  late final documents=DirectDocuments((peer,size){
+    final c=contactOf(peer);
+    if (_delivery.closed || internet.radioOnly || c==null || !consented(c) ||
+        c.conflict || c.ik==null || chatOf(peer)?.type!='direct' ||
+        (c.addedVia!='incoming' && !c.cardAck)) {
+      return null;
+    }
+    final n=neighborOf(peer,c['node'] as String?);
+    if(n==null)return null;
+    final links=n['links'];
+    if(permitsStream(size,n.medium) || (links is List && links.any((l)=>l is Map && permitsStream(size,l['medium']))))return n.node;
+    return null;
+  },(id,node,body)async{
+    final c=contactOf(id)!;
+    final envelope=await mesh.signalSeal(hex(tagOf(c)),utf8(jsonEncode(body)));
+    if(_delivery.closed || !identical(contactOf(id),c))return;
+    await mesh.sendApp(node,concat([Uint8List.fromList([typingTag]),envelope]));
+  },(id){
+    if(!silentNow)notifier((title:contactOf(id)?.name??'',body:t('streamIncoming'),chatId:id));
+  });
   final Map<String, int> timing;
   final CoreAudio audio;
   final RawStore? raw;
@@ -397,6 +453,25 @@ abstract class _Base {
   Set<String> unsent = {};
   List<Map<String, Object?>> unsends = [];
   bool flushing = false;
+  Future<void> _withdrawWrites = Future.value();
+
+  Future<void> _saveWithdrawals() {
+    // A receipt can arrive while a different peer is still being contacted.
+    // Order writes so an old group snapshot cannot resurrect a cleared entry.
+    final write = _withdrawWrites.then((_) => db.put('kv', 'unsends', unsends));
+    _withdrawWrites = write.catchError((Object _) {});
+    return write;
+  }
+
+  Future<void> _withdrawn(String peer, String id) async {
+    for (final item in unsends) {
+      if (item['id'] != id || !(item['to'] as List).remove(peer)) continue;
+      unsends.removeWhere((u) => (u['to'] as List).isEmpty);
+      await _saveWithdrawals();
+      return;
+    }
+  }
+
   List<Map<String, Object?>> pendingLogs = [];
   bool flushingLogs = false;
   Timer? logTimer;
@@ -655,6 +730,11 @@ abstract class _Base {
   Future<void> init() async {
     if (_delivery.closed) _delivery = _DeliveryQueue();
     mobile = MobileFallback._(this, mobileFactory);
+    rtc = SimplexCalls._(
+      this,
+      rtcFactory ??
+          (mesh.isNative && Platform.isAndroid ? AndroidRtcLink.new : null),
+    );
     internet = InternetRoutes(
       dial: relayDial ?? MqttRelay.connect,
       receiptTimeout: Duration(milliseconds: tm('netAck')),
@@ -724,6 +804,14 @@ abstract class _Base {
       loadMe(profile['name'] as String, (profile['avatar'] as String?) ?? '');
       await dropExpired();
       final restored = await db.get('kv', 'needsSessionReset') != null;
+      if (restored) {
+        for (final id in state.contacts.keys.toList()) {
+          final peer = contactOf(id);
+          if (peer != null && peer.remove('smsFallback') != null) {
+            await persistContact(peer);
+          }
+        }
+      }
       await recoverOutbox(reset: restored);
       // Serialize local recovery with incoming chunks, without waiting for a peer.
       if (!restored) enqueue(_recoverTransfers);
@@ -739,6 +827,7 @@ abstract class _Base {
         await db.del('kv', 'needsSessionReset');
       }
       await _loadRelays(restored);
+      await rtc._restore(restored);
       await mobile._restore(restored);
     }
     state.ready = true;
@@ -772,6 +861,9 @@ abstract class _Base {
   }
 
   Future<void> start() async {
+    if (mesh.isNative && Platform.isAndroid) {
+      unsubs.add(AndroidCallCamera.listen((data) => calls.onMedia(data, null)));
+    }
     unsubs.add(
       mesh.on(
         'packet',
@@ -779,28 +871,30 @@ abstract class _Base {
       ),
     );
     unsubs.add(mesh.on('neighbor', onNeighbor));
-    unsubs.add(mesh.on('networkRoute', (event) {
-      final previous = internet.generation;
-      internet.networkChanged(event);
-      if (previous != internet.generation) mobile._network();
-    }));
-    unsubs.add(mesh.on('relayVisibility', (event) {
-      internet.visibilityChanged(event);
-      mobile._visibility(event);
-    }));
+    unsubs.add(
+      mesh.on('networkRoute', (event) {
+        final previous = internet.generation;
+        internet.networkChanged(event);
+        if (previous != internet.generation) mobile._network();
+      }),
+    );
+    unsubs.add(
+      mesh.on('relayVisibility', (event) {
+        internet.visibilityChanged(event);
+        mobile._visibility(event);
+      }),
+    );
     if (calls.relayAlert != null) {
       unsubs.add(
         mesh.on('relayDecline', (e) => calls.declineRelay(e['peer'], e['id'])),
       );
     }
     unsubs.add(
-      mesh.on(
-        'radioOnly',
-        (e) {
-          internet.restrictToRadio(e['enabled'] == true);
-          mobile._network();
-        },
-      ),
+      mesh.on('radioOnly', (e) {
+        internet.restrictToRadio(e['enabled'] == true);
+        if (internet.radioOnly) rtc._cancel();
+        mobile._network();
+      }),
     );
     unsubs.add(mesh.on('loraReach', (e) => onLoraReach('${e['dest']}')));
     unsubs.add(mesh.on('opened', (rec) => enqueue(() => handleOpened(rec))));
@@ -829,6 +923,7 @@ abstract class _Base {
   Future<void> close() async {
     calls.hangup();
     _delivery.close();
+    documents.cancel(remote:true);
     internet.close();
     await mobile._close();
     logTimer?.cancel();
@@ -1269,8 +1364,10 @@ abstract class _Base {
   }
 
   Future<void> deleteContact(String id) async {
+    if (documents.current?.peer == id) documents.cancel();
     if (state.call?.peer == id) calls.hangup();
     internet.remove(id);
+    if (rtc.supported) await rtc.configure(id, null);
     await mobile._forget(id);
     await db.del('relays', id);
     await deleteChat(id);
@@ -1425,5 +1522,6 @@ class Core extends _Base with _Msgs, _Contacts {
     super.raw,
     super.relayDial,
     super.mobileFactory,
+    super.rtcFactory,
   });
 }

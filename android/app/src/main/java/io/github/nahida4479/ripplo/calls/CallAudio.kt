@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -55,6 +56,9 @@ internal class CallAudio(
     private var savedMode = AudioManager.MODE_NORMAL
     private var savedSpeaker = false
     private var routed = false
+    private var selectedSpeaker = false
+    private var playoutLimit = VoicePlayout.MAX_FRAMES
+    private var restartedOutput = false
     private var session: String? = null
 
     fun attach() {
@@ -85,9 +89,14 @@ internal class CallAudio(
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         try {
+            if (call.method != "audioStart" && (session == null || session != call.argument<String>("session"))) {
+                result.success(null)
+                return
+            }
             when (call.method) {
                 "audioStart" -> {
                     val token = requireNotNull(call.argument<String>("session"))
+                    Ringer.stop()
                     start(call.argument<Boolean>("raw") ?: false)
                     session = token
                     activeChanged(true)
@@ -107,6 +116,12 @@ internal class CallAudio(
                         play(pcm)
                         result.success(null)
                     }
+                }
+                "audioRoute" -> {
+                    val manager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val route = runCatching { speaker(manager, call.argument<Boolean>("on")) }
+                    if (route.isSuccess) result.success(route.getOrNull())
+                    else result.error("route", "route", null)
                 }
                 "audioMute" -> {
                     muted = call.argument<Boolean>("on") ?: false
@@ -142,16 +157,59 @@ internal class CallAudio(
         savedMode = am.mode
         savedSpeaker = am.isSpeakerphoneOn
         am.mode = AudioManager.MODE_IN_COMMUNICATION
-        am.isSpeakerphoneOn = true
         routed = true
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 31) {
+                val device = am.communicationDevice
+                if (device == null || device.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) speaker(am, true)
+            } else if (!am.isWiredHeadsetOn && !am.isBluetoothScoOn && !am.isBluetoothA2dpOn) {
+                speaker(am, true)
+            }
+        }
+        restartedOutput = false
         startTrack()
-        startCapture(raw)
+        try {
+            startCapture(raw)
+        } catch (e: RuntimeException) {
+            if (raw || e is SecurityException) throw e
+            stopCapture()
+            startCapture(true)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun speaker(am: AudioManager, on: Boolean?): Boolean {
+        if (Build.VERSION.SDK_INT < 31) {
+            if (on != null) am.isSpeakerphoneOn = on
+            return am.isSpeakerphoneOn
+        }
+        if (on != null) {
+            val available = am.availableCommunicationDevices
+            val wanted = if (on) {
+                available.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            } else {
+                available.firstOrNull { it.type in setOf(
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID
+                ) } ?: available.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+            }
+            check(wanted != null && am.setCommunicationDevice(wanted))
+            selectedSpeaker = true
+        }
+        return am.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
     }
 
     private fun fallback() {
         if (record == null && track == null) return
         stopCapture()
-        startCapture(true)
+        try {
+            startCapture(true)
+        } catch (e: RuntimeException) {
+            if (e is SecurityException) throw e
+            stopCapture()
+            startCapture(false)
+        }
     }
 
     private fun startTrack() {
@@ -170,7 +228,7 @@ internal class CallAudio(
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build(),
             )
-            .setBufferSizeInBytes(maxOf(min, VoicePlayout.MAX_FRAMES * 2))
+            .setBufferSizeInBytes(maxOf(min, VoicePlayout.BUFFER_FRAMES * 2))
             .apply {
                 if (Build.VERSION.SDK_INT >= 26) setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             }
@@ -180,9 +238,11 @@ internal class CallAudio(
             t.release()
             throw IllegalStateException("audio_failed")
         }
-        if (Build.VERSION.SDK_INT >= 31) {
+        val threshold = if (Build.VERSION.SDK_INT >= 31) {
             runCatching { t.setStartThresholdInFrames(VoicePlayout().primeFrames) }
-        }
+                .getOrDefault(t.bufferSizeInFrames)
+        } else t.bufferSizeInFrames
+        playoutLimit = VoicePlayout.limit(threshold)
         queue.clear()
         queuedBytes.set(0)
         writtenFrames = 0L
@@ -226,7 +286,7 @@ internal class CallAudio(
         }
         try {
             r.startRecording()
-        } catch (e: IllegalStateException) {
+        } catch (e: RuntimeException) {
             releaseEffects()
             r.release()
             throw e
@@ -244,21 +304,21 @@ internal class CallAudio(
     }
 
     private fun captureLoop(r: AudioRecord) {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
         val buf = ByteArray(FRAME_BYTES)
         try {
             while (record === r) {
                 var off = 0
                 while (off < FRAME_BYTES && record === r) {
                     val n = r.read(buf, off, FRAME_BYTES - off)
-                    if (n < 0) return
+                    if (n <= 0) return
                     off += n
                 }
                 if (off < FRAME_BYTES) return
                 val frame = if (muted) ByteArray(FRAME_BYTES) else buf.copyOf()
                 Call.post {
                     val s = sink
-                    if (s != null && record === r) s.success(frame)
+                    if (s != null && record === r) s.success(if (muted) ByteArray(FRAME_BYTES) else frame)
                 }
             }
         } catch (e: IllegalStateException) {
@@ -269,7 +329,7 @@ internal class CallAudio(
         writtenFrames - (t.playbackHeadPosition.toLong() and 0xFFFFFFFFL)
 
     private fun playLoop(t: AudioTrack) {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
         var started = false
         val playout = VoicePlayout()
         try {
@@ -287,7 +347,7 @@ internal class CallAudio(
                 var off = 0
                 while (off < c.size && track === t) {
                     val n = t.write(c, off, c.size - off)
-                    if (n <= 0) break
+                    if (n <= 0) return
                     off += n
                     writtenFrames += n / 2
                 }
@@ -298,13 +358,27 @@ internal class CallAudio(
             }
         } catch (e: IllegalStateException) {
         } catch (e: InterruptedException) {
+        } finally {
+            // A dead AudioTrack must not leave the UI claiming to play
+            // frames indefinitely. A normal stop clears track first.
+            Call.post {
+                if (track !== t) return@post
+                val token = session ?: return@post
+                stopTrack()
+                if (!restartedOutput) {
+                    restartedOutput = true
+                    if (runCatching { startTrack() }.isSuccess) return@post
+                }
+                stopAll()
+                methods?.invokeMethod("audioEnded", token)
+            }
         }
     }
 
     private fun play(pcm: ByteArray) {
         val t = track ?: return
         val backlog = maxOf(0L, backlogFrames(t)) + queuedBytes.get() / 2
-        if (!VoicePlayout.fits(backlog, pcm.size / 2)) return
+        if (!VoicePlayout.fits(backlog, pcm.size / 2, playoutLimit)) return
         queuedBytes.addAndGet(pcm.size)
         queue.add(pcm)
     }
@@ -377,7 +451,10 @@ internal class CallAudio(
             routed = false
             try {
                 val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                am.isSpeakerphoneOn = savedSpeaker
+                if (Build.VERSION.SDK_INT >= 31) {
+                    if (selectedSpeaker) am.clearCommunicationDevice()
+                    selectedSpeaker = false
+                } else am.isSpeakerphoneOn = savedSpeaker
                 am.mode = savedMode
             } catch (ignored: RuntimeException) {
             }

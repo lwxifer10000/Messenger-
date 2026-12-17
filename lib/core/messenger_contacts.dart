@@ -63,6 +63,12 @@ mixin _Contacts on _Base {
       if (mobile.enabled && peer?.ik==b64(r.ik)) fire(mobile._pair(f,m!));
       return;
     }
+    if (m?['t'] == 'fileOffer' || m?['t'] == 'fileStop') {
+      if (mesh.isNative && Platform.isAndroid && !fromLora && contactOf(f)?.ik==b64(r.ik)) {
+        documents.receive(f,m!);
+      }
+      return;
+    }
     if (m?['t'] == 'typing') {
       final peer = contactOf(f);
       if (peer != null && !truthy(peer.request)) onTyping(peer, m!);

@@ -61,7 +61,6 @@ const List<String> kSceneNames = [
   'settings-security',
   'settings-updates',
   'settings-about',
-  'settings-contributors',
   'settings-dev',
   'share-text',
   'lock-locked',
@@ -530,7 +529,6 @@ Scene scene(String name) {
     case 'settings-security':
     case 'settings-updates':
     case 'settings-about':
-    case 'settings-contributors':
       stage = 'mesh';
       now = at(15, 10, 31);
       route = 'settings';
@@ -541,7 +539,6 @@ Scene scene(String name) {
         'settings-security': 'Security',
         'settings-updates': 'Updates',
         'settings-about': 'About',
-        'settings-contributors': 'Contributors',
       }[name];
     case 'settings-dev':
       stage = 'dev';

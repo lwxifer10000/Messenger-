@@ -686,6 +686,41 @@ void main() {
     expect(events.hasListener, isFalse);
     await events.close();
   });
+  test(
+    'SMP-only withdrawal waits for the offline peer to delete and acknowledge',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final (a, b) = await pair(x, y);
+      a.mesh.offline = b.mesh.offline = true;
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+        path(u, 'mobile', 2);
+      }
+      await waitFor(
+        () => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty,
+      );
+      final m = await a.core.sendText(b.id, 'erase');
+      await waitFor(() => m.status == 'delivered');
+      final mid = '${a.id}.${m.id}';
+      expect(await b.core.db.hasMsg(mid), true);
+      path(b, 'none', 3);
+      await waitFor(() => !y.running);
+      final count = y.frames.length;
+      await a.core.unsendMessage(b.id, m.id);
+      await waitFor(() => y.frames.length > count, 2000);
+      expect(a.core.unsends, hasLength(1));
+      expect(await b.core.db.hasMsg(mid), true);
+      path(b, 'mobile', 4);
+      await waitFor(() => a.core.unsends.isEmpty, 5000);
+      expect(await b.core.db.hasMsg(mid), false);
+      await waitFor(() => b.state.msgs(a.id)?.any((m) => m.id == mid) == false);
+      await pause(150);
+      expect(await a.core.db.get('kv', 'unsends'), isEmpty);
+    },
+  );
+
   group('Automatic MQTT standby', () {
     late User a, b;
     late Bus bus;

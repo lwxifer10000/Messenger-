@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// SMS bodies live in Android's provider, outside the Messenger vault,
-/// backups, outbox, search and network transports.
+/// backups and network transports. The shared inbox holds a transient page.
 class SmsRow {
   SmsRow(Map row)
     : id = row['id'] as int,
@@ -101,6 +101,33 @@ class NativeSms extends ChangeNotifier {
   static const channel = MethodChannel('messenger/nativeSms');
   static const page = 60;
   SmsDraft? _draft;
+  SmsRow? _direct;
+  SmsRow? takeThread() {
+    final row = _direct;
+    _direct = null;
+    return row;
+  }
+
+  void openThread(SmsRow row) {
+    _direct = row;
+    _draft = null;
+  }
+
+  void compose([String number = '', String body = '']) {
+    _direct = null;
+    _draft = (address:number, body:body, invalid:false, inbox:false);
+  }
+
+  // The shared list may remain mounted underneath an open SMS thread.
+  final _watchers = <Object>{};
+  Future<void> observe(Object owner, bool enabled) async {
+    if (enabled) {
+      _watchers.add(owner);
+      await watch(true);
+    } else if (_watchers.remove(owner) && _watchers.isEmpty) {
+      await watch(false);
+    }
+  }
   SmsDraft? take() {
     final d = _draft;
     _draft = null;
@@ -112,6 +139,7 @@ class NativeSms extends ChangeNotifier {
       try {
         final data = await channel.invokeMapMethod<String, String>('take');
         if (data == null) return;
+        _direct = null;
         _draft = (
           address: data['address'] ?? '',
           body: data['body'] ?? '',

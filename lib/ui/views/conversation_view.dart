@@ -17,6 +17,7 @@ import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../core/messenger_core.dart' show Core;
 import '../../mesh/internet_routes.dart';
+import '../../services/native_sms.dart';
 import '../../crypto/contact_card_codec.dart';
 import '../../services/app_lock.dart';
 import '../../services/local_notifications.dart';
@@ -669,6 +670,9 @@ class ChatViewState extends State<ChatView> {
       return out.join(' + ');
     }
     if (widget.live && Platform.isAndroid && c != null) {
+      if (c['smsFallback'] is int && api.core.internet.path == InternetPath.none &&
+          !api.core.internet.radioOnly && st.neighbors.isEmpty) {return t('smsAuto');}
+      if (api.core.rtc.available(c.id)) return t('rtcEnabled');
       final routes = api.core.internet;
       final status = routes.status(c.id);
       if (status == RelayStatus.switching) return t('net_switching');
@@ -731,7 +735,7 @@ class ChatViewState extends State<ChatView> {
   Future<void> call() async {
     if (simAvailable &&
         _neighborHit() == null &&
-        !(widget.live && Platform.isAndroid && api.core.internet.callReady(id)) &&
+        !(widget.live && Platform.isAndroid && (api.core.internet.callReady(id) || api.core.rtc.available(id))) &&
         offerDial('err_call_no_link')) {
       return;
     }
@@ -798,6 +802,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   void confirmUnsend(Msg m) {
+    if (m['deliveryRoute']=='sms') return;
     ui.confirm = ConfirmRequest(
       title: t('unsendTitle'),
       text: t('unsendText'),
@@ -845,7 +850,11 @@ class ChatViewState extends State<ChatView> {
     });
     try {
       if (items.isEmpty) {
-        await api.sendText(id, v, to);
+        if (simAvailable && widget.live && Platform.isAndroid && contact?['smsFallback'] is int) {
+          await api.core.sendTypedText(id, v, to, nativeSms);
+        } else {
+          await api.sendText(id, v, to);
+        }
         return;
       }
       for (var i = 0; i < items.length; i++) {
@@ -943,7 +952,13 @@ class ChatViewState extends State<ChatView> {
     if (_loraBlocksAttachments() || staged.length >= _maxStaged) return;
     final recipient = id;
     try {
-      final doc = await ChatDocuments.pick();
+      final doc = await ChatDocuments.pick(onLarge: isGroup ? null : (name,size,token){
+        if(!mounted || id!=recipient)return;
+        final docs=api.core.documents;
+        if(!docs.stage(recipient,name,size,token)){
+          toast(t(docs.current!=null && docs.current?.outcome==null?'streamBusy':'streamRoute'));
+        }
+      });
       if (!mounted ||
           recipient != id ||
           doc == null ||
@@ -1291,6 +1306,7 @@ class ChatViewState extends State<ChatView> {
         _header(context, c),
         if (banner != null) _banner(context, c, banner!),
         Expanded(child: _log(context, c)),
+        if(widget.live && Platform.isAndroid && !isGroup)DirectFileBar(api.core.documents,id),
         if (replyTo != null) _replyBar(context, c),
         if (staged.isNotEmpty) _stagedRow(context, c),
         if (isGroup &&
@@ -1786,7 +1802,10 @@ class ChatViewState extends State<ChatView> {
     final restHere = offsetId == m.id && offsetRest;
     final status = m.status;
     final Widget? below;
-    if (out && m.awaitingRelay) {
+    if (out && m['deliveryRoute']=='sms') {
+      below = Padding(padding:const EdgeInsets.symmetric(horizontal:4,vertical:3),
+        child:Text(t('status_${m.status}'),style:_s(context,11,c.text2)));
+    } else if (out && m.awaitingRelay) {
       below = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
         child: Text(statusLabel(m), style: _s(context, 11, c.text2)),
@@ -1906,16 +1925,16 @@ class ChatViewState extends State<ChatView> {
       below = null;
     }
     final radius = BorderRadius.only(
-      topLeft: const Radius.circular(18),
-      topRight: const Radius.circular(18),
-      bottomLeft: Radius.circular(out ? 18 : 6),
-      bottomRight: Radius.circular(out ? 6 : 18),
+      topLeft: const Radius.circular(16),
+      topRight: const Radius.circular(16),
+      bottomLeft: Radius.circular(out ? 16 : 6),
+      bottomRight: Radius.circular(out ? 6 : 16),
     );
     Widget bubble = _SnapBox(
       color: out ? c.accent : c.surface2,
       radius: radius,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         child: DefaultTextStyle(
           style: _s(context, 15, fg),
           child: IntrinsicWidth(

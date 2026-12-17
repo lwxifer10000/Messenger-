@@ -8,6 +8,8 @@ import '../../translations.dart';
 import '../qr_code_encoder.dart';
 import '../components/contact_internet.dart';
 import '../components/relay_consent.dart';
+import '../components/rtc_settings.dart';
+import '../components/sim_tools.dart';
 import '../components/chat_media_viewer.dart';
 import '../components/chat_video.dart';
 import '../ui_request_state.dart';
@@ -218,6 +220,9 @@ class _ContactViewState extends State<ContactView> {
             allowAutomatic: true,
             bestRelay: api.core.internet.bestRelay(c.id),
             smpCount: api.core.mobile.routeCount(c.id),
+            onRtc: api.core.rtc.supported && !_state.insecureStorage ? _rtcSettings : null,
+            rtcEnabled: api.core.rtc.options(c.id) != null,
+            relayOnly: api.core.rtc.options(c.id)?.relayOnly ?? false,
             smpEnabled: api.core.mobile.selected(c.id),
             smpPaired: api.core.mobile.paired(c.id),
             smpOffline: api.core.mobile.offline,
@@ -235,6 +240,18 @@ class _ContactViewState extends State<ContactView> {
             callsReady: api.core.internet.callReady(c.id),
             onCallsChanged: (enabled) => api.core.setInternetCalls(c.id,enabled),
           ),
+        if (widget.live && Platform.isAndroid && !truthy(c.request))
+          RCard(children:[
+            RRow(onTap:()=>_number(c),children:[
+              const RIconFrame(LucideIcons.phone),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                RLabel(t('simTools')),
+                RHint(c['simNumber'] as String? ?? t('simNumber')),
+              ])),
+              if(c['smsFallback'] is int) RHint('SMS',color:rc.ok),
+              RotatedBox(quarterTurns:2,child:Lucide(LucideIcons.chevronLeft,size:18,color:rc.text2)),
+            ])
+          ]),
         _Sec(media.isEmpty ? t('media') : '${t('media')} · ${media.length}'),
         RCard(
           pad: true,
@@ -331,6 +348,35 @@ class _ContactViewState extends State<ContactView> {
       );
     },
   );
+
+  Future<void> _number(Contact c) async {
+    ui.hideTabs=true;
+    try {
+      await showGeneralDialog<void>(context:context, transitionDuration:Duration.zero,
+        barrierColor:const Color(0x00000000),
+        pageBuilder:(ctx,_,_)=>SimTools(c,'',()=>Navigator.of(ctx).pop(),core:api.core));
+    } finally {ui.hideTabs=false;}
+  }
+
+  Future<void> _rtcSettings() async {
+    final rtc = api.core.rtc;
+    final id = widget.id;
+    ui.hideTabs = true;
+    try {
+      await showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        barrierColor: const Color(0x00000000),
+        transitionDuration: Duration.zero,
+        pageBuilder: (context, _, _) => RtcSettings(
+          initial: rtc.options(id),
+          apply: (options) => rtc.configure(id, options),
+        ),
+      );
+    } finally {
+      ui.hideTabs = false;
+    }
+  }
 
   Future<void> _selectSimplex(bool value) async {
     final relay = api.core.mobile;

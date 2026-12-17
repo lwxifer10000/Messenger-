@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodChannel, MethodCall;
+import 'package:ripplo/translations.dart' show t;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
@@ -190,6 +191,13 @@ void main() {
     expect(relayIntervalMs(frameIntervalMs(1, 2000, 600), 30), 200);
   });
 
+  test('Wi-Fi raises frame rate only within the measured bandwidth', () {
+    expect(frameIntervalMs(3, 24000, 14000, local: true), 42);
+    expect(frameIntervalMs(2, 15000, 5000, local: true), 50);
+    expect(frameIntervalMs(3, 60000, 12000, local: true), greaterThan(67));
+    expect(frameIntervalMs(1, 5000, 1000, local: true), 200);
+  });
+
   test('HD needs a measured fast link and video is paced by frame size', () {
     expect(callQuality(_hd, false).level, 3);
     expect(callQuality((medium: 'lan', kbps: 20000, rttMs: 0), false).level, 2);
@@ -348,6 +356,20 @@ void main() {
             .map((e) => e.quarterTurns),
         containsAll([1, 3]),
       );
+      final thumb = find.byKey(const ValueKey('callThumbnail'));
+      final self = find.byKey(const ValueKey('self'));
+      final peer = find.byKey(const ValueKey('peer'));
+      expect(tester.getSize(self).width, lessThan(tester.getSize(peer).width));
+      await tester.tap(thumb);
+      await tester.pump();
+      expect(
+        tester.getSize(self).width,
+        greaterThan(tester.getSize(peer).width),
+      );
+      expect(b.calls.video!.remote.value, frame);
+      await tester.tap(thumb);
+      await tester.pump();
+      expect(tester.getSize(self).width, lessThan(tester.getSize(peer).width));
       expect(find.textContaining('HD 720p'), findsOneWidget);
       await tester.tap(find.textContaining('HD 720p'));
       await tester.pump();
@@ -588,4 +610,61 @@ void main() {
       await end(tester);
     },
   );
+  for (final video in [false, true]) {
+    testWidgets(
+      'PiP keeps a private compact surface until Android restores it, video=$video',
+      (tester) async {
+        if (!video) b = _Phone(video: false);
+        await a.connect(b);
+        const channel = MethodChannel('messenger/callPip');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final actions = <String>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          actions.add(call.method);
+          return true;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        a.state.call!['speaker'] = true;
+        await pumpScreen(
+          tester,
+          CallOverlay(
+            state: a.state,
+            video: a.calls.video,
+            onRing: (_) {},
+            onKeepAwake: (_) {},
+          ),
+          theme: Brightness.dark,
+          settle: false,
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(find.bySemanticsLabel(t('callPip')));
+        await tester.pump();
+        await tester.pump();
+        expect(actions, contains('enter'));
+        expect(callInPip.value, true);
+        tester.view.physicalSize = const Size(340, 340);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        final id = a.state.call!.id;
+        a.calls.hangup();
+        await tester.pump();
+        await tester.pump();
+        expect(actions, contains('finish'));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(callInPip.value, true);
+        tester.view.physicalSize = const Size(824, 1830);
+        await messenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(MethodCall('exit', id)),
+          (_) {},
+        );
+        await tester.pump();
+        expect(callInPip.value, false);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await end(tester);
+      },
+    );
+  }
 }

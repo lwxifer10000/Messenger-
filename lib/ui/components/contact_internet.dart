@@ -37,6 +37,9 @@ class ContactInternet extends StatefulWidget {
     this.allowAutomatic = false,
     this.bestRelay,
     this.smpCount = 0,
+    this.onRtc,
+    this.rtcEnabled = false,
+    this.relayOnly = false,
   });
   final RelayStatus status;
   final InternetPath path;
@@ -45,6 +48,8 @@ class ContactInternet extends StatefulWidget {
   final Future<void> Function(List<String>) apply;
   final bool callsEnabled, callsReady, allowAutomatic;
   final int smpCount;
+  final VoidCallback? onRtc;
+  final bool rtcEnabled, relayOnly;
   final String? bestRelay;
   final bool smpEnabled, smpPaired, smpConnecting, smpOffline, smpFailed;
   final Future<void> Function(bool)? onSmpChanged;
@@ -211,10 +216,24 @@ class _ContactInternetState extends State<ContactInternet> {
                     t('mobileReconnect'),
                     onTap: widget.onReconnect,
                   ),
+                if (enabled && widget.onRtc != null)
+                  REntry(
+                    LucideIcons.phone,
+                    t('rtcTitle'),
+                    subtitle: RHint(
+                      !widget.rtcEnabled
+                          ? t('rtcOff')
+                          : widget.relayOnly
+                          ? t('rtcTurn')
+                          : t('rtcEnabled'),
+                      color: widget.rtcEnabled ? c.ok : c.text2,
+                    ),
+                    onTap: widget.onRtc,
+                  ),
                 if (active && widget.onCallsChanged != null) ...[
                   REntry(
                     LucideIcons.phone,
-                    t('netCalls'),
+                    t(enabled && widget.onRtc != null ? 'rtcMqtt' : 'netCalls'),
                     subtitle: RHint(
                       t(
                         !widget.callsEnabled
@@ -227,7 +246,11 @@ class _ContactInternetState extends State<ContactInternet> {
                     ),
                     trailing: RSwitch(
                       value: widget.callsEnabled,
-                      label: t('netCalls'),
+                      label: t(
+                        enabled && widget.onRtc != null
+                            ? 'rtcMqtt'
+                            : 'netCalls',
+                      ),
                       onChanged: busy
                           ? null
                           : (value) => _toggle(value, widget.onCallsChanged),

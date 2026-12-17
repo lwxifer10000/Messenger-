@@ -1,8 +1,8 @@
-# Messenger 0.66.41
+# Messenger 0.66.42
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.41) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.42) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Pe Android ARM64, textele pot trece automat prin internet când legăturile locale nu livrează. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
@@ -42,13 +42,24 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.41](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.41/Messenger-v0.66.41.apk) · [Ghidul versiunii](VERSIUNE-0.66.41.md)
+[Descarcă APK-ul 0.66.42](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.42/Messenger-v0.66.42.apk) · [Ghidul versiunii](VERSIUNE-0.66.42.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Apeluri, fișiere mari și conversații
+
+[Ce aduce 0.66.42](VERSIUNE-0.66.42.md) · [Audit și verificări rămase](AUDIT-0.66.42.md) · [Exemple de emoji animate](docs/emoji-0.66.42.gif)
+
+Actualizează ambele telefoane. Pentru fișiere mai mari de 2 GB folosește **+ → Fișier** într-o conversație directă prin Wi-Fi. Bluetooth acceptă până la 2 GB. Pentru apeluri pe Android ARM64, opțiunea **Apeluri prin SimpleX** din profilul contactului folosește SMP pentru invitație și WebRTC pentru media. Poți configura separat apelurile prin MQTT.
+
+În **Setări → SMS / MMS** alegi aplicația implicită. SMS-urile recente apar lângă conversațiile Messenger. Opțiunea de rezervă prin SMS este dezactivată inițial și poate genera costuri.
+
+<img src="test/goldens/messenger-attachments-dark.png" width="245" alt="Meniu de atașamente">
+<img src="test/goldens/messenger-sms-unified-light.png" width="245" alt="Conversații simulate și SMS">
 
 ## Primire mai rapidă prin SimpleX
 
@@ -78,7 +89,7 @@ Când Messenger și conexiunea la releu rămân active în fundal, poți răspun
 
 ## Apeluri audio și video prin internet mobil
 
-Instalați 0.66.33 pe ambele telefoane. În conversație, apăsați pe numele contactului, configurați același releu MQTT cu TLS și porniți **Apeluri prin internet** pe ambele dispozitive. La conectarea prin releu, camera pornește în modul Economic dacă alegi să o activezi. Vezi [pașii de configurare, capturile și limitele versiunii 0.66.33](VERSIUNE-0.66.33.md).
+Pentru varianta prin MQTT folosiți aceeași versiune pe ambele telefoane. În conversație, apăsați pe numele contactului, configurați același releu MQTT cu TLS și porniți **Apeluri prin internet** pe ambele dispozitive. La conectarea prin releu, camera pornește în modul Economic dacă alegi să o activezi. Vezi [pașii de configurare, capturile și limitele versiunii 0.66.33](VERSIUNE-0.66.33.md).
 
 ## Video HD pe Wi-Fi local
 
@@ -152,15 +163,15 @@ Deschide rotița din conversația SMS pentru opțiunile expeditorului sau pe cea
 
 ## MMS prin operator
 
-Deschide **Mesaje SMS → MMS → MMS nou** pentru a selecta cartela și până la cinci fotografii. Limita cartelei se aplică întregului mesaj. Verifică numărul și costurile înainte de confirmare. Mesajele primite se descarcă doar la cerere. Istoricul MMS rămâne local și se pierde la dezinstalare. Vezi [galeria și salvarea fotografiilor în 0.66.8](VERSIUNE-0.66.8.md) și [ghidul 0.66.7 și limitele MMS și RCS](VERSIUNE-0.66.7.md).
+Deschide **Setări → SMS / MMS → MMS → MMS nou** pentru a selecta cartela și până la cinci fotografii. Limita cartelei se aplică întregului mesaj. Verifică numărul și costurile înainte de confirmare. Mesajele primite se descarcă doar la cerere. Istoricul MMS rămâne local și se pierde la dezinstalare. Vezi [galeria și salvarea fotografiilor în 0.66.8](VERSIUNE-0.66.8.md) și [ghidul 0.66.7 și limitele MMS și RCS](VERSIUNE-0.66.7.md).
 
 ## Contacte și notificări SMS
 
-Deschide **Mesaje SMS → Setări → Arată numele și fotografiile** dacă dorești să permiți citirea agendei. Pentru a fixa conversația sau a schimba alertele, intră în setările ei. Răspunsurile din notificări ajung în editor pentru verificarea destinatarului și a cartelei. Vezi [ghidul 0.66.6](VERSIUNE-0.66.6.md).
+Deschide **Setări → SMS / MMS → Setări → Arată numele și fotografiile** dacă dorești să permiți citirea agendei. Pentru a fixa conversația sau a schimba alertele, intră în setările ei. Răspunsurile din notificări ajung în editor pentru verificarea destinatarului și a cartelei. Vezi [ghidul 0.66.6](VERSIUNE-0.66.6.md).
 
 ## Organizarea SMS-urilor
 
-Din **Mesaje SMS** poți căuta în fiecare dosar. Pentru a salva o ciornă, apasă înapoi în editor și alege **Salvează ciorna**. Setările conversației permit arhivarea și blocarea locală a expeditorilor. Mesajele rămân în istoricul Android. Verifică periodic dosarul **Spam** dacă activezi filtrul. Vezi [ghidul 0.66.5](VERSIUNE-0.66.5.md).
+Din **Setări → SMS / MMS** poți căuta în fiecare dosar. Pentru a salva o ciornă, apasă înapoi în editor și alege **Salvează ciorna**. Setările conversației permit arhivarea și blocarea locală a expeditorilor. Mesajele rămân în istoricul Android. Verifică periodic dosarul **Spam** dacă activezi filtrul. Vezi [ghidul 0.66.5](VERSIUNE-0.66.5.md).
 
 ## Rapoarte de livrare SMS
 
@@ -168,7 +179,7 @@ Din **Mesaje SMS** poți căuta în fiecare dosar. Pentru a salva o ciornă, apa
 
 ## SMS nativ și Dual SIM
 
-Deschide **Mesaje SMS → Alege aplicația SMS implicită** pentru a folosi istoricul telefonului. Poți răspunde sau alege un număr din agendă. Verifică numărul, cartela și estimarea segmentelor înainte să confirmi. SMS-urile nu au criptare de la un capăt la altul și pot fi taxate. Dacă depinzi de MMS sau RCS, păstrează aplicația implicită actuală. Vezi [activarea și limitele versiunii 0.66.3](VERSIUNE-0.66.3.md).
+Deschide **Setări → SMS / MMS → Alege aplicația SMS implicită** pentru a folosi istoricul telefonului. Poți răspunde sau alege un număr din agendă. Verifică numărul, cartela și estimarea segmentelor înainte să confirmi. SMS-urile nu au criptare de la un capăt la altul și pot fi taxate. Dacă depinzi de MMS sau RCS, păstrează aplicația implicită actuală. Vezi [activarea și limitele versiunii 0.66.3](VERSIUNE-0.66.3.md).
 
 ## Apel prin SIM și SMS pentru un mesaj în așteptare
 
