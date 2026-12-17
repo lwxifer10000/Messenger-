@@ -61,22 +61,22 @@ internal class CallAudio(
     private var restartedOutput = false
     private var session: String? = null
     internal var onVoiceStop: (() -> Unit)? = null
-    internal var onRingMute: ((Boolean) -> Unit)? = null
+    internal var onDirectMute: ((Boolean) -> Unit)? = null
     internal val hasVoice get() = session != null
 
     // Keep the notification, focus, speaker route and mute selection while
-    // transferring ownership of the microphone to or from RingRTC.
-    fun useRingAudio(mute: (Boolean) -> Unit) {
-        check(hasVoice && onRingMute == null)
+    // transferring ownership of the microphone to or from WebRTC.
+    fun useDirectAudio(mute: (Boolean) -> Unit) {
+        check(hasVoice && onDirectMute == null)
         stopCapture()
         stopTrack()
-        onRingMute = mute
+        onDirectMute = mute
         mute(muted)
     }
 
     fun restoreVoice() {
-        if (onRingMute == null) return
-        onRingMute = null
+        if (onDirectMute == null) return
+        onDirectMute = null
         if (!hasVoice) return
         try {
             startTrack()
@@ -140,7 +140,7 @@ internal class CallAudio(
                     if (pcm == null) {
                         result.error("bad_args", "bad_args", null)
                     } else {
-                        if (onRingMute == null) play(pcm)
+                        if (onDirectMute == null) play(pcm)
                         result.success(null)
                     }
                 }
@@ -152,11 +152,11 @@ internal class CallAudio(
                 }
                 "audioMute" -> {
                     muted = call.argument<Boolean>("on") ?: false
-                    onRingMute?.invoke(muted)
+                    onDirectMute?.invoke(muted)
                     result.success(null)
                 }
                 "audioFallback" -> {
-                    if (onRingMute == null) fallback()
+                    if (onDirectMute == null) fallback()
                     result.success(null)
                 }
                 "audioStop" -> {
@@ -469,7 +469,7 @@ internal class CallAudio(
     private fun stopAll() {
         val token = session
         session = null
-        onRingMute = null
+        onDirectMute = null
         if (token != null) {
             onVoiceStop?.invoke()
             activeChanged(false)

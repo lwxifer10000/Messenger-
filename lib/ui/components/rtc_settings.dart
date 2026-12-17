@@ -42,7 +42,9 @@ class _RtcSettingsState extends State<RtcSettings> {
   late final host = TextEditingController(text: widget.initial?.server);
   late final user = TextEditingController(text: widget.initial?.user);
   late final password = TextEditingController(text: widget.initial?.password);
-  late bool turn = widget.initial?.relayOnly ?? false;
+  late bool turn = widget.initial?.server.isNotEmpty ?? false;
+  late bool relayOnly = widget.initial?.relayOnly ?? false;
+  late bool stun = widget.initial?.stun ?? true;
   late bool wifiHandover =
       widget.initial?.wifiHandover ?? RtcOptions.defaultWifiHandover;
   bool busy = false;
@@ -71,8 +73,10 @@ class _RtcSettingsState extends State<RtcSettings> {
               user.text.trim(),
               password.text,
               wifiHandover: wifiHandover,
+              stun: stun,
+              relayOnly: relayOnly,
             )
-          : RtcOptions.direct(wifiHandover: wifiHandover);
+          : RtcOptions.direct(wifiHandover: wifiHandover, stun: stun);
       await widget.apply(settings);
       if (mounted) Navigator.of(context).pop();
     } on FormatException {
@@ -91,11 +95,24 @@ class _RtcSettingsState extends State<RtcSettings> {
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: gapped([
+        if (!turn || !relayOnly) ...[
+          RRow(
+            children: [
+              Expanded(child: RLabel(t('rtcStun'))),
+              RSwitch(
+                label: t('rtcStun'),
+                value: stun,
+                onChanged: busy ? null : (v) => setState(() => stun = v),
+              ),
+            ],
+          ),
+          RHint(t('rtcDirectHint')),
+        ],
         RRow(
           children: [
-            Expanded(child: RLabel(t('rtcTurn'))),
+            Expanded(child: RLabel(t('rtcExternal'))),
             RSwitch(
-              label: t('rtcTurn'),
+              label: t('rtcExternal'),
               value: turn,
               onChanged: busy
                   ? null
@@ -106,8 +123,18 @@ class _RtcSettingsState extends State<RtcSettings> {
             ),
           ],
         ),
-        RHint(t(turn ? 'rtcRelayHint' : 'rtcDirectHint')),
         if (turn) ...[
+          RHint(t('rtcRelayHint')),
+          RRow(
+            children: [
+              Expanded(child: RLabel(t('rtcTurn'))),
+              RSwitch(
+                label: t('rtcTurn'),
+                value: relayOnly,
+                onChanged: busy ? null : (v) => setState(() => relayOnly = v),
+              ),
+            ],
+          ),
           RField(
             controller: host,
             enabled: !busy,

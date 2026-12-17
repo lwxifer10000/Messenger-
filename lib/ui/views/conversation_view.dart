@@ -521,7 +521,7 @@ class ChatViewState extends State<ChatView> {
         info.id != lastCallOffer &&
         (info.reason == 'lost' || info.reason == 'unreachable')) {
       lastCallOffer = info.id;
-      offerDial('call_${info.reason}');
+      offerDial(info['simplexCall'] == true ? 'callDirectFailed' : 'call_${info.reason}');
     }
     final n = msgs.length;
     final k = typers.length;

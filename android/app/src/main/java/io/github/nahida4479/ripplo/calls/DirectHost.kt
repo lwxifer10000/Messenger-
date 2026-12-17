@@ -22,7 +22,7 @@ import java.nio.ByteBuffer
 
 /** The local Binder channel carries control data only. Pixels stay in the
  * Surface queue and the encrypted Messenger wire protocol is unchanged. */
-internal object RingIpc {
+internal object DirectIpc {
     fun encode(call: MethodCall): ByteArray {
         val buf = StandardMethodCodec.INSTANCE.encodeMethodCall(call)
         require(buf.position() in 1..65536)
@@ -46,7 +46,7 @@ internal object RingIpc {
 /** Flutter and the existing audio fallback stay in the application process.
  * Each binding owns its own reply binder. A dead service must never reconnect
  * automatically or take ownership of another call's microphone. */
-internal class RingHost(
+internal class DirectHost(
     private val context: Context,
     messenger: BinaryMessenger,
     private val textures: TextureRegistry,
@@ -54,7 +54,7 @@ internal class RingHost(
     private val visible: () -> Boolean,
 ) {
     private val main = Handler(Looper.getMainLooper())
-    private val bridge = MethodChannel(messenger, "messenger/ringrtc")
+    private val bridge = MethodChannel(messenger, "messenger/directRtc")
     private var active: Client? = null
     private var detached = false
 
@@ -120,7 +120,7 @@ internal class RingHost(
         private val timeout = Runnable { if (service == null) finish(true) }
         private val reply = Messenger(Handler(Looper.getMainLooper()) { msg ->
             if (active === this) try {
-                receive(RingIpc.read(msg))
+                receive(DirectIpc.read(msg))
             } catch (_: RuntimeException) {
                 finish(true)
             }
@@ -128,7 +128,7 @@ internal class RingHost(
         })
 
         fun bind(): Boolean {
-            bound = context.bindService(Intent(context, RingMediaService::class.java), this,
+            bound = context.bindService(Intent(context, DirectMediaService::class.java), this,
                 Context.BIND_AUTO_CREATE)
             if (bound) main.postDelayed(timeout, 5000) else finish(false)
             return bound
@@ -140,7 +140,7 @@ internal class RingHost(
             service = Messenger(binder)
             val surfaces = mutableListOf<Surface>()
             try {
-                val message = RingIpc.message(start, reply)
+                val message = DirectIpc.message(start, reply)
                 for (i in 0..1) {
                     val entry = textures.createSurfaceTexture()
                     entries.add(entry)
@@ -183,7 +183,7 @@ internal class RingHost(
                 return true
             }
             return try {
-                endpoint.send(RingIpc.message(call, reply))
+                endpoint.send(DirectIpc.message(call, reply))
                 true
             } catch (_: RemoteException) {
                 finish(true)
@@ -206,7 +206,7 @@ internal class RingHost(
                 "connected" -> {
                     if (connected || !audio.hasVoice) return
                     connected = true
-                    audio.useRingAudio { muted -> send("mute", mapOf("muted" to muted)) }
+                    audio.useDirectAudio { muted -> send("mute", mapOf("muted" to muted)) }
                     if (active === this) emit("connected")
                 }
                 "signal" -> {
@@ -231,7 +231,7 @@ internal class RingHost(
                     }
                 }
                 "cameraError" -> { cameraWanted = false; emit("cameraError") }
-                "remoteOff", "reconnecting", "mediaRoute", "uploadLimited" -> emit(call.method, data)
+                "remoteOff", "reconnecting", "mediaRoute", "viaTurn", "uploadLimited" -> emit(call.method, data)
             }
         }
 
@@ -240,7 +240,7 @@ internal class RingHost(
             active = null
             main.removeCallbacks(timeout)
             queued.clear()
-            runCatching { service?.send(RingIpc.message(MethodCall("end", mapOf("token" to token)), reply)) }
+            runCatching { service?.send(DirectIpc.message(MethodCall("end", mapOf("token" to token)), reply)) }
             service = null
             if (bound) runCatching { context.unbindService(this) }
             bound = false

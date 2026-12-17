@@ -1,0 +1,136 @@
+package io.github.nahida4479.ripplo.calls
+
+import android.content.Context
+import livekit.org.webrtc.PeerConnection
+import livekit.org.webrtc.PeerConnectionFactory
+import java.net.InetAddress
+
+/** One ICE policy shared by audio, video, and the control and file channels.
+ * LAN calls never use public services. Only the internet path can opt in. */
+internal data class IcePolicy(
+    val lan: Boolean,
+    val stun: Boolean = false,
+    val server: String? = null,
+    val user: String? = null,
+    val password: String? = null,
+    val relayOnly: Boolean = false,
+) {
+    init {
+        require(!lan || !stun && server == null)
+        require(!relayOnly || server != null && !stun)
+        if (server != null) {
+            require(Regex("""[A-Za-z0-9.-]{1,253}:[0-9]{1,5}""").matches(server))
+            require(server.substringAfter(':').toInt() in 1..65535)
+            require(!user.isNullOrBlank() && !password.isNullOrEmpty())
+        }
+    }
+
+    override fun toString() = "IcePolicy(lan=$lan, stun=$stun, turn=${server != null}, relayOnly=$relayOnly)"
+
+    companion object {
+        fun from(call: io.flutter.plugin.common.MethodCall, local: Boolean) =
+            if (local) IcePolicy(true) else IcePolicy(false, call.argument<Boolean>("stun") == true,
+                call.argument("server"), call.argument("user"), call.argument("password"),
+                call.argument<Boolean>("relayOnly") == true)
+    }
+}
+
+internal object DirectIce {
+    private var ready = false
+
+    @Synchronized fun initialize(context: Context) {
+        if (ready) return
+        val init = PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
+            .setNativeLibraryName("lkjingle_peerconnection_so").createInitializationOptions()
+        PeerConnectionFactory.initialize(init)
+        ready = true
+    }
+
+    fun configuration(policy: IcePolicy): PeerConnection.RTCConfiguration {
+        val servers = mutableListOf<PeerConnection.IceServer>()
+        if (policy.stun) servers += PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer()
+        policy.server?.let { host ->
+            servers += PeerConnection.IceServer.builder("turns:$host?transport=tcp")
+                .setUsername(requireNotNull(policy.user)).setPassword(requireNotNull(policy.password)).createIceServer()
+        }
+        return PeerConnection.RTCConfiguration(servers).apply {
+            if (policy.relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+        }
+    }
+
+    private val v4 = Regex("""(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}""")
+    private val v6 = Regex("[0-9a-fA-F:]{2,39}")
+
+    fun allowed(host: String, lan: Boolean): Boolean {
+        // Parse numeric addresses only. Never resolve a candidate via DNS.
+        if (v4.matches(host)) {
+            val p = host.split('.').map { it.toInt() }
+            if (p.any { it > 255 } || p[0] == 0 || p[0] == 127 || p[0] >= 224 ||
+                p[3] == 255) return false
+            return !lan || p[0] == 10 || p[0] == 172 && p[1] in 16..31 ||
+                p[0] == 192 && p[1] == 168 || p[0] == 169 && p[1] == 254
+        }
+        if (!host.contains(':') || !v6.matches(host)) return false
+        val ip = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
+        if (ip.address.size != 16 || ip.isAnyLocalAddress || ip.isLoopbackAddress ||
+            ip.isMulticastAddress) return false
+        val b = ip.address
+        if (ip.isLinkLocalAddress) return b[1].toInt() == -128 && (2..7).all { b[it].toInt() == 0 }
+        val high = b[0].toInt() and 255
+        return high in 252..253 || !lan && high in 32..63
+    }
+
+    private fun candidate(line: String, policy: IcePolicy, inbound: Boolean): Boolean {
+        val fields = line.split(' ')
+        if (fields.size < 8 || fields[1] != "1" || !fields[2].equals("udp", true) ||
+            fields[5].toIntOrNull() !in 1..65535 || fields[6] != "typ" || !allowed(fields[4], policy.lan)) return false
+        if (policy.lan || fields[7] == "host") {
+            return fields[7] == "host" && (inbound || !policy.relayOnly) &&
+                fields.none { it.equals("raddr", true) || it.equals("rport", true) }
+        }
+        // A peer may choose its own relay. Credentials never cross the wire.
+        return when (fields[7]) {
+            "srflx" -> inbound || !policy.relayOnly && (policy.stun || policy.server != null)
+            "relay" -> inbound || policy.server != null
+            else -> false
+        }
+    }
+
+    // Wait for gathering and send a single authenticated description. Never
+    // copy a public default candidate into a LAN-only SDP connection line.
+    fun description(raw: String, policy: IcePolicy, media: Boolean, inbound: Boolean): String {
+        val lan = policy.lan
+        require(raw.length in 1..32768 && raw.startsWith("v=0") && '\u0000' !in raw)
+        var hosts = 0
+        val tracks = mutableListOf<String>()
+        val lines = raw.lineSequence().filter { it.isNotEmpty() }.mapNotNull { line ->
+            require(line.all { it.code in 32..126 })
+            when {
+                line.startsWith("a=candidate:", true) -> {
+                    val ok = line.startsWith("a=candidate:") && candidate(line, policy, inbound)
+                    require(!inbound || ok)
+                    if (ok) {
+                        hosts++
+                        if (policy.relayOnly && !inbound) line.replace(Regex(""" raddr [^ ]+ rport [0-9]+"""), "") else line
+                    } else null
+                }
+                line.startsWith("a=remote-candidates:", true) -> null
+                line.startsWith("m=") -> {
+                    tracks += line.substringBefore(' ')
+                    line
+                }
+                !inbound && (lan || policy.relayOnly) && line.startsWith("c=IN ") -> "c=IN IP4 0.0.0.0"
+                !inbound && (lan || policy.relayOnly) && line.startsWith("a=rtcp:") -> "a=rtcp:9 IN IP4 0.0.0.0"
+                else -> line
+            }
+        }.toList()
+        require(hosts in 1..64 && lines.any { it.startsWith("a=fingerprint:sha-256 ") })
+        require(tracks == if (media) listOf("m=audio","m=video","m=application") else listOf("m=application"))
+        return lines.joinToString("\r\n", postfix = "\r\n").also {
+            require(it.length <= if (media) 16384 else 8192)
+        }
+    }
+}

@@ -86,8 +86,8 @@ flutter {
 }
 
 dependencies {
-    // RingRTC ships its matching WebRTC classes and native library.
-    implementation "org.signal:ringrtc-android:2.78.2"
+    // Standalone WebRTC, using the prefixed build from the LiveKit Android SDK.
+    implementation "io.github.webrtc-sdk:android-prefixed:150.7871.10"
     implementation "androidx.core:core-ktx:1.17.0"
     implementation "androidx.appcompat:appcompat:1.7.1"
     implementation "org.signal:libsignal-android:0.108.5"

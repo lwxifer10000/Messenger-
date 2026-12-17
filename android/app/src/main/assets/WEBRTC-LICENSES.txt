@@ -1,7 +1,7 @@
-WebRTC SDK Android 144.7559.15
+WebRTC SDK Android 150.7871.10
 https://github.com/webrtc-sdk/android
-https://repo.maven.apache.org/maven2/io/github/webrtc-sdk/android/144.7559.15/
-SHA-256 fc7c8d027eb33860ccbb7847988f7f942d44a92d1f575348bba6c0250cde4071
+https://repo.maven.apache.org/maven2/io/github/webrtc-sdk/android-prefixed/150.7871.10/
+SHA-256 7f397209478d71e922b8d7458449899bf1e205ac11dead655d5807468878cd55
 
 MIT License
 

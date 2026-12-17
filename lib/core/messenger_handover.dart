@@ -139,13 +139,23 @@ extension _Handover on _Base {
 
     if (internet.radioOnly) return byRadio();
     if (relay && mobile.selected(rid)) {
-      // Only Messenger text can be queued on SMP. Never mirror a successful
-      // local transmission or interfere with the dedicated LoRa-only mode.
+      // Paired contacts use SMP first. Only try local media when SMP is
+      // unavailable or rejected the upload. A pending item stays in the outbox.
       bool valid() =>
           active() &&
           !m.retryPaused &&
           m['manualRetryOnly'] != true &&
           (m.undelivered?.contains(rid) ?? false);
+      if (mobile.pending(m, rid) && !mobile.offline) return txFail;
+      if (valid() && mobile.available(rid)) {
+        try {
+          await mobile._post(rid, body, message: m);
+          if (!valid() || mobile.pending(m, rid)) return txFail;
+        } on SxException {
+          // No usable SMP route. Local delivery retains the same message id.
+        }
+      }
+      if (!valid() || internet.radioOnly) return txFail;
       final tried = <String>{};
       for (var i = 0; i < 2 && valid(); i++) {
         final n = _localLink(rid);
@@ -183,15 +193,6 @@ extension _Handover on _Base {
             m['deliveryRoute'] = 'radio';
             return sent;
           }
-        }
-      }
-      if (!valid() || internet.radioOnly) return txFail;
-      if (mobile.pending(m, rid)) return txFail;
-      if (mobile.available(rid)) {
-        try {
-          await mobile._post(rid, body, message: m);
-        } on SxException {
-          // No route accepted the send. Keep the durable outbox entry.
         }
       }
       // Only a Signal-authenticated Messenger receipt confirms delivery.

@@ -6,16 +6,21 @@ import '../util/byte_encoding.dart' show hex, random;
 class RtcOptions {
   static const defaultWifiHandover = true;
 
-  const RtcOptions.direct({this.wifiHandover = defaultWifiHandover})
-    : server = '',
-      user = '',
-      password = '';
+  const RtcOptions.direct({
+    this.wifiHandover = defaultWifiHandover,
+    this.stun = true,
+  }) : relayOnly = false,
+       server = '',
+       user = '',
+       password = '';
   RtcOptions.turn(
     this.server,
     this.user,
     this.password, {
     this.wifiHandover = defaultWifiHandover,
-  }) {
+    bool stun = true,
+    this.relayOnly = true,
+  }) : stun = !relayOnly && stun {
     final parts = server.split(':');
     final port = parts.length == 2 ? int.tryParse(parts.last) : null;
     if (server.length > 255 ||
@@ -45,28 +50,49 @@ class RtcOptions {
     final move = row.containsKey('wifiHandover')
         ? row['wifiHandover'] == true
         : defaultWifiHandover;
-    return row['mode'] == 'direct'
-        ? RtcOptions.direct(wifiHandover: move)
+    final mode = row['mode'];
+    final stun = row['stun'] != false;
+    if (mode != 'direct' &&
+        (!(mode == 'turn' || mode == 'auto') ||
+            row['server'] is! String ||
+            row['user'] is! String ||
+            row['password'] is! String)) {
+      throw const FormatException('ICE settings');
+    }
+    return mode == 'direct'
+        ? RtcOptions.direct(wifiHandover: move, stun: stun)
         : RtcOptions.turn(
             row['server'],
             row['user'],
             row['password'],
+            stun: stun,
+            relayOnly: mode == 'turn',
             wifiHandover: move,
           );
   }
 
   Map<String, Object> toStored() => {
     'v': 1,
-    'mode': relayOnly ? 'turn' : 'direct',
+    'mode': server.isEmpty
+        ? 'direct'
+        : relayOnly
+        ? 'turn'
+        : 'auto',
     'wifiHandover': wifiHandover,
     ...values,
   };
 
   final String server, user, password;
-  final bool wifiHandover;
-  bool get relayOnly => server.isNotEmpty;
-  Map<String, String> get values =>
-      relayOnly ? {'server': server, 'user': user, 'password': password} : {};
+  final bool wifiHandover, stun, relayOnly;
+  Map<String, Object> get values => {
+    'stun': stun,
+    if (server.isNotEmpty) ...{
+      'server': server,
+      'user': user,
+      'password': password,
+      'relayOnly': relayOnly,
+    },
+  };
 }
 
 abstract interface class RtcLink {
@@ -124,12 +150,8 @@ class AndroidRtcLink implements RtcLink {
     await _channel.invokeMethod<bool>('start', {
       'token': _token,
       'offer': offer,
+      ...config.values,
       if (file != null) 'file': file,
-      if (config.relayOnly) ...{
-        'server': 'turns:${config.server}?transport=tcp',
-        'user': config.user,
-        'password': config.password,
-      },
     });
     return _description.future.timeout(const Duration(seconds: 9));
   }
@@ -183,6 +205,19 @@ bool validRtcSdp(Object? sdp) {
       !sdp.contains('a=fingerprint:sha-256 ') ||
       !sdp.contains('a=candidate:')) {
     return false;
+  }
+  for (final line in const LineSplitter().convert(sdp)) {
+    if (line.startsWith('a=candidate:')) {
+      final fields = line.split(' ');
+      if (fields.length < 8 ||
+          fields[2].toLowerCase() != 'udp' ||
+          fields[6] != 'typ' ||
+          !const {'host', 'srflx', 'relay'}.contains(fields[7]) ||
+          (fields[7] == 'host' &&
+              (fields.contains('raddr') || fields.contains('rport')))) {
+        return false;
+      }
+    }
   }
   final lines = const LineSplitter()
       .convert(sdp)

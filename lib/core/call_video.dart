@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../util/js_compat.dart' as js;
 import 'video_stability.dart';
-import 'ring_call.dart';
+import 'direct_call.dart';
 
 const _texture = 247;
 
@@ -222,11 +222,11 @@ class CallVideo {
     this.rttMs,
     this.waitForHandover,
     this.checkPath,
-    this.ring,
+    this.media,
     this.medium,
   });
 
-  final RingCall? ring;
+  final DirectCall? media;
   final String Function()? medium;
   // The Android texture refreshes itself. Rebuild Flutter only for a new
   // surface, geometry or orientation, not on every high-rate picture.
@@ -243,13 +243,13 @@ class CallVideo {
     target.value = frame;
   }
 
-  void ringConnected() {
+  void directConnected() {
     if (_closed || _audioOnly) return;
     if (_requested && !_enabled) js.fire(_open(generation));
   }
 
-  void ringFrame(Map data) {
-    if (_closed || _audioOnly || ring?.connected != true || ring!.closed) {
+  void directFrame(Map data) {
+    if (_closed || _audioOnly || media?.connected != true || media!.closed) {
       return;
     }
     final self = data['self'] == true;
@@ -278,7 +278,7 @@ class CallVideo {
     }
   }
 
-  void ringRemoteOff() {
+  void directRemoteOff() {
     _framesIn = receivedFps = 0;
     _clearRemote();
   }
@@ -297,10 +297,10 @@ class CallVideo {
   int _congestedUntil = 0;
   int _ceiling = 3;
 
-  // RingRTC has one camera profile. Packet pacing applies only to injected
+  // WebRTC has one camera profile. Packet pacing applies only to injected
   // frame sources in the transport tests.
   int get captureLevel {
-    if (ring != null) return ring!.connected && !ring!.closed ? 3 : 0;
+    if (media != null) return media!.connected && !media!.closed ? 3 : 0;
     final cap = hd ? 3 : 2;
     final limit = js.now() < _congestedUntil ? _ceiling : 3;
     return pathLevel().clamp(0, level).clamp(0, cap).clamp(0, limit);
@@ -416,7 +416,7 @@ class CallVideo {
         (now < _lastHold || now - _lastHold >= 4000)) {
       _reportVisibility();
     }
-    if (ring != null) {
+    if (media != null) {
       level = captureLevel;
       if (now - _lastTx >= 2000) sentFps = 0;
       if (now - _lastRx >= 2000) receivedFps = 0;
@@ -453,7 +453,7 @@ class CallVideo {
     if (plain.length == 1 && plain.first == 255) {
       _clearRemote();
     } else if (plain.length == 1 && plain.first == _noVideo) {
-      if (ring != null && _enabled) stop();
+      if (media != null && _enabled) stop();
       _clearRemote();
       _peerHold
         ..reset()
@@ -483,7 +483,7 @@ class CallVideo {
 
   void switchCamera() {
     if (!_enabled || _closed || _audioOnly) return;
-    final session = ring;
+    final session = media;
     if (session != null) {
       final token = generation;
       _front = !_front;
@@ -509,12 +509,12 @@ class CallVideo {
     if (_closed || _audioOnly) return;
     final token = ++generation;
     _requested = true;
-    if (ring != null && !ring!.connected) {
-      update({'cameraPending': true, 'videoProblem': 'callRingConnecting'});
-      if (ring!.localOnDemand) unawaited(ring!.start());
+    if (media != null && !media!.connected) {
+      update({'cameraPending': true, 'videoProblem': 'callDirectConnecting'});
+      if (media!.localOnDemand) unawaited(media!.start());
       return;
     }
-    if (ring == null && (level == 0 || pathLevel() == 0)) {
+    if (media == null && (level == 0 || pathLevel() == 0)) {
       if (!_localLink || checkPath == null) {
         stop(problem: _routeError);
         return;
@@ -542,14 +542,14 @@ class CallVideo {
         stop(problem: 'callVideoPermission');
         return;
       }
-      if (ring == null && pathLevel() == 0) {
+      if (media == null && pathLevel() == 0) {
         stop(problem: _routeError);
         return;
       }
       _enabled = true;
       final source = camera;
       if (source is! FrameCamera) {
-        final ok = await ring?.camera(true, _front);
+        final ok = await media?.camera(true, _front);
         if (token != generation) return;
         if (ok != true) {
           stop(problem: 'callVideoError');
@@ -649,7 +649,7 @@ class CallVideo {
         js.fire(source.stop());
         if (!_closed) js.fire(send(Uint8List.fromList([255]), generation));
       } else {
-        unawaited(ring?.camera(false, _front));
+        unawaited(media?.camera(false, _front));
       }
     }
     if (!_closed) {

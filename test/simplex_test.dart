@@ -237,7 +237,8 @@ Future<void> offline(SimplexChat one, SimplexChat two) async {
   final (a, b) = await pair(one, two);
   final local = await a.core.sendText(b.id, 'aproape');
   await waitFor(() => local.status == 'delivered');
-  if (two is Mailbox) expect(two.frames, isEmpty);
+  expect(local['deliveryRoute'], 'smp');
+  if (two is Mailbox) expect(two.frames, hasLength(1));
   a.mesh.offline = b.mesh.offline = true;
   for (final (u, peer) in [(a, b), (b, a)]) {
     u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
@@ -496,7 +497,7 @@ void main() {
     },
   );
   test(
-    'Failed LAN tries LoRa before mobile, and a radio ACK stops fallback',
+    'SMP is preferred on Wi-Fi and cellular, radio takes over on rejection',
     () async {
       final x = Mailbox(), y = Mailbox();
       x.other = y;
@@ -507,16 +508,29 @@ void main() {
       await waitFor(() => a.state.neighbors.any((n) => n.lora));
       mesh.vias.clear();
       mesh.sendHook = (_) async => mesh.vias.last == 'radio' ? null : 0;
+      final priority = await a.core.sendText(b.id, 'prin SimpleX');
+      await waitFor(() => priority.status == 'delivered');
+      expect(priority['deliveryRoute'], 'smp');
+      expect(mesh.vias, isEmpty);
+      expect(y.frames, hasLength(1));
+      x.reject = true;
       final first = await a.core.sendText(b.id, 'prin radio');
       await waitFor(() => first.status == 'delivered');
       expect(mesh.vias, containsAllInOrder([b.mesh.node, 'radio']));
-      expect(y.frames, isEmpty);
+      expect(y.frames, hasLength(1));
       mesh.vias.clear();
+      x.reject = false;
       mesh.offline = true;
+      path(a, 'mobile', 2);
+      await waitFor(
+        () =>
+            a.core.internet.path.name == 'mobile' &&
+            a.core.mobile.available(b.id),
+      );
       final second = await a.core.sendText(b.id, 'prin date');
       await waitFor(() => second.status == 'delivered');
-      expect(mesh.vias, containsAllInOrder([b.mesh.node, 'radio']));
-      expect(y.frames, hasLength(1));
+      expect(mesh.vias, isEmpty);
+      expect(y.frames, hasLength(2));
     },
   );
   test('Offline outbox drains automatically on cellular recovery', () async {

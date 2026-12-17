@@ -10,7 +10,7 @@ import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/core/call_audio_engine.dart';
 import 'package:ripplo/core/call_manager.dart';
 import 'package:ripplo/core/call_video.dart';
-import 'package:ripplo/core/ring_call.dart';
+import 'package:ripplo/core/direct_call.dart';
 import 'package:ripplo/ui/components/call_overlay.dart';
 import 'package:ripplo/util/js_compat.dart' as js;
 
@@ -90,13 +90,13 @@ class _Phone {
     bool video = true,
     bool repair = false,
     CallCamera? android,
-    RingConfig? config,
+    DirectConfig? config,
   }) {
     calls = Calls(
       state: state,
       recoverRtc: repair ? (_, _, ms) => ms >= 2000 : null,
       camera: video ? android ?? camera : null,
-      ringConfig: config == null ? null : (_, _) => config,
+      directConfig: config == null ? null : (_, _) => config,
       supported: () => true,
       newAudio: () async => voice,
       hasNeighbor: (_, _) => path != null,
@@ -383,15 +383,15 @@ void main() {
   });
 
   testWidgets(
-    'Android only offers RingRTC and an older peer remains audio-only',
+    'Android only offers WebRTC and an older peer remains audio-only',
     (tester) async {
       a = _Phone(
         android: AndroidCallCamera(),
-        config: RingConfig(Uint8List(33), Uint8List(33)..[0] = 1, lan: true),
+        config: const DirectConfig(lan:true),
       );
       await a.connect(b);
       final offer = a.signals.first;
-      expect(offer['ringRtc'], 1);
+      expect(offer['directRtc'], 1);
       for (final k in ['video', 'avc', 'adaptiveFps']) {
         expect(offer.containsKey(k), false);
       }
@@ -403,24 +403,23 @@ void main() {
   );
 
   testWidgets('Wi-Fi Aware keeps audio after a video service failure', (tester) async {
-    const channel=MethodChannel('messenger/ringrtc');
+    const channel=MethodChannel('messenger/directRtc');
     final bridge=tester.binding.defaultBinaryMessenger;
     final methods=<String>[];
     bridge.setMockMethodCallHandler(channel,(c)async{methods.add(c.method);return true;});
     addTearDown(()=>bridge.setMockMethodCallHandler(channel,null));
-    a=_Phone(android:AndroidCallCamera(), config:RingConfig(Uint8List(33),Uint8List(33)..[0]=2,lan:true));
+    a=_Phone(android:AndroidCallCamera(), config:const DirectConfig(lan:true));
     a.path=(medium:'wifi-aware',kbps:20000,rttMs:4);
     await a.calls.start('b');
-    expect(a.signals.single['ringLocalV2'],1);
     final id=a.signals.single['id'];
-    await a.calls.onSignal('b',{'k':'accept','ringRtc':1,'ringLocalV2':1,'id':id});
+    await a.calls.onSignal('b',{'k':'accept','directRtc':1,'id':id});
     await tester.pump();
     expect(methods,isEmpty);
     final video=a.calls.video!;
     video.toggle();
     await tester.pump();
     expect(methods,['start']);
-    await video.ring!.onNative(MethodCall('failed',{'token':id}));
+    await video.media!.onNative(MethodCall('failed',{'token':id}));
     await tester.pump();
     expect(a.state.call?.status,'active');
     expect(a.state.call?['videoProblem'],'callAwareUnavailable');
@@ -431,9 +430,9 @@ void main() {
   });
 
   testWidgets(
-    'RingRTC starts only after acceptance, respects permission and releases on hangup',
+    'WebRTC starts only after acceptance, respects permission and releases on hangup',
     (tester) async {
-      const channel = MethodChannel('messenger/ringrtc');
+      const channel = MethodChannel('messenger/directRtc');
       const permission = MethodChannel('messenger/callVideo');
       final bridge = tester.binding.defaultBinaryMessenger;
       final methods = <String>[];
@@ -448,20 +447,20 @@ void main() {
       });
       a = _Phone(
         android: AndroidCallCamera(),
-        config: RingConfig(Uint8List(33), Uint8List(33)..[0] = 2, lan: true),
+        config: const DirectConfig(lan:true),
       );
       await a.calls.start('b');
       expect(methods, isEmpty);
       final id = a.signals.single['id'];
-      await a.calls.onSignal('b', {'k': 'accept', 'ringRtc': 1, 'id': id});
+      await a.calls.onSignal('b', {'k': 'accept', 'directRtc': 1, 'id': id});
       await tester.pump();
       expect(methods, ['start']);
       final video = a.calls.video!;
       Future<Object?> notify(String name, Object? data) =>
-          video.ring!.onNative(MethodCall(name, {'token': id, 'data': data}));
+          video.media!.onNative(MethodCall(name, {'token': id, 'data': data}));
       await notify('mediaRoute', 'wifi');
-      await video.ring!.onNative(MethodCall('connected', {'token': id}));
-      expect(a.state.call?['ringRtc'], true);
+      await video.media!.onNative(MethodCall('connected', {'token': id}));
+      expect(a.state.call?['directRtc'], true);
       expect(a.state.call?['mediaRoute'], 'wifi');
       await notify('uploadLimited', true);
       expect(a.state.call?['uploadLimited'], true);
@@ -477,7 +476,7 @@ void main() {
       a.calls.hangup();
       await tester.pump(const Duration(seconds: 1));
       expect(methods, ['start', 'end']);
-      expect(await video.ring!.camera(true, true), false);
+      expect(await video.media!.camera(true, true), false);
     },
   );
 
@@ -746,7 +745,7 @@ void main() {
     expect(video.local.value, same(original));
     a.state.call = {
       ...a.state.call!,
-      'ringRtc': true,
+      'directRtc': true,
       'mediaRoute': 'wifi',
       'uploadLimited': true,
     };

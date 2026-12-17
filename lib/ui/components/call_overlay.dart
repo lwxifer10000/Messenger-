@@ -374,6 +374,8 @@ class _CallOverlayState extends State<CallOverlay> {
   }
 
   String _status(CallInfo c) {
+    if (c.status == 'ended' && c['simplexCall'] == true &&
+        (c.reason=='unreachable' || c.reason=='lost')) {return t('callDirectFailed');}
     if (c.status == 'ended') return t('call_${c.reason}');
     if (c.status == 'connecting') return t('callConnecting');
     return t(c.dir == 'in' ? 'incomingCall' : 'calling');
@@ -438,8 +440,8 @@ class _CallOverlayState extends State<CallOverlay> {
         'l2cap' || 'ble' => 'Bluetooth',
         _ => null,
       };
-      final route = c['ringRtc'] == true
-          ? 'RingRTC'
+      final route = c['directRtc'] == true
+          ? (c['viaTurn']==true ? 'WebRTC · TURN' : 'WebRTC')
           : c['simplexCall'] == true
           ? 'SimpleX · WebRTC'
           : switch (c['internetPath']) {
@@ -529,7 +531,7 @@ class _CallOverlayState extends State<CallOverlay> {
                                   '   ·   $route',
                                   style: grey.copyWith(color: rc.accent),
                                 ),
-                              if (c['audioRate'] is int && c['ringRtc'] != true)
+                              if (c['audioRate'] is int && c['directRtc'] != true)
                                 Text(
                                   "   ·   ${t('callAudioRate', {'rate': (c['audioRate'] as int) ~/ 1000})}",
                                   style: grey,
@@ -839,7 +841,7 @@ class _CallOverlayState extends State<CallOverlay> {
                         if (route != null && c.status != 'ended')
                           Text(route, style: grey.copyWith(color: rc.accent)),
                         if (c.status == 'active' &&
-                            const {'callRingUnavailable','callAwareUnavailable'}.contains(c['videoProblem']))
+                            const {'callDirectUnavailable','callAwareUnavailable'}.contains(c['videoProblem']))
                           Text(
                             t(c['videoProblem'] as String),
                             style: grey,
@@ -1032,13 +1034,13 @@ class _VideoStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = video.medium?.call() ?? call['internetPath'];
-    final adapter = call['ringRtc'] == true ? call['mediaRoute'] : null;
+    final adapter = call['directRtc'] == true ? call['mediaRoute'] : null;
     // A Wi-Fi adapter can carry a LAN, Wi-Fi Direct or an internet call.
     final medium = adapter == 'wifi' && path is String && isCallWifi(path)
         ? path
         : adapter ?? path;
     final limited =
-        call['ringRtc'] == true &&
+        call['directRtc'] == true &&
         call['cameraOn'] == true &&
         call['uploadLimited'] == true;
     final local = const {'lan', 'wifi-direct', 'wifi-aware'}.contains(medium);
@@ -1052,8 +1054,8 @@ class _VideoStatus extends StatelessWidget {
       'ethernet' => 'Ethernet',
       _ => t('callInternet'),
     };
-    final transport = call['ringRtc'] == true
-        ? null
+    final transport = call['directRtc'] == true
+        ? (call['viaTurn']==true ? 'TURN' : null)
         : local
         ? null
         : call['simplexCall'] == true

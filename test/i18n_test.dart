@@ -12,14 +12,14 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 903);
-    expect(ro.length, 905);
+    expect(en.length, 906);
+    expect(ro.length, 908);
     expect(ro['callUploadLimited'], 'Trimitere lentă');
     expect(ro['callVideoBluetooth'], contains('Bluetooth'));
     expect(ro['callVideoChecking'], contains('anula'));
     expect(ro['callVideoWeakWifi'], contains('Apelul audio continuă'));
     for (final table in [ro, en]) {
-      expect(table['rtcIntro'], contains('RingRTC'));
+      expect(table['rtcIntro'], contains('WebRTC'));
       expect(table['callHdOnly'], contains('720p'));
       expect(table['callHdOnly'], contains('30 FPS'));
       expect(table.keys, isNot(contains('callUseEconomy')));

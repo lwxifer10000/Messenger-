@@ -94,9 +94,9 @@
         <receiver android:name="io.github.nahida4479.ripplo.sms.SmsResultReceiver" android:exported="false" />
         <receiver android:name="io.github.nahida4479.ripplo.sms.MmsResultReceiver" android:exported="false" />
         <service
-            android:name="io.github.nahida4479.ripplo.calls.RingMediaService"
+            android:name="io.github.nahida4479.ripplo.calls.DirectMediaService"
             android:exported="false"
-            android:process=":ringrtc" />
+            android:process=":directrtc" />
         <service
             android:name="io.github.nahida4479.ripplo.calls.VoiceService"
             android:exported="false"

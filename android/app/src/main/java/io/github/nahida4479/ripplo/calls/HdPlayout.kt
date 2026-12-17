@@ -10,7 +10,7 @@ internal object HdProfile {
 
 /**
  * For the remote surface, leave the last drawn picture in EGL's back buffer
- * until Flutter samples the front buffer. The keyed swap in RingRTC replaces
+ * until Flutter samples the front buffer. The keyed swap in WebRTC replaces
  * earlier pending swaps. We never keep a decoder buffer or copy pixels here.
  * The callbacks below only enqueue work on the EGL handler.
  */

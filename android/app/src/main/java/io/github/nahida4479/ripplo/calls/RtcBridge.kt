@@ -11,7 +11,7 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.nio.ByteBuffer
-import org.webrtc.*
+import livekit.org.webrtc.*
 
 // Keep at most one video message for less than a frame at 30 fps. A full
 // SCTP send buffer is not packet loss. Once send() is attempted, never retry.
@@ -71,7 +71,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private fun factory(): PeerConnectionFactory {
         factory?.let { return it }
-        RingRuntime.initialize(context)
+        DirectIce.initialize(context)
         return PeerConnectionFactory.builder().createPeerConnectionFactory().also { factory = it }
     }
 
@@ -84,20 +84,10 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val pipe = fileToken?.let { requireNotNull(FilePipe.find(it)) }
                 require(current == null)
                 sessions.values.firstOrNull { (it.pipe == null) == (pipe == null) }?.close()
-                val server = call.argument<String>("server")
-                val ice = if (server == null) {
-                    PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer()
-                } else {
-                    require(server.startsWith("turns:") && server.endsWith("?transport=tcp"))
-                    PeerConnection.IceServer.builder(server)
-                        .setUsername(requireNotNull(call.argument<String>("user")))
-                        .setPassword(requireNotNull(call.argument<String>("password"))).createIceServer()
-                }
-                val config = PeerConnection.RTCConfiguration(listOf(ice))
-                config.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-                if (server != null) config.iceTransportsType = PeerConnection.IceTransportsType.RELAY
+                val policy = IcePolicy.from(call, false)
+                val config = DirectIce.configuration(policy)
                 val engine = factory()
-                val next = Session(token, server != null, pipe)
+                val next = Session(token, policy, pipe)
                 sessions[token] = next
                 next.start(engine, config, call.argument("offer"))
                 reply.success(true)
@@ -125,7 +115,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     // WebRTC callbacks can arrive on the signaling thread. Serialize lifecycle
     // and channel access on the UI looper and ignore obsolete callbacks.
-    private inner class Session(val token: String, val relayOnly: Boolean, val pipe: FilePipe?) :
+    private inner class Session(val token: String, val policy: IcePolicy, val pipe: FilePipe?) :
         PeerConnection.Observer, DataChannel.Observer {
         private var pc: PeerConnection? = null
         private var dc: DataChannel? = null
@@ -176,7 +166,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
         fun remote(type: SessionDescription.Type, sdp: String) {
             require(sdp.length in 1..8192)
-            pc!!.setRemoteDescription(Description(remote = type), SessionDescription(type, sdp))
+            pc!!.setRemoteDescription(Description(remote = type), SessionDescription(type, DirectIce.description(sdp, policy, false, true)))
         }
 
         private inner class Description(val remote: SessionDescription.Type? = null) : SdpObserver {
@@ -198,10 +188,9 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         private fun publish() {
             if (described) return
             val sdp = pc?.localDescription?.description ?: return fail()
-            if (sdp.length > 8192 || !sdp.contains("a=candidate:") ||
-                (relayOnly && !sdp.contains(" typ relay"))) return fail()
+            val direct = runCatching { DirectIce.description(sdp, policy, false, false) }.getOrElse { return fail() }
             described = true
-            emit("description", sdp)
+            emit("description", direct)
         }
         fun submit(data: ByteArray, reply: MethodChannel.Result) {
             val channel = dc ?: return reply.success(false)

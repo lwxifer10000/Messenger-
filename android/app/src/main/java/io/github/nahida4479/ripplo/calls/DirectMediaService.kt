@@ -1,0 +1,382 @@
+package io.github.nahida4479.ripplo.calls
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.app.Service
+import android.content.Intent
+import android.os.Message
+import android.os.Messenger
+import android.os.IBinder
+import android.view.Surface
+import android.os.Handler
+import android.os.Looper
+import io.flutter.plugin.common.MethodCall
+import livekit.org.webrtc.*
+import java.nio.ByteBuffer
+import java.util.concurrent.Executors
+
+/** Bound only by the active Messenger call. All WebRTC mutations run on one worker. */
+class DirectMediaService : Service() {
+    private val context get() = applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "MessengerWebRTC") }
+    private var active: Session? = null
+    private val endpoint = Messenger(Handler(Looper.getMainLooper()) { msg ->
+        if (msg.sendingUid == android.os.Process.myUid()) {
+            try {
+                handle(msg, DirectIpc.read(msg))
+            } catch (_: Exception) {
+                active?.finish(true)
+            } catch (_: LinkageError) {
+                active?.finish(true)
+            } catch (_: AssertionError) {
+                active?.finish(true)
+            }
+        }
+        true
+    })
+
+    override fun onBind(intent: Intent): IBinder = endpoint.binder
+
+    override fun onUnbind(intent: Intent): Boolean {
+        active?.finish(false)
+        return false
+    }
+
+    override fun onDestroy() {
+        active?.finish(false)
+        worker.shutdown()
+        super.onDestroy()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handle(msg: Message, call: MethodCall) {
+        val token = call.argument<String>("token") ?: return
+        val client = msg.replyTo ?: return
+        if (call.method == "start") {
+            val preview = requireNotNull(msg.data.getParcelable<Surface>("surface0"))
+            val playback = requireNotNull(msg.data.getParcelable<Surface>("surface1"))
+            active?.finish(false)
+            val s = Session(token, call.argument<Boolean>("caller") == true,
+                IcePolicy.from(call, call.argument<Boolean>("lan") != false), client, preview, playback)
+            active = s
+            s.run { s.open() }
+            return
+        }
+        val s = active?.takeIf { it.token == token && it.client == client } ?: return
+        when (call.method) {
+            "end" -> s.finish(false)
+            "signal" -> s.run { s.receive(call) }
+            "consumed" -> s.consumed(call.argument<Boolean>("self") == true)
+            "mute" -> if (s.connected) s.run {
+                s.audio?.setEnabled(call.argument<Boolean>("muted") == false)
+                s.pc?.setAudioRecording(true)
+                s.pc?.setAudioPlayout(true)
+            }
+            "sent" -> if (call.argument<Boolean>("ok") != true) s.finish(true)
+            "camera" -> {
+                val enable = call.argument<Boolean>("on") == true
+                if (enable && (!s.connected || checkSelfPermission(Manifest.permission.CAMERA) !=
+                        PackageManager.PERMISSION_GRANTED)) return s.cameraError()
+                val switching = enable && s.cameraWanted
+                s.cameraWanted = enable
+                s.run {
+                    if (enable && !s.cameraWanted) return@run
+                    try {
+                        if (enable) s.camera!!.select(call.argument<Boolean>("front") != false)
+                        if (!switching) s.enableVideo(enable)
+                    } catch (e: Exception) {
+                        if (!enable) throw e
+                        main.post { if (active === s) s.cameraError() }
+                    }
+                }
+            }
+        }
+    }
+
+    private inner class Session(
+        val token: String,
+        val caller: Boolean,
+        val policy: IcePolicy,
+        val client: Messenger,
+        previewSurface: Surface,
+        playbackSurface: Surface,
+    ) : PeerConnection.Observer, DataChannel.Observer {
+        @Volatile private var closed = false
+        @Volatile var cameraWanted = false
+        @Volatile var connected = false
+        var pc: PeerConnection? = null
+        var audio: AudioTrack? = null
+        private var factory: PeerConnectionFactory? = null
+        private var controls: DataChannel? = null
+        private var microphone: AudioSource? = null
+        private var videoSource: VideoSource? = null
+        private var video: VideoTrack? = null
+        private var remoteVideo: VideoTrack? = null
+        private var egl: EglBase? = null
+        var camera: DirectCamera? = null
+        private var id = if (caller) java.security.SecureRandom().nextLong() else 0L
+        private var received = false
+        private var sent = false
+        private val preview = sink(true, previewSurface)
+        private val playback = sink(false, playbackSurface)
+        @Volatile private var remotePaused = true
+
+        private fun announceCamera() {
+            val channel = controls ?: return
+            if (channel.state() == DataChannel.State.OPEN) {
+                val data = byteArrayOf(if (cameraWanted) 1 else 0)
+                channel.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
+            }
+        }
+
+        fun enableVideo(enable: Boolean) {
+            if (enable) preview.resume() else preview.pause()
+            camera!!.setEnabled(enable)
+            video!!.setEnabled(enable)
+            announceCamera()
+        }
+
+        fun consumed(self: Boolean) = (if (self) preview else playback).consumed()
+
+        fun cameraError() {
+            if (cameraWanted) {
+                cameraWanted = false
+                run { enableVideo(false) }
+            }
+            emit("cameraError")
+        }
+
+        private fun sink(self: Boolean, surface: Surface) = DirectSink(surface, self) { w, h, fps ->
+            post {
+                if ((self && !cameraWanted) || (!self && remotePaused)) return@post
+                emit(if (fps == null) "size" else "frame",
+                    mapOf("self" to self, "width" to w, "height" to h, "fps" to fps))
+            }
+        }
+
+        private fun post(action: () -> Unit) {
+            main.post { if (!closed && active === this) action() }
+        }
+
+        fun run(action: () -> Unit) {
+            if (closed || worker.isShutdown) return
+            worker.execute {
+                if (!closed) try { action() }
+                catch (_: Exception) { post { finish(true) } }
+                catch (_: LinkageError) { post { finish(true) } }
+                catch (_: AssertionError) { post { finish(true) } }
+            }
+        }
+
+        fun emit(event: String, data: Any? = null) {
+            if (closed) return
+            try {
+                client.send(DirectIpc.message(MethodCall(event, mapOf("token" to token, "data" to data))))
+            } catch (_: Exception) {
+                finish(false)
+            }
+        }
+
+        fun finish(notify: Boolean) {
+            if (closed) return
+            closed = true
+            cameraWanted = false
+            if (active === this) active = null
+            worker.execute {
+                runCatching { camera?.setEnabled(false) }
+                runCatching { controls?.unregisterObserver() }
+                runCatching { controls?.dispose() }
+                runCatching { video?.removeSink(preview) }
+                runCatching { remoteVideo?.removeSink(playback) }
+                runCatching { pc?.dispose() }
+                runCatching { video?.dispose() }
+                runCatching { videoSource?.dispose() }
+                runCatching { audio?.dispose() }
+                runCatching { microphone?.dispose() }
+                runCatching { factory?.dispose() }
+                runCatching { preview.close() }
+                runCatching { playback.close() }
+                runCatching { egl?.release() }
+            }
+            if (notify) runCatching {
+                client.send(DirectIpc.message(MethodCall("failed", mapOf("token" to token))))
+            }
+        }
+
+        fun open() {
+            DirectIce.initialize(context)
+            val root = EglBase.create()
+            egl = root
+            preview.init(root.eglBaseContext)
+            playback.init(root.eglBaseContext)
+            playback.pause()
+            val f = PeerConnectionFactory.builder()
+                .setVideoEncoderFactory(DefaultVideoEncoderFactory(root.eglBaseContext, true, true))
+                .setVideoDecoderFactory(DefaultVideoDecoderFactory(root.eglBaseContext))
+                .createPeerConnectionFactory()
+            factory = f
+            val p = requireNotNull(f.createPeerConnection(DirectIce.configuration(policy), this))
+            pc = p
+            // The local voice session owns audio until both peers are connected.
+            p.setAudioRecording(false)
+            p.setAudioPlayout(false)
+            val mic = f.createAudioSource(MediaConstraints())
+            microphone = mic
+            val voice = f.createAudioTrack("voice", mic)
+            audio = voice
+            voice.setEnabled(false)
+            p.addTrack(voice, listOf("conversation"))
+            val source = f.createVideoSource(false)
+            videoSource = source
+            source.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, HdProfile.FPS)
+            camera = DirectCamera(context, root.eglBaseContext, { cameraWanted && !closed }, ::run) {
+                post { cameraError() }
+            }.also { it.initCapturer(source.capturerObserver) }
+            val picture = f.createVideoTrack("picture", source)
+            video = picture
+            picture.setEnabled(false)
+            picture.addSink(preview)
+            val sender = p.addTrack(picture, listOf("conversation"))
+            val params = sender.parameters
+            params.encodings.forEach {
+                it.maxBitrateBps = 3_500_000
+                it.maxFramerate = HdProfile.FPS
+            }
+            sender.setParameters(params)
+            // Prefer Opus and VP8 without removing compatible hardware fallbacks.
+            for (transceiver in p.transceivers) {
+                val type = transceiver.mediaType
+                val preferred = if (type == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) "opus" else "VP8"
+                val codecs = f.getRtpSenderCapabilities(type).codecs
+                if (codecs.any { it.name.equals(preferred, true) }) {
+                    transceiver.setCodecPreferences(codecs.sortedBy { !it.name.equals(preferred, true) })
+                }
+            }
+            controls = requireNotNull(p.createDataChannel("camera", DataChannel.Init().apply {
+                negotiated = true
+                id = 0
+                ordered = true
+            })).also { it.registerObserver(this) }
+            if (caller) p.createOffer(Description(), MediaConstraints())
+        }
+
+        fun receive(call: MethodCall) {
+            require(!received)
+            val kind = call.argument<Int>("kind")
+            val serial = requireNotNull(call.argument<Number>("id")).toLong()
+            require(kind == if (caller) 2 else 1)
+            if (caller) require(id == serial) else id = serial
+            val bytes = requireNotNull(call.argument<List<ByteArray>>("parts")).single()
+            require(bytes.size in 1..16384)
+            val sdp = DirectIce.description(bytes.toString(Charsets.US_ASCII), policy, true, true)
+            received = true
+            val type = if (caller) SessionDescription.Type.ANSWER else SessionDescription.Type.OFFER
+            pc!!.setRemoteDescription(Description(type), SessionDescription(type, sdp))
+        }
+
+        private fun failed() = post { finish(true) }
+
+        private inner class Description(val remote: SessionDescription.Type? = null) : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription) = run {
+                pc!!.setLocalDescription(Description(), sdp)
+            }
+            override fun onSetSuccess() = run {
+                // Retain a receiver owned by this connection. The onTrack
+                // callback transceiver is disposed as soon as it returns.
+                if (remote != null) {
+                    val track = requireNotNull(pc!!.receivers.mapNotNull { it.track() as? VideoTrack }.firstOrNull())
+                    remoteVideo = track
+                    track.addSink(playback)
+                }
+                if (remote == SessionDescription.Type.OFFER) {
+                    pc!!.createAnswer(Description(), MediaConstraints())
+                } else if (remote == null) {
+                    if (pc!!.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) publish()
+                    main.postDelayed({ run { publish() } }, if (policy.server == null) 3500L else 6000L)
+                }
+            }
+            override fun onSetFailure(error: String) = failed()
+            override fun onCreateFailure(error: String) = failed()
+        }
+
+        private fun publish() {
+            if (sent) return
+            val raw = pc?.localDescription?.description ?: return
+            val sdp = DirectIce.description(raw, policy, true, false)
+            sent = true
+            post {
+                emit("signal", mapOf("kind" to if (caller) 1 else 2, "id" to id,
+                    "parts" to listOf(sdp.toByteArray(Charsets.US_ASCII))))
+            }
+        }
+
+        private fun stats() {
+            if (closed || !connected) return
+            run {
+                pc?.getStats { report ->
+                    val all = report.statsMap
+                    val pair = all.values.firstOrNull { it.type == "candidate-pair" &&
+                        it.members["nominated"] == true && it.members["state"] == "succeeded" }
+                    val local = all[pair?.members?.get("localCandidateId")]?.members
+                    val remote = all[pair?.members?.get("remoteCandidateId")]?.members
+                    val route = local?.get("networkType")
+                    val relayed = local?.get("candidateType") == "relay" || remote?.get("candidateType") == "relay"
+                    val limited = all.values.any { it.type == "outbound-rtp" &&
+                        it.members["kind"] == "video" && it.members["qualityLimitationReason"] == "bandwidth" }
+                    post {
+                        emit("mediaRoute", when (route) {
+                            "cellular" -> "mobile"
+                            "wifi", "ethernet", "vpn" -> route
+                            else -> null
+                        })
+                        if (pair != null) emit("viaTurn", relayed)
+                        emit("uploadLimited", limited)
+                        main.postDelayed({ stats() }, 2000)
+                    }
+                }
+            }
+        }
+
+        override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = post {
+            when (state) {
+                PeerConnection.PeerConnectionState.CONNECTED -> {
+                    if (!connected) {
+                        connected = true
+                        emit("connected")
+                        stats()
+                    } else emit("reconnecting", false)
+                }
+                PeerConnection.PeerConnectionState.DISCONNECTED -> if (connected) emit("reconnecting", true)
+                PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> finish(true)
+                else -> Unit
+            }
+        }
+        override fun onMessage(buffer: DataChannel.Buffer) {
+            if (!buffer.binary || buffer.data.remaining() != 1) return
+            val on = buffer.data.get().toInt() == 1
+            post {
+                remotePaused = !on
+                if (on) playback.resume() else {
+                    playback.pause()
+                    emit("remoteOff")
+                }
+            }
+        }
+        override fun onStateChange() = run { announceCamera() }
+        override fun onBufferedAmountChange(previousAmount: Long) {}
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
+            if (state == PeerConnection.IceGatheringState.COMPLETE) run { publish() }
+        }
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
+        override fun onDataChannel(channel: DataChannel) = failed()
+        override fun onSignalingChange(state: PeerConnection.SignalingState) {}
+        override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+        override fun onIceCandidate(candidate: IceCandidate) {}
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
+        override fun onAddStream(stream: MediaStream) {}
+        override fun onRemoveStream(stream: MediaStream) {}
+        override fun onRenegotiationNeeded() {}
+    }
+}

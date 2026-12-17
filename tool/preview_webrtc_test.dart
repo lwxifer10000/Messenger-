@@ -1,4 +1,4 @@
-// Regenerate with flutter test tool/preview_ringrtc_test.dart.
+// Regenerate with flutter test tool/preview_webrtc_test.dart.
 // Real Flutter call overlay with two simulated video frames and FPS samples.
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -75,7 +75,7 @@ void main() {
         'cameraOn': true,
         'videoLevel': 3,
         'speaker': true,
-        'ringRtc': true,
+        'directRtc': true,
         'mediaRoute': 'wifi',
         'callMedium': 'lan',
         'muted': false,
@@ -114,7 +114,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 170)),
       );
       await tester.pump();
-      expect(find.textContaining('RingRTC'), findsOneWidget);
+      expect(find.textContaining('WebRTC'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.runAsync(() async {
         final boundary =
@@ -122,7 +122,7 @@ void main() {
         final im = await boundary.toImage(pixelRatio: 1.5);
         final data = await im.toByteData(format: ui.ImageByteFormat.png);
         File(
-          'docs/ringrtc-0.66.61-$name.png',
+          'docs/webrtc-0.66.63-$name.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         im.dispose();
       });
@@ -144,11 +144,12 @@ void main() {
     video.sentFps = 28;
     await save('mobile');
     expect(find.text('Trimitere lentă'), findsOneWidget);
-    state.call = {...?state.call, 'uploadLimited': false};
+    state.call = {...?state.call, 'uploadLimited': false, 'viaTurn': true};
     await tester.tap(find.byKey(const ValueKey('callThumbnail')));
     tester.view.physicalSize = const Size(2048, 1440);
     await tester.pump(const Duration(milliseconds: 300));
     await save('tablet');
+    expect(find.textContaining('TURN'), findsWidgets);
     expect(find.text('Trimitere lentă'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     video.close();

@@ -10,7 +10,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.atomic.AtomicInteger
 
-// Only permissions and encrypted RingRTC control messages cross this bridge.
+// Only permissions and encrypted WebRTC control messages cross this bridge.
 internal class VideoCamera(
     messenger: BinaryMessenger,
     private val transmit: (String, ByteArray) -> Boolean,

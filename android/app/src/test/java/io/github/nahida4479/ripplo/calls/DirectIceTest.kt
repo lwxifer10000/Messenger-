@@ -1,0 +1,70 @@
+package io.github.nahida4479.ripplo.calls
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class DirectIceTest {
+    private val mobile = "a=candidate:1 1 udp 100 2001:db8:1::1 51000 typ host"
+    private val wifi = "a=candidate:2 1 udp 50 192.168.10.3 50000 typ host"
+    private val header = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\na=fingerprint:sha-256 01:02\r\n"
+    private val file = "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+    private val voice = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
+    private val video = "m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+    private fun refuses(block: () -> String) = assertTrue(runCatching(block).isFailure)
+
+    @Test fun numericAddressesOnly() {
+        for (ip in listOf("127.0.0.1", "::", "::1", "ff01::1", "fe80::a%wlan0", "224.1.1.1",
+            "host.local", "12.33.1.550", "::ffff:7f00:1", "10.0.0.1\n")) {
+            assertFalse(ip, DirectIce.allowed(ip, false))
+        }
+        for (ip in listOf("172.31.0.2", "10.20.30.40", "192.168.0.1", "fe80::1", "fd00::1")) {
+            assertTrue(ip, DirectIce.allowed(ip, true))
+        }
+        for (ip in listOf("2001:db8::1", "203.0.113.11")) {
+            assertTrue(ip, DirectIce.allowed(ip, false))
+            assertFalse(ip, DirectIce.allowed(ip, true))
+        }
+    }
+
+    @Test fun lanNeverAdvertisesPublicDefaultsOrCandidates() {
+        val raw = header + voice + "c=IN IP6 2001:db8::9\r\n$mobile\r\n$wifi\r\n" + video + file
+        val sdp = DirectIce.description(raw, IcePolicy(true), true, false)
+        assertFalse(sdp.contains("2001:db8"))
+        assertTrue(sdp.contains(wifi))
+        assertEquals(sdp, DirectIce.description(sdp, IcePolicy(true), true, true))
+        refuses { DirectIce.description(raw, IcePolicy(true), true, true) }
+        assertEquals(raw, DirectIce.description(raw, IcePolicy(false), true, true))
+    }
+
+    @Test fun rejectsRelaysInLocalAndUnconfiguredOutgoingDescriptions() {
+        val valid = header + file + wifi + "\r\n"
+        assertEquals(valid, DirectIce.description(valid, IcePolicy(false), false, true))
+        for (type in listOf("srflx", "prflx", "relay", "host raddr 10.1.1.1")) {
+            val raw = valid + mobile.replace("host",type) + "\r\n"
+            refuses { DirectIce.description(raw, IcePolicy(true), false, true) }
+            assertEquals(valid, DirectIce.description(raw, IcePolicy(false), false, false))
+        }
+        refuses { DirectIce.description(valid, IcePolicy(false), true, true) }
+        refuses { DirectIce.description(header + file, IcePolicy(false), false, true) }
+        refuses { DirectIce.description(header + file + mobile, IcePolicy(true), false, false) }
+    }
+
+    @Test fun internetStunAndTurnRemainOptionalAndScoped() {
+        val public = mobile.replace("host", "srflx") + " raddr 10.1.1.6 rport 50000"
+        val relay = mobile.replace("host", "relay") + " raddr 10.1.1.7 rport 51000"
+        val raw = header + file + "$wifi\r\n$public\r\n$relay\r\n"
+        val stun = DirectIce.description(raw, IcePolicy(false, stun = true), false, false)
+        assertTrue(stun.contains("typ srflx"))
+        assertFalse(stun.contains("typ relay"))
+        val turn = IcePolicy(false, true, "turn.example:5349", "alice", "hidden")
+        assertFalse(turn.toString().contains("hidden"))
+        assertEquals(raw, DirectIce.description(raw, turn, false, false))
+        val forced = turn.copy(stun = false, relayOnly = true)
+        val out = DirectIce.description(raw, forced, false, false)
+        assertTrue(out.contains("typ relay"))
+        assertFalse(out.contains("raddr") || out.contains("typ host") || out.contains("typ srflx"))
+        refuses { DirectIce.description(header + file + wifi, forced, false, false) }
+        assertTrue(runCatching { IcePolicy(true, stun=true) }.isFailure)
+        assertTrue(runCatching { IcePolicy(false, relayOnly=true) }.isFailure)
+    }
+}

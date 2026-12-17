@@ -1,110 +1,39 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io' show InternetAddress;
 
 import 'package:flutter/services.dart';
 
-/// The control envelope travels inside the existing authenticated call. Only
-/// opaque RingRTC offers, answers, and ICE updates cross the wire. Device
-/// identity keys and TURN credentials always come from local storage.
-const ringTag = 246;
-const _offer = 1, _answer = 2, _ice = 3, _ack = 4, _pulse = 5, _stop = 6;
+/// The complete WebRTC description travels over the encrypted Messenger
+/// call channel. Android gathers and checks numeric ICE candidates before
+/// releasing the description. TURN credentials stay on this device.
+const directTag = 247;
+const _offer = 1, _answer = 2, _ack = 4, _pulse = 5, _stop = 6;
 const _requestVideo = 7;
 
-class RingConfig {
-  const RingConfig(
-    this.local,
-    this.peer, {
-    required this.lan,
-    this.turn = const {},
-  });
-  final Uint8List local, peer;
+class DirectConfig {
+  const DirectConfig({required this.lan, this.ice = const {}});
   final bool lan;
-  final Map<String, String> turn;
+  final Map<String, Object> ice;
 }
 
-/// RingRTC v4 IceCandidate.added_V3.sdp. Fail closed on unknown fields for
-/// LAN calls. No DNS lookups, server-reflexive or public interface addresses.
-bool lanCandidate(Uint8List bytes, {bool linkLocalV6 = false}) {
-  if (bytes.length > 2048) return false;
-  var pos = 0;
-  bool envelope(int tag) {
-    if (pos >= bytes.length || bytes[pos++] != tag) return false;
-    var n = 0;
-    for (var shift = 0; shift <= 14 && pos < bytes.length; shift += 7) {
-      final b = bytes[pos++];
-      n |= (b & 127) << shift;
-      if (b < 128) return n == bytes.length - pos;
-    }
-    return false;
-  }
-
-  if (!envelope(18) || !envelope(10)) return false;
-  final raw = ascii.decode(bytes.sublist(pos), allowInvalid: true);
-  final s = raw.endsWith('\r\n') ? raw.substring(0, raw.length - 2) : raw;
-  if (!RegExp(r'^[ -~]+$').hasMatch(s)) return false;
-  final parts = s.split(' ');
-  if (parts.length < 8 ||
-      !RegExp(r'^(a=)?candidate:[^ ]+$').hasMatch(parts[0]) ||
-      parts[1] != '1' ||
-      parts[2].toLowerCase() != 'udp' ||
-      !RegExp(r'^[0-9]{1,5}$').hasMatch(parts[5]) ||
-      int.parse(parts[5]) < 1 ||
-      int.parse(parts[5]) > 65535 ||
-      parts[6] != 'typ' ||
-      parts[7] != 'host' ||
-      parts.any(
-        (p) => p.toLowerCase() == 'raddr' || p.toLowerCase() == 'rport',
-      )) {
-    return false;
-  }
-  final host = parts[4];
-  if (linkLocalV6 &&
-      host.contains(':') &&
-      RegExp(r'^[0-9a-fA-F:]+$').hasMatch(host)) {
-    // Wi-Fi Aware uses FE80::/64. Do not send interface names or indices,
-    // globally routable addresses, IPv4-mapped hosts or DNS names.
-    final ip = InternetAddress.tryParse(host)?.rawAddress;
-    return ip != null &&
-        ip.length == 16 &&
-        ip[0] == 0xfe &&
-        ip[1] == 0x80 &&
-        ip.skip(2).take(6).every((b) => b == 0) &&
-        ip.skip(8).any((b) => b != 0);
-  }
-  final ip = host.split('.');
-  if (ip.length != 4 ||
-      ip.any(
-        (n) =>
-            !RegExp(r'^(0|[1-9][0-9]{0,2})$').hasMatch(n) || int.parse(n) > 255,
-      )) {
-    return false;
-  }
-  return ip[0] == '10' ||
-      ip[0] == '192' && ip[1] == '168' ||
-      ip[0] == '172' && int.parse(ip[1]) >= 16 && int.parse(ip[1]) <= 31 ||
-      ip[0] == '169' && ip[1] == '254';
-}
-
-class RingPacket {
-  const RingPacket(this.kind, this.serial, this.id, this.parts);
+class DirectPacket {
+  const DirectPacket(this.kind, this.serial, this.id, this.parts);
   final int kind, serial, id;
   final List<Uint8List> parts;
 
   Uint8List encode() {
     if (kind < 1 ||
-        kind > 3 ||
+        kind > 2 ||
         serial < 1 ||
         serial > 65535 ||
         parts.isEmpty ||
-        parts.length > (kind == _ice ? 32 : 1) ||
+        parts.length > 1 ||
         parts.any((b) => b.isEmpty || b.length > 16384)) {
-      throw const FormatException('RingRTC control');
+      throw const FormatException('WebRTC control');
     }
     final length = parts.fold<int>(12, (sum, part) => sum + 2 + part.length);
-    if (length > 32768) throw const FormatException('RingRTC size');
+    if (length > 32768) throw const FormatException('WebRTC size');
     final bytes = Uint8List(length)
-      ..[0] = ringTag
+      ..[0] = directTag
       ..[1] = kind;
     final view = ByteData.sublistView(bytes)
       ..setUint16(2, serial)
@@ -119,12 +48,12 @@ class RingPacket {
     return bytes;
   }
 
-  static RingPacket? read(Uint8List bytes) {
+  static DirectPacket? read(Uint8List bytes) {
     if (bytes.length < 15 ||
         bytes.length > 32768 ||
-        bytes[0] != ringTag ||
+        bytes[0] != directTag ||
         bytes[1] < 1 ||
-        bytes[1] > 3) {
+        bytes[1] > 2) {
       return null;
     }
     final view = ByteData.sublistView(bytes);
@@ -133,8 +62,7 @@ class RingPacket {
     final parts = <Uint8List>[];
     var at = 12;
     while (at < bytes.length) {
-      if (at + 2 > bytes.length ||
-          parts.length >= (bytes[1] == _ice ? 32 : 1)) {
+      if (at + 2 > bytes.length || parts.isNotEmpty) {
         return null;
       }
       final n = view.getUint16(at);
@@ -143,15 +71,15 @@ class RingPacket {
       parts.add(Uint8List.sublistView(bytes, at, at + n));
       at += n;
     }
-    return RingPacket(bytes[1], serial, view.getInt64(4), parts);
+    return DirectPacket(bytes[1], serial, view.getInt64(4), parts);
   }
 }
 
 /// Retry timing for the encrypted control link only. Media has its own
-/// congestion controller in RingRTC. Never time a retransmitted packet:
+/// congestion controller in WebRTC. Never time a retransmitted packet:
 /// its ACK may still correspond to an earlier attempt.
-class RingSignalTiming {
-  RingSignalTiming({required this.lan});
+class DirectSignalTiming {
+  DirectSignalTiming({required this.lan});
   final bool lan;
   int? _roundTrip;
   int _deviation = 0;
@@ -181,17 +109,17 @@ class RingSignalTiming {
 
 /// One session per accepted call. The native sender advances its signaling
 /// queue only after the peer confirms a complete, validated message.
-class RingCall {
-  RingCall({
+class DirectCall {
+  DirectCall({
     required this.config,
     required this.token,
     required this.caller,
     required this.send,
     required this.event,
     this.localOnDemand = false,
-    this.channel = const MethodChannel('messenger/ringrtc'),
+    this.channel = const MethodChannel('messenger/directRtc'),
   });
-  final RingConfig config;
+  final DirectConfig config;
   final String token;
   final bool caller;
   final Future<bool> Function(Uint8List) send;
@@ -200,13 +128,11 @@ class RingCall {
   final bool localOnDemand;
   bool _started = false;
   bool get started => _started;
-  bool _allowedIce(Uint8List b) =>
-      lanCandidate(b, linkLocalV6: localOnDemand && config.lan);
   bool closed = false, connected = false;
   int _serial = 0, _seen = 0, _latestPulse = -1;
   int? _session;
   int _ticks = 0, _quiet = 0;
-  late final _timing = RingSignalTiming(lan: config.lan);
+  late final _timing = DirectSignalTiming(lan: config.lan);
   Completer<bool>? _wait;
   Future<bool> _invoke(
     String method, [
@@ -229,10 +155,8 @@ class RingCall {
     if (localOnDemand && !caller && _session == null) _wakeCaller();
     if (!await _invoke('start', {
       'caller': caller,
-      'local': config.local,
-      'peer': config.peer,
       'lan': config.lan,
-      if (!config.lan) ...config.turn,
+      if (!config.lan) ...config.ice,
     })) {
       fail();
     }
@@ -243,7 +167,7 @@ class RingCall {
   void _wakeCaller() {
     unawaited(
       send(
-        Uint8List.fromList([ringTag, _requestVideo]),
+        Uint8List.fromList([directTag, _requestVideo]),
       ).catchError((_) => false),
     );
   }
@@ -274,6 +198,8 @@ class RingCall {
         if (!const {null, 'mobile', 'wifi', 'vpn', 'ethernet'}.contains(data)) {
           return false;
         }
+      case 'viaTurn':
+        if (data is! bool) return false;
       case 'uploadLimited':
         if (!connected || data is! bool) return false;
       case 'frame':
@@ -298,12 +224,8 @@ class RingCall {
     } else if (_session != id || kind == _offer || kind == _answer && caller) {
       return false;
     }
-    var parts = (data['parts'] as List).cast<Uint8List>();
-    if (kind == _ice && config.lan) {
-      parts = parts.where(_allowedIce).toList();
-      if (parts.isEmpty) return true;
-    }
-    final packet = RingPacket(kind, ++_serial, id, parts).encode();
+    final parts = (data['parts'] as List).cast<Uint8List>();
+    final packet = DirectPacket(kind, ++_serial, id, parts).encode();
     final pending = _wait = Completer<bool>();
     final elapsed = Stopwatch()..start();
     try {
@@ -325,7 +247,7 @@ class RingCall {
   }
 
   bool receive(int seq, Uint8List b) {
-    if (closed || b.length < 2 || b.first != ringTag) return false;
+    if (closed || b.length < 2 || b.first != directTag) return false;
     final kind = b[1];
     if (localOnDemand &&
         config.lan &&
@@ -359,7 +281,7 @@ class RingCall {
       pending.complete(true);
       return true;
     }
-    final packet = RingPacket.read(b);
+    final packet = DirectPacket.read(b);
     if (packet == null || packet.serial > _seen + 1 || packet.serial < _seen) {
       return false;
     }
@@ -373,16 +295,13 @@ class RingCall {
     } else if (_session != packet.id || kind == _answer && !caller) {
       return false;
     }
-    if (kind == _ice && config.lan && !packet.parts.every(_allowedIce)) {
-      return false;
-    }
     if (!_started) unawaited(start());
     _seen = packet.serial;
     unawaited(_deliver(packet));
     return true;
   }
 
-  Future<void> _deliver(RingPacket packet) async {
+  Future<void> _deliver(DirectPacket packet) async {
     if (!await _invoke('signal', {
       'kind': packet.kind,
       'id': packet.id,
@@ -395,7 +314,7 @@ class RingCall {
   }
 
   void _confirm(int n) {
-    unawaited(send(Uint8List.fromList([ringTag, _ack, n >> 8, n & 255])));
+    unawaited(send(Uint8List.fromList([directTag, _ack, n >> 8, n & 255])));
   }
 
   void tick() {
@@ -408,7 +327,7 @@ class RingCall {
       _wakeCaller();
     } else {
       unawaited(
-        send(Uint8List.fromList([ringTag, _pulse])).catchError((_) => false),
+        send(Uint8List.fromList([directTag, _pulse])).catchError((_) => false),
       );
     }
   }
@@ -422,7 +341,7 @@ class RingCall {
     if (closed) return;
     if (notify && _started) {
       unawaited(
-        send(Uint8List.fromList([ringTag, _stop])).catchError((_) => false),
+        send(Uint8List.fromList([directTag, _stop])).catchError((_) => false),
       );
     }
     close();

@@ -3,17 +3,16 @@ package io.github.nahida4479.ripplo.calls
 import android.content.Context
 import android.os.SystemClock
 import android.view.Surface
-import org.signal.ringrtc.CameraControl
-import org.webrtc.*
+import livekit.org.webrtc.*
 
 /** Only this camera controller can publish pictures into a direct call. */
-internal class RingCamera(
+internal class DirectCamera(
     private val context: Context,
     private val egl: EglBase.Context,
     private val allowed: () -> Boolean,
     private val dispatch: (() -> Unit) -> Unit,
     private val fail: () -> Unit,
-) : CameraControl {
+) {
     private var observer: CapturerObserver? = null
     private var capture: CameraVideoCapturer? = null
     private var texture: SurfaceTextureHelper? = null
@@ -27,10 +26,7 @@ internal class RingCamera(
     private var switching = false
     @Volatile private var ticket = 0
 
-    override fun hasCapturer() = true
-    override fun initCapturer(observer: CapturerObserver) { this.observer = observer }
-    override fun setOrientation(orientation: Int?) {} // WebRTC reads the display rotation.
-    override fun flip() = select(!requestedFront)
+    fun initCapturer(observer: CapturerObserver) { this.observer = observer }
 
     // Choose only an exact HD camera. Prefer a lens capable of 30 fps on
     // devices exposing multiple rear/front cameras, caching within this call.
@@ -78,7 +74,7 @@ internal class RingCamera(
         }, name)
     }
 
-    @Synchronized override fun setEnabled(enable: Boolean) {
+    @Synchronized fun setEnabled(enable: Boolean) {
         if (!enable) {
             ticket++
             switching = false
@@ -105,7 +101,7 @@ internal class RingCamera(
             override fun onCameraClosed() {}
         }) ?: return fail()
         capture = capturer
-        val helper = requireNotNull(SurfaceTextureHelper.create("RingCamera", egl))
+        val helper = requireNotNull(SurfaceTextureHelper.create("DirectCamera", egl))
         texture = helper
         capturer.initialize(helper, context, requireNotNull(observer))
         if (allowed()) capturer.startCapture(HdProfile.WIDTH, HdProfile.HEIGHT, HdProfile.FPS)
@@ -115,12 +111,12 @@ internal class RingCamera(
 
 /** Fixed HD output surfaces. A change in the remote encoder's bandwidth
  * allocation must not reallocate Flutter's buffer or move the picture. */
-internal class RingSink(
+internal class DirectSink(
     private val surface: Surface,
     private val self: Boolean,
     private val report: (Int, Int, Int?) -> Unit
 ) : VideoSink {
-    private val renderer = EglRenderer(if (self) "RingPreview" else "RingRemote")
+    private val renderer = EglRenderer(if (self) "DirectPreview" else "DirectRemote")
     private val timing = HdPlayout()
     private var gate: HdSwapGate? = null
     @Volatile private var portrait: Boolean? = null

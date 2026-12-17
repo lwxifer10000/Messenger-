@@ -1,27 +1,24 @@
-import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/call_video.dart';
-import 'package:ripplo/core/ring_call.dart';
+import 'package:ripplo/core/direct_call.dart';
 import 'package:ripplo/crypto/call_frame_encryption.dart';
-
-Uint8List candidate(String address, {String type = 'host'}) {
-  final s = ascii.encode('candidate:1 1 udp 123 $address 5000 typ $type');
-  return Uint8List.fromList([18, s.length + 2, 10, s.length, ...s]);
-}
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
-  final left = Uint8List(33)..[1] = 7;
-  final right = Uint8List(33)..[1] = 8;
-  const ca = MethodChannel('ring-test/a'), cb = MethodChannel('ring-test/b');
-  late RingCall a, b;
+  const ca = MethodChannel('direct-test/a'),
+      cb = MethodChannel('direct-test/b');
+  late DirectCall a, b;
   late List<MethodCall> ma, mb;
   late List<String> events;
   var dropAck = false;
   late List<Uint8List> ciphertexts;
   int seqA = 0, seqB = 0;
-  void setupPeers({bool deferred = false}) {
+  void setupPeers({
+    bool deferred = false,
+    bool lan = true,
+    Map<String, Object> settings = const {},
+  }) {
     ma = [];
     mb = [];
     events = [];
@@ -55,8 +52,8 @@ void main() {
         return true;
       });
     }
-    a = RingCall(
-      config: RingConfig(left, right, lan: true),
+    a = DirectCall(
+      config: DirectConfig(lan: lan, ice: settings),
       localOnDemand: deferred,
       token: 'one',
       caller: true,
@@ -64,8 +61,8 @@ void main() {
       event: (n, d) => events.add(n),
       channel: ca,
     );
-    b = RingCall(
-      config: RingConfig(right, left, lan: true),
+    b = DirectCall(
+      config: DirectConfig(lan: lan, ice: settings),
       localOnDemand: deferred,
       token: 'one',
       caller: false,
@@ -84,7 +81,7 @@ void main() {
     }
   });
 
-  Future<Object?> signal(RingCall side, int kind, {List<Uint8List>? parts}) =>
+  Future<Object?> signal(DirectCall side, int kind, {List<Uint8List>? parts}) =>
       side.onNative(
         MethodCall('signal', {
           'token': 'one',
@@ -104,30 +101,72 @@ void main() {
     'signed 64-bit identifiers and opaque updates survive binary framing',
     () {
       for (final id in [0, -1, 0x7fffffffffffffff, -0x8000000000000000]) {
-        final original = RingPacket(3, 2, id, [Uint8List(5), Uint8List(16384)]);
-        final result = RingPacket.read(original.encode())!;
-        expect((result.kind, result.serial, result.id), (3, 2, id));
+        final original = DirectPacket(2, 2, id, [Uint8List(16384)]);
+        final result = DirectPacket.read(original.encode())!;
+        expect((result.kind, result.serial, result.id), (2, 2, id));
         expect(result.parts, original.parts);
       }
     },
   );
 
+  test(
+    'local media never receives TURN credentials and internet route reports are typed',
+    () async {
+      const options = {
+        'stun': true,
+        'server': 'turn.example.org:5349',
+        'user': 'alice',
+        'password': 'secret',
+        'relayOnly': false,
+      };
+      setupPeers(settings: options);
+      await a.start();
+      expect(
+        ma.single.arguments.keys,
+        unorderedEquals(['token', 'caller', 'lan']),
+      );
+      a.close();
+      b.close();
+      setupPeers(lan: false, settings: options);
+      await a.start();
+      expect(ma.single.arguments, {
+        'token': 'one',
+        'caller': true,
+        'lan': false,
+        ...options,
+      });
+      expect(
+        await a.onNative(
+          const MethodCall('viaTurn', {'token': 'one', 'data': 1}),
+        ),
+        false,
+      );
+      expect(
+        await a.onNative(
+          const MethodCall('viaTurn', {'token': 'one', 'data': true}),
+        ),
+        true,
+      );
+      expect(events, ['viaTurn']);
+    },
+  );
+
   test('malformed messages are rejected before reaching JNI', () {
-    final packet = RingPacket(1, 1, 1, [Uint8List(19)]).encode();
+    final packet = DirectPacket(1, 1, 1, [Uint8List(19)]).encode();
     for (var i = 0; i < packet.length; i++) {
-      expect(RingPacket.read(packet.sublist(0, i)), isNull);
+      expect(DirectPacket.read(packet.sublist(0, i)), isNull);
     }
-    expect(RingPacket.read(packet..[0] = 255), isNull);
+    expect(DirectPacket.read(packet..[0] = 255), isNull);
     expect(
-      () => RingPacket(1, 2, 3, [Uint8List(1), Uint8List(1)]).encode(),
+      () => DirectPacket(1, 2, 3, [Uint8List(1), Uint8List(1)]).encode(),
       throwsFormatException,
     );
     expect(
-      () => RingPacket(3, 1, 1, [Uint8List(16385)]).encode(),
+      () => DirectPacket(1, 1, 1, [Uint8List(16385)]).encode(),
       throwsFormatException,
     );
     expect(
-      () => RingPacket(3, 1, 1, List.filled(33, Uint8List(2))).encode(),
+      () => DirectPacket(3, 1, 1, List.filled(33, Uint8List(2))).encode(),
       throwsFormatException,
     );
   });
@@ -173,49 +212,8 @@ void main() {
     },
   );
 
-  test('link-local IPv6 is gated by negotiation and private scope', () {
-    expect(lanCandidate(candidate('fe80::abcd')), isFalse);
-    expect(lanCandidate(candidate('fe80::abcd'), linkLocalV6: true), isTrue);
-    for (final ip in [
-      '::1',
-      'fe80::',
-      'fe80:1::1',
-      'fe80::1%wlan0',
-      '2001:db8::1',
-      '::ffff:7f00:1',
-      'ff02::1',
-      'fe80::1\r\n',
-    ]) {
-      expect(
-        lanCandidate(candidate(ip), linkLocalV6: true),
-        isFalse,
-        reason: ip,
-      );
-    }
-  });
-
-  test('LAN exchanges only private host candidates, without DNS or STUN', () {
-    for (final ip in ['192.168.1.7', '10.2.3.4', '172.31.0.4', '169.254.1.4']) {
-      expect(lanCandidate(candidate(ip)), isTrue);
-    }
-    for (final ip in [
-      '192.169.1.7',
-      '1.2.3.4',
-      '172.32.0.1',
-      '10.1.2.999',
-      '::1',
-      'name.local',
-      '127.0.0.1',
-      '10.0.0.1\n',
-    ]) {
-      expect(lanCandidate(candidate(ip)), isFalse);
-    }
-    expect(lanCandidate(candidate('10.0.0.1', type: 'srflx')), isFalse);
-    expect(lanCandidate(candidate('10.0.0.1')..[1] = 8), isFalse);
-  });
-
   test(
-    'encrypted offer, answer and ICE are acknowledged once with fresh nonces on retry',
+    'encrypted offer and answer are acknowledged once with fresh nonces on retry',
     () async {
       await b.start();
       await a.start();
@@ -225,15 +223,6 @@ void main() {
       expect(ciphertexts.first, isNot(equals(ciphertexts.last)));
       expect(mb.where((c) => c.method == 'signal'), hasLength(1));
       expect(await signal(b, 2), true);
-      expect(
-        await signal(
-          a,
-          3,
-          parts: [candidate('192.168.1.22'), candidate('1.2.3.4')],
-        ),
-        true,
-      );
-      expect(mb.last.arguments['parts'], [candidate('192.168.1.22')]);
       expect(mb.last.arguments['id'], -340567899876543);
       expect(ma.first.arguments['lan'], true);
       expect(ma.first.arguments.containsKey('server'), false);
@@ -244,8 +233,8 @@ void main() {
   test(
     'LAN retries earlier, while a slow control link avoids duplicate ICE',
     () {
-      final lan = RingSignalTiming(lan: true);
-      final wan = RingSignalTiming(lan: false);
+      final lan = DirectSignalTiming(lan: true);
+      final wan = DirectSignalTiming(lan: false);
       expect(lan.wait(0).inMilliseconds, 160);
       expect(wan.wait(0).inMilliseconds, 450);
       lan.sample(20);
@@ -300,12 +289,8 @@ void main() {
 
   test('declined, stale or out-of-order signals cannot enable media', () async {
     await b.start();
-    expect(b.receive(5, RingPacket(1, 2, 3, [Uint8List(3)]).encode()), false);
-    expect(b.receive(6, RingPacket(2, 1, 3, [Uint8List(3)]).encode()), false);
-    expect(
-      b.receive(7, RingPacket(3, 1, 3, [candidate('10.0.0.7')]).encode()),
-      false,
-    );
+    expect(b.receive(5, DirectPacket(1, 2, 3, [Uint8List(3)]).encode()), false);
+    expect(b.receive(6, DirectPacket(2, 1, 3, [Uint8List(3)]).encode()), false);
     expect(
       await b.onNative(const MethodCall('connected', {'token': 'old'})),
       false,
@@ -339,7 +324,7 @@ void main() {
     await a.onNative(const MethodCall('connected', {'token': 'one'}));
     for (var n = 1; n < 9; n++) {
       a.tick();
-      a.receive(50, Uint8List.fromList([ringTag, 5]));
+      a.receive(50, Uint8List.fromList([directTag, 5]));
     }
     expect(a.closed, true);
     expect(events, ['connected', 'failed']);
@@ -347,19 +332,10 @@ void main() {
   });
 
   test(
-    'TURN credentials stay local, and a call does not imply camera consent',
+    'Internet calls start without server details or camera consent',
     () async {
-      final r = RingCall(
-        config: RingConfig(
-          left,
-          right,
-          lan: false,
-          turn: const {
-            'server': 'turns:example.test:443?transport=tcp',
-            'user': 'demo',
-            'password': 'private',
-          },
-        ),
+      final r = DirectCall(
+        config: const DirectConfig(lan: false),
         token: 'relay',
         caller: true,
         channel: ca,
@@ -368,8 +344,8 @@ void main() {
       );
       await r.start();
       expect(
-        ma.single.arguments['server'],
-        'turns:example.test:443?transport=tcp',
+        ma.single.arguments.keys,
+        unorderedEquals(['token', 'caller', 'lan']),
       );
       await r.onNative(const MethodCall('connected', {'token': 'relay'}));
       expect(ma.length, 1);
@@ -384,7 +360,7 @@ void main() {
   );
 
   testWidgets(
-    'RingRTC stays on HD while the route varies and the lens switches',
+    'WebRTC stays on HD while the route varies and the lens switches',
     (tester) async {
       const permission = MethodChannel('messenger/callVideo');
       var requests = 0;
@@ -411,7 +387,7 @@ void main() {
         () => quality,
         hd: true,
         speed: () => 400,
-        ring: a,
+        media: a,
       );
       video.toggle();
       await tester.pump();
@@ -427,7 +403,7 @@ void main() {
         'self': true,
         'fps': 29,
       };
-      video.ringFrame(sample);
+      video.directFrame(sample);
       final original = video.local.value;
       expect(original, isNotNull);
       expect(video.sentFps, 29);
@@ -442,7 +418,7 @@ void main() {
       video.dismissVideo();
       await tester.pump();
       expect(ma.last.arguments['on'], isFalse);
-      video.ringFrame(sample);
+      video.directFrame(sample);
       video.switchCamera();
       expect(video.local.value, isNull);
       expect(video.sentFps, 0);
@@ -463,7 +439,7 @@ void main() {
         () => 3,
         hd: true,
         speed: () => 10000,
-        ring: a,
+        media: a,
       )..tick(3);
       const frame = {
         'texture': 42,
@@ -472,14 +448,14 @@ void main() {
         'fps': 28,
         'self': false,
       };
-      video.ringFrame(frame);
+      video.directFrame(frame);
       expect(video.remote.value![2], 1);
       expect(video.receivedFps, 28);
       final original = video.remote.value;
-      video.ringFrame({...frame, 'fps': 30});
+      video.directFrame({...frame, 'fps': 30});
       expect(video.remote.value, same(original));
       expect(video.receivedFps, 30);
-      video.ringFrame({...frame, 'width': 360, 'height': 640});
+      video.directFrame({...frame, 'width': 360, 'height': 640});
       expect(video.remote.value, same(original));
       expect(video.receivedFps, 30);
       expect(surfaceTurns(video.remote.value!), 1);
@@ -487,11 +463,11 @@ void main() {
         video.receive(88, Uint8List.fromList([1, 255, 216, 2, 255, 217])),
         false,
       );
-      video.ringFrame({...frame, 'self': true});
+      video.directFrame({...frame, 'self': true});
       expect(video.local.value, isNull);
       expect(ma.map((m) => m.method), ['start']);
       video.dismissVideo();
-      video.ringFrame(frame);
+      video.directFrame(frame);
       expect(video.remote.value, isNull);
       video.close();
     },

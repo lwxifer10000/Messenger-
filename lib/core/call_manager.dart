@@ -11,7 +11,7 @@ import '../util/js_compat.dart' as js;
 import 'call_audio_engine.dart';
 import 'app_state.dart';
 import 'call_video.dart';
-import 'ring_call.dart';
+import 'direct_call.dart';
 
 const _defaultTiming = <String, int>{
   'ring': 45000,
@@ -64,10 +64,9 @@ class _Call {
   int videoSeq = 0;
   bool videoCapable = false;
   bool hd = false;
-  bool ringCapable = false;
-  bool ringLocalV2 = false;
-  RingCall? ring;
-  bool get nativeMedia => ring?.connected == true && !ring!.closed;
+  bool directCapable = false;
+  DirectCall? media;
+  bool get nativeMedia => media?.connected == true && !media!.closed;
   CallVideo? video;
   bool reconnecting = false;
   int lost = 0;
@@ -116,12 +115,12 @@ class Calls {
     this.onFinished,
     this.path,
     this.network,
-    this.ringConfig,
+    this.directConfig,
     Map<String, int> timing = const {},
   }) : _t = {..._defaultTiming, ...timing};
 
   final String Function()? network;
-  final RingConfig? Function(String peer, String? node)? ringConfig;
+  final DirectConfig? Function(String peer, String? node)? directConfig;
   final RipploState state;
   final Future<bool> Function(String peer, Map<String, Object?> body) signal;
   final bool Function(String peer, Uint8List packet, String? node) sendMedia;
@@ -167,7 +166,7 @@ class Calls {
     final c = _cur;
     if (c == null || !c.live || c.peer != peer || c.idB64 != id) return;
     c.discardPending();
-    c.ring?.fail();
+    c.media?.fail();
     c.reconnecting = true;
     c.video?.suspendForHandover();
     _set({'reconnecting': true, 'repairRtc': true, 'warn': ''});
@@ -232,7 +231,7 @@ class Calls {
     c.live = false;
     c.discardPending();
     c.video?.close();
-    c.ring?.close();
+    c.media?.close();
     c.ringTimer?.cancel();
     c.watch?.cancel();
     if (tell != null) {
@@ -303,19 +302,19 @@ class Calls {
     if (state.call?.muted == true) c.audio!.setMuted(true);
     c.live = true;
     if (c.preferRelayUntil > 0) c.preferRelayUntil = js.now() + 6000;
-    if (c.ringCapable) {
-      final config = ringConfig?.call(c.peer, c.node);
+    if (c.directCapable) {
+      final config = directConfig?.call(c.peer, c.node);
       if (config != null) {
-        c.ring = RingCall(
+        c.media = DirectCall(
           config: config,
-          localOnDemand: c.ringLocalV2 && config.lan,
+          localOnDemand: config.lan && path?.call(c.peer,c.node)?.medium == 'wifi-aware',
           token: c.idB64,
           caller: c.role == 0,
           send: (packet) => _sendVideo(c, packet, c.video?.generation ?? 0),
-          event: (name, value) => _ringEvent(c, name, value),
+          event: (name, value) => _directEvent(c, name, value),
         );
       }
-      c.videoCapable = c.ring != null;
+      c.videoCapable = c.media != null;
     }
     if (c.videoCapable) {
       c.video = CallVideo(
@@ -323,8 +322,8 @@ class Calls {
         _set,
         (image, token) => _sendVideo(c, image, token),
         () => _quality(c).level,
-        hd: c.ring != null || c.hd,
-        ring: c.ring,
+        hd: c.media != null || c.hd,
+        media: c.media,
         checkPath: checkVideoPath == null
             ? null
             : () {
@@ -356,33 +355,35 @@ class Calls {
       if (c.wifiHandover) 'wifiHandover': true,
     });
     _adapt(c);
-    if (c.ring != null && !c.ring!.localOnDemand) unawaited(c.ring!.start());
+    if (c.media != null && !c.media!.localOnDemand) unawaited(c.media!.start());
     js.fire(speaker());
     c.watch = Timer.periodic(const Duration(seconds: 1), (_) => _tick(c));
   }
 
-  void _ringEvent(_Call c, String name, Object? data) {
+  void _directEvent(_Call c, String name, Object? data) {
     if (!identical(c, _cur) || !c.live || c.done) return;
     switch (name) {
       case 'connected':
         c.lastRx = js.now();
         c.reconnecting = false;
         c.discardPending();
-        c.video?.ringConnected();
+        c.video?.directConnected();
         _set({
-          'ringRtc': true,
+          'directRtc': true,
           'warn': '',
           'reconnecting': false,
           'stats': null,
         });
       case 'frame':
-        if (data is Map) c.video?.ringFrame(data);
+        if (data is Map) c.video?.directFrame(data);
       case 'mediaRoute':
         if (state.call?['mediaRoute'] != data) _set({'mediaRoute': data});
+      case 'viaTurn':
+        if (state.call?['viaTurn'] != data) _set({'viaTurn': data});
       case 'uploadLimited':
         _set({'uploadLimited': data == true});
       case 'remoteOff':
-        c.video?.ringRemoteOff();
+        c.video?.directRemoteOff();
       case 'cameraError':
         c.video?.stop(problem: 'callHdUnavailable');
       case 'cameraOff':
@@ -398,16 +399,17 @@ class Calls {
         c.lastFrames = -1;
         c.stalledTicks = c.zeroTicks = 0;
         _set({
-          'ringRtc': false,
+          'directRtc': false,
+          'viaTurn': null,
           'mediaRoute': null,
           'uploadLimited': false,
           'videoCapable': false,
           'cameraPending': false,
           'cameraOn': false,
-          'videoProblem': c.ring?.started != true ? null : path?.call(c.peer, c.node)?.medium == 'wifi-aware' &&
-                  c.ring?.connected != true
+          'videoProblem': c.media?.started != true ? null : path?.call(c.peer, c.node)?.medium == 'wifi-aware' &&
+                  c.media?.connected != true
               ? 'callAwareUnavailable'
-              : 'callRingUnavailable',
+              : 'callDirectUnavailable',
           'reconnecting': false,
         });
     }
@@ -439,7 +441,7 @@ class Calls {
       c.videoSeq++,
       image,
     );
-    final control = image.isNotEmpty && image.first == ringTag;
+    final control = image.isNotEmpty && image.first == directTag;
     if (!c.live ||
         (!control &&
             (c.video?.generation != token || _quality(c).level == 0))) {
@@ -538,15 +540,14 @@ class Calls {
   void _tick(_Call c) {
     if (!c.live) return;
     final now = js.now();
-    final ring = c.ring;
-    if (ring != null && !ring.closed) {
-      final config = ringConfig?.call(c.peer, c.node);
+    final media = c.media;
+    if (media != null && !media.closed) {
+      final config = directConfig?.call(c.peer, c.node);
       if (config == null ||
-          config.lan != ring.config.lan ||
-          config.turn['server'] != ring.config.turn['server']) {
-        ring.fail();
+          config.lan != media.config.lan) {
+        media.fail();
       } else {
-        ring.tick();
+        media.tick();
       }
     }
     if (c.nativeMedia) {
@@ -679,8 +680,8 @@ class Calls {
         'k': 'offer',
         if (c.wifiHandover) 'wifiRtc': 1,
         if (camera is FrameCamera) ...{'video': 1, 'hd': 1},
-        if (camera is AndroidCallCamera && ringConfig != null) ...{
-          'ringRtc': 1, 'ringLocalV2': 1,
+        if (camera is AndroidCallCamera && directConfig != null) ...{
+          'directRtc': 1,
         },
         'id': c.idB64,
         'key': b64(raw),
@@ -720,11 +721,10 @@ class Calls {
     final c = _Call(f, 1, id);
     c.wifiHandover = !viaRelay && msg['wifiRtc'] == 1 && _offerHandover(f);
     if (viaRelay) c.preferRelayUntil = js.now() + 60000;
-    c.ringCapable =
+    c.directCapable =
         camera is AndroidCallCamera &&
-        ringConfig != null &&
-        msg['ringRtc'] == 1;
-    c.ringLocalV2 = c.ringCapable && msg['ringLocalV2'] == 1;
+        directConfig != null &&
+        msg['directRtc'] == 1;
     c.videoCapable = camera is FrameCamera && msg['video'] == 1;
     c.hd = c.videoCapable && msg['hd'] == 1;
     _cur = c;
@@ -767,11 +767,10 @@ class Calls {
           msg['wifiRtc'] == 1 &&
           allowWifiHandover?.call(f) == true;
       if (viaRelay) c.preferRelayUntil = js.now() + 6000;
-      c.ringCapable =
+      c.directCapable =
           camera is AndroidCallCamera &&
-          ringConfig != null &&
-          msg['ringRtc'] == 1;
-      c.ringLocalV2 = c.ringCapable && msg['ringLocalV2'] == 1;
+          directConfig != null &&
+          msg['directRtc'] == 1;
       c.videoCapable = camera is FrameCamera && msg['video'] == 1;
       c.hd = c.videoCapable && msg['hd'] == 1;
       await _begin(c);
@@ -805,8 +804,7 @@ class Calls {
         'id': c.idB64,
         if (c.videoCapable) 'video': 1,
         if (c.hd) 'hd': 1,
-        if (c.ringCapable) 'ringRtc': 1,
-        if (c.ringLocalV2) 'ringLocalV2': 1,
+        if (c.directCapable) 'directRtc': 1,
       }),
     );
     await _begin(c);
@@ -845,8 +843,8 @@ class Calls {
           Uint8List.sublistView(bytes, 1),
         );
         if (c.live && active?.call() != false) {
-          if (image.plain.isNotEmpty && image.plain.first == ringTag) {
-            if (c.ring?.receive(image.seq, image.plain) == true) {
+          if (image.plain.isNotEmpty && image.plain.first == directTag) {
+            if (c.media?.receive(image.seq, image.plain) == true) {
               if (c.nativeMedia) c.lastRx = js.now();
               onVideo?.call();
             }

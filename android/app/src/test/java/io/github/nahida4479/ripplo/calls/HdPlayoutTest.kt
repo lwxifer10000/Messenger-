@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HdPlayoutTest {
-    // Model the keyed render update in RingRTC 2.78.2's EglThread.
+    // Model the keyed render update in WebRTC's EglThread.
     // A held window replaces the last swap, it never queues a frame list.
     private class Surface {
         var open = true

@@ -14,7 +14,7 @@ import '../crypto/database_vault.dart';
 import '../translations.dart';
 import '../simplex/chat.dart';
 import '../simplex/rtc.dart';
-import 'ring_call.dart';
+import 'direct_call.dart';
 import '../services/native_sms.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
 import '../mesh/mesh_packet.dart';
@@ -233,7 +233,7 @@ abstract class _Base {
 
     final Object alerts = mesh;
     calls = Calls(
-      ringConfig: (peer, node) {
+      directConfig: (peer, node) {
         final contact = contactOf(peer);
         if (contact == null || !canCall(contact) || contact.ik == null ||
             contact.conflict || internet.radioOnly) {
@@ -244,15 +244,15 @@ abstract class _Base {
         final route = callLink(peer, node);
         if (route != null) {
           if (!isCallWifi(route.medium)) return null;
-          return RingConfig(me.ik, other, lan: true);
+          return const DirectConfig(lan: true);
         }
-        // Internet ICE requires an explicit direct or TURN-only configuration.
+        // Do not reveal IP addresses before direct-call consent.
         final config = rtc.options(peer);
         if (config == null || !rtc.allowed(peer) ||
             !rtc.connected) {
           return null;
         }
-        return RingConfig(me.ik, other, lan: false, turn: config.values);
+        return DirectConfig(lan: false,ice:config.values);
       },
       beforeMedia: (peer, id) => rtc._wait(peer, id),
       network: () => internet.path.name,
