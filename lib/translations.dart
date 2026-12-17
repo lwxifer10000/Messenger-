@@ -6,6 +6,9 @@ import 'data/theme_language_prefs.dart';
 
 const Map<String, String> _en = {
   'smpRouteCount': 'SimpleX · {n} paired routes',
+  'mqttBackup': 'MQTT after SimpleX',
+  'mqttBackupHint': 'Automatically prepare MQTT for SimpleX contacts on both phones. Use it for texts only when local routes and SimpleX fail. Manual settings take priority.',
+  'mqttBackupPrivacy': 'Messenger connects in advance to Mosquitto, EMQX and HiveMQ over TLS. These public test services can see your IP address, connection times and traffic volume. Messages stay encrypted.',
   'mqttAuto': 'Automatic relay',
   'mqttBest': 'Preferred relay · {addr}',
   'mqttAutoHint': 'Choose by response time and confirmed delivery. Switch automatically on failure.',
@@ -939,6 +942,9 @@ const Map<String, String> _en = {
 };
 const Map<String, String> _ro = {
   'smpRouteCount': 'SimpleX · {n} rute asociate',
+  'mqttBackup': 'MQTT după SimpleX',
+  'mqttBackupHint': 'Activează pe ambele telefoane. Pentru contactele cu SimpleX, MQTT preia textele când legăturile locale și SimpleX nu reușesc. Setările manuale au prioritate.',
+  'mqttBackupPrivacy': 'Messenger se conectează din timp prin TLS la Mosquitto, EMQX și HiveMQ. Aceste servicii publice de test văd adresa IP, orele și volumul traficului. Mesajele rămân criptate.',
   'mqttAuto': 'Releu automat',
   'mqttBest': 'Releu preferat · {addr}',
   'mqttAutoHint': 'Alege după timpul de răspuns și livrările confirmate. Comută automat la o eroare.',

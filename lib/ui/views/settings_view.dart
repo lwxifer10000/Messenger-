@@ -1119,6 +1119,18 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
+  Future<void> _changeMqttBackup(bool use) async {
+    if (_mobileBusy) return;
+    setState(() => _mobileBusy = true);
+    try {
+      await api.core.mobile.setMqttBackup(use);
+    } catch (_) {
+      if (mounted) toast(t('mobileError'));
+    } finally {
+      if (mounted) setState(() => _mobileBusy = false);
+    }
+  }
+
   Widget _network(RipploState s) {
     final relay = simplexSupported && s.ready && identical(s, api.state) &&
             !s.devCrypto && !s.insecureStorage && api.core.mobile.supported
@@ -1151,6 +1163,15 @@ class _SettingsViewState extends State<SettingsView> {
           )
         else if (Platform.isAndroid && !s.devCrypto)
           _hintRow(t('netSettings')),
+        if (relay != null && relay.enabled) ...[
+          _toggle(
+            t('mqttBackup'),
+            t('mqttBackupHint'),
+            relay.mqttBackup,
+            _changeMqttBackup,
+          ),
+          _hintRow(t('mqttBackupPrivacy')),
+        ],
         for (final n in s.neighbors) ...[
           RRow(
             onTap: () => _toggleNet(n),

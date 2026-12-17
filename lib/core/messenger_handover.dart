@@ -141,7 +141,7 @@ extension _Handover on _Base {
     }
 
     if (internet.radioOnly) return byRadio();
-    if (relay && mobile.available(rid)) {
+    if (relay && (mobile.selected(rid) || internet.automatic(rid))) {
       // Only Messenger text can be queued on SMP. Never mirror a successful
       // local transmission or interfere with the dedicated LoRa-only mode.
       bool valid() =>
@@ -172,7 +172,12 @@ extension _Handover on _Base {
         final sent = await transmit(local, tm('localAck'), 'local');
         if (sent.ok) return sent;
       }
-      if (valid() && _hasRadio && !mobile.pending(m, rid)) {
+      if (valid() &&
+          _hasRadio &&
+          !mobile.pending(m, rid) &&
+          (m['smpVia'] is! Map ||
+              !(m['smpVia'] as Map).containsKey(rid) ||
+              now() - (session.radioAt[rid] ?? 0) > 120000)) {
         final small = await buildPacket(peer, body, peer.cardAck);
         if (valid() && small.length <= _radioLimit) {
           session.radioAt[rid] = now();
@@ -184,39 +189,28 @@ extension _Handover on _Base {
         }
       }
       if (!valid() || internet.radioOnly) return txFail;
-      if (!mobile.pending(m, rid)) {
-        // The automatic MQTT preset has live, measured peer presence.
-        // Fall through to the store-and-forward route if nobody confirms.
-        final automaticMqtt = _online(rid) && internet.automatic(rid);
-        if (automaticMqtt) {
-          final packet = await buildPacket(peer, body, true);
-          if (!valid()) return txFail;
-          final sent = await _sendInternet(rid, packet);
-          if (sent.ok) {
-            m['deliveryRoute'] = internet.path.name;
-            m['viaInternet'] = true;
-            return sent;
-          }
-        }
+      if (mobile.pending(m, rid)) return txFail;
+      // An online MQTT session is only a standby. Keep a submitted text on
+      // SMP even if the recipient has not connected to collect it yet.
+      if (mobile.available(rid) &&
+          (!_online(rid) ||
+              (!mobile.failed && mobile._routes(rid).any(mobile._healthy)))) {
         try {
           await mobile._post(rid, body, message: m);
-        } catch (_) {
-          // A manually configured relay may still work if SMP rejected the send.
-          if (automaticMqtt ||
-              !valid() ||
-              !_online(rid) ||
-              mobile.pending(m, rid)) {
-            rethrow;
-          }
-          final packet = await buildPacket(peer, body);
-          if (!valid()) return txFail;
-          final sent = await _sendInternet(rid, packet);
-          if (sent.ok) {
-            m['deliveryRoute'] = internet.path.name;
-            m['viaInternet'] = true;
-            return sent;
-          }
+        } on SxException {
+          // No SMP route accepted the send. Leave it queued if MQTT is down.
         }
+      }
+      if (valid() && !mobile.pending(m, rid) && _online(rid)) {
+        final packet = await buildPacket(peer, body, peer.cardAck);
+        if (!valid() || internet.radioOnly || !_online(rid)) return txFail;
+        final path = internet.path;
+        final sent = await _sendInternet(rid, packet);
+        if (sent.ok) {
+          m['deliveryRoute'] = path.name;
+          m['viaInternet'] = true;
+        }
+        return sent;
       }
       // Broker acceptance is not a delivery receipt. Keep the same message
       // in the durable outbox until a Signal-authenticated ACK arrives.

@@ -1,8 +1,8 @@
-# Messenger 0.66.39
+# Messenger 0.66.40
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.39) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.40) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Pe Android ARM64, textele pot trece automat prin internet când legăturile locale nu livrează. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
@@ -42,7 +42,7 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.39](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.39/Messenger-v0.66.39.apk) · [Ghidul versiunii](VERSIUNE-0.66.39.md)
+[Descarcă APK-ul 0.66.40](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.40/Messenger-v0.66.40.apk) · [Ghidul versiunii](VERSIUNE-0.66.40.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
@@ -52,12 +52,11 @@ Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/N
 
 ## Relee automate pe Android
 
-În conversație, apasă pe numele contactului și alege **Configurează releele**. Actualizează ambele telefoane.
+Pe ambele telefoane Android ARM64, activează **Setări → Rețea → Date mobile de rezervă** și **MQTT după SimpleX**. La prima asociere ține telefoanele conectate local și la internet. Dacă SimpleX era deja activ, pornește doar noua opțiune. Asocierile existente se păstrează.
 
-- **MQTT → Releu automat** alege între Mosquitto, EMQX și HiveMQ după timpul de răspuns și confirmările primite. Se activează explicit pentru fiecare contact pe ambele telefoane. Operatorii serviciilor publice de test pot vedea adresa IP și orele conectării.
-- **Relee SimpleX** pe Android ARM64 poate păstra temporar textele criptate pentru destinatarii offline. Asocierile valide din 0.66.38 se păstrează. Pentru comutare automată așteaptă **SimpleX · 2 rute asociate**. La prima asociere activați opțiunea când puteți comunica local și aveți internet.
+Pentru texte, Messenger încearcă Wi-Fi local, Bluetooth și LoRa, apoi rutele SimpleX și în final MQTT. Opțiunea pregătește automat conexiunile MQTT pentru contactele cu SimpleX activ și păstrează releele configurate manual. Mosquitto, EMQX și HiveMQ sunt servicii publice de test. Operatorii pot vedea adresa IP, orele și volumul traficului.
 
-Vezi [configurarea, capturile și limitele versiunii 0.66.39](VERSIUNE-0.66.39.md).
+Vezi [configurarea și limitele versiunii 0.66.40](VERSIUNE-0.66.40.md) și [capturile cu opțiunile din profilul contactului](VERSIUNE-0.66.39.md).
 
 Pentru compilare rulează mai întâi `bash tool/simplex/android.sh`. Biblioteca ARM64 provine din [SimpleX Chat v7.1.7, AGPLv3](https://github.com/simplex-chat/simplex-chat/tree/v7.1.7).
 
@@ -177,7 +176,7 @@ Messenger preferă legătura directă. Dacă ai configurat relee pentru contact,
 
 ## Internet prin Wi-Fi și date mobile
 
-Dacă legăturile locale nu livrează textul, Messenger încearcă MQTT automat când contactul este online, apoi SimpleX dacă este activ. Poți folosi fiecare opțiune separat. Rămâne disponibilă și configurarea manuală a releelor MQTT cu TLS. Modul exclusiv radio oprește rutele prin internet.
+SimpleX poate păstra temporar textul criptat când destinatarul este offline. Dacă rutele SimpleX nu pot prelua mesajul, Messenger încearcă MQTT printr-un releu comun cu destinatarul online. Poți folosi și o singură opțiune. Modul exclusiv radio oprește rutele prin internet.
 
 ## Fișiere în conversații și grupuri
 

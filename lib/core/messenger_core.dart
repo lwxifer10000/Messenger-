@@ -69,6 +69,7 @@ const defaultTiming = <String, int>{
   'smpPoll': 180,
   'smpBackground': 2000,
   'smpReview': 15000,
+  'smpHandoff': 5000,
   'smpRetry': 120000,
   'localAck': 6000,
   'radioGrace': 3500,
@@ -362,6 +363,7 @@ abstract class _Base {
       addresses,
       callsEnabled: same && internet.callsEnabled(id),
     );
+    await mobile._manualMqtt(id, disabled: addresses.isEmpty);
   }
 
   Future<void> setInternetCalls(String id, bool enabled) async {
@@ -371,6 +373,7 @@ abstract class _Base {
     }
     if (enabled == internet.callsEnabled(id)) return;
     await _configure(id, endpoints, callsEnabled: enabled);
+    await mobile._manualMqtt(id, disabled: false);
   }
 
   final Mesh mesh;

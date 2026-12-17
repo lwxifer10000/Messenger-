@@ -8,7 +8,9 @@ import 'package:ripplo/simplex/native.dart';
 import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 
 import 'core_msgs_test.dart' hide main;
-import 'internet_routes_test.dart' show StableMesh;
+import 'internet_routes_test.dart' show StableMesh, Bus;
+import 'package:ripplo/mesh/internet_routes.dart' show RelayStatus;
+import 'package:ripplo/mesh/mqtt_relay.dart' show publicMqttRelays;
 
 const localPolicy = (
   id: 1,
@@ -24,6 +26,7 @@ class Mailbox implements SimplexChat {
   final networks = <String>[];
   final submissions = <int, String>{};
   bool failUpload = false;
+  bool stalled = false, reject = false, hold = false, slow = false;
   int reconnects = 0;
   int stopDelay = 0;
   @override
@@ -93,9 +96,15 @@ class Mailbox implements SimplexChat {
     if (!running || id != 3 || !text.startsWith('M1.')) {
       throw StateError('bad packet');
     }
+    if (slow) await pause(1200);
+    if (reject) throw const SxException('sxRequestFailed');
     final item = submissions.length + 1;
+    if (stalled) {
+      submissions[item] = 'sndNew';
+      return item;
+    }
     submissions[item] = failUpload ? 'sndError' : 'sndSent';
-    if (!failUpload) other.frames.add(text);
+    if (!failUpload && !hold) other.frames.add(text);
     return item;
   }
 
@@ -169,7 +178,7 @@ class LocalEngine extends SimplexChat {
 
 void path(User u, String name, int gen) =>
     u.mesh.emit('networkRoute', {'kind': name, 'generation': gen});
-Future<User> phone(String name, SimplexChat client) async {
+Future<User> phone(String name, SimplexChat client, [Bus? bus]) async {
   final mesh = StableMesh();
   final core = Core(
     mesh: mesh,
@@ -177,12 +186,16 @@ Future<User> phone(String name, SimplexChat client) async {
     timing: {
       ...timing,
       'smpPoll': 120,
+      if (bus != null && client is Mailbox) 'smpHandoff': 450,
+      if (bus != null) 'switchDelay': 60,
+      if (bus != null) 'netAck': 450,
       'localAck': 500,
       'resend': 1200,
       'smpReview': client is LocalEngine ? 15000 : 400,
       'smpRetry': client is LocalEngine ? 120000 : 3000,
     },
     mobileFactory: () async => client,
+    relayDial: bus?.dial,
     notifier: (_) {},
   );
   await core.init();
@@ -193,9 +206,9 @@ Future<User> phone(String name, SimplexChat client) async {
   return u;
 }
 
-Future<(User, User)> pair(SimplexChat one, SimplexChat two) async {
-  final a = await phone('Ana', one);
-  final b = await phone('Ion', two);
+Future<(User, User)> pair(SimplexChat one, SimplexChat two, [Bus? bus]) async {
+  final a = await phone('Ana', one, bus);
+  final b = await phone('Ion', two, bus);
   await a.core.addContactFromLink(b.link);
   await unlock(a, b);
   connect(a.mesh, b.mesh);
@@ -564,7 +577,7 @@ void main() {
       expect(x.submissions[1], 'sndError');
       x.failUpload = false;
       await waitFor(() => y.frames.isNotEmpty, 2500);
-      await waitFor(() => (m['smpItems'] as Map)[b.id] == 0);
+      await waitFor(() => (m['smpItems'] as Map?)?[b.id] == 0);
       expect(m.status, isNot('delivered'));
       expect(y.frames, hasLength(1));
       path(b, 'mobile', 3);
@@ -602,6 +615,111 @@ void main() {
     },
   );
 
+  group('Automatic MQTT standby', () {
+    late User a, b;
+    late Bus bus;
+    late Mailbox x, y;
+    setUp(() async {
+      bus = Bus();
+      x = Mailbox();
+      y = Mailbox();
+      x.other = y;
+      y.other = x;
+      (a, b) = await pair(x, y, bus);
+      expect(bus.dials, 0);
+    });
+
+    Future<void> standby() async {
+      await a.core.mobile.setMqttBackup(true);
+      await b.core.mobile.setMqttBackup(true);
+      await waitFor(
+        () =>
+            a.core.internet.status(b.id) == RelayStatus.online &&
+            b.core.internet.status(a.id) == RelayStatus.online,
+      );
+      expect(a.core.internet.addresses(b.id), publicMqttRelays);
+      expect(a.core.internet.callsEnabled(b.id), false);
+      expect(await a.core.db.get('relays', b.id), isNull);
+      a.mesh.offline = b.mesh.offline = true;
+      a.mesh.emit('neighbor', {'node': b.mesh.node, 'up': false});
+      b.mesh.emit('neighbor', {'node': a.mesh.node, 'up': false});
+      await waitFor(
+        () => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty,
+      );
+    }
+
+    test('SMP wins over an authenticated MQTT path', () async {
+      await standby();
+      final m = await a.core.sendText(b.id, 'prioritate');
+      await waitFor(() => m.status == 'delivered');
+      expect(m['deliveryRoute'], 'smp');
+      expect(y.frames, hasLength(1));
+    });
+    for (final mode in ['reject', 'error', 'stall', 'timeout']) {
+      test(
+        'MQTT delivers after SMP $mode without a second user action',
+        () async {
+          await standby();
+          x.reject = mode == 'reject';
+          x.failUpload = mode == 'error';
+          x.stalled = mode == 'stall';
+          x.slow = mode == 'timeout';
+          final m = await a.core.sendText(b.id, 'rezervă');
+          await waitFor(() => m.status == 'delivered', 4500);
+          expect(m['viaInternet'], isTrue);
+          if (x.slow) {
+            await waitFor(() => y.frames.isNotEmpty);
+            await pause(420);
+          } else {
+            expect(y.frames, isEmpty);
+          }
+          expect(
+            b.state.msgs(a.id)!.where((row) => row.id == '${a.id}.${m.id}'),
+            hasLength(1),
+          );
+          if (!x.reject) expect(x.submissions, hasLength(1));
+        },
+      );
+    }
+    test(
+      'SMP acceptance without a receipt never causes a second MQTT copy',
+      () async {
+        await standby();
+        x.hold = true;
+        final m = await a.core.sendText(b.id, 'în așteptare');
+        await waitFor(() => (m['smpItems'] as Map?)?[b.id] == 0);
+        await pause(1200);
+        expect(m.status, isNot('delivered'));
+        expect(x.submissions, hasLength(1));
+        expect(
+          b.state.msgs(a.id)?.any((row) => row.id == '${a.id}.${m.id}'),
+          isNot(true),
+        );
+      },
+    );
+    test(
+      'Inherited MQTT respects contact exclusions and explicit relays',
+      () async {
+        await standby();
+        await a.core.mobile.select(b.id, false);
+        expect(a.core.internet.addresses(b.id), isEmpty);
+        await a.core.mobile.select(b.id, true);
+        await waitFor(() => a.core.internet.automatic(b.id));
+        await a.core.setInternetRelays(b.id, []);
+        await a.core.mobile.setMqttBackup(false);
+        await a.core.mobile.setMqttBackup(true);
+        await pause(200);
+        expect(a.core.internet.addresses(b.id), isEmpty);
+        await a.core.setInternetRelays(b.id, ['private.example:8883']);
+        await a.core.mobile.setMqttBackup(false);
+        await a.core.mobile.setMqttBackup(true);
+        await a.core.mobile.disable();
+        expect(a.core.internet.addresses(b.id), ['private.example:8883']);
+        await b.core.mobile.disable();
+        expect(b.core.internet.addresses(a.id), isEmpty);
+      },
+    );
+  });
   test('Radio only and opt-out both stop transport', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

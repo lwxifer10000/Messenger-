@@ -11,6 +11,7 @@ extension _Internet on _Base {
     String id,
     List<String> addresses, {
     bool restoring = false,
+    bool Function()? stillWanted,
     bool callsEnabled = false,
   }) async {
     final current = internet;
@@ -50,6 +51,7 @@ extension _Internet on _Base {
     bool active() =>
         !_delivery.closed &&
         internet == current &&
+        (stillWanted?.call() ?? true) &&
         identical(contactOf(id), contact);
     if (seed.length != 32 || !active()) throw StateError('contact');
     if (!restoring) {

@@ -15,6 +15,7 @@ Future<void> enableSimplexRelay(BuildContext context, {String? contact}) async {
   if (!context.mounted || relay != api.core.mobile) return;
   var reveal = false;
   var consent = false;
+  var mqtt = true;
   ui.hideTabs = true;
   try {
     await showGeneralDialog<void>(
@@ -31,6 +32,17 @@ Future<void> enableSimplexRelay(BuildContext context, {String? contact}) async {
           builder: (ctx, update) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              RRow(
+                children: [
+                  Expanded(child: Text(t('mqttBackup'))),
+                  RSwitch(
+                    value: mqtt,
+                    label: t('mqttBackup'),
+                    onChanged: (v) => update(() => mqtt = v),
+                  ),
+                ],
+              ),
+              if (mqtt) RHint(t('mqttBackupPrivacy')),
               RBtn(
                 text: t('mobileTerms'),
                 kind: RBtnKind.ghost,
@@ -60,6 +72,6 @@ Future<void> enableSimplexRelay(BuildContext context, {String? contact}) async {
     ui.hideTabs = false;
   }
   if (consent && context.mounted && relay == api.core.mobile) {
-    await relay.enable(policy, only: contact);
+    await relay.enable(policy, only: contact, mqttBackup: mqtt);
   }
 }
