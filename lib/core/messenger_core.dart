@@ -74,6 +74,7 @@ const defaultTiming = <String, int>{
   'smpBackground': 2000,
   'smpReview': 15000,
   'smpHandoff': 5000,
+  'callProbe': 2500,
   'smpRetry': 120000,
   'localAck': 6000,
   'radioGrace': 3500,
@@ -331,17 +332,33 @@ abstract class _Base {
               (body['k'] != 'offer' && body['k'] != 'accept' ||
                   this.state.call?.id == body['id'] &&
                       this.state.call?.status != 'ended');
-          final local = callLink(id, null);
+          // Cancelling a check needs no network hangup: no offer exists yet.
+          if (rtc._checking(id, body['id'])) return false;
+          final offering = body['k'] == 'offer';
+          final viaMqtt = offering && this.state.call?['preferMqtt'] == true;
+          final local = viaMqtt ? null : callLink(id, null);
           if (local != null) {
             final packet = await buildPacket(c, body);
             if (!valid()) return false;
             if ((await transmit(packet, 2500, local.node)).ok) return true;
           }
-          if (valid() &&
-              (rtc.owns(id) || (body['k'] == 'offer' && rtc.available(id)))) {
-            return await rtc._signal(id, body);
+          if (!valid()) return false;
+          if (rtc.owns(id)) return await rtc._signal(id, body);
+          if (offering && !viaMqtt && rtc.available(id)) {
+            // Only probe when MQTT already has mutual permission. After an
+            // offer is dispatched, never race a second transport against it.
+            final confirmed = !internet.callReady(id) ||
+                await rtc._checkRoute(id, body['id'] as String);
+            if (!valid()) return false;
+            if ((confirmed || !internet.callReady(id)) && rtc.available(id)) {
+              return await rtc._signal(id, body);
+            }
           }
           if (!valid() || !internet.callReady(id)) return false;
+          if (offering) {
+            this.state.call = {...?this.state.call, 'mqttCall': true};
+            if (!valid()) return false;
+          }
           final packet = await buildPacket(c, body, true);
           if (!valid()) return false;
           return await internet.sendCall(
@@ -1226,6 +1243,13 @@ abstract class _Base {
   Future<void> startCall(String id) async {
     if (!canCall(contactOf(id))) throw RipploError('call_no_contact');
     return calls.start(id);
+  }
+
+  Future<void> startMqttCall(String id) async {
+    final peer = contactOf(id);
+    if (!canCall(peer) || peer!.conflict) throw RipploError('call_no_contact');
+    if (!internet.callReady(id)) throw RipploError('call_no_link');
+    return calls.start(id, preferMqtt: true);
   }
 
   Future<void> acceptCall() => calls.accept();

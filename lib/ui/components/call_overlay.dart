@@ -314,6 +314,7 @@ class _CallOverlayState extends State<CallOverlay> {
 
   String _status(CallInfo c) {
     if (c.status == 'ended') return t('call_${c.reason}');
+    if (c['checkingRoute'] == true) return t('callCheckingRoute');
     if (c.status == 'connecting') return t('callConnecting');
     return t(c.dir == 'in' ? 'incomingCall' : 'calling');
   }
@@ -361,11 +362,12 @@ class _CallOverlayState extends State<CallOverlay> {
       final pad = MediaQuery.paddingOf(context);
       final body = RipploText.body;
       final grey = rs(context, body.copyWith(fontSize: 16), rc.text2);
+      final mqtt = c['mqttCall'] == true || c['relayOffer'] == true;
       final route = c['simplexCall'] == true
           ? 'SimpleX · WebRTC'
           : switch (c['internetPath']) {
-              'mobile' => t('routeMobile'),
-              'internet' => t('callInternet'),
+              'mobile' => mqtt ? "MQTT · ${t('routeMobile')}" : t('routeMobile'),
+              'internet' => mqtt ? 'MQTT' : t('callInternet'),
               _ => null,
             };
       final raw = c.stats;

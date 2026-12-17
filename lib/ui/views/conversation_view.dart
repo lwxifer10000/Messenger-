@@ -239,6 +239,7 @@ class ChatViewState extends State<ChatView> {
   String? tool;
   Msg? smsPending;
   String? callReason;
+  bool retrySimplexFailure = false;
   String? lastCallOffer;
   bool get simAvailable =>
       (Platform.isAndroid || widget.simCore != null) &&
@@ -262,7 +263,7 @@ class ChatViewState extends State<ChatView> {
 
   Core get _callCore => widget.simCore ?? api.core;
 
-  bool offerDial(String reason) {
+  bool offerDial(String reason, {bool simplexFailed = false}) {
     if (!mounted ||
         !simAvailable ||
         contact?.conflict == true ||
@@ -272,6 +273,7 @@ class ChatViewState extends State<ChatView> {
       return false;
     }
     callReason = reason;
+    retrySimplexFailure = simplexFailed;
     showTool(_callCore.callAccess(id) == null ? 'sim' : 'callRoutes');
     return true;
   }
@@ -521,7 +523,7 @@ class ChatViewState extends State<ChatView> {
         info.id != lastCallOffer &&
         (info.reason == 'lost' || info.reason == 'unreachable')) {
       lastCallOffer = info.id;
-      offerDial('call_${info.reason}');
+      offerDial('call_${info.reason}', simplexFailed: info['simplexCall'] == true);
     }
     final n = msgs.length;
     final k = typers.length;
@@ -736,7 +738,7 @@ class ChatViewState extends State<ChatView> {
     return c.verification == 'none' ? 'amber' : null;
   }
 
-  Future<void> call() async {
+  Future<void> call({bool mqtt = false}) async {
     if (simAvailable &&
         _neighborHit() == null &&
         _callCore.callAccess(id)?.ready != true &&
@@ -744,7 +746,11 @@ class ChatViewState extends State<ChatView> {
       return;
     }
     try {
-      await _callCore.startCall(id);
+      if (mqtt) {
+        await _callCore.startMqttCall(id);
+      } else {
+        await _callCore.startCall(id);
+      }
     } catch (e) {
       final code = e is RipploError ? e.code : 'call_unsupported';
       if (code == 'call_no_link' && offerDial('err_call_no_link')) return;
@@ -1349,6 +1355,10 @@ class ChatViewState extends State<ChatView> {
           CallRoutes(
             access: _callCore.callAccess(id),
             reason: callReason!,
+            retryMqtt: retrySimplexFailure && st.call == null ? () {
+              showTool(null);
+              fire(call(mqtt: true));
+            } : null,
             configure: () => showRtcSettings(context, _callCore.rtc, id),
             profile: () {
               showTool(null);

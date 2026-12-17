@@ -12,6 +12,7 @@ class CallRoutes extends StatelessWidget {
     required this.profile,
     required this.reconnect,
     required this.call,
+    this.retryMqtt,
     required this.sim,
     required this.close,
     required this.reason,
@@ -19,7 +20,7 @@ class CallRoutes extends StatelessWidget {
 
   final CallAccess? access;
   final VoidCallback configure, profile, reconnect, sim, close;
-  final VoidCallback? call;
+  final VoidCallback? call, retryMqtt;
   final String reason;
 
   @override
@@ -85,7 +86,10 @@ class CallRoutes extends StatelessWidget {
                 ),
             ],
           ),
-          if (ready) RBtn(text: t('callAction'), block: true, onTap: call),
+          if (retryMqtt != null && mqtt == MqttCallStatus.ready)
+            RBtn(text: t('callRetryMqtt'), block: true, onTap: retryMqtt)
+          else if (ready)
+            RBtn(text: t('callAction'), block: true, onTap: call),
         ],
         RBtn(text: t('callChooseSim'), kind: RBtnKind.ghost, onTap: sim),
         RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: close),

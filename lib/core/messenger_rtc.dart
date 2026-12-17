@@ -1,5 +1,18 @@
 part of 'messenger_core.dart';
 
+// A probe has no media key, SDP or camera data. A late response cannot
+// create a session or change the transport of an invitation already sent.
+class _CallProbe {
+  _CallProbe(this.peer, this.callId);
+  final String peer, callId;
+  final token = b64(random(16));
+  final result = Completer<bool>();
+
+  void complete(bool ok) {
+    if (!result.isCompleted) result.complete(ok);
+  }
+}
+
 class _RtcSession {
   _RtcSession(this.peer, this.id, this.caller);
   final String peer, id;
@@ -19,6 +32,44 @@ class SimplexCalls {
   final _options = <String, RtcOptions>{};
   final _ended = <String, int>{};
   _RtcSession? _session;
+  _CallProbe? _probe;
+
+  bool _checking(String peer, Object? id) =>
+      _probe?.peer == peer && _probe?.callId == id;
+
+  Future<bool> _checkRoute(String peer, String id) async {
+    final check = _probe = _CallProbe(peer, id);
+    final generation = _core.internet.generation;
+    _core.state.call = {...?_core.state.call, 'checkingRoute': true};
+    try {
+      if (!identical(_probe, check)) return false;
+      fire(
+        _post(peer, {'k': 'probe', 'id': check.token}).then<void>((sent) {
+          if (!sent) check.complete(false);
+        }),
+      );
+      final ok = await check.result.future.timeout(
+        Duration(milliseconds: _core.tm('callProbe')),
+        onTimeout: () => false,
+      );
+      return ok &&
+          identical(_probe, check) &&
+          _core.internet.generation == generation &&
+          available(peer);
+    } finally {
+      if (identical(_probe, check)) {
+        _probe = null;
+        final call = _core.state.call;
+        if (call != null &&
+            call.peer == peer &&
+            call.id == id &&
+            call.status == 'ringing') {
+          _core.state.call = {...call, 'checkingRoute': false};
+        }
+      }
+    }
+  }
+
   bool get supported => _create != null && _core.mobile.supported;
   RtcOptions? options(String id) => _options[id];
   bool allowed(String id) =>
@@ -79,6 +130,10 @@ class SimplexCalls {
 
   void _cancel([String? peer]) {
     _core.documents.cancelInternet(peer);
+    final check = _probe;
+    if (check != null && (peer == null || check.peer == peer)) {
+      _core.calls.hangup();
+    }
     final s = _session;
     if (s == null || (peer != null && peer != s.peer)) return;
     _core.calls.hangup();
@@ -86,6 +141,10 @@ class SimplexCalls {
   }
 
   void _finish(String peer, String id) {
+    if (_checking(peer, id)) {
+      _probe!.complete(false);
+      _probe = null;
+    }
     final s = _session;
     if (s == null || s.peer != peer || s.id != id) return;
     _session = null;
@@ -200,9 +259,29 @@ class SimplexCalls {
     if (!available(peer) ||
         msg['v'] != 1 ||
         id is! String ||
-        id.length > 16 ||
+        id.length > 24 ||
         stamp is! int ||
-        (now() - stamp).abs() > 45000 ||
+        (now() - stamp).abs() > 45000) {
+      return;
+    }
+    if (kind == 'probe' || kind == 'ready') {
+      if (id.length != 24 || (now() - stamp).abs() > 10000) return;
+      try {
+        if (unb64(id).length != 16) return;
+      } catch (_) {
+        return;
+      }
+      if (kind == 'probe') {
+        fire(_post(peer, {'k': 'ready', 'id': id}));
+      } else {
+        final check = _probe;
+        if (check != null && check.peer == peer && check.token == id) {
+          check.complete(true);
+        }
+      }
+      return;
+    }
+    if (id.length > 16 ||
         !const {'offer', 'accept', 'answer', 'end', 'decline'}.contains(kind)) {
       return;
     }

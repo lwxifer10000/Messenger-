@@ -407,6 +407,148 @@ void main() {
       expect(a.core.callAccess(b.id), isNull);
       expect(a.state.call, isNull);
     });
+    Future<void> bothRoutes() async {
+      network(b, 'wifi', 3);
+      await waitFor(() => b.core.internet.path == InternetPath.wifi &&
+          b.core.rtc.available(a.id), 15000);
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        await u.core.setInternetRelays(peer.id, ['one.example:8883']);
+        await u.core.setInternetCalls(peer.id, true);
+      }
+      await waitFor(ready, 5000);
+    }
+
+    int alerts() => (b.mesh as _AlertMesh).alerts
+        .where((entry) => entry.$3 == 'ringing').length;
+
+    test('dual routes prefer a confirmed SimpleX peer and ring once', () async {
+      await bothRoutes();
+      await call();
+      expect(a.state.call!['simplexCall'], isTrue);
+      expect(b.state.call!['simplexCall'], isTrue);
+      expect(a.state.call!['checkingRoute'], false);
+      expect(a.state.call!['mqttCall'], isNull);
+      expect(alerts(), 1);
+      voiceA.say(7);
+      voiceB.say(8);
+      await waitFor(() =>
+          voiceA.played.contains(8) && voiceB.played.contains(7));
+      a.core.calls.video!.toggle();
+      b.core.calls.video!.toggle();
+      await waitFor(() =>
+          a.core.calls.video!.remote.value != null &&
+          b.core.calls.video!.remote.value != null);
+      expect(a.state.outbox, isEmpty);
+      expect(b.state.outbox, isEmpty);
+      a.core.hangUp();
+      await waitFor(() => b.state.call?.status == 'ended');
+    });
+
+    test('dual routes call an MQTT-only peer without starting ICE', () async {
+      await bothRoutes();
+      await b.core.rtc.configure(a.id, null);
+      await a.core.startCall(b.id);
+      await waitFor(() => a.state.call?['checkingRoute'] == true);
+      expect(b.state.call, isNull);
+      await waitFor(() => b.state.call?.status == 'ringing', 6000);
+      expect(a.state.call!['mqttCall'], true);
+      expect(a.core.rtc.owns(b.id), false);
+      await b.core.acceptCall();
+      await waitFor(() => a.state.call?.status == 'active');
+      voiceA.say(7);
+      voiceB.say(8);
+      await waitFor(() =>
+          voiceA.played.contains(8) && voiceB.played.contains(7));
+      a.core.calls.video!.toggle();
+      b.core.calls.video!.toggle();
+      await waitFor(() =>
+          a.core.calls.video!.remote.value != null &&
+          b.core.calls.video!.remote.value != null);
+      expect(left.started || right.started, false);
+      expect(alerts(), 1);
+      expect(a.state.outbox, isEmpty);
+      expect(b.state.outbox, isEmpty);
+      a.core.hangUp();
+      await waitFor(() => b.state.call?.status == 'ended');
+    });
+
+    test('late SimpleX response cannot replace a ringing MQTT offer', () async {
+      await bothRoutes();
+      final previous = x.frames.length;
+      a.core.timing['callProbe'] = 600;
+      y.slow = true;
+      await a.core.startCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing', 6000);
+      expect(a.state.call!['mqttCall'], true);
+      final id = b.state.call!.id;
+      await waitFor(() => x.frames.length > previous, 3000);
+      await a.core.mobile.sync();
+      expect(a.state.call!['mqttCall'], true);
+      expect(a.state.call!['simplexCall'], isNull);
+      expect(b.state.call!.id, id);
+      b.core.hangUp();
+      await waitFor(() => a.state.call?.reason == 'declined');
+      expect(id, a.state.call!.id);
+      expect(alerts(), 1);
+      expect(left.started || right.started, false);
+    });
+
+    test('failed SMP upload switches to MQTT without waiting for ringing timeout', () async {
+      await bothRoutes();
+      x.reject = true;
+      await a.core.startCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing', 2000);
+      expect(a.state.call!['mqttCall'], true);
+      expect(alerts(), 1);
+      expect(left.started || right.started, false);
+      b.core.hangUp();
+      await waitFor(() => a.state.call?.reason == 'declined');
+    });
+
+    test('cancelling while checking never sends an invitation', () async {
+      await bothRoutes();
+      x.slow = true;
+      await a.core.startCall(b.id);
+      await waitFor(() => a.state.call?['checkingRoute'] == true);
+      a.core.hangUp();
+      await waitFor(() => x.submissions.isNotEmpty, 3000);
+      await Future<void>.delayed(const Duration(milliseconds: 2750));
+      expect(a.state.call, isNull);
+      expect(b.state.call, isNull);
+      expect(alerts(), 0);
+      expect(left.started || right.started, false);
+    });
+
+    test('failed WebRTC is retried only by a new explicit MQTT call', () async {
+      await bothRoutes();
+      right.reject = true;
+      await a.core.startCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing', 5000);
+      final id = b.state.call!.id;
+      await b.core.acceptCall();
+      await waitFor(() => a.state.call?.reason == 'lost');
+      await waitFor(() => a.state.call == null && b.state.call == null);
+      expect(alerts(), 1);
+      await a.core.startMqttCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing');
+      expect(b.state.call!.id, isNot(id));
+      expect(a.state.call!['mqttCall'], true);
+      expect(a.state.call!['simplexCall'], isNull);
+      await b.core.acceptCall();
+      await waitFor(() => a.state.call?.status == 'active');
+      voiceB.say(9);
+      await waitFor(() => voiceA.played.contains(9));
+      expect(alerts(), 2);
+    });
+
+    test('MQTT retry never falls back to SimpleX without mutual consent', () async {
+      expect(a.core.rtc.available(b.id), true);
+      expect(await codeOf(a.core.startMqttCall(b.id)), 'call_no_link');
+      expect(a.state.call, isNull);
+      expect(b.state.call, isNull);
+      expect(alerts(), 0);
+    });
+
     test('decline never starts ICE, mic capture or video', () async {
       await a.core.startCall(b.id);
       await waitFor(() => b.state.call?.status == 'ringing');

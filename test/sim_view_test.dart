@@ -16,6 +16,12 @@ class _Local extends Core {
   String? saved;
   CallAccess? access;
   String? called;
+  String? mqtt;
+  @override
+  Future<void> startMqttCall(String id) async {
+    mqtt = id;
+  }
+
   @override
   CallAccess? callAccess(String id) => access;
   @override
@@ -293,6 +299,34 @@ void main() {
     expect(core.called, peer.id);
     expect(calls, isEmpty);
     expect(find.text(t('callChooseSim')), findsNothing);
+  });
+
+  testWidgets('offer one explicit MQTT retry only after a SimpleX failure', (
+    tester,
+  ) async {
+    await chat(tester);
+    core.access = const CallAccess(
+      SimplexCallStatus.ready,
+      MqttCallStatus.ready,
+    );
+    core.state.call = {
+      'dir': 'out',
+      'peer': peer.id,
+      'status': 'ended',
+      'reason': 'lost',
+      'id': 'failed-rtc',
+      'simplexCall': true,
+    };
+    await tester.pumpAndSettle();
+    expect(core.mqtt, isNull);
+    core.state.call = null;
+    await tester.pumpAndSettle();
+    expect(find.text(t('callRetryMqtt')), findsOneWidget);
+    expect(core.mqtt, isNull);
+    await tap(tester, t('callRetryMqtt'));
+    expect(core.mqtt, peer.id);
+    expect(core.called, isNull);
+    expect(calls, isEmpty);
   });
 
   testWidgets('only a failed outgoing connection offers SIM once per call', (

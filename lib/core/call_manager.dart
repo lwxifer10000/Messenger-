@@ -172,7 +172,17 @@ class Calls {
     c.ringTimer?.cancel();
     c.watch?.cancel();
     if (tell != null) {
-      js.fire(signal(c.peer, {'t': 'call', 'k': tell, 'id': c.idB64}));
+      js.fire(
+        signal(c.peer, {
+          't': 'call',
+          'k': tell,
+          'id': c.idB64,
+          if (tell == 'end' &&
+              state.call?['simplexCall'] == true &&
+              (reason == 'lost' || reason == 'unreachable'))
+            'r': 'transport',
+        }),
+      );
     }
     onFinished?.call(c.peer, c.idB64);
     c.audio?.stop();
@@ -427,7 +437,7 @@ class Calls {
     });
   }
 
-  Future<void> start(String peer) async {
+  Future<void> start(String peer, {bool preferMqtt = false}) async {
     if (_cur != null) throw RipploError('call_busy');
     if (!supported()) throw RipploError('call_unsupported');
     try {
@@ -443,6 +453,7 @@ class Calls {
     state.call = {
       'peer': peer,
       'dir': 'out',
+      if (preferMqtt) 'preferMqtt': true,
       'status': 'ringing',
       'internetPath': _internetPath(c),
       'muted': false,
@@ -541,7 +552,17 @@ class Calls {
     } else if (k == 'decline') {
       _finish(c, msg['r'] == 'busy' ? 'busy' : 'declined', null);
     } else if (k == 'end') {
-      _finish(c, c.role == 1 && _ringing ? 'missed' : 'ended', null);
+      final failed =
+          msg['r'] == 'transport' && state.call?['simplexCall'] == true;
+      _finish(
+        c,
+        failed
+            ? 'lost'
+            : c.role == 1 && _ringing
+            ? 'missed'
+            : 'ended',
+        null,
+      );
     }
   }
 
