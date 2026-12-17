@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import io.github.nahida4479.ripplo.mesh.DirectFile
+import io.github.nahida4479.ripplo.mesh.FilePipe
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import android.content.Intent
 import android.provider.OpenableColumns
@@ -50,6 +51,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     private data class Source(val uri: Uri, val size: Long, val token: String)
     @Volatile private var picked: Source? = null
     @Volatile private var active: DirectFile? = null
+    private var activePipe: FilePipe? = null
     private val main = Handler(Looper.getMainLooper())
 
     private fun transfer(ctx: Context, uri: Uri, call: MethodCall, result: MethodChannel.Result, sending: Boolean) {
@@ -57,15 +59,26 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         val node = call.argument<String>("node") ?: ""
         val key = call.argument<ByteArray>("key")
         val size = call.argument<Number>("size")?.toLong() ?: 0L
-        if (key == null || key.size != 32 || node.isEmpty() || size <= DocumentIO.LIMIT) {
+        val stream = call.argument<String>("file")
+        val allowed = if (stream == null) node.isNotEmpty() && size > DocumentIO.LIMIT
+            else node.isEmpty() && size in 1..DirectFile.OTHER_MAX
+        if (key == null || key.size != 32 || !allowed || active != null) {
             return result.error("invalid", null, null)
         }
         lateinit var file: DirectFile
-        file = DirectFile(node, size, key, { engine.sendFile(node, size, it) }, { done ->
+        var pipe: FilePipe? = null
+        file = DirectFile(node, size, key, { frame ->
+            if (stream != null) pipe?.write(frame) == true else engine.sendFile(node, size, frame)
+        }, { done ->
             main.post { if (active === file) channel?.invokeMethod("progress", done) }
         })
-        if (!engine.startFile(file)) return result.error("busy", null, null)
+        if (stream != null) {
+            pipe = FilePipe(stream, file)
+            if (!pipe.register()) return result.error("busy", null, null)
+        } else if (!engine.startFile(file)) return result.error("busy", null, null)
         active = file
+        activePipe = pipe
+        if (stream != null) channel?.invokeMethod("streamReady", stream)
         worker.execute {
             var ok = false
             try {
@@ -73,18 +86,19 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 else file.receive(requireNotNull(ctx.contentResolver.openOutputStream(uri, "wt")))
                 ok = true
             } catch (_: Exception) {
-                file.abort()
+                if (pipe == null) file.abort() else file.cancel()
                 if (!sending) runCatching { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) }
             } finally {
-                engine.endFile(file)
+                if (pipe == null) engine.endFile(file) else pipe.release()
                 main.post {
-                    if (active === file) active = null
+                    if (active === file) { active = null; activePipe = null }
                     result.success(ok)
                 }
             }
         }
     }
     private var pending: Request? = null
+    private var cancelledPicker = false
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel = MethodChannel(binding.binaryMessenger, "messenger/documents").also {
@@ -97,6 +111,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         channel = null
         pending = null
         picked = null
+        activePipe?.release(cancel = true)
         active?.cancel()
         worker.shutdownNow()
     }
@@ -122,11 +137,16 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     @Suppress("DEPRECATION")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "discardPick") {
+            if (picked?.token == call.argument<String>("token")) picked = null
+            return result.success(null)
+        }
         if (call.method == "stop") {
+            activePipe?.release(cancel = true)
             active?.cancel()
             if (pending?.call?.method == "saveStream") {
-                pending?.result?.success(false)
-                pending = null
+                // Keep the request reserved until Android returns its original URI.
+                cancelledPicker = true
             }
             picked = null
             return result.success(null)
@@ -139,6 +159,9 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 src.size != call.argument<Number>("size")?.toLong()) return result.error("stale", null, null)
             picked = null
             return transfer(activity.applicationContext, src.uri, call, result, true)
+        }
+        if (call.method == "pick" && (picked != null || active != null)) {
+            return result.error("busy", null, null)
         }
         val export = call.method == "save" || call.method == "saveStream"
         if (!export && call.method != "pick") return result.notImplemented()
@@ -153,6 +176,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 .putExtra(Intent.EXTRA_TITLE, name)
         } else Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
         intent.addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        cancelledPicker = false
         pending = Request(result, bytes, call)
         try {
             activity.startActivityForResult(intent, REQUEST)
@@ -168,7 +192,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         pending = null
         val ctx = host?.activity?.applicationContext
         val uri = data?.data
-        if (resultCode != Activity.RESULT_OK || uri == null || ctx == null) {
+        if (cancelledPicker || resultCode != Activity.RESULT_OK || uri == null || ctx == null) {
             request.result.success(null)
             return true
         }
@@ -197,7 +221,8 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                         }
                     }
                     val length = size ?: -1L
-                    if (length > DocumentIO.LIMIT && request.call.argument<Boolean>("large") == true) {
+                    if ((length > DocumentIO.LIMIT || (length > 0 && request.call.argument<Boolean>("stream") == true)) &&
+                        request.call.argument<Boolean>("large") == true) {
                         val src = Source(uri, length, java.util.UUID.randomUUID().toString())
                         picked = src
                         request.result.success(mapOf("name" to name, "size" to length, "token" to src.token))

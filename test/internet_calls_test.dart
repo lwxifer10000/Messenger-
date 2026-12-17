@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart' show MethodCall,StandardMethodCodec;
+import 'package:ripplo/core/direct_document.dart';
 import 'package:image/image.dart' as img;
 import 'package:ripplo/core/call_audio_engine.dart';
 import 'package:ripplo/core/call_video.dart';
@@ -25,7 +27,7 @@ class _LoopRtc implements RtcLink {
   late _LoopRtc other;
   late void Function(Uint8List) receive;
   late void Function(bool) connection;
-  bool started = false, closed = false, reject = false;
+  bool started = false, closed = false, reject = false, opened = false;
   final sent = <Uint8List>[];
   static const sdp =
       'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 127.0.0.1 10001 typ host\r\n';
@@ -47,6 +49,7 @@ class _LoopRtc implements RtcLink {
   @override
   Future<void> answer(String description) async {
     expect(description, sdp);
+    opened = other.opened = true;
     connection(true);
     other.connection(true);
   }
@@ -291,6 +294,56 @@ void main() {
             a.core.rtc.available(b.id) &&
             b.core.rtc.available(a.id),
       );
+    });
+
+    test('file negotiation after save consent over SimpleX without MQTT', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final bridge = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final commands = <MethodCall>[];
+      final sent = Completer<bool>(), saved = Completer<bool>();
+      bridge.setMockMethodCallHandler(documentChannel, (command) async {
+        commands.add(command);
+        if (command.method == 'sendStream') return sent.future;
+        if (command.method == 'saveStream') return saved.future;
+        return null;
+      });
+      addTearDown(() => bridge.setMockMethodCallHandler(documentChannel, null));
+      Future<void> readyFile(String token) async {
+        const codec = StandardMethodCodec();
+        await bridge.handlePlatformMessage(documentChannel.name,
+            codec.encodeMethodCall(MethodCall('streamReady',token)), (_) {});
+      }
+      final sender = a.core.documents, receiver = b.core.documents;
+      expect(sender.preferInternet(b.id), isTrue);
+      expect(sender.stage(b.id,'document.pdf',2000000001,'token'), isFalse);
+      expect(sender.stage(b.id,'document.pdf',1048699,'token'), isTrue);
+      final send = sender.start(sender.current!);
+      await waitFor(() => commands.isNotEmpty);
+      final src = commands.single;
+      expect(src.method, 'sendStream');
+      await readyFile(src.arguments['file']);
+      await waitFor(() => receiver.current != null, 15000);
+      expect(receiver.current!.name, 'document.pdf');
+      expect(receiver.current!.internet, isTrue);
+      expect(left.started || right.started, isFalse);
+      final save = receiver.start(receiver.current!);
+      await waitFor(() => commands.length == 2);
+      final dst = commands.last;
+      expect(dst.method, 'saveStream');
+      expect(dst.arguments['key'], src.arguments['key']);
+      expect(dst.arguments['token'], isNull);
+      await readyFile(src.arguments['file']);
+      expect(left.started || right.started, isFalse);
+      await readyFile(dst.arguments['file']);
+      await waitFor(() => left.opened && right.opened, 24000);
+      expect(a.state.call, isNull);
+      expect(b.state.call, isNull);
+      expect(bus.dials, 0);
+      sent.complete(true);
+      saved.complete(true);
+      await Future.wait([send, save]);
+      expect(sender.current!.outcome, 'status_delivered');
+      expect(receiver.current!.outcome, 'documentSaved');
     });
 
     test('encrypted audio and video in both directions without MQTT', () async {

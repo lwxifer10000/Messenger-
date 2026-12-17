@@ -949,14 +949,23 @@ class ChatViewState extends State<ChatView> {
       toast(t('err_media_locked'));
       return;
     }
-    if (_loraBlocksAttachments() || staged.length >= _maxStaged) return;
     final recipient = id;
+    final docs=api.core.documents;
+    final stream=!isGroup && docs.preferInternet(recipient);
+    if ((!stream && _loraBlocksAttachments()) || staged.length >= _maxStaged) return;
+    if(docs.busy){
+      toast(t('streamBusy'));
+      return;
+    }
     try {
-      final doc = await ChatDocuments.pick(onLarge: isGroup ? null : (name,size,token){
-        if(!mounted || id!=recipient)return;
-        final docs=api.core.documents;
+      final doc = await ChatDocuments.pick(stream:stream,onLarge: isGroup ? null : (name,size,token){
+        if(!mounted || id!=recipient){
+          fire(docs.discard(token));
+          return;
+        }
         if(!docs.stage(recipient,name,size,token)){
-          toast(t(docs.current!=null && docs.current?.outcome==null?'streamBusy':'streamRoute'));
+          fire(docs.discard(token));
+          toast(t(docs.busy?'streamBusy':size>2000000000?'streamWifi':'streamRoute'));
         }
       });
       if (!mounted ||
@@ -1380,7 +1389,7 @@ class ChatViewState extends State<ChatView> {
                   },
             pickDocument:
                 Platform.isAndroid &&
-                    !_onlyViaLora() &&
+                    (!_onlyViaLora() || (widget.live && api.core.documents.preferInternet(id))) &&
                     staged.length < _maxStaged &&
                     !staged.any((item) => item.kind == 'file')
                 ? () {

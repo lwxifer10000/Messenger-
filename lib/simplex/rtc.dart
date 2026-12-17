@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import '../util/byte_encoding.dart' show hex, random;
@@ -51,7 +52,10 @@ class AndroidRtcLink implements RtcLink {
   final _token = hex(random(16));
   final _description = Completer<String>();
   bool _closed = false;
-  static AndroidRtcLink? _owner;
+  AndroidRtcLink() : file = null;
+  AndroidRtcLink.file(this.file);
+  final String? file;
+  static final _events = <String, void Function(String, Object?)>{};
 
   @override
   Future<String> start(
@@ -61,27 +65,32 @@ class AndroidRtcLink implements RtcLink {
     void Function(bool) connection,
   ) async {
     if (_closed) throw StateError('closed');
-    _owner = this;
-    _channel.setMethodCallHandler((call) async {
-      final args = call.arguments as Map;
-      if (_closed || args['token'] != _token) return;
-      switch (call.method) {
+    if (_events.isEmpty) {
+      _channel.setMethodCallHandler((call) async {
+        final args = call.arguments;
+        if (args is Map) {
+          _events[args['token']]?.call(call.method, args['value']);
+        }
+      });
+    }
+    _events[_token] = (method, value) {
+      if (_closed) return;
+      switch (method) {
         case 'description':
-          if (!_description.isCompleted) {
-            _description.complete(args['value'] as String);
-          }
+          if (!_description.isCompleted) _description.complete(value as String);
         case 'open':
           connection(true);
         case 'failed':
           if (!_description.isCompleted) _description.complete('');
           connection(false);
         case 'packet':
-          packet(args['value'] as Uint8List);
+          if (file == null && value is Uint8List) packet(value);
       }
-    });
+    };
     await _channel.invokeMethod<bool>('start', {
       'token': _token,
       'offer': offer,
+      if (file != null) 'file': file,
       if (config.relayOnly) ...{
         'server': 'turns:${config.server}?transport=tcp',
         'user': config.user,
@@ -122,12 +131,30 @@ class AndroidRtcLink implements RtcLink {
     if (_closed) return;
     _closed = true;
     if (!_description.isCompleted) _description.complete('');
-    if (_owner == this) {
-      _owner = null;
+    _events.remove(_token);
+    if (_events.isEmpty) {
       _channel.setMethodCallHandler(null);
     }
     try {
       await _channel.invokeMethod<bool>('close', {'token': _token});
     } catch (_) {}
   }
+}
+
+bool validRtcSdp(Object? sdp) {
+  if (sdp is! String ||
+      sdp.length > 8192 ||
+      !sdp.startsWith('v=0') ||
+      sdp.contains('\x00') ||
+      !sdp.contains('a=fingerprint:sha-256 ') ||
+      !sdp.contains('a=candidate:')) {
+    return false;
+  }
+  final lines = const LineSplitter()
+      .convert(sdp)
+      .where((e) => e.startsWith('m='));
+  return lines.length == 1 &&
+      RegExp(
+        r'^m=application [0-9]+ UDP/DTLS/SCTP webrtc-datachannel$',
+      ).hasMatch(lines.single);
 }

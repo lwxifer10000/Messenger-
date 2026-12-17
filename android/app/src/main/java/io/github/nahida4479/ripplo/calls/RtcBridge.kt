@@ -1,6 +1,9 @@
 package io.github.nahida4479.ripplo.calls
 
 import android.content.Context
+import io.github.nahida4479.ripplo.mesh.FilePipe
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -15,7 +18,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var context: Context
     private lateinit var bridge: MethodChannel
     private var factory: PeerConnectionFactory? = null
-    private var session: Session? = null
+    private val sessions = mutableMapOf<String, Session>()
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -25,7 +28,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         bridge.setMethodCallHandler(null)
-        session?.close()
+        sessions.values.toList().forEach { it.close() }
         factory?.dispose()
         factory = null
     }
@@ -41,10 +44,13 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onMethodCall(call: MethodCall, reply: MethodChannel.Result) {
         val token = call.argument<String>("token") ?: return reply.error("session", null, null)
-        val current = session
+        val current = sessions[token]
         try {
             if (call.method == "start") {
-                current?.close()
+                val fileToken = call.argument<String>("file")
+                val pipe = fileToken?.let { requireNotNull(FilePipe.find(it)) }
+                require(current == null)
+                sessions.values.firstOrNull { (it.pipe == null) == (pipe == null) }?.close()
                 val server = call.argument<String>("server")
                 val ice = if (server == null) {
                     PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer()
@@ -58,8 +64,8 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 config.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                 if (server != null) config.iceTransportsType = PeerConnection.IceTransportsType.RELAY
                 val engine = factory()
-                val next = Session(token, server != null)
-                session = next
+                val next = Session(token, server != null, pipe)
+                sessions[token] = next
                 next.start(engine, config, call.argument("offer"))
                 reply.success(true)
                 return
@@ -75,7 +81,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 else -> reply.notImplemented()
             }
         } catch (_: Exception) {
-            session?.takeIf { it.token == token }?.close()
+            sessions[token]?.close()
             reply.error("rtc", null, null)
         } catch (_: LinkageError) {
             reply.error("unavailable", null, null)
@@ -84,30 +90,31 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     // WebRTC callbacks can arrive on the signaling thread. Serialize lifecycle
     // and channel access on the UI looper and ignore obsolete callbacks.
-    private inner class Session(val token: String, val relayOnly: Boolean) :
+    private inner class Session(val token: String, val relayOnly: Boolean, val pipe: FilePipe?) :
         PeerConnection.Observer, DataChannel.Observer {
         private var pc: PeerConnection? = null
         private var dc: DataChannel? = null
         private var described = false
         private var opened = false
         private fun emit(event: String, value: Any? = null) {
-            if (session === this) bridge.invokeMethod(event, mapOf("token" to token, "value" to value))
+            if (sessions[token] === this) bridge.invokeMethod(event, mapOf("token" to token, "value" to value))
         }
         private fun post(action: () -> Unit) {
             ui.post {
-                if (session === this) {
+                if (sessions[token] === this) {
                     try { action() } catch (_: Exception) { fail() }
                 }
             }
         }
         private fun fail() {
-            if (session !== this) return
+            if (sessions[token] !== this) return
             emit("failed")
             close()
         }
         fun close() {
-            if (session !== this) return
-            session = null
+            if (sessions[token] !== this) return
+            sessions.remove(token)
+            pipe?.release(cancel = true)
             dc?.unregisterObserver()
             dc?.dispose()
             dc = null
@@ -121,8 +128,8 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             val init = DataChannel.Init().apply {
                 negotiated = true
                 id = 0
-                ordered = false
-                maxRetransmits = 0
+                ordered = pipe != null
+                if (pipe == null) maxRetransmits = 0
             }
             dc = requireNotNull(p.createDataChannel("messenger", init))
             dc!!.registerObserver(this)
@@ -144,7 +151,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                     pc!!.createAnswer(Description(), MediaConstraints())
                 } else if (remote == null) {
                     if (pc!!.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) publish()
-                    ui.postDelayed({ if (session === this@Session) publish() }, 5000)
+                    ui.postDelayed({ if (sessions[token] === this@Session) publish() }, 5000)
                 }
             }
             override fun onSetFailure(error: String) = post { fail() }
@@ -161,23 +168,36 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
         fun send(data: ByteArray): Boolean {
             val channel = dc ?: return false
-            if (!opened || data.size !in 1..60030) return false
+            if (pipe != null || !opened || data.size !in 1..60030) return false
             val limit = if (data[0].toInt() == 4) 65536L else 131072L
             if (channel.bufferedAmount() > limit) return false
             return channel.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
         }
+        // The worker is paced by DirectFile acknowledgements. Payloads never
+        // cross the Flutter channel. Serialize sends with close on the UI looper.
+        private fun sendBlock(data: ByteArray): Boolean {
+            val task = FutureTask<Boolean> {
+                val channel = dc
+                sessions[token] === this && opened && channel != null &&
+                    data.size in 1..FilePipe.MAX_FRAME && channel.bufferedAmount() < 1024 * 1024L &&
+                    channel.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
+            }
+            if (!ui.post(task)) return false
+            return runCatching { task.get(5, TimeUnit.SECONDS) }.getOrDefault(false)
+        }
         override fun onStateChange() = post {
             when (dc?.state()) {
-                DataChannel.State.OPEN -> { opened = true; emit("open") }
+                DataChannel.State.OPEN -> { opened = true; pipe?.open(::sendBlock); emit("open") }
                 DataChannel.State.CLOSED -> fail()
                 else -> Unit
             }
         }
         override fun onMessage(buffer: DataChannel.Buffer) {
-            if (!buffer.binary || buffer.data.remaining() !in 1..60030) return
+            val max = if (pipe == null) 60030 else FilePipe.MAX_FRAME
+            if (!buffer.binary || buffer.data.remaining() !in 1..max) return
             val data = ByteArray(buffer.data.remaining())
             buffer.data.get(data)
-            post { emit("packet", data) }
+            if (pipe != null) pipe.read(data) else post { emit("packet", data) }
         }
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
             if (state == PeerConnection.IceGatheringState.COMPLETE) post { publish() }

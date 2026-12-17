@@ -187,6 +187,11 @@ extension _Internet on _Base {
       }
       final body = jsonDecode(unutf8(r.plaintext));
       if (body is! Map<String, dynamic>) return;
+      if (smp && body['t'] == 'rtcFile') {
+        documents.receiveInternet(id,body);
+        accepted = true;
+        return;
+      }
       if (smp && body['t'] == 'rtcCall') {
         await rtc._receive(id, body);
         accepted = true;

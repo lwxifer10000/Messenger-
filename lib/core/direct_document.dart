@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import '../simplex/rtc.dart';
 import '../util/document_name.dart';
 import '../util/byte_encoding.dart';
 
@@ -24,11 +25,18 @@ class TransferOffer {
     this._key,
     this.id, {
     this.token,
+    this.config,
   });
   final String peer, name, id;
   final int size;
   final Uint8List _key;
   final String? token;
+  final RtcOptions? config;
+  bool get internet => config != null;
+  late final String _localToken = hex(random(16));
+  RtcLink? _link;
+  bool _answered = false, _nativeReady = false;
+
   bool get incoming => token == null;
   bool started = false;
   int done = 0;
@@ -38,7 +46,154 @@ class TransferOffer {
 /// Only one foreground document can own the Android picker and link at a time.
 /// No URI, ephemeral key or authorization to write is persisted.
 class DirectDocuments extends ChangeNotifier {
-  DirectDocuments(this.route, this.signal, this.alert);
+  DirectDocuments(
+    this.route,
+    this.signal,
+    this.alert, {
+    this.options,
+    this.post,
+    this.createLink,
+    this.channel = documentChannel,
+  });
+  final MethodChannel channel;
+  final RtcOptions? Function(String peer)? options;
+  final Future<void> Function(String peer, Map<String, Object?> msg)? post;
+  final RtcLink Function(String token)? createLink;
+  bool preferInternet(String peer) =>
+      route(peer, 1) == null && options?.call(peer) != null;
+  bool get busy => current != null && current!.outcome == null;
+  final _recent = <String>{};
+
+  void cancelInternet([String? peer]) {
+    if (current?.internet == true && (peer == null || current?.peer == peer)) {
+      cancel(remote: true);
+    }
+  }
+
+  bool _live(TransferOffer f) =>
+      identical(current, f) && f.outcome == null && f.started;
+  bool _permitted(TransferOffer f) =>
+      f.internet && identical(options?.call(f.peer), f.config);
+
+  Future<void> _sendControl(
+    TransferOffer f,
+    String kind, [
+    Map<String, Object?>? body,
+  ]) async {
+    if (!_permitted(f)) throw StateError('unavailable');
+    await post!(f.peer, {
+      't': 'rtcFile',
+      'v': 1,
+      'k': kind,
+      'id': f.id,
+      'ts': DateTime.now().millisecondsSinceEpoch,
+      ...?body,
+    });
+  }
+
+  // This entry point is called only after Signal decryption and peer matching on SMP.
+  void receiveInternet(String peer, Map<String, Object?> msg) {
+    final id = msg['id'], ts = msg['ts'], k = msg['k'];
+    if (msg['v'] != 1 ||
+        msg['t'] != 'rtcFile' ||
+        id is! String ||
+        !RegExp(r'^[0-9a-f]{32}$').hasMatch(id) ||
+        ts is! int ||
+        (DateTime.now().millisecondsSinceEpoch - ts).abs() > 180000) {
+      return;
+    }
+    final key = '$peer/$id';
+    if (k == 'invite') {
+      if (busy || _recent.contains(key)) return;
+      final config = options?.call(peer);
+      if (config == null) return;
+      _offer(peer, id, msg, config);
+      return;
+    }
+    if (k == 'stop') _remember(key);
+    final f = current;
+    if (f == null ||
+        f.peer != peer ||
+        f.id != id ||
+        f.outcome != null ||
+        !_permitted(f)) {
+      return;
+    }
+    if (k == 'stop') {
+      cancel(remote: true);
+      return;
+    }
+    final sdp = msg['sdp'];
+    if (!f.started || !f._nativeReady || !validRtcSdp(sdp)) return;
+    if (k == 'accept' && !f.incoming && f._link == null) {
+      unawaited(_negotiate(f, sdp as String));
+    } else if (k == 'answer' && f.incoming && f._link != null && !f._answered) {
+      f._answered = true;
+      unawaited(
+        f._link!.answer(sdp as String).catchError((Object _) {
+          if (_live(f)) unawaited(_stop());
+        }),
+      );
+    }
+  }
+
+  void _remember(String key) {
+    if (_recent.length >= 128) _recent.remove(_recent.first);
+    _recent.add(key);
+  }
+
+  Future<void> _negotiate(TransferOffer f, String? offer) async {
+    if (!_live(f) || f._link != null) return;
+    try {
+      if (!_permitted(f)) throw StateError('route');
+      final link = f._link = createLink!(f._localToken);
+      final description = await link.start(f.config!, offer, (_) {}, (open) {
+        if (!open && _live(f)) unawaited(_stop());
+      });
+      if (!_live(f)) return;
+      if (!validRtcSdp(description)) throw const FormatException();
+      await _sendControl(f, offer == null ? 'accept' : 'answer', {
+        'sdp': description,
+      });
+    } catch (_) {
+      if (_live(f)) await _stop();
+    }
+  }
+
+  Future<void> _ready(TransferOffer f) async {
+    if (!_live(f) || !f.internet || f._nativeReady) return;
+    f._nativeReady = true;
+    if (f.incoming) {
+      await _negotiate(f, null);
+    } else {
+      try {
+        await _sendControl(f, 'invite', {
+          'size': f.size,
+          'name': f.name,
+          'key': b64(f._key),
+        });
+      } catch (_) {
+        if (_live(f)) await _stop();
+      }
+    }
+  }
+
+  void _release(TransferOffer f, {bool saved = false}) {
+    final link = f._link;
+    f._link = null;
+    if (f.internet) _remember('${f.peer}/${f.id}');
+    if (link != null) {
+      // A receiver has just queued its last authenticated storage receipt.
+      // Let SCTP flush before closing. A newer session cannot inherit this token.
+      if (saved && f.incoming) {
+        unawaited(Future<void>.delayed(const Duration(seconds: 3), link.close));
+      } else {
+        unawaited(link.close());
+      }
+    }
+    f._key.fillRange(0, f._key.length, 0);
+  }
+
   final String? Function(String peer, int bytes) route;
   final Future<void> Function(
     String peer,
@@ -51,10 +206,13 @@ class DirectDocuments extends ChangeNotifier {
   Timer? _timer;
 
   bool stage(String peer, String name, int size, String token) {
-    if (current?.outcome == null && current != null ||
+    final local = route(peer, size);
+    final config = local == null && size > 0 && size <= otherFileMax
+        ? options?.call(peer)
+        : null;
+    if (busy ||
         token.isEmpty ||
-        size <= inlineFileMax ||
-        route(peer, size) == null) {
+        (config == null && (size <= inlineFileMax || local == null))) {
       return false;
     }
     current = TransferOffer(
@@ -64,6 +222,7 @@ class DirectDocuments extends ChangeNotifier {
       random(32),
       hex(random(16)),
       token: token,
+      config: config,
     );
     notifyListeners();
     return true;
@@ -73,23 +232,34 @@ class DirectDocuments extends ChangeNotifier {
     final id = data['id'];
     if (id is! String || !RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) return;
     if (data['t'] == 'fileStop') {
-      if (current?.peer == peer &&
+      if (current?.internet == false &&
+          current?.peer == peer &&
           current?.id == id &&
           current?.outcome == null) {
         cancel(remote: true);
       }
       return;
     }
-    if (current != null && current?.outcome == null) return;
+    if (busy || data['t'] != 'fileOffer') return;
+    _offer(peer, id, data, null);
+  }
+
+  void _offer(
+    String peer,
+    String id,
+    Map<String, Object?> data,
+    RtcOptions? config,
+  ) {
     final size = data['size'], ts = data['ts'], encoded = data['key'];
-    if (data['t'] != 'fileOffer' ||
-        size is! int ||
-        size <= inlineFileMax ||
+    if (size is! int ||
+        (config == null
+            ? size <= inlineFileMax
+            : size < 1 || size > otherFileMax) ||
         ts is! int ||
         (DateTime.now().millisecondsSinceEpoch - ts).abs() > 180000 ||
         encoded is! String ||
         encoded.length > 48 ||
-        route(peer, size) == null) {
+        (config == null && route(peer, size) == null)) {
       return;
     }
     Uint8List key;
@@ -105,6 +275,7 @@ class DirectDocuments extends ChangeNotifier {
       size,
       key,
       id,
+      config: config,
     );
     current = offer;
     _timer = Timer(const Duration(minutes: 3), () {
@@ -121,12 +292,20 @@ class DirectDocuments extends ChangeNotifier {
     _timer?.cancel();
     offer.started = true;
     notifyListeners();
-    final node = route(offer.peer, offer.size);
+    final node = offer.internet ? null : route(offer.peer, offer.size);
     var success = false;
     try {
-      if (node == null) return;
-      documentChannel.setMethodCallHandler((call) async {
+      if (offer.internet ? !_permitted(offer) : node == null) {
+        if (!offer.incoming) await discard(offer.token!);
+        return;
+      }
+      channel.setMethodCallHandler((call) async {
         final n = call.arguments;
+        if (call.method == 'streamReady' &&
+            offer.internet &&
+            n == offer._localToken) {
+          unawaited(_ready(offer));
+        }
         if (call.method == 'progress' &&
             identical(current, offer) &&
             n is int &&
@@ -136,17 +315,18 @@ class DirectDocuments extends ChangeNotifier {
           notifyListeners();
         }
       });
-      final result = documentChannel
+      final result = channel
           .invokeMethod<bool>(offer.incoming ? 'saveStream' : 'sendStream', {
             'node': node,
+            if (offer.internet) 'file': offer._localToken,
             'size': offer.size,
             'name': offer.name,
             'token': offer.token,
             'key': offer._key,
           })
           .then((ok) => ok == true, onError: (Object _) => false);
-      if (!offer.incoming) {
-        await signal(offer.peer, node, {
+      if (!offer.incoming && !offer.internet) {
+        await signal(offer.peer, node!, {
           't': 'fileOffer',
           'id': offer.id,
           'size': offer.size,
@@ -160,8 +340,8 @@ class DirectDocuments extends ChangeNotifier {
       await _stop();
     } finally {
       if (identical(current, offer)) {
-        documentChannel.setMethodCallHandler(null);
-        offer._key.fillRange(0, offer._key.length, 0);
+        channel.setMethodCallHandler(null);
+        _release(offer, saved: success);
         offer.outcome = success
             ? (offer.incoming ? 'documentSaved' : 'status_delivered')
             : 'streamInterrupted';
@@ -172,6 +352,12 @@ class DirectDocuments extends ChangeNotifier {
   }
 
   void _decline(TransferOffer offer) {
+    if (offer.internet) {
+      if (offer.incoming || offer._nativeReady) {
+        unawaited(_sendControl(offer, 'stop').catchError((Object _) {}));
+      }
+      return;
+    }
     final node = route(offer.peer, offer.size);
     if (node != null && (offer.incoming || offer.started)) {
       unawaited(
@@ -183,9 +369,15 @@ class DirectDocuments extends ChangeNotifier {
     }
   }
 
+  Future<void> discard(String token) async {
+    try {
+      await channel.invokeMethod<void>('discardPick', {'token': token});
+    } catch (_) {}
+  }
+
   Future<void> _stop() async {
     try {
-      await documentChannel.invokeMethod<void>('stop');
+      await channel.invokeMethod<void>('stop');
     } catch (_) {}
   }
 
@@ -194,12 +386,12 @@ class DirectDocuments extends ChangeNotifier {
     if (offer == null) return;
     current = null;
     _timer?.cancel();
-    if (offer.started) documentChannel.setMethodCallHandler(null);
+    if (offer.started) channel.setMethodCallHandler(null);
     if (offer.outcome == null) {
       unawaited(_stop());
       if (!remote) _decline(offer);
     }
-    offer._key.fillRange(0, offer._key.length, 0);
+    _release(offer);
     notifyListeners();
   }
 }

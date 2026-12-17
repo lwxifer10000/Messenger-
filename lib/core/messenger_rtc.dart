@@ -71,12 +71,14 @@ class SimplexCalls {
         'mode': value.relayOnly ? 'turn' : 'direct',
         ...value.values,
       });
+      _core.documents.cancelInternet(peer);
       _options[peer] = value;
     }
     _core.state.touch();
   }
 
   void _cancel([String? peer]) {
+    _core.documents.cancelInternet(peer);
     final s = _session;
     if (s == null || (peer != null && peer != s.peer)) return;
     _core.calls.hangup();
@@ -113,24 +115,6 @@ class SimplexCalls {
     final s = _session;
     if (s == null || !s.connected || !active(peer)) return false;
     return s.link!.send(packet);
-  }
-
-  static bool _validSdp(Object? sdp) {
-    if (sdp is! String ||
-        sdp.length > 8192 ||
-        !sdp.startsWith('v=0') ||
-        sdp.contains('\x00') ||
-        !sdp.contains('a=fingerprint:sha-256 ') ||
-        !sdp.contains('a=candidate:')) {
-      return false;
-    }
-    final lines = const LineSplitter()
-        .convert(sdp)
-        .where((e) => e.startsWith('m='));
-    return lines.length == 1 &&
-        RegExp(
-          r'^m=application [0-9]+ UDP/DTLS/SCTP webrtc-datachannel$',
-        ).hasMatch(lines.single);
   }
 
   Future<bool> _post(String peer, Map<String, Object?> msg) async {
@@ -186,7 +170,7 @@ class SimplexCalls {
         },
       );
       if (current() &&
-          _validSdp(sdp) &&
+          validRtcSdp(sdp) &&
           await _post(s.peer, {...msg, 'sdp': sdp})) {
         return true;
       }
@@ -253,11 +237,11 @@ class SimplexCalls {
     if (kind == 'end' || kind == 'decline') _remember(peer, id);
     if (s == null || s.peer != peer || s.id != id) return;
     if (kind == 'accept') {
-      if (!s.caller || s.link != null || !_validSdp(msg['sdp'])) return;
+      if (!s.caller || s.link != null || !validRtcSdp(msg['sdp'])) return;
       fire(_negotiate(s, msg['sdp'], {'id': id, 'k': 'answer'}));
       fire(_core.calls.onSignal(peer, msg, viaRelay: true));
     } else if (kind == 'answer') {
-      if (s.caller || s.link == null || s.answered || !_validSdp(msg['sdp'])) {
+      if (s.caller || s.link == null || s.answered || !validRtcSdp(msg['sdp'])) {
         return;
       }
       s.answered = true;

@@ -416,17 +416,20 @@ abstract class _Base {
   final String dbName;
   final RipploState state;
   late final Notifier notifier;
+  bool _filePeer(String peer) {
+    final c = contactOf(peer);
+    return !_delivery.closed && !internet.radioOnly && c != null &&
+        consented(c) && !c.conflict && c.ik != null &&
+        chatOf(peer)?.type == 'direct' && (c.addedVia=='incoming' || c.cardAck);
+  }
+
   late final documents=DirectDocuments((peer,size){
-    final c=contactOf(peer);
-    if (_delivery.closed || internet.radioOnly || c==null || !consented(c) ||
-        c.conflict || c.ik==null || chatOf(peer)?.type!='direct' ||
-        (c.addedVia!='incoming' && !c.cardAck)) {
-      return null;
-    }
-    final n=neighborOf(peer,c['node'] as String?);
+    if (!_filePeer(peer)) return null;
+    final n=neighborOf(peer,contactOf(peer)?['node'] as String?);
     if(n==null)return null;
     final links=n['links'];
-    if(permitsStream(size,n.medium) || (links is List && links.any((l)=>l is Map && permitsStream(size,l['medium']))))return n.node;
+    bool accepts(Object? medium) => permitsStream(max(size, inlineFileMax+1), medium);
+    if(accepts(n.medium) || (links is List && links.any((l)=>l is Map && accepts(l['medium']))))return n.node;
     return null;
   },(id,node,body)async{
     final c=contactOf(id)!;
@@ -435,7 +438,10 @@ abstract class _Base {
     await mesh.sendApp(node,concat([Uint8List.fromList([typingTag]),envelope]));
   },(id){
     if(!silentNow)notifier((title:contactOf(id)?.name??'',body:t('streamIncoming'),chatId:id));
-  });
+  }, options:(peer)=> _filePeer(peer) && rtc.available(peer) ? rtc.options(peer) : null,
+     post:(peer,body)=>mobile._post(peer,body),
+     createLink:(token)=>rtcFactory?.call() ?? AndroidRtcLink.file(token),
+  );
   final Map<String, int> timing;
   final CoreAudio audio;
   final RawStore? raw;

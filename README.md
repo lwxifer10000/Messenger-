@@ -1,8 +1,8 @@
-# Messenger 0.66.42
+# Messenger 0.66.43
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.42) · [Licență AGPLv3](LICENSE)
+**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.43) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Pe Android ARM64, textele pot trece automat prin internet când legăturile locale nu livrează. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
@@ -42,13 +42,21 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.42](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.42/Messenger-v0.66.42.apk) · [Ghidul versiunii](VERSIUNE-0.66.42.md)
+[Descarcă APK-ul 0.66.43](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.43/Messenger-v0.66.43.apk) · [Ghidul versiunii](VERSIUNE-0.66.43.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Fișiere prin internet în 0.66.43
+
+[Cum trimiți un fișier](VERSIUNE-0.66.43.md) · [Verificările efectuate](AUDIT-0.66.43.md)
+
+Pe ambele telefoane Android ARM64, activează **Date mobile de rezervă** și **Apeluri prin SimpleX** pentru contact. Folosește **+ → Fișier** în conversația directă. Dacă nu există o legătură locală, aplicația afișează **Internet** înainte să confirmi. SimpleX transmite invitația criptată. WebRTC transferă fișierul după ce destinatarul alege unde îl salvează.
+
+Limita este 2 GB prin internet sau Bluetooth. Prin Wi-Fi local poți trimite și fișiere mai mari. Pentru transferuri prin internet ține ambele aplicații deschise. Se pot aplica tarife de date. În modul direct, contactul îți poate afla adresa IP.
 
 ## Apeluri, fișiere mari și conversații
 
