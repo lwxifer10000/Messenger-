@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -69,23 +70,32 @@ String? hashOf(Map rel, String name) {
 
 String _assetUrl(String tag) =>
     '$projectUrl/releases/download/$tag/Messenger-$tag.apk';
-String _rawUrl(String tag) => '$_raw/${tag.substring(1)}/Messenger-$tag.apk';
+String _rawUrl(String tag, String suffix) =>
+    '$_raw/${tag.substring(1)}/Messenger-$tag$suffix.apk';
+
+String? _packageSuffix(Map release, Abi abi) {
+  if (!'${release['body']}'.contains('<!-- messenger-abi -->')) return '';
+  if (abi == Abi.androidArm64) return '-arm64-v8a';
+  if (abi == Abi.androidArm) return '-armeabi-v7a';
+  return null;
+}
 
 bool validInstall(String? url, String? sha) {
   if (url == null || sha == null || !_sha.hasMatch(sha)) return false;
-  final tag = RegExp(
-    r'/Messenger-(v[0-9]+\.[0-9]+\.[0-9]+|dev-[0-9]+)\.apk$',
-  ).firstMatch(url)?.group(1);
-  return tag != null &&
-      (url == _assetUrl(tag) ||
-          (_versionTag.hasMatch(tag) && url == _rawUrl(tag)));
+  final file = RegExp(
+    r'/Messenger-(v[0-9]+\.[0-9]+\.[0-9]+|dev-[0-9]+)(-arm64-v8a|-armeabi-v7a)?\.apk$',
+  ).firstMatch(url);
+  if (file == null) return false;
+  final tag = file[1]!, suffix = file[2] ?? '';
+  return (suffix.isEmpty && url == _assetUrl(tag)) ||
+      (_versionTag.hasMatch(tag) && url == _rawUrl(tag, suffix));
 }
 
-String? _download(Map release, String tag) {
+String? _download(Map release, String tag, String suffix) {
   final assets = release['assets'];
   if (assets is! List) return null;
   for (final asset in assets.whereType<Map>()) {
-    if (asset['name'] == 'Messenger-$tag.apk') {
+    if (suffix.isEmpty && asset['name'] == 'Messenger-$tag.apk') {
       return asset['browser_download_url'] == _assetUrl(tag)
           ? _assetUrl(tag)
           : null;
@@ -93,7 +103,7 @@ String? _download(Map release, String tag) {
   }
   // GitHub may publish the full APK on the downloads branch instead.
   if (!_versionTag.hasMatch(tag)) return null;
-  final raw = _rawUrl(tag);
+  final raw = _rawUrl(tag, suffix);
   return '${release['body']}'.contains(']($raw)') ? raw : null;
 }
 
@@ -163,6 +173,7 @@ class Updater {
     this.currentVersion = packageVersion,
     this.isDev = packageIsDev,
     this.currentBuild = packageBuild,
+    this.abi = Abi.current,
     this.online = _yes,
     this.openUrl,
     this.minCheck = const Duration(milliseconds: 800),
@@ -179,6 +190,7 @@ class Updater {
   final Future<String> Function() currentVersion;
   final Future<bool> Function() isDev;
   final Future<int> Function() currentBuild;
+  final Abi Function() abi;
   final bool Function() online;
   final void Function(String url)? openUrl;
   final Duration minCheck;
@@ -246,8 +258,10 @@ class Updater {
             continue;
           }
         }
-        final apk = _download(r, candidate);
-        final sha = hashOf(r, 'Messenger-$candidate.apk');
+        final suffix = _packageSuffix(r, abi());
+        if (suffix == null) continue;
+        final apk = _download(r, candidate, suffix);
+        final sha = hashOf(r, 'Messenger-$candidate$suffix.apk');
         if (!validInstall(apk, sha)) continue;
         tag = candidate;
         download = apk;
@@ -337,7 +351,10 @@ class Updater {
           ? 'dev-${await currentBuild()}'
           : 'v${await version()}';
       final rel = await getJson('$releasesUrl/tags/$tag', maxAge: _day) as Map;
-      final hash = hashOf(rel, 'Messenger-$tag.apk');
+      final suffix = _packageSuffix(rel, abi());
+      final hash = suffix == null
+          ? null
+          : hashOf(rel, 'Messenger-$tag$suffix.apk');
       if (rel['tag_name'] != tag || hash == null) {
         i.status = 'unsupported';
       } else {

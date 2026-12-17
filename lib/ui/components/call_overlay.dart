@@ -5,7 +5,6 @@ import '../ui_request_state.dart' show toast;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import '../../core/call_video.dart';
-import '../../core/call_avc.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -442,7 +441,9 @@ class _CallOverlayState extends State<CallOverlay> {
         'l2cap' || 'ble' => 'Bluetooth',
         _ => null,
       };
-      final route = c['simplexCall'] == true
+      final route = c['ringRtc'] == true
+          ? 'RingRTC'
+          : c['simplexCall'] == true
           ? 'SimpleX · WebRTC'
           : switch (c['internetPath']) {
               'mobile' =>
@@ -533,7 +534,7 @@ class _CallOverlayState extends State<CallOverlay> {
                                   '   ·   $route',
                                   style: grey.copyWith(color: rc.accent),
                                 ),
-                              if (c['audioRate'] is int)
+                              if (c['audioRate'] is int && c['ringRtc'] != true)
                                 Text(
                                   "   ·   ${t('callAudioRate', {'rate': (c['audioRate'] as int) ~/ 1000})}",
                                   style: grey,
@@ -843,6 +844,13 @@ class _CallOverlayState extends State<CallOverlay> {
                         ),
                         if (route != null && c.status != 'ended')
                           Text(route, style: grey.copyWith(color: rc.accent)),
+                        if (c.status == 'active' &&
+                            c['videoProblem'] == 'callRingUnavailable')
+                          Text(
+                            t('callRingUnavailable'),
+                            style: grey,
+                            textAlign: TextAlign.center,
+                          ),
                         if (warn != null && warn != false && warn != '')
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 290),
@@ -1042,7 +1050,9 @@ class _VideoMode extends StatelessWidget {
       'vpn' => 'VPN',
       _ => t('callInternet'),
     };
-    final transport = local
+    final transport = call['ringRtc'] == true
+        ? null
+        : local
         ? null
         : call['simplexCall'] == true
         ? 'WebRTC'

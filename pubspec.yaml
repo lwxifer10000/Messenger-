@@ -1,7 +1,7 @@
 name: ripplo
 description: Offline-first, end-to-end encrypted mesh messenger.
 publish_to: none
-version: 0.66.57+6657
+version: 0.66.58+6658
 
 environment:
   sdk: ^3.9.0
@@ -21,7 +21,7 @@ dependencies:
   just_audio: ^0.10.6
   material_ui: ^1.11.1
   opus_dart: ^3.0.1
-  opus_flutter: ^3.0.3
+  opus_flutter_android: ^3.0.1
   package_info_plus: ^10.2.2
   path_provider: ^2.1.6
   qr: ^4.0.1

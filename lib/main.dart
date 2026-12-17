@@ -8,7 +8,6 @@ import 'core/app_instances.dart' as api;
 import 'core/call_audio_engine.dart';
 import 'translations.dart';
 import 'mesh/native_mesh_bridge.dart';
-import 'mesh/dev/desktop_loopback_mesh.dart';
 import 'navigation_stack.dart';
 import 'data/backup_metadata.dart';
 import 'services/deep_link_handler.dart';
@@ -26,13 +25,6 @@ import 'ui/ui_request_state.dart';
 import 'data/github_api_cache.dart';
 import 'util/js_compat.dart' as js;
 
-Mesh _pickMesh() {
-  final native =
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
-  return native || kReleaseMode ? MeshBridge() : DevMesh();
-}
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await Prefs.load();
@@ -41,7 +33,7 @@ Future<void> main() async {
   await initLocale(prefs);
   await wipeMediaCache();
   await prepareAudio();
-  mesh = _pickMesh();
+  mesh = MeshBridge();
 
   final state = api.state;
   final router = RipploRouter();

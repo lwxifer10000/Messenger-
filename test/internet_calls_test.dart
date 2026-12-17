@@ -117,7 +117,7 @@ final _hdFrame = Uint8List.fromList([
   ...img.encodeJpg(img.decodePng(fixturePng(1280, 720))!, quality: 55),
 ]);
 
-class _Camera implements CallCamera {
+class _Camera implements FrameCamera {
   int starts = 0;
   int stops = 0;
   int? quality;

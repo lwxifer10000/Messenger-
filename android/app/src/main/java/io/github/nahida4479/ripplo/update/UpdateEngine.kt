@@ -123,7 +123,14 @@ internal object UpdateEngine {
     private fun parse(j: JSONObject, build: Long?): Release? {
         val tag = j.getString("tag_name")
         if (build == null && !TAG.matcher(tag).find()) return null
-        val name = "Messenger-$tag.apk"
+        val notes = j.optString("body", "")
+        val suffix = if (build == null && notes.contains("<!-- messenger-abi -->")) {
+            val abi = Build.SUPPORTED_ABIS.firstOrNull {
+                it == "arm64-v8a" || it == "armeabi-v7a"
+            } ?: return null
+            "-$abi"
+        } else ""
+        val name = "Messenger-$tag$suffix.apk"
         val assets = j.getJSONArray("assets")
         var apkUrl: String? = null
         var digest: String? = null
@@ -134,11 +141,11 @@ internal object UpdateEngine {
                 digest = a.optString("digest", null)
             }
         }
-        apkUrl = ReleaseSource.resolve(tag, apkUrl, j.optString("body", ""))
+        apkUrl = ReleaseSource.resolve(tag, apkUrl, notes, suffix)
         val sha = if (digest != null && digest.startsWith("sha256:")) {
             digest.substring(7).lowercase(Locale.getDefault())
         } else {
-            fromNotes(j.optString("body", ""), name)
+            fromNotes(notes, name)
         }
         if (apkUrl == null || !apkUrl.startsWith("https://") || sha == null || !sha.matches(SHA256)) return null
         return Release(tag, apkUrl, sha, build ?: 0L)

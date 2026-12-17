@@ -14,6 +14,7 @@ import '../crypto/database_vault.dart';
 import '../translations.dart';
 import '../simplex/chat.dart';
 import '../simplex/rtc.dart';
+import 'ring_call.dart';
 import '../services/native_sms.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
 import '../mesh/mesh_packet.dart';
@@ -242,6 +243,28 @@ abstract class _Base {
 
     final Object alerts = mesh;
     calls = Calls(
+      ringConfig: (peer, node) {
+        final contact = contactOf(peer);
+        if (contact == null || !canCall(contact) || contact.ik == null ||
+            contact.conflict || internet.radioOnly) {
+          return null;
+        }
+        final other = unb64(contact.ik!);
+        if (other.length != 33 || deriveIds(other).ripploId != peer) return null;
+        final route = callLink(peer, node);
+        if (route != null) {
+          if (!isCallWifi(route.medium)) return null;
+          return RingConfig(me.ik, other, lan: true);
+        }
+        // MQTT consent alone must never expose an IP address. Internet ICE
+        // uses the contact's explicitly configured direct or TURN-only mode.
+        final config = rtc.options(peer);
+        if (config == null || !rtc.allowed(peer) ||
+            (!rtc.connected && !internet.callReady(peer))) {
+          return null;
+        }
+        return RingConfig(me.ik, other, lan: false, turn: config.values);
+      },
       beforeMedia: (peer, id) => rtc._wait(peer, id),
       network: () => internet.path.name,
       allowWifiHandover: (peer) => rtc._allowsWifi(peer),

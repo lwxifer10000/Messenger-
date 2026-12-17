@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:opus_dart/opus_dart.dart';
-import 'package:opus_flutter/opus_flutter.dart' as opus_flutter;
+import 'package:opus_flutter_android/opus_flutter_android.dart';
 
 import '../util/byte_encoding.dart' show random, hex;
 
@@ -181,7 +181,7 @@ OpusCodecs? opusCodecsFor(DynamicLibrary lib) {
 Future<bool> prepareAudio([DynamicLibrary? lib]) async {
   if (_loaded != null) return true;
   try {
-    final l = lib ?? (await opus_flutter.load() as DynamicLibrary);
+    final l = lib ?? (await OpusFlutterAndroid().load() as DynamicLibrary);
     _loaded = opusCodecsFor(l);
   } catch (_) {
     _loaded = null;
@@ -189,7 +189,7 @@ Future<bool> prepareAudio([DynamicLibrary? lib]) async {
   return _loaded != null;
 }
 
-bool audioSupported() => _loaded != null && !Platform.isLinux;
+bool audioSupported() => _loaded != null && Platform.isAndroid;
 
 class MethodChannelCallAudio implements CallAudioBackend {
   MethodChannelCallAudio({MethodChannel? methods, EventChannel? events})

@@ -1,10 +1,26 @@
-# Messenger 0.66.57
+# Messenger 0.66.58
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Versiune Android de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.57) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.58) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Pe Android ARM64, textele pot trece automat prin internet când legăturile locale nu livrează. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
+
+[APK pentru ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.58/Messenger-v0.66.58-arm64-v8a.apk) · [APK pentru ARM pe 32 de biți](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.58/Messenger-v0.66.58-armeabi-v7a.apk) · [Instalare și apeluri](VERSIUNE-0.66.58.md)
+
+## Apeluri RingRTC în 0.66.58
+
+Instalează manual această versiune pe ambele dispozitive. Pe același Wi-Fi, Messenger poate stabili un apel local fără internet. Pe internet, SimpleX sau MQTT pot transmite invitația, iar RingRTC preia sunetul și imaginea direct sau prin TURN. Nu este necesar un cont Signal. Limita actuală este HD 720p la 30 FPS. În lipsa unei legături RingRTC, apelul poate continua doar cu sunet.
+
+<p>
+<img src="docs/ringrtc-0.66.58-wifi.png" width="250" alt="Apel prin Wi-Fi pe telefon">
+<img src="docs/ringrtc-0.66.58-mobile.png" width="250" alt="Previzualizare în prim-plan pe date mobile">
+</p>
+<img src="docs/ringrtc-0.66.58-tablet.png" width="510" alt="Apel pe tabletă în orientare orizontală">
+
+[Verificări și limite](AUDIT-0.66.58.md) · [RingRTC 2.78.2](https://github.com/signalapp/ringrtc/tree/v2.78.2)
+
+## Mesaje și setări
 
 > **Recomandăm un telefon secundar.** Poți pierde MMS-uri incompatibile. Dacă depinzi de MMS sau RCS, păstrează aplicația implicită actuală. Transferurile MMS pot fi taxate.
 
@@ -42,13 +58,16 @@ Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatib
 
 APK-ul este semnat cu o cheie de test. Fă o copie de siguranță înainte de instalare. Scripturile GitHub Actions moștenite sunt arhivate în [docs/workflows-upstream](docs/workflows-upstream) pentru a evita declanșarea publicării automate a proiectului original.
 
-[Descarcă APK-ul 0.66.57](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.57/Messenger-v0.66.57.apk) · [Ghidul versiunii](VERSIUNE-0.66.57.md)
 
 Vezi [editorul de canale și confirmările](VERSIUNE-0.65.1.md), [opțiunile de chat, telemetrie și USB](VERSIUNE-0.65.0.md) și [noutățile Meshtastic și verificările versiunii 0.64.3](VERSIUNE-0.64.3.md).
 
 Vezi [ghidul versiunii 0.64.2 și limitele funcțiilor](VERSIUNE-0.64.2.md).
 
 Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/Nahida4479/Ripplo/releases/tag/v0.64.0), commit `6bec185b90b9ccffbbca88b218f37b265bbd92eb`, distribuită sub [GNU AGPLv3](LICENSE). Modificările din 16 decembrie 2026 includ numele, traducerea română, identificatorul Android, eliminarea variantei Google Play și separarea pachetelor de actualizare. Autorii și istoricul proiectului original sunt indicați în [documentația originală](README.upstream.md).
+
+## Istoricul versiunilor
+
+Informațiile de mai jos descriu versiunile anterioare. Începând cu 0.66.58, RingRTC înlocuiește vechiul motor video și aplicația necesită Android 12 sau mai nou.
 
 ## Apeluri video pe Wi-Fi și date mobile în 0.66.57
 
@@ -342,14 +361,14 @@ Proiectul folosește Flutter 3.50.1, JDK 21, Android SDK 36 și NDK compatibil c
 ```sh
 flutter pub get
 TZ=Europe/Warsaw flutter test
-flutter build apk --release --flavor full
+flutter build apk --release --flavor full --target-platform android-arm,android-arm64 --split-per-abi
 ```
 
 Pentru o distribuție proprie configurează semnarea prin variabilele din `android/app/build.gradle`. Folosește aceeași cheie privată pentru actualizările viitoare. Nu include cheia în arhiva surselor. Pentru un fork modifică depozitul de actualizări în `lib/services/app_updater.dart`, `UpdateEngine.kt` și `ReleaseSource.java`. Formatul metadatelor este descris în [ghidul versiunii 0.64.4](VERSIUNE-0.64.4.md).
 
 ## APK de test
 
-Pentru a evita acceptarea licenței SDK Android în mediul de lucru, APK-ul de test combină codul Flutter compilat local pentru ARMv7, ARM64 și x86-64 cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetele 0.66.58 combină codul Flutter compilat local pentru ARMv7 și ARM64 cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

@@ -71,10 +71,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private fun factory(): PeerConnectionFactory {
         factory?.let { return it }
-        PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(context)
-                .setEnableInternalTracer(false).createInitializationOptions()
-        )
+        RingRuntime.initialize(context)
         return PeerConnectionFactory.builder().createPeerConnectionFactory().also { factory = it }
     }
 

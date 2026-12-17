@@ -181,12 +181,22 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (!MobileDevice.supported(packageManager::hasSystemFeature)) {
+            super.onCreate(savedInstanceState)
+            val ro = resources.configuration.locales[0].language == "ro"
+            val requirement = if (ro) "Messenger necesită un telefon sau o tabletă cu Android 12 sau mai nou."
+                else "Messenger requires a phone or tablet with Android 12 or later."
+            android.widget.Toast.makeText(this, requirement, android.widget.Toast.LENGTH_LONG).show()
+            finishAndRemoveTask()
+            return
+        }
         current = WeakReference(this)
         showOverLock(intent)
         super.onCreate(savedInstanceState)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        if (!MobileDevice.supported(packageManager::hasSystemFeature)) return
         val host = retained
         if (host != null && host.engine === flutterEngine) {
             retained = null

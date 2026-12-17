@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -322,8 +321,7 @@ const Curve kSwitchCurve = kMotionCurve;
 Duration motion(BuildContext context, Duration d) =>
     MediaQuery.disableAnimationsOf(context) ? Duration.zero : d;
 
-String get kMonoFamily =>
-    defaultTargetPlatform == TargetPlatform.iOS ? 'Menlo' : 'monospace';
+String get kMonoFamily => 'monospace';
 
 class RipploText {
   static const TextLeadingDistribution _even = TextLeadingDistribution.even;

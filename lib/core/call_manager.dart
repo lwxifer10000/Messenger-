@@ -11,6 +11,7 @@ import '../util/js_compat.dart' as js;
 import 'call_audio_engine.dart';
 import 'app_state.dart';
 import 'call_video.dart';
+import 'ring_call.dart';
 
 const _defaultTiming = <String, int>{
   'ring': 45000,
@@ -63,8 +64,9 @@ class _Call {
   int videoSeq = 0;
   bool videoCapable = false;
   bool hd = false;
-  bool avc = false;
-  bool adaptiveFps = false;
+  bool ringCapable = false;
+  RingCall? ring;
+  bool get nativeMedia => ring?.connected == true && !ring!.closed;
   CallVideo? video;
   bool reconnecting = false;
   int lost = 0;
@@ -114,10 +116,12 @@ class Calls {
     this.onFinished,
     this.path,
     this.network,
+    this.ringConfig,
     Map<String, int> timing = const {},
   }) : _t = {..._defaultTiming, ...timing};
 
   final String Function()? network;
+  final RingConfig? Function(String peer, String? node)? ringConfig;
   final RipploState state;
   final Future<bool> Function(String peer, Map<String, Object?> body) signal;
   final bool Function(String peer, Uint8List packet, String? node) sendMedia;
@@ -163,6 +167,7 @@ class Calls {
     final c = _cur;
     if (c == null || !c.live || c.peer != peer || c.idB64 != id) return;
     c.discardPending();
+    c.ring?.fail();
     c.reconnecting = true;
     c.video?.suspendForHandover();
     _set({'reconnecting': true, 'repairRtc': true, 'warn': ''});
@@ -228,6 +233,7 @@ class Calls {
     c.live = false;
     c.discardPending();
     c.video?.close();
+    c.ring?.close();
     c.ringTimer?.cancel();
     c.watch?.cancel();
     if (tell != null) {
@@ -298,6 +304,19 @@ class Calls {
     if (state.call?.muted == true) c.audio!.setMuted(true);
     c.live = true;
     if (c.preferRelayUntil > 0) c.preferRelayUntil = js.now() + 6000;
+    if (c.ringCapable) {
+      final config = ringConfig?.call(c.peer, c.node);
+      if (config != null) {
+        c.ring = RingCall(
+          config: config,
+          token: c.idB64,
+          caller: c.role == 0,
+          send: (packet) => _sendVideo(c, packet, c.video?.generation ?? 0),
+          event: (name, value) => _ringEvent(c, name, value),
+        );
+      }
+      c.videoCapable = c.ring != null;
+    }
     if (c.videoCapable) {
       c.video = CallVideo(
         camera!,
@@ -305,8 +324,7 @@ class Calls {
         (image, token) => _sendVideo(c, image, token),
         () => _quality(c).level,
         hd: c.hd,
-        avc: c.avc,
-        adaptiveFps: c.adaptiveFps,
+        ring: c.ring,
         checkPath: checkVideoPath == null
             ? null
             : () {
@@ -338,12 +356,52 @@ class Calls {
       if (c.wifiHandover) 'wifiHandover': true,
     });
     _adapt(c);
+    if (c.ring != null) unawaited(c.ring!.start());
     js.fire(speaker());
     c.watch = Timer.periodic(const Duration(seconds: 1), (_) => _tick(c));
   }
 
+  void _ringEvent(_Call c, String name, Object? data) {
+    if (!identical(c, _cur) || !c.live || c.done) return;
+    switch (name) {
+      case 'connected':
+        c.lastRx = js.now();
+        c.reconnecting = false;
+        c.discardPending();
+        c.video?.ringConnected();
+        _set({
+          'ringRtc': true,
+          'warn': '',
+          'reconnecting': false,
+          'stats': null,
+        });
+      case 'frame':
+        if (data is Map) c.video?.ringFrame(data);
+      case 'remoteOff':
+        c.video?.ringRemoteOff();
+      case 'cameraOff':
+        c.video?.stop();
+      case 'reconnecting':
+        _set({'reconnecting': data == true});
+      case 'failed':
+        c.video?.close();
+        c.video = null;
+        c.videoCapable = false;
+        c.lastFrames = -1;
+        c.stalledTicks = c.zeroTicks = 0;
+        _set({
+          'ringRtc': false,
+          'videoCapable': false,
+          'cameraPending': false,
+          'cameraOn': false,
+          'videoProblem': 'callRingUnavailable',
+          'reconnecting': false,
+        });
+    }
+  }
+
   Future<void> _sendFrames(_Call c, List<Uint8List> frames) async {
-    if (!identical(_cur, c) || c.done || !c.live) return;
+    if (!identical(_cur, c) || c.done || !c.live || c.nativeMedia) return;
     if (!hasNeighbor(c.peer, c.node)) return;
     final generation = c.muteGeneration;
     final packet = await sealFrame(
@@ -353,7 +411,7 @@ class Calls {
       c.seq++,
       packFrames(frames),
     );
-    if (c.live && generation == c.muteGeneration) {
+    if (c.live && !c.nativeMedia && generation == c.muteGeneration) {
       sendMedia(c.peer, packet, c.node);
     }
   }
@@ -368,7 +426,10 @@ class Calls {
       c.videoSeq++,
       image,
     );
-    if (!c.live || c.video?.generation != token || _quality(c).level == 0) {
+    final control = image.isNotEmpty && image.first == ringTag;
+    if (!c.live ||
+        (!control &&
+            (c.video?.generation != token || _quality(c).level == 0))) {
       return false;
     }
     final packet = concat([
@@ -464,6 +525,23 @@ class Calls {
   void _tick(_Call c) {
     if (!c.live) return;
     final now = js.now();
+    final ring = c.ring;
+    if (ring != null && !ring.closed) {
+      final config = ringConfig?.call(c.peer, c.node);
+      if (config == null ||
+          config.lan != ring.config.lan ||
+          config.turn['server'] != ring.config.turn['server']) {
+        ring.fail();
+      } else {
+        ring.tick();
+      }
+    }
+    if (c.nativeMedia) {
+      c.video?.tick(3);
+      if (state.call?['speaker'] != null) js.fire(speaker());
+      _set({'videoLevel': 3, 'callMedium': path?.call(c.peer, c.node)?.medium});
+      return;
+    }
     final silence = now - c.lastRx;
     final repairing =
         silence < _t['recovery']! &&
@@ -589,10 +667,8 @@ class Calls {
         't': 'call',
         'k': 'offer',
         if (c.wifiHandover) 'wifiRtc': 1,
-        if (camera != null) 'video': 1,
-        if (camera != null) 'hd': 1,
-        if (camera is AndroidCallCamera) 'avc': 1,
-        if (camera is AndroidCallCamera) 'adaptiveFps': 1,
+        if (camera is FrameCamera) ...{'video': 1, 'hd': 1},
+        if (camera is AndroidCallCamera && ringConfig != null) 'ringRtc': 1,
         'id': c.idB64,
         'key': b64(raw),
         'ts': js.now(),
@@ -631,10 +707,12 @@ class Calls {
     final c = _Call(f, 1, id);
     c.wifiHandover = !viaRelay && msg['wifiRtc'] == 1 && _offerHandover(f);
     if (viaRelay) c.preferRelayUntil = js.now() + 60000;
-    c.videoCapable = camera != null && msg['video'] == 1;
+    c.ringCapable =
+        camera is AndroidCallCamera &&
+        ringConfig != null &&
+        msg['ringRtc'] == 1;
+    c.videoCapable = camera is FrameCamera && msg['video'] == 1;
     c.hd = c.videoCapable && msg['hd'] == 1;
-    c.avc = c.hd && camera is AndroidCallCamera && msg['avc'] == 1;
-    c.adaptiveFps = c.avc && msg['adaptiveFps'] == 1;
     _cur = c;
     state.call = {
       'peer': f,
@@ -675,10 +753,12 @@ class Calls {
           msg['wifiRtc'] == 1 &&
           allowWifiHandover?.call(f) == true;
       if (viaRelay) c.preferRelayUntil = js.now() + 6000;
-      c.videoCapable = camera != null && msg['video'] == 1;
+      c.ringCapable =
+          camera is AndroidCallCamera &&
+          ringConfig != null &&
+          msg['ringRtc'] == 1;
+      c.videoCapable = camera is FrameCamera && msg['video'] == 1;
       c.hd = c.videoCapable && msg['hd'] == 1;
-      c.avc = c.hd && camera is AndroidCallCamera && msg['avc'] == 1;
-      c.adaptiveFps = c.avc && msg['adaptiveFps'] == 1;
       await _begin(c);
     } else if (k == 'decline') {
       _finish(c, msg['r'] == 'busy' ? 'busy' : 'declined', null);
@@ -710,8 +790,7 @@ class Calls {
         'id': c.idB64,
         if (c.videoCapable) 'video': 1,
         if (c.hd) 'hd': 1,
-        if (c.avc) 'avc': 1,
-        if (c.adaptiveFps) 'adaptiveFps': 1,
+        if (c.ringCapable) 'ringRtc': 1,
       }),
     );
     await _begin(c);
@@ -750,6 +829,13 @@ class Calls {
           Uint8List.sublistView(bytes, 1),
         );
         if (c.live && active?.call() != false) {
+          if (image.plain.isNotEmpty && image.plain.first == ringTag) {
+            if (c.ring?.receive(image.seq, image.plain) == true) {
+              if (c.nativeMedia) c.lastRx = js.now();
+              onVideo?.call();
+            }
+            return;
+          }
           if (c.video?.receive(image.seq, image.plain) == true) {
             onVideo?.call();
           }
@@ -757,6 +843,7 @@ class Calls {
       } catch (_) {}
       return;
     }
+    if (c.nativeMedia) return;
     ({int seq, Uint8List plain}) opened;
     try {
       opened = await openFrame(c.key!, c.id, 1 - c.role, bytes);

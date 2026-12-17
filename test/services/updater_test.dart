@@ -1,3 +1,5 @@
+import 'dart:ffi' show Abi;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/mesh/native_mesh_bridge.dart';
@@ -37,11 +39,16 @@ void main() {
   late bool online;
   late int clock;
 
-  Updater make({bool native = true, String version = '1.0.0'}) => Updater(
+  Updater make({
+    bool native = true,
+    String version = '1.0.0',
+    Abi abi = Abi.androidArm64,
+  }) => Updater(
     mesh: mesh,
     state: state,
     ui: ui,
     native: native,
+    abi: () => abi,
     getJson: (url, {maxAge}) async {
       final result = respond(url);
       return url.contains('?per_page') && result is Map ? [result] : result;
@@ -197,6 +204,43 @@ void main() {
     'assets': [],
     'prerelease': true,
   };
+
+  test('each Android CPU verifies and installs only its own APK', () async {
+    const cpus = {Abi.androidArm64: 'arm64-v8a', Abi.androidArm: 'armeabi-v7a'};
+    final notes = StringBuffer('<!-- messenger-abi -->\n');
+    final sums = <String, String>{};
+    for (final cpu in cpus.values) {
+      final url = raw.replaceFirst('.apk', '-$cpu.apk');
+      final sum = ('${sums.length + 1}' * 64);
+      sums[cpu] = sum;
+      notes.writeln('[APK]($url)\n$sum  Messenger-v1.2.3-$cpu.apk');
+    }
+    respond = (_) => {
+      ...branchRelease(),
+      'body': notes.toString(),
+      'prerelease': false,
+    };
+    for (final item in cpus.entries) {
+      final updater = make(abi: item.key);
+      await updater.checkUpdate();
+      await updater.install();
+      final url = raw.replaceFirst('.apk', '-${item.value}.apk');
+      expect(mesh.installs.last, (url, sums[item.value], true));
+      mesh.hash = sums[item.value]!;
+      await make(abi: item.key, version: '1.2.3').checkIntegrity();
+      expect(state.integrity.status, 'ok');
+    }
+    await make(abi: Abi.androidX64).checkUpdate();
+    expect(state.update.apkUrl, isNull);
+    expect(
+      validInstall(raw.replaceFirst('.apk', '-arm64-v8a.apk?other'), hex),
+      isFalse,
+    );
+    expect(
+      validInstall(raw.replaceFirst('.apk', '-../../file.apk'), hex),
+      isFalse,
+    );
+  });
 
   test(
     'test versions offer the single APK, stable installs ignore previews',

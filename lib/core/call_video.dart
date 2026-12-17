@@ -5,12 +5,32 @@ import 'package:flutter/services.dart';
 
 import '../util/js_compat.dart' as js;
 import 'video_stability.dart';
-import 'call_avc.dart';
+import 'ring_call.dart';
+
+const _texture = 247;
+
+/// A local reference, never accepted as a wire format.
+Uint8List textureFrame(int id, int level, int turns, {int applied = 0}) {
+  final b = Uint8List(applied == 0 ? 11 : 12)
+    ..[0] = _texture
+    ..[1] = level
+    ..[2] = turns;
+  ByteData.sublistView(b).setUint64(3, id);
+  if (applied != 0) b[11] = applied;
+  return b;
+}
+
+bool isTexture(Uint8List? bytes) =>
+    bytes != null &&
+    (bytes.length == 11 || bytes.length == 12) &&
+    bytes.first == _texture;
+
+int surfaceTurns(Uint8List bytes) => bytes.length == 12 ? bytes[11] : 0;
 
 const videoTag = 4;
 // Single-byte controls inside the existing authenticated video envelope.
 // Unknown controls are ignored by older receivers.
-const _noVideo = 254, _readyForVideo = 253, _needKey = 250;
+const _noVideo = 254, _readyForVideo = 253;
 typedef CallPath = ({String medium, int kbps, int rttMs});
 
 bool isInternetCall(CallPath? path) =>
@@ -121,6 +141,11 @@ int relayJpegTarget(int level, int kbps, int rttMs) {
 
 abstract interface class CallCamera {
   Future<bool> permission();
+}
+
+// Injected frame sources are confined to the desktop transport simulator.
+// The Android permission adapter has no start, frame, or encoder API.
+abstract interface class FrameCamera implements CallCamera {
   Future<void> start(bool front, {required bool hd});
   Future<Uint8List?> next(int level);
   Future<void> stop();
@@ -163,10 +188,6 @@ class AndroidCallCamera implements CallCamera {
   Future<bool> permission() async =>
       await _channel.invokeMethod<bool>('permission') == true;
 
-  @override
-  Future<void> start(bool front, {required bool hd}) =>
-      _channel.invokeMethod<void>('start', {'front': front, 'hd': hd});
-
   // Keep the encrypted bytes binary across Flutter's platform boundary.
   static Future<bool> transmit(String node, Uint8List bytes) async {
     try {
@@ -179,19 +200,6 @@ class AndroidCallCamera implements CallCamera {
       return false;
     }
   }
-
-  @override
-  Future<Uint8List?> next(int level) =>
-      _channel.invokeMethod<Uint8List>('frame', level);
-
-  Future<Uint8List?> nextPaced(int level, int targetBytes) =>
-      _channel.invokeMethod<Uint8List>('frame', {
-        'level': level,
-        'targetBytes': targetBytes,
-      });
-
-  @override
-  Future<void> stop() => _channel.invokeMethod<void>('stop');
 }
 
 // A rotation byte and a single JPEG. A separate encrypted marker ends the stream.
@@ -216,80 +224,12 @@ class CallVideo {
     this.rttMs,
     this.waitForHandover,
     this.checkPath,
-    this.avc = false,
-    this.adaptiveFps = false,
+    this.ring,
     this.medium,
-  }) {
-    if (avc) {
-      avcMask(rates: adaptiveFps).then((mask) {
-        if (!_closed) _player.mask = mask;
-      });
-    }
-  }
+  });
 
+  final RingCall? ring;
   final String Function()? medium;
-  final bool avc;
-  final bool adaptiveFps;
-  int _limit = 30;
-  bool _checkingLimit = false, _busyWriter = false;
-  (int, int, bool)? _preparingFrom;
-  int _prepareId = 0;
-
-  (int, int, bool) get _mode =>
-      _preparingFrom ?? (_auto.level, _auto.rate, _auto.fastCapable);
-
-  void _cancelPreparation() {
-    _prepareId++;
-    _preparingFrom = null;
-  }
-
-  Future<void> _prepareUpgrade((int, int, bool) current) async {
-    final id = ++_prepareId;
-    _preparingFrom = current;
-    try {
-      // The old capture loop continues delivering frames during setup.
-      // Preparation is optional. No promotion may wait on it indefinitely.
-      await avcChannel
-          .invokeMethod<bool>('avcPrepare', {
-            'front': _front,
-            'level': _auto.level,
-            'fps': _auto.rate,
-            'fast': _auto.rate >= 30 && _auto.fastCapable,
-          })
-          .timeout(const Duration(milliseconds: 240));
-    } catch (_) {
-      // The regular avcStart path also works with a single hardware encoder.
-    } finally {
-      if (id == _prepareId) _preparingFrom = null;
-    }
-  }
-
-  Future<void> _checkLimit() async {
-    if (_checkingLimit) return;
-    _checkingLimit = true;
-    try {
-      final result = await avcChannel.invokeMethod<int>('avcLimit', {});
-      if (!_closed) {
-        _limit = result == 60
-            ? 60
-            : result == 24
-            ? 24
-            : 30;
-      }
-    } catch (_) {
-      _limit = 30;
-    } finally {
-      _checkingLimit = false;
-    }
-  }
-
-  bool get _useSurface {
-    if (!avc || _mode.$2 == 0 || _withholdVideo) return false;
-    // Let the feedback controller switch directly between HD and SD.
-    // A single SD path reading must not tear down AVC between fragments.
-    return captureLevel >= (adaptiveFps ? 2 : 3);
-  }
-
   // The Android texture refreshes itself. Rebuild Flutter only for a new
   // surface, geometry or orientation, not on every high-rate picture.
   void _present(ValueNotifier<Uint8List?> target, Uint8List frame) {
@@ -305,37 +245,45 @@ class CallVideo {
     target.value = frame;
   }
 
-  final _auto = AvcAdaptation();
-  int _frameId = 0;
-  int? _lastKeyRequest, _lastSync;
-
-  void _askForKey() {
-    if (_closed || _audioOnly || level == 0) return;
-    final now = js.now();
-    final last = _lastKeyRequest;
-    if (last != null && now >= last && now - last < 500) return;
-    _lastKeyRequest = now;
-    js.fire(send(Uint8List.fromList([_needKey]), generation));
+  void ringConnected() {
+    if (_closed || _audioOnly) return;
+    if (_requested && !_enabled) js.fire(_open(generation));
   }
 
-  void _requestSync() {
-    if (!_enabled || !_useSurface || _closed || _audioOnly) return;
-    final now = js.now();
-    final last = _lastSync;
-    if (last != null && now >= last && now - last < 300) return;
-    _lastSync = now;
-    unawaited(avcChannel.invokeMethod<void>('avcSync', {}).catchError((_) {}));
+  void ringFrame(Map data) {
+    if (_closed || _audioOnly || ring?.connected != true || ring!.closed) {
+      return;
+    }
+    final self = data['self'] == true;
+    if (self && (!_enabled || !_requested)) return;
+    final w = data['width'] as int, h = data['height'] as int;
+    final count = data['count'] as int;
+    final portrait = h > w;
+    final side = portrait ? w : h;
+    // EGL already rotated the pixels. Mark both source and applied turns.
+    final frame = textureFrame(
+      data['texture'] as int,
+      side >= 720 ? 3 : 2,
+      portrait ? 1 : 0,
+      applied: portrait ? 1 : 0,
+    );
+    if (self) {
+      _framesOut += count;
+      resolution.value = side >= 720 ? 'HD 720p' : '${side}p';
+      _present(local, frame);
+    } else {
+      _lastRx = js.now();
+      _framesIn += count;
+      _present(remote, frame);
+    }
   }
 
-  late final _player = AvcPlayer((bytes, count) {
-    if (_closed || _audioOnly || level == 0) return;
-    _lastRx = js.now();
-    _framesIn += count;
-    _present(remote, bytes);
-  }, needKey: _askForKey);
+  void ringRemoteOff() {
+    _framesIn = receivedFps = 0;
+    _clearRemote();
+  }
 
   void _clearRemote() {
-    if (avc) _player.clear();
     remote.value = null;
   }
 
@@ -354,8 +302,7 @@ class CallVideo {
   void toggleEconomy() {
     if (_closed) return;
     _economy = !_economy;
-    _cancelPreparation();
-    _auto.reset();
+    ring?.economy(_economy);
     update({'videoEconomy': _economy});
   }
 
@@ -460,8 +407,6 @@ class CallVideo {
     if (_closed) return;
     _clearRemote();
     if (!_enabled || _handover != null) return;
-    _cancelPreparation();
-    _auto.reset();
     _streamEpoch++;
     _handover = Completer<void>();
   }
@@ -484,57 +429,8 @@ class CallVideo {
       receivedFps = elapsed > 0 ? (_framesIn * 1000 / elapsed).round() : 0;
       _framesOut = _framesIn = 0;
       _sampleAt = now;
-      if (avc && !_closed && !_audioOnly && quality > 0) {
-        if (adaptiveFps && (_enabled || remote.value != null)) {
-          unawaited(_checkLimit());
-        }
-        if (_enabled) {
-          _cancelPreparation();
-          final previous = _mode;
-          final capture = captureLevel;
-          final surface = quality >= 2 && capture >= 2 && !_withholdVideo;
-          final keepHd =
-              previous.$1 >= 3 &&
-              previous.$2 != 0 &&
-              hd &&
-              pathLevel() == 3 &&
-              now >= _congestedUntil;
-          _auto.sample(
-            now: now,
-            sent: sentFps,
-            kbps: speed(),
-            rtt: rttMs?.call() ?? 0,
-            hd: surface && (quality == 3 && capture == 3 || keepHd),
-            sd: adaptiveFps && surface,
-            busy: _busyWriter,
-            limit: adaptiveFps ? _limit : 24,
-            route: medium?.call() ?? '',
-          );
-          if (_auto.rate != 0 &&
-              (previous.$2 == 0 || _auto.level > previous.$1)) {
-            unawaited(_prepareUpgrade(previous));
-          }
-          _busyWriter = false;
-        }
-        // Only reveal video capabilities to the authenticated caller
-        // while actually receiving their camera.
-        if (now - _lastRx < 3000 && _lastRx != 0) {
-          final mask = limitedProfiles(_player.mask, adaptiveFps ? _limit : 24);
-          js.fire(
-            send(
-              Uint8List.fromList([
-                avcReport,
-                mask & 255,
-                receivedFps.clamp(0, 90),
-                if (adaptiveFps) ...[(mask >> 8) & 255, mask >> 16],
-              ]),
-              generation,
-            ),
-          );
-        }
-      }
     }
-    level = quality;
+    level = ring?.connected == true && ring?.closed == false ? 3 : quality;
     if (level > 0) _releaseHandover();
     if (level == 0 && _handover == null) _probe(now);
     if (_waitingForPath != null) {
@@ -545,7 +441,7 @@ class CallVideo {
       } else if (!_localLink) {
         stop(problem: _routeError);
       }
-    } else if (level == 0 && _requested && _handover == null) {
+    } else if (level == 0 && _requested && _handover == null && ring == null) {
       stop(problem: _routeError);
     }
     if (level == 0 || js.now() - _lastRx >= 3000) _clearRemote();
@@ -553,36 +449,19 @@ class CallVideo {
 
   bool receive(int seq, Uint8List plain) {
     if (_closed) return false;
-    if (avc &&
-        plain.length == (adaptiveFps ? 5 : 3) &&
-        plain.first == avcReport) {
-      final mask =
-          plain[1] | (adaptiveFps ? (plain[3] << 8) | (plain[4] << 16) : 0);
-      _auto.report(seq, mask, plain[2], js.now());
-      return false;
-    }
     if (seq <= _lastSeq) return false;
-    if (avc && plain.isNotEmpty && plain.first == avcPart) {
-      if (_audioOnly || level == 0 || pathLevel() == 0) return false;
-      final complete = _player.accept(seq, plain);
-      if (complete == null) return false;
-      _lastSeq = complete;
-      return true;
-    }
     if (plain.length == 1 && plain.first == 255) {
       _clearRemote();
     } else if (plain.length == 1 && plain.first == _noVideo) {
+      if (ring != null && _enabled) stop();
       _clearRemote();
       _peerHold
         ..reset()
         ..start();
     } else if (plain.length == 1 && plain.first == _readyForVideo) {
       _peerHold.stop();
-    } else if (avc && plain.length == 1 && plain.first == _needKey) {
-      _requestSync();
-    } else if (isVideoImage(plain)) {
+    } else if (camera is FrameCamera && isVideoImage(plain)) {
       if (!_audioOnly && level > 0 && pathLevel() > 0) {
-        if (avc) _player.clear();
         _framesIn++;
         remote.value = plain;
         _lastRx = js.now();
@@ -609,103 +488,15 @@ class CallVideo {
     js.fire(_start());
   }
 
-  // Camera2 owns the frame clock in surface mode. Never send dependent
-  // pictures after a refused part. Await the next IDR instead.
-  Future<void> _highVideo(int token, int epoch, int tier) async {
-    var rate = _mode.$2;
-    final fastSession = rate >= 30 && _mode.$3;
-    bool active() =>
-        token == generation &&
-        epoch == _streamEpoch &&
-        _useSurface &&
-        _mode.$1 == tier &&
-        (_mode.$2 == 24) == (rate == 24);
-    // Finish the last in-flight picture before a promotion. Never extend
-    // a downgrade, stop, camera switch, hold or network handover.
-    bool canFinish() =>
-        active() ||
-        token == generation &&
-            epoch == _streamEpoch &&
-            _useSurface &&
-            _mode.$1 > tier;
-    // Android transfers the active lens to the encoder. Keep the last
-    // picture visible until its replacement has actually been sent.
-    try {
-      if (!active()) return;
-      final texture = await avcChannel.invokeMethod<int>('avcStart', {
-        'level': tier,
-        'front': _front,
-        'fps': rate,
-        'fast': fastSession,
-      });
-      if (texture == null) throw StateError('camera');
-      var needKey = true;
-      while (active()) {
-        if (rate != _mode.$2) {
-          if (!fastSession) break;
-          final next = _mode.$2;
-          if (await avcChannel.invokeMethod<bool>('avcRate', {'fps': next}) !=
-              true) {
-            throw StateError('camera rate');
-          }
-          if (!active()) break;
-          rate = next;
-        }
-        final bytes = await avcChannel
-            .invokeMethod<Uint8List>('avcFrame', {})
-            .timeout(const Duration(milliseconds: 2200));
-        if (!canFinish()) break;
-        if (bytes == null || bytes.length < 3) throw StateError('encoder');
-        final id = ++_frameId;
-        if (needKey && bytes[1] == 0) continue;
-        var accepted = false;
-        for (final part in avcParts(bytes, tier, id, fps: rate)) {
-          if (!canFinish()) return;
-          if (part[8] != 0) {
-            // Let the previous fragment leave the bounded transport queue.
-            await Future<void>.delayed(
-              Duration(
-                milliseconds: (448000 / speed().clamp(8000, 96000))
-                    .ceil()
-                    .clamp(4, 18),
-              ),
-            );
-            if (!canFinish()) return;
-          }
-          accepted = await send(part, token);
-          if (!accepted) break;
-        }
-        if (!canFinish()) return;
-        needKey = !accepted;
-        if (!accepted) {
-          _busyWriter = true;
-          // A failed fragment invalidates the dependent frames. Do not wait
-          // a full GOP for a new sync picture after a transient queue stall.
-          _requestSync();
-        }
-        if (accepted) {
-          _framesOut++;
-          resolution.value = avcLabels[tier];
-          _present(local, textureFrame(texture, tier, bytes.first));
-        }
-      }
-    } catch (_) {
-      if (active()) _auto.failed(tier, rate, fastSession: fastSession);
-    } finally {
-      if (token == generation && !_useSurface) {
-        await avcChannel.invokeMethod<void>('avcStop', {});
-        if (token == generation && !_useSurface) {
-          await camera.start(_front, hd: hd);
-        }
-      }
-    }
-  }
-
   Future<void> _start() async {
     if (_closed || _audioOnly) return;
     final token = ++generation;
     _requested = true;
-    if (level == 0 || pathLevel() == 0) {
+    if (ring != null && !ring!.connected) {
+      update({'cameraPending': true, 'videoProblem': 'callRingConnecting'});
+      return;
+    }
+    if (ring == null && (level == 0 || pathLevel() == 0)) {
       if (!_localLink || checkPath == null) {
         stop(problem: _routeError);
         return;
@@ -733,18 +524,23 @@ class CallVideo {
         stop(problem: 'callVideoPermission');
         return;
       }
-      if (pathLevel() == 0) {
+      if (ring == null && pathLevel() == 0) {
         stop(problem: _routeError);
         return;
       }
       _enabled = true;
-      if (avc) {
-        _auto.reset();
-        final mask = await avcMask(front: _front, rates: adaptiveFps);
+      final source = camera;
+      if (source is! FrameCamera) {
+        final ok = await ring?.camera(true, _front);
         if (token != generation) return;
-        _auto.available = mask;
+        if (ok != true) {
+          stop(problem: 'callVideoError');
+          return;
+        }
+        update({'cameraOn': true, 'cameraPending': false});
+        return;
       }
-      await camera.start(_front, hd: hd);
+      await source.start(_front, hd: hd);
       if (token != generation) return;
       update({'cameraOn': true, 'cameraPending': false});
       final clock = Stopwatch()..start();
@@ -768,32 +564,7 @@ class CallVideo {
           stop(problem: _routeError);
           return;
         }
-        if (_useSurface) {
-          await _highVideo(token, epoch, _mode.$1);
-          nextFrame = clock.elapsedMilliseconds;
-          continue;
-        }
-        final source = camera;
-        var target = 0;
-        if (source is AndroidCallCamera) {
-          final kbps = speed();
-          if (internet?.call() != null) {
-            target = relayJpegTarget(
-              quality,
-              _economy ? kbps.clamp(1, 600) : kbps,
-              rttMs?.call() ?? 0,
-            );
-          } else if (quality == 1 && kbps > 0 && kbps < 600) {
-            target = (200 * kbps * 0.55 / 8).floor().clamp(3000, 8000);
-          } else if (quality == 3 && kbps >= 8000 && kbps < 12000) {
-            // Aim for 15 fps at the lower end of local HD. Faster Wi-Fi
-            // keeps the full camera quality range and frame-size pacing.
-            target = (67 * kbps * 0.55 / 8).floor() - 70;
-          }
-        }
-        final request = source is AndroidCallCamera && target > 0
-            ? source.nextPaced(quality, target)
-            : source.next(quality);
+        final request = source.next(quality);
         final frame = await request.timeout(const Duration(seconds: 5));
         if (token != generation) return;
         if (epoch != _streamEpoch) continue;
@@ -834,7 +605,6 @@ class CallVideo {
             : interval;
         // Pace against a monotonic deadline. Never send a burst to make up
         // for a late camera frame or time spent waiting for the network.
-        if (_useSurface) continue;
         nextFrame += paced;
         final now = clock.elapsedMilliseconds;
         if (nextFrame < now) nextFrame = now;
@@ -850,9 +620,6 @@ class CallVideo {
     _waitingForPath?.cancel();
     _waitingForPath = null;
     _requested = false;
-    _cancelPreparation();
-    _auto.reset();
-    _busyWriter = false;
     _framesOut = sentFps = 0;
     generation++;
     _releaseHandover();
@@ -860,8 +627,13 @@ class CallVideo {
     resolution.value = null;
     if (_enabled) {
       _enabled = false;
-      js.fire(camera.stop());
-      if (!_closed) js.fire(send(Uint8List.fromList([255]), generation));
+      final source = camera;
+      if (source is FrameCamera) {
+        js.fire(source.stop());
+        if (!_closed) js.fire(send(Uint8List.fromList([255]), generation));
+      } else {
+        unawaited(ring?.camera(false, _front));
+      }
     }
     if (!_closed) {
       update({

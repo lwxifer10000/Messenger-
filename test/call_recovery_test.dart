@@ -10,7 +10,7 @@ import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/core/call_audio_engine.dart';
 import 'package:ripplo/core/call_manager.dart';
 import 'package:ripplo/core/call_video.dart';
-import 'package:ripplo/core/call_avc.dart';
+import 'package:ripplo/core/ring_call.dart';
 import 'package:ripplo/ui/components/call_overlay.dart';
 import 'package:ripplo/util/js_compat.dart' as js;
 
@@ -54,7 +54,7 @@ class _Voice implements CallAudio, AdaptiveAudio, LossConcealment {
 
 final _image = Uint8List.fromList([1, 255, 216, 7, 8, 255, 217]);
 
-class _Camera implements CallCamera {
+class _Camera implements FrameCamera {
   final starts = <bool>[];
   final hdStarts = <bool>[];
   final levels = <int>[];
@@ -86,11 +86,17 @@ const _slow = (medium: 'wifi-aware', kbps: 850, rttMs: 170);
 const _ble = (medium: 'ble', kbps: 130, rttMs: 120);
 
 class _Phone {
-  _Phone({bool video = true, bool repair = false, CallCamera? android}) {
+  _Phone({
+    bool video = true,
+    bool repair = false,
+    CallCamera? android,
+    RingConfig? config,
+  }) {
     calls = Calls(
       state: state,
       recoverRtc: repair ? (_, _, ms) => ms >= 2000 : null,
       camera: video ? android ?? camera : null,
+      ringConfig: config == null ? null : (_, _) => config,
       supported: () => true,
       newAudio: () async => voice,
       hasNeighbor: (_, _) => path != null,
@@ -376,37 +382,65 @@ void main() {
     await end(tester);
   });
 
-  for (final legacy in [true, false]) {
-    testWidgets('adaptive FPS requires two capable peers, legacy=$legacy', (
-      tester,
-    ) async {
-      final bridge = tester.binding.defaultBinaryMessenger;
-      bridge.setMockMethodCallHandler(
-        avcChannel,
-        (call) async => call.method == 'avcReceivers' ? 0x7c7c70 : 60,
+  testWidgets(
+    'Android only offers RingRTC and an older peer remains audio-only',
+    (tester) async {
+      a = _Phone(
+        android: AndroidCallCamera(),
+        config: RingConfig(Uint8List(33), Uint8List(33)..[0] = 1, lan: true),
       );
-      addTearDown(() => bridge.setMockMethodCallHandler(avcChannel, null));
-      a = _Phone(android: AndroidCallCamera())..path = _hd;
-      b = _Phone(android: AndroidCallCamera())..path = _hd;
-      await a.calls.start('b');
-      final offer = Map.of(a.signals.first);
-      expect(offer['adaptiveFps'], 1);
-      if (legacy) offer.remove('adaptiveFps');
-      await b.calls.onSignal('a', offer);
-      await b.calls.accept();
-      expect(b.signals.first['adaptiveFps'], legacy ? null : 1);
-      await a.calls.onSignal('b', b.signals.first);
-      expect(a.calls.video!.adaptiveFps, !legacy);
-      expect(b.calls.video!.adaptiveFps, !legacy);
-      expect(a.calls.video!.avc, isTrue);
-      // A legacy receiver must still be sent its original 3-byte report.
-      b.calls.video!.receive(1, _image);
-      await tick(tester);
-      expect(b.sent.single.length, legacy ? 33 : 35);
-      await a.calls.onMedia(b.sent.single, 'b');
+      await a.connect(b);
+      final offer = a.signals.first;
+      expect(offer['ringRtc'], 1);
+      for (final k in ['video', 'avc', 'adaptiveFps']) {
+        expect(offer.containsKey(k), false);
+      }
+      expect(a.calls.video, isNull);
+      expect(b.calls.video, isNull);
+      expect(a.state.call?.status, 'active');
       await end(tester);
-    });
-  }
+    },
+  );
+
+  testWidgets(
+    'RingRTC starts only after acceptance, respects permission and releases on hangup',
+    (tester) async {
+      const channel = MethodChannel('messenger/ringrtc');
+      const permission = MethodChannel('messenger/callVideo');
+      final bridge = tester.binding.defaultBinaryMessenger;
+      final methods = <String>[];
+      bridge.setMockMethodCallHandler(channel, (c) async {
+        methods.add(c.method);
+        return true;
+      });
+      bridge.setMockMethodCallHandler(permission, (c) async => false);
+      addTearDown(() {
+        bridge.setMockMethodCallHandler(channel, null);
+        bridge.setMockMethodCallHandler(permission, null);
+      });
+      a = _Phone(
+        android: AndroidCallCamera(),
+        config: RingConfig(Uint8List(33), Uint8List(33)..[0] = 2, lan: true),
+      );
+      await a.calls.start('b');
+      expect(methods, isEmpty);
+      final id = a.signals.single['id'];
+      await a.calls.onSignal('b', {'k': 'accept', 'ringRtc': 1, 'id': id});
+      await tester.pump();
+      expect(methods, ['start']);
+      final video = a.calls.video!;
+      await video.ring!.onNative(MethodCall('connected', {'token': id}));
+      expect(a.state.call?['ringRtc'], true);
+      video.toggle();
+      await tester.pump();
+      expect(a.state.call?['videoProblem'], 'callVideoPermission');
+      expect(methods, ['start']);
+      a.calls.hangup();
+      await tester.pump(const Duration(seconds: 1));
+      expect(methods, ['start', 'end']);
+      expect(await video.ring!.camera(true, true), false);
+    },
+  );
 
   Future<void> startPackets(
     WidgetTester tester, {
@@ -537,51 +571,6 @@ void main() {
     expect(relayJpegTarget(2, 0, 0), 0);
   });
 
-  testWidgets(
-    'the Android camera paces internet and moderate local HD separately',
-    (tester) async {
-      const channel = MethodChannel('messenger/callVideo');
-      final messenger = tester.binding.defaultBinaryMessenger;
-      final requests = <Object?>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'permission') return true;
-        if (call.method == 'frame') {
-          requests.add(call.arguments);
-          return _image;
-        }
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      String? route = 'mobile';
-      var budget = mqttFastBudget;
-      final camera = CallVideo(
-        AndroidCallCamera(),
-        (_) {},
-        (_, _) async => true,
-        () => 3,
-        hd: true,
-        speed: () => budget,
-        internet: () => route,
-        rttMs: () => 50,
-      );
-      camera.tick(3);
-      camera.toggle();
-      await tester.pump();
-      expect(requests.single, {
-        'level': 3,
-        'targetBytes': relayJpegTarget(3, mqttFastBudget, 50),
-      });
-      route = null;
-      await tester.pump(const Duration(milliseconds: 65));
-      expect(requests.last, 3);
-      budget = 8000;
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(requests.last, {'level': 3, 'targetBytes': 36780});
-      camera.close();
-      await tester.pump(const Duration(seconds: 6));
-    },
-  );
-
   testWidgets('live video rates fit the compact call details', (tester) async {
     a.path = b.path = (medium: 'mobile', kbps: 3200, rttMs: 65);
     await a.connect(b);
@@ -613,7 +602,10 @@ void main() {
     await tester.pump();
     await tester.tap(find.textContaining('48 kbps'));
     await tester.pump();
-    expect(find.textContaining('21 fps'), findsOneWidget);
+    expect(
+      find.textContaining(t('callVideoRates', {'in': 21, 'out': 0})),
+      findsOneWidget,
+    );
     expect(
       find.textContaining(t('callVoiceGaps', {'reordered': 3, 'missed': 1})),
       findsOneWidget,
@@ -673,121 +665,6 @@ void main() {
     expect(video.captureLevel, 1);
     await end(tester);
   });
-
-  for (final path in [_hd, (medium: 'mobile', kbps: 14400, rttMs: 42)]) {
-    testWidgets('remote FHD stays upright across tiers on ${path.medium}', (
-      tester,
-    ) async {
-      final bridge = tester.binding.defaultBinaryMessenger;
-      var applied = 0;
-      var delayed = false;
-      bridge.setMockMethodCallHandler(avcChannel, (call) async {
-        switch (call.method) {
-          case 'avcReceivers':
-            return 0x7c7c70;
-          case 'avcOpen':
-            return 33;
-          case 'avcDecode':
-            return delayed ? 0 : [1, call.arguments['turns'], applied];
-        }
-        return null;
-      });
-      addTearDown(() => bridge.setMockMethodCallHandler(avcChannel, null));
-      a = _Phone(android: AndroidCallCamera())..path = path;
-      b = _Phone(android: AndroidCallCamera())..path = path;
-      await a.connect(b);
-      final video = a.calls.video!;
-      await pumpScreen(
-        tester,
-        CallOverlay(
-          state: a.state,
-          video: video,
-          onKeepAwake: (_) {},
-          onRing: (_) {},
-        ),
-        theme: Brightness.dark,
-        settle: false,
-      );
-      await tester.pump();
-      var seq = 0;
-      Future<void> put(int tier, int orientation, {bool key = true}) async {
-        final bytes = Uint8List.fromList([orientation, key ? 1 : 0, 7, 9]);
-        final part = avcParts(bytes, tier, ++seq, fps: 30).single;
-        expect(video.receive(seq, part), isTrue);
-        await tester.pump();
-        await tester.pump();
-      }
-
-      void check(int turns) {
-        final texture = find.byType(Texture);
-        expect(tester.widget<Texture>(texture).textureId, 33);
-        final box = find
-            .ancestor(of: texture, matching: find.byType(RotatedBox))
-            .first;
-        expect(
-          (tester.widget<RotatedBox>(box).quarterTurns + applied) % 4,
-          turns,
-        );
-        final size = tester.getSize(box);
-        expect(size.aspectRatio, closeTo(turns.isOdd ? 9 / 16 : 16 / 9, 0.001));
-      }
-
-      await put(3, 3);
-      check(3);
-      final before = video.remote.value;
-      delayed = true;
-      await put(4, 3);
-      expect(video.remote.value, same(before));
-      check(3);
-      delayed = false;
-      applied = 3;
-      await put(4, 3, key: false);
-      check(3);
-      applied = 0;
-      for (final tier in [5, 6, 4, 3, 2, 4]) {
-        await put(tier, 3);
-        check(3);
-      }
-      await put(4, 0, key: false);
-      check(0);
-      await put(4, 1, key: false);
-      check(1);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await end(tester);
-    });
-  }
-
-  testWidgets(
-    'missing reference requests a bounded sync without opening the camera',
-    (tester) async {
-      final bridge = tester.binding.defaultBinaryMessenger;
-      bridge.setMockMethodCallHandler(
-        avcChannel,
-        (call) async => call.method == 'avcReceivers' ? 0x7c7c70 : null,
-      );
-      addTearDown(() => bridge.setMockMethodCallHandler(avcChannel, null));
-      a = _Phone(android: AndroidCallCamera())..path = _hd;
-      b = _Phone(android: AndroidCallCamera())..path = _hd;
-      await a.connect(b);
-      await tester.pump();
-      for (var seq = 1; seq <= 20; seq++) {
-        final part = avcParts(
-          Uint8List.fromList([3, 0, 9]),
-          4,
-          seq,
-          fps: 30,
-        ).single;
-        a.calls.video!.receive(seq, part);
-        await tester.pump();
-      }
-      expect(a.sent.length, 1);
-      await b.calls.onMedia(a.sent.single, 'a');
-      expect(b.state.call!['cameraOn'], isNot(true));
-      expect(b.calls.video!.local.value, isNull);
-      await end(tester);
-    },
-  );
 
   testWidgets('top right video status follows receive-only, route and FPS', (
     tester,
@@ -976,9 +853,8 @@ void main() {
       return false;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    await AndroidCallCamera().start(true, hd: true);
     expect(await AndroidCallCamera.transmit('node', packet), false);
-    expect(methods, ['start', 'sendVideo']);
+    expect(methods, ['sendVideo']);
   });
 
   testWidgets(

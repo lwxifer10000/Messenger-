@@ -35,6 +35,7 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
 import io.github.nahida4479.ripplo.calls.CallAudio
 import io.github.nahida4479.ripplo.calls.VideoCamera
+import io.github.nahida4479.ripplo.calls.RingHost
 import io.github.nahida4479.ripplo.calls.Ringer
 import io.github.nahida4479.ripplo.crypto.SignalCore
 import io.github.nahida4479.ripplo.crypto.SignalFileStore
@@ -104,6 +105,7 @@ class RipploMeshPlugin :
     private var callAudio: CallAudio? = null
     @Volatile private var voiceActive = false
     private var videoCamera: VideoCamera? = null
+    private var ringHost: RingHost? = null
 
     @Volatile
     private var sink: EventChannel.EventSink? = null
@@ -228,7 +230,10 @@ class RipploMeshPlugin :
         }
         ca.attach()
         callAudio = ca
-        videoCamera = VideoCamera(binding.binaryMessenger, binding.textureRegistry, engine::sendApp, engine::checkVideoPath) {
+        ringHost = RingHost(context, binding.binaryMessenger, binding.textureRegistry, ca) {
+            (foreground || visiblePip) && activity != null
+        }
+        videoCamera = VideoCamera(binding.binaryMessenger, engine::sendApp, engine::checkVideoPath) {
             if (foreground || visiblePip) activity else null
         }
     }
@@ -240,6 +245,8 @@ class RipploMeshPlugin :
         events?.setStreamHandler(null)
         events = null
         sink = null
+        ringHost?.detach()
+        ringHost = null
         callAudio?.detach()
         callAudio = null
         videoCamera?.detach()
@@ -281,7 +288,7 @@ class RipploMeshPlugin :
     }
 
     private fun unbind() {
-        videoCamera?.stop()
+        ringHost?.pauseCamera()
         val b = binding
         if (b != null) {
             b.removeActivityResultListener(this)
@@ -508,7 +515,7 @@ class RipploMeshPlugin :
 
     fun stopPipVideo() {
         visiblePip = false
-        videoCamera?.stop()
+        ringHost?.pauseCamera()
     }
 
     fun onHostPause(inPip: Boolean) {
@@ -518,7 +525,9 @@ class RipploMeshPlugin :
             pausedAt = SystemClock.elapsedRealtime()
             emit("relayVisibility", JSONObject().put("background", true))
         }
-        if (!visiblePip) videoCamera?.stop()
+        if (!visiblePip) {
+            ringHost?.pauseCamera()
+        }
         if (live === this) relayOffer?.let {
             Ringer.stop()
             Opener.present(context, it)

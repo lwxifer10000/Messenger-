@@ -60,6 +60,33 @@ internal class CallAudio(
     private var playoutLimit = VoicePlayout.MAX_FRAMES
     private var restartedOutput = false
     private var session: String? = null
+    internal var onVoiceStop: (() -> Unit)? = null
+    internal var onRingMute: ((Boolean) -> Unit)? = null
+    internal val hasVoice get() = session != null
+
+    // Keep the notification, focus, speaker route and mute selection while
+    // transferring ownership of the microphone to or from RingRTC.
+    fun useRingAudio(mute: (Boolean) -> Unit) {
+        check(hasVoice && onRingMute == null)
+        stopCapture()
+        stopTrack()
+        onRingMute = mute
+        mute(muted)
+    }
+
+    fun restoreVoice() {
+        if (onRingMute == null) return
+        onRingMute = null
+        if (!hasVoice) return
+        try {
+            startTrack()
+            startCapture(false)
+        } catch (_: Exception) {
+            val token = session
+            stopAll()
+            methods?.invokeMethod("audioEnded", token)
+        }
+    }
 
     fun attach() {
         val m = MethodChannel(messenger, "ripplo/audio")
@@ -113,7 +140,7 @@ internal class CallAudio(
                     if (pcm == null) {
                         result.error("bad_args", "bad_args", null)
                     } else {
-                        play(pcm)
+                        if (onRingMute == null) play(pcm)
                         result.success(null)
                     }
                 }
@@ -125,10 +152,11 @@ internal class CallAudio(
                 }
                 "audioMute" -> {
                     muted = call.argument<Boolean>("on") ?: false
+                    onRingMute?.invoke(muted)
                     result.success(null)
                 }
                 "audioFallback" -> {
-                    fallback()
+                    if (onRingMute == null) fallback()
                     result.success(null)
                 }
                 "audioStop" -> {
@@ -441,7 +469,9 @@ internal class CallAudio(
     private fun stopAll() {
         val token = session
         session = null
+        onRingMute = null
         if (token != null) {
+            onVoiceStop?.invoke()
             activeChanged(false)
             runCatching { VoiceService.stop(ctx, token) }
         }
