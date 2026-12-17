@@ -123,6 +123,37 @@ class AndroidRtcLink implements RtcLink {
   final bool _probe;
   String? failureStage;
 
+  /// Use the same WebRTC transport as calls. A host candidate alone is
+  /// inconclusive, e.g. when the network already has a global IPv6 address.
+  static Future<String> checkStun() async {
+    final probe = AndroidRtcLink._probe();
+    try {
+      final sdp = await probe
+          .start(const RtcOptions.direct(), null, (_) {}, (_) {})
+          .timeout(const Duration(seconds: 10));
+      if (!validRtcSdp(sdp)) {
+        return switch (probe.failureStage) {
+          'gather' => 'rtcGatherFailed',
+          'sdp' => 'rtcSdpFailed',
+          'stun' => 'rtcStunFailed',
+          _ => 'rtcEngineFailed',
+        };
+      }
+      final mapped = const LineSplitter()
+          .convert(sdp)
+          .any(
+            (line) =>
+                line.startsWith('a=candidate:') &&
+                line.split(' ')[7] == 'srflx',
+          );
+      return mapped ? 'rtcStunOk' : 'rtcStunHost';
+    } catch (_) {
+      return 'rtcEngineFailed';
+    } finally {
+      await probe.close();
+    }
+  }
+
   /// Allocate a relay candidate without sending an offer or starting media.
   static Future<bool> checkRelay(RtcOptions options) async {
     if (options.server.isEmpty) return false;
@@ -179,7 +210,14 @@ class AndroidRtcLink implements RtcLink {
           connection(true);
         case 'failed':
           failureStage =
-              const {'turn', 'gather', 'ice', 'engine'}.contains(value)
+              const {
+                'turn',
+                'gather',
+                'ice',
+                'engine',
+                'sdp',
+                'stun',
+              }.contains(value)
               ? value as String
               : 'engine';
           if (!_description.isCompleted) _description.complete('');

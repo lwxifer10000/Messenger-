@@ -202,7 +202,7 @@ internal class DirectHost(
             if (call.argument<String>("token") != token) return
             val data = call.argument<Any>("data")
             when (call.method) {
-                "failed" -> finish(true)
+                "failed" -> finish(true, data as? String ?: "engine")
                 "connected" -> {
                     if (connected || !audio.hasVoice) return
                     connected = true
@@ -235,7 +235,7 @@ internal class DirectHost(
             }
         }
 
-        fun finish(notify: Boolean) {
+        fun finish(notify: Boolean, stage: String = "engine") {
             if (active !== this) return
             active = null
             main.removeCallbacks(timeout)
@@ -250,7 +250,7 @@ internal class DirectHost(
             }
             entries.clear()
             if (connected && !detached) audio.restoreVoice()
-            if (notify) emit("failed")
+            if (notify) emit("failed", stage)
         }
     }
 }

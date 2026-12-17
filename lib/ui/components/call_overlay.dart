@@ -381,6 +381,8 @@ class _CallOverlayState extends State<CallOverlay> {
         'engine' => 'rtcEngineFailed',
         'turn' => 'rtcUnverified',
         'gather' => 'rtcGatherFailed',
+        'sdp' => 'rtcSdpFailed',
+        'stun' => 'rtcStunFailed',
         'signal' => 'rtcSignalFailed',
         'peer' => 'rtcPeerFailed',
         _ => 'callDirectFailed',

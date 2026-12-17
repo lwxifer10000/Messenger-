@@ -183,7 +183,7 @@ class DirectCall {
       case 'signal':
         try {
           final ok = await _signal(data as Map);
-          if (!ok) fail();
+          if (!ok) fail(stage: 'signal');
           return ok;
         } catch (_) {
           fail();
@@ -194,7 +194,7 @@ class DirectCall {
         connected = true;
         _quiet = 0;
       case 'failed':
-        fail();
+        fail(stage: data is String ? data : null);
         return false;
       case 'mediaRoute':
         // ICE can select an adapter before the connected event.
@@ -269,7 +269,7 @@ class DirectCall {
       return true;
     }
     if (kind == _stop && b.length == 2) {
-      fail(notify: false);
+      fail(notify: false, stage: 'peer');
       return true;
     }
     if (kind == _ack && b.length == 4) {
@@ -325,7 +325,13 @@ class DirectCall {
     if (closed || !_started) return;
     if (!connected && ++_ticks >= (config.lan ? 18 : 30) ||
         connected && ++_quiet > 6) {
-      fail();
+      fail(
+        stage: connected
+            ? 'ice'
+            : _session == null
+            ? 'signal'
+            : 'ice',
+      );
       return;
     }
     if (localOnDemand && !caller && _session == null) {
@@ -342,7 +348,7 @@ class DirectCall {
       connected &&
       await _invoke('camera', {'on': on, 'front': front});
 
-  void fail({bool notify = true}) {
+  void fail({bool notify = true, String? stage}) {
     if (closed) return;
     if (notify && _started) {
       unawaited(
@@ -350,7 +356,7 @@ class DirectCall {
       );
     }
     close();
-    event('failed', null);
+    event('failed', stage);
   }
 
   void close() {

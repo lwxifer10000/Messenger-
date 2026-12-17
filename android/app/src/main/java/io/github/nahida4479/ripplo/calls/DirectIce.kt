@@ -73,6 +73,9 @@ internal object DirectIce {
         }
         return PeerConnection.RTCConfiguration(servers).apply {
             if (policy.relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
+            // Some Android networks expose only a default route. Allow ICE
+            // gathering on that route, never advertise a wildcard address.
+            enableIceGatheringOnAnyAddressPorts = true
             disableIPv6OnWifi = false
             maxIPv6Networks = 5
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -104,7 +107,7 @@ internal object DirectIce {
     }
 
     private fun candidate(line: String, policy: IcePolicy, inbound: Boolean): Boolean {
-        val fields = line.split(' ')
+        val fields = line.trimEnd().split(Regex(""" +"""))
         if (fields.size < 8 || fields[1] != "1" || !fields[2].equals("udp", true) ||
             fields[5].toIntOrNull() !in 1..65535 || fields[6] != "typ" || !allowed(fields[4], policy.lan)) return false
         if (policy.lan || fields[7] == "host") {
@@ -134,7 +137,8 @@ internal object DirectIce {
                     require(!inbound || ok)
                     if (ok) {
                         hosts++
-                        if (policy.relayOnly && !inbound) line.replace(Regex(""" raddr [^ ]+ rport [0-9]+"""), "") else line
+                        val canonical = line.trimEnd().replace(Regex(""" +"""), " ")
+                        if (policy.relayOnly && !inbound) canonical.replace(Regex(""" (?:raddr|rport) [^ ]+"""), "") else canonical
                     } else null
                 }
                 line.startsWith("a=remote-candidates:", true) -> null
@@ -147,10 +151,73 @@ internal object DirectIce {
                 else -> line
             }
         }.toList()
-        require(hosts in 1..64 && lines.any { it.startsWith("a=fingerprint:sha-256 ") })
+        if (hosts==0) throw NoIceAddress()
+        require(hosts <= 64 && lines.any { it.startsWith("a=fingerprint:sha-256 ") })
         require(tracks == if (media) listOf("m=audio","m=video","m=application") else listOf("m=application"))
         return lines.joinToString("\r\n", postfix = "\r\n").also {
             require(it.length <= if (media) 16384 else 8192)
         }
     }
 }
+
+/**
+ * WebRTC may deliver a candidate only to the observer, only in the local
+ * description, or both. Keep these records within one peer connection. All
+ * access is serialized by the owning session. The usual ICE policy applies
+ * after the merge, including LAN isolation and removal of TURN related IPs.
+ */
+internal class LocalIce {
+    private data class Entry(val index: Int, val mid: String?, val line: String)
+    private val pending = linkedSetOf<Entry>()
+    private val removed = linkedSetOf<Entry>()
+
+    private fun entry(index: Int, mid: String?, value: String): Entry? {
+        val raw = value.trim().removePrefix("a=")
+        if (!raw.startsWith("candidate:") || raw.length !in 12..1024 ||
+            !raw.all { it.code in 32..126 } || index !in -1..2) return null
+        val id = mid?.takeIf { it.isNotBlank() }
+        if (index < 0 && id == null) return null
+        return Entry(index, id, "a=$raw")
+    }
+
+    fun add(index: Int, mid: String?, value: String) {
+        val item = entry(index, mid, value) ?: return
+        removed.remove(item)
+        if (pending.size < 128) pending.add(item)
+    }
+
+    fun remove(index: Int, mid: String?, value: String) {
+        val item = entry(index, mid, value) ?: return
+        pending.remove(item)
+        if (removed.size < 128) removed.add(item)
+    }
+
+    private fun Entry.matches(i: Int, id: String?) =
+        if (mid != null && id != null) mid == id else index == i
+
+    fun merge(raw: String): String {
+        if (pending.isEmpty() && removed.isEmpty()) return raw
+        require(raw.length in 1..32768)
+        val lines = raw.lineSequence().filter { it.isNotEmpty() }.toList()
+        val starts = lines.indices.filter { lines[it].startsWith("m=") }
+        require(starts.size in 1..3)
+        val out = lines.take(starts.first()).toMutableList()
+        for ((i, start) in starts.withIndex()) {
+            val part = lines.subList(start, starts.getOrNull(i+1) ?: lines.size)
+            val mid = part.firstOrNull { it.startsWith("a=mid:") }?.substringAfter(':')
+            val deleted = removed.filter { it.matches(i,mid) }.map { it.line }.toSet()
+            val inline = part.filter { it.startsWith("a=candidate:") }.toMutableSet()
+            val extra = pending.filter { it.matches(i,mid) && it.line !in deleted && inline.add(it.line) }
+            // Keep SDP field order and place candidates before end-of-candidates.
+            part.filterTo(out) { it !in deleted && it != "a=end-of-candidates" }
+            extra.forEach { out.add(it.line) }
+            if ("a=end-of-candidates" in part) out.add("a=end-of-candidates")
+        }
+        return out.joinToString("\r\n", postfix="\r\n")
+    }
+
+    fun description(raw: String, policy: IcePolicy, media: Boolean): String =
+        DirectIce.description(merge(raw), policy, media, false)
+}
+
+internal class NoIceAddress : IllegalArgumentException()

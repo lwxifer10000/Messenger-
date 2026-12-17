@@ -119,6 +119,10 @@ class DirectMediaService : Service() {
         private var id = if (caller) java.security.SecureRandom().nextLong() else 0L
         private var received = false
         private var sent = false
+        private val localIce = LocalIce()
+        private var localSet = false
+        private var complete = false
+        private var stunError = false
         private val preview = sink(true, previewSurface)
         private val playback = sink(false, playbackSurface)
         @Volatile private var remotePaused = true
@@ -179,7 +183,7 @@ class DirectMediaService : Service() {
             }
         }
 
-        fun finish(notify: Boolean) {
+        fun finish(notify: Boolean, stage: String = "engine") {
             if (closed) return
             closed = true
             cameraWanted = false
@@ -201,7 +205,7 @@ class DirectMediaService : Service() {
                 runCatching { egl?.release() }
             }
             if (notify) runCatching {
-                client.send(DirectIpc.message(MethodCall("failed", mapOf("token" to token))))
+                client.send(DirectIpc.message(MethodCall("failed", mapOf("token" to token, "data" to stage))))
             }
         }
 
@@ -274,7 +278,8 @@ class DirectMediaService : Service() {
             if (caller) require(id == serial) else id = serial
             val bytes = requireNotNull(call.argument<List<ByteArray>>("parts")).single()
             require(bytes.size in 1..16384)
-            val sdp = DirectIce.description(bytes.toString(Charsets.US_ASCII), policy, true, true)
+            val sdp = try { DirectIce.description(bytes.toString(Charsets.US_ASCII), policy, true, true) }
+                catch (_: IllegalArgumentException) { return abort("sdp") }
             received = true
             val type = if (caller) SessionDescription.Type.ANSWER else SessionDescription.Type.OFFER
             pc!!.setRemoteDescription(Description(type), SessionDescription(type, sdp))
@@ -293,12 +298,13 @@ class DirectMediaService : Service() {
                 if (remote == SessionDescription.Type.OFFER) {
                     pc!!.createAnswer(Description(), MediaConstraints())
                 } else if (remote == null) {
-                    if (pc!!.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) publish()
-                    main.postDelayed({ run { publish() } }, policy.gatheringBudgetMs())
+                    localSet = true
+                    if (pc!!.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) gathered()
+                    later(policy.gatheringBudgetMs()) { publish(deadline = true) }
                 }
             }
-            override fun onSetFailure(error: String) = failed()
-            override fun onCreateFailure(error: String) = failed()
+            override fun onSetFailure(error: String) = abort("sdp")
+            override fun onCreateFailure(error: String) = abort("sdp")
         }
 
         // The receiving track may appear only once the answer is set.
@@ -316,10 +322,40 @@ class DirectMediaService : Service() {
             run { bindRemoteVideo() }
         }
 
-        private fun publish() {
-            if (sent) return
-            val raw = pc?.localDescription?.description ?: return
-            val sdp = DirectIce.description(raw, policy, true, false)
+        private fun abort(stage: String) = post { finish(true,stage) }
+
+        private fun later(delay: Long, action: () -> Unit) {
+            main.postDelayed({ run(action) }, delay)
+        }
+
+        private fun gathered() {
+            if (complete || !localSet) return
+            complete = true
+            // COMPLETE can race the last candidate callback on Android.
+            // A temporarily empty candidate list is not a terminal failure.
+            later(120) { publish() }
+        }
+
+        private fun publish(deadline: Boolean = false) {
+            if (sent || !localSet) return
+            val raw = pc?.localDescription?.description
+            if (raw == null) {
+                if (deadline) abort("sdp")
+                return
+            }
+            val sdp = try {
+                localIce.description(raw, policy, true)
+            } catch (_: NoIceAddress) {
+                if (deadline) abort(when {
+                    policy.relayOnly -> "turn"
+                    policy.stun && stunError -> "stun"
+                    else -> "gather"
+                })
+                return
+            } catch (_: IllegalArgumentException) {
+                abort("sdp")
+                return
+            }
             sent = true
             post {
                 emit("signal", mapOf("kind" to if (caller) 1 else 2, "id" to id,
@@ -365,7 +401,7 @@ class DirectMediaService : Service() {
                     } else emit("reconnecting", false)
                 }
                 PeerConnection.PeerConnectionState.DISCONNECTED -> if (connected) emit("reconnecting", true)
-                PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> finish(true)
+                PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> finish(true,"ice")
                 else -> Unit
             }
         }
@@ -386,14 +422,24 @@ class DirectMediaService : Service() {
         override fun onStateChange() = run { announceCamera() }
         override fun onBufferedAmountChange(previousAmount: Long) {}
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
-            if (state == PeerConnection.IceGatheringState.COMPLETE) run { publish() }
+            if (state == PeerConnection.IceGatheringState.COMPLETE) run { gathered() }
         }
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
         override fun onDataChannel(channel: DataChannel) = failed()
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
-        override fun onIceCandidate(candidate: IceCandidate) {}
-        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
+        override fun onIceCandidate(candidate: IceCandidate) = run {
+            if (!sent) {
+                localIce.add(candidate.sdpMLineIndex, candidate.sdpMid, candidate.sdp)
+                if (complete) later(120) { publish() }
+            }
+        }
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = run {
+            if (!sent) candidates.forEach { localIce.remove(it.sdpMLineIndex, it.sdpMid, it.sdp) }
+        }
+        override fun onIceCandidateError(event: IceCandidateErrorEvent) = run {
+            if (!sent && event.url?.startsWith("stun:", true) == true) stunError = true
+        }
         override fun onAddStream(stream: MediaStream) {}
         override fun onRemoveStream(stream: MediaStream) {}
         override fun onRenegotiationNeeded() {}

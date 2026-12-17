@@ -86,7 +86,8 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val probe = call.argument<Boolean>("probe") == true
                 val policy = IcePolicy.from(call, false)
                 if (probe) {
-                    require(policy.relayOnly && pipe == null && call.argument<String>("offer") == null)
+                    require((policy.relayOnly || policy.stun && policy.server == null) &&
+                        pipe == null && call.argument<String>("offer") == null)
                 }
                 // A local relay check must never replace a call or file session.
                 sessions.values.firstOrNull { it.probe == probe && (it.pipe == null) == (pipe == null) }?.close()
@@ -128,6 +129,10 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         private var dc: DataChannel? = null
         private val video = RtcVideoSlot()
         private var described = false
+        private val localIce = LocalIce()
+        private var localSet = false
+        private var complete = false
+        private var stunError = false
         private var opened = false
         private fun emit(event: String, value: Any? = null) {
             if (sessions[token] === this) bridge.invokeMethod(event, mapOf("token" to token, "value" to value))
@@ -184,19 +189,49 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 if (remote == SessionDescription.Type.OFFER) {
                     pc!!.createAnswer(Description(), MediaConstraints())
                 } else if (remote == null) {
-                    if (pc!!.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) publish()
-                    ui.postDelayed({ if (sessions[token] === this@Session) publish() }, policy.gatheringBudgetMs())
+                    localSet = true
+                    if (pc!!.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) gathered()
+                    later(policy.gatheringBudgetMs()) { publish(deadline = true) }
                 }
             }
-            override fun onSetFailure(error: String) = post { fail() }
-            override fun onCreateFailure(error: String) = post { fail() }
+            override fun onSetFailure(error: String) = post { fail("sdp") }
+            override fun onCreateFailure(error: String) = post { fail("sdp") }
         }
 
-        private fun publish() {
-            if (described) return
-            val sdp = pc?.localDescription?.description ?: return fail()
-            val direct = runCatching { DirectIce.description(sdp, policy, false, false) }
-                .getOrElse { return fail(if (policy.relayOnly) "turn" else "gather") }
+        private fun abort(stage: String) = fail(stage)
+
+        private fun later(delay: Long, action: () -> Unit) {
+            ui.postDelayed({ post(action) }, delay)
+        }
+
+        private fun gathered() {
+            if (complete || !localSet) return
+            complete = true
+            // COMPLETE can race the last candidate callback on Android.
+            // A temporarily empty candidate list is not a terminal failure.
+            later(120) { publish() }
+        }
+
+        private fun publish(deadline: Boolean = false) {
+            if (described || !localSet) return
+            val raw = pc?.localDescription?.description
+            if (raw == null) {
+                if (deadline) abort("sdp")
+                return
+            }
+            val direct = try {
+                localIce.description(raw, policy, false)
+            } catch (_: NoIceAddress) {
+                if (deadline) abort(when {
+                    policy.relayOnly -> "turn"
+                    policy.stun && stunError -> "stun"
+                    else -> "gather"
+                })
+                return
+            } catch (_: IllegalArgumentException) {
+                abort("sdp")
+                return
+            }
             described = true
             emit("description", direct)
         }
@@ -258,7 +293,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (pipe != null) pipe.read(data) else post { emit("packet", data) }
         }
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
-            if (state == PeerConnection.IceGatheringState.COMPLETE) post { publish() }
+            if (state == PeerConnection.IceGatheringState.COMPLETE) post { gathered() }
         }
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
             if (state == PeerConnection.IceConnectionState.FAILED) post { fail("ice") }
@@ -269,8 +304,18 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
-        override fun onIceCandidate(candidate: IceCandidate) {}
-        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
+        override fun onIceCandidate(candidate: IceCandidate) = post {
+            if (!described) {
+                localIce.add(candidate.sdpMLineIndex, candidate.sdpMid, candidate.sdp)
+                if (complete) later(120) { publish() }
+            }
+        }
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = post {
+            if (!described) candidates.forEach { localIce.remove(it.sdpMLineIndex, it.sdpMid, it.sdp) }
+        }
+        override fun onIceCandidateError(event: IceCandidateErrorEvent) = post {
+            if (!described && event.url?.startsWith("stun:", true) == true) stunError = true
+        }
         override fun onAddStream(stream: MediaStream) {}
         override fun onRemoveStream(stream: MediaStream) {}
         override fun onRenegotiationNeeded() {}

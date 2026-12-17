@@ -78,4 +78,47 @@ class DirectIceTest {
         assertTrue(IcePolicy(true).turnUrls().isEmpty())
         assertTrue(runCatching { IcePolicy(true, plainTurn = true) }.isFailure)
     }
+
+    @Test fun delayedObserverCandidatesRecoverEmptyLocalDescription() {
+        val store = LocalIce()
+        val raw = header + file + "a=mid:data\r\na=end-of-candidates\r\n"
+        assertTrue(runCatching { store.description(raw, IcePolicy(true), false) }.exceptionOrNull() is NoIceAddress)
+        store.add(0, "data", wifi.removePrefix("a="))
+        store.add(0, "data", wifi)
+        val out = store.description(raw, IcePolicy(true), false)
+        assertTrue(out.contains("$wifi\r\na=end-of-candidates"))
+        assertEquals(1, out.lineSequence().count { it.startsWith("a=candidate:") })
+        assertEquals(out, store.description(out, IcePolicy(true), false))
+        store.remove(0, "data", wifi)
+        refuses { store.description(out, IcePolicy(true), false) }
+    }
+
+    @Test fun mediaCandidatesFollowMidAndRespectLocalIsolation() {
+        val raw = header + voice + "a=mid:a\r\n" + video + "a=mid:v\r\n" + file + "a=mid:d\r\n"
+        val store = LocalIce()
+        store.add(2, "a", wifi)
+        store.add(1, "v", mobile)
+        store.add(0, "missing", wifi.replace("50000", "50001"))
+        store.add(1, "v", "$wifi\r\na=ice-pwd:bad")
+        val out = store.description(raw, IcePolicy(true), true)
+        assertTrue(out.contains("a=mid:a\r\n$wifi\r\nm=video"))
+        assertFalse(out.contains("50001") || out.contains("bad") || out.contains("2001:db8"))
+        assertEquals(out, DirectIce.description(out, IcePolicy(true), true, true))
+    }
+
+    @Test fun observerCannotBypassRelayOrStunRestrictions() {
+        val local = LocalIce()
+        local.add(0, null, wifi)
+        local.add(0, null, mobile.replace("host","srflx"))
+        local.add(0, null, mobile.replace("host","relay") + " raddr 10.1.1.6 rport 51000")
+        val forced = IcePolicy(false, false,"relay.example:443","test","secret",true)
+        val raw = header + file
+        val out = local.description(raw, forced, false)
+        assertTrue(out.contains("typ relay"))
+        assertFalse(out.contains("raddr") || out.contains("rport") || out.contains("typ srflx") || out.contains("typ host"))
+        val direct = local.description(raw, IcePolicy(false), false)
+        assertFalse(direct.contains("typ srflx") || direct.contains("typ relay"))
+        val stun = local.description(raw, IcePolicy(false, stun=true), false)
+        assertTrue(stun.contains("typ srflx") && !stun.contains("typ relay"))
+    }
 }

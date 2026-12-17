@@ -75,6 +75,48 @@ void main() {
       expect(ops, ['start', 'close', 'start', 'close']);
     },
   );
+  testWidgets(
+    'STUN check uses a fresh probe and distinguishes local and mapped addresses',
+    (tester) async {
+      const channel = MethodChannel('messenger/simplexRtc');
+      const codec = StandardMethodCodec();
+      final bridge = tester.binding.defaultBinaryMessenger;
+      var candidate = 'host';
+      final tokens = <String>{};
+      int closes = 0;
+      bridge.setMockMethodCallHandler(channel, (c) async {
+        if (c.method == 'close') {
+          closes++;
+          return true;
+        }
+        expect(c.method, 'start');
+        expect(c.arguments['probe'], true);
+        expect(c.arguments['stun'], true);
+        expect(c.arguments.containsKey('password'), false);
+        expect(c.arguments['offer'], null);
+        tokens.add(c.arguments['token']);
+        final failed = candidate == 'stun';
+        final data = codec.encodeMethodCall(
+          MethodCall(failed ? 'failed' : 'description', {
+            'token': c.arguments['token'],
+            'value': failed
+                ? 'stun'
+                : 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 2001:db8::1 10001 typ $candidate\r\n',
+          }),
+        );
+        await bridge.handlePlatformMessage(channel.name, data, (_) {});
+        return true;
+      });
+      addTearDown(() => bridge.setMockMethodCallHandler(channel, null));
+      expect(await AndroidRtcLink.checkStun(), 'rtcStunHost');
+      candidate = 'srflx';
+      expect(await AndroidRtcLink.checkStun(), 'rtcStunOk');
+      candidate = 'stun';
+      expect(await AndroidRtcLink.checkStun(), 'rtcStunFailed');
+      expect(tokens.length, 3);
+      expect(closes, 3);
+    },
+  );
   test('legacy relay-only profiles cannot silently opt into direct calls', () {
     expect(
       () => RtcOptions.fromStored({'mode': 'turn', 'user': 'private'}),

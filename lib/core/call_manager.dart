@@ -428,7 +428,17 @@ class Calls {
           'videoCapable': c.videoCapable,
           'cameraPending': false,
           'cameraOn': false,
-          'videoProblem': !wasStarted ? null : c.videoCapable ? 'rtcVideoRetry' :
+          'videoProblem': !wasStarted ? null : c.videoCapable ? switch(data){
+              'gather' => 'rtcGatherFailed',
+              'sdp' => 'rtcSdpFailed',
+              'stun' => 'rtcStunFailed',
+              'turn' => 'rtcUnverified',
+              'signal' => 'rtcVideoSignal',
+              'engine' => 'rtcVideoEngine',
+              'ice' => 'rtcVideoIce',
+              'peer' => 'rtcVideoPeer',
+              _ => 'rtcVideoRetry',
+            } :
               path?.call(c.peer, c.node)?.medium == 'wifi-aware' && !wasConnected
               ? 'callAwareUnavailable'
               : 'callDirectUnavailable',

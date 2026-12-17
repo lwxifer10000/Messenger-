@@ -51,6 +51,26 @@ class _RtcSettingsState extends State<RtcSettings> {
   String? error;
   bool checking = false;
   bool? verified;
+  bool testingStun = false;
+  String? stunResult;
+
+  Future<void> checkStun() async {
+    if (busy || !stun || (turn && relayOnly)) return;
+    setState(() {
+      busy = testingStun = true;
+      stunResult = null;
+    });
+    try {
+      final result = await AndroidRtcLink.checkStun();
+      if (mounted) setState(() => stunResult = result);
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = testingStun = false;
+        });
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -150,11 +170,31 @@ class _RtcSettingsState extends State<RtcSettings> {
               RSwitch(
                 label: t('rtcStun'),
                 value: stun,
-                onChanged: busy ? null : (v) => setState(() => stun = v),
+                onChanged: busy
+                    ? null
+                    : (v) => setState(() {
+                        stun = v;
+                        stunResult = null;
+                      }),
               ),
             ],
           ),
           RHint(t('rtcDirectHint')),
+          if (stun) ...[
+            RBtn(
+              text: t(testingStun ? 'rtcStunBusy' : 'rtcStunTest'),
+              kind: RBtnKind.ghost,
+              block: true,
+              onTap: busy ? null : checkStun,
+            ),
+            if (stunResult != null)
+              RHint(
+                t(stunResult!),
+                color: stunResult == 'rtcStunOk'
+                    ? context.rc.ok
+                    : context.rc.warn,
+              ),
+          ],
         ],
         RRow(
           children: [
