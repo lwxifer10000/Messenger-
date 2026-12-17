@@ -9,9 +9,7 @@ import 'package:ripplo/simplex/native.dart';
 import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 
 import 'core_msgs_test.dart' hide main;
-import 'internet_routes_test.dart' show StableMesh, Bus;
-import 'package:ripplo/mesh/internet_routes.dart' show RelayStatus;
-import 'package:ripplo/mesh/mqtt_relay.dart' show publicMqttRelays;
+import 'internet_routes_test.dart' show StableMesh;
 
 const localPolicy = (
   id: 1,
@@ -192,7 +190,7 @@ class LocalEngine extends SimplexChat {
 
 void path(User u, String name, int gen) =>
     u.mesh.emit('networkRoute', {'kind': name, 'generation': gen});
-Future<User> phone(String name, SimplexChat client, [Bus? bus]) async {
+Future<User> phone(String name, SimplexChat client) async {
   final mesh = StableMesh();
   final core = Core(
     mesh: mesh,
@@ -200,16 +198,12 @@ Future<User> phone(String name, SimplexChat client, [Bus? bus]) async {
     timing: {
       ...timing,
       'smpPoll': 120,
-      if (bus != null && client is Mailbox) 'smpHandoff': 450,
-      if (bus != null) 'switchDelay': 60,
-      if (bus != null) 'netAck': 450,
       'localAck': 500,
       'resend': 1200,
       'smpReview': client is LocalEngine ? 15000 : 400,
       'smpRetry': client is LocalEngine ? 120000 : 3000,
     },
     mobileFactory: () async => client,
-    relayDial: bus?.dial,
     notifier: (_) {},
   );
   await core.init();
@@ -220,9 +214,9 @@ Future<User> phone(String name, SimplexChat client, [Bus? bus]) async {
   return u;
 }
 
-Future<(User, User)> pair(SimplexChat one, SimplexChat two, [Bus? bus]) async {
-  final a = await phone('Ana', one, bus);
-  final b = await phone('Ion', two, bus);
+Future<(User, User)> pair(SimplexChat one, SimplexChat two) async {
+  final a = await phone('Ana', one);
+  final b = await phone('Ion', two);
   await a.core.addContactFromLink(b.link);
   await unlock(a, b);
   connect(a.mesh, b.mesh);
@@ -418,6 +412,41 @@ void main() {
     client = SimplexChat(local);
   });
 
+  test('upgrade keeps SimpleX opt-ins, exclusions and route data', () async {
+    final raw = MemoryRawStore();
+    final mesh = StableMesh();
+    final client = Mailbox();
+    Core makeCore() => Core(
+      mesh: mesh,
+      raw: raw,
+      notifier: (_) {},
+      mobileFactory: () async => client,
+    );
+    final old = makeCore();
+    await old.init();
+    await old.createProfile('Ana');
+    final key = 'smpFallback/${old.state.profile!.ripploId}';
+    await old.db.put('kv', key, {
+      'all': false,
+      'exceptions': ['selected'],
+      'mqttBackup': true,
+      'mqttExcluded': ['excluded'],
+    });
+    await old.db.put('kv', '$key/selected', {'contact': 3});
+    await old.close();
+    final current = makeCore();
+    addTearDown(current.close);
+    await current.init();
+    expect(current.mobile.selected('selected'), true);
+    expect(current.mobile.selected('excluded'), false);
+    expect(current.mobile.selected('stranger'), false);
+    expect(await current.db.get('kv', key), {
+      'all': false,
+      'exceptions': ['selected'],
+    });
+    expect(await current.db.get('kv', '$key/selected'), {'contact': 3});
+  });
+
   test('opening the local store neither accepts terms nor connects', () async {
     final rules = await client.prepare();
     expect(rules.providers, 'SimpleX Chat, Flux');
@@ -599,35 +628,31 @@ void main() {
       expect(y.frames, hasLength(1));
     },
   );
-  test(
-    'SimpleX can be selected independently of MQTT and other contacts',
-    () async {
-      final x = Mailbox(), y = Mailbox();
-      x.other = y;
-      y.other = x;
-      final (a, b) = await pair(x, y);
-      final third = await phone('Dan', Mailbox());
-      await a.core.addContactFromLink(third.link);
-      final relay = a.core.mobile;
-      await relay.disable();
-      await relay.enable(await relay.policy(), only: b.id);
-      await waitFor(() => relay.available(b.id));
-      expect(relay.selected(third.id), false);
-      expect(a.core.internet.addresses(b.id), isEmpty);
-      await relay.select(third.id, true);
-      await relay.select(b.id, false);
-      expect(relay.available(b.id), false);
-      expect(relay.selected(third.id), true);
-      a.mesh.offline = b.mesh.offline = true;
-      final queued = await a.core.sendText(b.id, 'în coadă');
-      await waitFor(() => queued.waiting);
-      expect(y.frames, isEmpty);
-      await relay.select(b.id, true);
-      await waitFor(() => queued.status == 'delivered');
-      expect(queued['deliveryRoute'], 'smp');
-      expect(y.frames, hasLength(1));
-    },
-  );
+  test('SimpleX can be selected independently of other contacts', () async {
+    final x = Mailbox(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final (a, b) = await pair(x, y);
+    final third = await phone('Dan', Mailbox());
+    await a.core.addContactFromLink(third.link);
+    final relay = a.core.mobile;
+    await relay.disable();
+    await relay.enable(await relay.policy(), only: b.id);
+    await waitFor(() => relay.available(b.id));
+    expect(relay.selected(third.id), false);
+    await relay.select(third.id, true);
+    await relay.select(b.id, false);
+    expect(relay.available(b.id), false);
+    expect(relay.selected(third.id), true);
+    a.mesh.offline = b.mesh.offline = true;
+    final queued = await a.core.sendText(b.id, 'în coadă');
+    await waitFor(() => queued.waiting);
+    expect(y.frames, isEmpty);
+    await relay.select(b.id, true);
+    await waitFor(() => queued.status == 'delivered');
+    expect(queued['deliveryRoute'], 'smp');
+    expect(y.frames, hasLength(1));
+  });
 
   test(
     'Native activity wakes a background inbox before the maintenance tick',
@@ -721,111 +746,63 @@ void main() {
     },
   );
 
-  group('Automatic MQTT standby', () {
-    late User a, b;
-    late Bus bus;
-    late Mailbox x, y;
-    setUp(() async {
-      bus = Bus();
-      x = Mailbox();
-      y = Mailbox();
-      x.other = y;
-      y.other = x;
-      (a, b) = await pair(x, y, bus);
-      expect(bus.dials, 0);
-    });
-
-    Future<void> standby() async {
-      await a.core.mobile.setMqttBackup(true);
-      await b.core.mobile.setMqttBackup(true);
-      await waitFor(
-        () =>
-            a.core.internet.status(b.id) == RelayStatus.online &&
-            b.core.internet.status(a.id) == RelayStatus.online,
-      );
-      expect(a.core.internet.addresses(b.id), publicMqttRelays);
-      expect(a.core.internet.callsEnabled(b.id), false);
-      expect(await a.core.db.get('relays', b.id), isNull);
-      a.mesh.offline = b.mesh.offline = true;
-      a.mesh.emit('neighbor', {'node': b.mesh.node, 'up': false});
-      b.mesh.emit('neighbor', {'node': a.mesh.node, 'up': false});
-      await waitFor(
-        () => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty,
-      );
+  Future<(User, User)> cellular(Mailbox x, Mailbox y) async {
+    x.other = y;
+    y.other = x;
+    final (a, b) = await pair(x, y);
+    a.mesh.offline = b.mesh.offline = true;
+    for (final (u, other) in [(a, b), (b, a)]) {
+      u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
+      path(u, 'mobile', 2);
     }
+    await waitFor(
+      () =>
+          a.state.neighbors.isEmpty &&
+          b.state.neighbors.isEmpty &&
+          a.core.mobile.available(b.id) &&
+          b.core.mobile.available(a.id),
+    );
+    return (a, b);
+  }
 
-    test('SMP wins over an authenticated MQTT path', () async {
-      await standby();
-      final m = await a.core.sendText(b.id, 'prioritate');
-      await waitFor(() => m.status == 'delivered');
+  for (final failure in ['reject', 'stall']) {
+    test('SimpleX $failure preserves the outbox until recovery', () async {
+      final x = Mailbox(), y = Mailbox();
+      final (a, b) = await cellular(x, y);
+      x.reject = failure == 'reject';
+      x.stalled = failure == 'stall';
+      final m = await a.core.sendText(b.id, 'mesaj în așteptare');
+      await waitFor(() => m.waiting || m.awaitingRelay);
+      await pause(500);
+      expect(await a.core.db.isQueued(m.id), true);
+      expect(y.frames, isEmpty);
+      x.reject = x.stalled = false;
+      await waitFor(() => m.status == 'delivered', 15000);
       expect(m['deliveryRoute'], 'smp');
-      expect(y.frames, hasLength(1));
-    });
-    for (final mode in ['reject', 'error', 'stall', 'timeout']) {
-      test(
-        'MQTT delivers after SMP $mode without a second user action',
-        () async {
-          await standby();
-          x.reject = mode == 'reject';
-          x.failUpload = mode == 'error';
-          x.stalled = mode == 'stall';
-          x.slow = mode == 'timeout';
-          final m = await a.core.sendText(b.id, 'rezervă');
-          await waitFor(() => m.status == 'delivered', 4500);
-          expect(m['viaInternet'], isTrue);
-          if (x.slow) {
-            await waitFor(() => y.frames.isNotEmpty);
-            await pause(420);
-          } else {
-            expect(y.frames, isEmpty);
-          }
-          expect(
-            b.state.msgs(a.id)!.where((row) => row.id == '${a.id}.${m.id}'),
-            hasLength(1),
-          );
-          if (!x.reject) expect(x.submissions, hasLength(1));
-        },
+      expect(
+        b.state.msgs(a.id)!.where((row) => row.text == m.text),
+        hasLength(1),
       );
-    }
-    test(
-      'SMP acceptance without a receipt never causes a second MQTT copy',
-      () async {
-        await standby();
-        x.hold = true;
-        final m = await a.core.sendText(b.id, 'în așteptare');
-        await waitFor(() => (m['smpItems'] as Map?)?[b.id] == 0);
-        await pause(1200);
-        expect(m.status, isNot('delivered'));
-        expect(x.submissions, hasLength(1));
-        expect(
-          b.state.msgs(a.id)?.any((row) => row.id == '${a.id}.${m.id}'),
-          isNot(true),
-        );
-      },
-    );
-    test(
-      'Inherited MQTT respects contact exclusions and explicit relays',
-      () async {
-        await standby();
-        await a.core.mobile.select(b.id, false);
-        expect(a.core.internet.addresses(b.id), isEmpty);
-        await a.core.mobile.select(b.id, true);
-        await waitFor(() => a.core.internet.automatic(b.id));
-        await a.core.setInternetRelays(b.id, []);
-        await a.core.mobile.setMqttBackup(false);
-        await a.core.mobile.setMqttBackup(true);
-        await pause(200);
-        expect(a.core.internet.addresses(b.id), isEmpty);
-        await a.core.setInternetRelays(b.id, ['private.example:8883']);
-        await a.core.mobile.setMqttBackup(false);
-        await a.core.mobile.setMqttBackup(true);
-        await a.core.mobile.disable();
-        expect(a.core.internet.addresses(b.id), ['private.example:8883']);
-        await b.core.mobile.disable();
-        expect(b.core.internet.addresses(a.id), isEmpty);
-      },
-    );
-  });
+    });
+  }
+
+  test(
+    'SimpleX submission without a receipt keeps a single queued copy',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      final (a, b) = await cellular(x, y);
+      x.hold = true;
+      final m = await a.core.sendText(b.id, 'în așteptare');
+      await waitFor(() => (m['smpItems'] as Map?)?[b.id] == 0);
+      await pause(1200);
+      expect(m.status, isNot('delivered'));
+      expect(x.submissions, hasLength(1));
+      expect(
+        b.state.msgs(a.id)?.any((row) => row.id == '${a.id}.${m.id}'),
+        isNot(true),
+      );
+    },
+  );
   test('Radio only and opt-out both stop transport', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

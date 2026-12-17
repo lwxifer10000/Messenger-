@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show InternetAddress;
 
 import 'package:flutter/services.dart';
 
@@ -8,6 +9,7 @@ import 'package:flutter/services.dart';
 /// identity keys and TURN credentials always come from local storage.
 const ringTag = 246;
 const _offer = 1, _answer = 2, _ice = 3, _ack = 4, _pulse = 5, _stop = 6;
+const _requestVideo = 7;
 
 class RingConfig {
   const RingConfig(
@@ -23,7 +25,7 @@ class RingConfig {
 
 /// RingRTC v4 IceCandidate.added_V3.sdp. Fail closed on unknown fields for
 /// LAN calls. No DNS lookups, server-reflexive or public interface addresses.
-bool lanCandidate(Uint8List bytes) {
+bool lanCandidate(Uint8List bytes, {bool linkLocalV6 = false}) {
   if (bytes.length > 2048) return false;
   var pos = 0;
   bool envelope(int tag) {
@@ -38,19 +40,39 @@ bool lanCandidate(Uint8List bytes) {
   }
 
   if (!envelope(18) || !envelope(10)) return false;
-  final s = ascii.decode(bytes.sublist(pos), allowInvalid: true);
+  final raw = ascii.decode(bytes.sublist(pos), allowInvalid: true);
+  final s = raw.endsWith('\r\n') ? raw.substring(0, raw.length - 2) : raw;
   if (!RegExp(r'^[ -~]+$').hasMatch(s)) return false;
   final parts = s.split(' ');
   if (parts.length < 8 ||
       !RegExp(r'^(a=)?candidate:[^ ]+$').hasMatch(parts[0]) ||
       parts[1] != '1' ||
       parts[2].toLowerCase() != 'udp' ||
+      !RegExp(r'^[0-9]{1,5}$').hasMatch(parts[5]) ||
+      int.parse(parts[5]) < 1 ||
+      int.parse(parts[5]) > 65535 ||
       parts[6] != 'typ' ||
       parts[7] != 'host' ||
-      parts.contains('raddr')) {
+      parts.any(
+        (p) => p.toLowerCase() == 'raddr' || p.toLowerCase() == 'rport',
+      )) {
     return false;
   }
-  final ip = parts[4].split('.');
+  final host = parts[4];
+  if (linkLocalV6 &&
+      host.contains(':') &&
+      RegExp(r'^[0-9a-fA-F:]+$').hasMatch(host)) {
+    // Wi-Fi Aware uses FE80::/64. Do not send interface names or indices,
+    // globally routable addresses, IPv4-mapped hosts or DNS names.
+    final ip = InternetAddress.tryParse(host)?.rawAddress;
+    return ip != null &&
+        ip.length == 16 &&
+        ip[0] == 0xfe &&
+        ip[1] == 0x80 &&
+        ip.skip(2).take(6).every((b) => b == 0) &&
+        ip.skip(8).any((b) => b != 0);
+  }
+  final ip = host.split('.');
   if (ip.length != 4 ||
       ip.any(
         (n) =>
@@ -166,6 +188,7 @@ class RingCall {
     required this.caller,
     required this.send,
     required this.event,
+    this.localOnDemand = false,
     this.channel = const MethodChannel('messenger/ringrtc'),
   });
   final RingConfig config;
@@ -174,6 +197,11 @@ class RingCall {
   final Future<bool> Function(Uint8List) send;
   final void Function(String, Object?) event;
   final MethodChannel channel;
+  final bool localOnDemand;
+  bool _started = false;
+  bool get started => _started;
+  bool _allowedIce(Uint8List b) =>
+      lanCandidate(b, linkLocalV6: localOnDemand && config.lan);
   bool closed = false, connected = false;
   int _serial = 0, _seen = 0, _latestPulse = -1;
   int? _session;
@@ -195,8 +223,10 @@ class RingCall {
   }
 
   Future<void> start() async {
-    if (closed) return;
+    if (closed || _started) return;
+    _started = true;
     channel.setMethodCallHandler(onNative);
+    if (localOnDemand && !caller && _session == null) _wakeCaller();
     if (!await _invoke('start', {
       'caller': caller,
       'local': config.local,
@@ -206,6 +236,16 @@ class RingCall {
     })) {
       fail();
     }
+  }
+
+  // Only the original caller makes an offer, even for simultaneous taps.
+  // A request negotiates transport and never grants camera access.
+  void _wakeCaller() {
+    unawaited(
+      send(
+        Uint8List.fromList([ringTag, _requestVideo]),
+      ).catchError((_) => false),
+    );
   }
 
   Future<Object?> onNative(MethodCall call) async {
@@ -260,7 +300,7 @@ class RingCall {
     }
     var parts = (data['parts'] as List).cast<Uint8List>();
     if (kind == _ice && config.lan) {
-      parts = parts.where(lanCandidate).toList();
+      parts = parts.where(_allowedIce).toList();
       if (parts.isEmpty) return true;
     }
     final packet = RingPacket(kind, ++_serial, id, parts).encode();
@@ -287,6 +327,19 @@ class RingCall {
   bool receive(int seq, Uint8List b) {
     if (closed || b.length < 2 || b.first != ringTag) return false;
     final kind = b[1];
+    if (localOnDemand &&
+        config.lan &&
+        caller &&
+        !_started &&
+        kind == _requestVideo &&
+        b.length == 2) {
+      unawaited(start());
+      return true;
+    }
+    if (!_started &&
+        !(localOnDemand && config.lan && !caller && kind == _offer)) {
+      return false;
+    }
     if (kind == _pulse && b.length == 2 && seq > _latestPulse) {
       _latestPulse = seq;
       _quiet = 0;
@@ -320,9 +373,10 @@ class RingCall {
     } else if (_session != packet.id || kind == _answer && !caller) {
       return false;
     }
-    if (kind == _ice && config.lan && !packet.parts.every(lanCandidate)) {
+    if (kind == _ice && config.lan && !packet.parts.every(_allowedIce)) {
       return false;
     }
+    if (!_started) unawaited(start());
     _seen = packet.serial;
     unawaited(_deliver(packet));
     return true;
@@ -345,12 +399,18 @@ class RingCall {
   }
 
   void tick() {
-    if (closed) return;
+    if (closed || !_started) return;
     if (!connected && ++_ticks >= 18 || connected && ++_quiet > 6) {
       fail();
       return;
     }
-    unawaited(send(Uint8List.fromList([ringTag, _pulse])));
+    if (localOnDemand && !caller && _session == null) {
+      _wakeCaller();
+    } else {
+      unawaited(
+        send(Uint8List.fromList([ringTag, _pulse])).catchError((_) => false),
+      );
+    }
   }
 
   Future<bool> camera(bool on, bool front) async =>
@@ -360,7 +420,11 @@ class RingCall {
 
   void fail({bool notify = true}) {
     if (closed) return;
-    if (notify) unawaited(send(Uint8List.fromList([ringTag, _stop])));
+    if (notify && _started) {
+      unawaited(
+        send(Uint8List.fromList([ringTag, _stop])).catchError((_) => false),
+      );
+    }
     close();
     event('failed', null);
   }
@@ -368,6 +432,7 @@ class RingCall {
   void close() {
     if (closed) return;
     closed = true;
+    if (!_started) return;
     final pending = _wait;
     if (pending != null && !pending.isCompleted) pending.complete(false);
     channel.setMethodCallHandler(null);

@@ -19,7 +19,6 @@ import '../services/native_sms.dart';
 import '../mesh/native_mesh_bridge.dart' hide mesh;
 import '../mesh/mesh_packet.dart';
 import '../mesh/internet_routes.dart';
-import '../mesh/mqtt_relay.dart';
 import '../util/avatar_image_processing.dart';
 import '../util/byte_encoding.dart';
 import '../util/js_compat.dart';
@@ -70,13 +69,10 @@ const defaultTiming = <String, int>{
   'ack': 60000,
   'chunkAck': 20000,
   'fileCheck': 12000,
-  'netAck': 12000,
-  'switchDelay': 650,
   'smpPoll': 180,
   'smpBackground': 2000,
   'smpReview': 15000,
   'smpHandoff': 5000,
-  'callProbe': 2500,
   'smpRetry': 120000,
   'localAck': 6000,
   'radioGrace': 3500,
@@ -203,7 +199,6 @@ abstract class _Base {
     this.audio = defaultAudio,
     CallCamera? camera,
     this.raw,
-    this.relayDial,
     this.mobileFactory,
     this.rtcFactory,
   }) : state = state ?? RipploState(),
@@ -220,12 +215,7 @@ abstract class _Base {
       // Once both people opt in, retain video on Internet instead of dropping
       // to voice-only Bluetooth when the local Wi-Fi link disappears.
       if (rtc._carriesMedia(id)) return null;
-      if (this.state.call?.peer == id &&
-          this.state.call?['mqttResumed'] == true &&
-          internet.callReady(id)) {
-        return null;
-      }
-      if ((internet.callReady(id) || canInviteRtc(id)) &&
+      if (canInviteRtc(id) &&
           (calls.prefersRelay(id) ||
               n?.medium == 'ble' ||
               n?.medium == 'l2cap')) {
@@ -256,11 +246,10 @@ abstract class _Base {
           if (!isCallWifi(route.medium)) return null;
           return RingConfig(me.ik, other, lan: true);
         }
-        // MQTT consent alone must never expose an IP address. Internet ICE
-        // uses the contact's explicitly configured direct or TURN-only mode.
+        // Internet ICE requires an explicit direct or TURN-only configuration.
         final config = rtc.options(peer);
         if (config == null || !rtc.allowed(peer) ||
-            (!rtc.connected && !internet.callReady(peer))) {
+            !rtc.connected) {
           return null;
         }
         return RingConfig(me.ik, other, lan: false, turn: config.values);
@@ -286,7 +275,7 @@ abstract class _Base {
       path: (id, node) {
         final n = callLink(id, node);
         if (n == null) {
-          if (rtc.active(id) || (!internet.callReady(id) && canInviteRtc(id))) {
+          if (rtc.active(id) || canInviteRtc(id)) {
             final meter = rtc._session?.feedback;
             final rtt = meter?.rttMs ?? 0;
             return (
@@ -298,17 +287,7 @@ abstract class _Base {
               rttMs: rtt,
             );
           }
-          if (!internet.callReady(id)) return null;
-          final rtt = internet.callRttMs(id);
-          // Pacing limits derived from end-to-end delay, not link speed.
-          return (
-            medium: internet.path == InternetPath.mobile
-                ? 'mobile'
-                : 'internet',
-            kbps: internet.fastVideo(id) ? mqttFastBudget :
-                internet.hdReady(id) ? relayHdBudget : relayVideoBudget(rtt),
-            rttMs: rtt,
-          );
+          return null;
         }
         return (
           medium: n.medium,
@@ -332,10 +311,8 @@ abstract class _Base {
       ensureMic: audio.ensureMic ?? _ensureMic,
       hasNeighbor: (id, node) =>
           callLink(id, node) != null ||
-          internet.callReady(id) ||
           rtc.active(id) ||
           canInviteRtc(id),
-      onStall: (id) => internet.switchCallRelay(id),
       checkVideoPath: (id, node) {
         final n = callLink(id, node);
         if (n != null && mesh.isNative && Platform.isAndroid) {
@@ -349,7 +326,7 @@ abstract class _Base {
       sendVideo: (id, bytes, node) async {
         final n = callLink(id, node);
         if (rtc._carriesMedia(id)) return rtc._send(id, bytes);
-        if (n == null) return internet.sendMedia(id, bytes);
+        if (n == null) return false;
         return AndroidCallCamera.transmit(n.node, bytes);
       },
       sendMedia: (id, bytes, node) {
@@ -359,11 +336,7 @@ abstract class _Base {
           return true;
         }
         final nb = callLink(id, node);
-        if (nb == null) {
-          if (!internet.callReady(id)) return false;
-          fire(internet.sendMedia(id, bytes));
-          return true;
-        }
+        if(nb == null)return false;
         fire(mesh.sendApp(nb.node, bytes));
         return true;
       },
@@ -378,54 +351,22 @@ abstract class _Base {
               (body['k'] != 'offer' && body['k'] != 'accept' ||
                   this.state.call?.id == body['id'] &&
                       this.state.call?.status != 'ended');
-          // Cancelling a check needs no network hangup: no offer exists yet.
-          if (rtc._checking(id, body['id'])) return false;
           final offering = body['k'] == 'offer';
-          final viaMqtt = offering && this.state.call?['preferMqtt'] == true;
-          final local = viaMqtt ? null : callLink(id, null);
+          final local = callLink(id,null);
           if (local != null) {
             final packet = await buildPacket(c, body);
             if (!valid()) return false;
             if ((await transmit(packet, 2500, local.node)).ok) return true;
           }
           if (!valid()) return false;
-          if (rtc.owns(id)) {
-            if (body['k'] != 'end' ||
-                rtc._session?.mqttAttempt == null ||
-                !rtc._canEndMqtt(id, body['id'] as String)) {
-              return await rtc._signal(id, body);
-            }
-            // Hangup can race a lost MQTT transfer receipt or a failed SMP
-            // route. Both commands terminate only this authenticated call.
-            fire(rtc._signal(id, body));
-          }
+          if (rtc.owns(id)) return await rtc._signal(id, body);
           if (body['k'] == 'end' && this.state.call?.id == body['id'] &&
               this.state.call?['wifiHandover'] == true &&
-              rtc._allowsWifi(id) && rtc.available(id) && !internet.callReady(id)) {
+              rtc._allowsWifi(id) && rtc.available(id)) {
             return await rtc._post(id, body);
           }
-          if (offering && !viaMqtt && rtc.available(id)) {
-            // Only probe when MQTT already has mutual permission. After an
-            // offer is dispatched, never race a second transport against it.
-            final confirmed = !internet.callReady(id) ||
-                await rtc._checkRoute(id, body['id'] as String);
-            if (!valid()) return false;
-            if ((confirmed || !internet.callReady(id)) && rtc.available(id)) {
-              return await rtc._signal(id, body);
-            }
-          }
-          if (!valid() || !internet.callReady(id)) return false;
-          if (offering) {
-            this.state.call = {...?this.state.call, 'mqttCall': true};
-            if (!valid()) return false;
-          }
-          final packet = await buildPacket(c, body, true);
-          if (!valid()) return false;
-          return await internet.sendCall(
-            id,
-            decodePacket(packet).payload,
-            valid: valid,
-          );
+          if (offering && rtc.available(id)) return await rtc._signal(id, body);
+          return false;
         } catch (_) {
           return false;
         }
@@ -461,34 +402,7 @@ abstract class _Base {
   late MobileFallback mobile;
   final RtcLink Function()? rtcFactory;
   late SimplexCalls rtc;
-  final RelayDial? relayDial;
   late InternetRoutes internet;
-  Future<void> setInternetRelays(String id, List<String> addresses) async {
-    final current = internet.addresses(id);
-    final names = addresses
-        .map((s) => RelayAddress.parse(s).toString())
-        .toList();
-    final same =
-        names.length == current.length &&
-        names.asMap().entries.every((e) => current[e.key] == e.value);
-    await _configure(
-      id,
-      addresses,
-      callsEnabled: same && internet.callsEnabled(id),
-    );
-    await mobile._manualMqtt(id, disabled: addresses.isEmpty);
-  }
-
-  Future<void> setInternetCalls(String id, bool enabled) async {
-    final endpoints = internet.addresses(id);
-    if (endpoints.isEmpty || !canCall(contactOf(id))) {
-      throw StateError('unavailable');
-    }
-    if (enabled == internet.callsEnabled(id)) return;
-    await _configure(id, endpoints, callsEnabled: enabled);
-    await mobile._manualMqtt(id, disabled: false);
-  }
-
   final Mesh mesh;
   final String dbName;
   final RipploState state;
@@ -818,19 +732,7 @@ abstract class _Base {
       rtcFactory ??
           (mesh.isNative && Platform.isAndroid ? AndroidRtcLink.new : null),
     );
-    internet = InternetRoutes(
-      dial: relayDial ?? MqttRelay.connect,
-      receiptTimeout: Duration(milliseconds: tm('netAck')),
-      receive: _relayInput,
-      receiveCall: _relayCall,
-      receiveMedia: _relayMedia,
-      switchDelay: Duration(milliseconds: tm('switchDelay')),
-      changed: _routesChanged,
-      wake: (id) {
-        resendFor(id);
-        if (unsends.isNotEmpty) fire(flushUnsends());
-      },
-    );
+    internet = InternetRoutes(changed:_routesChanged);
     final vault = await createVault(mesh);
     state.insecureStorage = vault.insecure;
     state.devCrypto = mesh.devCrypto;
@@ -909,7 +811,10 @@ abstract class _Base {
         }
         await db.del('kv', 'needsSessionReset');
       }
-      await _loadRelays(restored);
+      // Obsolete per-contact brokers are separate from the SimpleX pairings.
+      for (final key in await db.keysByPrefix('relays', '')) {
+        await db.del('relays', key);
+      }
       await rtc._restore(restored);
       await mobile._restore(restored);
     }
@@ -963,7 +868,6 @@ abstract class _Base {
     );
     unsubs.add(
       mesh.on('relayVisibility', (event) {
-        internet.visibilityChanged(event);
         mobile._visibility(event);
       }),
     );
@@ -1294,28 +1198,12 @@ abstract class _Base {
         : mobile.failed
         ? SimplexCallStatus.failed
         : SimplexCallStatus.connecting;
-    final mqtt = internet.callReady(id)
-        ? MqttCallStatus.ready
-        : internet.callsEnabled(id)
-        ? MqttCallStatus.waiting
-        : internet.status(id) == RelayStatus.off
-        ? MqttCallStatus.unconfigured
-        : MqttCallStatus.disabled;
-    return CallAccess(simplex, mqtt,
-        local: simplex != SimplexCallStatus.ready &&
-            mqtt != MqttCallStatus.ready && calls.hasNeighbor(id, null));
+    return CallAccess(simplex, local: simplex != SimplexCallStatus.ready && calls.hasNeighbor(id,null));
   }
 
   Future<void> startCall(String id) async {
     if (!canCall(contactOf(id))) throw RipploError('call_no_contact');
     return calls.start(id);
-  }
-
-  Future<void> startMqttCall(String id) async {
-    final peer = contactOf(id);
-    if (!canCall(peer) || peer!.conflict) throw RipploError('call_no_contact');
-    if (!internet.callReady(id)) throw RipploError('call_no_link');
-    return calls.start(id, preferMqtt: true);
   }
 
   Future<void> acceptCall() => calls.accept();
@@ -1495,7 +1383,6 @@ abstract class _Base {
   Future<void> deleteContact(String id) async {
     if (documents.current?.peer == id) documents.cancel();
     if (state.call?.peer == id) calls.hangup();
-    internet.remove(id);
     if (rtc.supported) await rtc.configure(id, null);
     await mobile._forget(id);
     await db.del('relays', id);
@@ -1649,7 +1536,6 @@ class Core extends _Base with _Msgs, _Contacts {
     super.audio,
     super.camera,
     super.raw,
-    super.relayDial,
     super.mobileFactory,
     super.rtcFactory,
   });

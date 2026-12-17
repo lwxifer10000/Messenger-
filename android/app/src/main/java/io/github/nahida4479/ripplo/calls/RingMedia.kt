@@ -2,7 +2,7 @@ package io.github.nahida4479.ripplo.calls
 
 import android.content.Context
 import android.os.SystemClock
-import io.flutter.view.TextureRegistry
+import android.view.Surface
 import org.signal.ringrtc.CameraControl
 import org.webrtc.*
 
@@ -116,9 +116,9 @@ internal class RingCamera(
 /** Fixed HD output surfaces. A change in the remote encoder's bandwidth
  * allocation must not reallocate Flutter's buffer or move the picture. */
 internal class RingSink(
-    val entry: TextureRegistry.SurfaceTextureEntry,
+    private val surface: Surface,
     private val self: Boolean,
-    private val report: (Long, Int, Int, Int) -> Unit
+    private val report: (Int, Int, Int?) -> Unit
 ) : VideoSink {
     private val renderer = EglRenderer(if (self) "RingPreview" else "RingRemote")
     private val timing = HdPlayout()
@@ -161,18 +161,19 @@ internal class RingSink(
                 gate?.swapped()
                 val vertical = portrait == true
                 val fps = timing.rendered(SystemClock.elapsedRealtime(), vertical)
-                if (fps >= 0) report(entry.id(),
+                if (fps >= 0) report(
                     if (vertical) HdProfile.HEIGHT else HdProfile.WIDTH,
                     if (vertical) HdProfile.WIDTH else HdProfile.HEIGHT, fps)
             }
         }
-        entry.setOnFrameConsumedListener {
-            if (enabled && !paused) {
-                if (self) timing.consumed(SystemClock.elapsedRealtime()) else gate?.consumed()
-            }
-        }
-        renderer.createEglSurface(entry.surfaceTexture())
+        renderer.createEglSurface(surface)
         enabled = true
+    }
+
+    fun consumed() {
+        if (enabled && !paused) {
+            if (self) timing.consumed(SystemClock.elapsedRealtime()) else gate?.consumed()
+        }
     }
 
     override fun onFrame(frame: VideoFrame) {
@@ -186,7 +187,7 @@ internal class RingSink(
             val width = if (vertical) HdProfile.HEIGHT else HdProfile.WIDTH
             val height = if (vertical) HdProfile.WIDTH else HdProfile.HEIGHT
             renderer.setLayoutAspectRatio(width.toFloat() / height)
-            entry.surfaceTexture().setDefaultBufferSize(width, height)
+            report(width, height, null)
             portrait = vertical
         }
         // EglRenderer applies rotation once and replaces pending stale frames.
@@ -195,8 +196,8 @@ internal class RingSink(
 
     fun close() {
         enabled = false
-        entry.setOnFrameConsumedListener(null)
         gate?.reset()
         runCatching { renderer.release() }
+        surface.release()
     }
 }

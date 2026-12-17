@@ -50,9 +50,7 @@ const videoRouteErrors = {
 // Pacing ceilings, not speed measurements. Promote in two stages and
 // leave 45% of each ceiling for voice, protocol overhead and other traffic.
 const relayHdBudget = 8000;
-// The ordered MQTT stream shares a TCP queue with audio. Limit it to
-// 20 fps to reduce stalls on full-size frames. WebRTC can reach 24 fps.
-const mqttFastBudget = 12000;
+const mediumFrameBudget = 12000;
 const relayFastBudget = 14400;
 
 int relayVideoBudget(int rttMs) => switch (rttMs) {
@@ -98,7 +96,7 @@ int frameIntervalMs(int level, int bytes, int kbps, {bool local = false}) {
     3 =>
       local || kbps >= relayFastBudget
           ? 42
-          : kbps >= mqttFastBudget
+          : kbps >= mediumFrameBudget
           ? 50
           : 67,
     2 =>
@@ -513,6 +511,7 @@ class CallVideo {
     _requested = true;
     if (ring != null && !ring!.connected) {
       update({'cameraPending': true, 'videoProblem': 'callRingConnecting'});
+      if (ring!.localOnDemand) unawaited(ring!.start());
       return;
     }
     if (ring == null && (level == 0 || pathLevel() == 0)) {

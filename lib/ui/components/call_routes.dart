@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import '../../core/messenger_core.dart'
-    show CallAccess, SimplexCallStatus, MqttCallStatus;
+import '../../core/messenger_core.dart' show CallAccess, SimplexCallStatus;
 import '../../translations.dart';
 import '../shared_widgets.dart';
 
@@ -12,7 +11,6 @@ class CallRoutes extends StatelessWidget {
     required this.profile,
     required this.reconnect,
     required this.call,
-    this.retryMqtt,
     required this.sim,
     required this.close,
     required this.reason,
@@ -20,14 +18,13 @@ class CallRoutes extends StatelessWidget {
 
   final CallAccess? access;
   final VoidCallback configure, profile, reconnect, sim, close;
-  final VoidCallback? call, retryMqtt;
+  final VoidCallback? call;
   final String reason;
 
   @override
   Widget build(BuildContext context) {
     final routes = access;
     final simplex = routes?.simplex;
-    final mqtt = routes?.mqtt;
     final ready = routes?.ready == true;
     final failed = reason != 'err_call_no_link';
     return RSheet(
@@ -42,7 +39,9 @@ class CallRoutes extends StatelessWidget {
           if (!ready) RSheetText(t('callSetupHint')),
           RCard(
             children: [
-              if (simplex != SimplexCallStatus.unsupported)
+              if (simplex == SimplexCallStatus.unsupported)
+                RSheetText(t('err_call_unsupported'))
+              else
                 REntry(
                   LucideIcons.phone,
                   t('rtcTitle'),
@@ -62,20 +61,6 @@ class CallRoutes extends StatelessWidget {
                     }),
                   ),
                 ),
-              REntry(
-                LucideIcons.wifi,
-                t('rtcMqtt'),
-                opens: true,
-                onTap: profile,
-                subtitle: RHint(
-                  t(switch (mqtt!) {
-                    MqttCallStatus.unconfigured => 'netEdit',
-                    MqttCallStatus.disabled => 'callMqttOff',
-                    MqttCallStatus.waiting => 'callMqttWaiting',
-                    MqttCallStatus.ready => 'netCallsReady',
-                  }),
-                ),
-              ),
               if (simplex == SimplexCallStatus.failed ||
                   simplex == SimplexCallStatus.connecting ||
                   (failed && simplex == SimplexCallStatus.ready))
@@ -86,10 +71,7 @@ class CallRoutes extends StatelessWidget {
                 ),
             ],
           ),
-          if (retryMqtt != null && mqtt == MqttCallStatus.ready)
-            RBtn(text: t('callRetryMqtt'), block: true, onTap: retryMqtt)
-          else if (ready)
-            RBtn(text: t('callAction'), block: true, onTap: call),
+          if (ready) RBtn(text: t('callAction'), block: true, onTap: call),
         ],
         RBtn(text: t('callChooseSim'), kind: RBtnKind.ghost, onTap: sim),
         RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: close),

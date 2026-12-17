@@ -21,7 +21,7 @@ void main() {
   var dropAck = false;
   late List<Uint8List> ciphertexts;
   int seqA = 0, seqB = 0;
-  setUp(() {
+  void setupPeers({bool deferred = false}) {
     ma = [];
     mb = [];
     events = [];
@@ -57,6 +57,7 @@ void main() {
     }
     a = RingCall(
       config: RingConfig(left, right, lan: true),
+      localOnDemand: deferred,
       token: 'one',
       caller: true,
       send: (p) => wire(p, true),
@@ -65,13 +66,16 @@ void main() {
     );
     b = RingCall(
       config: RingConfig(right, left, lan: true),
+      localOnDemand: deferred,
       token: 'one',
       caller: false,
       send: (p) => wire(p, false),
       event: (n, d) => events.add(n),
       channel: cb,
     );
-  });
+  }
+
+  setUp(() => setupPeers());
   tearDown(() {
     a.close();
     b.close();
@@ -126,6 +130,68 @@ void main() {
       () => RingPacket(3, 1, 1, List.filled(33, Uint8List(2))).encode(),
       throwsFormatException,
     );
+  });
+
+  test(
+    'local audio remains idle and a single callee request starts both sides',
+    () async {
+      setupPeers(deferred: true);
+      for (var i = 0; i < 30; i++) {
+        a.tick();
+        b.tick();
+      }
+      expect(events, isEmpty);
+      expect([...ma, ...mb], isEmpty);
+      dropAck = true;
+      await b.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(a.started, isFalse);
+      b.tick();
+      for (var i = 0; !a.started && i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(a.started, isTrue);
+      expect(await signal(a, 1), isTrue);
+      expect(await signal(b, 2), isTrue);
+      for (final messages in [ma, mb]) {
+        expect(messages.where((c) => c.method == 'start'), hasLength(1));
+        expect(messages.where((c) => c.method == 'camera'), isEmpty);
+      }
+      expect(events, isEmpty);
+    },
+  );
+
+  test(
+    'a valid offer wakes the idle peer without enabling its camera',
+    () async {
+      setupPeers(deferred: true);
+      await a.start();
+      expect(b.started, isFalse);
+      expect(await signal(a, 1), isTrue);
+      expect(mb.map((m) => m.method), ['start', 'signal']);
+      expect(events, isEmpty);
+    },
+  );
+
+  test('link-local IPv6 is gated by negotiation and private scope', () {
+    expect(lanCandidate(candidate('fe80::abcd')), isFalse);
+    expect(lanCandidate(candidate('fe80::abcd'), linkLocalV6: true), isTrue);
+    for (final ip in [
+      '::1',
+      'fe80::',
+      'fe80:1::1',
+      'fe80::1%wlan0',
+      '2001:db8::1',
+      '::ffff:7f00:1',
+      'ff02::1',
+      'fe80::1\r\n',
+    ]) {
+      expect(
+        lanCandidate(candidate(ip), linkLocalV6: true),
+        isFalse,
+        reason: ip,
+      );
+    }
   });
 
   test('LAN exchanges only private host candidates, without DNS or STUN', () {

@@ -116,6 +116,8 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         } catch (_: Exception) {
             sessions[token]?.close()
             reply.error("rtc", null, null)
+        } catch (_: AssertionError) {
+            reply.error("unavailable", null, null)
         } catch (_: LinkageError) {
             reply.error("unavailable", null, null)
         }

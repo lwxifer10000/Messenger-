@@ -47,9 +47,7 @@ extension _Handover on _Base {
 
   void _routesChanged() {
     state.touch();
-    final online = internet.onlineContacts;
-    if (_delivery.online.any((id) => !online.contains(id))) _considerRadio();
-    _delivery.online = online;
+    _considerRadio();
     _resumeRadioAttempts();
   }
 
@@ -114,8 +112,7 @@ extension _Handover on _Base {
         !truthy(peer.request);
     final text = body['t'] == 'msg';
     final relay = text && _canRelay(m);
-    bool alternativeAvailable() =>
-        !internet.radioOnly && (_direct(rid) || (relay && _online(rid)));
+    bool alternativeAvailable() => !internet.radioOnly && _direct(rid);
 
     Uint8List? compact;
     Future<TxResult> byRadio() async {
@@ -141,7 +138,7 @@ extension _Handover on _Base {
     }
 
     if (internet.radioOnly) return byRadio();
-    if (relay && (mobile.selected(rid) || internet.automatic(rid))) {
+    if (relay && mobile.selected(rid)) {
       // Only Messenger text can be queued on SMP. Never mirror a successful
       // local transmission or interfere with the dedicated LoRa-only mode.
       bool valid() =>
@@ -190,43 +187,21 @@ extension _Handover on _Base {
       }
       if (!valid() || internet.radioOnly) return txFail;
       if (mobile.pending(m, rid)) return txFail;
-      // An online MQTT session is only a standby. Keep a submitted text on
-      // SMP even if the recipient has not connected to collect it yet.
-      if (mobile.available(rid) &&
-          (!_online(rid) ||
-              (!mobile.failed && mobile._routes(rid).any(mobile._healthy)))) {
+      if (mobile.available(rid)) {
         try {
           await mobile._post(rid, body, message: m);
         } on SxException {
-          // No SMP route accepted the send. Leave it queued if MQTT is down.
+          // No route accepted the send. Keep the durable outbox entry.
         }
       }
-      if (valid() && !mobile.pending(m, rid) && _online(rid)) {
-        final packet = await buildPacket(peer, body, peer.cardAck);
-        if (!valid() || internet.radioOnly || !_online(rid)) return txFail;
-        final path = internet.path;
-        final sent = await _sendInternet(rid, packet);
-        if (sent.ok) {
-          m['deliveryRoute'] = path.name;
-          m['viaInternet'] = true;
-        }
-        return sent;
-      }
-      // Broker acceptance is not a delivery receipt. Keep the same message
-      // in the durable outbox until a Signal-authenticated ACK arrives.
+      // Only a Signal-authenticated Messenger receipt confirms delivery.
       return txFail;
     }
-    bool switching() =>
-        relay &&
-        (internet.status(rid) == RelayStatus.switching ||
-            internet.status(rid) == RelayStatus.connecting);
     final startOnRadio =
         (radio && !_reachable(rid)) ||
         (!automatic &&
             text &&
-            !switching() &&
             _hasRadio &&
-            !(relay && _online(rid)) &&
             !state.neighbors.any((n) => !n.lora));
     if (startOnRadio) {
       final result = await byRadio();
@@ -246,7 +221,6 @@ extension _Handover on _Base {
     if (!active()) return txFail;
     TxResult result = txFail;
     final tried = <String>{};
-    bool usedRelay = false;
     bool usedMesh = false;
     bool usedRadio = startOnRadio;
     // At most two direct paths and one attempt per other transport.
@@ -256,8 +230,7 @@ extension _Handover on _Base {
           tried.length < 2 &&
           tried.add('${local.node}/${local.medium}')) {
         final medium = local.medium;
-        final fast = relay && _online(rid);
-        final timeout = fast ? min(tm('ack'), tm('localAck')) : tm('ack');
+        final timeout = tm('ack');
         result = await transmit(
           pass == 0 ? packet : _freshPacket(packet),
           timeout,
@@ -273,33 +246,13 @@ extension _Handover on _Base {
         }
         continue;
       }
-      if (relay && !usedRelay && _online(rid)) {
-        usedRelay = true;
-        final path = internet.path;
-        result = await _sendInternet(rid, packet);
-        if (result.ok) {
-          m['viaInternet'] = true;
-          m['deliveryRoute'] = path.name;
-          return result;
-        }
-        continue;
-      }
-      if (!automatic &&
-          !usedMesh &&
-          tried.isEmpty &&
-          (!usedRelay || state.neighbors.any((n) => !n.lora))) {
+      if (!automatic && !usedMesh && tried.isEmpty) {
         usedMesh = true;
         result = await transmit(packet, null, 'local');
         if (result.ok) return result;
         continue;
       }
-      if (!automatic &&
-          text &&
-          !usedRadio &&
-          !usedRelay &&
-          tried.isEmpty &&
-          _hasRadio &&
-          !switching()) {
+      if (!automatic && text && !usedRadio && tried.isEmpty && _hasRadio) {
         usedRadio = true;
         result = await byRadio();
         if (result.ok || !alternativeAvailable()) return result;

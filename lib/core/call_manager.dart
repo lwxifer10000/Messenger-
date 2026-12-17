@@ -65,6 +65,7 @@ class _Call {
   bool videoCapable = false;
   bool hd = false;
   bool ringCapable = false;
+  bool ringLocalV2 = false;
   RingCall? ring;
   bool get nativeMedia => ring?.connected == true && !ring!.closed;
   CallVideo? video;
@@ -108,7 +109,6 @@ class Calls {
     this.camera,
     this.sendVideo,
     this.checkVideoPath,
-    this.onStall,
     this.relayAlert,
     this.beforeMedia,
     this.recoverRtc,
@@ -181,7 +181,6 @@ class Calls {
   }
 
   final CallCamera? camera;
-  final void Function(String peer)? onStall;
   final void Function(String peer, String id, String phase)? relayAlert;
 
   void _stopAlert(_Call c, String phase) {
@@ -309,6 +308,7 @@ class Calls {
       if (config != null) {
         c.ring = RingCall(
           config: config,
+          localOnDemand: c.ringLocalV2 && config.lan,
           token: c.idB64,
           caller: c.role == 0,
           send: (packet) => _sendVideo(c, packet, c.video?.generation ?? 0),
@@ -356,7 +356,7 @@ class Calls {
       if (c.wifiHandover) 'wifiHandover': true,
     });
     _adapt(c);
-    if (c.ring != null) unawaited(c.ring!.start());
+    if (c.ring != null && !c.ring!.localOnDemand) unawaited(c.ring!.start());
     js.fire(speaker());
     c.watch = Timer.periodic(const Duration(seconds: 1), (_) => _tick(c));
   }
@@ -404,7 +404,10 @@ class Calls {
           'videoCapable': false,
           'cameraPending': false,
           'cameraOn': false,
-          'videoProblem': 'callRingUnavailable',
+          'videoProblem': c.ring?.started != true ? null : path?.call(c.peer, c.node)?.medium == 'wifi-aware' &&
+                  c.ring?.connected != true
+              ? 'callAwareUnavailable'
+              : 'callRingUnavailable',
           'reconnecting': false,
         });
     }
@@ -561,7 +564,6 @@ class Calls {
     }
     // Android may leave a stale LAN neighbor visible for a few seconds.
     if (!repairing && silence >= 2000 && now >= c.preferRelayUntil) {
-      if (_internetPath(c) != null) onStall?.call(c.peer);
       c.preferRelayUntil = now + 6000;
     }
     final present = hasNeighbor(c.peer, c.node);
@@ -642,7 +644,7 @@ class Calls {
     });
   }
 
-  Future<void> start(String peer, {bool preferMqtt = false}) async {
+  Future<void> start(String peer) async {
     if (_cur != null) throw RipploError('call_busy');
     if (!supported()) throw RipploError('call_unsupported');
     try {
@@ -654,12 +656,11 @@ class Calls {
     if (!hasNeighbor(peer, null)) throw RipploError('call_no_link');
     final raw = random(_keyLen);
     final c = _Call(peer, 0, random(_idLen));
-    c.wifiHandover = !preferMqtt && _offerHandover(peer);
+    c.wifiHandover = _offerHandover(peer);
     _cur = c;
     state.call = {
       'peer': peer,
       'dir': 'out',
-      if (preferMqtt) 'preferMqtt': true,
       'status': 'ringing',
       'internetPath': _internetPath(c),
       'muted': false,
@@ -678,7 +679,9 @@ class Calls {
         'k': 'offer',
         if (c.wifiHandover) 'wifiRtc': 1,
         if (camera is FrameCamera) ...{'video': 1, 'hd': 1},
-        if (camera is AndroidCallCamera && ringConfig != null) 'ringRtc': 1,
+        if (camera is AndroidCallCamera && ringConfig != null) ...{
+          'ringRtc': 1, 'ringLocalV2': 1,
+        },
         'id': c.idB64,
         'key': b64(raw),
         'ts': js.now(),
@@ -721,6 +724,7 @@ class Calls {
         camera is AndroidCallCamera &&
         ringConfig != null &&
         msg['ringRtc'] == 1;
+    c.ringLocalV2 = c.ringCapable && msg['ringLocalV2'] == 1;
     c.videoCapable = camera is FrameCamera && msg['video'] == 1;
     c.hd = c.videoCapable && msg['hd'] == 1;
     _cur = c;
@@ -767,6 +771,7 @@ class Calls {
           camera is AndroidCallCamera &&
           ringConfig != null &&
           msg['ringRtc'] == 1;
+      c.ringLocalV2 = c.ringCapable && msg['ringLocalV2'] == 1;
       c.videoCapable = camera is FrameCamera && msg['video'] == 1;
       c.hd = c.videoCapable && msg['hd'] == 1;
       await _begin(c);
@@ -801,6 +806,7 @@ class Calls {
         if (c.videoCapable) 'video': 1,
         if (c.hd) 'hd': 1,
         if (c.ringCapable) 'ringRtc': 1,
+        if (c.ringLocalV2) 'ringLocalV2': 1,
       }),
     );
     await _begin(c);

@@ -402,6 +402,34 @@ void main() {
     },
   );
 
+  testWidgets('Wi-Fi Aware keeps audio after a video service failure', (tester) async {
+    const channel=MethodChannel('messenger/ringrtc');
+    final bridge=tester.binding.defaultBinaryMessenger;
+    final methods=<String>[];
+    bridge.setMockMethodCallHandler(channel,(c)async{methods.add(c.method);return true;});
+    addTearDown(()=>bridge.setMockMethodCallHandler(channel,null));
+    a=_Phone(android:AndroidCallCamera(), config:RingConfig(Uint8List(33),Uint8List(33)..[0]=2,lan:true));
+    a.path=(medium:'wifi-aware',kbps:20000,rttMs:4);
+    await a.calls.start('b');
+    expect(a.signals.single['ringLocalV2'],1);
+    final id=a.signals.single['id'];
+    await a.calls.onSignal('b',{'k':'accept','ringRtc':1,'ringLocalV2':1,'id':id});
+    await tester.pump();
+    expect(methods,isEmpty);
+    final video=a.calls.video!;
+    video.toggle();
+    await tester.pump();
+    expect(methods,['start']);
+    await video.ring!.onNative(MethodCall('failed',{'token':id}));
+    await tester.pump();
+    expect(a.state.call?.status,'active');
+    expect(a.state.call?['videoProblem'],'callAwareUnavailable');
+    expect(a.state.call?['cameraOn'],false);
+    expect(methods,['start','end']);
+    a.calls.hangup();
+    await tester.pump(const Duration(seconds:1));
+  });
+
   testWidgets(
     'RingRTC starts only after acceptance, respects permission and releases on hangup',
     (tester) async {
@@ -572,7 +600,7 @@ void main() {
   });
 
   test('JPEG targets follow the transport budget and the frame interval', () {
-    for (final speed in [relayFastBudget, mqttFastBudget, relayHdBudget]) {
+    for (final speed in [relayFastBudget, mediumFrameBudget, relayHdBudget]) {
       final bytes = relayJpegTarget(3, speed, 40);
       expect(bytes, inInclusiveRange(36000, 42000));
       expect(frameIntervalMs(3, bytes, speed), frameIntervalMs(3, 0, speed));
@@ -1326,17 +1354,6 @@ void main() {
       tester.view.physicalSize = const Size(640, 1300);
       await tester.pump();
       expect(find.text(t('callRtcRecovery')), findsOneWidget);
-      a.state.call = {
-        ...?a.state.call,
-        'simplexCall': false,
-        'mqttCall': true,
-        'mqttResumed': true,
-        'internetPath': 'mobile',
-      };
-      await tester.pump();
-      await tester.pump();
-      expect(find.text(t('callMqttRecovery')), findsOneWidget);
-      expect(find.textContaining('MQTT · ${t('routeMobile')}'), findsOneWidget);
       expect(tester.takeException(), isNull);
       b.voice.speak();
       await tester.pump();
@@ -1346,7 +1363,6 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text(t('callRtcRecovery')), findsNothing);
-      expect(find.text(t('callMqttRecovery')), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await end(tester);
     });
@@ -1389,10 +1405,6 @@ void main() {
         a.calls.reconnectingRtc('b', a.state.call!.id!);
         await tester.pump();
         expect(find.bySemanticsLabel(t('callRtcRecovery')), findsOneWidget);
-        a.state.call = {...?a.state.call, 'mqttResumed': true};
-        await tester.pump();
-        await tester.pump();
-        expect(find.bySemanticsLabel(t('callMqttRecovery')), findsOneWidget);
         expect(tester.takeException(), isNull);
         final id = a.state.call!.id;
         a.calls.hangup();

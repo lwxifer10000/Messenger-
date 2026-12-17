@@ -1,54 +1,61 @@
 package io.github.nahida4479.ripplo.calls
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.RemoteException
+import android.view.Surface
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 import io.flutter.view.TextureRegistry
-import org.signal.ringrtc.*
-import org.signal.ringrtc.CallManager.*
-import org.webrtc.EglBase
-import org.webrtc.PeerConnection
-import java.time.Instant
-import java.util.UUID
-import java.util.concurrent.Executors
+import java.nio.ByteBuffer
 
-internal object RingRuntime {
-    private var ready = false
-    // Do not log addresses, credentials or opaque signaling packets.
-    private val quiet = object : Log.Logger {
-        override fun v(t: String?, m: String?, e: Throwable?) {}
-        override fun d(t: String?, m: String?, e: Throwable?) {}
-        override fun i(t: String?, m: String?, e: Throwable?) {}
-        override fun w(t: String?, m: String?, e: Throwable?) {}
-        override fun e(t: String?, m: String?, e: Throwable?) {}
+/** The local Binder channel carries control data only. Pixels stay in the
+ * Surface queue and the encrypted Messenger wire protocol is unchanged. */
+internal object RingIpc {
+    fun encode(call: MethodCall): ByteArray {
+        val buf = StandardMethodCodec.INSTANCE.encodeMethodCall(call)
+        require(buf.position() in 1..65536)
+        return ByteArray(buf.position()).also { buf.flip(); buf.get(it) }
     }
 
-    @Synchronized fun initialize(context: Context) {
-        if (ready) return
-        CallManager.initialize(context.applicationContext, quiet, emptyMap())
-        ready = true
+    fun decode(bytes: ByteArray): MethodCall {
+        require(bytes.size in 1..65536)
+        return StandardMethodCodec.INSTANCE.decodeMethodCall(ByteBuffer.wrap(bytes))
     }
+
+    fun message(call: MethodCall, reply: Messenger? = null): Message =
+        Message.obtain().apply {
+            data.putByteArray("control", encode(call))
+            replyTo = reply
+        }
+
+    fun read(msg: Message): MethodCall = decode(requireNotNull(msg.data.getByteArray("control")))
 }
 
-/** One accepted Messenger call owns one RingRTC manager. All native calls
- * are serialized away from Flutter and RingRTC's own callback threads. */
+/** Flutter and the existing audio fallback stay in the application process.
+ * Each binding owns its own reply binder. A dead service must never reconnect
+ * automatically or take ownership of another call's microphone. */
 internal class RingHost(
     private val context: Context,
     messenger: BinaryMessenger,
     private val textures: TextureRegistry,
     private val audio: CallAudio,
-    private val visible: () -> Boolean
+    private val visible: () -> Boolean,
 ) {
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor { Thread(it, "MessengerRingRTC") }
     private val bridge = MethodChannel(messenger, "messenger/ringrtc")
-    private var active: Session? = null
+    private var active: Client? = null
     private var detached = false
 
     init {
@@ -56,14 +63,11 @@ internal class RingHost(
         audio.onVoiceStop = { active?.finish(false) }
     }
 
-    fun pauseCamera(error: Boolean = false) {
-        active?.let { s ->
-            if (s.cameraWanted) {
-                s.cameraWanted = false
-                s.run { s.enableVideo(false) }
-                s.emit(if (error) "cameraError" else "cameraOff")
-            }
-        }
+    fun pauseCamera() {
+        val client = active ?: return
+        if (!client.cameraWanted) return
+        client.cameraWanted = false
+        if (client.send("camera", mapOf("on" to false))) client.emit("cameraOff")
     }
 
     fun detach() {
@@ -71,274 +75,182 @@ internal class RingHost(
         active?.finish(false)
         audio.onVoiceStop = null
         bridge.setMethodCallHandler(null)
-        worker.shutdown()
     }
-
-    private fun cameraAllowed() = visible() &&
-        context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         val token = call.argument<String>("token")
         if (token.isNullOrEmpty() || detached) return result.success(false)
         val current = active
-        try {
+        val ok = try {
             if (call.method == "start") {
-                if (current != null || !audio.hasVoice || Build.VERSION.SDK_INT < 26) return result.success(false)
-                val local = requireNotNull(call.argument<ByteArray>("local"))
-                val peer = requireNotNull(call.argument<ByteArray>("peer"))
-                require(local.size == 33 && peer.size == 33 && !local.contentEquals(peer))
-                val s = Session(token, local, peer, call.argument<Boolean>("caller") == true, call)
-                active = s
-                s.run { s.open() }
-                return result.success(true)
+                if (current != null || !audio.hasVoice) return result.success(false)
+                val client = Client(token, call)
+                active = client
+                client.bind()
+            } else {
+                val client = current?.takeIf { it.token == token } ?: return result.success(false)
+                when (call.method) {
+                    "end" -> { client.finish(false); true }
+                    "signal" -> client.forward(call)
+                    "camera" -> {
+                        val on = call.argument<Boolean>("on") == true
+                        if (on && (!client.connected || !visible() ||
+                            context.checkSelfPermission(Manifest.permission.CAMERA) !=
+                                PackageManager.PERMISSION_GRANTED)) return result.success(false)
+                        client.cameraWanted = on
+                        client.forward(call)
+                    }
+                    else -> return result.notImplemented()
+                }
             }
-            val s = current?.takeIf { it.token == token } ?: return result.success(false)
-            when (call.method) {
-                "end" -> s.finish(false)
-                "signal" -> s.run { s.receive(call) }
-                "camera" -> {
-                    val enable = call.argument<Boolean>("on") == true
-                    if (enable && (!s.connected || !cameraAllowed())) return result.success(false)
-                    val switching = enable && s.cameraWanted
-                    s.cameraWanted = enable
-                    s.run {
-                        if (enable && !s.cameraWanted) return@run
-                        try {
-                            if (enable) s.camera!!.select(call.argument<Boolean>("front") != false)
-                            if (!switching) s.enableVideo(enable)
-                        } catch (e: Exception) {
-                            if (!enable) throw e
-                            main.post { if (active === s) pauseCamera(error = true) }
+        } catch (_: RuntimeException) {
+            active?.takeIf { it.token == token }?.finish(true)
+            false
+        }
+        result.success(ok)
+    }
+
+    private inner class Client(val token: String, val start: MethodCall) : ServiceConnection {
+        var connected = false
+        var cameraWanted = false
+        private var bound = false
+        private var service: Messenger? = null
+        private val entries = mutableListOf<TextureRegistry.SurfaceTextureEntry>()
+        private val queued = ArrayDeque<MethodCall>()
+        private val timeout = Runnable { if (service == null) finish(true) }
+        private val reply = Messenger(Handler(Looper.getMainLooper()) { msg ->
+            if (active === this) try {
+                receive(RingIpc.read(msg))
+            } catch (_: RuntimeException) {
+                finish(true)
+            }
+            true
+        })
+
+        fun bind(): Boolean {
+            bound = context.bindService(Intent(context, RingMediaService::class.java), this,
+                Context.BIND_AUTO_CREATE)
+            if (bound) main.postDelayed(timeout, 5000) else finish(false)
+            return bound
+        }
+
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            if (active !== this || service != null) return
+            main.removeCallbacks(timeout)
+            service = Messenger(binder)
+            val surfaces = mutableListOf<Surface>()
+            try {
+                val message = RingIpc.message(start, reply)
+                for (i in 0..1) {
+                    val entry = textures.createSurfaceTexture()
+                    entries.add(entry)
+                    val texture = entry.surfaceTexture()
+                    texture.setDefaultBufferSize(HdProfile.HEIGHT, HdProfile.WIDTH)
+                    val surface = Surface(texture)
+                    surfaces.add(surface)
+                    message.data.putParcelable("surface$i", surface)
+                    entry.setOnFrameConsumedListener {
+                        main.post {
+                            if (active === this) send("consumed", mapOf("self" to (i == 0)))
                         }
                     }
                 }
-                else -> return result.notImplemented()
-            }
-            result.success(true)
-        } catch (_: Exception) {
-            active?.takeIf { it.token == token }?.finish(true)
-            result.success(false)
-        }
-    }
-
-    private inner class Session(
-        val token: String,
-        val local: ByteArray,
-        val peer: ByteArray,
-        val caller: Boolean,
-        val options: MethodCall
-    ) : CallManager.Observer, Remote {
-        @Volatile private var closed = false
-        @Volatile var cameraWanted = false
-        var connected = false
-        private var egl: EglBase? = null
-        var camera: RingCamera? = null
-        var manager: CallManager? = null
-        private var currentId: CallId? = null
-        private var accepted = false
-        private val preview = sink(true)
-        private val playback = sink(false)
-        private var remotePaused = false
-        private val relay = options.argument<String>("server")
-
-        override fun recipientEquals(remote: Remote?) = remote === this
-
-        fun enableVideo(enable: Boolean) {
-            if (enable) preview.resume() else preview.pause()
-            manager!!.setVideoEnable(enable, false)
-        }
-
-        private fun sink(self: Boolean) = RingSink(textures.createSurfaceTexture(), self) { id, w, h, fps ->
-            post {
-                if ((self && !cameraWanted) || (!self && remotePaused)) return@post
-                emit("frame", mapOf("self" to self, "texture" to id,
-                    "width" to w, "height" to h, "fps" to fps))
+                service!!.send(message)
+                while (queued.isNotEmpty()) if (!forward(queued.removeFirst())) break
+            } catch (_: RemoteException) {
+                finish(true)
+            } catch (_: RuntimeException) {
+                finish(true)
+            } finally {
+                // Binder duplicated each producer handle into the service.
+                surfaces.forEach { it.release() }
             }
         }
 
-        private fun post(action: () -> Unit) {
-            main.post { if (!closed && active === this) action() }
-        }
+        override fun onNullBinding(name: ComponentName) = finish(true)
+        override fun onBindingDied(name: ComponentName) = finish(true)
+        override fun onServiceDisconnected(name: ComponentName) = finish(true)
 
-        fun run(action: () -> Unit) {
-            if (closed || worker.isShutdown) return
-            worker.execute {
-                if (!closed) try { action() }
-                catch (_: Exception) { post { finish(true) } }
-                catch (_: LinkageError) { post { finish(true) } }
+        fun send(method: String, fields: Map<String, Any> = emptyMap()) =
+            forward(MethodCall(method, fields + ("token" to token)))
+
+        fun forward(call: MethodCall): Boolean {
+            if (active !== this) return false
+            val endpoint = service
+            if (endpoint == null) {
+                if (call.method != "signal" || queued.size >= 12) return false
+                queued.addLast(call)
+                return true
+            }
+            return try {
+                endpoint.send(RingIpc.message(call, reply))
+                true
+            } catch (_: RemoteException) {
+                finish(true)
+                false
+            } catch (_: RuntimeException) {
+                finish(true)
+                false
             }
         }
 
-        fun emit(event: String, data: Any? = null, result: MethodChannel.Result? = null) {
-            if (!closed && !detached) bridge.invokeMethod(event, mapOf("token" to token, "data" to data), result)
+        fun emit(method: String, data: Any? = null, result: MethodChannel.Result? = null) {
+            if (!detached) bridge.invokeMethod(method, mapOf("token" to token, "data" to data), result)
+        }
+
+        private fun receive(call: MethodCall) {
+            if (call.argument<String>("token") != token) return
+            val data = call.argument<Any>("data")
+            when (call.method) {
+                "failed" -> finish(true)
+                "connected" -> {
+                    if (connected || !audio.hasVoice) return
+                    connected = true
+                    audio.useRingAudio { muted -> send("mute", mapOf("muted" to muted)) }
+                    if (active === this) emit("connected")
+                }
+                "signal" -> {
+                    val id = (data as Map<*, *>)["id"] as Number
+                    emit("signal", data, object : MethodChannel.Result {
+                        override fun success(result: Any?) {
+                            send("sent", mapOf("id" to id.toLong(), "ok" to (result == true)))
+                        }
+                        override fun error(code: String, message: String?, details: Any?) = success(false)
+                        override fun notImplemented() = success(false)
+                    })
+                }
+                "size", "frame" -> {
+                    val fields = data as Map<*, *>
+                    val self = fields["self"] == true
+                    if (self && !cameraWanted) return
+                    val entry = entries[if (self) 0 else 1]
+                    if (call.method == "size") {
+                        entry.surfaceTexture().setDefaultBufferSize(fields["width"] as Int, fields["height"] as Int)
+                    } else {
+                        emit("frame", fields + ("texture" to entry.id()))
+                    }
+                }
+                "cameraError" -> { cameraWanted = false; emit("cameraError") }
+                "remoteOff", "reconnecting", "mediaRoute", "uploadLimited" -> emit(call.method, data)
+            }
         }
 
         fun finish(notify: Boolean) {
-            if (closed) return
-            if (notify) emit("failed")
-            closed = true
-            cameraWanted = false
+            if (active !== this) return
             active = null
-            val resume = connected
-            worker.execute {
-                runCatching { manager?.setAudioEnable(false) }
-                runCatching { camera?.setEnabled(false) }
-                runCatching { manager?.reset() }
-                runCatching { manager?.close() }
-                preview.close()
-                playback.close()
-                runCatching { egl?.release() }
-                main.post {
-                    preview.entry.release()
-                    playback.entry.release()
-                    if (resume && active == null && !detached) audio.restoreVoice()
-                }
+            main.removeCallbacks(timeout)
+            queued.clear()
+            runCatching { service?.send(RingIpc.message(MethodCall("end", mapOf("token" to token)), reply)) }
+            service = null
+            if (bound) runCatching { context.unbindService(this) }
+            bound = false
+            for (entry in entries) {
+                runCatching { entry.setOnFrameConsumedListener(null) }
+                runCatching { entry.release() }
             }
+            entries.clear()
+            if (connected && !detached) audio.restoreVoice()
+            if (notify) emit("failed")
         }
-
-        fun open() {
-            RingRuntime.initialize(context)
-            val root = EglBase.create()
-            egl = root
-            preview.init(root.eglBaseContext)
-            playback.init(root.eglBaseContext)
-            camera = RingCamera(context, root.eglBaseContext, { cameraWanted && !closed }, ::run) {
-                post { pauseCamera(error = true) }
-            }
-            val m = requireNotNull(CallManager.createCallManager(this, root, AudioConfig()))
-            manager = m
-            if (caller) m.call(this, CallMediaType.VIDEO_CALL, 1)
-        }
-
-        private fun ice(): List<PeerConnection.IceServer> {
-            if (options.argument<Boolean>("lan") == true) {
-                require(relay == null)
-                return emptyList()
-            }
-            if (relay == null) return listOf(PeerConnection.IceServer
-                .builder("stun:stun.cloudflare.com:3478").createIceServer())
-            require(relay.startsWith("turns:") && relay.endsWith("?transport=tcp"))
-            return listOf(PeerConnection.IceServer.builder(relay)
-                .setUsername(requireNotNull(options.argument<String>("user")))
-                .setPassword(requireNotNull(options.argument<String>("password"))).createIceServer())
-        }
-
-        fun receive(call: MethodCall) {
-            val m = manager!!
-            val id = CallId(call.argument<Number>("id")!!.toLong())
-            val parts = requireNotNull(call.argument<List<ByteArray>>("parts"))
-            require(parts.size in 1..32 && parts.all { it.size in 1..16384 })
-            when (call.argument<Int>("kind")) {
-                1 -> {
-                    require(!caller && currentId == null)
-                    currentId = id
-                    m.receivedOffer(id, this, 1, parts.single(), 0L, CallMediaType.VIDEO_CALL, 1, peer, local)
-                }
-                2 -> {
-                    require(caller && id == currentId)
-                    m.receivedAnswer(id, this, 1, parts.single(), peer, local)
-                }
-                3 -> {
-                    require(id == currentId)
-                    m.receivedIceCandidates(id, this, 1, parts)
-                }
-                else -> error("signal")
-            }
-        }
-
-        private fun send(id: CallId, kind: Int, parts: List<ByteArray>) = post {
-            emit("signal", mapOf("id" to id.longValue(), "kind" to kind, "parts" to parts),
-                object : MethodChannel.Result {
-                    override fun success(result: Any?) = run {
-                        if (result == true) manager!!.messageSent(id) else manager!!.messageSendFailure(id)
-                    }
-                    override fun error(code: String, message: String?, details: Any?) = success(false)
-                    override fun notImplemented() = success(false)
-                })
-        }
-
-        override fun onStartCall(remote: Remote, id: CallId, outgoing: Boolean, media: CallMediaType) = post {
-            run {
-                require(caller == outgoing && (currentId == null || currentId == id))
-                currentId = id
-                manager!!.proceed(id, preview, playback, camera!!, ice(), relay != null, DataMode.NORMAL,
-                    null, VideoConfig().apply {
-                        // RingRTC intersects these flags with both device capabilities
-                        // and the negotiated codecs. Keep software HEVC off.
-                        enableHardwareH265Encode = true
-                        enableHardwareH265Decode = true
-                        enableHardwareVp9Encode = true
-                        enableHardwareVp9Decode = true
-                        enableSoftwareVp9Decode = true
-                    }, null, true, false, null)
-            }
-        }
-
-        override fun onCallEvent(remote: Remote, event: CallEvent) = post {
-            when (event) {
-                CallEvent.LOCAL_RINGING -> if (!caller && !accepted) {
-                    // The Messenger invitation was explicitly accepted first.
-                    accepted = true
-                    run { manager!!.acceptCall(currentId!!) }
-                }
-                CallEvent.LOCAL_CONNECTED, CallEvent.REMOTE_CONNECTED -> if (!connected && audio.hasVoice) {
-                    connected = true
-                    audio.useRingAudio { muted -> run { manager!!.setAudioEnable(!muted) } }
-                    emit("connected")
-                }
-                CallEvent.REMOTE_VIDEO_DISABLE -> {
-                    remotePaused = true
-                    playback.pause()
-                    emit("remoteOff")
-                }
-                CallEvent.REMOTE_VIDEO_ENABLE -> {
-                    remotePaused = false
-                    playback.resume()
-                }
-                CallEvent.RECONNECTING -> emit("reconnecting", true)
-                CallEvent.RECONNECTED -> {
-                    playback.resetTiming()
-                    emit("reconnecting", false)
-                }
-                else -> Unit
-            }
-        }
-
-        override fun onSendOffer(id: CallId, r: Remote, d: Int, b: Boolean, bytes: ByteArray, media: CallMediaType) =
-            send(id, 1, listOf(bytes))
-        override fun onSendAnswer(id: CallId, r: Remote, d: Int, b: Boolean, bytes: ByteArray) =
-            send(id, 2, listOf(bytes))
-        override fun onSendIceCandidates(id: CallId, r: Remote, d: Int, b: Boolean, candidates: List<ByteArray>) =
-            send(id, 3, candidates)
-        override fun onSendHangup(id: CallId, r: Remote, d: Int, b: Boolean, type: HangupType, device: Int) = post { finish(true) }
-        override fun onSendBusy(id: CallId, r: Remote, d: Int, b: Boolean) = post { finish(true) }
-        override fun onCallEnded(r: Remote, reason: CallEndReason, summary: CallSummary) = post { finish(true) }
-        override fun onCallConcluded(r: Remote) = post { finish(true) }
-        override fun onAudioLevels(r: Remote, mic: Int, out: Int) {}
-        override fun onNetworkRouteChanged(r: Remote, route: NetworkRoute) = post {
-            // Report only the local adapter used for media, never addresses or
-            // ICE candidates. The signaling path can be on a different network.
-            emit("mediaRoute", when (route.localAdapterType) {
-                PeerConnection.AdapterType.WIFI -> "wifi"
-                PeerConnection.AdapterType.CELLULAR, PeerConnection.AdapterType.CELLULAR_2G,
-                PeerConnection.AdapterType.CELLULAR_3G, PeerConnection.AdapterType.CELLULAR_4G,
-                PeerConnection.AdapterType.CELLULAR_5G -> "mobile"
-                PeerConnection.AdapterType.VPN -> "vpn"
-                PeerConnection.AdapterType.ETHERNET -> "ethernet"
-                else -> null
-            })
-        }
-        override fun onLowBandwidthForVideo(r: Remote, recovered: Boolean) = post {
-            // This signal describes uplink starvation, not permission to
-            // change cameras, renegotiate the route or select DataMode.LOW.
-            if (connected) emit("uploadLimited", !recovered)
-        }
-        // No Signal account, group services or external HTTP client.
-        override fun onSendHttpRequest(id: Long, url: String, method: HttpMethod, headers: List<HttpHeader>?, body: ByteArray?) =
-            post { run { manager!!.httpRequestFailed(id) } }
-        override fun onSendCallMessage(recipient: UUID, message: ByteArray, urgency: CallMessageUrgency) {}
-        override fun onSendCallMessageToGroup(id: ByteArray, message: ByteArray, urgency: CallMessageUrgency, recipients: List<UUID>) {}
-        override fun onSendCallMessageToAdhocGroup(message: ByteArray, urgency: CallMessageUrgency, expiration: Instant, recipients: Map<UUID, ByteArray>) {}
-        override fun onGroupCallRingUpdate(id: ByteArray, ring: Long, sender: UUID, update: RingUpdate) {}
     }
 }

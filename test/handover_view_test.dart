@@ -15,23 +15,25 @@ void main() {
     tester,
   ) async {
     for (final (status, path, only, label) in [
-      (RelayStatus.switching, InternetPath.mobile, false, 'net_switching'),
-      (RelayStatus.online, InternetPath.wifi, false, 'net_online'),
-      (RelayStatus.offline, InternetPath.none, false, 'net_offline'),
-      (RelayStatus.offline, InternetPath.mobile, true, 'netRadioOnly'),
+      ('switching', InternetPath.mobile, false, 'net_switching'),
+      ('online', InternetPath.wifi, false, 'mobileReady'),
+      ('offline', InternetPath.none, false, 'net_offline'),
+      ('offline', InternetPath.mobile, true, 'netRadioOnly'),
     ]) {
       await pumpScreen(
         tester,
         ContactInternet(
-          status: status,
+          smpEnabled: true,
+          smpPaired: true,
+          smpConnecting: status == 'switching',
+          smpOffline: status == 'offline',
           path: path,
           radioOnly: only,
-          endpoints: const ['relay.example.org:8883'],
-          apply: (_) async {},
+          onSmpChanged: (_) async {},
         ),
         theme: Brightness.dark,
       );
-      expect(find.text(t(label)), findsOneWidget);
+      expect(find.textContaining(t(label)), findsOneWidget);
       expect(
         find.textContaining('Rețea · '),
         only || path == InternetPath.none ? findsNothing : findsOneWidget,

@@ -97,7 +97,7 @@ void main() {
     }
     expect(a.hdReady, true);
     expect(a.fast, true);
-    for (final speed in [mqttFastBudget, relayFastBudget]) {
+    for (final speed in [mediumFrameBudget, relayFastBudget]) {
       expect(callQuality((medium: 'mobile', kbps: speed, rttMs: 221), false), (
         bitrate: 48000,
         level: 3,
@@ -105,7 +105,7 @@ void main() {
       final interval = frameIntervalMs(3, 40660, speed);
       expect(
         relayIntervalMs(interval, 221, kbps: speed),
-        speed == mqttFastBudget ? 50 : 42,
+        speed == mediumFrameBudget ? 50 : 42,
       );
       expect(relayJpegTarget(3, speed, 221), inInclusiveRange(40500, 42000));
     }
@@ -170,7 +170,7 @@ void main() {
 
   test('fast path allows 24 fps only within the byte budget', () {
     expect(frameIntervalMs(3, 30000, relayFastBudget), 42);
-    expect(frameIntervalMs(3, 30000, mqttFastBudget), 50);
+    expect(frameIntervalMs(3, 30000, mediumFrameBudget), 50);
     expect(frameIntervalMs(3, 60000, relayFastBudget), greaterThan(60));
     expect(frameIntervalMs(3, 30000, relayHdBudget), 67);
     expect(relayIntervalMs(42, 100), 67);

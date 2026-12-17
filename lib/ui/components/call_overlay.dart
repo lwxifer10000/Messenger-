@@ -368,7 +368,6 @@ class _CallOverlayState extends State<CallOverlay> {
 
   String _recoveryLabel(CallInfo call) {
     if (call['repairRtc'] != true) return 'callReconnecting';
-    if (call['mqttResumed'] == true) return 'callMqttRecovery';
     return call['wifiHandover'] == true && call['simplexCall'] != true
         ? 'callWifiHandover'
         : 'callRtcRecovery';
@@ -376,7 +375,6 @@ class _CallOverlayState extends State<CallOverlay> {
 
   String _status(CallInfo c) {
     if (c.status == 'ended') return t('call_${c.reason}');
-    if (c['checkingRoute'] == true) return t('callCheckingRoute');
     if (c.status == 'connecting') return t('callConnecting');
     return t(c.dir == 'in' ? 'incomingCall' : 'calling');
   }
@@ -433,7 +431,6 @@ class _CallOverlayState extends State<CallOverlay> {
       final body = RipploText.body;
       final grey = rs(context, body.copyWith(fontSize: 16), rc.text2);
       final recovery = _recoveryLabel(c);
-      final mqtt = c['mqttCall'] == true || c['relayOffer'] == true;
       final localRoute = switch (c['callMedium']) {
         'lan' => 'Wi-Fi LAN',
         'wifi-direct' => 'Wi-Fi Direct',
@@ -446,9 +443,7 @@ class _CallOverlayState extends State<CallOverlay> {
           : c['simplexCall'] == true
           ? 'SimpleX · WebRTC'
           : switch (c['internetPath']) {
-              'mobile' =>
-                mqtt ? "MQTT · ${t('routeMobile')}" : t('routeMobile'),
-              'internet' => mqtt ? 'MQTT' : t('callInternet'),
+              'mobile'=> t('routeMobile'), 'internet'=> t('callInternet'),
               _ => localRoute,
             };
       final raw = c.stats;
@@ -844,9 +839,9 @@ class _CallOverlayState extends State<CallOverlay> {
                         if (route != null && c.status != 'ended')
                           Text(route, style: grey.copyWith(color: rc.accent)),
                         if (c.status == 'active' &&
-                            c['videoProblem'] == 'callRingUnavailable')
+                            const {'callRingUnavailable','callAwareUnavailable'}.contains(c['videoProblem']))
                           Text(
-                            t('callRingUnavailable'),
+                            t(c['videoProblem'] as String),
                             style: grey,
                             textAlign: TextAlign.center,
                           ),
@@ -1063,8 +1058,6 @@ class _VideoStatus extends StatelessWidget {
         ? null
         : call['simplexCall'] == true
         ? 'WebRTC'
-        : call['mqttCall'] == true || call['relayOffer'] == true
-        ? 'MQTT'
         : null;
     final network = [connection, ?transport].join(' · ');
     final rateStyle = rs(

@@ -126,7 +126,7 @@ internal object UpdateEngine {
         val notes = j.optString("body", "")
         val suffix = if (build == null && notes.contains("<!-- messenger-abi -->")) {
             val abi = Build.SUPPORTED_ABIS.firstOrNull {
-                it == "arm64-v8a" || it == "armeabi-v7a"
+                it == "arm64-v8a"
             } ?: return null
             "-$abi"
         } else ""

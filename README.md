@@ -1,14 +1,14 @@
-# Messenger 0.66.61
+# Messenger 0.66.62
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.61) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.62) · [Licență AGPLv3](LICENSE)
 
-Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Pe Android ARM64, textele pot trece automat prin internet când legăturile locale nu livrează. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
+Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK pentru ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.61/Messenger-v0.66.61-arm64-v8a.apk) · [APK pentru ARM pe 32 de biți](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.61/Messenger-v0.66.61-armeabi-v7a.apk) · [Instalare](VERSIUNE-0.66.61.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.62/Messenger-v0.66.62-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.62.md) · [Verificări și limite](AUDIT-0.66.62.md)
 
-Versiunea 0.66.61 (cod Android 6661) îmbunătățește redarea când cadrele sosesc în rafale și adaptează timpul de confirmare la stabilirea apelului. Indicatorul din dreapta sus arată rețeaua raportată de RingRTC și avertizează când trimiterea imaginii este lentă.
+Versiunea 0.66.62 elimină MQTT din Messenger. Dacă foloseai exclusiv MQTT, asociază telefoanele local prin **Relee SimpleX**. Asocierile SimpleX existente se păstrează. Setările radio ale stației Meshtastic sunt independente.
 
 ## Apeluri RingRTC
 
@@ -16,13 +16,17 @@ Messenger folosește un singur profil de cameră pentru apelurile RingRTC, **HD 
 
 Actualizează ambele dispozitive. Pentru acest profil este necesară o cameră compatibilă cu 1280 × 720. Pe o rețea aglomerată, RingRTC poate reduce detaliile transmise sau numărul de cadre. Când camera selectată nu oferă HD, poți continua cu sunet. Capturile de mai jos folosesc date simulate.
 
+Pentru două telefoane actualizate, pornirea video într-un apel local se face la cerere. Motorul RingRTC rulează într-un proces separat. SimpleX transmite invitația prin internet. Fluxul audio-video folosește o legătură directă sau serverul TURN configurat de utilizator.
+
+Exemple de interfață din 0.66.61 cu date simulate
+
 <p>
 <img src="docs/ringrtc-0.66.61-wifi.png" width="250" alt="Apel prin Wi-Fi pe telefon">
 <img src="docs/ringrtc-0.66.61-mobile.png" width="250" alt="Previzualizare în prim-plan pe date mobile">
 </p>
 <img src="docs/ringrtc-0.66.61-tablet.png" width="510" alt="Apel pe tabletă în orientare orizontală">
 
-[Verificări și limite](AUDIT-0.66.61.md) · [RingRTC 2.78.2](https://github.com/signalapp/ringrtc/tree/v2.78.2)
+[Verificări și limite](AUDIT-0.66.62.md) · [RingRTC 2.78.2](https://github.com/signalapp/ringrtc/tree/v2.78.2)
 
 ## Mesaje și setări
 
@@ -48,7 +52,6 @@ Actualizează ambele dispozitive. Pentru acest profil este necesară o cameră c
 <img src="test/goldens/messenger-sms-confirm-dark.png" width="270" alt="Confirmarea destinatarului, a cartelei și a segmentelor SMS">
 <img src="test/goldens/messenger-sms-dark.png" width="270" alt="Număr și mesaj de probă pregătite pentru aplicația SMS">
 <img src="test/goldens/messenger-handover-dark.png" width="270" alt="Mesaje de test livrate prin Wi-Fi, date mobile, LoRa și Bluetooth">
-<img src="test/goldens/messenger-relays-dark.png" width="270" alt="Activarea opțională a releelor pentru un contact de test">
 <img src="test/goldens/messenger-documents-dark.png" width="270" alt="Transfer de documente într-o conversație simulată">
 <img src="test/goldens/meshtastic-power-dark.png" width="270" alt="Reconectare Meshtastic și căutare economică cu date simulate">
 <img src="test/goldens/messenger-outbox-dark.png" width="270" alt="Mesaje în așteptare cu date simulate">
@@ -71,7 +74,10 @@ Messenger este o variantă independentă a [Ripplo v0.64.0](https://github.com/N
 
 ## Istoricul versiunilor
 
-Informațiile de mai jos descriu versiunile anterioare. Începând cu 0.66.58, RingRTC înlocuiește vechiul motor video și aplicația necesită Android 12 sau mai nou.
+<details>
+<summary>Arhivă pentru versiunile anterioare, inclusiv funcțiile retrase</summary>
+
+Ghidurile din această secțiune descriu versiunile istorice. În 0.66.62, aplicația folosește exclusiv SimpleX pentru mesajele și invitațiile prin internet.
 
 ## Apeluri video pe Wi-Fi și date mobile în 0.66.57
 
@@ -350,6 +356,8 @@ Coordonatele rămân în istoric ca mesaj text `geo:latitudine,longitudine`, inc
 
 Pe Android, **Deschide harta** transmite punctul către aplicația aleasă pentru linkuri geo. Pentru hărți libere, fără internet, poți folosi Organic Maps cu regiunea descărcată. Pe iOS, opțiunea deschide OpenStreetMap în browser. Coordonatele se transmit aplicației externe sau site-ului doar când alegi această acțiune. **Copiază** plasează coordonatele în clipboardul sistemului.
 
+</details>
+
 ## Utilizare pe Android
 
 Aplicația folosește româna când telefonul este în română. Pentru celelalte limbi pornește în engleză. Poți alege manual **Settings → Language → Română**. Notificările Android folosesc limba sistemului.
@@ -364,15 +372,16 @@ Proiectul folosește Flutter 3.50.1, JDK 21, Android SDK 36 și NDK compatibil c
 
 ```sh
 flutter pub get
+bash tool/simplex/android.sh
 TZ=Europe/Warsaw flutter test
-flutter build apk --release --flavor full --target-platform android-arm,android-arm64 --split-per-abi
+flutter build apk --release --flavor full --target-platform android-arm64
 ```
 
 Pentru o distribuție proprie configurează semnarea prin variabilele din `android/app/build.gradle`. Folosește aceeași cheie privată pentru actualizările viitoare. Nu include cheia în arhiva surselor. Pentru un fork modifică depozitul de actualizări în `lib/services/app_updater.dart`, `UpdateEngine.kt` și `ReleaseSource.java`. Formatul metadatelor este descris în [ghidul versiunii 0.64.4](VERSIUNE-0.64.4.md).
 
 ## APK de test
 
-Pachetele 0.66.61 combină codul Flutter compilat local pentru ARMv7 și ARM64 cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetul 0.66.62 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

@@ -205,8 +205,8 @@ void main() {
     'prerelease': true,
   };
 
-  test('each Android CPU verifies and installs only its own APK', () async {
-    const cpus = {Abi.androidArm64: 'arm64-v8a', Abi.androidArm: 'armeabi-v7a'};
+  test('only Android ARM64 receives the architecture-specific APK', () async {
+    const cpus = {Abi.androidArm64: 'arm64-v8a'};
     final notes = StringBuffer('<!-- messenger-abi -->\n');
     final sums = <String, String>{};
     for (final cpu in cpus.values) {
@@ -230,6 +230,8 @@ void main() {
       await make(abi: item.key, version: '1.2.3').checkIntegrity();
       expect(state.integrity.status, 'ok');
     }
+    await make(abi: Abi.androidArm).checkUpdate();
+    expect(state.update.apkUrl, isNull);
     await make(abi: Abi.androidX64).checkUpdate();
     expect(state.update.apkUrl, isNull);
     expect(

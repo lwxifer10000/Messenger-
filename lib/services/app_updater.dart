@@ -76,14 +76,13 @@ String _rawUrl(String tag, String suffix) =>
 String? _packageSuffix(Map release, Abi abi) {
   if (!'${release['body']}'.contains('<!-- messenger-abi -->')) return '';
   if (abi == Abi.androidArm64) return '-arm64-v8a';
-  if (abi == Abi.androidArm) return '-armeabi-v7a';
   return null;
 }
 
 bool validInstall(String? url, String? sha) {
   if (url == null || sha == null || !_sha.hasMatch(sha)) return false;
   final file = RegExp(
-    r'/Messenger-(v[0-9]+\.[0-9]+\.[0-9]+|dev-[0-9]+)(-arm64-v8a|-armeabi-v7a)?\.apk$',
+    r'/Messenger-(v[0-9]+\.[0-9]+\.[0-9]+|dev-[0-9]+)(-arm64-v8a)?\.apk$',
   ).firstMatch(url);
   if (file == null) return false;
   final tag = file[1]!, suffix = file[2] ?? '';

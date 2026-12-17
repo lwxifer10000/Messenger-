@@ -216,9 +216,6 @@ class _ContactViewState extends State<ContactView> {
             !_state.devCrypto)
           ContactInternet(
             key: ValueKey(widget.id),
-            status: api.core.internet.status(c.id),
-            allowAutomatic: true,
-            bestRelay: api.core.internet.bestRelay(c.id),
             smpCount: api.core.mobile.routeCount(c.id),
             onRtc: api.core.rtc.supported && !_state.insecureStorage ? _rtcSettings : null,
             rtcEnabled: api.core.rtc.options(c.id) != null,
@@ -234,11 +231,6 @@ class _ContactViewState extends State<ContactView> {
             onReconnect: api.core.mobile.reconnect,
             path: api.core.internet.path,
             radioOnly: api.core.internet.radioOnly,
-            endpoints: api.core.internet.addresses(c.id),
-            apply: (list) => api.core.setInternetRelays(c.id, list),
-            callsEnabled: api.core.internet.callsEnabled(c.id),
-            callsReady: api.core.internet.callReady(c.id),
-            onCallsChanged: (enabled) => api.core.setInternetCalls(c.id,enabled),
           ),
         if (widget.live && Platform.isAndroid && !truthy(c.request))
           RCard(children:[

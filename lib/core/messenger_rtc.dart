@@ -1,18 +1,5 @@
 part of 'messenger_core.dart';
 
-// A probe has no media key, SDP or camera data. A late response cannot
-// create a session or change the transport of an invitation already sent.
-class _CallProbe {
-  _CallProbe(this.peer, this.callId);
-  final String peer, callId;
-  final token = b64(random(16));
-  final result = Completer<bool>();
-
-  void complete(bool ok) {
-    if (!result.isCompleted) result.complete(ok);
-  }
-}
-
 class _RtcSession {
   _RtcSession(this.peer, this.id, this.caller);
   final String peer, id;
@@ -21,8 +8,6 @@ class _RtcSession {
   CallFeedback? feedback;
   bool connected = false, answered = false;
   bool resumable = false, moving = false;
-  bool mqttResume = false, mqttPending = false;
-  Stopwatch? mqttAttempt;
   int revision = 0, generation = -1;
   Stopwatch? lastAttempt;
 
@@ -39,43 +24,6 @@ class SimplexCalls {
   final _options = <String, RtcOptions>{};
   final _ended = <String, int>{};
   _RtcSession? _session;
-  _CallProbe? _probe;
-
-  bool _checking(String peer, Object? id) =>
-      _probe?.peer == peer && _probe?.callId == id;
-
-  Future<bool> _checkRoute(String peer, String id) async {
-    final check = _probe = _CallProbe(peer, id);
-    final generation = _core.internet.generation;
-    _core.state.call = {...?_core.state.call, 'checkingRoute': true};
-    try {
-      if (!identical(_probe, check)) return false;
-      fire(
-        _post(peer, {'k': 'probe', 'id': check.token}).then<void>((sent) {
-          if (!sent) check.complete(false);
-        }),
-      );
-      final ok = await check.result.future.timeout(
-        Duration(milliseconds: _core.tm('callProbe')),
-        onTimeout: () => false,
-      );
-      return ok &&
-          identical(_probe, check) &&
-          _core.internet.generation == generation &&
-          available(peer);
-    } finally {
-      if (identical(_probe, check)) {
-        _probe = null;
-        final call = _core.state.call;
-        if (call != null &&
-            call.peer == peer &&
-            call.id == id &&
-            call.status == 'ringing') {
-          _core.state.call = {...call, 'checkingRoute': false};
-        }
-      }
-    }
-  }
 
   bool get supported => _create != null && _core.mobile.supported;
   RtcOptions? options(String id) => _options[id];
@@ -148,10 +96,6 @@ class SimplexCalls {
 
   void _cancel([String? peer]) {
     _core.documents.cancelInternet(peer);
-    final check = _probe;
-    if (check != null && (peer == null || check.peer == peer)) {
-      _core.calls.hangup();
-    }
     final s = _session;
     if (s == null || (peer != null && peer != s.peer)) return;
     if (!s.moving) _core.calls.hangup();
@@ -159,10 +103,6 @@ class SimplexCalls {
   }
 
   void _finish(String peer, String id) {
-    if (_checking(peer, id)) {
-      _probe!.complete(false);
-      _probe = null;
-    }
     final s = _session;
     if (s == null || s.peer != peer || s.id != id) return;
     _session = null;
@@ -237,90 +177,6 @@ class SimplexCalls {
     _core.calls.reconnectingRtc(s.peer, s.id);
   }
 
-  // Advertise this only for contacts with voice/video enabled on MQTT.
-  // Exclusive TURN and older clients keep WebRTC-only recovery.
-  bool _mqttEnabled(String peer) =>
-      options(peer)?.relayOnly == false && _core.internet.callsEnabled(peer);
-
-  bool _canMove(_RtcSession s) =>
-      s.mqttResume &&
-      _canResume(s) &&
-      _mqttEnabled(s.peer) &&
-      _core.internet.callReady(s.peer);
-
-  bool _onMqtt(String peer, String id) {
-    final call = _core.state.call;
-    return call?.peer == peer &&
-        call?.id == id &&
-        call?.status == 'active' &&
-        call?['mqttResumed'] == true;
-  }
-
-  // The MQTT transport acknowledges only after the receiving phone accepts
-  // this exact call. A fresh request after a lost receipt is idempotent.
-  bool _moveToMqtt(String peer, String id) {
-    if (_onMqtt(peer, id)) return true;
-    final s = _session;
-    if (s == null || s.peer != peer || s.id != id || !_canMove(s)) return false;
-    _finish(peer, id);
-    _core.calls.reconnectingRtc(peer, id);
-    _core.state.call = {
-      ...?_core.state.call,
-      'simplexCall': false,
-      'mqttCall': true,
-      'mqttResumed': true,
-      'internetPath': _core.internet.path == InternetPath.mobile
-          ? 'mobile'
-          : 'internet',
-    };
-    return true;
-  }
-
-  // Audio validated with the original call key also proves that the other
-  // phone switched, even if the MQTT control receipt itself was lost.
-  void _mqttAudio(String peer) {
-    final s = _session;
-    if (s != null && s.peer == peer && s.mqttAttempt != null) {
-      _moveToMqtt(peer, s.id);
-    }
-  }
-
-  bool _canEndMqtt(String peer, String id) {
-    final s = _session;
-    return s != null && s.peer == peer && s.id == id && _canMove(s);
-  }
-
-  Future<void> _requestMqtt(_RtcSession s) async {
-    final contact = _core.contactOf(s.peer);
-    if (contact == null ||
-        s.mqttPending ||
-        (s.mqttAttempt?.elapsedMilliseconds ?? 4000) < 4000) {
-      return;
-    }
-    s.mqttPending = true;
-    s.mqttAttempt = Stopwatch()..start();
-    bool valid() => _canMove(s) && identical(contact, _core.contactOf(s.peer));
-    try {
-      final packet = await _core.buildPacket(contact, {
-        't': 'call',
-        'k': 'switchMqtt',
-        'id': s.id,
-        'ts': now(),
-      }, true);
-      if (!valid()) return;
-      final accepted = await _core.internet.sendCall(
-        s.peer,
-        decodePacket(packet).payload,
-        valid: valid,
-      );
-      if (accepted && valid()) _moveToMqtt(s.peer, s.id);
-    } catch (_) {
-      // A missing receipt must not tear down the WebRTC recovery attempt.
-    } finally {
-      s.mqttPending = false;
-    }
-  }
-
   // Invoked by the existing call timer. Android can change network
   // generations without losing audio. Do not disturb a flowing stream.
   bool _recover(String peer, String id, int silenceMs) {
@@ -328,9 +184,6 @@ class SimplexCalls {
     if (s == null) {
       final role = _core.calls.wifiRole(peer, id);
       if (role == null) return false;
-      // Preserve a working local or mutually enabled MQTT path. Wait out
-      // brief Wi-Fi flaps before starting ICE or sharing any candidates.
-      if (_core.internet.callReady(peer)) return false;
       // Android can report cellular service before the LAN neighbor expires.
       // Keep Wi-Fi Direct or Bluetooth while media still arrives.
       if (_core._direct(peer) &&
@@ -341,18 +194,12 @@ class SimplexCalls {
       s = _attach(peer, id, role);
     }
     if (s.peer != peer || s.id != id || !_canResume(s)) return false;
-    if (s.moving &&
-        silenceMs < 2000 &&
-        (_core._direct(peer) || _core.internet.callReady(peer))) {
+    if (s.moving && silenceMs < 2000 && _core._direct(peer)) {
       return false;
     }
     final changed = _core.internet.generation != s.generation;
     if (s.connected && silenceMs < 2000) return false;
     if (s.connected && silenceMs < (changed ? 3000 : 6000)) return true;
-    // Let ICE recover first. A channel can also remain open but silent.
-    if (_canMove(s) && silenceMs >= (s.connected ? 8000 : 5000)) {
-      fire(_requestMqtt(s));
-    }
     if (!available(peer)) return true;
     if (s.caller) {
       // Only the original recipient generates SDP offers. This avoids
@@ -504,25 +351,16 @@ class SimplexCalls {
     final id = msg['id'] as String;
     if (msg['k'] == 'offer') {
       if (_session != null || !available(peer)) return false;
-      _session = _RtcSession(peer, id, true)..mqttResume = _mqttEnabled(peer);
+      _session = _RtcSession(peer, id, true);
       _core.state.call = {...?_core.state.call, 'simplexCall': true};
     }
     final s = _session;
     if (s == null || s.peer != peer || s.id != id) return false;
     if (msg['k'] == 'offer') {
-      return _post(peer, {
-        ...msg,
-        'resume': 1,
-        if (s.mqttResume) 'mqttResume': 1,
-      });
+      return _post(peer, {...msg, 'resume': 1});
     }
     if (msg['k'] == 'accept') {
-      s.mqttResume = s.mqttResume && _mqttEnabled(peer);
-      return _negotiate(s, null, {
-        ...msg,
-        if (s.resumable) 'resume': 1,
-        if (s.mqttResume) 'mqttResume': 1,
-      });
+      return _negotiate(s, null, {...msg, if (s.resumable) 'resume': 1});
     }
     return _post(peer, msg);
   }
@@ -547,11 +385,6 @@ class SimplexCalls {
       }
       if (kind == 'probe') {
         fire(_post(peer, {'k': 'ready', 'id': id}));
-      } else {
-        final check = _probe;
-        if (check != null && check.peer == peer && check.token == id) {
-          check.complete(true);
-        }
       }
       return;
     }
@@ -578,11 +411,6 @@ class SimplexCalls {
       return;
     }
     var s = _session;
-    // A hangup can race the MQTT receipt while the sender still owns RTC.
-    if (kind == 'end' && _onMqtt(peer, id)) {
-      await _core.calls.onSignal(peer, msg, viaRelay: true);
-      return;
-    }
     if (s == null &&
         (kind == 'resumeRequest' || kind == 'resumeOffer' || kind == 'end')) {
       final role = _core.calls.wifiRole(peer, id);
@@ -612,10 +440,7 @@ class SimplexCalls {
         }
         return;
       }
-      _session = _RtcSession(peer, id, false)
-        ..resumable = msg['resume'] == 1
-        ..mqttResume =
-            msg['resume'] == 1 && msg['mqttResume'] == 1 && _mqttEnabled(peer);
+      _session = _RtcSession(peer, id, false)..resumable = msg['resume'] == 1;
       await _core.calls.onSignal(peer, msg, viaRelay: true);
       if (_core.state.call?.id != id || _core.state.call?.status != 'ringing') {
         _finish(peer, id);
@@ -641,8 +466,6 @@ class SimplexCalls {
         return;
       }
       s.resumable = msg['resume'] == 1;
-      s.mqttResume =
-          s.mqttResume && msg['mqttResume'] == 1 && _mqttEnabled(peer);
       fire(_negotiate(s, msg['sdp'], {'id': id, 'k': 'answer'}));
       fire(_core.calls.onSignal(peer, msg, viaRelay: true));
     } else if (kind == 'answer') {
@@ -660,8 +483,7 @@ class SimplexCalls {
   }
 }
 
-// A saved chat pairing does not imply consent to share IP addresses or
-// permission to send live media to an MQTT broker.
+// Call consent is independent of chat pairing.
 enum SimplexCallStatus {
   unsupported,
   unpaired,
@@ -672,17 +494,9 @@ enum SimplexCallStatus {
   ready,
 }
 
-enum MqttCallStatus { unconfigured, disabled, waiting, ready }
-
 class CallAccess {
-  const CallAccess(this.simplex, this.mqtt, {this.local = false});
-
+  const CallAccess(this.simplex, {this.local = false});
   final SimplexCallStatus simplex;
-  final MqttCallStatus mqtt;
   final bool local;
-
-  bool get ready =>
-      local ||
-      simplex == SimplexCallStatus.ready ||
-      mqtt == MqttCallStatus.ready;
+  bool get ready => local || simplex == SimplexCallStatus.ready;
 }

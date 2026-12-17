@@ -20,7 +20,6 @@ class _DeliveryQueue {
   final wake = <String>{};
   final timers = <String, Timer>{};
   Timer? radioGrace;
-  Set<String> online = {};
   final radioAt = <String, int>{};
   final radioAttempts = <String, bool Function()>{};
   final sending = <String, Future<void>>{};
@@ -1092,7 +1091,7 @@ mixin _Msgs on _Base {
           try {
             if (_direct(rid) ||
                 _hasRadio ||
-                (!mobile.available(rid) && !_online(rid))) {
+                !mobile.available(rid)) {
               final packet = await buildPacket(c, body);
               if (!to.contains(rid) || _delivery.closed) continue;
               r = await transmit(packet);
@@ -1108,16 +1107,7 @@ mixin _Msgs on _Base {
                 u['sentAt'] = {if (last is Map) ...last, rid: now()};
                 continue;
               } on SxException {
-                // A failed handoff can use an already authenticated MQTT path.
-              }
-            }
-            if (!r.ok &&
-                to.contains(rid) &&
-                _online(rid) &&
-                !_delivery.closed) {
-              final packet = await buildPacket(c, body, true);
-              if (to.contains(rid) && _online(rid)) {
-                r = await _sendInternet(rid, packet);
+                // Keep the withdrawal queued for the next available route.
               }
             }
           } catch (_) {

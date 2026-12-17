@@ -1,5 +1,4 @@
-// A mobile round trip includes radio scheduling and, on MQTT, both
-// client-to-broker paths. A steady 200 ms does not imply a slow upload.
+// A mobile round trip includes radio scheduling and network latency.
 // Track queue growth relative to this session's own recent floor.
 class VideoStability {
   static const maxRtt = 320;

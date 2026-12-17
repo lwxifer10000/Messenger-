@@ -24,91 +24,13 @@ class MobileFallback {
   bool _all = true;
   final _exceptions = <String>{};
 
-  // Inherited MQTT subscriptions are ephemeral. Explicit contact settings
-  // are stored separately and always win, including a manual opt-out.
-  bool _mqttBackup = false;
-  bool get mqttBackup => enabled && _mqttBackup;
-  final _mqttExcluded = <String>{};
-  final _inherited = <String>{};
-  final _enrolling = <String>{};
-  int? _mqttScan;
-
-  bool _wantsMqtt(String id) =>
-      mqttBackup &&
-      !_closed &&
-      !_mqttExcluded.contains(id) &&
-      _known(id) &&
-      truthy(_core.contactOf(id)?.card);
-
-  Future<void> _manualMqtt(String id, {required bool disabled}) async {
-    _inherited.remove(id);
-    if (!enabled) return;
-    final changed = disabled ? _mqttExcluded.add(id) : _mqttExcluded.remove(id);
-    if (changed) await _saveSelection(_all, {..._exceptions});
-  }
-
-  Future<void> setMqttBackup(bool use) async {
-    if (!enabled || _closed) throw StateError('unavailable');
-    await _saveSelection(_all, {..._exceptions}, backup: use);
-    _refreshMqtt();
-    _core.state.touch();
-  }
-
-  void _refreshMqtt() {
-    _mqttScan = now();
-    for (final id in _inherited.toList()) {
-      if (!_wantsMqtt(id)) {
-        _inherited.remove(id);
-        _core.internet.remove(id);
-      }
-    }
-    if (!mqttBackup || _closed || _core.internet.radioOnly) return;
-    for (final id in _core.state.contacts.keys.toList()) {
-      if (_wantsMqtt(id) &&
-          _core.internet.status(id) == RelayStatus.off &&
-          _enrolling.add(id)) {
-        fire(_enrollMqtt(id));
-      }
-    }
-  }
-
-  Future<void> _enrollMqtt(String id) async {
-    final peer = _core.contactOf(id);
-    bool wanted() =>
-        identical(peer, _core.contactOf(id)) &&
-        _wantsMqtt(id) &&
-        _core.internet.status(id) == RelayStatus.off;
-    try {
-      // A private configuration which failed to load must stay private.
-      if (await _core.db.get('relays', id) != null || !wanted()) return;
-      await _core._configure(
-        id,
-        publicMqttRelays,
-        restoring: true,
-        stillWanted: wanted,
-      );
-      if (_core.internet.automatic(id) && _wantsMqtt(id)) _inherited.add(id);
-    } catch (_) {
-      // Retry discovery later, independently of native SimpleX startup.
-    } finally {
-      _enrolling.remove(id);
-    }
-  }
-
   bool selected(String id) => enabled && (_all != _exceptions.contains(id));
 
-  Future<void> _saveSelection(
-    bool all,
-    Set<String> exceptions, {
-    bool? backup,
-  }) async {
+  Future<void> _saveSelection(bool all, Set<String> exceptions) async {
     await _core.db.put('kv', _setting, {
       'all': all,
       'exceptions': exceptions.toList(),
-      'mqttBackup': backup ?? _mqttBackup,
-      'mqttExcluded': _mqttExcluded.toList(),
     });
-    _mqttBackup = backup ?? _mqttBackup;
     _all = all;
     _exceptions
       ..clear()
@@ -130,7 +52,6 @@ class MobileFallback {
       return;
     }
     await _saveSelection(_all, next);
-    _refreshMqtt();
     _ready.remove(id);
     _lastProbe.remove(id);
     _readyReply.remove(id);
@@ -138,7 +59,6 @@ class MobileFallback {
     _core.state.touch();
     if (!use) _core.rtc._cancel(id);
     if (use) await sync();
-    if (!use && _core._online(id)) _core.resendFor(id);
   }
 
   // Independent authenticated SMP connections, with a separate cursor for
@@ -383,11 +303,7 @@ class MobileFallback {
   Future<SxPolicy> policy() async => (await _engine()).prepare();
 
   // A contact-level opt-in must never enroll unrelated contacts.
-  Future<void> enable(
-    SxPolicy policy, {
-    String? only,
-    bool mqttBackup = false,
-  }) async {
+  Future<void> enable(SxPolicy policy, {String? only}) async {
     if (only != null && _core.contactOf(only) == null) {
       throw StateError('contact');
     }
@@ -396,7 +312,7 @@ class MobileFallback {
     if (engine.name == null) await engine.create('M${hex(random(8))}');
     await engine.accept(policy);
     if (_closed) return;
-    await _saveSelection(only == null, {?only}, backup: mqttBackup);
+    await _saveSelection(only == null, {?only});
     _enabled = true;
     _epoch++;
     _watch();
@@ -416,11 +332,8 @@ class MobileFallback {
           config['all'] is bool &&
           config['exceptions'] is List) {
         _all = config['all'] as bool;
-        _mqttBackup = config['mqttBackup'] == true;
-        if (config['mqttExcluded'] case final List excluded) {
-          _mqttExcluded.addAll(excluded.whereType<String>());
-        }
         _exceptions.addAll((config['exceptions'] as List).whereType<String>());
+        if (config.length > 2) await _saveSelection(_all, {..._exceptions});
       } else if (config != true) {
         return;
       }
@@ -468,7 +381,6 @@ class MobileFallback {
   }
 
   void _watch() {
-    _refreshMqtt();
     _timer?.cancel();
     _timer = Timer.periodic(
       Duration(
@@ -486,7 +398,6 @@ class MobileFallback {
   Future<void> disable() async {
     _core.rtc._cancel();
     _enabled = false;
-    _refreshMqtt();
     _timer?.cancel();
     _ready.clear();
     _lastProbe.clear();
@@ -523,8 +434,6 @@ class MobileFallback {
   }
 
   Future<void> _forget(String id) async {
-    _inherited.remove(id);
-    _mqttExcluded.remove(id);
     _ready.remove(id);
     _slots.remove(id);
     _spares.remove(id);
@@ -576,25 +485,7 @@ class MobileFallback {
 
   Future<void> sync() async {
     if (!_allowed) return;
-    // The MQTT receiver must be subscribed even if its own SMP is healthy.
-    // Reconcile new contacts even when the native engine cannot start.
-    final scan = _mqttScan;
-    if (mqttBackup && (scan == null || now() < scan || now() - scan > 5000)) {
-      _refreshMqtt();
-    }
     if (_polling) return;
-    if (failed &&
-        _core.state.outbox.isNotEmpty &&
-        now() - _lastReview >= 1000) {
-      _lastReview = now();
-      for (final id in _core.internet.onlineContacts) {
-        if (_core.state.outbox.values.any(
-          (m) => _value(m, 'smpAt', id) != null && !pending(m, id),
-        )) {
-          _core.resendFor(id);
-        }
-      }
-    }
     _polling = true;
     final epoch = _epoch;
     bool current() => _allowed && epoch == _epoch;
@@ -678,7 +569,7 @@ class MobileFallback {
         // Only one endpoint asks for a channel. Neither endpoint has to
         // display, paste or scan a SimpleX invitation.
         if (!_slots.containsKey(id) &&
-            (_core._direct(id) || _core._online(id)) &&
+            _core._direct(id) &&
             (!_lastProbe.containsKey(id) || time - _lastProbe[id]! >= 30000)) {
           _lastProbe[id] = time;
           fire(
@@ -743,7 +634,6 @@ class MobileFallback {
                 id,
                 unb64(packet),
                 () => available(id),
-                smp: true,
                 lane: peer.id,
               );
             } on FormatException {
@@ -791,7 +681,6 @@ class MobileFallback {
     if (_core._direct(id)) {
       if ((await _core.transmit(packet, null, 'local')).ok) return;
     }
-    if (_allowed && _core._online(id)) await _core._sendInternet(id, packet);
   }
 
   Future<void> _pair(String id, Map msg) async {
@@ -869,12 +758,6 @@ class MobileFallback {
     // Zero denotes a verified upload. Older Messenger versions only saved
     // the enqueue time, which is not evidence that the broker got the item.
     final submitted = _value(m, 'smpItems', id) == 0;
-    if (!submitted &&
-        (failed || !available(id)) &&
-        _core._online(id) &&
-        age >= _core.tm('smpHandoff')) {
-      return false;
-    }
     return age >= 0 && age < (submitted ? 3600000 : _core.tm('smpRetry'));
   }
 
@@ -919,10 +802,7 @@ class MobileFallback {
         _core.state.touch();
       } else if ((status.startsWith('sndError') ||
               time - at >= _core.tm('smpHandoff')) &&
-          (_core._online(id) ||
-              _routes(
-                id,
-              ).any((n) => n != _value(m, 'smpVia', id) && _healthy(n)))) {
+          _routes(id).any((n) => n != _value(m, 'smpVia', id) && _healthy(n))) {
         final previous = _value(m, 'smpVia', id) ?? contact;
         _down(id, previous);
         (m['smpItems'] as Map).remove(id);
@@ -970,7 +850,6 @@ class MobileFallback {
     final frame = 'M1.${b64(decodePacket(packet).payload)}';
     for (final n in _routes(id, first: lane)) {
       if (!available(id)) return;
-      if (message != null && _core._online(id) && !_healthy(n)) continue;
       try {
         item = await _client!
             .send(n, frame)
