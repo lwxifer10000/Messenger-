@@ -34,6 +34,7 @@ internal class SimActions : FlutterPlugin, ActivityAware,
     private var channel: MethodChannel? = null
     private var host: ActivityPluginBinding? = null
     private var pending: MethodChannel.Result? = null
+    private var shareCard = false
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
@@ -73,7 +74,17 @@ internal class SimActions : FlutterPlugin, ActivityAware,
         if (pending != null) return result.error("busy", null, null)
         try {
             when (call.method) {
-                "pickPhone" -> {
+                "saveCard" -> {
+                    val number = SimInput.number(call.argument("number")) ?: return result.error("invalid", null, null)
+                    val name = call.argument<String>("name").orEmpty().take(80)
+                    val intent = Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
+                        .putExtra(ContactsContract.Intents.Insert.NAME, name)
+                        .putExtra(ContactsContract.Intents.Insert.PHONE, number)
+                    activity.startActivity(intent)
+                    result.success(true)
+                }
+                "pickPhone", "pickCard" -> {
+                    shareCard = call.method == "pickCard"
                     pending = result
                     val intent = Intent(Intent.ACTION_PICK).setType(Phone.CONTENT_TYPE)
                     activity.startActivityForResult(intent, REQUEST)
@@ -123,11 +134,15 @@ internal class SimActions : FlutterPlugin, ActivityAware,
             request.error("invalid", null, null)
             return true
         }
+        val card = shareCard
         worker.execute {
             val value = try {
-                resolver.query(uri, arrayOf(Phone.NUMBER, ContactsContract.Data.MIMETYPE), null, null, null)?.use {
+                resolver.query(uri, arrayOf(Phone.NUMBER, ContactsContract.Data.MIMETYPE, Phone.DISPLAY_NAME), null, null, null)?.use {
                     if (it.count != 1 || !it.moveToFirst() || it.getString(1) != Phone.CONTENT_ITEM_TYPE) null
-                    else SimInput.number(it.getString(0))
+                    else SimInput.number(it.getString(0))?.let { number ->
+                        if (card) mapOf("number" to number, "name" to it.getString(2).orEmpty().take(80))
+                        else number
+                    }
                 }
             } catch (_: RuntimeException) { null }
             main.post {

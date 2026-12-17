@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DocumentIOTest {
+    @Test fun recentMediaUsesOnlyTheApplicablePermissions() {
+        assertArrayEquals(arrayOf("android.permission.READ_EXTERNAL_STORAGE"), ComposerMedia.permissions(31))
+        assertArrayEquals(ComposerMedia.permissions(31), ComposerMedia.permissions(32))
+        val media = arrayOf("android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO")
+        assertArrayEquals(media, ComposerMedia.permissions(33))
+        for (sdk in 34..36) {
+            assertArrayEquals(media + "android.permission.READ_MEDIA_VISUAL_USER_SELECTED", ComposerMedia.permissions(sdk))
+        }
+    }
+
     @Test fun playersUseOfficialControlsAndOnlyTrustedMessages() {
         val tt = VideoProvider.embed("tiktok", "7331234567890123456")!!
         assertTrue(tt.contains("loop=1"))

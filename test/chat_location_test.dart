@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart' show Stack, StackFit;
+import 'package:material_ui/material_ui.dart' show Stack, StackFit, ValueKey;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/location_sheet.dart';
 import 'package:ripplo/ui/views/conversation_view.dart';
-import 'package:ripplo/ui/shared_widgets.dart';
 
 import 'support/fixtures.dart';
 import 'support/pump_screen.dart';
@@ -128,13 +127,11 @@ void main() {
       scene: sc,
     );
     expect(find.text(t('openMap')), findsOneWidget);
-    await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is RIconBtn && w.icon == LucideIcons.plus,
-      ),
-    );
+    await tester.tap(find.byKey(const ValueKey('composer-plus')));
     await tester.pumpAndSettle();
     expect(find.text(t('attach')), findsOneWidget);
+    await tester.tap(find.text(t('location')).last);
+    await tester.pumpAndSettle();
     expect(
       find.descendant(
         of: find.byType(AttachmentSheet),

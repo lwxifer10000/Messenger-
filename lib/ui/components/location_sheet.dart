@@ -174,8 +174,10 @@ class AttachmentSheet extends StatefulWidget {
     this.pickTiny,
     this.pickDocument,
     this.pickVideo,
+    this.locationOnly = false,
     required this.sendPoint,
   });
+  final bool locationOnly;
   final String recipient;
   final String? radioWarning;
   final VoidCallback dismiss, pickMedia;
@@ -279,7 +281,7 @@ class _AttachmentSheetState extends State<AttachmentSheet>
   Widget build(BuildContext context) {
     final pos = point;
     final title = t(
-      pos != null || waiting || widget.radioWarning != null
+      widget.locationOnly || pos != null || waiting || widget.radioWarning != null
           ? 'location'
           : 'attachments',
     );
@@ -314,7 +316,7 @@ class _AttachmentSheetState extends State<AttachmentSheet>
             builder: (context, box) {
               final c = context.rc;
               final actions = [
-                if (widget.radioWarning == null)
+                if (!widget.locationOnly && widget.radioWarning == null)
                   (
                     LucideIcons.picture,
                     t('attach'),

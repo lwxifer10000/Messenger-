@@ -1,12 +1,28 @@
-# Messenger 0.66.69
+# Messenger 0.66.70
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.69) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.70) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.69/Messenger-v0.66.69-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.69.md) · [Verificări și limite](AUDIT-0.66.69.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.70/Messenger-v0.66.70-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.70.md) · [Verificări și limite](AUDIT-0.66.70.md)
+
+## Bara de scriere
+
+- Atinge camera pentru o fotografie sau ține-o apăsată pentru a filma.
+- Ține apăsat microfonul și ridică degetul pentru a trimite mesajul vocal. Glisează la stânga pentru anulare sau în sus pentru a continua înregistrarea fără să ții degetul pe ecran. O atingere scurtă pornește înregistrarea cu butoane de anulare și trimitere.
+- Apasă **+** pentru **Galerie**, **Fișier**, **Contact** și **Locație**. Când scrii, butonul de trimitere apare în dreapta, iar **+** se mută în câmpul de text.
+- Alege **Arată pozele și clipurile recente** dacă vrei să apară miniaturile deasupra celor patru opțiuni. **Galerie** funcționează și fără acces la fotografiile recente.
+
+<p>
+  <img src="test/goldens/messenger-compose70-dark.png" width="270" alt="Bara de scriere, cu butonul plus în dreapta">
+  <img src="test/goldens/messenger-panel70-dark.png" width="270" alt="Miniaturi și cele patru opțiuni pentru atașamente">
+</p>
+
+Capturi de test cu date simulate. Vezi și [bara](test/goldens/messenger-compose70-light.png) și [panoul](test/goldens/messenger-panel70-light.png) în tema deschisă.
+
+[Pictogramele barei](lib/ui/components/signal_composer_paths.dart) sunt adaptate din [Signal Android](https://github.com/signalapp/Signal-Android/tree/a5642218c72b961f98ebc60be5b2255c04f171cb), Signal Messenger, LLC și colaboratori, sub [licența GNU AGPLv3](LICENSE).
 
 ## Actualizări și confirmări de livrare
 
@@ -23,7 +39,7 @@ Formele vectoriale pentru trimitere, preluare și livrare provin din [Signal And
 - Messenger solicită 60 FPS la 720p când camera permite acest ritm în modul Android normal. Fluxul se poate adapta la 45 sau 30 FPS. Atinge indicatorul din apel pentru ritmul camerei, limita de captură și detalii despre flux.
 - Videoclipurile primite au previzualizări automate. Pentru linkuri YouTube și TikTok, furnizorii externi pot vedea IP-ul la încărcare. Poți opri această funcție în **Setări → Securitate → Previzualizări video automate**.
 - Atinge clipul ca să îl pornești în Messenger. TikTok primește comanda de pornire cu sunet și repetare. Pentru YouTube, aplicația solicită interfața și subtitrările în română. Calitatea este gestionată de YouTube.
-- În conversațiile individuale, **+ → Video** acceptă clipuri de până la 2 GB. Pentru transferurile mari, miniatura apare după ce destinatarul a acceptat și salvat clipul.
+- În conversațiile individuale, **+ → Galerie** acceptă clipuri de până la 2 GB. Pentru transferurile mari, miniatura apare după ce destinatarul a acceptat și salvat clipul.
 
 ### Exemple de interfață
 
@@ -50,7 +66,7 @@ Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează r
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.69.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.70.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -405,7 +421,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pachetul 0.66.69 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetul 0.66.70 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

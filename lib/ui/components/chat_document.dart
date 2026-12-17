@@ -85,6 +85,8 @@ class ChatDocuments {
     required String peer,
     required int slots,
     bool videos = false,
+    bool camera = false,
+    int? recent,
     required bool direct,
     required bool Function() stillHere,
     required void Function(String path, String mime) onInline,
@@ -96,6 +98,8 @@ class ChatDocuments {
     final items = await channel.invokeListMethod<Object?>('pickGallery', {
       'large': direct,
       'videos': videos,
+      if (camera) 'camera': true,
+      'recent': ?recent,
       'stream': stream,
       'limit': stream ? 1 : slots,
     });

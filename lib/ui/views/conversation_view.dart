@@ -25,6 +25,8 @@ import '../../translations.dart';
 import '../../data/attachment_file_cache.dart';
 import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
+import '../components/composer_panel.dart';
+import '../components/shared_phone.dart';
 import '../components/message_receipt.dart';
 import '../components/contact_internet.dart' show routeName;
 import '../components/chat_document.dart';
@@ -382,6 +384,7 @@ class ChatViewState extends State<ChatView> {
   void showTool(String? value) {
     focus.unfocus();
     setState(() {
+      choosingAttachment = false;
       tool = value;
       if (value != 'sim' && value != 'callRoutes') {
         smsPending = null;
@@ -391,6 +394,61 @@ class ChatViewState extends State<ChatView> {
   }
 
   bool choosingAttachment = false;
+  SharedPhone? _card;
+  bool _sendingCard = false;
+
+  void _togglePanel() {
+    focus.unfocus();
+    final nearEnd = scroll.hasClients && scroll.position.extentAfter < 48;
+    setState(() => choosingAttachment = !choosingAttachment);
+    if (nearEnd) _toBottom();
+  }
+
+  void _closePanel() {
+    if (choosingAttachment) setState(() => choosingAttachment = false);
+  }
+
+  Future<void> _pickCard() async {
+    _closePanel();
+    final recipient = id;
+    try {
+      final card = await SharedPhone.pick();
+      if (mounted && id == recipient && card != null) {
+        setState(() => _card = card);
+      }
+    } catch (_) {
+      if (mounted) toast(t('simPickError'));
+    }
+  }
+
+  Future<void> _shareCard(SharedPhone card) async {
+    if (_sendingCard || card != _card) return;
+    setState(() => _sendingCard = true);
+    try {
+      // Only Messenger's encrypted routes, never automatic SMS fallback.
+      await api.sendText(id, card.message, replyTo?.id);
+      if (mounted) setState(() { _card = null; replyTo = null; });
+    } catch (e) {
+      if (mounted) fail(e);
+    } finally {
+      if (mounted) setState(() => _sendingCard = false);
+    }
+  }
+
+  bool get _hasOverlay => _card != null || tool != null || choosingAttachment || rec;
+
+  void _dismissComposer() {
+    if (_card != null) {
+      if (!_sendingCard) setState(() => _card = null);
+    } else if (tool != null) {
+      showTool(null);
+    } else if (rec) {
+      fire(stopRec(true));
+    } else {
+      _closePanel();
+    }
+  }
+
   String? shown;
   String? flashId;
   int flashSeq = 0;
@@ -491,7 +549,7 @@ class ChatViewState extends State<ChatView> {
       !st.lockedCall &&
       !ui.hasSheet &&
       viewer == null &&
-      tool == null;
+      tool == null && _card == null;
 
   void _readAfterFrame(BuildContext context) {
     // Listen for the top route changing even while this chat stays mounted.
@@ -590,6 +648,7 @@ class ChatViewState extends State<ChatView> {
   @override
   void dispose() {
     for (final item in staged) { item.release(); }
+    _holdTimer?.cancel();
     _lifecycle?.dispose();
     widget.lock?.removeListener(_refreshVisibility);
     ui.removeListener(_refreshVisibility);
@@ -857,6 +916,7 @@ class ChatViewState extends State<ChatView> {
     final recipient = id;
     final to = replyTo?.id;
     setState(() {
+      choosingAttachment = false;
       staged = [];
       replyTo = null;
       text.clear();
@@ -906,6 +966,7 @@ class ChatViewState extends State<ChatView> {
   Future<void> sendPoint(ChatPoint point) async {
     final reply = replyTo;
     setState(() {
+      tool = null;
       choosingAttachment = false;
       replyTo = null;
     });
@@ -1026,7 +1087,13 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
-  Future<void> pickFiles({bool videos = false}) async {
+  Future<void> pickFiles({bool videos = false, bool camera = false, int? recent}) async {
+    _closePanel();
+    if (camera) focus.unfocus();
+    if (staged.length >= _maxStaged) {
+      toast(t('galleryOne'));
+      return;
+    }
     if (mediaLocked) {
       toast(t('err_media_locked'));
       return;
@@ -1041,6 +1108,8 @@ class ChatViewState extends State<ChatView> {
         peer: recipient,
         slots: _maxStaged - staged.length,
         videos: videos,
+        camera: camera,
+        recent: recent,
         direct: direct,
         stillHere: () => mounted && id == recipient && !mediaLocked,
         onInline: (path, mime) {
@@ -1063,7 +1132,7 @@ class ChatViewState extends State<ChatView> {
       if (mounted && id == recipient) {
         toast(t(e is PlatformException && e.code == 'busy'
             ? 'streamBusy'
-            : 'documentError'));
+            : camera ? 'cameraUnavailable' : 'documentError'));
       }
     }
   }
@@ -1222,7 +1291,63 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
+  Timer? _holdTimer;
+  int? _voicePointer;
+  Offset _voiceOrigin = Offset.zero;
+  bool _startingVoice = false;
+  bool _holding = false;
+  bool _abortVoice = false;
+
+  void _voiceDown(PointerDownEvent event) {
+    if (_voicePointer != null || _startingVoice || rec) return;
+    _voicePointer = event.pointer;
+    _voiceOrigin = event.position;
+    _holdTimer = Timer(const Duration(milliseconds: 320), () {
+      _holding = true;
+      fire(startRec());
+    });
+  }
+
+  void _voiceMove(PointerMoveEvent event) {
+    if (event.pointer != _voicePointer) return;
+    final delta = event.position - _voiceOrigin;
+    if (delta.dx < -65) {
+      _voiceEnd(event, cancel: true);
+    } else if (delta.dy < -60 && _holding) {
+      _voicePointer = null;
+      setState(() => _holding = false);
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  void _voiceEnd(PointerEvent event, {bool cancel = false}) {
+    if (event.pointer != _voicePointer) return;
+    _holdTimer?.cancel();
+    _voicePointer = null;
+    if (!_holding) return;
+    _holding = false;
+    if (rec) {
+      fire(stopRec(cancel));
+    } else {
+      _abortVoice = true;
+    }
+  }
+
   Future<void> startRec() async {
+    if (_startingVoice || rec) return;
+    _closePanel();
+    focus.unfocus();
+    if (_loraBlocksAttachments()) return;
+    _abortVoice = false;
+    _startingVoice = true;
+    try {
+      await _startRecording();
+    } finally {
+      _startingVoice = false;
+    }
+  }
+
+  Future<void> _startRecording() async {
     if (mediaLocked) {
       toast(t('err_media_locked'));
       return;
@@ -1235,11 +1360,21 @@ class ChatViewState extends State<ChatView> {
         toast(t('micDenied'));
         return;
       }
+      if (!mounted || _abortVoice) {
+        await r.dispose();
+        return;
+      }
       final path = await newMediaPath('.m4a');
       await r.start(
         const RecordConfig(encoder: AudioEncoder.aacLc),
         path: path,
       );
+      if (!mounted || _abortVoice) {
+        await r.cancel();
+        await r.dispose();
+        await deleteMedia(path);
+        return;
+      }
       recorder = r;
       recPath = path;
       samples.clear();
@@ -1274,6 +1409,8 @@ class ChatViewState extends State<ChatView> {
   }
 
   Future<void> stopRec(bool cancel) async {
+    _holding = false;
+    _voicePointer = null;
     tick?.cancel();
     await amp?.cancel();
     amp = null;
@@ -1331,6 +1468,9 @@ class ChatViewState extends State<ChatView> {
   Widget build(BuildContext context) {
     final c = context.rc;
     if (widget.live) _readAfterFrame(context);
+    // Make space for the actions on short landscape screens. Return to the
+    // normal composer (including any pending attachments) before sending.
+    final shortPanel = choosingAttachment && MediaQuery.sizeOf(context).height < 500;
     final page = RPage(
       full: true,
       children: [
@@ -1338,17 +1478,22 @@ class ChatViewState extends State<ChatView> {
         if (banner != null) _banner(context, c, banner!),
         Expanded(child: _log(context, c)),
         if(widget.live && Platform.isAndroid && !isGroup)DirectFileBar(api.core.documents,id),
-        if (replyTo != null) _replyBar(context, c),
-        if (staged.isNotEmpty) _stagedRow(context, c),
+        if (!shortPanel && replyTo != null) _replyBar(context, c),
+        if (!shortPanel && staged.isNotEmpty) _stagedRow(context, c),
         if (isGroup &&
             chat?['announcements'] == true &&
             chat?['owner'] != st.profile?.ripploId)
           SafeArea(top: false, child: RSection(t('ownerPosts')))
         else
-          _composer(context, c),
+          _composer(context, c, shortPanel),
       ],
     );
-    return Stack(
+    return PopScope(
+      canPop: !_hasOverlay,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && !ui.hasSheet && viewer == null) _dismissComposer();
+      },
+      child: Stack(
       fit: StackFit.expand,
       children: [
         page,
@@ -1415,39 +1560,31 @@ class ChatViewState extends State<ChatView> {
               ),
             ],
           ),
-        if (choosingAttachment)
+        if (tool == 'location')
           AttachmentSheet(
             key: ValueKey(id),
             recipient: name,
-            dismiss: () => setState(() => choosingAttachment = false),
-            pickTiny: isGroup || mediaLocked
-                ? null
-                : () {
-                    setState(() => choosingAttachment = false);
-                    fire(pickTiny());
-                  },
-            pickDocument:
-                Platform.isAndroid &&
-                    (!_onlyViaLora() || (widget.live && api.core.documents.preferInternet(id))) &&
-                    staged.length < _maxStaged &&
-                    !staged.any((item) => item.kind == 'file')
-                ? () {
-                    setState(() => choosingAttachment = false);
-                    fire(pickDocument());
-                  }
-                : null,
-            pickVideo: () {
-              setState(() => choosingAttachment = false);
-              fire(pickFiles(videos: true));
-            },
-            pickMedia: () {
-              setState(() => choosingAttachment = false);
-              fire(pickFiles());
-            },
+            locationOnly: true,
+            dismiss: () => showTool(null),
+            pickMedia: () {},
             sendPoint: (point) => fire(sendPoint(point)),
           ),
+        if (_card case final card?)
+          RSheet(
+            onDismiss: _dismissComposer,
+            children: [
+              RSheetTitle(t('sharePerson')),
+              RSheetText(t('confirmPerson', {'name': name})),
+              Text(card.name, style: rs(context, RipploText.sheetTitle)),
+              Text(card.number, textDirection: TextDirection.ltr,
+                  style: rs(context, RipploText.body, c.text2)),
+              RBtn(text: t('send'), onTap: _sendingCard ? null : () => fire(_shareCard(card))),
+              RBtn(text: t('cancel'), kind: RBtnKind.ghost,
+                  onTap: _sendingCard ? null : _dismissComposer),
+            ],
+          ),
       ],
-    );
+    ));
   }
 
   Widget _header(BuildContext context, RipploColors c) {
@@ -1503,7 +1640,7 @@ class ChatViewState extends State<ChatView> {
               size: 24,
               stroke: 2,
               label: t('back'),
-              onTap: widget.onBack,
+              onTap: _hasOverlay ? _dismissComposer : widget.onBack,
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -1802,7 +1939,7 @@ class ChatViewState extends State<ChatView> {
               onNotification: _onScroll,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
-                onTap: focus.unfocus,
+                onTap: () { focus.unfocus(); _closePanel(); },
                 child: SingleChildScrollView(
                   controller: scroll,
                   child: Padding(
@@ -2297,6 +2434,8 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     }
+    final card = m.att == null ? SharedPhone.parse(m.text) : null;
+    if (card != null) kids.add(PhoneBubble(card, fg));
     final point = m.att == null ? ChatPoint.parse(m.text) : null;
     if (point != null) {
       kids.add(
@@ -2317,7 +2456,7 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     }
-    final txt = point == null && !symbol && pixels == null ? m.text : null;
+    final txt = card == null && point == null && !symbol && pixels == null ? m.text : null;
     final linked = txt != null && ChatLink.scan(txt).isNotEmpty;
     if (linked) {
       kids.add(LinkedMessage(txt, fg, key: ValueKey(m.id),
@@ -2542,9 +2681,9 @@ class ChatViewState extends State<ChatView> {
           );
   }
 
-  Widget _composer(BuildContext context, RipploColors c) {
+  Widget _composer(BuildContext context, RipploColors c, bool shortPanel) {
     final mq = MediaQuery.of(context);
-    final bottom = math.max(mq.padding.bottom, mq.viewInsets.bottom) + 8;
+    final bottom = math.max(mq.padding.bottom, mq.viewInsets.bottom);
     final has = text.text.trim().isNotEmpty || staged.isNotEmpty;
     final len = text.text.length;
     final Widget row;
@@ -2601,119 +2740,104 @@ class ChatViewState extends State<ChatView> {
               ),
             ),
           ),
-          _sendBtn(c, () => fire(stopRec(false))),
+          _sendBtn(() => fire(stopRec(false))),
         ], 6),
       );
     } else {
       row = Row(
         crossAxisAlignment: CrossAxisAlignment.end,
-        children: gapped([
-          RIconBtn(
-            icon: LucideIcons.plus,
-            size: 22,
-            stroke: 2,
-            label: t('attachments'),
-            onTap: () {
-              focus.unfocus();
-              setState(() => choosingAttachment = true);
-            },
-          ),
-          Pressable(
-            label: 'Emoji',
-            onTap: () => showTool('emoji'),
-            builder: (_, _) => SizedBox(
-              width: 36,
-              height: 44,
-              child: Center(
-                child: Lucide(
-                  const LucideData('Smile', [
-                    6,
-                    12,
-                    12,
-                    9.5,
-                    9.5,
-                    0,
-                    8.5,
-                    10,
-                    1,
-                    8.5,
-                    10.2,
-                    0,
-                    15.5,
-                    10,
-                    1,
-                    15.5,
-                    10.2,
-                    0,
-                    8,
-                    14,
-                    3,
-                    12,
-                    19,
-                    16,
-                    14,
-                  ]),
-                  color: c.accent,
-                  size: 23,
-                ),
-              ),
-            ),
-          ),
-          Expanded(child: _box(context, c, len)),
-          if (has)
-            _sendBtn(c, () => fire(send()))
-          else
-            RIconBtn(
-              icon: LucideIcons.mic,
-              size: 22,
-              stroke: 2,
-              label: t('recordVoice'),
-              onTap: () => fire(startRec()),
-            ),
-        ], 6),
+        children: [
+          Expanded(child: _box(context, c, has)),
+          const SizedBox(width: 12),
+          if (has && !shortPanel)
+            _sendBtn(() => fire(send()))
+          else if (!has)
+            ComposerButton(ComposerIcon.plus, t('attachments'), _togglePanel,
+              circle: true, key: const ValueKey('composer-plus')),
+        ],
       );
     }
-    return Padding(padding: EdgeInsets.fromLTRB(0, 8, 0, bottom), child: row);
+    final open = choosingAttachment && !rec;
+    final freeHeight = mq.size.height - mq.padding.top - bottom -
+        (shortPanel || staged.isEmpty ? 0 : 80) -
+        (shortPanel || replyTo == null ? 0 : 64);
+    final panelHeight = math.min(324.0, math.min(mq.size.width * .82,
+        math.max(0.0, freeHeight - (mq.size.height < 500 ? 160 : 222))));
+    final showPanel = open && panelHeight >= 98;
+    return Listener(
+      onPointerMove: _voiceMove,
+      onPointerUp: _voiceEnd,
+      onPointerCancel: (event) => _voiceEnd(event, cancel: true),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottom),
+        child: Column(mainAxisSize: MainAxisSize.min,children: [
+          if (len >= 900)
+            Align(alignment: Alignment.centerRight,
+              child:Text('$len/${api.maxText}',
+                style:_s(context,11,len>=api.maxText ? c.danger : c.text2))),
+          if (rec && _holding)
+            Text('${t("voiceSlide")} · ${t("voiceLock")}',
+              style: _s(context, 12, c.text2),textAlign: TextAlign.center),
+          Padding(padding: EdgeInsets.only(top: 8, bottom: showPanel ? 16 : 8), child: row),
+          if (showPanel)
+            ComposerPanel(
+              key: ValueKey(id),
+              height: panelHeight,
+              gallery: () => fire(pickFiles()),
+              video: () => fire(pickFiles(videos:true)),
+              recent: (i, video) => fire(pickFiles(videos:video, recent:i)),
+              file: () {
+                _closePanel();
+                if (staged.any((item) => item.kind == 'file') || staged.length >= _maxStaged) {
+                  toast(t('galleryOne'));
+                  return;
+                }
+                fire(pickDocument());
+              },
+              contact: () => fire(_pickCard()),
+              location: () => showTool('location'),
+              tiny: isGroup || mediaLocked ? null : () {
+                _closePanel();
+                fire(pickTiny());
+              },
+            ),
+        ]),
+      ),
+    );
   }
 
-  Widget _sendBtn(RipploColors c, VoidCallback onTap) => Pressable(
-    onTap: onTap,
-    label: t('send'),
-    radius: 22,
-    builder: (context, pressed) => Container(
-      width: 44,
-      height: 44,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle),
-      child: Lucide(LucideIcons.send, size: 20, color: c.onAccent),
-    ),
-  );
+  Widget _sendBtn(VoidCallback onTap) =>
+    ComposerButton(ComposerIcon.send, t('send'), onTap, circle: true,
+      key: const ValueKey('composer-send'));
 
-  Widget _box(BuildContext context, RipploColors c, int len) {
-    final style = _s(context, 15, c.text, h: 1.35).copyWith(letterSpacing: 0);
+  Widget _box(BuildContext context, RipploColors c, bool has) {
+    final style = _s(context, 16, c.text, h: 1.35).copyWith(letterSpacing: 0);
+    final compact = MediaQuery.sizeOf(context).height < 500;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 3),
       decoration: BoxDecoration(
-        color: c.surface,
+        color: c.light ? c.surface2 : const Color(0xff303133),
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: c.border, width: kBorderWidth),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
-        children: gapped([
+        children: [
+          ComposerButton(ComposerIcon.emoji, 'Emoji', () => showTool('emoji')),
+          const SizedBox(width: 5),
           Expanded(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 36.25),
+              constraints: const BoxConstraints(minHeight: 44),
               child: Material(
                 type: MaterialType.transparency,
                 child: TextField(
                   controller: text,
                   focusNode: focus,
                   minLines: 1,
-                  maxLines: 5,
+                  maxLines: compact ? (choosingAttachment ? 1 : 2) : 5,
                   keyboardType: TextInputType.text,
                   textInputAction: TextInputAction.send,
                   textCapitalization: TextCapitalization.sentences,
+                  onTap: _closePanel,
                   onChanged: onText,
                   onSubmitted: (_) {
                     fire(send());
@@ -2726,26 +2850,33 @@ class ChatViewState extends State<ChatView> {
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                    hintText: t('message'),
-                    hintStyle: style.copyWith(color: const Color(0xFF757575)),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                    hintText: t('composeHint'),
+                    hintMaxLines: 1,
+                    hintStyle: style.copyWith(color:c.light ? c.text2 : const Color(0xffc7c7cb)),
                   ),
                 ),
               ),
             ),
           ),
-          if (len >= 900)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text(
-                '$len/${api.maxText}',
-                style: _s(context, 11, len >= api.maxText ? c.danger : c.text2),
-              ),
+          if (has)
+            ComposerButton(ComposerIcon.plus,t('attachments'),_togglePanel,
+              key: const ValueKey('composer-plus'))
+          else ...[
+            ComposerButton(ComposerIcon.camera,t('composeCamera'),
+              () => fire(pickFiles(camera:true)),
+              hold: () => fire(pickFiles(camera:true,videos:true))),
+            Listener(
+              onPointerDown: _voiceDown,
+              child: ComposerButton(ComposerIcon.mic, t('recordVoice'),
+                () => fire(startRec())),
             ),
-        ], 6),
+          ],
+        ],
       ),
     );
   }
+
 }
 
 extension _Fallback on String {

@@ -70,12 +70,16 @@ internal object DocumentIO {
 // One user-selected content URI at a time. No public staging file, permanent
 // URI grants, automatic viewers or installation intents.
 internal class ChatDocuments : FlutterPlugin, ActivityAware,
-    MethodChannel.MethodCallHandler, PluginRegistry.ActivityResultListener {
+    MethodChannel.MethodCallHandler, PluginRegistry.ActivityResultListener,
+    PluginRegistry.RequestPermissionsResultListener {
+    private val thumbnails = Executors.newSingleThreadExecutor()
+    private var galleryAccess: MethodChannel.Result? = null
+    private var capture: ComposerMedia.Capture? = null
     private val worker = Executors.newSingleThreadExecutor()
     private var host: ActivityPluginBinding? = null
     private var channel: MethodChannel? = null
     private class Request(val result: MethodChannel.Result, val bytes: ByteArray?, val call: MethodCall)
-    private data class Source(val uri: Uri, val size: Long, val token: String)
+    private data class Source(val uri: Uri, val size: Long, val token: String, val temporary: File? = null)
     @Volatile private var picked: Source? = null
     @Volatile private var active: DirectFile? = null
     private var savedVideo: Pair<String, Uri>? = null
@@ -147,21 +151,25 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         savedVideo = null
         movie?.dismiss()
         pending = null
+        picked?.temporary?.delete()
         picked = null
         activePipe?.release(cancel = true)
         active?.cancel()
+        thumbnails.shutdownNow()
         worker.shutdownNow()
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         host = binding
         binding.addActivityResultListener(this)
+        binding.addRequestPermissionsResultListener(this)
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
         movie?.dismiss()
         movie = null
         host?.removeActivityResultListener(this)
+        host?.removeRequestPermissionsResultListener(this)
         host = null
     }
 
@@ -170,6 +178,10 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     override fun onDetachedFromActivity() {
         onDetachedFromActivityForConfigChanges()
+        galleryAccess?.success(null)
+        galleryAccess = null
+        capture?.file?.delete()
+        capture = null
         pending?.result?.success(null)
         pending = null
     }
@@ -204,10 +216,45 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         return true
     }
 
+    private fun startCamera(activity: Activity, request: Request) {
+        try {
+            val item = ComposerMedia.capture(activity, request.call.argument<Boolean>("videos") == true)
+            capture = item
+            activity.startActivityForResult(item.intent, REQUEST)
+        } catch (_: Exception) {
+            capture?.file?.delete()
+            capture = null
+            pending = null
+            request.result.error("camera", null, null)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray): Boolean {
+        if (requestCode == MEDIA_ACCESS) {
+            val result = galleryAccess ?: return false
+            galleryAccess = null
+            result.success(results.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
+            return true
+        }
+        if (requestCode != CAMERA_ACCESS) return false
+        val request = pending?.takeIf { it.call.argument<Boolean>("camera") == true } ?: return false
+        val activity = host?.activity
+        if (activity != null && ComposerMedia.allowed(activity, android.Manifest.permission.CAMERA)) {
+            startCamera(activity, request)
+        } else {
+            pending = null
+            request.result.error("camera", null, null)
+        }
+        return true
+    }
+
     @Suppress("DEPRECATION")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         if (call.method == "discardPick") {
-            if (picked?.token == call.argument<String>("token")) picked = null
+            if (picked?.token == call.argument<String>("token")) {
+                picked?.temporary?.delete()
+                picked = null
+            }
             return result.success(null)
         }
         if (call.method == "stop") {
@@ -217,10 +264,35 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 // Keep the request reserved until Android returns its original URI.
                 cancelledPicker = true
             }
+            picked?.temporary?.delete()
             picked = null
             return result.success(null)
         }
         val activity = host?.activity ?: return result.error("unavailable", null, null)
+        if (call.method == "recentMedia" || call.method == "recentThumbnail") {
+            val ctx = activity.applicationContext
+            thumbnails.execute {
+                val value = runCatching {
+                    if (call.method == "recentMedia") ComposerMedia.recent(ctx)
+                    else ComposerMedia.thumbnail(ctx, ComposerMedia.item(
+                        call.argument<Number>("id")?.toLong() ?: 0L,
+                        call.argument<Boolean>("video") == true))
+                }.getOrNull()
+                main.post { result.success(value) }
+            }
+            return
+        }
+        if (call.method == "requestMedia") {
+            if (galleryAccess != null || pending != null) return result.error("busy", null, null)
+            galleryAccess = result
+            try {
+                activity.requestPermissions(ComposerMedia.permissions(Build.VERSION.SDK_INT), MEDIA_ACCESS)
+            } catch (_: RuntimeException) {
+                galleryAccess = null
+                result.success(false)
+            }
+            return
+        }
         if (call.method == "previewGallery") {
             val id = call.argument<String>("offerId")
             val uri = savedVideo?.takeIf { it.first == id }?.second ?: return result.success(null)
@@ -240,12 +312,44 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             if (src == null || src.token != call.argument<String>("token") ||
                 src.size != call.argument<Number>("size")?.toLong()) return result.error("stale", null, null)
             picked = null
-            return transfer(activity.applicationContext, src.uri, call, result, true)
+            return transfer(activity.applicationContext, src.uri, call, object : MethodChannel.Result by result {
+                override fun success(value: Any?) {
+                    src.temporary?.delete()
+                    result.success(value)
+                }
+                override fun error(code: String, message: String?, details: Any?) {
+                    src.temporary?.delete()
+                    result.error(code, message, details)
+                }
+            }, true)
         }
         val gallery = call.method == "pickGallery"
         val videos = gallery && call.argument<Boolean>("videos") == true
         if ((gallery || call.method == "pick") && (picked != null || active != null)) {
             return result.error("busy", null, null)
+        }
+        if (gallery && call.argument<Boolean>("camera") == true) {
+            if (galleryAccess != null) return result.error("busy", null, null)
+            val request = Request(result, null, call)
+            pending = request
+            if (ComposerMedia.allowed(activity, android.Manifest.permission.CAMERA)) {
+                startCamera(activity, request)
+            } else try {
+                activity.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), CAMERA_ACCESS)
+            } catch (_: RuntimeException) {
+                pending = null
+                result.error("camera", null, null)
+            }
+            return
+        }
+        val recent = call.argument<Number>("recent")?.toLong()
+        if (gallery && recent != null) {
+            if (recent <= 0L) return result.error("invalid", null, null)
+            val ctx = activity.applicationContext
+            val request = Request(result, null, call)
+            pending = request
+            worker.execute { prepareGallery(ctx, request, listOf(ComposerMedia.item(recent, videos))) }
+            return
         }
         val export = call.method == "save" || call.method == "saveStream"
         if (!gallery && !export && call.method != "pick") return result.notImplemented()
@@ -290,6 +394,21 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         val request = pending ?: return false
         pending = null
         val ctx = host?.activity?.applicationContext
+        val shot = capture
+        if (shot != null) {
+            capture = null
+            if (resultCode != Activity.RESULT_OK || ctx == null || shot.file.length() <= 0) {
+                shot.file.delete()
+                request.result.success(null)
+            } else {
+                // Capture is complete. Retain the app's own access only.
+                runCatching { ctx.revokeUriPermission(shot.uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                pending = request
+                worker.execute { prepareGallery(ctx, request, listOf(shot.uri), shot) }
+            }
+            return true
+        }
         if (request.call.method == "pickGallery" && resultCode == Activity.RESULT_OK && ctx != null && data != null) {
             val clip = data.clipData
             val uris = if (clip == null) listOfNotNull(data.data) else
@@ -352,7 +471,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     private fun galleryLimit(call: MethodCall) = (call.argument<Int>("limit") ?: 1).coerceIn(1, 10)
 
-    private fun prepareGallery(ctx: Context, request: Request, uris: List<Uri>) {
+    private fun prepareGallery(ctx: Context, request: Request, uris: List<Uri>, shot: ComposerMedia.Capture? = null) {
         val cr = ctx.contentResolver
         val rows = mutableListOf<Map<String, Any>>()
         val cached = mutableListOf<File>()
@@ -360,7 +479,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         for (uri in uris) {
             try {
                 require(uri.scheme == "content" && !uri.authority.isNullOrEmpty() &&
-                    !uri.authority.orEmpty().startsWith(ctx.packageName))
+                    (uri == shot?.uri || !uri.authority.orEmpty().startsWith(ctx.packageName)))
                 val mime = requireNotNull(cr.getType(uri))
                 require(mime.startsWith("video/") ||
                     request.call.argument<Boolean>("videos") != true && mime.startsWith("image/"))
@@ -387,7 +506,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                         request.call.argument<Boolean>("large") != true -> rows.add(mapOf("error" to "fileTooBig"))
                         large != null -> rows.add(mapOf("error" to "galleryOne"))
                         else -> {
-                            val src = Source(uri, length, java.util.UUID.randomUUID().toString())
+                            val src = Source(uri, length, java.util.UUID.randomUUID().toString(), shot?.file)
                             large = src
                             val info = if (mime.startsWith("video/"))
                                 runCatching { PreviewFrame.extract(ctx, uri) }.getOrNull() else null
@@ -417,6 +536,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             }
         }
         main.post {
+            if (large == null || pending !== request) shot?.file?.delete()
             if (pending !== request) {
                 cached.forEach { it.delete() }
             } else {
@@ -427,5 +547,9 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         }
     }
 
-    companion object { private const val REQUEST = 7106 }
+    companion object {
+        private const val REQUEST = 7184
+        private const val CAMERA_ACCESS = 7185
+        private const val MEDIA_ACCESS = 7186
+    }
 }
