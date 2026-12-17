@@ -10,17 +10,20 @@ class RtcOptions {
     this.wifiHandover = defaultWifiHandover,
     this.stun = true,
   }) : relayOnly = false,
+       plainTurn = false,
        server = '',
        user = '',
        password = '';
   RtcOptions.turn(
-    this.server,
+    String address,
     this.user,
     this.password, {
     this.wifiHandover = defaultWifiHandover,
     bool stun = true,
     this.relayOnly = true,
-  }) : stun = !relayOnly && stun {
+  }) : stun = !relayOnly && stun,
+       plainTurn = address.startsWith('turn:'),
+       server = address.replaceFirst(RegExp(r'^turns?:'), '') {
     final parts = server.split(':');
     final port = parts.length == 2 ? int.tryParse(parts.last) : null;
     if (server.length > 255 ||
@@ -62,7 +65,7 @@ class RtcOptions {
     return mode == 'direct'
         ? RtcOptions.direct(wifiHandover: move, stun: stun)
         : RtcOptions.turn(
-            row['server'],
+            row['plainTurn'] == true ? 'turn:${row['server']}' : row['server'],
             row['user'],
             row['password'],
             stun: stun,
@@ -83,7 +86,8 @@ class RtcOptions {
   };
 
   final String server, user, password;
-  final bool wifiHandover, stun, relayOnly;
+  final bool wifiHandover, stun, relayOnly, plainTurn;
+  String get address => plainTurn ? 'turn:$server' : server;
   Map<String, Object> get values => {
     'stun': stun,
     if (server.isNotEmpty) ...{
@@ -91,6 +95,7 @@ class RtcOptions {
       'user': user,
       'password': password,
       'relayOnly': relayOnly,
+      if (plainTurn) 'plainTurn': true,
     },
   };
 }
@@ -112,8 +117,40 @@ class AndroidRtcLink implements RtcLink {
   final _token = hex(random(16));
   final _description = Completer<String>();
   bool _closed = false;
-  AndroidRtcLink() : file = null;
-  AndroidRtcLink.file(this.file);
+  AndroidRtcLink() : file = null, _probe = false;
+  AndroidRtcLink.file(this.file) : _probe = false;
+  AndroidRtcLink._probe() : file = null, _probe = true;
+  final bool _probe;
+  String? failureStage;
+
+  /// Allocate a relay candidate without sending an offer or starting media.
+  static Future<bool> checkRelay(RtcOptions options) async {
+    if (options.server.isEmpty) return false;
+    final forced = RtcOptions.turn(
+      options.address,
+      options.user,
+      options.password,
+    );
+    final probe = AndroidRtcLink._probe();
+    try {
+      final sdp = await probe
+          .start(forced, null, (_) {}, (_) {})
+          .timeout(const Duration(seconds: 12));
+      return validRtcSdp(sdp) &&
+          const LineSplitter()
+              .convert(sdp)
+              .any(
+                (line) =>
+                    line.startsWith('a=candidate:') &&
+                    line.split(' ')[7] == 'relay',
+              );
+    } catch (_) {
+      return false;
+    } finally {
+      await probe.close();
+    }
+  }
+
   final String? file;
   static final _events = <String, void Function(String, Object?)>{};
 
@@ -141,6 +178,10 @@ class AndroidRtcLink implements RtcLink {
         case 'open':
           connection(true);
         case 'failed':
+          failureStage =
+              const {'turn', 'gather', 'ice', 'engine'}.contains(value)
+              ? value as String
+              : 'engine';
           if (!_description.isCompleted) _description.complete('');
           connection(false);
         case 'packet':
@@ -152,8 +193,9 @@ class AndroidRtcLink implements RtcLink {
       'offer': offer,
       ...config.values,
       if (file != null) 'file': file,
+      if (_probe) 'probe': true,
     });
-    return _description.future.timeout(const Duration(seconds: 9));
+    return _description.future.timeout(const Duration(seconds: 11));
   }
 
   @override

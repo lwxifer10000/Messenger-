@@ -39,7 +39,7 @@ class RtcSettings extends StatefulWidget {
 }
 
 class _RtcSettingsState extends State<RtcSettings> {
-  late final host = TextEditingController(text: widget.initial?.server);
+  late final host = TextEditingController(text: widget.initial?.address);
   late final user = TextEditingController(text: widget.initial?.user);
   late final password = TextEditingController(text: widget.initial?.password);
   late bool turn = widget.initial?.server.isNotEmpty ?? false;
@@ -49,6 +49,61 @@ class _RtcSettingsState extends State<RtcSettings> {
       widget.initial?.wifiHandover ?? RtcOptions.defaultWifiHandover;
   bool busy = false;
   String? error;
+  bool checking = false;
+  bool? verified;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final field in [host, user, password]) {
+      field.addListener(edited);
+    }
+  }
+
+  void edited() {
+    if (mounted && (verified != null || error != null)) {
+      setState(() {
+        verified = null;
+        error = null;
+      });
+    }
+  }
+
+  RtcOptions relayOptions() => RtcOptions.turn(
+    host.text.trim(),
+    user.text.trim(),
+    password.text,
+    wifiHandover: wifiHandover,
+    stun: stun,
+    relayOnly: relayOnly,
+  );
+
+  Future<void> checkRelay() async {
+    if (busy) return;
+    final input = [host.text, user.text, password.text];
+    setState(() {
+      busy = checking = true;
+      verified = null;
+      error = null;
+    });
+    try {
+      final ok = await AndroidRtcLink.checkRelay(relayOptions());
+      if (mounted &&
+          input[0] == host.text &&
+          input[1] == user.text &&
+          input[2] == password.text) {
+        setState(() => verified = ok);
+      }
+    } on FormatException {
+      if (mounted) setState(() => error = 'rtcInvalid');
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = checking = false;
+        });
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -68,14 +123,7 @@ class _RtcSettingsState extends State<RtcSettings> {
       final settings = disable
           ? null
           : turn
-          ? RtcOptions.turn(
-              host.text.trim(),
-              user.text.trim(),
-              password.text,
-              wifiHandover: wifiHandover,
-              stun: stun,
-              relayOnly: relayOnly,
-            )
+          ? relayOptions()
           : RtcOptions.direct(wifiHandover: wifiHandover, stun: stun);
       await widget.apply(settings);
       if (mounted) Navigator.of(context).pop();
@@ -138,9 +186,9 @@ class _RtcSettingsState extends State<RtcSettings> {
           RField(
             controller: host,
             enabled: !busy,
-            hint: 'turn.example.org:5349',
+            hint: 'turns:turn.example.org:5349',
             keyboardType: TextInputType.url,
-            maxLength: 255,
+            maxLength: 261,
           ),
           RField(
             controller: user,
@@ -155,6 +203,17 @@ class _RtcSettingsState extends State<RtcSettings> {
             obscure: true,
             maxLength: 512,
           ),
+          RBtn(
+            text: t(checking ? 'rtcChecking' : 'rtcCheck'),
+            kind: RBtnKind.ghost,
+            block: true,
+            onTap: busy ? null : checkRelay,
+          ),
+          if (verified != null)
+            RHint(
+              t(verified! ? 'rtcVerified' : 'rtcUnverified'),
+              color: verified! ? context.rc.ok : context.rc.warn,
+            ),
         ],
         RRow(
           children: [

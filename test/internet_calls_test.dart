@@ -26,6 +26,7 @@ class _LoopRtc implements RtcLink {
   late void Function(Uint8List) receive;
   late void Function(bool) connection;
   bool started = false, closed = false, reject = false, opened = false;
+  bool stall = false;
   RtcOptions? options;
   final sent = <Uint8List>[];
   static const sdp =
@@ -49,6 +50,7 @@ class _LoopRtc implements RtcLink {
   @override
   Future<void> answer(String description) async {
     expect(description, sdp);
+    if(stall)return;
     opened = other.opened = true;
     connection(true);
     other.connection(true);
@@ -729,6 +731,39 @@ void main() {
       expect(a.state.call?.status, 'ended');
       expect(a.core.rtc.available(b.id), false);
     });
+    for(final wifi in [false,true]){
+      test('initial ICE loss retries once after acceptance on mobile to ${wifi?'Wi-Fi':'mobile'}',()async{
+        if(wifi){
+          network(b,'wifi',3);
+          await waitFor(()=>b.core.internet.path==InternetPath.wifi && b.core.rtc.available(a.id),15000);
+        }
+        final forced=RtcOptions.turn('turn:relay.example:3478','user','test');
+        await a.core.rtc.configure(b.id,forced);
+        right.stall=true;
+        final first=left,second=right;
+        await a.core.startCall(b.id);
+        await waitFor(()=>b.state.call?.status=='ringing');
+        final id=a.state.call!.id;
+        final connected=b.core.acceptCall();
+        await waitFor(()=>first.started && second.started && a.state.call?.status=='connecting');
+        await pause(120);
+        newLinks();
+        if(wifi){first.connection(false);}else{second.connection(false);}
+        await waitFor(()=>right.opened && left.opened,10000);
+        await connected;
+        expect(first.closed && second.closed,true);
+        expect(a.state.call!.id,id);
+        expect(b.state.call!.id,id);
+        expect(a.state.call!.status,'active');
+        expect(b.state.call!.status,'active');
+        expect(alerts(),1);
+        expect(left.options!.relayOnly,true);
+        expect(left.options!.plainTurn,true);
+        second.connection(false);
+        await speak(9);
+        a.core.hangUp();
+      });
+    }
     test('a failed WebRTC negotiation stops both peers', () async {
       right.reject = true;
       await a.core.startCall(b.id);

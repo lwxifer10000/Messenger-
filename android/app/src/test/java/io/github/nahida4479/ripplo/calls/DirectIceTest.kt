@@ -67,4 +67,15 @@ class DirectIceTest {
         assertTrue(runCatching { IcePolicy(true, stun=true) }.isFailure)
         assertTrue(runCatching { IcePolicy(false, relayOnly=true) }.isFailure)
     }
+
+    @Test fun explicitTurnSupportsUdpAndTcpWithoutDowngradingTlsProfiles() {
+        val tls = IcePolicy(false, false, "example.org:443", "user", "password", true)
+        assertEquals(listOf("turns:example.org:443?transport=tcp"), tls.turnUrls())
+        val dual = tls.copy(server = "example.org:3478", plainTurn = true)
+        assertEquals(listOf("turn:example.org:3478?transport=udp", "turn:example.org:3478?transport=tcp"), dual.turnUrls())
+        assertTrue(dual.relayOnly)
+        assertTrue(dual.gatheringBudgetMs() > IcePolicy(false, true).gatheringBudgetMs())
+        assertTrue(IcePolicy(true).turnUrls().isEmpty())
+        assertTrue(runCatching { IcePolicy(true, plainTurn = true) }.isFailure)
+    }
 }

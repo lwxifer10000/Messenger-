@@ -65,6 +65,9 @@ class _Call {
   bool videoCapable = false;
   bool hd = false;
   bool directCapable = false;
+  bool reopenVideo = false;
+  int mediaAttempt = 0;
+  final retiredOffers = <int>{};
   DirectCall? media;
   bool get nativeMedia => media?.connected == true && !media!.closed;
   CallVideo? video;
@@ -302,13 +305,33 @@ class Calls {
     if (state.call?.muted == true) c.audio!.setMuted(true);
     c.live = true;
     if (c.preferRelayUntil > 0) c.preferRelayUntil = js.now() + 6000;
+    _prepareVideo(c);
+    c.lastRx = js.now();
+    c.liveAt = js.now();
+    _set({
+      'status': 'active',
+      'startedAt': js.now(),
+      'videoCapable': c.videoCapable,
+      if (c.wifiHandover) 'wifiHandover': true,
+    });
+    _adapt(c);
+    if (c.media != null && !c.media!.localOnDemand) unawaited(c.media!.start());
+    js.fire(speaker());
+    c.watch = Timer.periodic(const Duration(seconds: 1), (_) => _tick(c));
+  }
+
+  // The call owns the encryption counters. A new WebRTC attempt only
+  // replaces the bridge token and its native surfaces.
+  void _prepareVideo(_Call c,{bool retry=false}){
     if (c.directCapable) {
       final config = directConfig?.call(c.peer, c.node);
       if (config != null) {
         c.media = DirectCall(
           config: config,
-          localOnDemand: config.lan && path?.call(c.peer,c.node)?.medium == 'wifi-aware',
-          token: c.idB64,
+          localOnDemand: retry || config.lan && (c.reopenVideo ||
+              path?.call(c.peer,c.node)?.medium == 'wifi-aware'),
+          retiredOffers:c.retiredOffers,
+          token: retry ? '${c.idB64}.${++c.mediaAttempt}' : c.idB64,
           caller: c.role == 0,
           send: (packet) => _sendVideo(c, packet, c.video?.generation ?? 0),
           event: (name, value) => _directEvent(c, name, value),
@@ -346,18 +369,6 @@ class Calls {
         rttMs: () => path?.call(c.peer, c.node)?.rttMs ?? 0,
       );
     }
-    c.lastRx = js.now();
-    c.liveAt = js.now();
-    _set({
-      'status': 'active',
-      'startedAt': js.now(),
-      'videoCapable': c.videoCapable,
-      if (c.wifiHandover) 'wifiHandover': true,
-    });
-    _adapt(c);
-    if (c.media != null && !c.media!.localOnDemand) unawaited(c.media!.start());
-    js.fire(speaker());
-    c.watch = Timer.periodic(const Duration(seconds: 1), (_) => _tick(c));
   }
 
   void _directEvent(_Call c, String name, Object? data) {
@@ -393,9 +404,20 @@ class Calls {
         if (lost) c.video?.receivedFps = 0;
         _set({'reconnecting': lost, if (lost) 'uploadLimited': false});
       case 'failed':
+        final old=c.media;
+        final wasStarted=old?.started==true;
+        final wasConnected=old?.connected==true;
+        final id=old?.offerId;
+        if(id!=null && c.retiredOffers.length<128)c.retiredOffers.add(id);
         c.video?.close();
         c.video = null;
+        c.media=null;
         c.videoCapable = false;
+        // A failed media service must not permanently remove the camera
+        // control. Never reopen the camera without a fresh, explicit tap.
+        if(c.reopenVideo && wasStarted && identical(c,_cur) && c.live && !c.done){
+          _prepareVideo(c,retry:true);
+        }
         c.lastFrames = -1;
         c.stalledTicks = c.zeroTicks = 0;
         _set({
@@ -403,11 +425,11 @@ class Calls {
           'viaTurn': null,
           'mediaRoute': null,
           'uploadLimited': false,
-          'videoCapable': false,
+          'videoCapable': c.videoCapable,
           'cameraPending': false,
           'cameraOn': false,
-          'videoProblem': c.media?.started != true ? null : path?.call(c.peer, c.node)?.medium == 'wifi-aware' &&
-                  c.media?.connected != true
+          'videoProblem': !wasStarted ? null : c.videoCapable ? 'rtcVideoRetry' :
+              path?.call(c.peer, c.node)?.medium == 'wifi-aware' && !wasConnected
               ? 'callAwareUnavailable'
               : 'callDirectUnavailable',
           'reconnecting': false,
@@ -540,6 +562,12 @@ class Calls {
   void _tick(_Call c) {
     if (!c.live) return;
     final now = js.now();
+    // A LAN neighbor can disappear briefly during network selection. Restore
+    // the control when a permitted route returns, without starting capture.
+    if (c.reopenVideo && c.media == null && directConfig?.call(c.peer,c.node) != null) {
+      _prepareVideo(c,retry:true);
+      if (c.videoCapable) _set({'videoCapable':true,'videoProblem':null});
+    }
     final media = c.media;
     if (media != null && !media.closed) {
       final config = directConfig?.call(c.peer, c.node);
@@ -682,6 +710,7 @@ class Calls {
         if (camera is FrameCamera) ...{'video': 1, 'hd': 1},
         if (camera is AndroidCallCamera && directConfig != null) ...{
           'directRtc': 1,
+          'reopenVideo': 1,
         },
         'id': c.idB64,
         'key': b64(raw),
@@ -725,6 +754,7 @@ class Calls {
         camera is AndroidCallCamera &&
         directConfig != null &&
         msg['directRtc'] == 1;
+    c.reopenVideo=c.directCapable && msg['reopenVideo']==1;
     c.videoCapable = camera is FrameCamera && msg['video'] == 1;
     c.hd = c.videoCapable && msg['hd'] == 1;
     _cur = c;
@@ -771,6 +801,7 @@ class Calls {
           camera is AndroidCallCamera &&
           directConfig != null &&
           msg['directRtc'] == 1;
+      c.reopenVideo=c.directCapable && msg['reopenVideo']==1;
       c.videoCapable = camera is FrameCamera && msg['video'] == 1;
       c.hd = c.videoCapable && msg['hd'] == 1;
       await _begin(c);
@@ -805,6 +836,7 @@ class Calls {
         if (c.videoCapable) 'video': 1,
         if (c.hd) 'hd': 1,
         if (c.directCapable) 'directRtc': 1,
+        if (c.reopenVideo) 'reopenVideo': 1,
       }),
     );
     await _begin(c);

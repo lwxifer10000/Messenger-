@@ -83,11 +83,16 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val fileToken = call.argument<String>("file")
                 val pipe = fileToken?.let { requireNotNull(FilePipe.find(it)) }
                 require(current == null)
-                sessions.values.firstOrNull { (it.pipe == null) == (pipe == null) }?.close()
+                val probe = call.argument<Boolean>("probe") == true
                 val policy = IcePolicy.from(call, false)
-                val config = DirectIce.configuration(policy)
+                if (probe) {
+                    require(policy.relayOnly && pipe == null && call.argument<String>("offer") == null)
+                }
+                // A local relay check must never replace a call or file session.
+                sessions.values.firstOrNull { it.probe == probe && (it.pipe == null) == (pipe == null) }?.close()
                 val engine = factory()
-                val next = Session(token, policy, pipe)
+                val config = DirectIce.configuration(policy)
+                val next = Session(token, policy, pipe, probe)
                 sessions[token] = next
                 next.start(engine, config, call.argument("offer"))
                 reply.success(true)
@@ -107,15 +112,17 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             sessions[token]?.close()
             reply.error("rtc", null, null)
         } catch (_: AssertionError) {
+            sessions[token]?.close()
             reply.error("unavailable", null, null)
         } catch (_: LinkageError) {
+            sessions[token]?.close()
             reply.error("unavailable", null, null)
         }
     }
 
     // WebRTC callbacks can arrive on the signaling thread. Serialize lifecycle
     // and channel access on the UI looper and ignore obsolete callbacks.
-    private inner class Session(val token: String, val policy: IcePolicy, val pipe: FilePipe?) :
+    private inner class Session(val token: String, val policy: IcePolicy, val pipe: FilePipe?, val probe: Boolean) :
         PeerConnection.Observer, DataChannel.Observer {
         private var pc: PeerConnection? = null
         private var dc: DataChannel? = null
@@ -132,9 +139,9 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
             }
         }
-        private fun fail() {
+        private fun fail(stage: String = "engine") {
             if (sessions[token] !== this) return
-            emit("failed")
+            emit("failed", stage)
             close()
         }
         fun close() {
@@ -178,7 +185,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                     pc!!.createAnswer(Description(), MediaConstraints())
                 } else if (remote == null) {
                     if (pc!!.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) publish()
-                    ui.postDelayed({ if (sessions[token] === this@Session) publish() }, 5000)
+                    ui.postDelayed({ if (sessions[token] === this@Session) publish() }, policy.gatheringBudgetMs())
                 }
             }
             override fun onSetFailure(error: String) = post { fail() }
@@ -188,7 +195,8 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         private fun publish() {
             if (described) return
             val sdp = pc?.localDescription?.description ?: return fail()
-            val direct = runCatching { DirectIce.description(sdp, policy, false, false) }.getOrElse { return fail() }
+            val direct = runCatching { DirectIce.description(sdp, policy, false, false) }
+                .getOrElse { return fail(if (policy.relayOnly) "turn" else "gather") }
             described = true
             emit("description", direct)
         }
@@ -253,7 +261,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (state == PeerConnection.IceGatheringState.COMPLETE) post { publish() }
         }
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
-            if (state == PeerConnection.IceConnectionState.FAILED) post { fail() }
+            if (state == PeerConnection.IceConnectionState.FAILED) post { fail("ice") }
         }
         override fun onDataChannel(channel: DataChannel) = post { channel.dispose(); fail() }
         override fun onBufferedAmountChange(previousAmount: Long) {

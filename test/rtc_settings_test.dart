@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart'
+    show MethodChannel, MethodCall, StandardMethodCodec;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/simplex/rtc.dart';
@@ -8,6 +10,71 @@ import 'support/pump_screen.dart';
 
 void main() {
   setUpAll(setUpGoldens);
+  test('TURN transport must be explicit, saved profiles keep TLS', () {
+    for (final host in [
+      'turns:relay.example.org:443',
+      'relay.example.org:443',
+      'turn:relay.example.org:3478',
+    ]) {
+      final config = RtcOptions.turn(host, 'user', 'secret', relayOnly: false);
+      expect(config.plainTurn, host.startsWith('turn:'));
+      expect(RtcOptions.fromStored(config.toStored()).address, config.address);
+      expect(
+        config.server,
+        host.split(':').skip(host.startsWith('turn') ? 1 : 0).join(':'),
+      );
+    }
+    for (final address in [
+      'turn:relay.example.org:0',
+      'turn:bad',
+      'turns://user@host.example:443',
+      'turn:relay.example.org:3478?transport=tcp',
+    ]) {
+      expect(
+        () => RtcOptions.turn(address, 'user', 'secret'),
+        throwsFormatException,
+      );
+    }
+  });
+  testWidgets(
+    'TURN test forces a separate relay allocation, rejects host-only SDP and always closes',
+    (tester) async {
+      const channel = MethodChannel('messenger/simplexRtc');
+      const codec = StandardMethodCodec();
+      final bridge = tester.binding.defaultBinaryMessenger;
+      final ops = <String>[];
+      var candidate = 'host';
+      bridge.setMockMethodCallHandler(channel, (c) async {
+        ops.add(c.method);
+        if (c.method == 'start') {
+          expect(c.arguments['probe'], true);
+          expect(c.arguments['stun'], false);
+          expect(c.arguments['relayOnly'], true);
+          expect(c.arguments['offer'], null);
+          final data = codec.encodeMethodCall(
+            MethodCall('description', {
+              'token': c.arguments['token'],
+              'value':
+                  'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 01:02\r\na=candidate:1 1 UDP 1 2001:db8::1 10001 typ $candidate\r\n',
+            }),
+          );
+          await bridge.handlePlatformMessage(channel.name, data, (_) {});
+        }
+        return true;
+      });
+      addTearDown(() => bridge.setMockMethodCallHandler(channel, null));
+      final config = RtcOptions.turn(
+        'turn:relay.example.org:3478',
+        'user',
+        'secret',
+        relayOnly: false,
+      );
+      expect(await AndroidRtcLink.checkRelay(config), false);
+      candidate = 'relay';
+      expect(await AndroidRtcLink.checkRelay(config), true);
+      expect(ops, ['start', 'close', 'start', 'close']);
+    },
+  );
   test('legacy relay-only profiles cannot silently opt into direct calls', () {
     expect(
       () => RtcOptions.fromStored({'mode': 'turn', 'user': 'private'}),

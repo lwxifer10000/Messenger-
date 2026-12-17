@@ -1,12 +1,12 @@
-# Messenger 0.66.63
+# Messenger 0.66.64
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.63) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.64) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.63/Messenger-v0.66.63-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.63.md) · [Verificări și limite](AUDIT-0.66.63.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.64/Messenger-v0.66.64-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.64.md) · [Verificări și limite](AUDIT-0.66.64.md)
 
 ## Mesaje și apeluri prin internet
 
@@ -16,7 +16,9 @@ Pentru contactele deja asociate, Messenger încearcă mai întâi **SimpleX SMP*
 
 SimpleX transmite invitația și semnalizarea inițială. WebRTC transportă vocea și imaginea criptate între cele două dispozitive. Pentru apelurile prin internet, STUN public de la Cloudflare ajută telefoanele să se conecteze direct. Îl poți dezactiva din profilul contactului. Pe Wi-Fi local, apelurile funcționează fără STUN sau TURN.
 
-Pe unele rețele mobile, conexiunea directă poate eșua. În acest caz, configurează **Releu TURN opțional** cu datele unui furnizor care acceptă TURN prin TLS. APK-ul nu include acces la un serviciu TURN. Poți alege și modul **Folosește doar TURN** pentru apelurile prin internet.
+Pe Wi-Fi local, apasă camera când dorești să pornești video. Dacă motorul video se oprește, poți încerca din nou în același apel. Pe internet, după acceptare, telefoanele actualizate pot repeta o dată negocierea inițială WebRTC.
+
+Pe unele rețele mobile, conexiunea directă poate eșua. În acest caz, configurează **Releu TURN opțional** cu datele de la furnizor. Alege **Testează releul TURN** și verifică dacă acesta alocă o adresă. Aplicația acceptă TURN prin TLS și, la alegerea utilizatorului, prin UDP și TCP. APK-ul nu include acces la un serviciu TURN. Poți alege și modul **Folosește doar TURN** pentru apelurile prin internet.
 
 Camera folosește profilul **HD 720p la maximum 30 FPS**. Rezultatul depinde de telefon și rețea. Exemplele de mai jos arată interfața Flutter cu imagini și măsurători simulate.
 
@@ -26,7 +28,7 @@ Camera folosește profilul **HD 720p la maximum 30 FPS**. Rezultatul depinde de 
 </p>
 <img src="docs/webrtc-0.66.63-tablet.png" width="510" alt="Apel pe tabletă prin TURN">
 
-[Verificări și limite](AUDIT-0.66.63.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.64.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -381,7 +383,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pachetul 0.66.63 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetul 0.66.64 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

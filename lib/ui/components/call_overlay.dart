@@ -375,9 +375,19 @@ class _CallOverlayState extends State<CallOverlay> {
 
   String _status(CallInfo c) {
     if (c.status == 'ended' && c['simplexCall'] == true &&
-        (c.reason=='unreachable' || c.reason=='lost')) {return t('callDirectFailed');}
+        (c.reason=='unreachable' || c.reason=='lost')) {
+      if(c.startedAt!=0)return t('call_lost');
+      return t(switch(c['rtcFailure']){
+        'engine' => 'rtcEngineFailed',
+        'turn' => 'rtcUnverified',
+        'gather' => 'rtcGatherFailed',
+        'signal' => 'rtcSignalFailed',
+        'peer' => 'rtcPeerFailed',
+        _ => 'callDirectFailed',
+      });
+    }
     if (c.status == 'ended') return t('call_${c.reason}');
-    if (c.status == 'connecting') return t('callConnecting');
+    if (c.status == 'connecting') return t(c['retryingIce']==true?'rtcRetrying':'callConnecting');
     return t(c.dir == 'in' ? 'incomingCall' : 'calling');
   }
 

@@ -239,19 +239,23 @@ class DirectMediaService : Service() {
             picture.setEnabled(false)
             picture.addSink(preview)
             val sender = p.addTrack(picture, listOf("conversation"))
-            val params = sender.parameters
-            params.encodings.forEach {
-                it.maxBitrateBps = 3_500_000
-                it.maxFramerate = HdProfile.FPS
-            }
-            sender.setParameters(params)
-            // Prefer Opus and VP8 without removing compatible hardware fallbacks.
-            for (transceiver in p.transceivers) {
-                val type = transceiver.mediaType
-                val preferred = if (type == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) "opus" else "VP8"
-                val codecs = f.getRtpSenderCapabilities(type).codecs
-                if (codecs.any { it.name.equals(preferred, true) }) {
-                    transceiver.setCodecPreferences(codecs.sortedBy { !it.name.equals(preferred, true) })
+            // Codec enumeration and encoder hints are optional on vendor
+            // implementations. Failure here must not terminate negotiation.
+            runCatching {
+                val params = sender.parameters
+                params.encodings.forEach {
+                    it.maxBitrateBps = 3_500_000
+                    it.maxFramerate = HdProfile.FPS
+                }
+                sender.setParameters(params)
+                // Prefer Opus and VP8 without removing compatible hardware fallbacks.
+                for (transceiver in p.transceivers) {
+                    val type = transceiver.mediaType
+                    val preferred = if (type == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) "opus" else "VP8"
+                    val codecs = f.getRtpSenderCapabilities(type).codecs
+                    if (codecs.any { it.name.equals(preferred, true) }) {
+                        transceiver.setCodecPreferences(codecs.sortedBy { !it.name.equals(preferred, true) })
+                    }
                 }
             }
             controls = requireNotNull(p.createDataChannel("camera", DataChannel.Init().apply {
@@ -285,20 +289,31 @@ class DirectMediaService : Service() {
             override fun onSetSuccess() = run {
                 // Retain a receiver owned by this connection. The onTrack
                 // callback transceiver is disposed as soon as it returns.
-                if (remote != null) {
-                    val track = requireNotNull(pc!!.receivers.mapNotNull { it.track() as? VideoTrack }.firstOrNull())
-                    remoteVideo = track
-                    track.addSink(playback)
-                }
+                if (remote != null) bindRemoteVideo()
                 if (remote == SessionDescription.Type.OFFER) {
                     pc!!.createAnswer(Description(), MediaConstraints())
                 } else if (remote == null) {
                     if (pc!!.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) publish()
-                    main.postDelayed({ run { publish() } }, if (policy.server == null) 3500L else 6000L)
+                    main.postDelayed({ run { publish() } }, policy.gatheringBudgetMs())
                 }
             }
             override fun onSetFailure(error: String) = failed()
             override fun onCreateFailure(error: String) = failed()
+        }
+
+        // The receiving track may appear only once the answer is set.
+        // Querying pc.receivers disposes the previous wrappers, so never
+        // query it after the sink has been attached.
+        private fun bindRemoteVideo() {
+            if (remoteVideo != null) return
+            val track = pc?.receivers?.firstNotNullOfOrNull { it.track() as? VideoTrack } ?: return
+            track.addSink(playback)
+            remoteVideo = track
+        }
+
+        override fun onTrack(transceiver: RtpTransceiver) {
+            // Do not retain the ephemeral callback transceiver.
+            run { bindRemoteVideo() }
         }
 
         private fun publish() {
@@ -344,6 +359,7 @@ class DirectMediaService : Service() {
                 PeerConnection.PeerConnectionState.CONNECTED -> {
                     if (!connected) {
                         connected = true
+                        run { bindRemoteVideo() }
                         emit("connected")
                         stats()
                     } else emit("reconnecting", false)
@@ -358,7 +374,10 @@ class DirectMediaService : Service() {
             val on = buffer.data.get().toInt() == 1
             post {
                 remotePaused = !on
-                if (on) playback.resume() else {
+                if (on) {
+                    run { bindRemoteVideo() }
+                    playback.resume()
+                } else {
                     playback.pause()
                     emit("remoteOff")
                 }

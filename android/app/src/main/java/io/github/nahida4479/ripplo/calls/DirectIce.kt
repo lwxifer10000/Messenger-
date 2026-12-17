@@ -14,9 +14,11 @@ internal data class IcePolicy(
     val user: String? = null,
     val password: String? = null,
     val relayOnly: Boolean = false,
+    val plainTurn: Boolean = false,
 ) {
     init {
         require(!lan || !stun && server == null)
+        require(!plainTurn || server != null)
         require(!relayOnly || server != null && !stun)
         if (server != null) {
             require(Regex("""[A-Za-z0-9.-]{1,253}:[0-9]{1,5}""").matches(server))
@@ -25,13 +27,29 @@ internal data class IcePolicy(
         }
     }
 
+    // A numeric port alone historically meant TURN over TLS. Only an
+    // explicit turn: URI opts in to the provider's plain UDP/TCP listeners.
+    fun turnUrls(): List<String> {
+        val host = server ?: return emptyList()
+        return if (plainTurn) listOf("turn:$host?transport=udp", "turn:$host?transport=tcp")
+        else listOf("turns:$host?transport=tcp")
+    }
+
+    // Avoid publishing a host-only description while a slow mobile network
+    // is still gathering a usable public or relay candidate.
+    fun gatheringBudgetMs() = when {
+        server != null -> 8000L
+        stun -> 5500L
+        else -> 3500L
+    }
+
     override fun toString() = "IcePolicy(lan=$lan, stun=$stun, turn=${server != null}, relayOnly=$relayOnly)"
 
     companion object {
         fun from(call: io.flutter.plugin.common.MethodCall, local: Boolean) =
             if (local) IcePolicy(true) else IcePolicy(false, call.argument<Boolean>("stun") == true,
                 call.argument("server"), call.argument("user"), call.argument("password"),
-                call.argument<Boolean>("relayOnly") == true)
+                call.argument<Boolean>("relayOnly") == true, call.argument<Boolean>("plainTurn") == true)
     }
 }
 
@@ -49,12 +67,14 @@ internal object DirectIce {
     fun configuration(policy: IcePolicy): PeerConnection.RTCConfiguration {
         val servers = mutableListOf<PeerConnection.IceServer>()
         if (policy.stun) servers += PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer()
-        policy.server?.let { host ->
-            servers += PeerConnection.IceServer.builder("turns:$host?transport=tcp")
+        policy.turnUrls().forEach { url ->
+            servers += PeerConnection.IceServer.builder(url)
                 .setUsername(requireNotNull(policy.user)).setPassword(requireNotNull(policy.password)).createIceServer()
         }
         return PeerConnection.RTCConfiguration(servers).apply {
             if (policy.relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
+            disableIPv6OnWifi = false
+            maxIPv6Networks = 5
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE

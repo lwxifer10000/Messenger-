@@ -402,6 +402,43 @@ void main() {
     },
   );
 
+  testWidgets('Wi-Fi retains a working video button after a failed media start', (tester) async {
+    const channel=MethodChannel('messenger/directRtc');
+    final bridge=tester.binding.defaultBinaryMessenger;
+    final methods=<MethodCall>[];
+    bridge.setMockMethodCallHandler(channel,(c)async{methods.add(c);return true;});
+    addTearDown(()=>bridge.setMockMethodCallHandler(channel,null));
+    a=_Phone(android:AndroidCallCamera(),config:const DirectConfig(lan:true));
+    a.path=(medium:'lan',kbps:20000,rttMs:4);
+    await a.calls.start('b');
+    final id=a.signals.single['id'];
+    expect(a.signals.single['reopenVideo'],1);
+    await a.calls.onSignal('b',{'k':'accept','directRtc':1,'reopenVideo':1,'id':id});
+    await tester.pump();
+    expect(methods,isEmpty);
+    final old=a.calls.video!;
+    old.toggle();
+    await tester.pump();
+    expect(methods.single.method,'start');
+    await old.media!.onNative(MethodCall('failed',{'token':id}));
+    await tester.pump();
+    expect(a.state.call?['videoCapable'],true);
+    expect(a.state.call?['cameraOn'],false);
+    expect(a.state.call?.status,'active');
+    expect(a.state.call?['videoProblem'],'rtcVideoRetry');
+    final current=a.calls.video!;
+    expect(current,isNot(same(old)));
+    current.toggle();
+    await tester.pump();
+    expect(methods.map((m)=>m.method),['start','end','start']);
+    final next=methods.last.arguments['token'];
+    expect(next,isNot(id));
+    expect(await current.media!.onNative(MethodCall('failed',{'token':id})),false);
+    expect(current.media!.closed,false);
+    a.calls.hangup();
+    await tester.pump(const Duration(seconds:1));
+  });
+
   testWidgets('Wi-Fi Aware keeps audio after a video service failure', (tester) async {
     const channel=MethodChannel('messenger/directRtc');
     final bridge=tester.binding.defaultBinaryMessenger;

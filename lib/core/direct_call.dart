@@ -117,6 +117,7 @@ class DirectCall {
     required this.send,
     required this.event,
     this.localOnDemand = false,
+    this.retiredOffers = const {},
     this.channel = const MethodChannel('messenger/directRtc'),
   });
   final DirectConfig config;
@@ -126,6 +127,8 @@ class DirectCall {
   final void Function(String, Object?) event;
   final MethodChannel channel;
   final bool localOnDemand;
+  final Set<int> retiredOffers;
+  int? get offerId => _session;
   bool _started = false;
   bool get started => _started;
   bool closed = false, connected = false;
@@ -250,7 +253,6 @@ class DirectCall {
     if (closed || b.length < 2 || b.first != directTag) return false;
     final kind = b[1];
     if (localOnDemand &&
-        config.lan &&
         caller &&
         !_started &&
         kind == _requestVideo &&
@@ -258,8 +260,7 @@ class DirectCall {
       unawaited(start());
       return true;
     }
-    if (!_started &&
-        !(localOnDemand && config.lan && !caller && kind == _offer)) {
+    if (!_started && !(localOnDemand && !caller && kind == _offer)) {
       return false;
     }
     if (kind == _pulse && b.length == 2 && seq > _latestPulse) {
@@ -282,7 +283,10 @@ class DirectCall {
       return true;
     }
     final packet = DirectPacket.read(b);
-    if (packet == null || packet.serial > _seen + 1 || packet.serial < _seen) {
+    if (packet == null ||
+        retiredOffers.contains(packet.id) ||
+        packet.serial > _seen + 1 ||
+        packet.serial < _seen) {
       return false;
     }
     if (packet.serial == _seen) {
@@ -319,7 +323,8 @@ class DirectCall {
 
   void tick() {
     if (closed || !_started) return;
-    if (!connected && ++_ticks >= 18 || connected && ++_quiet > 6) {
+    if (!connected && ++_ticks >= (config.lan ? 18 : 30) ||
+        connected && ++_quiet > 6) {
       fail();
       return;
     }
