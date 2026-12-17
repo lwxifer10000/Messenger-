@@ -51,6 +51,9 @@ internal abstract class Link(val engine: MeshEngine, override val medium: String
     @Volatile
     var probeAt: Long = 0L
 
+    @Volatile
+    var lastVideoNanos: Long = 0L
+
     var windowStart: Long = 0L
     var windowCount: Int = 0
     val alive = AtomicBoolean(true)

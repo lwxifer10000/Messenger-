@@ -52,10 +52,10 @@ int relayVideoBudget(int rttMs) => switch (rttMs) {
   }
   if (!wifi || speed < 600) return (bitrate: 16000, level: 0);
   // Ignore the nominal, unmeasured Wi-Fi speed (RTT is still zero).
-  if (speed >= 12000 && path.rttMs > 0 && path.rttMs <= 80) {
+  if (speed >= 8000 && path.rttMs > 0 && path.rttMs <= 80) {
     return (bitrate: 32000, level: 3);
   }
-  if (speed >= 4000 && path.rttMs < 150) return (bitrate: 32000, level: 2);
+  if (speed >= 2000 && path.rttMs < 150) return (bitrate: 32000, level: 2);
   return (bitrate: 24000, level: 1);
 }
 
@@ -392,13 +392,21 @@ class CallVideo {
           return;
         }
         final source = camera;
-        final target = source is AndroidCallCamera && internet?.call() != null
-            ? relayJpegTarget(
-                quality,
-                _economy ? speed().clamp(1, 600) : speed(),
-                rttMs?.call() ?? 0,
-              )
-            : 0;
+        var target = 0;
+        if (source is AndroidCallCamera) {
+          final kbps = speed();
+          if (internet?.call() != null) {
+            target = relayJpegTarget(
+              quality,
+              _economy ? kbps.clamp(1, 600) : kbps,
+              rttMs?.call() ?? 0,
+            );
+          } else if (quality == 3 && kbps >= 8000 && kbps < 12000) {
+            // Aim for 15 fps at the lower end of local HD. Faster Wi-Fi
+            // keeps the full camera quality range and frame-size pacing.
+            target = (67 * kbps * 0.55 / 8).floor() - 70;
+          }
+        }
         final request = source is AndroidCallCamera && target > 0
             ? source.nextPaced(quality, target)
             : source.next(quality);

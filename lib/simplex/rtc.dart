@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import '../util/byte_encoding.dart' show hex, random;
 
 class RtcOptions {
-  const RtcOptions.direct({this.wifiHandover = false})
+  static const defaultWifiHandover = true;
+
+  const RtcOptions.direct({this.wifiHandover = defaultWifiHandover})
     : server = '',
       user = '',
       password = '';
@@ -12,7 +14,7 @@ class RtcOptions {
     this.server,
     this.user,
     this.password, {
-    this.wifiHandover = false,
+    this.wifiHandover = defaultWifiHandover,
   }) {
     final parts = server.split(':');
     final port = parts.length == 2 ? int.tryParse(parts.last) : null;
@@ -37,6 +39,29 @@ class RtcOptions {
       throw const FormatException('TURN');
     }
   }
+  // Older v1 records only included wifiHandover when it was on.
+  // An explicit false must survive saving and reopening either mode.
+  factory RtcOptions.fromStored(Map row) {
+    final move = row.containsKey('wifiHandover')
+        ? row['wifiHandover'] == true
+        : defaultWifiHandover;
+    return row['mode'] == 'direct'
+        ? RtcOptions.direct(wifiHandover: move)
+        : RtcOptions.turn(
+            row['server'],
+            row['user'],
+            row['password'],
+            wifiHandover: move,
+          );
+  }
+
+  Map<String, Object> toStored() => {
+    'v': 1,
+    'mode': relayOnly ? 'turn' : 'direct',
+    'wifiHandover': wifiHandover,
+    ...values,
+  };
+
   final String server, user, password;
   final bool wifiHandover;
   bool get relayOnly => server.isNotEmpty;

@@ -296,7 +296,7 @@ void main() {
   });
 
   testWidgets(
-    'the Android camera receives a soft JPEG target only on internet routes',
+    'the Android camera paces internet and moderate local HD separately',
     (tester) async {
       const channel = MethodChannel('messenger/callVideo');
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -311,13 +311,14 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       String? route = 'mobile';
+      var budget = mqttFastBudget;
       final camera = CallVideo(
         AndroidCallCamera(),
         (_) {},
         (_, _) async => true,
         () => 3,
         hd: true,
-        speed: () => mqttFastBudget,
+        speed: () => budget,
         internet: () => route,
         rttMs: () => 50,
       );
@@ -331,6 +332,9 @@ void main() {
       route = null;
       await tester.pump(const Duration(milliseconds: 65));
       expect(requests.last, 3);
+      budget = 8000;
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(requests.last, {'level': 3, 'targetBytes': 36780});
       camera.close();
       await tester.pump(const Duration(seconds: 6));
     },
@@ -398,6 +402,33 @@ void main() {
     expect(a.voice.rate, 16000);
     expect(video.captureLevel, 1);
     expect(a.camera.stops, 0);
+    await end(tester);
+  });
+
+  testWidgets('a slow first Wi-Fi sample recovers to SD and HD in one call', (
+    tester,
+  ) async {
+    a.path = b.path = (medium: 'lan', kbps: 1878, rttMs: 70);
+    await a.connect(b);
+    final video = a.calls.video!;
+    video.toggle();
+    await tester.pump();
+    expect(a.camera.levels.single, 1);
+    expect(a.voice.rate, 24000);
+    a.path = (medium: 'lan', kbps: 2922, rttMs: 45);
+    await tick(tester, 3);
+    expect(video.captureLevel, 2);
+    a.path = (medium: 'lan', kbps: 8753, rttMs: 30);
+    await tick(tester, 2);
+    expect(video.captureLevel, 2);
+    await tick(tester);
+    expect(video.captureLevel, 3);
+    expect(a.voice.rate, 32000);
+    await tester.pump(const Duration(seconds: 2));
+    expect(a.camera.levels.last, 3);
+    expect(a.camera.starts.length, 1);
+    a.path = (medium: 'lan', kbps: 1874, rttMs: 210);
+    expect(video.captureLevel, 1);
     await end(tester);
   });
 

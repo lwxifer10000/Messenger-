@@ -639,6 +639,7 @@ void main() {
           backend.emit(constant(8));
           await tester.pump();
           await tester.pump(const Duration(seconds: 1));
+          expect(state.call!.warn, isNot('mic'));
         }
         expect(backend.fallbacks, 0);
         expect(state.call!.status, 'active');

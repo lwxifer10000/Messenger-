@@ -75,7 +75,6 @@ class _Call {
   int liveAt = 0;
   Timer? ringTimer;
   Timer? watch;
-  int micQuiet = 0;
   int outQuiet = 0;
   int lastRecv = 0;
   bool fellBack = false;
@@ -471,7 +470,6 @@ class Calls {
     if (frames is int) c.lastFrames = frames;
     c.stalledTicks = !muted && stalled ? c.stalledTicks + 1 : 0;
     c.zeroTicks = !muted && mic == 0 ? c.zeroTicks + 1 : 0;
-    c.micQuiet = !muted && mic < _quiet ? c.micQuiet + 1 : 0;
     if (!c.recoveringMic && !muted) {
       // A stalled reader is different from a user who is speaking softly.
       // Retry the default microphone once on digital silence, and recover
@@ -482,7 +480,7 @@ class Calls {
       }
       if (c.stalledTicks == 1 ||
           (!c.fellBack && c.zeroTicks >= min(2, warnAfter))) {
-        c.micQuiet = 0;
+        c.zeroTicks = 0;
         c.fellBack = true;
         js.fire(_recoverMic(c));
       }
@@ -494,7 +492,9 @@ class Calls {
     }
     c.outQuiet = recv > c.lastRecv && out < _quiet ? c.outQuiet + 1 : 0;
     c.lastRecv = recv;
-    final warn = c.micQuiet >= warnAfter
+    // Quiet PCM is still evidence of capture. Only flag sustained digital
+    // silence after trying the fallback microphone.
+    final warn = c.zeroTicks >= warnAfter
         ? 'mic'
         : c.outQuiet >= warnAfter
         ? 'out'

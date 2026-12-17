@@ -482,10 +482,15 @@ void main() {
       for (final (u, other, enabled) in [(a, b, outgoing), (b, a, incoming)]) {
         network(u, 'wifi', 3);
         u.mesh.offline = false;
-        await u.core.rtc.configure(other.id, turn
-            ? RtcOptions.turn('turn.example:5349', 'user', 'test',
-                wifiHandover: enabled)
-            : RtcOptions.direct(wifiHandover: enabled));
+        // The direct call uses the original setup, without touching the switch.
+        if (turn || !enabled) {
+          await u.core.rtc.configure(other.id, turn
+              ? RtcOptions.turn('turn.example:5349', 'user', 'test')
+              : const RtcOptions.direct(wifiHandover: false));
+        }
+        final row = await u.core.db.get('kv', 'rtcCalls/${u.id}/${other.id}');
+        expect((row as Map)['wifiHandover'], enabled);
+        expect(u.core.rtc.options(other.id)?.wifiHandover, enabled);
       }
       connect(a.mesh, b.mesh);
       await waitFor(() => a.core.neighborOf(b.id, null) != null &&
@@ -608,7 +613,7 @@ void main() {
 
     test('local Wi-Fi revocation prevents a new link', () async {
       await localStart();
-      await a.core.rtc.configure(b.id, const RtcOptions.direct());
+      await a.core.rtc.configure(b.id, const RtcOptions.direct(wifiHandover: false));
       expect(a.core.calls.wifiRole(b.id, a.state.call!.id!), isNull);
       await speak(84);
       loseWifi(b, a);

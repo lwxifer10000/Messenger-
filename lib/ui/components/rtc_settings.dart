@@ -43,7 +43,8 @@ class _RtcSettingsState extends State<RtcSettings> {
   late final user = TextEditingController(text: widget.initial?.user);
   late final password = TextEditingController(text: widget.initial?.password);
   late bool turn = widget.initial?.relayOnly ?? false;
-  late bool wifiHandover = widget.initial?.wifiHandover ?? false;
+  late bool wifiHandover =
+      widget.initial?.wifiHandover ?? RtcOptions.defaultWifiHandover;
   bool busy = false;
   String? error;
 

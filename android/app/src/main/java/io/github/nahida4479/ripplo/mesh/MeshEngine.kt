@@ -467,8 +467,10 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         if (link.node == null || !link.alive.get()) return
         val now = System.nanoTime()
         val slow = link.medium == "ble" || link.medium == "l2cap" || link.note.contains("coded")
-        val probe = !slow && power.idleProfile() == IdleProfile.NORMAL && (link.probeAt == 0L || now - link.probeAt > PROBE_NANOS)
-        val filler = if (probe) 16384 else 0
+        val filler = if (slow || power.idleProfile() != IdleProfile.NORMAL) 0 else VideoProbe.filler(
+            now, link.lastVideoNanos, link.kbps, link.probeAt == 0L || now - link.probeAt > PROBE_NANOS
+        )
+        val probe = filler > 0
         val b = ByteBuffer.allocate(16 + filler)
         val nonce = pingRandom.nextLong()
         b.putLong(nonce).putLong(System.currentTimeMillis())
@@ -500,7 +502,10 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             if (loraOnly) return false
             val best = sortedLinks(to).firstOrNull() ?: return false
             return when (best.medium) {
-                "lan", "wifi-direct", "wifi-aware" -> best.send(bytes)
+                "lan", "wifi-direct", "wifi-aware" -> best.send(bytes).also { sent ->
+                    // Exclude the short camera-off and visibility controls.
+                    if (sent && p.payload.size > 31) best.lastVideoNanos = System.nanoTime()
+                }
                 else -> false
             }
         }

@@ -97,10 +97,10 @@ internal object VideoPlane {
         }
     }
 
-    // Encode the half-turn once in the shared frame orientation. Both
+    // Camera2 reports sensor orientation relative to the natural display. Both
     // preview and receiver apply this metadata, independent of mirroring.
     fun turns(sensor: Int, display: Int, front: Boolean) =
-        (sensor + (if (front) display else -display) * 90 + 360 + 180) % 360 / 90
+        (sensor + (if (front) display else -display) * 90 + 360) % 360 / 90
 }
 
 /** No capture on negotiation. Dart requests at most one frame at a time. */

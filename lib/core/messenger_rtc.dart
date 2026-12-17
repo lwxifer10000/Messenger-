@@ -120,15 +120,7 @@ class SimplexCalls {
       try {
         final row = await _core.db.get('kv', k);
         if (row is! Map || row['v'] != 1) continue;
-        final move = row['wifiHandover'] == true;
-        _options[peer] = row['mode'] == 'direct'
-            ? RtcOptions.direct(wifiHandover: move)
-            : RtcOptions.turn(
-                row['server'],
-                row['user'],
-                row['password'],
-                wifiHandover: move,
-              );
+        _options[peer] = RtcOptions.fromStored(row);
       } catch (_) {
         // Never downgrade an unreadable relay-only setting to direct.
       }
@@ -147,12 +139,7 @@ class SimplexCalls {
           owns(peer)) {
         throw StateError('unavailable');
       }
-      await _core.db.put('kv', '$_root$peer', {
-        'v': 1,
-        'mode': value.relayOnly ? 'turn' : 'direct',
-        if (value.wifiHandover) 'wifiHandover': true,
-        ...value.values,
-      });
+      await _core.db.put('kv', '$_root$peer', value.toStored());
       _core.documents.cancelInternet(peer);
       _options[peer] = value;
     }

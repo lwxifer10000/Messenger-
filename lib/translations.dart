@@ -7,7 +7,7 @@ import 'data/theme_language_prefs.dart';
 const Map<String, String> _en = {
   'rtcTitle': 'SimpleX calls',
   'rtcWifiHandover': 'Continue Wi-Fi calls over the internet',
-  'rtcWifiHint': 'Enable on both phones before calling. If local Wi-Fi drops, Messenger can use mobile data and the WebRTC settings above. Data charges may apply.',
+  'rtcWifiHint': 'On by default. If local Wi-Fi drops, the call can continue over the internet when both phones allow it. Mobile data charges may apply.',
   'callMqttRecovery': 'Resuming via MQTT…',
   'callWifiHandover': 'Switching to the internet…',
   'rtcEnabled': 'SimpleX calls enabled',
@@ -993,7 +993,7 @@ const Map<String, String> _en = {
 const Map<String, String> _ro = {
   'rtcTitle': 'Apeluri prin SimpleX',
   'rtcWifiHandover': 'Continuă apelurile Wi-Fi prin internet',
-  'rtcWifiHint': 'Activați pe ambele telefoane înainte de apel. Dacă se întrerupe legătura Wi-Fi locală, Messenger poate folosi datele mobile și setările WebRTC de mai sus. Se pot aplica tarife de date.',
+  'rtcWifiHint': 'Activată implicit. Dacă Wi-Fi se întrerupe, apelul poate continua prin internet când ambele telefoane permit acest lucru. Se pot aplica tarife pentru date mobile.',
   'callMqttRecovery': 'Se reia prin MQTT…',
   'callWifiHandover': 'Se trece la internet…',
   'rtcEnabled': 'Apeluri prin SimpleX activate',
