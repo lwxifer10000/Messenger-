@@ -228,7 +228,7 @@ class RipploMeshPlugin :
         }
         ca.attach()
         callAudio = ca
-        videoCamera = VideoCamera(binding.binaryMessenger, engine::sendApp) {
+        videoCamera = VideoCamera(binding.binaryMessenger, binding.textureRegistry, engine::sendApp) {
             if (foreground || visiblePip) activity else null
         }
     }

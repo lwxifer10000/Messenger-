@@ -12,7 +12,7 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicInteger
 import android.view.Display
 import androidx.core.app.ActivityCompat
 import io.flutter.plugin.common.BinaryMessenger
@@ -107,6 +107,7 @@ internal object VideoPlane {
 @Suppress("DEPRECATION")
 internal class VideoCamera(
     messenger: BinaryMessenger,
+    textures: io.flutter.view.TextureRegistry,
     private val transmit: (String, ByteArray) -> Boolean,
     private val host: () -> Activity?,
 ) {
@@ -125,16 +126,22 @@ internal class VideoCamera(
     private var pixels = ByteArray(0)
     private val scratch = ByteArray(1280)
     private val main = Handler(Looper.getMainLooper())
-    private val latest = AtomicReference<ByteArray?>()
+    private val inFlight = AtomicInteger()
+    private val avc = CallAvc(textures, host)
     private var detached = false
 
     // LAN video goes to Flutter as binary, without JSON/base64 expansion.
-    // Always replace an unscheduled frame with the newest one.
+    // A single AVC access unit can arrive as eight authenticated fragments.
+    // Bound the handoff while preserving order across the main looper.
     fun inbound(packet: ByteArray) {
-        if (latest.getAndSet(packet) == null) main.post {
-            val frame = latest.getAndSet(null)
-            if (frame != null && !detached) channel.invokeMethod("incomingVideo",
-                frame.copyOfRange(io.github.nahida4479.ripplo.mesh.Packet.HEADER, frame.size))
+        if (inFlight.incrementAndGet() > 10) {
+            inFlight.decrementAndGet()
+            return
+        }
+        main.post {
+            inFlight.decrementAndGet()
+            if (!detached) channel.invokeMethod("incomingVideo",
+                packet.copyOfRange(io.github.nahida4479.ripplo.mesh.Packet.HEADER, packet.size))
         }
     }
     private var output = ByteArrayOutputStream()
@@ -147,6 +154,12 @@ internal class VideoCamera(
         channel.setMethodCallHandler { call, result ->
             val activity = host()
             try {
+                if (call.method.startsWith("avc")) {
+                    if (call.method == "avcStart" && (activity == null || !granted(activity))) {
+                        result.error("permission", null, null)
+                    } else avc.handle(call, result)
+                    return@setMethodCallHandler
+                }
                 when (call.method) {
                     "permission" -> when {
                         activity == null || permission != null -> result.success(false)
@@ -204,8 +217,10 @@ internal class VideoCamera(
                         }
                     }
                     "stop" -> {
-                        stop()
-                        result.success(null)
+                        avc.stop()
+                        val handler = worker
+                        if (handler == null) result.success(null)
+                        else handler.post { close(); result.success(null) }
                     }
                     else -> result.notImplemented()
                 }
@@ -237,11 +252,11 @@ internal class VideoCamera(
         if (grantPending) permissionResult(REQUEST, intArrayOf(PackageManager.PERMISSION_GRANTED))
     }
 
-    fun stop() { worker?.post { close() } }
+    fun stop() { avc.stop(); worker?.post { close() } }
 
     fun detach() {
         detached = true
-        latest.set(null)
+        avc.detach()
         channel.setMethodCallHandler(null)
         permissionResult(REQUEST, intArrayOf())
         stop()

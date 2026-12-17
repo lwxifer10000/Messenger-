@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../util/js_compat.dart' as js;
 import 'video_stability.dart';
+import 'call_avc.dart';
 
 const videoTag = 4;
 // Single-byte controls inside the existing authenticated video envelope.
@@ -187,7 +188,31 @@ class CallVideo {
     this.internet,
     this.rttMs,
     this.waitForHandover,
+    this.avc = false,
+    this.medium,
+  }) {
+    if (avc) {
+      avcMask().then((mask) {
+        if (!_closed) _player.mask = mask;
+      });
+    }
+  }
+
+  final String Function()? medium;
+  final bool avc;
+  final _auto = AvcAdaptation();
+  int _frameId = 0;
+  late final _player = AvcPlayer((bytes, count) {
+    if (_closed || _audioOnly || level == 0) return;
+    _lastRx = js.now();
+    _framesIn += count;
+    remote.value = bytes;
   });
+
+  void _clearRemote() {
+    if (avc) _player.clear();
+    remote.value = null;
+  }
 
   final bool hd;
   final String? Function()? internet;
@@ -203,6 +228,7 @@ class CallVideo {
   void toggleEconomy() {
     if (_closed) return;
     _economy = !_economy;
+    _auto.reset();
     update({'videoEconomy': _economy});
   }
 
@@ -255,7 +281,7 @@ class CallVideo {
     if (_closed || _audioOnly) return;
     _audioOnly = true;
     stop();
-    remote.value = null;
+    _clearRemote();
     _framesIn = _framesOut = sentFps = receivedFps = 0;
     _reportVisibility();
   }
@@ -274,8 +300,9 @@ class CallVideo {
 
   void suspendForHandover() {
     if (_closed) return;
-    remote.value = null;
+    _clearRemote();
     if (!_enabled || _handover != null) return;
+    _auto.reset();
     _streamEpoch++;
     _handover = Completer<void>();
   }
@@ -298,21 +325,59 @@ class CallVideo {
       receivedFps = elapsed > 0 ? (_framesIn * 1000 / elapsed).round() : 0;
       _framesOut = _framesIn = 0;
       _sampleAt = now;
+      if (avc && !_closed && !_audioOnly && quality > 0) {
+        if (_enabled) {
+          _auto.sample(
+            now: now,
+            sent: sentFps,
+            kbps: speed(),
+            rtt: rttMs?.call() ?? 0,
+            hd: quality == 3 && captureLevel == 3 && !_withholdVideo,
+            route: medium?.call() ?? '',
+          );
+        }
+        // Only reveal video capabilities to the authenticated caller
+        // while actually receiving their camera.
+        if (now - _lastRx < 3000 && _lastRx != 0) {
+          js.fire(
+            send(
+              Uint8List.fromList([
+                avcReport,
+                _player.mask,
+                receivedFps.clamp(0, 90),
+              ]),
+              generation,
+            ),
+          );
+        }
+      }
     }
     level = quality;
     if (level > 0) _releaseHandover();
     if (level == 0 && _requested && _handover == null) {
       stop(problem: 'callVideoNetwork');
     }
-    if (level == 0 || js.now() - _lastRx >= 3000) remote.value = null;
+    if (level == 0 || js.now() - _lastRx >= 3000) _clearRemote();
   }
 
   bool receive(int seq, Uint8List plain) {
-    if (_closed || seq <= _lastSeq) return false;
+    if (_closed) return false;
+    if (avc && plain.length == 3 && plain.first == avcReport) {
+      _auto.report(seq, plain[1], plain[2], js.now());
+      return false;
+    }
+    if (seq <= _lastSeq) return false;
+    if (avc && plain.isNotEmpty && plain.first == avcPart) {
+      if (_audioOnly || level == 0 || pathLevel() == 0) return false;
+      final complete = _player.accept(seq, plain);
+      if (complete == null) return false;
+      _lastSeq = complete;
+      return true;
+    }
     if (plain.length == 1 && plain.first == 255) {
-      remote.value = null;
+      _clearRemote();
     } else if (plain.length == 1 && plain.first == _noVideo) {
-      remote.value = null;
+      _clearRemote();
       _peerHold
         ..reset()
         ..start();
@@ -320,6 +385,7 @@ class CallVideo {
       _peerHold.stop();
     } else if (isVideoImage(plain)) {
       if (!_audioOnly && level > 0 && pathLevel() > 0) {
+        if (avc) _player.clear();
         _framesIn++;
         remote.value = plain;
         _lastRx = js.now();
@@ -346,6 +412,78 @@ class CallVideo {
     js.fire(_start());
   }
 
+  // Camera2 owns the frame clock in surface mode. Never send dependent
+  // pictures after a refused part. Await the next IDR instead.
+  Future<void> _highVideo(int token, int epoch, int tier) async {
+    bool active() =>
+        token == generation &&
+        epoch == _streamEpoch &&
+        captureLevel == 3 &&
+        _auto.level == tier &&
+        !_withholdVideo;
+    local.value = null;
+    resolution.value = null;
+    await camera.stop();
+    if (token != generation) return;
+    try {
+      if (!active()) return;
+      final texture = await avcChannel.invokeMethod<int>('avcStart', {
+        'level': tier,
+        'front': _front,
+      });
+      if (texture == null) throw StateError('camera');
+      var needKey = true;
+      while (active()) {
+        final bytes = await avcChannel
+            .invokeMethod<Uint8List>('avcFrame', {})
+            .timeout(const Duration(milliseconds: 2200));
+        if (!active()) break;
+        if (bytes == null || bytes.length < 3) throw StateError('encoder');
+        final id = ++_frameId;
+        if (needKey && bytes[1] == 0) continue;
+        var accepted = false;
+        for (final part in avcParts(bytes, tier, id)) {
+          if (!active()) return;
+          if (part[8] != 0) {
+            // Let the previous fragment leave the bounded transport queue.
+            await Future<void>.delayed(
+              Duration(
+                milliseconds: (448000 / speed().clamp(8000, 96000))
+                    .ceil()
+                    .clamp(4, 18),
+              ),
+            );
+            if (!active()) return;
+          }
+          accepted = await send(part, token);
+          if (!accepted) break;
+        }
+        if (!active()) return;
+        needKey = !accepted;
+        if (accepted) {
+          _framesOut++;
+          resolution.value = avcLabels[tier];
+          local.value = textureFrame(texture, tier, bytes.first);
+        }
+      }
+    } catch (_) {
+      if (active()) _auto.backOff(disable: true);
+    } finally {
+      if (token == generation) {
+        local.value = null;
+        resolution.value = null;
+        await avcChannel.invokeMethod<void>('avcStop', {});
+        if (token == generation &&
+            (_auto.level <= 3 ||
+                captureLevel != 3 ||
+                _withholdVideo ||
+                epoch != _streamEpoch)) {
+          await camera.start(_front, hd: hd);
+        }
+      }
+    }
+  }
+
   Future<void> _start() async {
     if (_closed || _audioOnly) return;
     if (level == 0 || pathLevel() == 0) {
@@ -367,6 +505,12 @@ class CallVideo {
         return;
       }
       _enabled = true;
+      if (avc) {
+        _auto.reset();
+        final mask = await avcMask(front: _front);
+        if (token != generation) return;
+        _auto.available = mask;
+      }
       await camera.start(_front, hd: hd);
       if (token != generation) return;
       update({'cameraOn': true, 'cameraPending': false});
@@ -390,6 +534,11 @@ class CallVideo {
           }
           stop(problem: 'callVideoNetwork');
           return;
+        }
+        if (avc && quality == 3 && _auto.level > 3) {
+          await _highVideo(token, epoch, _auto.level);
+          nextFrame = clock.elapsedMilliseconds;
+          continue;
         }
         final source = camera;
         var target = 0;
@@ -463,6 +612,8 @@ class CallVideo {
   void stop({String? problem}) {
     if (!_requested) return;
     _requested = false;
+    _auto.reset();
+    _framesOut = sentFps = 0;
     generation++;
     _releaseHandover();
     local.value = null;
@@ -484,6 +635,6 @@ class CallVideo {
   void close() {
     _closed = true;
     stop();
-    remote.value = null;
+    _clearRemote();
   }
 }

@@ -10,6 +10,7 @@ import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/core/call_audio_engine.dart';
 import 'package:ripplo/core/call_manager.dart';
 import 'package:ripplo/core/call_video.dart';
+import 'package:ripplo/core/call_avc.dart';
 import 'package:ripplo/ui/components/call_overlay.dart';
 import 'package:ripplo/util/js_compat.dart' as js;
 
@@ -429,6 +430,46 @@ void main() {
     expect(a.camera.starts.length, 1);
     a.path = (medium: 'lan', kbps: 1874, rttMs: 210);
     expect(video.captureLevel, 1);
+    await end(tester);
+  });
+
+  testWidgets('top right video status follows receive-only, route and FPS', (
+    tester,
+  ) async {
+    await a.connect(b);
+    final video = a.calls.video!;
+    video.remote.value = textureFrame(7, 6, 1);
+    video.receivedFps = 21;
+    await pumpScreen(
+      tester,
+      CallOverlay(
+        state: a.state,
+        video: video,
+        onKeepAwake: (_) {},
+        onRing: (_) {},
+      ),
+      theme: Brightness.dark,
+      settle: false,
+    );
+    await tester.pump();
+    expect(find.text('Wi-Fi LAN'), findsOneWidget);
+    expect(find.text('21'), findsOneWidget);
+    expect(find.text('0 FPS'), findsOneWidget);
+    final status = find.byKey(const ValueKey('callVideoStatus'));
+    expect(tester.getTopRight(status).dx, greaterThan(350));
+    a.path = (medium: 'mobile', kbps: 14400, rttMs: 60);
+    a.state.call = {...a.state.call!, 'simplexCall': true, 'cameraOn': true};
+    video.sentFps = 19;
+    video.local.value = textureFrame(9, 4, 1);
+    video.resolution.value = 'Full HD 1080p';
+    await tester.pump();
+    expect(find.textContaining('WebRTC'), findsWidgets);
+    expect(find.text('19 FPS'), findsOneWidget);
+    expect(find.byType(Texture), findsNWidgets(2));
+    await tester.tap(status);
+    await tester.pump();
+    expect(video.economy, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
     await end(tester);
   });
 

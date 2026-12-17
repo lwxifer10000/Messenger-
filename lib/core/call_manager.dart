@@ -63,6 +63,7 @@ class _Call {
   int videoSeq = 0;
   bool videoCapable = false;
   bool hd = false;
+  bool avc = false;
   CallVideo? video;
   bool reconnecting = false;
   int lost = 0;
@@ -109,9 +110,11 @@ class Calls {
     this.allowWifiHandover,
     this.onFinished,
     this.path,
+    this.network,
     Map<String, int> timing = const {},
   }) : _t = {..._defaultTiming, ...timing};
 
+  final String Function()? network;
   final RipploState state;
   final Future<bool> Function(String peer, Map<String, Object?> body) signal;
   final bool Function(String peer, Uint8List packet, String? node) sendMedia;
@@ -298,6 +301,13 @@ class Calls {
         (image, token) => _sendVideo(c, image, token),
         () => _quality(c).level,
         hd: c.hd,
+        avc: c.avc,
+        medium: () {
+          final link = path?.call(c.peer, c.node);
+          return isInternetCall(link)
+              ? network?.call() ?? link!.medium
+              : link?.medium ?? '';
+        },
         waitForHandover: () =>
             c.live &&
             !hasNeighbor(c.peer, c.node) &&
@@ -546,6 +556,7 @@ class Calls {
         if (c.wifiHandover) 'wifiRtc': 1,
         if (camera != null) 'video': 1,
         if (camera != null) 'hd': 1,
+        if (camera is AndroidCallCamera) 'avc': 1,
         'id': c.idB64,
         'key': b64(raw),
         'ts': js.now(),
@@ -586,6 +597,7 @@ class Calls {
     if (viaRelay) c.preferRelayUntil = js.now() + 60000;
     c.videoCapable = camera != null && msg['video'] == 1;
     c.hd = c.videoCapable && msg['hd'] == 1;
+    c.avc = c.hd && camera is AndroidCallCamera && msg['avc'] == 1;
     _cur = c;
     state.call = {
       'peer': f,
@@ -628,6 +640,7 @@ class Calls {
       if (viaRelay) c.preferRelayUntil = js.now() + 6000;
       c.videoCapable = camera != null && msg['video'] == 1;
       c.hd = c.videoCapable && msg['hd'] == 1;
+      c.avc = c.hd && camera is AndroidCallCamera && msg['avc'] == 1;
       await _begin(c);
     } else if (k == 'decline') {
       _finish(c, msg['r'] == 'busy' ? 'busy' : 'declined', null);
@@ -659,6 +672,7 @@ class Calls {
         'id': c.idB64,
         if (c.videoCapable) 'video': 1,
         if (c.hd) 'hd': 1,
+        if (c.avc) 'avc': 1,
       }),
     );
     await _begin(c);
