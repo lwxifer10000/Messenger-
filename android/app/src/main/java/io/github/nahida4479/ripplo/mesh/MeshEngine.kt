@@ -533,7 +533,11 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         if (loraOnly || payload.firstOrNull() != DirectFile.TAG) return false
         val packet = Packet(Packet.APP, 1, 0, Packet.newId(), ByteArray(16), payload).encode()
         if (packet.size > Packet.MAX_PACKET) return false
-        val link = sortedLinks(node).firstOrNull { DirectFile.allowed(size, it.medium) } ?: return false
+        val file = fileSession.get() ?: return false
+        if (file.node != node || file.size != size) return false
+        file.paceLocal()
+        if (loraOnly || fileSession.get() !== file) return false
+        val link = sortedLinks(node).firstOrNull { file.accepts(it.medium) } ?: return false
         touchWake()
         return link.send(packet)
     }

@@ -14,6 +14,15 @@ import 'support/pump_screen.dart';
 class _Local extends Core {
   _Local(RipploState state) : super(mesh: FakeMesh(), state: state);
   String? saved;
+  CallAccess? access;
+  String? called;
+  @override
+  CallAccess? callAccess(String id) => access;
+  @override
+  Future<void> startCall(String id) async {
+    called = id;
+  }
+
   @override
   Future<void> persistContact(Contact c) async {
     saved = c['simNumber'] as String?;
@@ -117,7 +126,9 @@ void main() {
     expect(find.text('SMS'), findsNothing);
   });
 
-  testWidgets('Relay confirmation replaces error and SMS shortcut', (tester) async {
+  testWidgets('Relay confirmation replaces error and SMS shortcut', (
+    tester,
+  ) async {
     await chat(tester, relayed: true);
     expect(find.text(t('mobilePending')), findsOneWidget);
     expect(find.text(t('outOfMeshRange')), findsNothing);
@@ -202,6 +213,87 @@ void main() {
       expect(calls.single.arguments, {'number': '+40700000000'});
     },
   );
+
+  testWidgets(
+    'paired chat offers setup, then calls over a recovered link without SIM',
+    (tester) async {
+      await chat(tester);
+      core.access = const CallAccess(
+        SimplexCallStatus.disabled,
+        MqttCallStatus.disabled,
+      );
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is RIconBtn && w.icon == LucideIcons.phone,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(t('rtcOff')), findsOneWidget);
+      expect(find.text(t('callMqttOff')), findsOneWidget);
+      expect(find.text(t('simCallOffer')), findsNothing);
+      core.access = const CallAccess(
+        SimplexCallStatus.connecting,
+        MqttCallStatus.waiting,
+      );
+      core.state.touch();
+      await tester.pumpAndSettle();
+      expect(find.text(t('net_switching')), findsOneWidget);
+      expect(find.text(t('callMqttWaiting')), findsOneWidget);
+      core.access = const CallAccess(
+        SimplexCallStatus.ready,
+        MqttCallStatus.waiting,
+      );
+      core.state.touch();
+      await tester.pumpAndSettle();
+      expect(core.called, isNull);
+      await tap(tester, t('callAction'));
+      expect(core.called, peer.id);
+      expect(calls, isEmpty);
+    },
+  );
+
+  testWidgets('SIM remains an explicit separate choice on cellular data', (
+    tester,
+  ) async {
+    await chat(tester);
+    core.access = const CallAccess(
+      SimplexCallStatus.validating,
+      MqttCallStatus.unconfigured,
+    );
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is RIconBtn && w.icon == LucideIcons.phone,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(t('callValidating')), findsOneWidget);
+    await tap(tester, t('callChooseSim'));
+    expect(find.text(t('simCallOffer')), findsOneWidget);
+    expect(calls, isEmpty);
+    expect(core.called, isNull);
+    await tap(tester, t('simDial'));
+    expect(calls.single.method, 'dial');
+    expect(calls.single.arguments, {'number': '+40700000000'});
+  });
+
+  testWidgets('ready MQTT bypasses SIM and setup even when SimpleX is off', (
+    tester,
+  ) async {
+    await chat(tester);
+    core.access = const CallAccess(
+      SimplexCallStatus.disabled,
+      MqttCallStatus.ready,
+    );
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is RIconBtn && w.icon == LucideIcons.phone,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(core.called, peer.id);
+    expect(calls, isEmpty);
+    expect(find.text(t('callChooseSim')), findsNothing);
+  });
 
   testWidgets('only a failed outgoing connection offers SIM once per call', (
     tester,

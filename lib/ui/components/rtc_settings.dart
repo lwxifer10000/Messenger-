@@ -1,8 +1,33 @@
 import 'package:material_ui/material_ui.dart';
 import '../../simplex/rtc.dart';
+import '../../core/messenger_core.dart' show SimplexCalls;
+import '../ui_request_state.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
 import 'radio_layout.dart';
+
+Future<void> showRtcSettings(
+  BuildContext context,
+  SimplexCalls rtc,
+  String id,
+) async {
+  final hidden = ui.hideTabs;
+  ui.hideTabs = true;
+  try {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: const Color(0x00000000),
+      transitionDuration: Duration.zero,
+      pageBuilder: (context, _, _) => RtcSettings(
+        initial: rtc.options(id),
+        apply: (options) => rtc.configure(id, options),
+      ),
+    );
+  } finally {
+    ui.hideTabs = hidden;
+  }
+}
 
 class RtcSettings extends StatefulWidget {
   const RtcSettings({super.key, required this.initial, required this.apply});

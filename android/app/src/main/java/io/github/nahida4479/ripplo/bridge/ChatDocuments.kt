@@ -71,6 +71,8 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             if (stream != null) pipe?.write(frame) == true else engine.sendFile(node, size, frame)
         }, { done ->
             main.post { if (active === file) channel?.invokeMethod("progress", done) }
+        }, repair = call.argument<Boolean>("repair") == true, recovery = { waiting ->
+            main.post { if (active === file) channel?.invokeMethod("recovering", waiting) }
         })
         if (stream != null) {
             pipe = FilePipe(stream, file)

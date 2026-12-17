@@ -209,6 +209,15 @@ class DocumentBubble extends StatelessWidget {
   }
 }
 
+String transferTime(int seconds) {
+  if (seconds < 60) return '$seconds s';
+  final minutes = (seconds / 60).ceil();
+  if (minutes < 60) return '$minutes min';
+  final hours = minutes ~/ 60;
+  final remaining = minutes % 60;
+  return remaining == 0 ? '$hours h' : '$hours h $remaining min';
+}
+
 class DirectFileBar extends StatelessWidget {
   const DirectFileBar(this.documents, this.id, {super.key});
   final DirectDocuments documents;
@@ -287,6 +296,26 @@ class DirectFileBar extends StatelessWidget {
                   style: TextStyle(fontSize: 13, color: c.warn),
                 ),
               ),
+            if (f.started &&
+                f.outcome == null &&
+                (f.recovering || f.remainingSeconds != null))
+              Padding(
+                padding: const EdgeInsets.only(top: 4, right: 8),
+                child: Text(
+                  f.recovering
+                      ? t('streamRecovery')
+                      : [
+                          '${fileSizeLabel(f.bytesPerSecond)}/s',
+                          t('streamEta', {
+                            'time': transferTime(f.remainingSeconds!),
+                          }),
+                        ].join(' · '),
+                  style: TextStyle(
+                    color: f.recovering ? c.warn : c.text2,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
             if (f.started && f.outcome == null && f.done > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 6, right: 8),
@@ -297,7 +326,10 @@ class DirectFileBar extends StatelessWidget {
                     child: FractionallySizedBox(
                       alignment: Alignment.centerLeft,
                       widthFactor: (f.done / f.size).clamp(0, 1),
-                      child: Container(height: 4, color: c.accent),
+                      child: Container(
+                        height: 4,
+                        color: f.recovering ? c.warn : c.accent,
+                      ),
                     ),
                   ),
                 ),

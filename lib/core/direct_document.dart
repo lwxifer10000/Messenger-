@@ -26,6 +26,7 @@ class TransferOffer {
     this.id, {
     this.token,
     this.config,
+    this.repair = false,
   });
   final String peer, name, id;
   final int size;
@@ -36,6 +37,40 @@ class TransferOffer {
   late final String _localToken = hex(random(16));
   RtcLink? _link;
   bool _answered = false, _nativeReady = false;
+
+  final bool repair;
+  bool recovering = false;
+  final _clock = Stopwatch();
+  int? _sampleTime;
+  int _sampleOffset = 0;
+  int bytesPerSecond = 0;
+  int? get remainingSeconds => bytesPerSecond > 0 && done < size
+      ? ((size - done) / bytesPerSecond).ceil()
+      : null;
+
+  void setRecovery(bool waiting) {
+    recovering = waiting;
+    _sampleTime = null;
+    bytesPerSecond = 0;
+  }
+
+  void record(int offset, {int? elapsedMs}) {
+    if (offset <= done || offset > size) return;
+    done = offset;
+    if (recovering) setRecovery(false);
+    final ms = elapsedMs ?? _clock.elapsedMilliseconds;
+    final start = _sampleTime;
+    if (start != null) {
+      final interval = ms - start;
+      if (interval < 750) return;
+      final rate = (offset - _sampleOffset) * 1000 / interval;
+      bytesPerSecond =
+          (bytesPerSecond == 0 ? rate : (bytesPerSecond * 2 + rate) / 3)
+              .round();
+    }
+    _sampleTime = ms;
+    _sampleOffset = offset;
+  }
 
   bool get incoming => token == null;
   bool started = false;
@@ -171,6 +206,7 @@ class DirectDocuments extends ChangeNotifier {
           'size': f.size,
           'name': f.name,
           'key': b64(f._key),
+          'repair': 1,
         });
       } catch (_) {
         if (_live(f)) await _stop();
@@ -181,7 +217,9 @@ class DirectDocuments extends ChangeNotifier {
   void _release(TransferOffer f, {bool saved = false}) {
     final link = f._link;
     f._link = null;
-    if (f.internet) _remember('${f.peer}/${f.id}');
+    f._clock.stop();
+    f.setRecovery(false);
+    _remember('${f.peer}/${f.id}');
     if (link != null) {
       // A receiver has just queued its last authenticated storage receipt.
       // Let SCTP flush before closing. A newer session cannot inherit this token.
@@ -223,6 +261,7 @@ class DirectDocuments extends ChangeNotifier {
       hex(random(16)),
       token: token,
       config: config,
+      repair: true,
     );
     notifyListeners();
     return true;
@@ -232,6 +271,7 @@ class DirectDocuments extends ChangeNotifier {
     final id = data['id'];
     if (id is! String || !RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) return;
     if (data['t'] == 'fileStop') {
+      _remember('$peer/$id');
       if (current?.internet == false &&
           current?.peer == peer &&
           current?.id == id &&
@@ -240,7 +280,9 @@ class DirectDocuments extends ChangeNotifier {
       }
       return;
     }
-    if (busy || data['t'] != 'fileOffer') return;
+    if (busy || data['t'] != 'fileOffer' || _recent.contains('$peer/$id')) {
+      return;
+    }
     _offer(peer, id, data, null);
   }
 
@@ -276,6 +318,7 @@ class DirectDocuments extends ChangeNotifier {
       key,
       id,
       config: config,
+      repair: data['repair'] == 1,
     );
     current = offer;
     _timer = Timer(const Duration(minutes: 3), () {
@@ -291,6 +334,7 @@ class DirectDocuments extends ChangeNotifier {
     }
     _timer?.cancel();
     offer.started = true;
+    offer._clock.start();
     notifyListeners();
     final node = offer.internet ? null : route(offer.peer, offer.size);
     var success = false;
@@ -306,12 +350,16 @@ class DirectDocuments extends ChangeNotifier {
             n == offer._localToken) {
           unawaited(_ready(offer));
         }
+        if (call.method == 'recovering' && _live(offer) && n is bool) {
+          offer.setRecovery(n);
+          notifyListeners();
+        }
         if (call.method == 'progress' &&
             identical(current, offer) &&
             n is int &&
-            n >= 0 &&
+            n > offer.done &&
             n <= offer.size) {
-          offer.done = n;
+          offer.record(n);
           notifyListeners();
         }
       });
@@ -323,6 +371,7 @@ class DirectDocuments extends ChangeNotifier {
             'name': offer.name,
             'token': offer.token,
             'key': offer._key,
+            'repair': offer.repair,
           })
           .then((ok) => ok == true, onError: (Object _) => false);
       if (!offer.incoming && !offer.internet) {
@@ -332,6 +381,7 @@ class DirectDocuments extends ChangeNotifier {
           'size': offer.size,
           'name': offer.name,
           'key': b64(offer._key),
+          'repair': 1,
           'ts': DateTime.now().millisecondsSinceEpoch,
         });
       }
@@ -344,7 +394,9 @@ class DirectDocuments extends ChangeNotifier {
         _release(offer, saved: success);
         offer.outcome = success
             ? (offer.incoming ? 'documentSaved' : 'status_delivered')
-            : 'streamInterrupted';
+            : (!offer.incoming && offer.done > 0
+                  ? 'streamUnconfirmed'
+                  : 'streamInterrupted');
         if (!success) _decline(offer);
         notifyListeners();
       }

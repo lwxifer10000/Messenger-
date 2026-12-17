@@ -46,7 +46,8 @@ void main() {
       expect(tester.takeException(), isNull);
       docs.current!
         ..started = true
-        ..done = 1000000000;
+        ..record(990000000, elapsedMs: 1000)
+        ..record(1000000000, elapsedMs: 2000);
       await tester.pumpWidget(const SizedBox.shrink());
       await pumpScreen(
         tester,
@@ -54,6 +55,18 @@ void main() {
         theme: theme,
       );
       expect(find.textContaining('50%'), findsOneWidget);
+      expect(find.textContaining('MiB/s'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      docs.current!.setRecovery(true);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpScreen(
+        tester,
+        Center(child: SizedBox(width: 320, child: DirectFileBar(docs, 'peer'))),
+        theme: theme,
+      );
+      expect(find.text(t('streamRecovery')), findsOneWidget);
+      expect(find.textContaining('50%'), findsOneWidget);
+      expect(find.textContaining('MiB/s'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }

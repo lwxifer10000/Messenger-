@@ -330,6 +330,8 @@ void main() {
       await waitFor(() => commands.length == 2);
       final dst = commands.last;
       expect(dst.method, 'saveStream');
+      expect(src.arguments['repair'], true);
+      expect(dst.arguments['repair'], true);
       expect(dst.arguments['key'], src.arguments['key']);
       expect(dst.arguments['token'], isNull);
       await readyFile(src.arguments['file']);
@@ -347,6 +349,12 @@ void main() {
     });
 
     test('encrypted audio and video in both directions without MQTT', () async {
+      network(b, 'wifi', 3);
+      await waitFor(() => b.core.internet.path == InternetPath.wifi &&
+          b.core.rtc.available(a.id), 15000);
+      expect(a.core.internet.path, InternetPath.mobile);
+      expect(a.core.callAccess(b.id)?.simplex, SimplexCallStatus.ready);
+      expect(b.core.callAccess(a.id)?.simplex, SimplexCallStatus.ready);
       await call();
       expect(ready(), false);
       expect(bus.dials, 0);
@@ -379,6 +387,25 @@ void main() {
       a.core.hangUp();
       await waitFor(() => b.state.call?.status == 'ended');
       expect(left.closed && right.closed, true);
+    });
+    test('distinguish paired chat, consent, cellular validation and offline', () async {
+      await a.core.rtc.configure(b.id, null);
+      expect(a.core.mobile.paired(b.id), true);
+      expect(a.core.callAccess(b.id)?.simplex, SimplexCallStatus.disabled);
+      expect(a.core.callAccess(b.id)?.ready, false);
+      await a.core.rtc.configure(b.id, const RtcOptions.direct());
+      a.mesh.emit('networkRoute', {
+        'kind': 'mobile', 'generation': 3, 'validated': false,
+      });
+      await waitFor(() => !a.core.internet.validated);
+      expect(a.core.callAccess(b.id)?.simplex, SimplexCallStatus.validating);
+      expect(a.core.callAccess(b.id)?.ready, false);
+      network(a, 'mobile', 4);
+      await waitFor(() => a.core.callAccess(b.id)?.ready == true);
+      network(a, 'none', 5);
+      await waitFor(() => a.core.internet.path == InternetPath.none);
+      expect(a.core.callAccess(b.id), isNull);
+      expect(a.state.call, isNull);
     });
     test('decline never starts ICE, mic capture or video', () async {
       await a.core.startCall(b.id);
@@ -566,6 +593,7 @@ void main() {
 
   test('configured text relays need both call permissions', () async {
     await prepare(enable: false);
+    expect(a.core.callAccess(b.id)?.mqtt, MqttCallStatus.disabled);
     expect(await codeOf(a.core.startCall(b.id)), 'call_no_link');
     await a.core.setInternetCalls(b.id, true);
     await waitFor(
@@ -573,9 +601,11 @@ void main() {
       3000,
     );
     expect(ready(), false);
+    expect(a.core.callAccess(b.id)?.mqtt, MqttCallStatus.waiting);
     expect(await codeOf(a.core.startCall(b.id)), 'call_no_link');
     await b.core.setInternetCalls(a.id, true);
     await waitFor(ready, 3000);
+    expect(a.core.callAccess(b.id)?.mqtt, MqttCallStatus.ready);
     expect((await a.core.db.get('relays', b.id) as Map)['calls'], true);
     await a.core.setInternetCalls(b.id, false);
     await waitFor(

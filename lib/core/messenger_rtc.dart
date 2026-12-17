@@ -241,7 +241,10 @@ class SimplexCalls {
       fire(_negotiate(s, msg['sdp'], {'id': id, 'k': 'answer'}));
       fire(_core.calls.onSignal(peer, msg, viaRelay: true));
     } else if (kind == 'answer') {
-      if (s.caller || s.link == null || s.answered || !validRtcSdp(msg['sdp'])) {
+      if (s.caller ||
+          s.link == null ||
+          s.answered ||
+          !validRtcSdp(msg['sdp'])) {
         return;
       }
       s.answered = true;
@@ -254,4 +257,31 @@ class SimplexCalls {
       await _core.calls.onSignal(peer, msg, viaRelay: true);
     }
   }
+}
+
+// A saved chat pairing does not imply consent to share IP addresses or
+// permission to send live media to an MQTT broker.
+enum SimplexCallStatus {
+  unsupported,
+  unpaired,
+  disabled,
+  validating,
+  connecting,
+  failed,
+  ready,
+}
+
+enum MqttCallStatus { unconfigured, disabled, waiting, ready }
+
+class CallAccess {
+  const CallAccess(this.simplex, this.mqtt, {this.local = false});
+
+  final SimplexCallStatus simplex;
+  final MqttCallStatus mqtt;
+  final bool local;
+
+  bool get ready =>
+      local ||
+      simplex == SimplexCallStatus.ready ||
+      mqtt == MqttCallStatus.ready;
 }

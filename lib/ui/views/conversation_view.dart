@@ -27,6 +27,8 @@ import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
 import '../components/contact_internet.dart' show routeName;
 import '../components/chat_document.dart';
+import '../components/call_routes.dart';
+import '../components/rtc_settings.dart';
 import '../components/chat_video.dart';
 import '../components/chat_media_viewer.dart';
 import '../components/chat_tools.dart';
@@ -258,6 +260,8 @@ class ChatViewState extends State<ChatView> {
       (m.text?.trim().isNotEmpty ?? false) &&
       meshPixels(m.text) == null;
 
+  Core get _callCore => widget.simCore ?? api.core;
+
   bool offerDial(String reason) {
     if (!mounted ||
         !simAvailable ||
@@ -268,7 +272,7 @@ class ChatViewState extends State<ChatView> {
       return false;
     }
     callReason = reason;
-    showTool('sim');
+    showTool(_callCore.callAccess(id) == null ? 'sim' : 'callRoutes');
     return true;
   }
 
@@ -363,7 +367,7 @@ class ChatViewState extends State<ChatView> {
     focus.unfocus();
     setState(() {
       tool = value;
-      if (value != 'sim') {
+      if (value != 'sim' && value != 'callRoutes') {
         smsPending = null;
         callReason = null;
       }
@@ -735,12 +739,12 @@ class ChatViewState extends State<ChatView> {
   Future<void> call() async {
     if (simAvailable &&
         _neighborHit() == null &&
-        !(widget.live && Platform.isAndroid && (api.core.internet.callReady(id) || api.core.rtc.available(id))) &&
+        _callCore.callAccess(id)?.ready != true &&
         offerDial('err_call_no_link')) {
       return;
     }
     try {
-      await api.startCall(id);
+      await _callCore.startCall(id);
     } catch (e) {
       final code = e is RipploError ? e.code : 'call_unsupported';
       if (code == 'call_no_link' && offerDial('err_call_no_link')) return;
@@ -1341,6 +1345,23 @@ class ChatViewState extends State<ChatView> {
         if (tool == 'emoji') EmojiSheet(text, () => showTool(null)),
         if (tool == 'group' && isGroup)
           GroupOptions(chat!, st, text, () => showTool(null)),
+        if (tool == 'callRoutes' && simAvailable && contact?.conflict != true)
+          CallRoutes(
+            access: _callCore.callAccess(id),
+            reason: callReason!,
+            configure: () => showRtcSettings(context, _callCore.rtc, id),
+            profile: () {
+              showTool(null);
+              widget.onOpenContact?.call(id);
+            },
+            reconnect: () => _callCore.mobile.reconnect(),
+            call: st.call == null ? () {
+              showTool(null);
+              fire(call());
+            } : null,
+            sim: () => showTool('sim'),
+            close: () => showTool(null),
+          ),
         if (tool == 'sim' && simAvailable)
           SimTools(
             contact!,

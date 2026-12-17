@@ -1190,6 +1190,39 @@ abstract class _Base {
     );
   }
 
+  // Keep the call button and the actual transport on the same readiness
+  // checks, including during Android's Wi-Fi to cellular handover.
+  CallAccess? callAccess(String id) {
+    final peer = contactOf(id);
+    if (_delivery.closed || !canCall(peer) || peer!.conflict ||
+        internet.radioOnly || internet.path == InternetPath.none) {
+      return null;
+    }
+    final simplex = !rtc.supported || state.insecureStorage
+        ? SimplexCallStatus.unsupported
+        : !mobile.paired(id)
+        ? SimplexCallStatus.unpaired
+        : rtc.options(id) == null
+        ? SimplexCallStatus.disabled
+        : rtc.available(id)
+        ? SimplexCallStatus.ready
+        : mobile.offline
+        ? SimplexCallStatus.validating
+        : mobile.failed
+        ? SimplexCallStatus.failed
+        : SimplexCallStatus.connecting;
+    final mqtt = internet.callReady(id)
+        ? MqttCallStatus.ready
+        : internet.callsEnabled(id)
+        ? MqttCallStatus.waiting
+        : internet.status(id) == RelayStatus.off
+        ? MqttCallStatus.unconfigured
+        : MqttCallStatus.disabled;
+    return CallAccess(simplex, mqtt,
+        local: simplex != SimplexCallStatus.ready &&
+            mqtt != MqttCallStatus.ready && calls.hasNeighbor(id, null));
+  }
+
   Future<void> startCall(String id) async {
     if (!canCall(contactOf(id))) throw RipploError('call_no_contact');
     return calls.start(id);

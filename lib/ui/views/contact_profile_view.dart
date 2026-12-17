@@ -358,25 +358,8 @@ class _ContactViewState extends State<ContactView> {
     } finally {ui.hideTabs=false;}
   }
 
-  Future<void> _rtcSettings() async {
-    final rtc = api.core.rtc;
-    final id = widget.id;
-    ui.hideTabs = true;
-    try {
-      await showGeneralDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        barrierColor: const Color(0x00000000),
-        transitionDuration: Duration.zero,
-        pageBuilder: (context, _, _) => RtcSettings(
-          initial: rtc.options(id),
-          apply: (options) => rtc.configure(id, options),
-        ),
-      );
-    } finally {
-      ui.hideTabs = false;
-    }
-  }
+  Future<void> _rtcSettings() =>
+      showRtcSettings(context, api.core.rtc, widget.id);
 
   Future<void> _selectSimplex(bool value) async {
     final relay = api.core.mobile;

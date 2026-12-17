@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/direct_document.dart';
@@ -74,6 +75,8 @@ void main() {
     expect(commands.last.method, 'sendStream');
     expect(commands.last.arguments['size'], bytes);
     expect(signals.single['size'], bytes);
+    expect(signals.single['repair'], 1);
+    expect(commands.last.arguments['repair'], true);
     expect(signals.single.containsKey('token'), isFalse);
     expect(f.outcome, 'status_delivered');
   });
@@ -88,6 +91,7 @@ void main() {
     expect(commands, isEmpty);
     await files.start(f);
     expect(commands.single.method, 'saveStream');
+    expect(commands.single.arguments['repair'], false);
     expect(f.outcome, 'documentSaved');
   });
   test(
@@ -158,6 +162,94 @@ void main() {
       expect(signals, isEmpty);
       expect(commands.single.method, 'discardPick');
       expect(files.current!.outcome, 'streamInterrupted');
+    },
+  );
+
+  test('late local invitation after cancellation stays closed', () {
+    final offer = invite();
+    files.receive('a', {'t': 'fileStop', 'id': offer['id']});
+    files.receive('a', offer);
+    expect(files.current, isNull);
+    expect(alerts, 0);
+    files.receive('b', offer);
+    expect(alerts, 1);
+    files.cancel(remote: true);
+    files.receive('b', offer);
+    expect(files.current, isNull);
+  });
+  test(
+    'repair state uses authenticated progress and ignores older updates',
+    () async {
+      final finish = Completer<bool>();
+      platform.setMockMethodCallHandler(documentChannel, (call) async {
+        if (call.method == 'saveStream') {
+          expect(call.arguments['repair'], true);
+          return finish.future;
+        }
+        return null;
+      });
+      final offer = invite()..['repair'] = 1;
+      files.receive('a', offer);
+      final f = files.current!;
+      final save = files.start(f);
+      Future<void> event(String name, Object value) async {
+        await platform.handlePlatformMessage(
+          documentChannel.name,
+          const StandardMethodCodec().encodeMethodCall(MethodCall(name, value)),
+          (_) {},
+        );
+      }
+
+      await event('progress', 1234);
+      await event('recovering', true);
+      expect(f.recovering, true);
+      await event('progress', 1);
+      await event('progress', bytes + 1);
+      expect(f.done, 1234);
+      expect(f.recovering, true);
+      await event('recovering', false);
+      await event('progress', bytes);
+      finish.complete(true);
+      await save;
+      expect(f.done, bytes);
+      expect(f.outcome, 'documentSaved');
+      files.receive('a', offer);
+      expect(alerts, 1);
+    },
+  );
+  test('rate ignores consent delay and resets when connection drops', () {
+    expect(files.stage('b', 'test.mp4', bytes, 'token'), true);
+    final f = files.current!;
+    f.record(1000, elapsedMs: 59000);
+    expect(f.remainingSeconds, isNull);
+    f.record(21000, elapsedMs: 60000);
+    expect(f.bytesPerSecond, 20000);
+    f.setRecovery(true);
+    expect(f.remainingSeconds, isNull);
+    f.record(22000, elapsedMs: 89000);
+    expect(f.bytesPerSecond, 0);
+    expect(f.recovering, false);
+    f.record(62000, elapsedMs: 90000);
+    expect(f.bytesPerSecond, 40000);
+    expect(transferTime(59), '59 s');
+    expect(transferTime(3601), '1 h 1 min');
+    f.record(bytes, elapsedMs: 95000);
+    expect(f.remainingSeconds, isNull);
+  });
+  test(
+    'interrupted outgoing stream reports uncertain delivery and never retries on its own',
+    () async {
+      expect(files.stage('b', 'test.mp4', bytes, 'token'), true);
+      final f = files.current!;
+      f.record(1000);
+      platform.setMockMethodCallHandler(documentChannel, (call) async {
+        commands.add(call);
+        return false;
+      });
+      await files.start(f);
+      await files.start(f);
+      expect(f.outcome, 'streamUnconfirmed');
+      expect(commands.where((c) => c.method == 'sendStream'), hasLength(1));
     },
   );
 }
