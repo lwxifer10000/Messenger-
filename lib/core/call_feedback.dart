@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'video_stability.dart';
 import 'call_video.dart' show videoTag;
 import '../util/byte_encoding.dart' show hex;
 
@@ -19,14 +20,14 @@ class CallFeedback {
   final _pending = <String, ({int at, bool video})>{};
   int _lastVoice = -2000, _lastVideo = -2000;
   int _measured = -5000, _rtt = 0, _videoAt = -5000;
-  int _good = 0, _fast = 0;
+  final _quality = VideoStability();
 
   int get rttMs => _clock() - _measured < 3500 ? _rtt : 0;
-  bool get hdReady => _good >= 3 && _clock() - _videoAt < 2800;
-  bool get fast => hdReady && _fast >= 5;
+  bool get hdReady => _quality.hd && _clock() - _videoAt < 2800;
+  bool get fast => hdReady && _quality.fast;
 
   void resetVideo() {
-    _good = _fast = 0;
+    _quality.reset();
     _pending.removeWhere((_, sample) => sample.video);
   }
 
@@ -42,6 +43,17 @@ class CallFeedback {
     // Store only tags and timestamps, bounded even if the peer is older.
     if (_pending.length >= 100) _pending.remove(_pending.keys.first);
     _pending[hex(_tag(frame))] = (at: _clock(), video: video);
+  }
+
+  void refused(Uint8List frame) {
+    _pending.remove(hex(_tag(frame)));
+    if (frame.first == videoTag &&
+        frame.length > 31 &&
+        hdReady &&
+        _quality.isolatedBusy(_clock())) {
+      return;
+    }
+    resetVideo();
   }
 
   // Invoked only after authentication, sequence and media validation.
@@ -68,15 +80,14 @@ class CallFeedback {
     if (elapsed < 0 || elapsed > 3500) return;
     _measured = now;
     _rtt = elapsed.clamp(1, 3500);
-    if (_rtt > 120) {
+    if (_rtt > VideoStability.maxRtt) {
       resetVideo();
     } else if (sample.video) {
       final gap = now - _videoAt;
       if (gap < 600) return;
-      if (gap >= 2200) _good = _fast = 0;
+      if (gap >= 2200) _quality.reset();
       _videoAt = now;
-      _good++;
-      _fast = _rtt <= 90 ? _fast + 1 : 0;
+      _quality.sample(_rtt);
     }
   }
 }

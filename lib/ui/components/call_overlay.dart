@@ -96,6 +96,20 @@ class _CallOverlayState extends State<CallOverlay> {
   bool _pipSupported = false, _closing = false, _mirror = false;
   String? _pipId;
   bool? _pipMute;
+  (String, bool)? _prepared;
+
+  void _prepareHome(CallInfo? call) {
+    final id = call?.id;
+    final next = call != null && id != null ? (id, call.muted) : null;
+    final old = _prepared;
+    if (next == old) return;
+    _prepared = next;
+    if (next != null && call != null) {
+      js.fire(_pip.invokeMethod<void>('prepare', _params(call)));
+    } else if (old != null) {
+      js.fire(_pip.invokeMethod<void>('clear', {'id': old.$1}));
+    }
+  }
 
   Future<void> _prepare() async {
     try {
@@ -256,9 +270,37 @@ class _CallOverlayState extends State<CallOverlay> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onPause: () => _video?.stop());
+    _lifecycle = AppLifecycleListener(
+      onPause: () => _video?.stop(),
+      onResume: () => _video?.restoreView(),
+    );
     _pip.setMethodCallHandler((action) async {
-      if (!mounted || _pipId == null || action.arguments != _pipId) return;
+      if (!mounted) return;
+      if (action.method == 'entered') {
+        final call = _state.call;
+        if (call == null ||
+            call.status != 'active' ||
+            _state.lockedCall ||
+            call.id != action.arguments ||
+            _prepared?.$1 != call.id) {
+          js.fire(_pip.invokeMethod<void>('finish', {'id': action.arguments}));
+          return;
+        }
+        _pipId = call.id;
+        _pipMute = call.muted;
+        callInPip.value = true;
+        setState(() {});
+        return;
+      }
+      if (_pipId == null || action.arguments != _pipId) return;
+      if (action.method == 'dismiss') {
+        _prepareHome(null);
+        if (_state.call?.id == _pipId && _state.call?.status == 'active') {
+          _video?.dismissVideo();
+        }
+        _leave();
+        return;
+      }
       if (action.method == 'exit') {
         _leave();
         return;
@@ -286,6 +328,7 @@ class _CallOverlayState extends State<CallOverlay> {
 
   @override
   void dispose() {
+    _prepareHome(null);
     _pip.setMethodCallHandler(null);
     if (_pipId != null) {
       js.fire(_pip.invokeMethod<void>('finish', {'id': _pipId}));
@@ -370,6 +413,14 @@ class _CallOverlayState extends State<CallOverlay> {
       final incoming = c != null && c.status == 'ringing' && c.dir == 'in';
       _ring(incoming);
       if (_pipId != null) return _compact(c);
+      if (_pipSupported) {
+        final eligible =
+            c?.status == 'active' &&
+            !_state.lockedCall &&
+            (c?['cameraOn'] == true || (_video?.receivedFps ?? 0) > 0) &&
+            _video?.audioOnly != true;
+        _prepareHome(eligible ? c : null);
+      }
       if (c == null) return const SizedBox.shrink();
       if (_displayCall != c.id || c['cameraOn'] != true) {
         _selfFirst = false;
@@ -583,7 +634,7 @@ class _CallOverlayState extends State<CallOverlay> {
                                   left: 8,
                                   child: _miniButton(c),
                                 ),
-                              if (cameraOn && video.camera is CameraRotation)
+                              if (cameraOn && video.front)
                                 Positioned(
                                   left: 8,
                                   bottom: 8,
@@ -592,56 +643,38 @@ class _CallOverlayState extends State<CallOverlay> {
                                       color: rc.surface2,
                                       borderRadius: BorderRadius.circular(24),
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        RIconBtn(
-                                          label: t('callRotate'),
-                                          child: Text(
-                                            '180°',
-                                            style: grey.copyWith(fontSize: 13),
-                                          ),
-                                          onTap: () =>
-                                              js.fire(video.rotate180()),
-                                        ),
-                                        if (video.front)
-                                          RIconBtn(
-                                            label: t('callMirror'),
-                                            color: _mirror
-                                                ? rc.accent
-                                                : rc.text,
-                                            icon: const LucideData('Mirror', [
-                                              0,
-                                              12,
-                                              3,
-                                              1,
-                                              12,
-                                              21,
-                                              0,
-                                              8,
-                                              6,
-                                              1,
-                                              2,
-                                              18,
-                                              1,
-                                              8,
-                                              18,
-                                              5,
-                                              0,
-                                              16,
-                                              6,
-                                              1,
-                                              22,
-                                              18,
-                                              1,
-                                              16,
-                                              18,
-                                              5,
-                                            ]),
-                                            onTap: () =>
-                                                js.fire(_toggleMirror()),
-                                          ),
-                                      ],
+                                    child: RIconBtn(
+                                      label: t('callMirror'),
+                                      color: _mirror ? rc.accent : rc.text,
+                                      icon: const LucideData('Mirror', [
+                                        0,
+                                        12,
+                                        3,
+                                        1,
+                                        12,
+                                        21,
+                                        0,
+                                        8,
+                                        6,
+                                        1,
+                                        2,
+                                        18,
+                                        1,
+                                        8,
+                                        18,
+                                        5,
+                                        0,
+                                        16,
+                                        6,
+                                        1,
+                                        22,
+                                        18,
+                                        1,
+                                        16,
+                                        18,
+                                        5,
+                                      ]),
+                                      onTap: () => js.fire(_toggleMirror()),
                                     ),
                                   ),
                                 ),

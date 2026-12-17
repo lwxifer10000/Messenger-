@@ -207,7 +207,7 @@ class SimplexCalls {
     final feedback = s.feedback;
     feedback?.sent(packet);
     final ok = await s.link!.send(packet);
-    if (!ok) feedback?.resetVideo();
+    if (!ok) feedback?.refused(packet);
     return ok;
   }
 

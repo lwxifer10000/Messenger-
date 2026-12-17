@@ -4,6 +4,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceSessionTest {
+    @Test fun pipCloseKeepsOnlyExistingVoiceAndCleansUpOnce() {
+        val session = VoiceSession()
+        var released = 0
+        var ended = 0
+        session.pictureInPicture()
+        assertFalse(session.keepsVoice())
+        session.register("live") { ended++ }
+        assertFalse(session.retainHost { released++ })
+        session.pictureInPicture()
+        assertTrue(session.keepsVoice())
+        assertTrue(session.retainHost { released++ })
+        assertFalse(session.retainHost { released++ })
+        session.hangUp("old")
+        assertTrue(session.keepsVoice())
+        assertEquals(0, ended)
+        session.hangUp("live")
+        session.hangUp("live")
+        assertEquals(1, ended)
+        assertEquals(1, released)
+        session.register("next") {}
+        assertFalse(session.keepsVoice())
+    }
+
+    @Test fun returningFromPipGivesOwnershipBackToActivity() {
+        val session = VoiceSession()
+        session.register("live") {}
+        session.pictureInPicture()
+        assertTrue(session.retainHost { fail("activity already owns engine") })
+        session.returned()
+        assertFalse(session.keepsVoice())
+        assertTrue(session.owns("live"))
+        assertTrue(session.release("live"))
+    }
+
     @Test fun oldNotificationCannotEndAnotherCall() {
         val session = VoiceSession()
         var ended = 0

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as c;
 import '../crypto/database_vault.dart';
+import '../core/video_stability.dart';
 import '../util/byte_encoding.dart';
 import '../util/js_compat.dart' as js;
 import 'mqtt_relay.dart';
@@ -383,22 +384,24 @@ class _Peer {
   bool get callReady =>
       calls && online && _callSession != null && equal(_remote!, _callSession!);
 
-  int _goodVideo = 0, _fastVideo = 0, _lastVideoReply = 0;
+  final _quality = VideoStability();
+  int _lastVideoReply = 0;
   bool _afterVideo = false;
 
   bool get hdReady {
     final age = js.now() - _lastVideoReply;
-    return _goodVideo >= 3 &&
+    return _quality.hd &&
         age >= 0 &&
         age < 5000 &&
         rttMs > 0 &&
-        rttMs <= 120;
+        rttMs <= VideoStability.maxRtt;
   }
 
-  bool get fastVideo => hdReady && _fastVideo >= 5 && rttMs <= 90;
+  bool get fastVideo => hdReady && _quality.fast;
 
   void _clearVideo() {
-    _goodVideo = _fastVideo = _lastVideoReply = 0;
+    _quality.reset();
+    _lastVideoReply = 0;
     _afterVideo = false;
   }
 
@@ -412,8 +415,15 @@ class _Peer {
       video: video,
     );
     if (origin != _session || !callReady) return false;
+    if (!sent &&
+        video &&
+        frame.length > 31 &&
+        hdReady &&
+        _quality.isolatedBusy(js.now())) {
+      return false;
+    }
     if (!sent || (video && frame.length == 31)) {
-      // A refused write or the one-byte encrypted camera-off marker
+      // Repeated backpressure, a refused audio write or the one-byte encrypted camera-off marker
       // cancels the previous promotion, including an outstanding sample.
       _clearVideo();
       return sent;
@@ -643,20 +653,12 @@ class _Peer {
             final elapsed = _measuredAt - _lastProbe;
             _rtt = elapsed < 0 || elapsed > 12000 ? 0 : elapsed.clamp(1, 12000);
             _sampleLatency(_rtt);
-            if (!samePeer || _rtt == 0 || _rtt > 120) {
+            if (!samePeer || _rtt == 0 || _rtt > VideoStability.maxRtt) {
               _clearVideo();
             } else if (_afterVideo) {
               final gap = _measuredAt - _lastVideoReply;
-              _goodVideo = gap < 0 || gap >= 5000
-                  ? 1
-                  : (_goodVideo + 1).clamp(1, 3);
-              if (_rtt > 90) {
-                _fastVideo = 0;
-              } else {
-                _fastVideo = gap < 0 || gap >= 5000
-                    ? 1
-                    : (_fastVideo + 1).clamp(1, 5);
-              }
+              if (gap < 0 || gap >= 5000) _quality.reset();
+              _quality.sample(_rtt);
               _lastVideoReply = _measuredAt;
             }
             _afterVideo = false;

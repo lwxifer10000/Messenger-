@@ -417,7 +417,9 @@ void main() {
     expect(video.captureLevel, 1);
     video.toggleEconomy();
     expect(video.captureLevel, 3);
-    a.path = (medium: 'mobile', kbps: relayHdBudget, rttMs: 121);
+    a.path = (medium: 'mobile', kbps: relayHdBudget, rttMs: 240);
+    expect(video.captureLevel, 3);
+    a.path = (medium: 'mobile', kbps: relayHdBudget, rttMs: 321);
     expect(video.captureLevel, 2);
     await end(tester);
   });
@@ -869,6 +871,105 @@ void main() {
       await end(tester);
     },
   );
+  testWidgets(
+    'closing PiP keeps voice, stops video and resumes reception only',
+    (tester) async {
+      await a.connect(b);
+      final va = a.calls.video!, vb = b.calls.video!;
+      va.toggle();
+      vb.toggle();
+      await tester.pump();
+      expect(a.camera.starts.length, 1);
+      expect(b.camera.starts.length, 1);
+      await a.calls.onMedia(b.sent.single, 'b');
+      expect(va.remote.value, _image);
+      va.dismissVideo();
+      await tester.pump();
+      expect(a.camera.stops, 1);
+      expect(va.local.value, isNull);
+      expect(va.remote.value, isNull);
+      expect(a.state.call!.status, 'active');
+      expect(a.voice.stopped, false);
+      for (final packet in a.sent) {
+        await b.calls.onMedia(packet, 'a');
+      }
+      final before = b.sent.length;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(b.sent.length, before);
+      b.voice.speak();
+      await tester.pump();
+      await a.calls.onMedia(b.sent.last, 'b');
+      expect(a.voice.played, 1);
+      expect(va.remote.value, isNull);
+      va.restoreView();
+      await tester.pump();
+      await b.calls.onMedia(a.sent.last, 'a');
+      await tester.pump(const Duration(milliseconds: 300));
+      await a.calls.onMedia(b.sent.last, 'b');
+      expect(va.remote.value, _image);
+      expect(va.local.value, isNull);
+      expect(a.camera.starts.length, 1);
+      expect(a.state.call!['cameraOn'], false);
+      await end(tester);
+    },
+  );
+
+  testWidgets('Home activates only prepared PiP, dismiss is not hangup', (
+    tester,
+  ) async {
+    await a.connect(b);
+    const channel = MethodChannel('messenger/callPip');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final actions = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      actions.add(call.method);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await pumpScreen(
+      tester,
+      CallOverlay(
+        state: a.state,
+        video: a.calls.video,
+        onRing: (_) {},
+        onKeepAwake: (_) {},
+      ),
+      theme: Brightness.dark,
+      settle: false,
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(actions, isNot(contains('prepare')));
+    a.state.call = {...?a.state.call, 'cameraOn': true};
+    await tester.pump();
+    await tester.pump();
+    expect(actions, contains('prepare'));
+    expect(find.text('180°'), findsNothing);
+    expect(find.bySemanticsLabel(t('callMirror')), findsOneWidget);
+    final id = a.state.call!.id!;
+    Future<void> event(String name, String token) async {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall(name, token)),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    await event('entered', id);
+    expect(callInPip.value, true);
+    await event('dismiss', 'stale');
+    expect(callInPip.value, true);
+    await event('dismiss', id);
+    expect(callInPip.value, false);
+    expect(a.calls.video!.audioOnly, true);
+    expect(a.state.call!.status, 'active');
+    expect(a.voice.stopped, false);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await end(tester);
+  });
+
   for (final video in [false, true]) {
     testWidgets('recovery label fits a narrow active call, video=$video', (
       tester,

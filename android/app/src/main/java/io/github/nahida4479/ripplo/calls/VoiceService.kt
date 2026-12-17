@@ -60,6 +60,13 @@ class VoiceService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep the notification and explicit hangup action for a closed PiP.
+        // Ordinary task removal still terminates the voice service.
+        if (!session.keepsVoice()) stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         handler.removeCallbacks(renew)
         wake?.let { if (it.isHeld) it.release() }
@@ -73,6 +80,9 @@ class VoiceService : Service() {
         const val TOKEN = "voiceToken"
         const val END = "org.meshchat.messenger.END_VOICE"
         private val session = VoiceSession()
+        internal fun pictureInPicture() = session.pictureInPicture()
+        internal fun returned() = session.returned()
+        internal fun retainHost(release: () -> Unit) = session.retainHost(release)
 
         internal fun start(ctx: Context, token: String, end: () -> Unit) {
             session.register(token, end)

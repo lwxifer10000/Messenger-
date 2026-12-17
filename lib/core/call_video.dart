@@ -4,8 +4,12 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 
 import '../util/js_compat.dart' as js;
+import 'video_stability.dart';
 
 const videoTag = 4;
+// Single-byte controls inside the existing authenticated video envelope.
+// Unknown controls are ignored by older receivers.
+const _noVideo = 254, _readyForVideo = 253;
 typedef CallPath = ({String medium, int kbps, int rttMs});
 
 bool isInternetCall(CallPath? path) =>
@@ -22,7 +26,7 @@ const relayFastBudget = 14400;
 int relayVideoBudget(int rttMs) => switch (rttMs) {
   >= 700 => 240,
   >= 350 => 500,
-  >= 180 => 1100,
+  > VideoStability.maxRtt => 1100,
   > 0 => 3200,
   _ => 2000,
 };
@@ -31,12 +35,14 @@ int relayVideoBudget(int rttMs) => switch (rttMs) {
   if (unstable) return (bitrate: 12000, level: 0);
   if (path == null) return (bitrate: 16000, level: 0);
   if (isInternetCall(path)) {
-    if (path.kbps >= relayHdBudget && path.rttMs > 0 && path.rttMs <= 120) {
+    if (path.kbps >= relayHdBudget &&
+        path.rttMs > 0 &&
+        path.rttMs <= VideoStability.maxRtt) {
       return (bitrate: 48000, level: 3);
     }
     if (path.rttMs >= 700) return (bitrate: 16000, level: 1);
     if (path.rttMs >= 350) return (bitrate: 20000, level: 1);
-    if (path.rttMs >= 180) return (bitrate: 32000, level: 2);
+    if (path.rttMs > VideoStability.maxRtt) return (bitrate: 32000, level: 2);
     return (bitrate: path.rttMs == 0 ? 40000 : 48000, level: 2);
   }
   final wifi = const {'lan', 'wifi-aware', 'wifi-direct'}.contains(path.medium);
@@ -77,7 +83,12 @@ int frameIntervalMs(int level, int bytes, int kbps, {bool local = false}) {
 }
 
 // Even small frames must slow down when the last measured round trip grows.
-int relayIntervalMs(int interval, int rttMs) {
+int relayIntervalMs(int interval, int rttMs, {int kbps = 0}) {
+  // A promoted route has already demonstrated stable delivery under load.
+  // Don't cap it a second time based on the absolute propagation delay.
+  if (kbps >= relayHdBudget && rttMs > 0 && rttMs <= VideoStability.maxRtt) {
+    return interval;
+  }
   if (rttMs > 0 && rttMs <= 90) return interval;
   final minimum = rttMs > 90 && rttMs <= 120 ? 67 : 100;
   return interval < minimum ? minimum : interval;
@@ -87,7 +98,11 @@ int relayIntervalMs(int interval, int rttMs) {
 // then trim a JPEG a little before sacrificing entire frames to the timer.
 int relayJpegTarget(int level, int kbps, int rttMs) {
   if (kbps <= 0) return 0;
-  final interval = relayIntervalMs(frameIntervalMs(level, 0, kbps), rttMs);
+  final interval = relayIntervalMs(
+    frameIntervalMs(level, 0, kbps),
+    rttMs,
+    kbps: kbps,
+  );
   final allowance = (interval * kbps * 0.55 / 8).floor() - 70;
   return allowance.clamp(4000, 57000);
 }
@@ -99,15 +114,7 @@ abstract interface class CallCamera {
   Future<void> stop();
 }
 
-abstract interface class CameraRotation {
-  Future<bool> rotate180();
-}
-
-class AndroidCallCamera implements CallCamera, CameraRotation {
-  @override
-  Future<bool> rotate180() async =>
-      await _channel.invokeMethod<bool>('rotate180') == true;
-
+class AndroidCallCamera implements CallCamera {
   static void Function() listen(Future<void> Function(Uint8List) receive) {
     _channel.setMethodCallHandler((call) async {
       if (call.method != 'incomingVideo') return;
@@ -227,6 +234,39 @@ class CallVideo {
   bool _closed = false;
   bool _requested = false;
 
+  bool _audioOnly = false;
+  int _lastHold = 0;
+  final _peerHold = Stopwatch();
+  bool get audioOnly => _audioOnly;
+  bool get _withholdVideo =>
+      _peerHold.isRunning && _peerHold.elapsedMilliseconds < 8000;
+
+  void _reportVisibility() {
+    _lastHold = js.now();
+    js.fire(
+      send(
+        Uint8List.fromList([_audioOnly ? _noVideo : _readyForVideo]),
+        generation,
+      ),
+    );
+  }
+
+  void dismissVideo() {
+    if (_closed || _audioOnly) return;
+    _audioOnly = true;
+    stop();
+    remote.value = null;
+    _framesIn = _framesOut = sentFps = receivedFps = 0;
+    _reportVisibility();
+  }
+
+  void restoreView() {
+    if (_closed || !_audioOnly) return;
+    _audioOnly = false;
+    // Only resume reception. Never re-open our camera automatically.
+    _reportVisibility();
+  }
+
   // Pause only a camera already running in this call. Stopping it (including
   // lifecycle and privacy actions) invalidates the loop and the pending frame.
   Completer<void>? _handover;
@@ -247,6 +287,11 @@ class CallVideo {
 
   void tick(int quality) {
     final now = js.now();
+    if (_audioOnly &&
+        !_closed &&
+        (now < _lastHold || now - _lastHold >= 4000)) {
+      _reportVisibility();
+    }
     final elapsed = now - _sampleAt;
     if (elapsed >= 900 || elapsed < 0) {
       sentFps = elapsed > 0 ? (_framesOut * 1000 / elapsed).round() : 0;
@@ -266,8 +311,15 @@ class CallVideo {
     if (_closed || seq <= _lastSeq) return false;
     if (plain.length == 1 && plain.first == 255) {
       remote.value = null;
+    } else if (plain.length == 1 && plain.first == _noVideo) {
+      remote.value = null;
+      _peerHold
+        ..reset()
+        ..start();
+    } else if (plain.length == 1 && plain.first == _readyForVideo) {
+      _peerHold.stop();
     } else if (isVideoImage(plain)) {
-      if (level > 0 && pathLevel() > 0) {
+      if (!_audioOnly && level > 0 && pathLevel() > 0) {
         _framesIn++;
         remote.value = plain;
         _lastRx = js.now();
@@ -287,14 +339,6 @@ class CallVideo {
     }
   }
 
-  Future<void> rotate180() async {
-    final source = camera;
-    if (!_enabled || source is! CameraRotation) return;
-    final token = generation;
-    final rotated = await (source as CameraRotation).rotate180();
-    if (token == generation) update({'cameraRotated': rotated});
-  }
-
   void switchCamera() {
     if (!_enabled) return;
     stop();
@@ -303,7 +347,7 @@ class CallVideo {
   }
 
   Future<void> _start() async {
-    if (_closed) return;
+    if (_closed || _audioOnly) return;
     if (level == 0 || pathLevel() == 0) {
       update({'videoProblem': 'callVideoNetwork'});
       return;
@@ -336,7 +380,7 @@ class CallVideo {
           continue;
         }
         final epoch = _streamEpoch;
-        final quality = captureLevel;
+        final quality = _withholdVideo && captureLevel > 0 ? 1 : captureLevel;
         if (quality == 0) {
           // A route may disappear between two camera frames, before the
           // periodic call monitor has a chance to pause this stream.
@@ -364,12 +408,22 @@ class CallVideo {
         if (frame == null) throw StateError('camera');
         if (isVideoImage(frame) && captureLevel >= quality) {
           local.value = frame;
+          if (_withholdVideo) {
+            // Keep the peer's own preview responsive without uploading it.
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            nextFrame = clock.elapsedMilliseconds;
+            continue;
+          }
           final accepted = await send(frame, token);
           if (token != generation) return;
           if (epoch != _streamEpoch) continue;
           if (accepted) {
             _framesOut++;
-          } else {
+          } else if (internet?.call() == null ||
+              quality < 3 ||
+              pathLevel() < 3) {
+            // An internet transport retains HD after one isolated miss.
+            // Repeated misses revoke that promotion immediately.
             // The writer is still busy. Don't let a burst of JPEGs delay voice.
             _ceiling = quality > 1 ? quality - 1 : 1;
             _congestedUntil = js.now() + 4000;
@@ -384,7 +438,7 @@ class CallVideo {
           local: !onRelay && hd && !_economy,
         );
         final paced = onRelay && interval < 100
-            ? relayIntervalMs(interval, rttMs?.call() ?? 0)
+            ? relayIntervalMs(interval, rttMs?.call() ?? 0, kbps: budget)
             : interval;
         // Pace against a monotonic deadline. Never send a burst to make up
         // for a late camera frame or time spent waiting for the network.

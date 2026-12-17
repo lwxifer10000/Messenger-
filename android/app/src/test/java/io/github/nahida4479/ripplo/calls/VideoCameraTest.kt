@@ -87,8 +87,8 @@ class VideoCameraTest {
 
     @Test fun correctionIsExactlyHalfATurnForEveryOrientationAndLens() {
         for (sensor in listOf(0, 90, 180, 270)) for (display in 0..3) for (front in listOf(true, false)) {
-            val normal = VideoPlane.turns(sensor, display, front)
-            assertEquals((normal + 2) % 4, VideoPlane.turns(sensor, display, front, true))
+            val normal = Math.floorMod(sensor / 90 + if (front) display else -display, 4)
+            assertEquals((normal + 2) % 4, VideoPlane.turns(sensor, display, front))
         }
     }
 
@@ -96,8 +96,8 @@ class VideoCameraTest {
         val dst = ByteArray(4)
         VideoPlane.copy(ByteBuffer.wrap(ByteArray(16) { it.toByte() }), 4, 1, 2, 2, 2, dst, 0, 1)
         assertArrayEquals(byteArrayOf(0, 2, 8, 10), dst)
-        assertEquals(0, VideoPlane.turns(270, 1, true))
-        assertEquals(0, VideoPlane.turns(90, 1, false))
-        assertEquals(3, VideoPlane.turns(270, 0, true))
+        assertEquals(2, VideoPlane.turns(270, 1, true))
+        assertEquals(2, VideoPlane.turns(90, 1, false))
+        assertEquals(1, VideoPlane.turns(270, 0, true))
     }
 }

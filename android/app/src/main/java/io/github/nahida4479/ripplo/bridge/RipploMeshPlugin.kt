@@ -504,6 +504,8 @@ class RipploMeshPlugin :
 
     @Volatile private var visiblePip = false
 
+    fun hasLiveVoice() = voiceActive && live === this
+
     fun stopPipVideo() {
         visiblePip = false
         videoCamera?.stop()

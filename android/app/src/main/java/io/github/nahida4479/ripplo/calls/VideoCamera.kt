@@ -97,8 +97,10 @@ internal object VideoPlane {
         }
     }
 
-    fun turns(sensor: Int, display: Int, front: Boolean, rotated: Boolean = false) =
-        (sensor + (if (front) display else -display) * 90 + 360 + (if (rotated) 180 else 0)) % 360 / 90
+    // Encode the half-turn once in the shared frame orientation. Both
+    // preview and receiver apply this metadata, independent of mirroring.
+    fun turns(sensor: Int, display: Int, front: Boolean) =
+        (sensor + (if (front) display else -display) * 90 + 360 + 180) % 360 / 90
 }
 
 /** No capture on negotiation. Dart requests at most one frame at a time. */
@@ -120,8 +122,6 @@ internal class VideoCamera(
     private var session: CameraCaptureSession? = null
     private var pending: MethodChannel.Result? = null
     private var level = 1
-    @Volatile private var rotated = false
-    private var lens = "front"
     private var pixels = ByteArray(0)
     private val scratch = ByteArray(1280)
     private val main = Handler(Looper.getMainLooper())
@@ -166,22 +166,11 @@ internal class VideoCamera(
                             !node.isNullOrEmpty() && (activity != null || bytes.size == 31) &&
                             transmit(node, bytes))
                     }
-                    "rotate180" -> {
-                        if (activity == null) {
-                            result.error("camera", null, null)
-                            return@setMethodCallHandler
-                        }
-                        rotated = !rotated
-                        activity.getSharedPreferences("cameraRotation", 0).edit().putBoolean(lens, rotated).apply()
-                        result.success(rotated)
-                    }
                     "start" -> {
                         if (activity == null || !granted(activity)) {
                             result.error("permission", null, null)
                             return@setMethodCallHandler
                         }
-                        lens = if (call.argument<Boolean>("front") == true) "front" else "back"
-                        rotated = activity.getSharedPreferences("cameraRotation", 0).getBoolean(lens, false)
                         val manager = activity.getSystemService(Activity.CAMERA_SERVICE) as CameraManager
                         val display = activity.windowManager.defaultDisplay
                         val handler = worker ?: HandlerThread("MessengerVideo").let {
@@ -296,7 +285,7 @@ internal class VideoCamera(
             try {
                 source.acquireLatestImage()?.use { image ->
                     val reply = pending ?: return@use
-                    val frame = encode(image, VideoPlane.turns(sensor, display.rotation, front, rotated))
+                    val frame = encode(image, VideoPlane.turns(sensor, display.rotation, front))
                     pending = null
                     reply.success(frame)
                 }

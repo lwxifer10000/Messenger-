@@ -19,15 +19,46 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.android.FlutterFragment
+import io.github.nahida4479.ripplo.calls.VoiceService
 import io.flutter.embedding.engine.FlutterEngine
 import io.github.nahida4479.ripplo.bridge.RipploMeshPlugin
 import java.lang.ref.WeakReference
 
+// Keep the existing isolate and media channels only when a PiP task is
+// destroyed during a live foreground call. Never cache the Activity.
+class CallHostFragment : FlutterFragment() {
+    override fun shouldDestroyEngineWithHost(): Boolean =
+        (activity as? MainActivity)?.keepingVoice != true && super.shouldDestroyEngineWithHost()
+}
+
 class MainActivity : FlutterFragmentActivity() {
-    private val mesh = RipploMeshPlugin()
+    internal var keepingVoice = false
+        private set
+    private var mesh = RipploMeshPlugin()
+
+    override fun createFlutterFragment(): FlutterFragment {
+        val defaults = super.createFlutterFragment()
+        return CallHostFragment().apply { arguments = defaults.arguments }
+    }
+
+    override fun provideFlutterEngine(context: Context): FlutterEngine? = retained?.engine
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        if (pipId != null && retained == null) {
+            val host = VoiceHost(flutterEngine, mesh)
+            if (VoiceService.retainHost { releaseLater(host) }) {
+                retained = host
+                keepingVoice = true
+            }
+        }
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     private var resumed = false
     private var pip: MethodChannel? = null
     private var pipId: String? = null
+    private var prepared: Pair<String, PictureInPictureParams>? = null
 
     private fun supportsPip() = Build.VERSION.SDK_INT >= 26 &&
         packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -68,11 +99,18 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                             true
                         }
-                        "enter", "update" -> {
+                        "clear" -> {
+                            if (prepared?.first == id) prepared = null
+                            true
+                        }
+                        "prepare", "enter", "update" -> {
                             if (id.isNullOrBlank()) return@runCatching false
                             val config = params(id, call.argument<Boolean>("muted") == true,
                                 requireNotNull(call.argument<String>("mic")), requireNotNull(call.argument<String>("end")))
-                            if (call.method == "update") {
+                            if (call.method == "prepare") {
+                                prepared = id to config
+                                true
+                            } else if (call.method == "update") {
                                 if (pipId != id || !isInPictureInPictureMode) return@runCatching false
                                 setPictureInPictureParams(config)
                                 true
@@ -86,6 +124,7 @@ class MainActivity : FlutterFragmentActivity() {
                         else -> false
                     }
                 }.getOrDefault(false)
+                if (call.method == "enter" && ok) VoiceService.pictureInPicture()
                 if (call.method == "enter" && !ok && !isInPictureInPictureMode) pipId = null
                 result.success(ok)
             }
@@ -100,10 +139,24 @@ class MainActivity : FlutterFragmentActivity() {
     private fun leavePip() {
         val id = pipId ?: return
         pipId = null
+        VoiceService.returned()
         pip?.invokeMethod("exit", id)
     }
 
+    private class VoiceHost(val engine: FlutterEngine, val mesh: RipploMeshPlugin)
+
     companion object {
+        private var retained: VoiceHost? = null
+        private fun releaseLater(host: VoiceHost) {
+            // Let the audioStop reply and final call signalling finish first.
+            ui.postDelayed({
+                if (retained === host) {
+                    retained = null
+                    host.engine.destroy()
+                }
+            }, 2000L)
+        }
+
         private var current: WeakReference<MainActivity>? = null
         const val PIP_ACTION = "org.meshchat.messenger.PIP_ACTION"
         internal fun pipAction(uri: Uri?) {
@@ -134,6 +187,14 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        val host = retained
+        if (host != null && host.engine === flutterEngine) {
+            retained = null
+            mesh = host.mesh
+            VoiceService.returned()
+            bindPip(flutterEngine)
+            return
+        }
         super.configureFlutterEngine(flutterEngine)
         bindPip(flutterEngine)
         flutterEngine.plugins.add(mesh)
@@ -145,6 +206,21 @@ class MainActivity : FlutterFragmentActivity() {
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.SimActions())
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 26 || !resumed || isFinishing ||
+            pipId != null || isInPictureInPictureMode || !mesh.hasLiveVoice()) return
+        val (id, config) = prepared ?: return
+        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return
+        pipId = id
+        if (runCatching { enterPictureInPictureMode(config) }.getOrDefault(false)) {
+            VoiceService.pictureInPicture()
+            pip?.invokeMethod("entered", id)
+        } else {
+            pipId = null
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         resumed = false
@@ -154,6 +230,8 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onStop() {
         // A visible PiP is paused but not stopped. Screen lock and dismissal
         // must always release capture of local video.
+        prepared = null
+        pipId?.let { pip?.invokeMethod("dismiss", it) }
         mesh.stopPipVideo()
         super.onStop()
     }

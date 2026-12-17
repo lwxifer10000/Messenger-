@@ -6,6 +6,24 @@ internal class VoiceSession {
     private var current: String? = null
     private var onEnd: (() -> Unit)? = null
 
+    // Android may remove the PiP task on close. This exception is limited
+    // to the current voice token and expires on return or hangup.
+    private var pipToken: String? = null
+    private var releaseHost: (() -> Unit)? = null
+
+    fun pictureInPicture() { pipToken = current }
+    fun keepsVoice() = owns(pipToken)
+    fun retainHost(release: () -> Unit): Boolean {
+        if (!keepsVoice() || releaseHost != null) return false
+        releaseHost = release
+        return true
+    }
+
+    fun returned() {
+        pipToken = null
+        releaseHost = null
+    }
+
     fun register(token: String, end: () -> Unit) {
         require(token.isNotBlank())
         check(current == null)
@@ -19,6 +37,9 @@ internal class VoiceSession {
         if (!owns(token)) return false
         current = null
         onEnd = null
+        val cleanup = releaseHost
+        returned()
+        cleanup?.invoke()
         return true
     }
 

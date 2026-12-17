@@ -93,7 +93,7 @@
         <service
             android:name="io.github.nahida4479.ripplo.calls.VoiceService"
             android:exported="false"
-            android:stopWithTask="true"
+            android:stopWithTask="false"
             android:foregroundServiceType="microphone" />
 
         <service android:name="io.github.nahida4479.ripplo.sms.SmsResponseService"

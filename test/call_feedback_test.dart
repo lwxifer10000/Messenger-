@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/call_feedback.dart';
+import 'package:ripplo/core/video_stability.dart';
 import 'package:ripplo/core/call_video.dart';
 
 void main() {
@@ -40,9 +41,9 @@ void main() {
     sample(91);
     expect(a.fast, false);
     expect(a.hdReady, true);
-    sample(121);
+    sample(145);
     expect(a.hdReady, false);
-    expect(a.rttMs, 121);
+    expect(a.rttMs, 145);
     time += 3600;
     expect(a.rttMs, 0);
   });
@@ -89,6 +90,83 @@ void main() {
     a.sent(Uint8List(31)..[0] = videoTag);
     expect(a.hdReady, false);
   });
+
+  test('steady mobile propagation delay permits HD on both call paths', () {
+    for (final rtt in [207, 230, 200, 244, 221]) {
+      sample(rtt);
+    }
+    expect(a.hdReady, true);
+    expect(a.fast, true);
+    for (final speed in [mqttFastBudget, relayFastBudget]) {
+      expect(callQuality((medium: 'mobile', kbps: speed, rttMs: 221), false), (
+        bitrate: 48000,
+        level: 3,
+      ));
+      final interval = frameIntervalMs(3, 40660, speed);
+      expect(
+        relayIntervalMs(interval, 221, kbps: speed),
+        speed == mqttFastBudget ? 50 : 42,
+      );
+      expect(relayJpegTarget(3, speed, 221), inInclusiveRange(40500, 42000));
+    }
+    expect(relayIntervalMs(42, 221), 100);
+    expect(relayIntervalMs(42, 340, kbps: relayFastBudget), 100);
+  });
+
+  test('queue growth cuts HD and a clean new baseline restores it', () {
+    final state = VideoStability();
+    for (final rtt in [160, 169, 167, 174, 167]) {
+      state.sample(rtt);
+    }
+    expect(state.fast, true);
+    state.sample(212);
+    state.sample(268);
+    expect(state.hd, false);
+    for (final rtt in [235, 247, 233, 260, 261]) {
+      state.sample(rtt);
+    }
+    expect(state.fast, true);
+    state.sample(321);
+    expect(state.hd, false);
+  });
+
+  test('one jitter spike slows HD, sustained pressure drops resolution', () {
+    final state = VideoStability();
+    for (final rtt in [146, 150, 149, 151, 154]) {
+      state.sample(rtt);
+    }
+    state.sample(249);
+    expect(state.fast, false);
+    expect(state.hd, true);
+    state.sample(250);
+    expect(state.hd, false);
+  });
+
+  test(
+    'a single busy video write skips one frame, repeated pressure drops HD',
+    () {
+      for (var i = 0; i < 5; i++) {
+        sample(210);
+      }
+      final packet = frame();
+      a.sent(packet);
+      a.refused(packet);
+      expect(a.fast, true);
+      final receipt = b.reply(packet)!;
+      time += 100;
+      a.receive(receipt);
+      expect(a.rttMs, 210);
+      a.refused(frame());
+      expect(a.hdReady, false);
+      time += 900; // Respect the receiver’s feedback interval.
+      for (var i = 0; i < 5; i++) {
+        sample(210);
+      }
+      expect(a.fast, true);
+      a.refused(frame(1));
+      expect(a.hdReady, false);
+    },
+  );
 
   test('fast path allows 24 fps only within the byte budget', () {
     expect(frameIntervalMs(3, 30000, relayFastBudget), 42);
