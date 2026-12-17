@@ -27,6 +27,8 @@ import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
 import '../components/contact_internet.dart' show routeName;
 import '../components/chat_document.dart';
+import '../components/chat_links.dart';
+import '../../services/chat_links.dart';
 import '../components/call_routes.dart';
 import '../components/rtc_settings.dart';
 import '../components/chat_video.dart';
@@ -1021,7 +1023,7 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
-  Future<void> pickFiles() async {
+  Future<void> pickFiles({bool videos = false}) async {
     if (mediaLocked) {
       toast(t('err_media_locked'));
       return;
@@ -1035,6 +1037,7 @@ class ChatViewState extends State<ChatView> {
         documents: docs,
         peer: recipient,
         slots: _maxStaged - staged.length,
+        videos: videos,
         direct: direct,
         stillHere: () => mounted && id == recipient && !mediaLocked,
         onInline: (path, mime) {
@@ -1430,6 +1433,10 @@ class ChatViewState extends State<ChatView> {
                     fire(pickDocument());
                   }
                 : null,
+            pickVideo: () {
+              setState(() => choosingAttachment = false);
+              fire(pickFiles(videos: true));
+            },
             pickMedia: () {
               setState(() => choosingAttachment = false);
               fire(pickFiles());
@@ -2305,9 +2312,11 @@ class ChatViewState extends State<ChatView> {
       );
     }
     final txt = point == null && !symbol && pixels == null ? m.text : null;
+    final linked = txt != null && ChatLink.scan(txt).isNotEmpty;
+    if (linked) kids.add(LinkedMessage(txt, fg, key: ValueKey(m.id)));
     kids.add(
       _Trail(
-        span: txt != null && txt.isNotEmpty
+        span: !linked && txt != null && txt.isNotEmpty
             ? TextSpan(text: txt, style: _s(context, 15, fg))
             : null,
         meta: _meta(context, m, fg),

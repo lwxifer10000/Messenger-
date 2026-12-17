@@ -118,7 +118,7 @@ class _ContactInternetState extends State<ContactInternet> {
               if (enabled &&
                   !widget.radioOnly &&
                   !widget.smpOffline &&
-                  !widget.smpConnecting &&
+                  widget.smpFailed &&
                   widget.onReconnect != null)
                 REntry(
                   LucideIcons.refreshCw,

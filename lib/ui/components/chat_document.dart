@@ -7,6 +7,7 @@ import '../../translations.dart';
 import '../../util/document_name.dart';
 import '../../data/attachment_file_cache.dart' show deleteMedia;
 import '../shared_widgets.dart';
+import '../ui_request_state.dart' show toast;
 
 const fileIcon = LucideData('Document', [
   0,
@@ -83,6 +84,7 @@ class ChatDocuments {
     required DirectDocuments documents,
     required String peer,
     required int slots,
+    bool videos = false,
     required bool direct,
     required bool Function() stillHere,
     required void Function(String path, String mime) onInline,
@@ -93,6 +95,7 @@ class ChatDocuments {
     final stream = direct && documents.preferInternet(peer);
     final items = await channel.invokeListMethod<Object?>('pickGallery', {
       'large': direct,
+      'videos': videos,
       'stream': stream,
       'limit': stream ? 1 : slots,
     });
@@ -112,7 +115,17 @@ class ChatDocuments {
         issue = 'galleryLimit';
       } else if (stillHere()) {
         if (token is String && direct && (stream || size > inlineFileMax)) {
-          if (documents.stage(peer, documentName(item['name']), size, token)) {
+          final frame = item['frame'], duration = item['durationMs'];
+          if (documents.stage(
+            peer,
+            documentName(item['name']),
+            size,
+            token,
+            preview: frame is Uint8List && frame.length <= 512 * 1024
+                ? frame
+                : null,
+            durationMs: duration is int && duration > 0 ? duration : null,
+          )) {
             continue;
           }
           issue = documents.busy ? 'streamBusy' : 'streamRoute';
@@ -283,6 +296,25 @@ class DirectFileBar extends StatelessWidget {
       if (f == null || f.peer != id) return const SizedBox.shrink();
       final c = context.rc;
       final ready = !f.started && f.outcome == null;
+      final playable =
+          f.video &&
+          ((!f.incoming && ready) ||
+              (f.incoming && f.outcome == 'documentSaved'));
+      Future<void> play() async {
+        try {
+          if (await documents.channel.invokeMethod<bool>('playGallery', {
+                'name': f.name,
+                'close': t('close'),
+                'offerId': f.id,
+                if (!f.incoming) 'token': f.token,
+              }) ==
+              true) {
+            return;
+          }
+        } catch (_) {}
+        if (context.mounted) toast(t('videoFailed'));
+      }
+
       final status = f.outcome != null
           ? t(f.outcome!)
           : f.started
@@ -304,7 +336,57 @@ class DirectFileBar extends StatelessWidget {
           children: [
             Row(
               children: [
-                Lucide(fileIcon, color: c.accent, size: 21),
+                if (f.video)
+                  Semantics(
+                    button: playable,
+                    label: playable ? t('play') : t('galleryVideo'),
+                    child: GestureDetector(
+                      onTap: playable ? play : null,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          width: 58,
+                          height: 58,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ColoredBox(
+                                color: c.accent.withValues(alpha: .13),
+                              ),
+                              if (f.preview case final frame?)
+                                Image.memory(
+                                  frame,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 180,
+                                  errorBuilder: (_, _, _) =>
+                                      const SizedBox.shrink(),
+                                ),
+                              Center(
+                                child: DecoratedBox(
+                                  decoration: const BoxDecoration(
+                                    color: Color(0x9E101827),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(7),
+                                    child: Lucide(
+                                      playable
+                                          ? LucideIcons.play
+                                          : LucideIcons.picture,
+                                      size: 16,
+                                      color: const Color(0xffffffff),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Lucide(fileIcon, color: c.accent, size: 21),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
@@ -320,6 +402,8 @@ class DirectFileBar extends StatelessWidget {
                       Text(
                         [
                           fileSizeLabel(f.size),
+                          if (f.durationMs case final duration?)
+                            transferTime((duration / 1000).ceil()),
                           if (f.internet) 'Internet',
                           status,
                         ].join(' · '),
@@ -328,7 +412,26 @@ class DirectFileBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (ready)
+                if (ready && f.video)
+                  Pressable(
+                    label: t(f.incoming ? 'documentSave' : 'send'),
+                    onTap: () => documents.start(f),
+                    builder: (_, down) => Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: c.accent.withValues(alpha: down ? .7 : 1),
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: Lucide(
+                        f.incoming ? LucideIcons.download : LucideIcons.send,
+                        color: c.bg,
+                        size: 20,
+                      ),
+                    ),
+                  )
+                else if (ready)
                   RIconBtn(
                     icon: f.incoming ? LucideIcons.download : LucideIcons.send,
                     label: t(f.incoming ? 'documentSave' : 'send'),

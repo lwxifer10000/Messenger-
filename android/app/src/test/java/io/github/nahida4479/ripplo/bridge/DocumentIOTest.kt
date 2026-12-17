@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DocumentIOTest {
+    @Test fun videoPlayerUsesOnlyKnownHostsAndIdentifiers() {
+        assertTrue(VideoProvider.embed("youtube", "qxX-9_ghdEr")!!.startsWith("https://www.youtube-nocookie.com/embed/"))
+        assertTrue(VideoProvider.embed("tiktok", "1234567890123456789")!!.startsWith("https://www.tiktok.com/player/v1/"))
+        assertNull(VideoProvider.embed("youtube", "javascript:alert(1)"))
+        assertNull(VideoProvider.embed("youtube", "../bad?x=15"))
+        assertNull(VideoProvider.embed("tiktok", "12"))
+        assertFalse(VideoProvider.sameSite("tiktok", "www.tiktok.com.example.org"))
+        assertFalse(VideoProvider.sameSite("youtube", "youtube.invalid"))
+    }
+
     @Test fun galleryBoundariesAreIndependentOfTheWifiDocumentLimit() {
         assertFalse(DocumentIO.galleryStream(DocumentIO.LIMIT.toLong()))
         assertTrue(DocumentIO.galleryStream(DocumentIO.LIMIT + 1L))

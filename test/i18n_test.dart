@@ -12,8 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 928);
-    expect(ro.length, 930);
+    expect(en.length, 944);
+    expect(ro.length, 946);
     expect(ro['callUploadLimited'], 'Trimitere lentă');
     expect(ro['callVideoBluetooth'], contains('Bluetooth'));
     expect(ro['callVideoChecking'], contains('anula'));

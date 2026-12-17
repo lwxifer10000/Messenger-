@@ -112,6 +112,10 @@ class DirectMediaService : Service() {
         private var controls: DataChannel? = null
         private var microphone: AudioSource? = null
         private val cadence = HdCadence()
+        private val meter = HdMeter()
+        private var hdSender: RtpSender? = null
+        private var startedPicture = false
+        @Volatile private var outputCap = HdProfile.FPS
         private var videoSource: VideoSource? = null
         private var video: VideoTrack? = null
         private var remoteVideo: VideoTrack? = null
@@ -139,6 +143,16 @@ class DirectMediaService : Service() {
         fun enableVideo(enable: Boolean) {
             if (enable) preview.resume() else preview.pause()
             camera!!.setEnabled(enable)
+            meter.reset()
+            if (enable) {
+                // Apply the sender limits again after SDP negotiation. Some
+                // builds expose no encodings until the track is negotiated.
+                hdSender?.let { configurePicture(it) }
+                if (!startedPicture) {
+                    startedPicture = true
+                    runCatching { pc?.setBitrate(null, HdProfile.startRate(policy.lan), HdProfile.VIDEO_BPS) }
+                }
+            }
             video!!.setEnabled(enable)
             announceCamera()
         }
@@ -210,6 +224,18 @@ class DirectMediaService : Service() {
             }
         }
 
+        private fun configurePicture(sender: RtpSender) {
+            runCatching {
+                val params = sender.parameters
+                params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+                params.encodings.forEach {
+                    it.maxBitrateBps = HdProfile.VIDEO_BPS
+                    it.maxFramerate = HdProfile.FPS
+                }
+                sender.setParameters(params)
+            }
+        }
+
         fun open() {
             DirectIce.initialize(context)
             val root = EglBase.create()
@@ -254,22 +280,16 @@ class DirectMediaService : Service() {
             picture.setEnabled(false)
             picture.addSink(preview)
             val sender = p.addTrack(picture, listOf("conversation"))
-            // Codec enumeration and encoder hints are optional on vendor
-            // implementations. Failure here must not terminate negotiation.
+            hdSender = sender
+            configurePicture(sender)
             runCatching {
-                val params = sender.parameters
-                params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
-                params.encodings.forEach {
-                    it.maxBitrateBps = HdProfile.VIDEO_BPS
-                    it.maxFramerate = HdProfile.FPS
-                }
-                sender.setParameters(params)
-            }
-            runCatching {
-                // Prefer Opus and VP8 without removing compatible hardware fallbacks.
+                val hw = runCatching {
+                    HardwareVideoEncoderFactory(root.eglBaseContext, true, true).supportedCodecs.map { it.name }
+                }.getOrDefault(emptyList())
+                // Keep all compatible software fallbacks in the SDP.
                 for (transceiver in p.transceivers) {
                     val type = transceiver.mediaType
-                    val preferred = if (type == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) "opus" else "VP8"
+                    val preferred = if (type == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) "opus" else HdProfile.videoCodec(hw)
                     val codecs = f.getRtpSenderCapabilities(type).codecs
                     if (codecs.any { it.name.equals(preferred, true) }) {
                         transceiver.setCodecPreferences(codecs.sortedBy { !it.name.equals(preferred, true) })
@@ -393,10 +413,26 @@ class DirectMediaService : Service() {
                     val reason = outbound?.get("qualityLimitationReason") as? String
                     val limited = reason == "bandwidth"
                     val available = (pair?.members?.get("availableOutgoingBitrate") as? Number)?.toLong()
-                    if (outbound != null && cameraWanted && (reason != null || available != null)) run {
-                        cadence.sample(reason, available)?.let { fps ->
-                            runCatching { videoSource?.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, fps) }
+                    if (outbound != null && cameraWanted) run {
+                        if (!cameraWanted) return@run
+                        if (reason != null || available != null) cadence.sample(reason, available)?.let { fps ->
+                            runCatching {
+                                videoSource?.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, fps)
+                                outputCap = fps
+                            }
                         }
+                        val rate = meter.sample((report.timestampUs / 1000).toLong(), outbound)
+                        val codec = all[outbound["codecId"]]?.members?.get("mimeType") as? String
+                        val inbound = all.values.firstOrNull { it.type == "inbound-rtp" &&
+                            it.members["kind"] == "video" }?.members
+                        val metrics = mapOf(
+                            "fps" to rate?.first, "kbps" to rate?.second,
+                            "width" to outbound["frameWidth"], "height" to outbound["frameHeight"],
+                            "rxWidth" to inbound?.get("frameWidth"), "rxHeight" to inbound?.get("frameHeight"),
+                            "cap" to minOf(camera?.captureFps ?: outputCap, outputCap),
+                            "codec" to codec?.substringAfter('/'), "reason" to reason,
+                        )
+                        post { if (cameraWanted) emit("videoStats", metrics) }
                     }
                     post {
                         emit("mediaRoute", when (route) {

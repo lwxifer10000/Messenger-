@@ -387,7 +387,7 @@ void main() {
     (tester) async {
       a = _Phone(
         android: AndroidCallCamera(),
-        config: const DirectConfig(lan:true),
+        config: const DirectConfig(lan: true),
       );
       await a.connect(b);
       final offer = a.signals.first;
@@ -402,68 +402,93 @@ void main() {
     },
   );
 
-  testWidgets('Wi-Fi retains a working video button after a failed media start', (tester) async {
-    const channel=MethodChannel('messenger/directRtc');
-    final bridge=tester.binding.defaultBinaryMessenger;
-    final methods=<MethodCall>[];
-    bridge.setMockMethodCallHandler(channel,(c)async{methods.add(c);return true;});
-    addTearDown(()=>bridge.setMockMethodCallHandler(channel,null));
-    a=_Phone(android:AndroidCallCamera(),config:const DirectConfig(lan:true));
-    a.path=(medium:'lan',kbps:20000,rttMs:4);
-    await a.calls.start('b');
-    final id=a.signals.single['id'];
-    expect(a.signals.single['reopenVideo'],1);
-    await a.calls.onSignal('b',{'k':'accept','directRtc':1,'reopenVideo':1,'id':id});
-    await tester.pump();
-    expect(methods,isEmpty);
-    final old=a.calls.video!;
-    old.toggle();
-    await tester.pump();
-    expect(methods.single.method,'start');
-    await old.media!.onNative(MethodCall('failed',{'token':id}));
-    await tester.pump();
-    expect(a.state.call?['videoCapable'],true);
-    expect(a.state.call?['cameraOn'],false);
-    expect(a.state.call?.status,'active');
-    expect(a.state.call?['videoProblem'],'rtcVideoRetry');
-    final current=a.calls.video!;
-    expect(current,isNot(same(old)));
-    current.toggle();
-    await tester.pump();
-    expect(methods.map((m)=>m.method),['start','end','start']);
-    final next=methods.last.arguments['token'];
-    expect(next,isNot(id));
-    expect(await current.media!.onNative(MethodCall('failed',{'token':id})),false);
-    expect(current.media!.closed,false);
-    a.calls.hangup();
-    await tester.pump(const Duration(seconds:1));
-  });
+  testWidgets(
+    'Wi-Fi retains a working video button after a failed media start',
+    (tester) async {
+      const channel = MethodChannel('messenger/directRtc');
+      final bridge = tester.binding.defaultBinaryMessenger;
+      final methods = <MethodCall>[];
+      bridge.setMockMethodCallHandler(channel, (c) async {
+        methods.add(c);
+        return true;
+      });
+      addTearDown(() => bridge.setMockMethodCallHandler(channel, null));
+      a = _Phone(
+        android: AndroidCallCamera(),
+        config: const DirectConfig(lan: true),
+      );
+      a.path = (medium: 'lan', kbps: 20000, rttMs: 4);
+      await a.calls.start('b');
+      final id = a.signals.single['id'];
+      expect(a.signals.single['reopenVideo'], 1);
+      await a.calls.onSignal('b', {
+        'k': 'accept',
+        'directRtc': 1,
+        'reopenVideo': 1,
+        'id': id,
+      });
+      await tester.pump();
+      expect(methods, isEmpty);
+      final old = a.calls.video!;
+      old.toggle();
+      await tester.pump();
+      expect(methods.single.method, 'start');
+      await old.media!.onNative(MethodCall('failed', {'token': id}));
+      await tester.pump();
+      expect(a.state.call?['videoCapable'], true);
+      expect(a.state.call?['cameraOn'], false);
+      expect(a.state.call?.status, 'active');
+      expect(a.state.call?['videoProblem'], 'rtcVideoRetry');
+      final current = a.calls.video!;
+      expect(current, isNot(same(old)));
+      current.toggle();
+      await tester.pump();
+      expect(methods.map((m) => m.method), ['start', 'end', 'start']);
+      final next = methods.last.arguments['token'];
+      expect(next, isNot(id));
+      expect(
+        await current.media!.onNative(MethodCall('failed', {'token': id})),
+        false,
+      );
+      expect(current.media!.closed, false);
+      a.calls.hangup();
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
 
-  testWidgets('Wi-Fi Aware keeps audio after a video service failure', (tester) async {
-    const channel=MethodChannel('messenger/directRtc');
-    final bridge=tester.binding.defaultBinaryMessenger;
-    final methods=<String>[];
-    bridge.setMockMethodCallHandler(channel,(c)async{methods.add(c.method);return true;});
-    addTearDown(()=>bridge.setMockMethodCallHandler(channel,null));
-    a=_Phone(android:AndroidCallCamera(), config:const DirectConfig(lan:true));
-    a.path=(medium:'wifi-aware',kbps:20000,rttMs:4);
+  testWidgets('Wi-Fi Aware keeps audio after a video service failure', (
+    tester,
+  ) async {
+    const channel = MethodChannel('messenger/directRtc');
+    final bridge = tester.binding.defaultBinaryMessenger;
+    final methods = <String>[];
+    bridge.setMockMethodCallHandler(channel, (c) async {
+      methods.add(c.method);
+      return true;
+    });
+    addTearDown(() => bridge.setMockMethodCallHandler(channel, null));
+    a = _Phone(
+      android: AndroidCallCamera(),
+      config: const DirectConfig(lan: true),
+    );
+    a.path = (medium: 'wifi-aware', kbps: 20000, rttMs: 4);
     await a.calls.start('b');
-    final id=a.signals.single['id'];
-    await a.calls.onSignal('b',{'k':'accept','directRtc':1,'id':id});
+    final id = a.signals.single['id'];
+    await a.calls.onSignal('b', {'k': 'accept', 'directRtc': 1, 'id': id});
     await tester.pump();
-    expect(methods,isEmpty);
-    final video=a.calls.video!;
+    expect(methods, isEmpty);
+    final video = a.calls.video!;
     video.toggle();
     await tester.pump();
-    expect(methods,['start']);
-    await video.media!.onNative(MethodCall('failed',{'token':id}));
+    expect(methods, ['start']);
+    await video.media!.onNative(MethodCall('failed', {'token': id}));
     await tester.pump();
-    expect(a.state.call?.status,'active');
-    expect(a.state.call?['videoProblem'],'callAwareUnavailable');
-    expect(a.state.call?['cameraOn'],false);
-    expect(methods,['start','end']);
+    expect(a.state.call?.status, 'active');
+    expect(a.state.call?['videoProblem'], 'callAwareUnavailable');
+    expect(a.state.call?['cameraOn'], false);
+    expect(methods, ['start', 'end']);
     a.calls.hangup();
-    await tester.pump(const Duration(seconds:1));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets(
@@ -484,7 +509,7 @@ void main() {
       });
       a = _Phone(
         android: AndroidCallCamera(),
-        config: const DirectConfig(lan:true),
+        config: const DirectConfig(lan: true),
       );
       await a.calls.start('b');
       expect(methods, isEmpty);
@@ -776,7 +801,7 @@ void main() {
     expect(find.byType(Texture), findsNWidgets(2));
     await tester.tap(status);
     await tester.pump();
-    expect(find.text('HD 720p'), findsOneWidget);
+    expect(find.text('HD 720p'), findsNothing);
     expect(find.textContaining('Auto'), findsNothing);
     expect(find.textContaining('Econom'), findsNothing);
     expect(video.local.value, same(original));
@@ -784,6 +809,14 @@ void main() {
       ...a.state.call!,
       'directRtc': true,
       'mediaRoute': 'wifi',
+      'videoStats': {
+        'fps': 25,
+        'width': 1280,
+        'height': 720,
+        'codec': 'VP8',
+        'kbps': 3800,
+        'cap': 60,
+      },
       'uploadLimited': true,
     };
     // State notifications are coalesced in a microtask. The texture itself
@@ -792,13 +825,21 @@ void main() {
     await tester.pump();
     expect(find.text('Wi-Fi'), findsOneWidget);
     expect(find.text('Slow upload'), findsOneWidget);
+    expect(find.text('25 FPS'), findsOneWidget);
+    expect(find.text('VP8 · 3800 kbps'), findsOneWidget);
+    await tester.tap(status);
+    await tester.pump();
+    expect(find.text('VP8 · 3800 kbps'), findsNothing);
     a.state.call = {
       ...a.state.call!,
       'mediaRoute': 'mobile',
+      'videoStats': null,
       'uploadLimited': false,
     };
     await tester.pump();
     await tester.pump();
+    expect(find.text('– FPS'), findsOneWidget);
+    expect(find.text('19 FPS'), findsNothing);
     expect(find.text('mobile data'), findsOneWidget);
     expect(find.text('Slow upload'), findsNothing);
     expect(video.local.value, same(original));
@@ -1013,10 +1054,10 @@ void main() {
       await tester.tap(thumb);
       await tester.pump();
       expect(tester.getSize(self).width, lessThan(tester.getSize(peer).width));
-      expect(find.textContaining('HD 720p'), findsOneWidget);
-      await tester.tap(find.textContaining('HD 720p'));
+      expect(find.textContaining('HD 720p'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('callVideoStatus')));
       await tester.pump();
-      expect(find.text('HD 720p'), findsOneWidget);
+      expect(find.text('HD 720p'), findsNothing);
       expect(b.calls.video!.remote.value, frame);
       await tester.pumpWidget(const SizedBox.shrink());
       await end(tester);

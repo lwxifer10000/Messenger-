@@ -54,18 +54,21 @@ void main() {
       List<Map<String, Object>> rows, {
       bool active = true,
       bool direct = true,
+      bool videos = false,
     }) async {
       errors.clear();
       inline.clear();
       platform.setMockMethodCallHandler(documentChannel, (call) async {
         commands.add(call);
         if (call.method == 'pickGallery') return rows;
+        if (call.method == 'sendStream') return true;
         return null;
       });
       await ChatDocuments.pickGallery(
         documents: files,
         peer: 'a',
         slots: 7,
+        videos: videos,
         direct: direct,
         stillHere: () => active,
         onInline: (path, mime) => inline.add(path),
@@ -95,6 +98,22 @@ void main() {
         expect(signals, isEmpty);
       },
     );
+
+    test('video shortcut keeps thumbnail private during streaming', () async {
+      await select([
+        {...video(2000000000), 'frame': Uint8List(123), 'durationMs': 45230},
+      ], videos: true);
+      expect(commands.single.arguments['videos'], isTrue);
+      final item = files.current!;
+      expect(item.video, isTrue);
+      expect(item.preview?.length, 123);
+      expect(item.durationMs, 45230);
+      await files.start(item);
+      expect(item.outcome, 'status_delivered');
+      expect(signals.single.containsKey('frame'), isFalse);
+      expect(signals.single.containsKey('token'), isFalse);
+      expect(signals.single['size'], 2000000000);
+    });
 
     test('Wi-Fi cannot bypass the gallery limit', () async {
       await select([video(2000000001)]);

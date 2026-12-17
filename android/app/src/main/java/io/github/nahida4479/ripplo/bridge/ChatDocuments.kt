@@ -78,6 +78,8 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     private data class Source(val uri: Uri, val size: Long, val token: String)
     @Volatile private var picked: Source? = null
     @Volatile private var active: DirectFile? = null
+    private var savedVideo: Pair<String, Uri>? = null
+    private var movie: MovieDialog? = null
     private var activePipe: FilePipe? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -121,6 +123,10 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 if (pipe == null) engine.endFile(file) else pipe.release()
                 main.post {
                     if (active === file) { active = null; activePipe = null }
+                    if (ok && !sending && channel != null) {
+                        val id = call.argument<String>("offerId")
+                        savedVideo = if (id != null && videoType(call.argument("name")) != null) id to uri else null
+                    }
                     result.success(ok)
                 }
             }
@@ -138,6 +144,8 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel?.setMethodCallHandler(null)
         channel = null
+        savedVideo = null
+        movie?.dismiss()
         pending = null
         picked = null
         activePipe?.release(cancel = true)
@@ -151,6 +159,8 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
+        movie?.dismiss()
+        movie = null
         host?.removeActivityResultListener(this)
         host = null
     }
@@ -162,6 +172,36 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         onDetachedFromActivityForConfigChanges()
         pending?.result?.success(null)
         pending = null
+    }
+
+    private fun videoType(name: String?): String? =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+            name.orEmpty().substringAfterLast('.', "").lowercase()
+        )?.takeIf { it.startsWith("video/") }
+
+    private fun play(activity: Activity, call: MethodCall): Boolean {
+        val token = call.argument<String>("token")
+        val id = call.argument<String>("offerId")
+        val uri = if (token != null) picked?.takeIf { it.token == token }?.uri
+            else savedVideo?.takeIf { it.first == id }?.second
+        if (uri == null || movie != null || activity.isFinishing) return false
+        val dialog = MovieDialog(activity, call.argument<String>("name").orEmpty(),
+            call.argument<String>("close") ?: "Close")
+        val view = android.widget.VideoView(activity)
+        val controls = android.widget.MediaController(activity)
+        dialog.body.addView(view, android.widget.FrameLayout.LayoutParams(
+            -1, -1, android.view.Gravity.CENTER))
+        dialog.setOnDismissListener {
+            controls.hide()
+            view.stopPlayback()
+            if (movie === dialog) movie = null
+        }
+        view.setMediaController(controls)
+        view.setVideoURI(uri)
+        dialog.show()
+        movie = dialog
+        view.start()
+        return true
     }
 
     @Suppress("DEPRECATION")
@@ -181,6 +221,9 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             return result.success(null)
         }
         val activity = host?.activity ?: return result.error("unavailable", null, null)
+        if (call.method == "playGallery") {
+            return result.success(runCatching { play(activity, call) }.getOrDefault(false))
+        }
         if (pending != null) return result.error("busy", null, null)
         if (call.method == "sendStream") {
             val src = picked
@@ -190,6 +233,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             return transfer(activity.applicationContext, src.uri, call, result, true)
         }
         val gallery = call.method == "pickGallery"
+        val videos = gallery && call.argument<Boolean>("videos") == true
         if ((gallery || call.method == "pick") && (picked != null || active != null)) {
             return result.error("busy", null, null)
         }
@@ -202,17 +246,19 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 name.length > 200 || name.any { it == '/' || it == '\\' || it.isISOControl() }) {
                 return result.error("invalid", null, null)
             }
-            Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
+            Intent(Intent.ACTION_CREATE_DOCUMENT).setType(videoType(name) ?: "application/octet-stream")
                 .putExtra(Intent.EXTRA_TITLE, name)
         } else if (gallery && Build.VERSION.SDK_INT >= 33) {
             // No media library permission or permanent read grants.
             Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).apply {
+                if (videos) type = "video/*"
                 val limit = galleryLimit(call)
                 if (limit > 1) putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX, limit)
             }
         } else Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").apply {
             if (gallery) {
-                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+                if (videos) type = "video/*"
+                else putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, galleryLimit(call) > 1)
             }
         }
@@ -306,7 +352,8 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 require(uri.scheme == "content" && !uri.authority.isNullOrEmpty() &&
                     !uri.authority.orEmpty().startsWith(ctx.packageName))
                 val mime = requireNotNull(cr.getType(uri))
-                require(mime.startsWith("image/") || mime.startsWith("video/"))
+                require(mime.startsWith("video/") ||
+                    request.call.argument<Boolean>("videos") != true && mime.startsWith("image/"))
                 val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                     ?.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,10}")) } ?: "bin"
                 var name = "Messenger.$ext"
@@ -332,7 +379,11 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                         else -> {
                             val src = Source(uri, length, java.util.UUID.randomUUID().toString())
                             large = src
-                            rows.add(mapOf("token" to src.token, "size" to length, "name" to name, "type" to mime))
+                            val info = if (mime.startsWith("video/"))
+                                runCatching { PreviewFrame.extract(ctx, uri) }.getOrNull() else null
+                            if (mime.startsWith("video/") && videoType(name) == null && ext != "bin") name += ".$ext"
+                            rows.add(mapOf("token" to src.token, "size" to length, "name" to name,
+                                "type" to mime) + info.orEmpty())
                         }
                     }
                 } else {

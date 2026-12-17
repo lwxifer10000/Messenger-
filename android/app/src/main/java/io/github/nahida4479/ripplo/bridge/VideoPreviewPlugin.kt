@@ -56,18 +56,32 @@ internal object PreviewFrame {
         val reader = MediaMetadataRetriever()
         try {
             reader.setDataSource(PreviewSource(bytes))
-            val duration = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                ?.toLongOrNull() ?: 0L
-            val bitmap = sample(reader) ?: return null
-            try {
-                val out = ByteArrayOutputStream()
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 78, out)) return null
-                return mapOf("frame" to out.toByteArray(), "durationMs" to duration)
-            } finally {
-                bitmap.recycle()
-            }
+            return extract(reader)
         } finally {
             reader.release()
+        }
+    }
+
+    fun extract(context: android.content.Context, uri: android.net.Uri): Map<String, Any>? {
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(context, uri)
+            return extract(reader)
+        } finally {
+            reader.release()
+        }
+    }
+
+    private fun extract(reader: MediaMetadataRetriever): Map<String, Any>? {
+        val duration = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toLongOrNull() ?: 0L
+        val bitmap = sample(reader) ?: return null
+        try {
+            val out = ByteArrayOutputStream()
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 78, out)) return null
+            return mapOf("frame" to out.toByteArray(), "durationMs" to duration)
+        } finally {
+            bitmap.recycle()
         }
     }
 }

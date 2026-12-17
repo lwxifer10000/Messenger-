@@ -25,6 +25,8 @@ class TransferOffer {
     this._key,
     this.id, {
     this.token,
+    this.preview,
+    this.durationMs,
     this.config,
     this.repair = false,
   });
@@ -32,6 +34,13 @@ class TransferOffer {
   final int size;
   final Uint8List _key;
   final String? token;
+  // Preview stays on the sender. Only the authenticated file is sent.
+  final Uint8List? preview;
+  final int? durationMs;
+  bool get video => RegExp(
+    r'\.(mp4|mov|webm|mkv|m4v|3gp|avi)$',
+    caseSensitive: false,
+  ).hasMatch(name);
   final RtcOptions? config;
   bool get internet => config != null;
   late final String _localToken = hex(random(16));
@@ -243,7 +252,14 @@ class DirectDocuments extends ChangeNotifier {
   TransferOffer? current;
   Timer? _timer;
 
-  bool stage(String peer, String name, int size, String token) {
+  bool stage(
+    String peer,
+    String name,
+    int size,
+    String token, {
+    Uint8List? preview,
+    int? durationMs,
+  }) {
     final local = route(peer, size);
     final config = local == null && size > 0 && size <= otherFileMax
         ? options?.call(peer)
@@ -260,6 +276,8 @@ class DirectDocuments extends ChangeNotifier {
       random(32),
       hex(random(16)),
       token: token,
+      preview: preview,
+      durationMs: durationMs,
       config: config,
       repair: true,
     );
@@ -370,6 +388,7 @@ class DirectDocuments extends ChangeNotifier {
             'size': offer.size,
             'name': offer.name,
             'token': offer.token,
+            if (offer.incoming && offer.video) 'offerId': offer.id,
             'key': offer._key,
             'repair': offer.repair,
           })

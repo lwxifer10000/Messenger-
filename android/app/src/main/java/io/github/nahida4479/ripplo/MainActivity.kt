@@ -212,6 +212,7 @@ class MainActivity : FlutterFragmentActivity() {
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.sms.SmsBridge())
         flutterEngine.plugins.add(ChatLocationPlugin())
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.ChatDocuments())
+        flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.EmbeddedPlayer())
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.VideoPreviewPlugin())
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.SimActions())
     }

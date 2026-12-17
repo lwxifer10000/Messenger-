@@ -5,7 +5,7 @@ internal object HdProfile {
     const val HEIGHT = 720
     const val FPS = 60
     const val BASE_FPS = 30
-    const val VIDEO_BPS = 6_000_000
+    const val VIDEO_BPS = 8_000_000
     const val VOICE_BPS = 64_000
 
     // WebRTC reports thousandths of a frame per second. Camera2 may report
@@ -31,6 +31,15 @@ internal object HdProfile {
         lines[fmt] += ";maxaveragebitrate=$VOICE_BPS"
         return lines.joinToString("\r\n").takeIf { it.length <= 16384 } ?: sdp
     }
+
+    // Prefer a supported hardware path to software VP8 on constrained phones.
+    fun videoCodec(hardware: List<String>) = when {
+        hardware.any { it.equals("VP8", true) } -> "VP8"
+        hardware.any { it.equals("H264", true) } -> "H264"
+        else -> "VP8"
+    }
+
+    fun startRate(local: Boolean) = if (local) 3_800_000 else 1_800_000
 
     fun supports(width: Int, height: Int) = width == WIDTH && height == HEIGHT
 }
@@ -180,5 +189,35 @@ internal class HdPlayout {
         start = now
         rendered = 0
         return fps
+    }
+}
+
+// RTP counters measure what actually left the encoder, independently of
+// the EGL preview. Reset on a new SSRC, counter rollback or long gap.
+internal class HdMeter {
+    private var time = -1L
+    private var bytes = 0L
+    private var frames = 0L
+    private var stream: Any? = null
+
+    fun reset() { time = -1L }
+
+    fun sample(now: Long, values: Map<String, Any>): Pair<Int, Int>? {
+        val n = (values["framesSent"] as? Number ?: values["framesEncoded"] as? Number)?.toLong()
+            ?: return null
+        val b = (values["bytesSent"] as? Number)?.toLong() ?: return null
+        val elapsed = now - time
+        val valid = time >= 0 && elapsed in 500..6000 && stream == values["ssrc"] &&
+            n >= frames && b >= bytes
+        val result = if (valid) {
+            val fps = ((n - frames) * 1000 + elapsed / 2) / elapsed
+            val kbps = (b - bytes) * 8 / elapsed
+            fps.toInt() to kbps.toInt()
+        } else null
+        stream = values["ssrc"]
+        time = now
+        frames = n
+        bytes = b
+        return result
     }
 }

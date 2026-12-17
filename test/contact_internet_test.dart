@@ -16,6 +16,7 @@ void main() {
     WidgetTester tester, {
     bool active = false,
     bool smp = false,
+    bool failed = false,
   }) async {
     await pumpScreen(
       tester,
@@ -32,6 +33,7 @@ void main() {
                     : null,
                 smpEnabled: active,
                 smpPaired: active,
+                smpFailed: failed,
                 onRtc: () {},
                 onReconnect: () {},
               ),
@@ -58,11 +60,16 @@ void main() {
     },
   );
 
-  testWidgets('paired contact offers SimpleX reconnect and call settings', (
+  testWidgets('reconnect is available after a relay failure', (tester) async {
+    await panel(tester, active: true, smp: true, failed: true);
+    expect(find.text(t('mobileReconnect')), findsOneWidget);
+  });
+
+  testWidgets('paired contacts avoid unnecessary reconnections', (
     tester,
   ) async {
     await panel(tester, active: true, smp: true);
-    expect(find.text(t('mobileReconnect')), findsOneWidget);
+    expect(find.text(t('mobileReconnect')), findsNothing);
     expect(find.text(t('rtcTitle')), findsOneWidget);
     expect(find.byType(EditableText), findsNothing);
     await tester.tap(find.byType(RSwitch));

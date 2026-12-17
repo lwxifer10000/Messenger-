@@ -391,6 +391,10 @@ class Calls {
         if (state.call?['mediaRoute'] != data) _set({'mediaRoute': data});
       case 'viaTurn':
         if (state.call?['viaTurn'] != data) _set({'viaTurn': data});
+      case 'videoStats':
+        if (data is Map && state.call?['cameraOn'] == true) {
+          _set({'videoStats': data});
+        }
       case 'uploadLimited':
         _set({'uploadLimited': data == true});
       case 'remoteOff':
@@ -424,6 +428,7 @@ class Calls {
           'directRtc': false,
           'viaTurn': null,
           'mediaRoute': null,
+          'videoStats': null,
           'uploadLimited': false,
           'videoCapable': c.videoCapable,
           'cameraPending': false,

@@ -374,10 +374,11 @@ class _CallOverlayState extends State<CallOverlay> {
   }
 
   String _status(CallInfo c) {
-    if (c.status == 'ended' && c['simplexCall'] == true &&
-        (c.reason=='unreachable' || c.reason=='lost')) {
-      if(c.startedAt!=0)return t('call_lost');
-      return t(switch(c['rtcFailure']){
+    if (c.status == 'ended' &&
+        c['simplexCall'] == true &&
+        (c.reason == 'unreachable' || c.reason == 'lost')) {
+      if (c.startedAt != 0) return t('call_lost');
+      return t(switch (c['rtcFailure']) {
         'engine' => 'rtcEngineFailed',
         'turn' => 'rtcUnverified',
         'gather' => 'rtcGatherFailed',
@@ -389,7 +390,9 @@ class _CallOverlayState extends State<CallOverlay> {
       });
     }
     if (c.status == 'ended') return t('call_${c.reason}');
-    if (c.status == 'connecting') return t(c['retryingIce']==true?'rtcRetrying':'callConnecting');
+    if (c.status == 'connecting') {
+      return t(c['retryingIce'] == true ? 'rtcRetrying' : 'callConnecting');
+    }
     return t(c.dir == 'in' ? 'incomingCall' : 'calling');
   }
 
@@ -453,11 +456,12 @@ class _CallOverlayState extends State<CallOverlay> {
         _ => null,
       };
       final route = c['directRtc'] == true
-          ? (c['viaTurn']==true ? 'WebRTC · TURN' : 'WebRTC')
+          ? (c['viaTurn'] == true ? 'WebRTC · TURN' : 'WebRTC')
           : c['simplexCall'] == true
           ? 'SimpleX · WebRTC'
           : switch (c['internetPath']) {
-              'mobile'=> t('routeMobile'), 'internet'=> t('callInternet'),
+              'mobile' => t('routeMobile'),
+              'internet' => t('callInternet'),
               _ => localRoute,
             };
       final raw = c.stats;
@@ -543,7 +547,8 @@ class _CallOverlayState extends State<CallOverlay> {
                                   '   ·   $route',
                                   style: grey.copyWith(color: rc.accent),
                                 ),
-                              if (c['audioRate'] is int && c['directRtc'] != true)
+                              if (c['audioRate'] is int &&
+                                  c['directRtc'] != true)
                                 Text(
                                   "   ·   ${t('callAudioRate', {'rate': (c['audioRate'] as int) ~/ 1000})}",
                                   style: grey,
@@ -564,7 +569,7 @@ class _CallOverlayState extends State<CallOverlay> {
                         [
                           if (cameraOn || video.receivedFps > 0)
                             t('callVideoRates', {
-                              'out': video.sentFps,
+                              'out': _sentRate(c, video),
                               'in': video.receivedFps,
                             }),
                           if (voiceGaps.isNotEmpty) voiceGaps,
@@ -853,7 +858,10 @@ class _CallOverlayState extends State<CallOverlay> {
                         if (route != null && c.status != 'ended')
                           Text(route, style: grey.copyWith(color: rc.accent)),
                         if (c.status == 'active' &&
-                            const {'callDirectUnavailable','callAwareUnavailable'}.contains(c['videoProblem']))
+                            const {
+                              'callDirectUnavailable',
+                              'callAwareUnavailable',
+                            }.contains(c['videoProblem']))
                           Text(
                             t(c['videoProblem'] as String),
                             style: grey,
@@ -1038,13 +1046,31 @@ const _cameraIcon = LucideData('CallVideo', [
   14,
 ]);
 
-class _VideoStatus extends StatelessWidget {
+// A rendered camera preview is not a measurement of the WebRTC sender.
+String _sentRate(CallInfo call, CallVideo video) {
+  if (call['directRtc'] != true) return '${video.sentFps}';
+  if (call['cameraOn'] != true) return '0';
+  final data = call['videoStats'] as Map?;
+  return data?['fps']?.toString() ?? '–';
+}
+
+class _VideoStatus extends StatefulWidget {
   const _VideoStatus(this.video, this.call);
   final CallVideo video;
   final CallInfo call;
 
   @override
+  State<_VideoStatus> createState() => _VideoStatusState();
+}
+
+class _VideoStatusState extends State<_VideoStatus> {
+  bool details = false;
+  @override
   Widget build(BuildContext context) {
+    final call = widget.call;
+    final video = widget.video;
+    final stats = call['cameraOn'] == true ? call['videoStats'] as Map? : null;
+    final rate = _sentRate(call, video);
     final path = video.medium?.call() ?? call['internetPath'];
     final adapter = call['directRtc'] == true ? call['mediaRoute'] : null;
     // A Wi-Fi adapter can carry a LAN, Wi-Fi Direct or an internet call.
@@ -1067,7 +1093,7 @@ class _VideoStatus extends StatelessWidget {
       _ => t('callInternet'),
     };
     final transport = call['directRtc'] == true
-        ? (call['viaTurn']==true ? 'TURN' : null)
+        ? (call['viaTurn'] == true ? 'TURN' : null)
         : local
         ? null
         : call['simplexCall'] == true
@@ -1096,87 +1122,114 @@ class _VideoStatus extends StatelessWidget {
       19,
       13,
     ]);
-    final label = t('callVideoRates', {
-      'out': video.sentFps,
-      'in': video.receivedFps,
-    });
-    return Semantics(
-      label: [
-        network,
-        t('callHdOnly'),
-        label,
-        if (limited) t('callUploadLimited'),
-      ].join(', '),
-      excludeSemantics: true,
-      child: Container(
-        key: const ValueKey('callVideoStatus'),
-        constraints: const BoxConstraints(minHeight: 44),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: const Color(0xDB17191E),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Lucide(
-                    local || medium == 'wifi'
-                        ? LucideIcons.wifi
-                        : LucideIcons.radioTower,
-                    color: const Color(0xFFFFFFFF),
-                    size: 14,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    network,
-                    style: rs(
-                      context,
-                      RipploText.sub.copyWith(fontSize: 13),
-                      const Color(0xFFFFFFFF),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('HD 720p', style: rateStyle),
-                  const SizedBox(width: 8),
-                  Lucide(arrow, size: 14, color: const Color(0xFF91CCFF)),
-                  Text(
-                    '${video.receivedFps}',
-                    key: const ValueKey('receivedFps'),
-                    style: rateStyle,
-                  ),
-                  const SizedBox(width: 5),
-                  RotatedBox(
-                    quarterTurns: 2,
-                    child: Lucide(
-                      arrow,
+    final label = t('callVideoRates', {'out': rate, 'in': video.receivedFps});
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() => details = !details),
+      child: Semantics(
+        button: true,
+        label: [network, label, if (limited) t('callUploadLimited')].join(', '),
+        excludeSemantics: true,
+        child: Container(
+          key: const ValueKey('callVideoStatus'),
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: const Color(0xDB17191E),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Lucide(
+                      local || medium == 'wifi'
+                          ? LucideIcons.wifi
+                          : LucideIcons.radioTower,
+                      color: const Color(0xFFFFFFFF),
                       size: 14,
-                      color: const Color(0xFF91CCFF),
                     ),
-                  ),
-                  Text(
-                    '${video.sentFps} FPS',
-                    key: const ValueKey('sentFps'),
-                    style: rateStyle,
-                  ),
-                ],
-              ),
-              if (limited)
-                Text(
-                  t('callUploadLimited'),
-                  style: rateStyle.copyWith(color: const Color(0xFFFFCF85)),
+                    const SizedBox(width: 5),
+                    Text(
+                      network,
+                      style: rs(
+                        context,
+                        RipploText.sub.copyWith(fontSize: 13),
+                        const Color(0xFFFFFFFF),
+                      ),
+                    ),
+                  ],
                 ),
-            ],
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Lucide(arrow, size: 14, color: const Color(0xFF91CCFF)),
+                    Text(
+                      '${video.receivedFps}',
+                      key: const ValueKey('receivedFps'),
+                      style: rateStyle,
+                    ),
+                    const SizedBox(width: 5),
+                    RotatedBox(
+                      quarterTurns: 2,
+                      child: Lucide(
+                        arrow,
+                        size: 14,
+                        color: const Color(0xFF91CCFF),
+                      ),
+                    ),
+                    Text(
+                      '$rate FPS',
+                      key: const ValueKey('sentFps'),
+                      style: rateStyle,
+                    ),
+                  ],
+                ),
+                if (details) ...[
+                  const SizedBox(height: 4),
+                  if (stats == null)
+                    Text(t('videoStatsWait'), style: rateStyle)
+                  else ...[
+                    if (stats['codec'] != null || stats['kbps'] != null)
+                      Text(
+                        [
+                          if (stats['codec'] != null) stats['codec'],
+                          if (stats['kbps'] != null) "${stats['kbps']} kbps",
+                        ].join(' · '),
+                        style: rateStyle,
+                      ),
+                    if (stats['width'] != null && stats['height'] != null)
+                      Text(
+                        "TX ${stats['width']} × ${stats['height']}",
+                        style: rateStyle,
+                      ),
+                    if (stats['rxWidth'] != null && stats['rxHeight'] != null)
+                      Text(
+                        "RX ${stats['rxWidth']} × ${stats['rxHeight']}",
+                        style: rateStyle,
+                      ),
+                    if (stats['cap'] != null)
+                      Text(
+                        t('videoFpsCap', {'n': stats['cap']}),
+                        style: rateStyle,
+                      ),
+                    if (stats['reason'] == 'cpu')
+                      Text(t('videoCpuLimit'), style: rateStyle),
+                  ],
+                ],
+                if (limited)
+                  Text(
+                    t('callUploadLimited'),
+                    style: rateStyle.copyWith(color: const Color(0xFFFFCF85)),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

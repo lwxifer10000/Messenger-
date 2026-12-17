@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../components/backup_card.dart';
+import '../components/connection_diagnostics.dart';
 import '../components/relay_consent.dart';
 import '../components/portraits.dart';
 import '../components/radio_survey.dart';
@@ -832,64 +833,55 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Future<void> _diagnostics() async {
-    final radio = _loraShown ? await _mesh.loraInfo() : null;
-    if (!mounted) return;
-    _loraSheet(
-      t('diagnose'),
-      t('diagnoseHint'),
-      body: ListenableBuilder(
-        listenable: _state,
-        builder: (ctx, _) {
-          final links = _state.neighbors;
-          final queued = [
-            for (final key in _state.messages.keys)
-              for (final m in _state.msgs(key) ?? const <Msg>[])
-                if (m.from == 'me' &&
-                    const {'out_of_range', 'failed'}.contains(m.status))
-                  m,
-          ].length;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              RSheetText('${t("waitingCount")} · $queued'),
-              RSheetText(
-                '${t("radioLinks")} · ${links.where((n) => n.lora).length}',
+    ui.hideTabs = true;
+    try {
+      await showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        barrierColor: const Color(0x00000000),
+        transitionDuration: Duration.zero,
+        pageBuilder: (_, _, _) => ListenableBuilder(
+          listenable: _state,
+          builder: (_, _) {
+            final relay = simplexSupported && _state.ready && identical(_state, api.state) &&
+                    !_state.devCrypto && !_state.insecureStorage && api.core.mobile.supported
+                ? api.core.mobile
+                : null;
+            final radioOnly = relay != null && api.core.internet.radioOnly;
+            final queued = [
+              for (final key in _state.messages.keys)
+                for (final m in _state.msgs(key) ?? const <Msg>[])
+                  if (m.from == 'me' &&
+                      const {'out_of_range', 'failed'}.contains(m.status)) m,
+            ].length;
+            return ConnectionDiagnostics(
+              pending: queued,
+              status: _lora,
+              refresh: _loraShown ? _mesh.loraInfo : null,
+              relay: relay == null ? null : (
+                label: !relay.enabled ? t('net_off')
+                    : radioOnly ? t('netRadioOnly')
+                    : relay.offline ? t('net_offline')
+                    : relay.failed ? t('net_retry')
+                    : relay.reconnecting ? t('net_switching')
+                    : t('diagSimplex', {'n': relay.count}),
+                active: relay.enabled && !relay.offline && !radioOnly && !relay.reconnecting,
+                error: relay.enabled && !radioOnly && relay.failed,
+                reconnect: relay.enabled && !radioOnly && !relay.offline && relay.failed
+                    ? relay.reconnect : null,
               ),
-              if (radio != null) ...[
-                RSection('Meshtastic'),
-                RSheetText(
-                  [
-                    if (_lora.radioName != null) _lora.radioName,
-                    if (_lora.link != null) _lora.link,
-                    radio.state,
-                  ].join(' · '),
-                ),
-                RSheetText(
-                  t('devLoraCounters', {'tx': radio.tx, 'rx': radio.rx}),
-                ),
-                RSheetText('${t("hopLimit")} · ${_lora.hopLimit}'),
-                RSheetText(
-                  t(radio.permitted ? 'devLoraPermitted' : 'devLoraMissing'),
-                ),
-                if (radio.error.isNotEmpty) RSheetText(radioIssue(radio.error)),
-                for (final r in radio.seen) RSheetText('${r.name} · ${r.link}'),
+              links: [
+                for (final n in _state.neighbors)
+                  (name: _nodeName(n), medium: n.lora ? 'LoRa' : _linkLabel(n),
+                   speed: n.kbps > 0 ? _kbps(n) : '', latency: n.rttMs, radio: n.lora),
               ],
-              if (links.isEmpty) RSheetText(t('nobodyNearby')),
-              for (final n in links)
-                RSheetText(
-                  [
-                    if (n.loraName.isNotEmpty) n.loraName else n.node,
-                    n.medium.toUpperCase(),
-                    if (n.kbps > 0) '${n.kbps} kbps',
-                    if (n.rttMs != null) '${n.rttMs} ms',
-                  ].join(' · '),
-                ),
-            ],
-          );
-        },
-      ),
-    );
+            );
+          },
+        ),
+      );
+    } finally {
+      ui.hideTabs = false;
+    }
   }
 
   void _loraSheet(String title, String text, {Widget? body}) {

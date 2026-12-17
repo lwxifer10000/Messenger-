@@ -107,6 +107,27 @@ class HdPlayoutTest {
         assertEquals("v=0", HdProfile.voiceOffer("v=0"))
     }
 
+    @Test fun reportSentFramesInsteadOfLocalPreviewSpeed() {
+        val meter = HdMeter()
+        fun sample(t: Long, n: Int, bytes: Long, id: Int = 1) = meter.sample(t,
+            mapOf("framesSent" to n, "bytesSent" to bytes, "ssrc" to id))
+        assertNull(sample(0, 0, 0))
+        assertEquals(25 to 2000, sample(2000, 50, 500000))
+        assertEquals(60 to 6000, sample(4000, 170, 2000000))
+        assertNull(sample(6000, 20, 2000, 2))
+        assertNull(sample(8000, 0, 0, 2))
+        meter.reset()
+        assertNull(sample(10000, 50, 1000000, 2))
+    }
+
+    @Test fun hardwareCodecPreferenceRetainsFallback() {
+        assertEquals("VP8", HdProfile.videoCodec(listOf("VP8", "H264")))
+        assertEquals("H264", HdProfile.videoCodec(listOf("h264")))
+        assertEquals("VP8", HdProfile.videoCodec(emptyList()))
+        assertTrue(HdProfile.startRate(true) > HdProfile.startRate(false))
+        assertTrue(HdProfile.startRate(true) < HdProfile.VIDEO_BPS)
+    }
+
     @Test fun onlyExactHdCapture() {
         assertTrue(HdProfile.supports(1280, 720))
         assertEquals(60, HdProfile.FPS)

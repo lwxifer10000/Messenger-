@@ -55,15 +55,13 @@ class CallRoutes extends StatelessWidget {
                       SimplexCallStatus.disabled => 'rtcOff',
                       SimplexCallStatus.validating => 'callValidating',
                       SimplexCallStatus.connecting => 'net_switching',
-                      SimplexCallStatus.failed => 'mobileReconnect',
+                      SimplexCallStatus.failed => 'net_retry',
                       SimplexCallStatus.ready => 'rtcEnabled',
                       SimplexCallStatus.unsupported => 'err_call_unsupported',
                     }),
                   ),
                 ),
-              if (simplex == SimplexCallStatus.failed ||
-                  simplex == SimplexCallStatus.connecting ||
-                  (failed && simplex == SimplexCallStatus.ready))
+              if (simplex == SimplexCallStatus.failed)
                 REntry(
                   LucideIcons.refreshCw,
                   t('mobileReconnect'),

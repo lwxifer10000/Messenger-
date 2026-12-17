@@ -24,7 +24,8 @@ internal class DirectCamera(
     }
     private data class Lens(val name: String, val fps: Int)
     private val names = mutableMapOf<Boolean, Lens>()
-    private var captureFps = 0
+    @Volatile var captureFps = 0
+        private set
     private val conservative = mutableSetOf<Boolean>()
     private var requestedFront = true
     private var currentFront = true

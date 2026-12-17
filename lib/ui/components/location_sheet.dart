@@ -173,12 +173,13 @@ class AttachmentSheet extends StatefulWidget {
     this.radioWarning,
     this.pickTiny,
     this.pickDocument,
+    this.pickVideo,
     required this.sendPoint,
   });
   final String recipient;
   final String? radioWarning;
   final VoidCallback dismiss, pickMedia;
-  final VoidCallback? pickTiny, pickDocument;
+  final VoidCallback? pickTiny, pickDocument, pickVideo;
   final ValueChanged<ChatPoint> sendPoint;
 
   @override
@@ -320,6 +321,13 @@ class _AttachmentSheetState extends State<AttachmentSheet>
                     widget.pickMedia,
                     c.accent,
                   ),
+                if (widget.pickVideo != null && widget.radioWarning == null)
+                  (
+                    LucideIcons.play,
+                    t('galleryVideo'),
+                    widget.pickVideo!,
+                    const Color(0xffed6689),
+                  ),
                 if (widget.pickDocument != null && widget.radioWarning == null)
                   (
                     fileIcon,
@@ -346,7 +354,10 @@ class _AttachmentSheetState extends State<AttachmentSheet>
               final minWidth = MediaQuery.textScalerOf(context).scale(12) > 15
                   ? 96.0
                   : 64.0;
-              final cols = (box.maxWidth / minWidth).floor().clamp(1, n);
+              final capacity = (box.maxWidth / minWidth).floor().clamp(1, n);
+              final cols = n == 6 && capacity >= 3 && capacity < 6
+                  ? 3
+                  : capacity;
               return Wrap(
                 alignment: WrapAlignment.center,
                 runSpacing: 10,

@@ -203,6 +203,8 @@ class DirectCall {
         }
       case 'viaTurn':
         if (data is! bool) return false;
+      case 'videoStats':
+        if (!connected || data is! Map) return false;
       case 'uploadLimited':
         if (!connected || data is! bool) return false;
       case 'frame':

@@ -655,6 +655,8 @@ class CallVideo {
     if (!_closed) {
       update({
         'cameraOn': false,
+        'videoStats': null,
+        'uploadLimited': false,
         'cameraPending': false,
         'videoProblem': problem,
       });
