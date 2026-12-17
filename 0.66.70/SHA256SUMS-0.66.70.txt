@@ -1,0 +1,3 @@
+7f98dc6e9d4069e53525569ce14c9f7ebb6ceb3d17b1c4f2c4090a98d64ba214  Messenger-v0.66.70-arm64-v8a.apk
+cc5a480b60a115a51d0c49223eecfbac6f25e09a88b202879b48b2458470b635  Messenger-0.66.70-surse.zip
+8e4cae85dd9cf375a5fb865e6bb8d0bd19fa8f4e519f8fb5cdbbff3725bbd425  VERSIUNE-0.66.70.md
