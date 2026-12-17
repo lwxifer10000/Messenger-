@@ -1,18 +1,24 @@
-# Messenger 0.66.76
+# Messenger 0.66.77
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.76) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.77) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.76/Messenger-v0.66.76-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.76.md) · [Verificări și limite](AUDIT-0.66.76.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.77/Messenger-v0.66.77-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.77.md) · [Verificări și limite](AUDIT-0.66.77.md)
 
-## Messenger fără SMS, MMS, agendă sau apeluri prin SIM
+## Interfață și confidențialitate
 
-**Înainte de actualizare**, dacă Messenger este aplicația SMS implicită, alege altă aplicație în **Setările Android → Aplicații → Aplicații prestabilite → Aplicație SMS**. Copiază întâi în loc sigur ciornele sau atașamentele MMS pe care le ai doar în vechea interfață. Denumirile meniurilor pot diferi între telefoane.
+**Înainte de actualizare**, salvează separat orice ciornă, copie de mesaj prin operator sau atașament MMS pe care vrei să îl păstrezi din vechiul modul. Instalarea și prima deschidere elimină definitiv aceste date private din Messenger. Mesajele din Android, agenda și copiile de siguranță externe rămân intacte. Dacă folosești încă o versiune veche ca aplicație SMS implicită, alege mai întâi alta în setările Android.
 
-Messenger 0.66.76 elimină accesul la agenda Android, asocierea numerelor cu profilurile, trimiterea și primirea SMS/MMS și opțiunile de apel prin SIM. Apelurile audio și video rămân în Messenger. Poți folosi în continuare datele mobile, Wi-Fi, Bluetooth, Meshtastic și SimpleX XFTP pentru funcțiile compatibile.
+Messenger folosește acum fontul de sistem Android, cu dimensiuni și grosimi inspirate de Signal. Mesajele consecutive ale aceluiași expeditor se grupează vizual. Butoanele, câmpurile, panourile și meniurile au contururi mai discrete și păstrează culorile personalizate.
+
+Cheile și identificatorii din indexul local sunt protejați la actualizare. Previzualizările externe pentru linkurile YouTube și TikTok sunt oprite implicit. Alegerile explicite anterioare se păstrează. Apelurile directe pot dezvălui adresa ta IP persoanei cu care vorbești. La configurarea unui releu TURN nou, Messenger selectează automat **Folosește doar TURN**.
+
+[Conversație în tema închisă](docs/messenger-0.66.77-dark.png) · [Setări în tema deschisă](docs/messenger-0.66.77-light.png)
+
+Capturile provin din interfața Flutter și conțin date fictive.
 
 ## Fișiere offline prin SimpleX XFTP
 
@@ -78,7 +84,7 @@ Formele vectoriale pentru trimitere, preluare și livrare provin din [Signal And
 ## Videoclipuri și apeluri
 
 - Messenger solicită 60 FPS la 720p când camera permite acest ritm în modul Android normal. Fluxul se poate adapta la 45 sau 30 FPS. Atinge indicatorul din apel pentru ritmul camerei, limita de captură și detalii despre flux.
-- Videoclipurile primite au previzualizări automate. Pentru linkuri YouTube și TikTok, furnizorii externi pot vedea IP-ul la încărcare. Poți opri această funcție în **Setări → Securitate → Previzualizări video automate**.
+- Clipurile atașate au miniaturi locale. Pentru linkuri YouTube și TikTok, furnizorii externi pot vedea IP-ul la încărcare. Poți activa miniaturile externe în **Setări → Securitate → Previzualizări video automate**.
 - Atinge clipul ca să îl pornești în Messenger. TikTok primește comanda de pornire cu sunet și repetare. Pentru YouTube, aplicația solicită interfața și subtitrările în română. Calitatea este gestionată de YouTube.
 - În conversațiile individuale, **+ → Galerie** acceptă clipuri de până la 2 GB. Pentru transferurile mari, miniatura apare după ce destinatarul a acceptat și salvat clipul.
 
@@ -101,13 +107,13 @@ Pe Wi-Fi local, apasă camera când dorești să pornești video. Dacă motorul 
 
 În **Apeluri WebRTC**, poți alege **Testează STUN** pentru a verifica dacă WebRTC a obținut o adresă externă prin Cloudflare. Testul nu apelează contactul. Un rezultat pozitiv nu garantează stabilirea apelului.
 
-Pe unele rețele mobile, conexiunea directă poate eșua. În acest caz, configurează **Releu TURN opțional** cu datele de la furnizor. Alege **Testează releul TURN** și verifică dacă acesta alocă o adresă. Aplicația acceptă TURN prin TLS și, la alegerea utilizatorului, prin UDP și TCP. APK-ul nu include acces la un serviciu TURN. Poți alege și modul **Folosește doar TURN** pentru apelurile prin internet.
+Pe unele rețele mobile, conexiunea directă poate eșua. În acest caz, configurează **Releu TURN opțional** cu datele de la furnizor. Alege **Testează releul TURN** și verifică dacă acesta alocă o adresă. Aplicația acceptă TURN prin TLS și, la alegerea utilizatorului, prin UDP și TCP. APK-ul nu include acces la un serviciu TURN. La configurarea unui releu nou, opțiunea **Folosește doar TURN** este bifată inițial. În acest mod, furnizorul TURN poate vedea IP-ul tău. Dacă releul devine indisponibil, apelul prin internet nu trece automat la o conexiune directă.
 
 Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează ritmul în funcție de cameră, procesor și conexiune. Vocea are prioritate când banda disponibilă scade.
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.76.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.77.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -413,7 +419,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pachetul 0.66.76 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetul 0.66.77 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

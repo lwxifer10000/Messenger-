@@ -204,6 +204,21 @@ void main() {
     expect(find.text(t('rtcDirectHint')), findsOneWidget);
     expect(tester.widget<RSwitch>(find.byType(RSwitch).last).value, true);
     expect(find.byType(EditableText), findsNothing);
+    final external = find.byWidgetPredicate(
+      (w) => w is RSwitch && w.label == t('rtcExternal'),
+    );
+    await tester.ensureVisible(external);
+    await tester.tap(external);
+    await tester.pumpAndSettle();
+    final only = find.byWidgetPredicate(
+      (w) => w is RSwitch && w.label == t('rtcTurn'),
+    );
+    expect(tester.widget<RSwitch>(only).value, isTrue);
+    expect(find.text(t('rtcStun')), findsNothing);
+    expect(find.text(t('rtcPrivacyHint')), findsOneWidget);
+    await tester.ensureVisible(external);
+    await tester.tap(external);
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text(t('mobileOn')));
     await tester.tap(find.text(t('mobileOn')));
     await tester.pumpAndSettle();

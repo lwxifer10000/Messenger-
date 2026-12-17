@@ -814,6 +814,49 @@ abstract class _Base {
     fire(mesh.setHello(b64(me.card), state.settings.hidden));
   }
 
+  // Run before message recovery. The marker is part of the encrypted profile,
+  // so restoring an older backup will also clean the incoming history.
+  Future<void> _retireCarrierCopies() async {
+    if (await db.get('kv', 'privacy77') == true) return;
+    final retired = <String, Set<String>>{};
+    final keys = await db.keysByPrefix('messages', '');
+    for (var start = 0; start < keys.length; start += 32) {
+      final batch = keys.getRange(start, (start + 32).clamp(0, keys.length));
+      await Future.wait(batch.map((key) async {
+        final row = await db.get('messages', key);
+        if (row is! Map || row['id'] != key || !Db.retiredCopy(row)) return;
+        final chat = row['chatId'];
+        (retired[chat is String ? chat : ''] ??= <String>{}).add(key);
+      }));
+    }
+    for (final entry in retired.entries) {
+      // Remove references first. If interrupted, the original is still there
+      // to trigger the same cleanup next time. Never send a recall to peers.
+      final remaining = (await db.msgs(entry.key))
+        ..removeWhere((row) => entry.value.contains(row['id']));
+      for (final row in remaining) {
+        final reply = row['re'];
+        if (reply is Map && entry.value.contains(reply['mid'])) {
+          row.remove('re');
+          await db.putMsg(row);
+        }
+      }
+      final chat = chatOf(entry.key);
+      if (chat != null) {
+        final last = remaining.lastOrNull;
+        final att = last?['att'];
+        chat.lastText = last?['text'] as String? ?? '';
+        chat.lastKind = att is Map ? att['kind'] as String? : null;
+        chat.lastTs = (last?['ts'] as num?)?.toInt() ?? 0;
+        await persistChat(chat);
+      }
+      for (final id in entry.value) {
+        await db.delMsg(id);
+      }
+    }
+    await db.put('kv', 'privacy77', true);
+  }
+
   Future<void> init() async {
     if (_delivery.closed) _delivery = _DeliveryQueue();
     mobile = MobileFallback._(this, mobileFactory);
@@ -851,6 +894,7 @@ abstract class _Base {
       await persistContact(peer);
     }
     state.chats = [for (final (_, v) in await db.all('chats')) v];
+    await _retireCarrierCopies();
     state.chats.sort((a, b) => b.lastTs.compareTo(a.lastTs));
     final p = await db.get('kv', 'pending');
     pending = p is Map

@@ -75,9 +75,9 @@ class CallButton extends StatelessWidget {
     final background = switch (symbol) {
       CallSymbol.hangUp => const Color(0xffed554f),
       CallSymbol.answer => const Color(0xff23b85b),
-      _ when highlighted => const Color(0xffdce5f9),
+      _ when highlighted => const Color(0xffedf1ff),
       _ when floating => const Color(0xc920222b),
-      _ => const Color(0xff414659),
+      _ => const Color(0xff353845),
     };
     final foreground = highlighted
         ? const Color(0xff151d2c)

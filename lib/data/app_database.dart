@@ -214,10 +214,15 @@ class Db {
     });
   }
 
+  static bool retiredCopy(Map m) =>
+      m['from'] == 'me' &&
+      (const {'sms', 'mms'}.contains(m['deliveryRoute']) ||
+          const {'smsSubmitted', 'smsUnknown'}.contains(m['status']));
+
   static bool isPendingMessage(Map m) =>
       m['from'] == 'me' &&
       m['unsent'] != true &&
-      m['deliveryRoute'] != 'sms' &&
+      !retiredCopy(m) &&
       m['manualRetryOnly'] != true &&
       const {
         'encrypting',

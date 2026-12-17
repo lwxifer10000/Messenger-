@@ -210,7 +210,7 @@ extension type Settings(ObsMap m) implements ObsMap {
   bool get backgroundRelay => m['backgroundRelay'] == true;
   set backgroundRelay(bool v) => m['backgroundRelay'] = v;
   bool get readReceipts => m['readReceipts'] == true;
-  bool get autoVideoPreview => m['autoVideoPreview'] != false;
+  bool get autoVideoPreview => m['autoVideoPreview'] == true;
   bool get appLock => m['appLock'] == true;
   set appLock(bool? v) => m.put('appLock', v);
   bool get dev => m['dev'] == true;

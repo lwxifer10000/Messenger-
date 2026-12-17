@@ -1846,7 +1846,7 @@ class _Select extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: kFieldPadX),
         decoration: BoxDecoration(
           color: c.surface,
-          border: Border.all(color: c.border, width: kBorderWidth),
+          border: c.outline,
           borderRadius: BorderRadius.circular(kRadiusField),
         ),
         child: Row(

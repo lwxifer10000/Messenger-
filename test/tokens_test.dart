@@ -8,26 +8,46 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   test('dark and light hex values match the spec', () {
     final d = RipploColors.resolve(light: false);
-    expect(d.bg, hexColor('#0b0b0c'));
-    expect(d.surface, hexColor('#161617'));
-    expect(d.surface2, hexColor('#1f1f21'));
-    expect(d.border, hexColor('#2a2a2d'));
-    expect(d.text, hexColor('#f2f2f3'));
-    expect(d.text2, hexColor('#a1a1a6'));
+    expect(d.bg, hexColor('#1b1c20'));
+    expect(d.surface, hexColor('#26282f'));
+    expect(d.surface2, hexColor('#33353c'));
+    expect(d.border, hexColor('#41434b'));
+    expect(d.text, hexColor('#f4f4f6'));
+    expect(d.text2, hexColor('#b9bac3'));
     expect(d.warn, hexColor('#f5b544'));
     expect(d.danger, hexColor('#ef5350'));
     expect(d.ok, hexColor('#3ecf8e'));
     expect(d.accent, hexColor('#4f9cf9'));
     final l = RipploColors.resolve(light: true);
     expect(l.bg, hexColor('#ffffff'));
-    expect(l.surface, hexColor('#f4f4f6'));
-    expect(l.surface2, hexColor('#ebebef'));
-    expect(l.border, hexColor('#e2e2e7'));
+    expect(l.surface, hexColor('#f5f6fa'));
+    expect(l.surface2, hexColor('#e9ebf2'));
+    expect(l.border, hexColor('#dfe1e9'));
     expect(l.text, hexColor('#111114'));
     expect(l.text2, hexColor('#6b6b73'));
     expect(l.warn, hexColor('#b7791f'));
     expect(l.danger, hexColor('#d32f2f'));
     expect(l.ok, hexColor('#1f9d63'));
+  });
+
+  test('Android text and action contrast match the composer', () {
+    for (final light in [true, false]) {
+      final c = RipploColors.resolve(light: light);
+      expect(c.action, hexColor('#315cf5'));
+      expect(c.onAction, kOnAccentWhite);
+      expect(
+        1.05 / (accentLuminance(c.action) + .05),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(buildTheme(c).textTheme.bodyMedium!.fontFamily, 'sans-serif');
+      expect(RipploText.chatBody.fontSize, 16);
+      expect(RipploText.chatBody.height, 22 / 16);
+      final custom = RipploColors.resolve(
+        light: light,
+        accent: hexColor('#1e3a8a'),
+      );
+      expect(custom.action, custom.accent);
+    }
   });
 
   test('derived colours', () {

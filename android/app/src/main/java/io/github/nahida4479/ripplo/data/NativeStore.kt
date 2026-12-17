@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.data
 
+import io.github.nahida4479.ripplo.mesh.Shared
 import android.content.Context
 import android.database.Cursor
 import android.database.DatabaseUtils
@@ -8,11 +9,13 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 
-class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.applicationContext, name, null, 1) {
+class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.applicationContext, name, null, 2) {
+    private val privateIndex = PrivateIndex(Shared.metadataKey(ctx))
+
     companion object {
         private const val CHUNK = 262144
-        private const val COLS = "key, length(value), substr(value, 1, $CHUNK), idx"
-        private const val INSERT = "INSERT OR REPLACE INTO rows (store, key, idx, value) VALUES (?, ?, ?, ?)"
+        private const val COLS = "key, length(value), substr(value, 1, $CHUNK), idx, meta"
+        private const val INSERT = "INSERT OR REPLACE INTO rows (store, key, idx, value, meta) VALUES (?, ?, ?, ?, ?)"
     }
 
     fun interface RowSink {
@@ -26,23 +29,64 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
         setWriteAheadLoggingEnabled(true)
     }
 
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.rawQuery("PRAGMA secure_delete=ON", null).use { it.moveToFirst() }
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE rows (store TEXT NOT NULL, key TEXT NOT NULL, idx TEXT, value BLOB NOT NULL, PRIMARY KEY (store, key))")
+        db.execSQL("CREATE TABLE rows (store TEXT NOT NULL, key TEXT NOT NULL, idx TEXT, value BLOB NOT NULL, meta BLOB NOT NULL, PRIMARY KEY (store, key))")
         db.execSQL("CREATE INDEX rows_idx ON rows (store, idx)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion >= 2) return
+        // SQLiteOpenHelper wraps the whole migration in one transaction. Never
+        // materialize the value column or mutate a still-open selection.
+        db.execSQL("ALTER TABLE rows ADD COLUMN meta BLOB")
+        var cursor = 0L
+        while (true) {
+            val batch = mutableListOf<Array<Any?>>()
+            db.rawQuery("SELECT rowid,store,key,idx FROM rows WHERE rowid > ? ORDER BY rowid LIMIT 256",
+                arrayOf(cursor.toString())).use { c ->
+                while (c.moveToNext()) {
+                    cursor = c.getLong(0)
+                    val store = c.getString(1)
+                    val key = c.getString(2)
+                    val idx = c.getString(3)
+                    val id = privateIndex.key(store, key)
+                    val group = privateIndex.index(store, idx)
+                    batch.add(arrayOf(id, group, privateIndex.seal(store, id, group, key, idx), cursor))
+                }
+            }
+            if (batch.isEmpty()) break
+            for (args in batch) db.execSQL("UPDATE rows SET key=?, idx=?, meta=? WHERE rowid=?", args)
+        }
+    }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        // Never interpret an unavailable/wrong wrapping key as an empty profile.
+        db.rawQuery("SELECT store,key,idx,meta FROM rows LIMIT 1", null).use { c ->
+            if (c.moveToFirst()) privateIndex.open(c.getString(0), c.getString(1), c.getString(2), c.getBlob(3))
+        }
+    }
+
+    private fun write(db: SQLiteDatabase, store: String, key: String, idx: String?, value: ByteArray) {
+        val id = privateIndex.key(store, key)
+        val group = privateIndex.index(store, idx)
+        db.execSQL(INSERT, arrayOf(store, id, group, value, privateIndex.seal(store, id, group, key, idx)))
     }
 
     fun put(store: String, key: String, idx: String?, value: ByteArray) {
-        writableDatabase.execSQL(INSERT, arrayOf(store, key, idx, value))
+        write(writableDatabase, store, key, idx, value)
     }
 
     fun putMany(rows: List<Array<String?>>): Int {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            for (r in rows) db.execSQL(INSERT, arrayOf(r[0], r[1], r[2], Base64.decode(r[3]!!, Base64.NO_WRAP)))
+            for (r in rows) write(db, r[0]!!, r[1]!!, r[2], Base64.decode(r[3]!!, Base64.NO_WRAP))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -51,7 +95,7 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
     }
 
     fun del(store: String, key: String) {
-        writableDatabase.execSQL("DELETE FROM rows WHERE store = ? AND key = ?", arrayOf(store, key))
+        writableDatabase.execSQL("DELETE FROM rows WHERE store = ? AND key = ?", arrayOf(store, privateIndex.key(store, key)))
     }
 
     private fun value(db: SQLiteDatabase, store: String, key: String, c: Cursor): ByteArray {
@@ -79,35 +123,38 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
 
     fun get(store: String, key: String): String? {
         val db = readableDatabase
-        return db.rawQuery("SELECT $COLS FROM rows WHERE store = ? AND key = ?", arrayOf(store, key)).use { c ->
-            if (c.moveToFirst()) text(value(db, store, key, c)) else null
+        return db.rawQuery("SELECT $COLS FROM rows WHERE store = ? AND key = ?", arrayOf(store, privateIndex.key(store, key))).use { c ->
+            if (c.moveToFirst()) text(value(db, store, c.getString(0), c)) else null
         }
     }
 
     fun keys(store: String, prefix: String?): List<String> {
         val out = ArrayList<String>()
         val db = readableDatabase
-        var sql = "SELECT key FROM rows WHERE store = ?"
-        var args = arrayOf(store)
-        if (!prefix.isNullOrEmpty()) {
-            sql += " AND key >= ? AND key < ?"
-            args = arrayOf(store, "$prefix/", "${prefix}0")
+        db.rawQuery("SELECT key,idx,meta FROM rows WHERE store = ?", arrayOf(store)).use { c ->
+            while (c.moveToNext()) {
+                val key = privateIndex.open(store, c.getString(0), c.getString(1), c.getBlob(2)).first
+                if (prefix.isNullOrEmpty() || key.startsWith("$prefix/")) out.add(key)
+            }
         }
-        db.rawQuery("$sql ORDER BY key", args).use { c ->
-            while (c.moveToNext()) out.add(c.getString(0))
-        }
+        out.sort()
         return out
     }
 
     fun all(store: String): List<Row> = query("store = ?", arrayOf(store), store)
 
-    fun byIdx(store: String, idx: String): List<Row> = query("store = ? AND idx = ?", arrayOf(store, idx), store)
+    fun byIdx(store: String, idx: String): List<Row> = query("store = ? AND idx = ?", arrayOf(store, privateIndex.index(store, idx)!!), store)
 
     private fun query(where: String, args: Array<String>, store: String): List<Row> {
         val out = ArrayList<Row>()
         val db = readableDatabase
-        db.rawQuery("SELECT $COLS FROM rows WHERE $where ORDER BY key", args).use { c ->
-            while (c.moveToNext()) out.add(Row(c.getString(0), text(value(db, store, c.getString(0), c))))
+        db.rawQuery("SELECT $COLS FROM rows WHERE $where", args).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(0)
+                val key = privateIndex.open(store, id, c.getString(3), c.getBlob(4)).first
+                out.add(Row(key, text(value(db, store, id, c))))
+            }
+            out.sortBy { it.key }
         }
         return out
     }
@@ -119,9 +166,10 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
         val db = readableDatabase
         db.rawQuery("SELECT $COLS, store FROM rows ORDER BY store, key", null).use { c ->
             while (c.moveToNext()) {
-                val store = c.getString(4)
-                val key = c.getString(0)
-                sink.row(store, key, if (c.isNull(3)) null else c.getString(3), value(db, store, key, c))
+                val store = c.getString(5)
+                val id = c.getString(0)
+                val (key, idx) = privateIndex.open(store, id, c.getString(3), c.getBlob(4))
+                sink.row(store, key, idx, value(db, store, id, c))
             }
         }
     }
@@ -132,7 +180,7 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
         db.beginTransaction()
         try {
             db.execSQL("DELETE FROM rows")
-            src.forEachRow { s, k, i, v -> db.execSQL(INSERT, arrayOf(s, k, i, v)) }
+            src.forEachRow { s, k, i, v -> write(db, s, k, i, v) }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

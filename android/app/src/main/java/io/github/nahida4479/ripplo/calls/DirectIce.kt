@@ -125,7 +125,6 @@ internal object DirectIce {
     // Wait for gathering and send a single authenticated description. Never
     // copy a public default candidate into a LAN-only SDP connection line.
     fun description(raw: String, policy: IcePolicy, media: Boolean, inbound: Boolean): String {
-        val lan = policy.lan
         require(raw.length in 1..32768 && raw.startsWith("v=0") && '\u0000' !in raw)
         var hosts = 0
         val tracks = mutableListOf<String>()
@@ -138,7 +137,9 @@ internal object DirectIce {
                     if (ok) {
                         hosts++
                         val canonical = line.trimEnd().replace(Regex(""" +"""), " ")
-                        if (policy.relayOnly && !inbound) canonical.replace(Regex(""" (?:raddr|rport) [^ ]+"""), "") else canonical
+                        if (inbound) canonical else canonical.replace(
+                            Regex(""" (?i:raddr|rport|network-id|network-cost) [^ ]+"""), ""
+                        )
                     } else null
                 }
                 line.startsWith("a=remote-candidates:", true) -> null
@@ -146,8 +147,10 @@ internal object DirectIce {
                     tracks += line.substringBefore(' ')
                     line
                 }
-                !inbound && (lan || policy.relayOnly) && line.startsWith("c=IN ") -> "c=IN IP4 0.0.0.0"
-                !inbound && (lan || policy.relayOnly) && line.startsWith("a=rtcp:") -> "a=rtcp:9 IN IP4 0.0.0.0"
+                !inbound && line.startsWith("o=") ->
+                    line.replace(Regex(""" IN IP[46] [^ ]+$"""), " IN IP4 127.0.0.1")
+                !inbound && line.startsWith("c=IN ") -> "c=IN IP4 0.0.0.0"
+                !inbound && line.startsWith("a=rtcp:") -> "a=rtcp:9 IN IP4 0.0.0.0"
                 else -> line
             }
         }.toList()

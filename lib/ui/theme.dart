@@ -88,9 +88,25 @@ class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
 }
 
 ThemeData buildTheme(RipploColors c) {
-  final base = RipploText.body.copyWith(color: c.text);
+  final family = debugFontFamily ?? 'sans-serif';
+  final base = RipploText.body.copyWith(fontFamily: family, color: c.text);
+  final title = base.copyWith(
+    fontSize: 18,
+    height: 24 / 18,
+    fontWeight: FontWeight.w500,
+  );
+  final label = base.copyWith(fontWeight: FontWeight.w500);
   return ThemeData(
     useMaterial3: true,
+    fontFamily: family,
+    fontFamilyFallback: const ['Roboto'],
+    popupMenuTheme: PopupMenuThemeData(
+      color: c.surface,
+      elevation: 3,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(kRadiusCard),
+      ),
+    ),
     brightness: c.light ? Brightness.light : Brightness.dark,
     scaffoldBackgroundColor: c.bg,
     canvasColor: c.bg,
@@ -99,8 +115,8 @@ ThemeData buildTheme(RipploColors c) {
     hoverColor: const Color(0x00000000),
     colorScheme: ColorScheme(
       brightness: c.light ? Brightness.light : Brightness.dark,
-      primary: c.accent,
-      onPrimary: c.onAccent,
+      primary: c.action,
+      onPrimary: c.onAction,
       secondary: c.accent,
       onSecondary: c.onAccent,
       error: c.danger,
@@ -112,11 +128,12 @@ ThemeData buildTheme(RipploColors c) {
       bodyLarge: base,
       bodyMedium: base,
       bodySmall: base,
-      labelLarge: base,
-      labelMedium: base,
-      labelSmall: base,
-      titleMedium: base,
-      titleSmall: base,
+      labelLarge: label,
+      labelMedium: label,
+      labelSmall: label,
+      titleLarge: title,
+      titleMedium: title,
+      titleSmall: label,
     ),
     extensions: [c],
   );

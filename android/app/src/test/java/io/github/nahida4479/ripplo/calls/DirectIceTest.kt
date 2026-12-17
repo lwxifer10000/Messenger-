@@ -49,6 +49,15 @@ class DirectIceTest {
         refuses { DirectIce.description(header + file + mobile, IcePolicy(true), false, false) }
     }
 
+    @Test fun internetStripsUnnecessaryAddressHints() {
+        val raw = header.replace("127.0.0.1", "10.0.0.21") + file +
+            "c=IN IP4 10.0.0.21\r\na=rtcp:4500 IN IP4 10.0.0.21\r\n" +
+            mobile.replace("host", "srflx") + " RADDR 10.0.0.21 rport 4500 network-id 2 network-cost 900\r\n"
+        val out = DirectIce.description(raw, IcePolicy(false, stun = true), false, false)
+        assertTrue(out.contains("typ srflx"))
+        assertFalse(out.contains("10.0.0.21") || out.contains("4500") || out.contains("network-"))
+    }
+
     @Test fun internetStunAndTurnRemainOptionalAndScoped() {
         val public = mobile.replace("host", "srflx") + " raddr 10.1.1.6 rport 50000"
         val relay = mobile.replace("host", "relay") + " raddr 10.1.1.7 rport 51000"
@@ -58,7 +67,10 @@ class DirectIceTest {
         assertFalse(stun.contains("typ relay"))
         val turn = IcePolicy(false, true, "turn.example:5349", "alice", "hidden")
         assertFalse(turn.toString().contains("hidden"))
-        assertEquals(raw, DirectIce.description(raw, turn, false, false))
+        val filtered = DirectIce.description(raw, turn, false, false)
+        assertTrue(filtered.contains("typ relay") && filtered.contains("typ srflx") && filtered.contains(wifi))
+        assertFalse(filtered.contains("raddr") || filtered.contains("rport") || filtered.contains("10.1.1."))
+        assertEquals(filtered, DirectIce.description(filtered, turn, false, true))
         val forced = turn.copy(stun = false, relayOnly = true)
         val out = DirectIce.description(raw, forced, false, false)
         assertTrue(out.contains("typ relay"))

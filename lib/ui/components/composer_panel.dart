@@ -54,8 +54,7 @@ class _GlyphPainter extends CustomPainter {
       old.icon != icon || old.color != color;
 }
 
-Color composerAccent(RipploColors c) =>
-    c.accent == RipploColors.defaultAccent ? const Color(0xff315cf5) : c.accent;
+Color composerAccent(RipploColors c) => c.action;
 
 class ComposerButton extends StatelessWidget {
   const ComposerButton(

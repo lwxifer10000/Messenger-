@@ -150,7 +150,7 @@ class _FindField extends StatelessWidget {
       alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
         color: c.surface,
-        border: Border.all(color: c.border, width: kBorderWidth),
+        border: c.outline,
         borderRadius: BorderRadius.circular(kRadiusField),
       ),
       child: Material(

@@ -1,6 +1,6 @@
 package io.github.nahida4479.ripplo.update
 
-import android.app.NotificationManager
+import io.github.nahida4479.ripplo.data.LegacyCleanup
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -11,20 +11,9 @@ class UpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context?, intent: Intent?) {
         if (Intent.ACTION_MY_PACKAGE_REPLACED != intent!!.action) return
         if (UpdateEngine.autoEnabled(ctx!!)) UpdateJobService.schedule(ctx)
-        // Old notification channels survive an APK upgrade. Retire only
-        // those created by the removed inbox, never the system message store.
-        runCatching {
-            val manager = ctx.getSystemService(NotificationManager::class.java) ?: return@runCatching
-            for (channel in manager.notificationChannels) {
-                if (channel.id == "messenger.sms" || channel.id.startsWith("messenger.sms.")) {
-                    manager.deleteNotificationChannel(channel.id)
-                }
-            }
-        }
-        // Discard the old address-book preferences and number indexes only.
-        // Leave the user's messages and drafts alone.
-        for (name in listOf("sms-contacts", "sms-folders", "sms-recent", "sms-results", "sms-warnings")) {
-            runCatching { ctx.deleteSharedPreferences(name) }
+        val pending = goAsync()
+        kotlin.concurrent.thread(name = "legacy-cleanup") {
+            try { LegacyCleanup.retire(ctx.applicationContext) } finally { pending.finish() }
         }
         Notifier.updated(ctx)
         try {

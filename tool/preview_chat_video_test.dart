@@ -22,6 +22,7 @@ void main() {
     final s = sc.state
       ..devCrypto = false
       ..insecureStorage = false;
+    s.settings['autoVideoPreview'] = true;
     final id = sc.id!;
     final loads = <String>[];
     final pool = VideoPreviewPool((link) async {

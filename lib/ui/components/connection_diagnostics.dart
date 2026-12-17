@@ -211,8 +211,7 @@ class _ConnectionDiagnosticsState extends State<ConnectionDiagnostics> {
                 c.surface,
               ],
             ),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: c.accent.withValues(alpha: .18)),
+            borderRadius: BorderRadius.circular(kRadiusCard),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -733,14 +733,8 @@ class ChatViewState extends State<ChatView> {
 
   String subLine() {
     if (isGroup) return t('members', {'n': (chat?.members?.length ?? 0) + 1});
-    final c = contact;
-    final ok = c != null && c.verification != 'none';
-    final route = routeLine();
-    // Keep longer connection names readable in the narrow header.
-    if (ok && (canShowCallRoutes || (route != null && route.length > 8))) {
-      return '${t('verified')} · ${route ?? t('outOfRange')}';
-    }
-    return '${ok ? '✓ ${t('verified')}' : '⚠ ${t('notVerified')}'} · ${route ?? t('outOfRange')}';
+    final label = t(banner == null && contact != null ? 'verified' : 'notVerified');
+    return '$label · ${routeLine() ?? t('outOfRange')}';
   }
 
   String? get banner {
@@ -1689,10 +1683,27 @@ class ChatViewState extends State<ChatView> {
                     1,
                     Text(
                       name,
-                      style: _s(context, 15, c.text, w: FontWeight.w700),
+                      style: _s(context, 18, c.text, w: FontWeight.w500, h: 24 / 18),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  Text(subLine(), style: _s(context, 12, c.text2, h: 1.75)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!isGroup) ...[
+                        Lucide(
+                          banner == null && contact != null
+                              ? LucideIcons.shieldCheck
+                              : LucideIcons.shieldAlert,
+                          size: 14,
+                          color: banner == 'red' ? c.danger : c.text2,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Flexible(child: Text(subLine(), style: _s(context, 12, c.text2))),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -1900,36 +1911,9 @@ class ChatViewState extends State<ChatView> {
   }
 
   Widget _dayChip(BuildContext context, RipploColors c, int ts) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: SizedBox(
-      height: 21,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned(
-            top: 1.5,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Container(
-                height: 20,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: c.surface2,
-                  borderRadius: BorderRadius.circular(kRadiusPill),
-                ),
-                child: Center(
-                  widthFactor: 1,
-                  child: _u(
-                    1,
-                    Text(dayLabel(ts), style: _s(context, 12, c.text2)),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Center(
+      child: Text(dayLabel(ts), style: _s(context, 13, c.text2)),
     ),
   );
 
@@ -1981,7 +1965,14 @@ class ChatViewState extends State<ChatView> {
               ),
             );
           } else {
-            items.add(_msg(context, c, m, bc.maxWidth * .78));
+            bool adjacent(Msg other) =>
+                other.from == m.from &&
+                (m.ts - other.ts).abs() <= const Duration(minutes: 5).inMilliseconds &&
+                _sameDay(m.ts, other.ts);
+            items.add(_msg(context, c, m, bc.maxWidth * .84,
+              above: i > start && adjacent(list[i - 1]),
+              belowSame: i + 1 < list.length && adjacent(list[i + 1]),
+            ));
           }
         }
         if (typers.isNotEmpty) items.add(_typing(context, c));
@@ -2041,17 +2032,14 @@ class ChatViewState extends State<ChatView> {
     ),
   );
 
-  Widget _msg(BuildContext context, RipploColors c, Msg m, double maxW) {
+  Widget _msg(BuildContext context, RipploColors c, Msg m, double maxW, {required bool above, required bool belowSame}) {
     final out = m.from == 'me';
-    final fg = out ? c.onAccent : c.text;
+    final fg = out ? c.onAction : c.text;
     final swipeHere = offsetId == m.id && offsetX != 0;
     final restHere = offsetId == m.id && offsetRest;
     final status = m.status;
     final Widget? below;
-    if (out && m.externalCopy) {
-      below = Padding(padding:const EdgeInsets.symmetric(horizontal:4,vertical:3),
-        child: Text(t('archivedCopy'), style: _s(context, 11, c.text2)));
-    } else if (out && m.awaitingRelay) {
+    if (out && m.awaitingRelay) {
       below = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
         child: Text(statusLabel(m), style: _s(context, 11, c.text2)),
@@ -2147,19 +2135,21 @@ class ChatViewState extends State<ChatView> {
     } else {
       below = null;
     }
+    const end = Radius.circular(18);
+    const joined = Radius.circular(5);
     final radius = BorderRadius.only(
-      topLeft: const Radius.circular(16),
-      topRight: const Radius.circular(16),
-      bottomLeft: Radius.circular(out ? 16 : 6),
-      bottomRight: Radius.circular(out ? 6 : 16),
+      topLeft: !out && above ? joined : end,
+      topRight: out && above ? joined : end,
+      bottomLeft: !out && belowSame ? joined : end,
+      bottomRight: out && belowSame ? joined : end,
     );
     Widget bubble = _SnapBox(
-      color: out ? c.accent : c.surface2,
+      color: out ? c.action : c.surface2,
       radius: radius,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         child: DefaultTextStyle(
-          style: _s(context, 15, fg),
+          style: rs(context, RipploText.chatBody, fg),
           child: IntrinsicWidth(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2426,7 +2416,7 @@ class ChatViewState extends State<ChatView> {
                     child: Lucide(
                       on ? LucideIcons.pause : LucideIcons.play,
                       size: 18,
-                      color: out ? c.accent : c.surface2,
+                      color: out ? c.action : c.surface2,
                     ),
                   ),
                 ),
@@ -2507,7 +2497,7 @@ class ChatViewState extends State<ChatView> {
     kids.add(
       _Trail(
         span: !linked && txt != null && txt.isNotEmpty
-            ? TextSpan(text: txt, style: _s(context, 15, fg))
+            ? TextSpan(text: txt, style: rs(context, RipploText.chatBody, fg))
             : null,
         meta: _meta(context, m, fg),
       ),
@@ -2556,7 +2546,7 @@ class ChatViewState extends State<ChatView> {
         decoration: BoxDecoration(
           color: c.surface,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: c.border, width: kBorderWidth),
+          border: c.outline,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,

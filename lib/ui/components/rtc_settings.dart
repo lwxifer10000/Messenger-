@@ -43,7 +43,9 @@ class _RtcSettingsState extends State<RtcSettings> {
   late final user = TextEditingController(text: widget.initial?.user);
   late final password = TextEditingController(text: widget.initial?.password);
   late bool turn = widget.initial?.server.isNotEmpty ?? false;
-  late bool relayOnly = widget.initial?.relayOnly ?? false;
+  late bool relayOnly = widget.initial?.server.isNotEmpty == true
+      ? widget.initial!.relayOnly
+      : true;
   late bool stun = widget.initial?.stun ?? true;
   late bool wifiHandover =
       widget.initial?.wifiHandover ?? RtcOptions.defaultWifiHandover;
@@ -223,6 +225,7 @@ class _RtcSettingsState extends State<RtcSettings> {
               ),
             ],
           ),
+          RHint(t('rtcPrivacyHint')),
           RField(
             controller: host,
             enabled: !busy,

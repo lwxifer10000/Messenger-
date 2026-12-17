@@ -65,13 +65,16 @@ internal object Shared {
     }
 
     @Throws(Exception::class)
-    private fun loadKey(ctx: Context): ByteArray {
+    @Synchronized
+    fun metadataKey(ctx: Context): ByteArray = loadKey(ctx, "index_key_v2")
+
+    private fun loadKey(ctx: Context, slot: String = "dbkey"): ByteArray {
         val sp = ctx.getSharedPreferences("ripplo_keys", Context.MODE_PRIVATE)
-        val stored = sp.getString("dbkey", null)
+        val stored = sp.getString(slot, null)
         if (stored == null) {
             val key = ByteArray(32)
             SecureRandom().nextBytes(key)
-            sp.edit().putString("dbkey", wrapDbKey(key)).commit()
+            check(sp.edit().putString(slot, wrapDbKey(key)).commit())
             return key
         }
         val blob = Base64.decode(stored, Base64.NO_WRAP)

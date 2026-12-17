@@ -14,7 +14,7 @@ export 'design_tokens.dart';
 
 TextStyle rs(BuildContext context, TextStyle base, [Color? color]) =>
     base.copyWith(
-      fontFamily: debugFontFamily,
+      fontFamily: debugFontFamily ?? base.fontFamily ?? 'sans-serif',
       color: color ?? context.rc.text,
       decoration: TextDecoration.none,
     );
@@ -468,9 +468,9 @@ class RBtn extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.rc;
     final (Color bg, Color fg) = switch (kind) {
-      RBtnKind.primary => (c.accent, c.onAccent),
+      RBtnKind.primary => (c.action, c.onAction),
       RBtnKind.ghost => (c.surface2, c.text),
-      RBtnKind.danger => (c.danger.withValues(alpha: .08), c.danger),
+      RBtnKind.danger => (c.danger.withValues(alpha: .12), c.danger),
     };
     final style = rs(context, sm ? RipploText.btnSm : RipploText.btn, fg);
     final content = Row(
@@ -507,12 +507,6 @@ class RBtn extends StatelessWidget {
           decoration: BoxDecoration(
             color: pressed ? Color.lerp(bg, c.text, .08) : bg,
             borderRadius: BorderRadius.circular(kRadiusButton),
-            border: kind == RBtnKind.danger
-                ? Border.all(
-                    color: c.danger.withValues(alpha: .22),
-                    width: kBorderWidth,
-                  )
-                : null,
           ),
           child: DefaultTextStyle(style: style, child: content),
         ),
@@ -601,12 +595,12 @@ class RBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: kBadgePadX),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: c.accent,
+        color: c.action,
         borderRadius: BorderRadius.circular(kRadiusPill),
       ),
       child: Text(
         text,
-        style: rs(context, RipploText.badge, c.onAccent),
+        style: rs(context, RipploText.badge, c.onAction),
         maxLines: 1,
       ),
     );
@@ -701,10 +695,7 @@ class RCard extends StatelessWidget implements Margined {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: c.surface,
-        border: Border.all(
-          color: borderColor ?? c.border.withValues(alpha: .74),
-          width: kBorderWidth,
-        ),
+        border: borderColor == null ? null : Border.all(color: borderColor!),
         borderRadius: BorderRadius.circular(kRadiusCard),
       ),
       child: body,
@@ -742,7 +733,7 @@ class RRow extends StatelessWidget {
             ? null
             : Border(
                 top: BorderSide(
-                  color: c.border.withValues(alpha: .65),
+                  color: c.divider,
                   width: kBorderWidth,
                 ),
               ),
@@ -831,7 +822,7 @@ class RIconFrame extends StatelessWidget {
         icon,
         size: kIconFrameGlyph,
         strokeWidth: kIconStroke,
-        color: color ?? Color.lerp(c.accent, c.text, .22),
+        color: color ?? Color.lerp(c.actionText, c.text, .17),
       ),
     );
   }
@@ -932,7 +923,7 @@ class RSeg<T> extends StatelessWidget {
                     constraints: const BoxConstraints(minHeight: kSegBtnMin),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: on ? c.accent : null,
+                      color: on ? c.action : null,
                       borderRadius: BorderRadius.circular(kRadiusPill),
                     ),
                     child: Text(
@@ -940,7 +931,7 @@ class RSeg<T> extends StatelessWidget {
                       style: rs(
                         context,
                         on ? RipploText.segOn : RipploText.seg,
-                        on ? c.onAccent : c.text2,
+                        on ? c.onAction : c.text2,
                       ),
                     ),
                   );
@@ -1066,7 +1057,7 @@ class RSwitch extends StatelessWidget {
         width: kSwitchW,
         height: kSwitchH,
         decoration: BoxDecoration(
-          color: value ? c.accent : c.surface2,
+          color: value ? c.action : Color.lerp(c.surface2, c.text2, .30),
           borderRadius: BorderRadius.circular(kRadiusPill),
         ),
         child: Stack(
@@ -1081,7 +1072,7 @@ class RSwitch extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: value ? c.onAccent : c.text2,
+                  color: value ? c.onAction : c.surface,
                 ),
               ),
             ),
@@ -1183,7 +1174,7 @@ class _RFieldState extends State<RField> {
       decoration: BoxDecoration(
         color: c.surface,
         border: Border.all(
-          color: _focused ? c.accent : c.border,
+          color: _focused ? c.actionText : c.divider,
           width: kBorderWidth,
         ),
         borderRadius: BorderRadius.circular(
@@ -1378,7 +1369,7 @@ class RTabBar extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: c.tabBg,
                   borderRadius: radius,
-                  border: Border.all(color: c.border, width: kBorderWidth),
+                  border: c.outline,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(kTabBarPad),
@@ -1399,7 +1390,7 @@ class RTabBar extends StatelessWidget {
 
   Widget _tab(BuildContext context, RipploColors c, RTabItem it) {
     final on = it.path == current;
-    final fg = on ? c.accent : c.text2;
+    final fg = on ? c.actionText : c.text2;
     return Pressable(
       radius: kRadiusPill,
       label: it.label,
@@ -1515,10 +1506,6 @@ class RSheet extends StatelessWidget {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: c.bg,
-                            border: Border.all(
-                              color: c.border,
-                              width: kBorderWidth,
-                            ),
                             borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(kRadiusSheet),
                             ),
@@ -1653,7 +1640,7 @@ class RToast extends StatelessWidget {
               ),
               decoration: BoxDecoration(
                 color: c.surface2,
-                border: Border.all(color: c.border, width: kBorderWidth),
+                border: c.outline,
                 borderRadius: BorderRadius.circular(kRadiusToast),
                 boxShadow: kToastShadow,
               ),

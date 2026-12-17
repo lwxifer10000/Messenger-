@@ -71,20 +71,20 @@ class RipploColors extends ThemeExtension<RipploColors> {
       tabBg;
   final bool light;
 
-  static const Color darkBg = Color(0xFF0B0B0C);
-  static const Color darkSurface = Color(0xFF161617);
-  static const Color darkSurface2 = Color(0xFF1F1F21);
-  static const Color darkBorder = Color(0xFF2A2A2D);
-  static const Color darkText = Color(0xFFF2F2F3);
-  static const Color darkText2 = Color(0xFFA1A1A6);
+  static const Color darkBg = Color(0xFF1B1C20);
+  static const Color darkSurface = Color(0xFF26282F);
+  static const Color darkSurface2 = Color(0xFF33353C);
+  static const Color darkBorder = Color(0xFF41434B);
+  static const Color darkText = Color(0xFFF4F4F6);
+  static const Color darkText2 = Color(0xFFB9BAC3);
   static const Color darkWarn = Color(0xFFF5B544);
   static const Color darkDanger = Color(0xFFEF5350);
   static const Color darkOk = Color(0xFF3ECF8E);
 
   static const Color lightBg = Color(0xFFFFFFFF);
-  static const Color lightSurface = Color(0xFFF4F4F6);
-  static const Color lightSurface2 = Color(0xFFEBEBEF);
-  static const Color lightBorder = Color(0xFFE2E2E7);
+  static const Color lightSurface = Color(0xFFF5F6FA);
+  static const Color lightSurface2 = Color(0xFFE9EBF2);
+  static const Color lightBorder = Color(0xFFDFE1E9);
   static const Color lightText = Color(0xFF111114);
   static const Color lightText2 = Color(0xFF6B6B73);
   static const Color lightWarn = Color(0xFFB7791F);
@@ -122,6 +122,14 @@ class RipploColors extends ThemeExtension<RipploColors> {
       tabBg: surface.withValues(alpha: .82),
     );
   }
+
+  // Keep the lighter blue for links. Use the same high-contrast fill for
+  // primary actions, outgoing bubbles and the composer.
+  Color get action => accent == defaultAccent ? const Color(0xff315cf5) : accent;
+  Color get onAction => accent == defaultAccent ? kOnAccentWhite : onAccent;
+  Color get actionText => light && accent == defaultAccent ? action : accent;
+  Color get divider => border.withValues(alpha: .5);
+  Border get outline => Border.all(color: divider, width: kBorderWidth);
 
   Color get glowStart => glow.withValues(alpha: glow.a * .55);
   Color get glowEnd => glow.withValues(alpha: 0);
@@ -206,18 +214,18 @@ extension RipploContext on BuildContext {
 }
 
 const double kRadiusPill = 999;
-const double kRadiusSheet = 20;
-const double kRadiusToast = 14;
-const double kRadiusCard = 16;
-const double kRadiusField = 13;
-const double kRadiusListRow = 14;
+const double kRadiusSheet = 28;
+const double kRadiusToast = 20;
+const double kRadiusCard = 20;
+const double kRadiusField = 18;
+const double kRadiusListRow = 18;
 
 const double kPagePadX = 14;
 const double kPageTop = 8;
 const double kPageBottomReserve = 110;
 const double kTabBarBottom = 12;
 const double kToastBottom = 90;
-const double kSheetPad = 14;
+const double kSheetPad = 16;
 const double kSheetMaxWidth = 560;
 const double kSheetMaxHeightFraction = .92;
 const double kToastMaxWidth = 420;
@@ -228,17 +236,17 @@ const double kTabBarBlur = 16;
 
 const double kHdrMin = 52;
 const double kIconBtn = 40;
-const double kRadiusButton = 12;
+const double kRadiusButton = kRadiusPill;
 const double kBtnMin = 48;
-const double kBtnPadX = 14;
+const double kBtnPadX = 18;
 const double kBtnGap = 7;
 const double kBtnSmMin = 32;
-const double kBtnSmPadX = 10;
+const double kBtnSmPadX = 12;
 const double kCardMarginBottom = 10;
 const double kRowMin = 48;
 const double kRowPadY = 6;
-const double kRowPadX = 13;
-const double kRowGap = 10;
+const double kRowPadX = 14;
+const double kRowGap = 12;
 const double kPad = 13;
 const double kChipPadX = 8;
 const double kChipPadY = 2;
@@ -279,8 +287,8 @@ const double kEmptyPadX = 16;
 const double kIconSize = 22;
 const double kIconStroke = 1.75;
 const double kIconFrameSize = 32;
-const double kIconFrameRadius = 10;
-const double kIconFrameGlyph = 18;
+const double kIconFrameRadius = 16;
+const double kIconFrameGlyph = 19;
 
 const double kBorderWidth = 1;
 const double kFocusOutline = 2;
@@ -326,6 +334,12 @@ String get kMonoFamily => 'monospace';
 class RipploText {
   static const TextLeadingDistribution _even = TextLeadingDistribution.even;
 
+  static const TextStyle chatBody = TextStyle(
+    fontSize: 16,
+    height: 22 / 16,
+    fontWeight: FontWeight.w400,
+    leadingDistribution: _even,
+  );
   static const TextStyle body = TextStyle(
     fontSize: 15,
     height: 1.4,
@@ -340,8 +354,8 @@ class RipploText {
   );
   static const TextStyle sheetTitle = TextStyle(
     fontSize: 20,
-    height: 1.4,
-    fontWeight: FontWeight.w700,
+    height: 26 / 20,
+    fontWeight: FontWeight.w500,
     leadingDistribution: _even,
   );
   static const TextStyle sub = TextStyle(
@@ -352,20 +366,20 @@ class RipploText {
   static const TextStyle btn = TextStyle(
     fontSize: 15,
     height: 1.4,
-    fontWeight: FontWeight.w600,
+    fontWeight: FontWeight.w500,
     leadingDistribution: _even,
   );
   static const TextStyle btnSm = TextStyle(
     fontSize: 13,
     height: 1.4,
-    fontWeight: FontWeight.w600,
+    fontWeight: FontWeight.w500,
     leadingDistribution: _even,
   );
   static const TextStyle section = TextStyle(
     fontSize: 13,
     height: 1.4,
-    fontWeight: FontWeight.w600,
-    letterSpacing: 13 * .04,
+    fontWeight: FontWeight.w500,
+    letterSpacing: .35,
     leadingDistribution: _even,
   );
   static const TextStyle rowLabel = TextStyle(
@@ -397,13 +411,13 @@ class RipploText {
   static const TextStyle segOn = TextStyle(
     fontSize: 14,
     height: 1.4,
-    fontWeight: FontWeight.w600,
+    fontWeight: FontWeight.w500,
     leadingDistribution: _even,
   );
   static const TextStyle listName = TextStyle(
     fontSize: 16,
     height: 1.4,
-    fontWeight: FontWeight.w600,
+    fontWeight: FontWeight.w500,
     leadingDistribution: _even,
   );
   static const TextStyle listPrev = TextStyle(

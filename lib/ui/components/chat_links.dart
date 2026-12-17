@@ -133,7 +133,7 @@ class _LinkedMessageState extends State<LinkedMessage> {
       children: [
         Text.rich(
           TextSpan(children: parts),
-          style: TextStyle(fontSize: 15, color: widget.fg),
+          style: rs(context, RipploText.chatBody, widget.fg),
         ),
         for (final link in unique.values.take(3))
           _LinkCard(
@@ -265,7 +265,7 @@ class _LinkCardState extends State<_LinkCard> {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: c.border),
+        border: c.outline,
         color: c.surface,
       ),
       child: Column(
