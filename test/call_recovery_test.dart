@@ -429,8 +429,19 @@ void main() {
       await tester.pump();
       expect(methods, ['start']);
       final video = a.calls.video!;
+      Future<Object?> notify(String name, Object? data) =>
+          video.ring!.onNative(MethodCall(name, {'token': id, 'data': data}));
+      await notify('mediaRoute', 'wifi');
       await video.ring!.onNative(MethodCall('connected', {'token': id}));
       expect(a.state.call?['ringRtc'], true);
+      expect(a.state.call?['mediaRoute'], 'wifi');
+      await notify('uploadLimited', true);
+      expect(a.state.call?['uploadLimited'], true);
+      video.receivedFps = 30;
+      await notify('reconnecting', true);
+      expect(video.receivedFps, 0);
+      await notify('reconnecting', false);
+      expect(a.state.call?['uploadLimited'], false);
       video.toggle();
       await tester.pump();
       expect(a.state.call?['videoProblem'], 'callVideoPermission');
@@ -704,6 +715,28 @@ void main() {
     expect(find.text('HD 720p'), findsOneWidget);
     expect(find.textContaining('Auto'), findsNothing);
     expect(find.textContaining('Econom'), findsNothing);
+    expect(video.local.value, same(original));
+    a.state.call = {
+      ...a.state.call!,
+      'ringRtc': true,
+      'mediaRoute': 'wifi',
+      'uploadLimited': true,
+    };
+    // State notifications are coalesced in a microtask. The texture itself
+    // does not change, so the first pump only schedules the overlay rebuild.
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Wi-Fi'), findsOneWidget);
+    expect(find.text('Slow upload'), findsOneWidget);
+    a.state.call = {
+      ...a.state.call!,
+      'mediaRoute': 'mobile',
+      'uploadLimited': false,
+    };
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('mobile data'), findsOneWidget);
+    expect(find.text('Slow upload'), findsNothing);
     expect(video.local.value, same(original));
     await tester.pumpWidget(const SizedBox.shrink());
     await end(tester);

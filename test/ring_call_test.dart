@@ -175,6 +175,63 @@ void main() {
     },
   );
 
+  test(
+    'LAN retries earlier, while a slow control link avoids duplicate ICE',
+    () {
+      final lan = RingSignalTiming(lan: true);
+      final wan = RingSignalTiming(lan: false);
+      expect(lan.wait(0).inMilliseconds, 160);
+      expect(wan.wait(0).inMilliseconds, 450);
+      lan.sample(20);
+      wan.sample(420);
+      expect(lan.wait(0).inMilliseconds, 140);
+      expect(wan.wait(0).inMilliseconds, 1000);
+      for (final timing in [lan, wan]) {
+        final total = List.generate(
+          5,
+          timing.wait,
+        ).fold(Duration.zero, (a, b) => a + b);
+        expect(total.inMilliseconds, inInclusiveRange(3250, 5000));
+      }
+      for (int i = 0; i < 32; i++) {
+        wan.sample(40);
+      }
+      expect(wan.wait(0).inMilliseconds, 350);
+    },
+  );
+
+  test(
+    'media adapter and upload notifications stay local to the current call',
+    () async {
+      await a.start();
+      Future<Object?> notify(
+        String name,
+        Object? data, [
+        String token = 'one',
+      ]) => a.onNative(MethodCall(name, {'token': token, 'data': data}));
+      expect(await notify('mediaRoute', 'mobile', 'stale'), false);
+      expect(await notify('mediaRoute', '1.2.3.4'), false);
+      expect(await notify('mediaRoute', 'wifi'), true);
+      expect(await notify('uploadLimited', true), false);
+      await notify('connected', null);
+      expect(await notify('mediaRoute', 'mobile'), true);
+      expect(await notify('uploadLimited', 1), false);
+      expect(await notify('uploadLimited', true), true);
+      expect(await notify('uploadLimited', false), true);
+      expect(events, [
+        'mediaRoute',
+        'connected',
+        'mediaRoute',
+        'uploadLimited',
+        'uploadLimited',
+      ]);
+      expect(ma.map((m) => m.method), ['start']);
+      expect(ciphertexts, isEmpty);
+      a.close();
+      expect(await notify('mediaRoute', 'wifi'), false);
+    },
+  );
+
   test('declined, stale or out-of-order signals cannot enable media', () async {
     await b.start();
     expect(b.receive(5, RingPacket(1, 2, 3, [Uint8List(3)]).encode()), false);

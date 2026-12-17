@@ -76,6 +76,7 @@ void main() {
         'videoLevel': 3,
         'speaker': true,
         'ringRtc': true,
+        'mediaRoute': 'wifi',
         'callMedium': 'lan',
         'muted': false,
       };
@@ -121,13 +122,14 @@ void main() {
         final im = await boundary.toImage(pixelRatio: 1.5);
         final data = await im.toByteData(format: ui.ImageByteFormat.png);
         File(
-          'docs/ringrtc-0.66.59-$name.png',
+          'docs/ringrtc-0.66.61-$name.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         im.dispose();
       });
     }
 
     await save('wifi');
+    expect(find.text('Wi-Fi LAN'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('callThumbnail')));
     medium = 'mobile';
     state.call = {
@@ -135,14 +137,19 @@ void main() {
       'callMedium': 'mobile',
       'simplexCall': true,
       'internetPath': 'mobile',
+      'mediaRoute': 'mobile',
+      'uploadLimited': true,
     };
     video.receivedFps = 26;
     video.sentFps = 28;
     await save('mobile');
+    expect(find.text('Trimitere lentă'), findsOneWidget);
+    state.call = {...?state.call, 'uploadLimited': false};
     await tester.tap(find.byKey(const ValueKey('callThumbnail')));
     tester.view.physicalSize = const Size(2048, 1440);
     await tester.pump(const Duration(milliseconds: 300));
     await save('tablet');
+    expect(find.text('Trimitere lentă'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     video.close();
   });

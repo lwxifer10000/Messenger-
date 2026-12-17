@@ -8,6 +8,63 @@ internal object HdProfile {
     fun supports(width: Int, height: Int) = width == WIDTH && height == HEIGHT
 }
 
+/**
+ * For the remote surface, leave the last drawn picture in EGL's back buffer
+ * until Flutter samples the front buffer. The keyed swap in RingRTC replaces
+ * earlier pending swaps. We never keep a decoder buffer or copy pixels here.
+ * The callbacks below only enqueue work on the EGL handler.
+ */
+internal class HdSwapGate(
+    private val hold: () -> Unit,
+    private val release: () -> Unit,
+    private val schedule: (Runnable, Long) -> Unit,
+    private val cancel: (Runnable) -> Unit,
+) {
+    companion object {
+        const val WAIT_MS = (1000L + HdProfile.FPS - 1) / HdProfile.FPS
+    }
+
+    private var ready = false
+    private var pending: Runnable? = null
+
+    @Synchronized fun consumed() {
+        ready = true
+        open()
+    }
+
+    @Synchronized fun swapped() {
+        // No callback on some Flutter engines, or while the view is hidden.
+        // Start pacing only after seeing a real consumption on this surface.
+        if (!ready || pending != null) return
+        ready = false
+        hold()
+        val timeout = object : Runnable {
+            override fun run() = expire(this)
+        }
+        pending = timeout
+        schedule(timeout, WAIT_MS)
+    }
+
+    @Synchronized private fun expire(task: Runnable) {
+        if (task === pending) {
+            pending = null
+            release()
+        }
+    }
+
+    @Synchronized fun reset() {
+        ready = false
+        open()
+    }
+
+    private fun open() {
+        val task = pending ?: return
+        pending = null
+        cancel(task)
+        release()
+    }
+}
+
 /** Independent per sink. No frame references, copying, or waits on the camera
  * or decoder thread. EGL keeps its own latest-frame slot. */
 internal class HdPlayout {
@@ -22,7 +79,7 @@ internal class HdPlayout {
         submitted = 0
     }
 
-    @Synchronized fun submit(now: Long, vertical: Boolean): Boolean {
+    @Synchronized fun submitPreview(now: Long, vertical: Boolean): Boolean {
         if (portrait != vertical) {
             portrait = vertical
             submitted = 0

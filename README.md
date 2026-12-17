@@ -1,14 +1,14 @@
-# Messenger 0.66.60
+# Messenger 0.66.61
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.60) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.61) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații offline prin Bluetooth, Wi-Fi și stații compatibile Meshtastic. Pe Android ARM64, textele pot trece automat prin internet când legăturile locale nu livrează. Nu ai nevoie de servicii Google. Capturile folosesc date simulate.
 
-[APK pentru ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.60/Messenger-v0.66.60-arm64-v8a.apk) · [APK pentru ARM pe 32 de biți](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.60/Messenger-v0.66.60-armeabi-v7a.apk) · [Instalare](VERSIUNE-0.66.60.md)
+[APK pentru ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.61/Messenger-v0.66.61-arm64-v8a.apk) · [APK pentru ARM pe 32 de biți](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.61/Messenger-v0.66.61-armeabi-v7a.apk) · [Instalare](VERSIUNE-0.66.61.md)
 
-Versiunea 0.66.60 (cod Android 6660) actualizează pachetele APK și păstrează funcțiile din 0.66.59.
+Versiunea 0.66.61 (cod Android 6661) îmbunătățește redarea când cadrele sosesc în rafale și adaptează timpul de confirmare la stabilirea apelului. Indicatorul din dreapta sus arată rețeaua raportată de RingRTC și avertizează când trimiterea imaginii este lentă.
 
 ## Apeluri RingRTC
 
@@ -17,12 +17,12 @@ Messenger folosește un singur profil de cameră pentru apelurile RingRTC, **HD 
 Actualizează ambele dispozitive. Pentru acest profil este necesară o cameră compatibilă cu 1280 × 720. Pe o rețea aglomerată, RingRTC poate reduce detaliile transmise sau numărul de cadre. Când camera selectată nu oferă HD, poți continua cu sunet. Capturile de mai jos folosesc date simulate.
 
 <p>
-<img src="docs/ringrtc-0.66.59-wifi.png" width="250" alt="Apel prin Wi-Fi pe telefon">
-<img src="docs/ringrtc-0.66.59-mobile.png" width="250" alt="Previzualizare în prim-plan pe date mobile">
+<img src="docs/ringrtc-0.66.61-wifi.png" width="250" alt="Apel prin Wi-Fi pe telefon">
+<img src="docs/ringrtc-0.66.61-mobile.png" width="250" alt="Previzualizare în prim-plan pe date mobile">
 </p>
-<img src="docs/ringrtc-0.66.59-tablet.png" width="510" alt="Apel pe tabletă în orientare orizontală">
+<img src="docs/ringrtc-0.66.61-tablet.png" width="510" alt="Apel pe tabletă în orientare orizontală">
 
-[Verificări și limite](AUDIT-0.66.59.md) · [RingRTC 2.78.2](https://github.com/signalapp/ringrtc/tree/v2.78.2)
+[Verificări și limite](AUDIT-0.66.61.md) · [RingRTC 2.78.2](https://github.com/signalapp/ringrtc/tree/v2.78.2)
 
 ## Mesaje și setări
 
@@ -372,7 +372,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pachetele 0.66.59 combină codul Flutter compilat local pentru ARMv7 și ARM64 cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetele 0.66.61 combină codul Flutter compilat local pentru ARMv7 și ARM64 cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

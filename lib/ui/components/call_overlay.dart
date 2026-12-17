@@ -1036,7 +1036,16 @@ class _VideoStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final medium = video.medium?.call() ?? call['internetPath'];
+    final path = video.medium?.call() ?? call['internetPath'];
+    final adapter = call['ringRtc'] == true ? call['mediaRoute'] : null;
+    // A Wi-Fi adapter can carry a LAN, Wi-Fi Direct or an internet call.
+    final medium = adapter == 'wifi' && path is String && isCallWifi(path)
+        ? path
+        : adapter ?? path;
+    final limited =
+        call['ringRtc'] == true &&
+        call['cameraOn'] == true &&
+        call['uploadLimited'] == true;
     final local = const {'lan', 'wifi-direct', 'wifi-aware'}.contains(medium);
     final connection = switch (medium) {
       'lan' => 'Wi-Fi LAN',
@@ -1045,6 +1054,7 @@ class _VideoStatus extends StatelessWidget {
       'wifi-aware' => 'Wi-Fi Aware',
       'mobile' => t('routeMobile'),
       'vpn' => 'VPN',
+      'ethernet' => 'Ethernet',
       _ => t('callInternet'),
     };
     final transport = call['ringRtc'] == true
@@ -1084,7 +1094,12 @@ class _VideoStatus extends StatelessWidget {
       'in': video.receivedFps,
     });
     return Semantics(
-      label: [network, t('callHdOnly'), label].join(', '),
+      label: [
+        network,
+        t('callHdOnly'),
+        label,
+        if (limited) t('callUploadLimited'),
+      ].join(', '),
       excludeSemantics: true,
       child: Container(
         key: const ValueKey('callVideoStatus'),
@@ -1149,6 +1164,11 @@ class _VideoStatus extends StatelessWidget {
                   ),
                 ],
               ),
+              if (limited)
+                Text(
+                  t('callUploadLimited'),
+                  style: rateStyle.copyWith(color: const Color(0xFFFFCF85)),
+                ),
             ],
           ),
         ),

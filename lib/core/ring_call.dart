@@ -125,6 +125,38 @@ class RingPacket {
   }
 }
 
+/// Retry timing for the encrypted control link only. Media has its own
+/// congestion controller in RingRTC. Never time a retransmitted packet:
+/// its ACK may still correspond to an earlier attempt.
+class RingSignalTiming {
+  RingSignalTiming({required this.lan});
+  final bool lan;
+  int? _roundTrip;
+  int _deviation = 0;
+
+  void sample(int ms) {
+    final old = _roundTrip;
+    _deviation = old == null
+        ? ms ~/ 2
+        : (3 * _deviation + (old - ms).abs()) ~/ 4;
+    _roundTrip = old == null ? ms : (7 * old + ms) ~/ 8;
+  }
+
+  Duration wait(int attempt) {
+    final estimate = _roundTrip;
+    final first = estimate == null
+        ? (lan ? 160 : 450)
+        : (estimate + 4 * _deviation).clamp(lan ? 140 : 350, 1000);
+    // Keep at least the previous 3250 ms total budget on a fast LAN.
+    final floor = switch (attempt) {
+      0 => 0,
+      4 when first < 350 => 950 + 350 - first,
+      _ => 350 + 150 * attempt,
+    };
+    return Duration(milliseconds: first < floor ? floor : first);
+  }
+}
+
 /// One session per accepted call. The native sender advances its signaling
 /// queue only after the peer confirms a complete, validated message.
 class RingCall {
@@ -146,6 +178,7 @@ class RingCall {
   int _serial = 0, _seen = 0, _latestPulse = -1;
   int? _session;
   int _ticks = 0, _quiet = 0;
+  late final _timing = RingSignalTiming(lan: config.lan);
   Completer<bool>? _wait;
   Future<bool> _invoke(
     String method, [
@@ -196,6 +229,13 @@ class RingCall {
       case 'failed':
         fail();
         return false;
+      case 'mediaRoute':
+        // ICE can select an adapter before the connected event.
+        if (!const {null, 'mobile', 'wifi', 'vpn', 'ethernet'}.contains(data)) {
+          return false;
+        }
+      case 'uploadLimited':
+        if (!connected || data is! bool) return false;
       case 'frame':
       case 'remoteOff':
       case 'cameraOff':
@@ -225,14 +265,16 @@ class RingCall {
     }
     final packet = RingPacket(kind, ++_serial, id, parts).encode();
     final pending = _wait = Completer<bool>();
+    final elapsed = Stopwatch()..start();
     try {
       for (var i = 0; i < 5 && !closed; i++) {
         // Each attempt is sealed again with a fresh Messenger sequence.
         unawaited(send(packet).catchError((_) => false));
         if (await pending.future.timeout(
-          Duration(milliseconds: 350 + i * 150),
+          _timing.wait(i),
           onTimeout: () => false,
         )) {
+          if (i == 0) _timing.sample(elapsed.elapsedMilliseconds);
           return true;
         }
       }

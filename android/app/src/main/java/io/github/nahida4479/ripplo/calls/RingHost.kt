@@ -148,8 +148,7 @@ internal class RingHost(
             manager!!.setVideoEnable(enable, false)
         }
 
-        private fun sink(self: Boolean) = RingSink(textures.createSurfaceTexture(),
-            if (self) "RingPreview" else "RingRemote") { id, w, h, fps ->
+        private fun sink(self: Boolean) = RingSink(textures.createSurfaceTexture(), self) { id, w, h, fps ->
             post {
                 if ((self && !cameraWanted) || (!self && remotePaused)) return@post
                 emit("frame", mapOf("self" to self, "texture" to id,
@@ -297,7 +296,10 @@ internal class RingHost(
                     playback.resume()
                 }
                 CallEvent.RECONNECTING -> emit("reconnecting", true)
-                CallEvent.RECONNECTED -> emit("reconnecting", false)
+                CallEvent.RECONNECTED -> {
+                    playback.resetTiming()
+                    emit("reconnecting", false)
+                }
                 else -> Unit
             }
         }
@@ -313,8 +315,24 @@ internal class RingHost(
         override fun onCallEnded(r: Remote, reason: CallEndReason, summary: CallSummary) = post { finish(true) }
         override fun onCallConcluded(r: Remote) = post { finish(true) }
         override fun onAudioLevels(r: Remote, mic: Int, out: Int) {}
-        override fun onNetworkRouteChanged(r: Remote, route: NetworkRoute) {}
-        override fun onLowBandwidthForVideo(r: Remote, recovered: Boolean) {}
+        override fun onNetworkRouteChanged(r: Remote, route: NetworkRoute) = post {
+            // Report only the local adapter used for media, never addresses or
+            // ICE candidates. The signaling path can be on a different network.
+            emit("mediaRoute", when (route.localAdapterType) {
+                PeerConnection.AdapterType.WIFI -> "wifi"
+                PeerConnection.AdapterType.CELLULAR, PeerConnection.AdapterType.CELLULAR_2G,
+                PeerConnection.AdapterType.CELLULAR_3G, PeerConnection.AdapterType.CELLULAR_4G,
+                PeerConnection.AdapterType.CELLULAR_5G -> "mobile"
+                PeerConnection.AdapterType.VPN -> "vpn"
+                PeerConnection.AdapterType.ETHERNET -> "ethernet"
+                else -> null
+            })
+        }
+        override fun onLowBandwidthForVideo(r: Remote, recovered: Boolean) = post {
+            // This signal describes uplink starvation, not permission to
+            // change cameras, renegotiate the route or select DataMode.LOW.
+            if (connected) emit("uploadLimited", !recovered)
+        }
         // No Signal account, group services or external HTTP client.
         override fun onSendHttpRequest(id: Long, url: String, method: HttpMethod, headers: List<HttpHeader>?, body: ByteArray?) =
             post { run { manager!!.httpRequestFailed(id) } }

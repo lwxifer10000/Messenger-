@@ -117,26 +117,48 @@ internal class RingCamera(
  * allocation must not reallocate Flutter's buffer or move the picture. */
 internal class RingSink(
     val entry: TextureRegistry.SurfaceTextureEntry,
-    name: String,
+    private val self: Boolean,
     private val report: (Long, Int, Int, Int) -> Unit
 ) : VideoSink {
-    private val renderer = EglRenderer(name)
+    private val renderer = EglRenderer(if (self) "RingPreview" else "RingRemote")
     private val timing = HdPlayout()
+    private var gate: HdSwapGate? = null
     @Volatile private var portrait: Boolean? = null
     @Volatile private var enabled = false
     @Volatile private var paused = false
 
-    fun pause() { paused = true }
+    fun pause() {
+        paused = true
+        gate?.reset()
+    }
+
+    fun resetTiming() {
+        gate?.reset()
+        timing.restart()
+    }
 
     fun resume() {
-        timing.restart()
+        resetTiming()
         paused = false
     }
 
     fun init(egl: EglBase.Context) {
-        renderer.init(egl, EglBase.CONFIG_PLAIN, GlRectDrawer())
+        if (self) {
+            renderer.init(egl, EglBase.CONFIG_PLAIN, GlRectDrawer())
+        } else {
+            val thread = EglThread.create(null, egl, EglBase.CONFIG_PLAIN)
+            // The fourth argument selects a unique key for scheduleRenderUpdate.
+            // While the window is closed there can only be one swap per sink.
+            renderer.init(thread, GlRectDrawer(), false, true)
+            gate = HdSwapGate(
+                thread::onRenderWindowClose, thread::onRenderWindowOpen,
+                { task, delay -> thread.handler.postDelayed(task, delay) },
+                { task -> thread.handler.removeCallbacks(task) },
+            )
+        }
         renderer.addRenderListener {
             if (enabled && !paused) {
+                gate?.swapped()
                 val vertical = portrait == true
                 val fps = timing.rendered(SystemClock.elapsedRealtime(), vertical)
                 if (fps >= 0) report(entry.id(),
@@ -144,7 +166,11 @@ internal class RingSink(
                     if (vertical) HdProfile.WIDTH else HdProfile.HEIGHT, fps)
             }
         }
-        entry.setOnFrameConsumedListener { timing.consumed(SystemClock.elapsedRealtime()) }
+        entry.setOnFrameConsumedListener {
+            if (enabled && !paused) {
+                if (self) timing.consumed(SystemClock.elapsedRealtime()) else gate?.consumed()
+            }
+        }
         renderer.createEglSurface(entry.surfaceTexture())
         enabled = true
     }
@@ -155,7 +181,7 @@ internal class RingSink(
         val h = frame.rotatedHeight
         if (w <= 0 || h <= 0) return
         val vertical = h > w
-        if (!timing.submit(SystemClock.elapsedRealtime(), vertical)) return
+        if (self && !timing.submitPreview(SystemClock.elapsedRealtime(), vertical)) return
         if (portrait != vertical) {
             val width = if (vertical) HdProfile.HEIGHT else HdProfile.WIDTH
             val height = if (vertical) HdProfile.WIDTH else HdProfile.HEIGHT
@@ -170,6 +196,7 @@ internal class RingSink(
     fun close() {
         enabled = false
         entry.setOnFrameConsumedListener(null)
+        gate?.reset()
         runCatching { renderer.release() }
     }
 }

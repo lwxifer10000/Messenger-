@@ -377,6 +377,10 @@ class Calls {
         });
       case 'frame':
         if (data is Map) c.video?.ringFrame(data);
+      case 'mediaRoute':
+        if (state.call?['mediaRoute'] != data) _set({'mediaRoute': data});
+      case 'uploadLimited':
+        _set({'uploadLimited': data == true});
       case 'remoteOff':
         c.video?.ringRemoteOff();
       case 'cameraError':
@@ -384,7 +388,9 @@ class Calls {
       case 'cameraOff':
         c.video?.stop();
       case 'reconnecting':
-        _set({'reconnecting': data == true});
+        final lost = data == true;
+        if (lost) c.video?.receivedFps = 0;
+        _set({'reconnecting': lost, if (lost) 'uploadLimited': false});
       case 'failed':
         c.video?.close();
         c.video = null;
@@ -393,6 +399,8 @@ class Calls {
         c.stalledTicks = c.zeroTicks = 0;
         _set({
           'ringRtc': false,
+          'mediaRoute': null,
+          'uploadLimited': false,
           'videoCapable': false,
           'cameraPending': false,
           'cameraOn': false,
