@@ -323,7 +323,7 @@ class MobileFallback {
     if (!supported) return;
     if (restored) {
       await _core.db.del('kv', _setting);
-      for (final k in await _core.db.keysByPrefix('kv', '$_setting/')) {
+      for (final k in await _core.db.keysByPrefix('kv', _setting)) {
         await _core.db.del('kv', k);
       }
     } else {
@@ -442,7 +442,7 @@ class MobileFallback {
     _primaryHosts.remove(id);
     _preferred.remove(id);
     if (supported) {
-      for (final k in await _core.db.keysByPrefix('kv', '${_key(id)}/')) {
+      for (final k in await _core.db.keysByPrefix('kv', _key(id))) {
         await _core.db.del('kv', k);
       }
     }

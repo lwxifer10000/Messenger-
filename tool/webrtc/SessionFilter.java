@@ -1,3 +1,4 @@
+import io.github.nahida4479.ripplo.calls.HdProfile;
 import io.github.nahida4479.ripplo.calls.DirectIce;
 import io.github.nahida4479.ripplo.calls.IcePolicy;
 import io.github.nahida4479.ripplo.calls.LocalIce;
@@ -19,6 +20,7 @@ public class SessionFilter {
             description = description.substring(end + 1);
         }
         String out = session.description(description, policy, media);
+        if (media) out = HdProfile.INSTANCE.voiceOffer(out);
         System.out.print(DirectIce.INSTANCE.description(out, policy, media, true));
     }
 }

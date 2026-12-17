@@ -3,9 +3,60 @@ package io.github.nahida4479.ripplo.calls
 internal object HdProfile {
     const val WIDTH = 1280
     const val HEIGHT = 720
-    const val FPS = 30
+    const val FPS = 60
+    const val BASE_FPS = 30
+    const val VIDEO_BPS = 6_000_000
+    const val VOICE_BPS = 64_000
+
+    // WebRTC reports thousandths of a frame per second. Camera2 may report
+    // sensor speeds that require a special high-speed capture session.
+    fun captureRate(milliFps: Int, normalMax: Int): Int {
+        val cameraMax = if (milliFps <= 0) BASE_FPS else (milliFps + 500) / 1000
+        return minOf(cameraMax, normalMax, FPS).coerceAtLeast(1)
+    }
+
+    // Advertise the receive ceiling to the peer. Keep WebRTC's packet time,
+    // FEC and negotiated codec list. Only touch our own Opus audio section.
+    fun voiceOffer(sdp: String): String {
+        val lines = sdp.split("\r\n").toMutableList()
+        val start = lines.indexOfFirst { it.startsWith("m=audio ") }
+        if (start < 0) return sdp
+        val section = (start + 1 until lines.size).takeWhile { !lines[it].startsWith("m=") }
+        val opus = section.firstOrNull {
+            lines[it].startsWith("a=rtpmap:") && lines[it].endsWith(" opus/48000/2", true)
+        } ?: return sdp
+        val id = lines[opus].substringAfter(':').substringBefore(' ').toIntOrNull() ?: return sdp
+        val fmt = section.firstOrNull { lines[it].startsWith("a=fmtp:$id ") } ?: return sdp
+        if ("maxaveragebitrate=" in lines[fmt]) return sdp
+        lines[fmt] += ";maxaveragebitrate=$VOICE_BPS"
+        return lines.joinToString("\r\n").takeIf { it.length <= 16384 } ?: sdp
+    }
 
     fun supports(width: Int, height: Int) = width == WIDTH && height == HEIGHT
+}
+
+// Two consecutive constrained samples reduce output. Recovery needs five
+// healthy samples. Change the frame adapter only, never restart the camera.
+internal class HdCadence {
+    private var target = HdProfile.FPS
+    private var count = 0
+
+    fun sample(reason: String?, availableBps: Long?): Int? {
+        val strained = reason == "cpu" || reason == "bandwidth" ||
+            (availableBps != null && availableBps in 1L..2_800_000L)
+        val healthy = (reason == "none" || reason == null) &&
+            (availableBps == null || availableBps >= 4_000_000L)
+        val full = target == HdProfile.FPS
+        if (if (full) !strained else !healthy) {
+            count = 0
+            return null
+        }
+        count++
+        if (count < (if (full) 2 else 5)) return null
+        count = 0
+        target = if (full) HdProfile.BASE_FPS else HdProfile.FPS
+        return target
+    }
 }
 
 /**

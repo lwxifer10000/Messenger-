@@ -23,15 +23,20 @@ class SimplexCalls {
   SimplexCalls._(this._core, this._create);
   final _Base _core;
   final RtcLink Function()? _create;
-  final _options = <String, RtcOptions>{};
+  // An explicit null means off (or unreadable). Only absent records inherit
+  // the default. In particular, never fall back from TURN-only to direct.
+  final _options = <String, RtcOptions?>{};
   final _ended = <String, int>{};
   _RtcSession? _session;
 
   bool get supported => _create != null && _core.mobile.supported;
-  RtcOptions? options(String id) => _options[id];
+  RtcOptions? options(String id) {
+    if (!supported || _core.state.insecureStorage) return null;
+    if (_options.containsKey(id)) return _options[id];
+    return _core.mobile.paired(id) ? const RtcOptions.direct() : null;
+  }
   bool allowed(String id) =>
-      supported &&
-      _options.containsKey(id) &&
+      options(id) != null &&
       !_core._delivery.closed &&
       !_core.internet.radioOnly &&
       _core.mobile._known(id) &&
@@ -58,18 +63,20 @@ class SimplexCalls {
     return s;
   }
 
-  String get _root => 'rtcCalls/${_core.me.id}/';
+  // keysByPrefix inserts the slash on Android and in the in-memory store.
+  String get _root => 'rtcCalls/${_core.me.id}';
   Future<void> _restore(bool reset) async {
     if (!supported) return;
     for (final k in await _core.db.keysByPrefix('kv', _root)) {
-      final peer = k.substring(_root.length);
+      final peer = k.substring(_root.length + 1);
       if (reset || _core.contactOf(peer) == null) {
         await _core.db.del('kv', k);
         continue;
       }
+      _options[peer] = null;
       try {
         final row = await _core.db.get('kv', k);
-        if (row is! Map || row['v'] != 1) continue;
+        if (row is! Map || row['v'] != 1 || row['mode'] == 'off') continue;
         _options[peer] = RtcOptions.fromStored(row);
       } catch (_) {
         // Never downgrade an unreadable relay-only setting to direct.
@@ -77,11 +84,17 @@ class SimplexCalls {
     }
   }
 
+  Future<void> _forget(String peer) async {
+    _cancel(peer);
+    await _core.db.del('kv', '$_root/$peer');
+    _options.remove(peer);
+  }
+
   Future<void> configure(String peer, RtcOptions? value) async {
     if (value == null) {
       _cancel(peer);
-      _options.remove(peer);
-      await _core.db.del('kv', '$_root$peer');
+      _options[peer] = null;
+      await _core.db.put('kv', '$_root/$peer', {'v': 1, 'mode': 'off'});
     } else {
       if (!supported ||
           !_core.mobile._known(peer) ||
@@ -89,7 +102,7 @@ class SimplexCalls {
           owns(peer)) {
         throw StateError('unavailable');
       }
-      await _core.db.put('kv', '$_root$peer', value.toStored());
+      await _core.db.put('kv', '$_root/$peer', value.toStored());
       _core.documents.cancelInternet(peer);
       _options[peer] = value;
     }
@@ -368,7 +381,7 @@ class SimplexCalls {
         identical(s, _session) && identical(s.link, link) && active(s.peer);
     try {
       final sdp = await link.start(
-        _options[s.peer]!,
+        options(s.peer)!,
         offer,
         (bytes) {
           if (current() &&

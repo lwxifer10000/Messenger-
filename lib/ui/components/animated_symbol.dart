@@ -16,8 +16,19 @@ class _EmojiMotionState extends State<EmojiMotion>
   late final clock = AnimationController(vsync: this);
   bool _enabled = false;
 
+  int get cycles => widget.picker ? 1 : 6;
+
   void play() {
     if (!_enabled) return;
+    final period = widget.picker
+        ? 1550
+        : switch (widget.symbol) {
+            '😴' => 1600,
+            '😂' || '🤣' || '👏' || '😡' => 930,
+            '❤️' || '💕' || '🥰' || '😍' => 1240,
+            _ => 1100,
+          };
+    clock.duration = Duration(milliseconds: cycles * period);
     clock.forward(from: 0);
   }
 
@@ -30,7 +41,6 @@ class _EmojiMotionState extends State<EmojiMotion>
     if (_enabled == on) return;
     _enabled = on;
     if (on) {
-      clock.duration = Duration(milliseconds: widget.picker ? 1550 : 4650);
       play();
     } else {
       clock.stop();
@@ -41,7 +51,7 @@ class _EmojiMotionState extends State<EmojiMotion>
   @override
   void didUpdateWidget(EmojiMotion old) {
     super.didUpdateWidget(old);
-    if (old.symbol != widget.symbol) play();
+    if (old.symbol != widget.symbol || old.picker != widget.picker) play();
   }
 
   @override
@@ -53,7 +63,7 @@ class _EmojiMotionState extends State<EmojiMotion>
   @override
   Widget build(BuildContext context) {
     final s = widget.symbol;
-    final size = widget.picker ? 38.0 : 84.0;
+    final size = widget.picker ? 38.0 : 52.0;
     final drawn = _Expression.drawn.contains(s);
     return Semantics(
       label: s,
@@ -78,7 +88,7 @@ class _EmojiMotionState extends State<EmojiMotion>
                       ),
                     ),
               builder: (_, child) {
-                final p = clock.value * (widget.picker ? 1 : 3) % 1;
+                final p = clock.value * cycles % 1;
                 final t = p * math.pi * 2;
                 final beat = math.sin(t * 2);
                 final rise = math.sin(t).abs();
@@ -106,17 +116,24 @@ class _EmojiMotionState extends State<EmojiMotion>
                   '👏',
                   '👍',
                 }.contains(s);
+                final jump = math.sin(p * math.pi);
+                final bounce = jump * jump;
+                final squash = .08 * beat * jump;
                 return CustomPaint(
                   foregroundPainter: flare ? _Expression(s, p) : null,
                   child: Transform.translate(
-                    offset: Offset(0, -size * .09 * rise),
+                    offset: Offset(
+                      wave || roll ? 0 : size * .05 * beat * jump,
+                      -size * (wave ? .05 * rise : .12 * bounce),
+                    ),
                     child: Transform.rotate(
-                      angle: roll ? t : beat * (wave ? .32 : .13),
+                      angle: roll ? t : beat * (wave ? .40 : .17),
                       alignment: wave
                           ? Alignment.bottomCenter
                           : Alignment.center,
                       child: Transform.scale(
-                        scale: 1 + .12 * rise,
+                        scaleX: 1 + .12 * rise + squash,
+                        scaleY: 1 + .12 * rise - squash,
                         child: child,
                       ),
                     ),
@@ -151,6 +168,11 @@ class _Expression extends CustomPainter {
     '😉',
     '🤩',
     '😋',
+    '😎',
+    '😡',
+    '😱',
+    '😇',
+    '🥹',
     '❤️',
     '💕',
   };
@@ -258,7 +280,24 @@ class _Expression extends CustomPainter {
     final sad = s == '😢' || s == '😭',
         sleeping = s == '😴',
         love = s == '😍' || s == '🥰';
-    c.translate(50, 52 - (laughing ? 7 : 3) * lift);
+    final angry = s == '😡', shocked = s == '😱';
+    final shake = math.sin(4 * t) * lift;
+    c.translate(
+      50 +
+          (angry
+                  ? 5
+                  : laughing
+                  ? 2
+                  : 0) *
+              shake,
+      52 -
+          (laughing || shocked
+                  ? 8
+                  : sleeping
+                  ? 2
+                  : 5) *
+              lift,
+    );
     c.rotate(
       s == '🤣'
           ? -.46 + .22 * beat
@@ -266,23 +305,54 @@ class _Expression extends CustomPainter {
           ? -.22 + wave * .08
           : .09 * wave,
     );
-    c.scale(1 + .035 * beat, 1 - .045 * beat);
+    final squash = (laughing ? .09 : .055) * beat;
+    c.scale(1 + squash, 1 - squash);
     const ball = Rect.fromLTWH(-40, -40, 80, 80);
     c.drawOval(
       ball,
       Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(-.28, -.43),
+        ..shader = RadialGradient(
+          center: const Alignment(-.28, -.43),
           radius: .79,
-          colors: [Color(0xfffff79b), Color(0xffffd332), Color(0xffff971c)],
-          stops: [0, .65, 1],
+          colors: angry
+              ? const [Color(0xffffc369), Color(0xffff7042), Color(0xffea3533)]
+              : const [Color(0xfffff79b), Color(0xffffd332), Color(0xffff971c)],
+          stops: const [0, .65, 1],
         ).createShader(ball),
     );
+    if (s == '😇') {
+      c.drawOval(
+        Rect.fromCenter(
+          center: Offset(0, -35 - 4 * wave),
+          width: 52,
+          height: 12,
+        ),
+        fill(const Color(0xff59c7ff))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5,
+      );
+    }
+    if (s == '😎') curve(-31, -10, 0, -7, 31, -10);
     final blink = 1 - math.pow(math.sin(math.pi * p), 60).toDouble();
     for (final side in [-1.0, 1.0]) {
       final x = side * 15;
       oval(25 * side, 5, 16, 10, const Color(0x77ff6844));
-      if (s == '😍') {
+      if (s == '😎') {
+        c.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset(x, -6), width: 26, height: 19),
+            const Radius.circular(7),
+          ),
+          fill(const Color(0xff202336)),
+        );
+        final glint = x + 5 * wave;
+        curve(glint - 3, -2, glint, -6, glint + 3, -10, width: 3, color: white);
+      } else if (s == '🥹' || shocked) {
+        oval(x, -8, 20, 20 + 3 * lift, white);
+        oval(x, -8, shocked ? 8 : 17, shocked ? 10 : 18, ink);
+        oval(x - 2, -11, 5, 5, white);
+        if (!shocked) oval(x, -1, 15, 5 + 2 * wave, blue);
+      } else if (s == '😍') {
         heart(x, -8, 12 + 2 * beat, side * .12);
       } else if (s == '🤩') {
         oval(x, -8, 19, 21, ink);
@@ -298,7 +368,9 @@ class _Expression extends CustomPainter {
         oval(x, -7, 8, 2 + 14 * blink, ink);
         oval(x - 1, -10, 3, 3 * blink, white);
       }
-      if (sad) {
+      if (angry) {
+        curve(x - side * 8, -14 + 4 * lift, x, -17, x + side * 9, -23);
+      } else if (sad) {
         curve(x - 7, -20 + side * 3, x, -19, x + 7, -20 - side * 3, width: 3);
       }
       if (s == '😂' ||
@@ -313,7 +385,14 @@ class _Expression extends CustomPainter {
         oval(dx - 1, dy - 3, 4 * r, 5 * r, white);
       }
     }
-    if (sleeping || s == '😭') {
+    if (shocked) {
+      oval(0, 16, 15, 16 + 10 * lift, ink);
+      for (final side in [-1.0, 1.0]) {
+        oval(side * 29, 21 - 8 * lift, 15, 29, const Color(0xffffe095));
+      }
+    } else if (angry) {
+      curve(-12, 21, 0, 3 + 4 * beat, 12, 21);
+    } else if (sleeping || s == '😭') {
       oval(0, 16, sleeping ? 10 : 17, 14 + 5 * wave, ink);
       if (sleeping) {
         for (var i = 0; i < 2; i++) {
@@ -338,7 +417,12 @@ class _Expression extends CustomPainter {
       curve(-4, 7, 10, 9, 0, 13);
       curve(0, 13, 10, 17, -4, 20);
       heart(17 + 15 * p, 16 - 20 * p, 13 * math.sin(p * math.pi), .12);
-    } else if (sad || s == '😊' || s == '🥰' || s == '😉') {
+    } else if (sad ||
+        s == '😎' ||
+        s == '🥹' ||
+        s == '😊' ||
+        s == '🥰' ||
+        s == '😉') {
       curve(-12, sad ? 20 : 11, 0, sad ? 7 : 24 + 4 * beat, 12, sad ? 20 : 11);
     } else {
       final w = laughing ? 23.0 : 19.0;

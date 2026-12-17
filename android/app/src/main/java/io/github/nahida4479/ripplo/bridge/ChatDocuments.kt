@@ -2,6 +2,10 @@ package io.github.nahida4479.ripplo.bridge
 
 import android.app.Activity
 import android.net.Uri
+import android.os.Build
+import android.webkit.MimeTypeMap
+import java.io.File
+import java.io.OutputStream
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -24,6 +28,29 @@ import java.util.concurrent.Executors
 internal object DocumentIO {
     const val LIMIT = 20 * 1024 * 1024
     class TooLarge : IOException()
+
+    fun galleryStream(size: Long): Boolean {
+        if (size > DirectFile.OTHER_MAX) throw TooLarge()
+        return size > LIMIT
+    }
+
+    // Only inline gallery items get a thumbnail cache file. Even a provider
+    // reporting a stale or unknown size cannot copy gigabytes into the cache.
+    fun cacheInline(input: InputStream, output: OutputStream, declared: Long): Long {
+        val buffer = ByteArray(64 * 1024)
+        var size = 0L
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (n == 0) throw IOException()
+            size += n
+            if (size > LIMIT) throw IOException("Unreliable media size")
+            output.write(buffer, 0, n)
+        }
+        if (size == 0L || declared > 0 && size != declared) throw IOException()
+        return size
+    }
+
     fun read(input: InputStream, declared: Long?): ByteArray {
         if (declared != null && declared > LIMIT) throw TooLarge()
         val out = ByteArrayOutputStream()
@@ -162,11 +189,12 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             picked = null
             return transfer(activity.applicationContext, src.uri, call, result, true)
         }
-        if (call.method == "pick" && (picked != null || active != null)) {
+        val gallery = call.method == "pickGallery"
+        if ((gallery || call.method == "pick") && (picked != null || active != null)) {
             return result.error("busy", null, null)
         }
         val export = call.method == "save" || call.method == "saveStream"
-        if (!export && call.method != "pick") return result.notImplemented()
+        if (!gallery && !export && call.method != "pick") return result.notImplemented()
         val bytes = if (export) call.argument<ByteArray>("bytes") else null
         val intent = if (export) {
             val name = call.argument<String>("name").orEmpty()
@@ -176,8 +204,21 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             }
             Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
                 .putExtra(Intent.EXTRA_TITLE, name)
-        } else Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
-        intent.addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        } else if (gallery && Build.VERSION.SDK_INT >= 33) {
+            // No media library permission or permanent read grants.
+            Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).apply {
+                val limit = galleryLimit(call)
+                if (limit > 1) putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX, limit)
+            }
+        } else Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").apply {
+            if (gallery) {
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, galleryLimit(call) > 1)
+            }
+        }
+        if (!gallery || Build.VERSION.SDK_INT < 33) {
+            intent.addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        }
         cancelledPicker = false
         pending = Request(result, bytes, call)
         try {
@@ -193,6 +234,14 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         val request = pending ?: return false
         pending = null
         val ctx = host?.activity?.applicationContext
+        if (request.call.method == "pickGallery" && resultCode == Activity.RESULT_OK && ctx != null && data != null) {
+            val clip = data.clipData
+            val uris = if (clip == null) listOfNotNull(data.data) else
+                (0 until minOf(clip.itemCount, galleryLimit(request.call))).mapNotNull { clip.getItemAt(it).uri }
+            pending = request
+            worker.execute { prepareGallery(ctx, request, uris.distinct()) }
+            return true
+        }
         val uri = data?.data
         if (cancelledPicker || resultCode != Activity.RESULT_OK || uri == null || ctx == null) {
             request.result.success(null)
@@ -243,6 +292,78 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             }
         }
         return true
+    }
+
+    private fun galleryLimit(call: MethodCall) = (call.argument<Int>("limit") ?: 1).coerceIn(1, 10)
+
+    private fun prepareGallery(ctx: Context, request: Request, uris: List<Uri>) {
+        val cr = ctx.contentResolver
+        val rows = mutableListOf<Map<String, Any>>()
+        val cached = mutableListOf<File>()
+        var large: Source? = null
+        for (uri in uris) {
+            try {
+                require(uri.scheme == "content" && !uri.authority.isNullOrEmpty() &&
+                    !uri.authority.orEmpty().startsWith(ctx.packageName))
+                val mime = requireNotNull(cr.getType(uri))
+                require(mime.startsWith("image/") || mime.startsWith("video/"))
+                val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                    ?.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,10}")) } ?: "bin"
+                var name = "Messenger.$ext"
+                var length = -1L
+                val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+                cr.query(uri, columns, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val n = cursor.getColumnIndex(columns[0])
+                        val s = cursor.getColumnIndex(columns[1])
+                        if (n >= 0) name = cursor.getString(n)?.take(512) ?: name
+                        if (s >= 0 && !cursor.isNull(s)) length = cursor.getLong(s)
+                    }
+                }
+                if (length <= 0) length = runCatching {
+                    cr.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                }.getOrNull() ?: -1L
+                val stream = request.call.argument<Boolean>("stream") == true
+                if (stream && length <= 0) throw IOException("Missing media size")
+                if (DocumentIO.galleryStream(length) || stream) {
+                    when {
+                        request.call.argument<Boolean>("large") != true -> rows.add(mapOf("error" to "fileTooBig"))
+                        large != null -> rows.add(mapOf("error" to "galleryOne"))
+                        else -> {
+                            val src = Source(uri, length, java.util.UUID.randomUUID().toString())
+                            large = src
+                            rows.add(mapOf("token" to src.token, "size" to length, "name" to name, "type" to mime))
+                        }
+                    }
+                } else {
+                    val cache = File(ctx.cacheDir, "att").also { it.mkdirs() }
+                    val file = File.createTempFile("gallery-", ".$ext", cache)
+                    try {
+                        val bytes = requireNotNull(cr.openInputStream(uri)).use { input ->
+                            file.outputStream().use { DocumentIO.cacheInline(input, it, length) }
+                        }
+                        cached.add(file)
+                        rows.add(mapOf("path" to file.path, "type" to mime, "size" to bytes))
+                    } catch (e: Exception) {
+                        file.delete()
+                        throw e
+                    }
+                }
+            } catch (_: DocumentIO.TooLarge) {
+                rows.add(mapOf("error" to "galleryLimit"))
+            } catch (_: Exception) {
+                rows.add(mapOf("error" to "documentError"))
+            }
+        }
+        main.post {
+            if (pending !== request) {
+                cached.forEach { it.delete() }
+            } else {
+                pending = null
+                picked = large
+                request.result.success(rows)
+            }
+        }
     }
 
     companion object { private const val REQUEST = 7106 }

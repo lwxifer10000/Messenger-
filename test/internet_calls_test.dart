@@ -246,11 +246,11 @@ void main() {
         18000,
       );
       for (final (u, other) in [(a, b), (b, a)]) {
+        expect(u.core.rtc.available(other.id), true);
+        expect(u.core.rtc.options(other.id), same(const RtcOptions.direct()));
         u.mesh.offline = true;
         u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
         network(u, 'mobile', 2);
-        expect(u.core.rtc.available(other.id), false);
-        await u.core.rtc.configure(other.id, const RtcOptions.direct());
       }
       await waitFor(
         () =>
@@ -260,6 +260,44 @@ void main() {
             b.core.rtc.available(a.id),
       );
     });
+
+    for (final mode in ['invalid TURN', 'opt-out', 'TURN only', 'STUN off']) {
+      test('restore keeps $mode private', () async {
+        if (mode == 'invalid TURN') {
+          await a.core.db.put('kv', 'rtcCalls/${a.id}/${b.id}', {
+            'v': 1, 'mode': 'turn', 'server': 'turn.example:3478',
+          });
+        } else {
+          await a.core.rtc.configure(b.id, switch (mode) {
+            'TURN only' => RtcOptions.turn('turn.example:3478', 'client', 'test'),
+            'STUN off' => const RtcOptions.direct(stun: false, wifiHandover: false),
+            _ => null,
+          });
+        }
+        await a.core.close();
+        cores.remove(a.core);
+        final again = Core(
+          mesh: a.mesh, raw: a.core.raw, notifier: (_) {},
+          mobileFactory: () async => x, rtcFactory: () => left,
+        );
+        cores.add(again);
+        await again.init();
+        network(a, 'mobile', 3);
+        await waitFor(() => again.mobile.available(b.id), 15000);
+        final restored = again.rtc.options(b.id);
+        if (mode == 'TURN only') {
+          expect(restored?.relayOnly, isTrue);
+          expect(restored?.server, 'turn.example:3478');
+        } else if (mode == 'STUN off') {
+          expect(restored?.stun, isFalse);
+          expect(restored?.wifiHandover, isFalse);
+        } else {
+          expect(restored, isNull);
+          expect(again.rtc.available(b.id), isFalse);
+        }
+        expect(left.started, isFalse);
+      });
+    }
 
     test('file negotiation after save consent over SimpleX', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
@@ -390,6 +428,9 @@ void main() {
     test('distinguish paired chat, consent, cellular validation and offline', () async {
       await a.core.rtc.configure(b.id, null);
       expect(a.core.mobile.paired(b.id), true);
+      expect(a.core.rtc.options(b.id), isNull);
+      final stored = await a.core.db.get('kv', 'rtcCalls/${a.id}/${b.id}');
+      expect(stored, {'v': 1, 'mode': 'off'});
       expect(a.core.callAccess(b.id)?.simplex, SimplexCallStatus.disabled);
       expect(a.core.callAccess(b.id)?.ready, false);
       await a.core.rtc.configure(b.id, const RtcOptions.direct());
@@ -435,7 +476,11 @@ void main() {
               : const RtcOptions.direct(wifiHandover: false));
         }
         final row = await u.core.db.get('kv', 'rtcCalls/${u.id}/${other.id}');
-        expect((row as Map)['wifiHandover'], enabled);
+        if (turn || !enabled) {
+          expect((row as Map)['wifiHandover'], enabled);
+        } else {
+          expect(row, isNull);
+        }
         expect(u.core.rtc.options(other.id)?.wifiHandover, enabled);
       }
       connect(a.mesh, b.mesh);

@@ -5,12 +5,16 @@ const { spawnSync } = require('node:child_process');
 const udp = require('node:dgram');
 const { RTCPeerConnection, nonstandard } = require('@roamhq/wrtc');
 const { RTCAudioSource, RTCVideoSource, RTCAudioSink, RTCVideoSink } = nonstandard;
+const hd = process.argv.includes('--hd');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function filter(input, media, policy) {
   const result = spawnSync('java', ['-cp', process.env.ICE_TEST_CP,
     'SessionFilter', String(media), policy], { input, encoding: 'utf8' });
   assert.equal(result.status, 0, 'SessionFilter rejected the local description');
+  if (media && /a=rtpmap:\d+ opus[/]48000[/]2/i.test(input)) {
+    assert.match(result.stdout, /maxaveragebitrate=64000/);
+  }
   return result.stdout;
 }
 
@@ -48,14 +52,18 @@ async function connect(media, separate, policy) {
   }));
   const counts = [0, 0], sounds = [0, 0], sinks = [], sources = [], channels = [];
   const received = new Set();
-  let timer;
+  let timer, camera;
+  const full = [0, 0];
   try {
     for (const [i, pc] of peers.entries()) {
       if (media) {
         pc.ontrack = ({track}) => {
           if (track.kind === 'video') {
             const sink = new RTCVideoSink(track);
-            sink.onframe = () => counts[i]++;
+            sink.onframe = ({frame}) => {
+              counts[i]++;
+              if (frame.width === 1280 && frame.height === 720) full[i]++;
+            };
             sinks.push(sink);
           } else {
             const sink = new RTCAudioSink(track);
@@ -79,10 +87,23 @@ async function connect(media, separate, policy) {
     await a.setRemoteDescription(await gather(b, media, 'answer', separate, policy));
     const frame = {width: 1280, height: 720, data: new Uint8ClampedArray(1280*720*3/2).fill(127)};
     let seq = 0;
+    if (media && hd) {
+      // Feed up to 60 synthetic HD frames/s, skipping missed deadlines
+      // rather than queuing old frames on a loaded test host.
+      const start = performance.now();
+      let previous = -1;
+      camera = setInterval(() => {
+        const index = Math.floor((performance.now() - start) * 60 / 1000);
+        if (index <= previous) return;
+        previous = index;
+        frame.data.fill(16 + index % 210, 0, 1280 * 8);
+        for (const {cam} of sources) cam.onFrame(frame);
+      }, 3);
+    }
     if (media) timer = setInterval(() => {
       seq++;
       for (const {mic, cam} of sources) {
-        if (seq % 4 === 0) cam.onFrame(frame);
+        if (!hd && seq % 4 === 0) cam.onFrame(frame);
         mic.onData({samples: new Int16Array(480).fill(1200), sampleRate: 48000,
           channelCount: 1, bitsPerSample: 16, numberOfFrames: 480});
       }
@@ -91,9 +112,18 @@ async function connect(media, separate, policy) {
       (!media || (counts.every(n => n >= 5) && sounds.every(n => n >= 5)));
     for (let i = 0; i < 80 && !ready(); i++) await pause(100);
     assert.ok(ready(), 'no bidirectional traffic');
+    if (media && hd) {
+      const start = performance.now();
+      full.fill(0);
+      await pause(5000);
+      const seconds = (performance.now() - start) / 1000;
+      assert.ok(full.every(n => n > 0), 'no HD frame received');
+      console.log('Decoded HD frames per second on this host', full.map(n => (n / seconds).toFixed(1)));
+    }
     console.log({policy, separate, control: received.size, video: counts, audio: sounds});
   } finally {
     clearInterval(timer);
+    clearInterval(camera);
     sinks.forEach(s => s.stop());
     channels.forEach(dc => dc.close());
     peers.forEach(pc => pc.close());

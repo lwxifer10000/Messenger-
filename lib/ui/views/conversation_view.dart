@@ -170,6 +170,7 @@ List<double> voiceBars(Msg m) {
 
 class StagedMedia {
   StagedMedia({
+    this.galleryCache = false,
     this.bytes,
     this.path,
     this.name,
@@ -183,7 +184,17 @@ class StagedMedia {
   final String kind;
   final String type;
 
-  Future<Uint8List> read() async => bytes ?? await File(path!).readAsBytes();
+  final bool galleryCache;
+  void release() {
+    if (galleryCache) unawaited(deleteMedia(path));
+  }
+
+  Future<Uint8List> read() async {
+    if (bytes != null) return bytes!;
+    final file = File(path!);
+    if (await file.length() > api.maxFile) throw PlatformException(code: 'too_big');
+    return file.readAsBytes();
+  }
 }
 
 class ChatView extends StatefulWidget {
@@ -573,6 +584,7 @@ class ChatViewState extends State<ChatView> {
 
   @override
   void dispose() {
+    for (final item in staged) { item.release(); }
     _lifecycle?.dispose();
     widget.lock?.removeListener(_refreshVisibility);
     ui.removeListener(_refreshVisibility);
@@ -870,10 +882,14 @@ class ChatViewState extends State<ChatView> {
           caption: last && v.isNotEmpty ? v : null,
           replyTo: i == 0 ? to : null,
         );
+        items[i].release();
         queued++;
       }
     } catch (e) {
-      if (!mounted || recipient != id) return;
+      if (!mounted || recipient != id) {
+        for (final item in items.skip(queued)) { item.release(); }
+        return;
+      }
       if (queued < items.length) {
         setState(() => staged = [...items.skip(queued), ...staged]);
       }
@@ -1010,36 +1026,40 @@ class ChatViewState extends State<ChatView> {
       toast(t('err_media_locked'));
       return;
     }
-    if (_loraBlocksAttachments()) return;
-    List<XFile> files;
+    final recipient = id;
+    final docs = api.core.documents;
+    final direct = !isGroup;
+    if (!(direct && docs.preferInternet(recipient)) && _loraBlocksAttachments()) return;
     try {
-      files = await picker.pickMultipleMedia();
-    } catch (_) {
-      return;
-    }
-    final next = [...staged];
-    for (final f in files) {
-      if (next.length >= _maxStaged) break;
-      if (await f.length() > api.maxFile) {
-        toast(t('fileTooBig'));
-        continue;
-      }
-      final ext = f.path.contains('.')
-          ? f.path.split('.').last.toLowerCase()
-          : '';
-      final mime =
-          f.mimeType ??
-          videoMimeForName(f.path) ??
-          (ext == 'png' ? 'image/png' : 'image/jpeg');
-      next.add(
-        StagedMedia(
-          path: f.path,
-          kind: mime.startsWith('video') ? 'video' : 'image',
-          type: mime,
-        ),
+      await ChatDocuments.pickGallery(
+        documents: docs,
+        peer: recipient,
+        slots: _maxStaged - staged.length,
+        direct: direct,
+        stillHere: () => mounted && id == recipient && !mediaLocked,
+        onInline: (path, mime) {
+          if (staged.length >= _maxStaged) {
+            fire(deleteMedia(path));
+            return;
+          }
+          stageMedia([
+            StagedMedia(
+              path: path,
+              galleryCache: true,
+              kind: mime.startsWith('video/') ? 'video' : 'image',
+              type: mime,
+            ),
+          ]);
+        },
+        onError: (key) => toast(t(key)),
       );
+    } catch (e) {
+      if (mounted && id == recipient) {
+        toast(t(e is PlatformException && e.code == 'busy'
+            ? 'streamBusy'
+            : 'documentError'));
+      }
     }
-    if (mounted) setState(() => staged = next);
   }
 
   void onDown(PointerDownEvent e, Msg m) {
@@ -2454,7 +2474,7 @@ class ChatViewState extends State<ChatView> {
                         right: 3,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: () => setState(() => staged.removeAt(i)),
+                          onTap: () => setState(() => staged.removeAt(i).release()),
                           child: Semantics(
                             button: true,
                             label: t('cancel'),

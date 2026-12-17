@@ -111,6 +111,7 @@ class DirectMediaService : Service() {
         private var factory: PeerConnectionFactory? = null
         private var controls: DataChannel? = null
         private var microphone: AudioSource? = null
+        private val cadence = HdCadence()
         private var videoSource: VideoSource? = null
         private var video: VideoTrack? = null
         private var remoteVideo: VideoTrack? = null
@@ -231,7 +232,17 @@ class DirectMediaService : Service() {
             val voice = f.createAudioTrack("voice", mic)
             audio = voice
             voice.setEnabled(false)
-            p.addTrack(voice, listOf("conversation"))
+            val speech = p.addTrack(voice, listOf("conversation"))
+            // Leave rate control and loss recovery to WebRTC. Prioritize speech
+            // over video if the uplink cannot sustain both at full quality.
+            runCatching {
+                val params = speech.parameters
+                params.encodings.forEach {
+                    it.maxBitrateBps = HdProfile.VOICE_BPS
+                    it.bitratePriority = 2.0
+                }
+                speech.setParameters(params)
+            }
             val source = f.createVideoSource(false)
             videoSource = source
             source.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, HdProfile.FPS)
@@ -247,11 +258,14 @@ class DirectMediaService : Service() {
             // implementations. Failure here must not terminate negotiation.
             runCatching {
                 val params = sender.parameters
+                params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
                 params.encodings.forEach {
-                    it.maxBitrateBps = 3_500_000
+                    it.maxBitrateBps = HdProfile.VIDEO_BPS
                     it.maxFramerate = HdProfile.FPS
                 }
                 sender.setParameters(params)
+            }
+            runCatching {
                 // Prefer Opus and VP8 without removing compatible hardware fallbacks.
                 for (transceiver in p.transceivers) {
                     val type = transceiver.mediaType
@@ -344,7 +358,7 @@ class DirectMediaService : Service() {
                 return
             }
             val sdp = try {
-                localIce.description(raw, policy, true)
+                HdProfile.voiceOffer(localIce.description(raw, policy, true))
             } catch (_: NoIceAddress) {
                 if (deadline) abort(when {
                     policy.relayOnly -> "turn"
@@ -374,8 +388,16 @@ class DirectMediaService : Service() {
                     val remote = all[pair?.members?.get("remoteCandidateId")]?.members
                     val route = local?.get("networkType")
                     val relayed = local?.get("candidateType") == "relay" || remote?.get("candidateType") == "relay"
-                    val limited = all.values.any { it.type == "outbound-rtp" &&
-                        it.members["kind"] == "video" && it.members["qualityLimitationReason"] == "bandwidth" }
+                    val outbound = all.values.firstOrNull { it.type == "outbound-rtp" &&
+                        it.members["kind"] == "video" }?.members
+                    val reason = outbound?.get("qualityLimitationReason") as? String
+                    val limited = reason == "bandwidth"
+                    val available = (pair?.members?.get("availableOutgoingBitrate") as? Number)?.toLong()
+                    if (outbound != null && cameraWanted && (reason != null || available != null)) run {
+                        cadence.sample(reason, available)?.let { fps ->
+                            runCatching { videoSource?.adaptOutputFormat(HdProfile.WIDTH, HdProfile.HEIGHT, fps) }
+                        }
+                    }
                     post {
                         emit("mediaRoute", when (route) {
                             "cellular" -> "mobile"

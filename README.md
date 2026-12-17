@@ -1,18 +1,22 @@
-# Messenger 0.66.65
+# Messenger 0.66.66
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.65) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.66) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.65/Messenger-v0.66.65-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.65.md) · [Verificări și limite](AUDIT-0.66.65.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.66/Messenger-v0.66.66-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.66.md) · [Verificări și limite](AUDIT-0.66.66.md)
+
+## Galerie și emoji
+
+Într-o conversație individuală, alege **+ → Galerie** pentru poze și videoclipuri de maximum **2 GB fiecare**. Pentru fișierele mari, destinatarul alege unde salvează originalul. Emojiurile trimise individual sunt mai mici și își reiau animația la atingere.
 
 ## Mesaje și apeluri prin internet
 
 Pentru contactele deja asociate, Messenger încearcă mai întâi **SimpleX SMP** la trimiterea mesajelor text prin Wi-Fi sau date mobile. Dacă releele nu pot prelua mesajul, Messenger încearcă rutele locale disponibile. Mesajele neconfirmate rămân în coadă.
 
-**Actualizează ambele telefoane.** În profilul contactului activează **Relee SimpleX** și apoi **Apeluri WebRTC**. Prima asociere necesită apropierea telefoanelor și acces la internet. Asocierile existente se păstrează.
+**Actualizează ambele telefoane.** După asocierea prin **SimpleX**, apelurile WebRTC se activează automat pentru contactele fără preferințe salvate. Prima asociere necesită apropierea telefoanelor și acces la internet. Poți dezactiva apelurile prin internet din profilul fiecărui contact.
 
 SimpleX transmite invitația și semnalizarea inițială. WebRTC transportă vocea și imaginea criptate între cele două dispozitive. Pentru apelurile prin internet, STUN public de la Cloudflare ajută telefoanele să se conecteze direct. Îl poți dezactiva din profilul contactului. Pe Wi-Fi local, apelurile funcționează fără STUN sau TURN.
 
@@ -22,7 +26,7 @@ Pe Wi-Fi local, apasă camera când dorești să pornești video. Dacă motorul 
 
 Pe unele rețele mobile, conexiunea directă poate eșua. În acest caz, configurează **Releu TURN opțional** cu datele de la furnizor. Alege **Testează releul TURN** și verifică dacă acesta alocă o adresă. Aplicația acceptă TURN prin TLS și, la alegerea utilizatorului, prin UDP și TCP. APK-ul nu include acces la un serviciu TURN. Poți alege și modul **Folosește doar TURN** pentru apelurile prin internet.
 
-Camera folosește profilul **HD 720p la maximum 30 FPS**. Rezultatul depinde de telefon și rețea. Exemplele de mai jos arată interfața Flutter cu imagini și măsurători simulate.
+Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează ritmul în funcție de cameră, procesor și conexiune. Vocea are prioritate când banda disponibilă scade. Exemplele de mai jos arată interfața Flutter cu imagini și măsurători simulate.
 
 <p>
 <img src="docs/webrtc-0.66.63-wifi.png" width="250" alt="Apel prin Wi-Fi pe telefon">
@@ -30,7 +34,7 @@ Camera folosește profilul **HD 720p la maximum 30 FPS**. Rezultatul depinde de 
 </p>
 <img src="docs/webrtc-0.66.63-tablet.png" width="510" alt="Apel pe tabletă prin TURN">
 
-[Verificări și limite](AUDIT-0.66.65.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.66.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -385,7 +389,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pachetul 0.66.65 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetul 0.66.66 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

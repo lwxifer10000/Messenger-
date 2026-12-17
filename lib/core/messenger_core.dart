@@ -1383,7 +1383,7 @@ abstract class _Base {
   Future<void> deleteContact(String id) async {
     if (documents.current?.peer == id) documents.cancel();
     if (state.call?.peer == id) calls.hangup();
-    if (rtc.supported) await rtc.configure(id, null);
+    if (rtc.supported) await rtc._forget(id);
     await mobile._forget(id);
     await db.del('relays', id);
     await deleteChat(id);

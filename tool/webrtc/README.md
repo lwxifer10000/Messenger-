@@ -14,3 +14,11 @@ node tool/webrtc/local.cjs
 ```
 
 Scriptul nu apelează persoane, nu accesează microfonul sau camera fizică și nu publică descrieri SDP. El stabilește trei conexiuni de date și trei conexiuni media locale. Verifică recepția audio și video în ambele sensuri. Numărul de cadre afișat este un contor de test, fără semnificație de FPS. Testul nu verifică serviciul Android, conectivitatea operatorului, serviciul Cloudflare sau un cont TURN.
+
+Pentru măsurarea cadrelor HD decodate local, rulează și comanda de mai jos cu același mediu.
+
+```bash
+node tool/webrtc/local.cjs --hd
+```
+
+Varianta HD încearcă să furnizeze 60 de cadre sintetice 1280 × 720 pe secundă. După conectare, numără numai cadrele decodate la 1280 × 720 în fiecare sens timp de cinci secunde și împarte fiecare număr la durata reală. Testul verifică și prezența parametrului Opus în descrierile locale. Limita de performanță a unui telefon trebuie măsurată pe dispozitiv.

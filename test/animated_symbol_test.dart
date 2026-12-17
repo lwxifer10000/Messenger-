@@ -8,7 +8,10 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(home: Center(child: AnimatedSymbol('😂'))),
     );
+    expect(tester.getSize(find.byType(EmojiMotion)), const Size.square(52));
     await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pump(const Duration(milliseconds: 4600));
     expect(tester.hasRunningAnimations, isTrue);
     await tester.pumpAndSettle();
     expect(tester.hasRunningAnimations, isFalse);
@@ -16,6 +19,28 @@ void main() {
     await tester.pump();
     expect(tester.hasRunningAnimations, isTrue);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('compact faces animate then respect reduced motion', (
+    tester,
+  ) async {
+    Widget row(bool reduce) => MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: reduce),
+        child: Row(
+          children: [
+            for (final s in ['😎', '😡', '😱', '😇', '🥹', '🎉', '👋', '❤️'])
+              EmojiMotion(s),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(row(false));
+    await tester.pump(const Duration(milliseconds: 230));
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pumpWidget(row(true));
+    await tester.pump();
+    expect(tester.hasRunningAnimations, isFalse);
     expect(tester.takeException(), isNull);
   });
   testWidgets('all picker symbols respect reduced motion', (tester) async {

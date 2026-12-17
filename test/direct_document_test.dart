@@ -48,6 +48,91 @@ void main() {
     files.cancel(remote: true);
     platform.setMockMethodCallHandler(documentChannel, null);
   });
+  group('gallery', () {
+    final errors = <String>[], inline = <String>[];
+    Future<void> select(
+      List<Map<String, Object>> rows, {
+      bool active = true,
+      bool direct = true,
+    }) async {
+      errors.clear();
+      inline.clear();
+      platform.setMockMethodCallHandler(documentChannel, (call) async {
+        commands.add(call);
+        if (call.method == 'pickGallery') return rows;
+        return null;
+      });
+      await ChatDocuments.pickGallery(
+        documents: files,
+        peer: 'a',
+        slots: 7,
+        direct: direct,
+        stillHere: () => active,
+        onInline: (path, mime) => inline.add(path),
+        onError: errors.add,
+      );
+    }
+
+    Map<String, Object> video(int size) => {
+      'token': 'private',
+      'size': size,
+      'type': 'video/mp4',
+      'name': 'clip.mp4',
+    };
+    test(
+      'mixed selection keeps small previews and streams exactly 2 GB',
+      () async {
+        await select([
+          {'path': 'preview', 'size': inlineFileMax, 'type': 'image/png'},
+          video(2000000000),
+        ]);
+        expect(commands.single.arguments['limit'], 7);
+        expect(inline, ['preview']);
+        expect(errors, isEmpty);
+        expect(files.current!.size, 2000000000);
+        expect(files.current!.name, 'clip.mp4');
+        expect(files.current!.started, isFalse);
+        expect(signals, isEmpty);
+      },
+    );
+
+    test('Wi-Fi cannot bypass the gallery limit', () async {
+      await select([video(2000000001)]);
+      expect(commands.last.method, 'discardPick');
+      expect(files.current, isNull);
+      expect(errors, ['galleryLimit']);
+      expect(inline, isEmpty);
+    });
+
+    test('never send to another chat or a group after returning', () async {
+      await select([video(inlineFileMax + 1)], active: false);
+      expect(commands.last.method, 'discardPick');
+      expect(files.current, isNull);
+      await select([video(inlineFileMax + 1)], direct: false);
+      expect(commands.last.method, 'discardPick');
+      expect(files.current, isNull);
+      expect(signals, isEmpty);
+    });
+
+    test('internet image uses the authenticated file channel', () async {
+      files = DirectDocuments(
+        (peer, n) => null,
+        (_, _, _) async {},
+        (_) {},
+        options: (_) => const RtcOptions.direct(),
+      );
+      await select([
+        {...video(1999999999), 'name': 'photo.png', 'type': 'image/png'},
+      ]);
+      expect(commands.single.arguments['stream'], isTrue);
+      expect(commands.single.arguments['limit'], 1);
+      expect(files.current!.internet, isTrue);
+      expect(files.current!.size, 1999999999);
+      expect(files.current!.name, 'photo.png');
+      expect(inline, isEmpty);
+      expect(errors, isEmpty);
+    });
+  });
   test('limit depends on direct link', () {
     for (final medium in ['lan', 'wifi-aware', 'wifi-direct']) {
       expect(permitsStream(bytes, medium), isTrue);

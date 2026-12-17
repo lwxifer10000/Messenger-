@@ -20,7 +20,7 @@ class HdPlayoutTest {
             },
             schedule = { task, delay ->
                 assertNull(scheduled)
-                assertEquals(34L, delay)
+                assertEquals(17L, delay)
                 scheduled = task
             },
             cancel = { task ->
@@ -98,12 +98,51 @@ class HdPlayoutTest {
         assertEquals(listOf(1, 2, 3, 4), s.displayed)
     }
 
+    @Test fun opusPreservesFecAndDoesNotTouchOtherPayloads() {
+        val original = "v=0\r\nm=audio 9 RTP/SAVPF 108\r\na=rtpmap:108 opus/48000/2\r\n" +
+            "a=fmtp:108 minptime=10;useinbandfec=1\r\nm=video 9 RTP/SAVPF 108\r\na=fmtp:108 other\r\n"
+        val updated = HdProfile.voiceOffer(original)
+        assertEquals(original.replace("fec=1", "fec=1;maxaveragebitrate=64000"), updated)
+        assertEquals(updated, HdProfile.voiceOffer(updated))
+        assertEquals("v=0", HdProfile.voiceOffer("v=0"))
+    }
+
     @Test fun onlyExactHdCapture() {
         assertTrue(HdProfile.supports(1280, 720))
-        assertEquals(30, HdProfile.FPS)
+        assertEquals(60, HdProfile.FPS)
         for ((width, height) in listOf(640 to 360, 960 to 540, 1920 to 1080, 3840 to 2160)) {
             assertFalse(HdProfile.supports(width, height))
         }
+    }
+
+    @Test fun cameraRateUsesBothHdAndRegularCaptureCapabilities() {
+        assertEquals(60, HdProfile.captureRate(120000, 120))
+        assertEquals(60, HdProfile.captureRate(59940, 60))
+        assertEquals(30, HdProfile.captureRate(60000, 30))
+        assertEquals(30, HdProfile.captureRate(30000, 60))
+        assertEquals(24, HdProfile.captureRate(24000, 30))
+        assertEquals(30, HdProfile.captureRate(0, 60))
+    }
+
+    @Test fun avoidOscillationOnVariableUplinks() {
+        val rate = HdCadence()
+        assertNull(rate.sample("cpu", null))
+        assertNull(rate.sample("none", 7_000_000))
+        assertNull(rate.sample("bandwidth", null))
+        assertEquals(30, rate.sample("none", 2_500_000))
+        repeat(4) { assertNull(rate.sample("none", 6_000_000)) }
+        assertNull(rate.sample("none", 3_300_000))
+        repeat(4) { assertNull(rate.sample("none", 6_000_000)) }
+        assertEquals(60, rate.sample("none", 6_000_000))
+        assertNull(rate.sample("cpu", 8_000_000))
+        assertEquals(30, rate.sample("cpu", 8_000_000))
+    }
+
+    @Test fun fullRateFpsIsMeasuredFromCompletedSwaps() {
+        val p = HdPlayout()
+        val fps = (0..600).map { p.rendered(it * 1000L / 60, true) }.filter { it > 0 }
+        assertTrue(fps.size >= 10)
+        assertTrue(fps.all { it == 60 })
     }
 
     @Test fun noAddedDelayAtFullRate() {

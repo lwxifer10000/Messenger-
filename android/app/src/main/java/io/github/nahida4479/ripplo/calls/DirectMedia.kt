@@ -1,6 +1,8 @@
 package io.github.nahida4479.ripplo.calls
 
 import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.os.SystemClock
 import android.view.Surface
 import livekit.org.webrtc.*
@@ -20,7 +22,10 @@ internal class DirectCamera(
         if (Camera2Enumerator.isSupported(context)) Camera2Enumerator(context)
         else Camera1Enumerator(true)
     }
-    private val names = mutableMapOf<Boolean, String>()
+    private data class Lens(val name: String, val fps: Int)
+    private val names = mutableMapOf<Boolean, Lens>()
+    private var captureFps = 0
+    private val conservative = mutableSetOf<Boolean>()
     private var requestedFront = true
     private var currentFront = true
     private var switching = false
@@ -28,34 +33,54 @@ internal class DirectCamera(
 
     fun initCapturer(observer: CapturerObserver) { this.observer = observer }
 
-    // Choose only an exact HD camera. Prefer a lens capable of 30 fps on
-    // devices exposing multiple rear/front cameras, caching within this call.
-    private fun lens(front: Boolean): String? {
+    private fun lens(front: Boolean): Lens? {
         names[front]?.let { return it }
-        var best: String? = null
-        var fastest = -1
+        var best: Lens? = null
         for (name in enumerator.deviceNames) {
-            val fps = runCatching {
+            val max = runCatching {
                 val matches = if (front) enumerator.isFrontFacing(name) else enumerator.isBackFacing(name)
                 if (!matches) return@runCatching null
                 enumerator.getSupportedFormats(name)?.filter { HdProfile.supports(it.width, it.height) }
                     ?.maxOfOrNull { it.framerate.max }
             }.getOrNull() ?: continue
-            if (fps > fastest) {
-                best = name
-                fastest = fps
-                if (fps >= HdProfile.FPS * 1000) break
-            }
+            val normal = if (enumerator !is Camera2Enumerator) HdProfile.FPS else runCatching {
+                context.getSystemService(CameraManager::class.java).getCameraCharacteristics(name)
+                    .get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                    ?.maxOfOrNull { it.upper }
+            }.getOrNull() ?: HdProfile.BASE_FPS
+            val fps = HdProfile.captureRate(max, normal)
+            if (best == null || fps > best.fps) best = Lens(name, fps)
+            if (fps == HdProfile.FPS) break
         }
         if (best != null) names[front] = best
         return best
+    }
+
+    private fun rate(lens: Lens, front: Boolean) =
+        if (front in conservative) minOf(lens.fps, HdProfile.BASE_FPS) else lens.fps
+
+    // Some vendor camera HALs advertise 60 Hz but reject it in a call.
+    // Retry once at 30 without renegotiating or stopping the voice track.
+    private fun recover(id: Int) = dispatch {
+        if (id == ticket && allowed()) {
+            if (captureFps > HdProfile.BASE_FPS && conservative.add(currentFront)) {
+                setEnabled(false)
+                if (allowed()) runCatching { setEnabled(true) }.onFailure { fail() }
+            } else fail()
+        }
     }
 
     @Synchronized fun select(front: Boolean) {
         requestedFront = front
         val active = capture ?: return
         if (switching || front == currentFront || !allowed()) return
-        val name = lens(front) ?: return fail()
+        val next = lens(front) ?: return fail()
+        // switchCamera reuses the previous lens's requested frame rate.
+        if (rate(next, front) != captureFps) {
+            setEnabled(false)
+            if (allowed()) setEnabled(true)
+            return
+        }
         val id = ticket
         switching = true
         // Keep the track, EGL helper and session alive across a lens change.
@@ -71,7 +96,7 @@ internal class DirectCamera(
             override fun onCameraSwitchError(message: String) {
                 if (id == ticket && allowed()) fail()
             }
-        }, name)
+        }, next.name)
     }
 
     @Synchronized fun setEnabled(enable: Boolean) {
@@ -89,10 +114,11 @@ internal class DirectCamera(
         if (capture != null || !allowed()) return
         val id = ++ticket
         currentFront = requestedFront
-        val name = lens(currentFront) ?: return fail()
+        val chosen = lens(currentFront) ?: return fail()
+        captureFps = rate(chosen, currentFront)
         if (!allowed()) return
-        val capturer = enumerator.createCapturer(name, object : CameraVideoCapturer.CameraEventsHandler {
-            private fun error() { if (id == ticket && allowed()) fail() }
+        val capturer = enumerator.createCapturer(chosen.name, object : CameraVideoCapturer.CameraEventsHandler {
+            private fun error() { if (id == ticket && allowed()) recover(id) }
             override fun onCameraError(message: String) = error()
             override fun onCameraDisconnected() = error()
             override fun onCameraFreezed(message: String) = error()
@@ -104,8 +130,10 @@ internal class DirectCamera(
         val helper = requireNotNull(SurfaceTextureHelper.create("DirectCamera", egl))
         texture = helper
         capturer.initialize(helper, context, requireNotNull(observer))
-        if (allowed()) capturer.startCapture(HdProfile.WIDTH, HdProfile.HEIGHT, HdProfile.FPS)
-        else setEnabled(false)
+        if (allowed()) {
+            try { capturer.startCapture(HdProfile.WIDTH, HdProfile.HEIGHT, captureFps) }
+            catch (_: RuntimeException) { recover(id) }
+        } else setEnabled(false)
     }
 }
 

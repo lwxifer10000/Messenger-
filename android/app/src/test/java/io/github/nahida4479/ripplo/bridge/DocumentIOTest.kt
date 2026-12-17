@@ -5,6 +5,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DocumentIOTest {
+    @Test fun galleryBoundariesAreIndependentOfTheWifiDocumentLimit() {
+        assertFalse(DocumentIO.galleryStream(DocumentIO.LIMIT.toLong()))
+        assertTrue(DocumentIO.galleryStream(DocumentIO.LIMIT + 1L))
+        assertTrue(DocumentIO.galleryStream(1_999_999_999L))
+        assertTrue(DocumentIO.galleryStream(2_000_000_000L))
+        assertThrows(DocumentIO.TooLarge::class.java) { DocumentIO.galleryStream(2_000_000_001L) }
+        assertThrows(DocumentIO.TooLarge::class.java) { DocumentIO.galleryStream(Long.MAX_VALUE) }
+    }
+
+    @Test fun galleryCacheRejectsTruncationAndUnboundedProviders() {
+        val bytes = ByteArray(DocumentIO.LIMIT + 1)
+        val out = java.io.OutputStream.nullOutputStream()
+        assertEquals(7L, DocumentIO.cacheInline(bytes.inputStream(0, 7), out, -1))
+        assertThrows(IOException::class.java) { DocumentIO.cacheInline(bytes.inputStream(0, 7), out, 8) }
+        assertThrows(IOException::class.java) { DocumentIO.cacheInline(bytes.inputStream(), out, -1) }
+    }
+
     @Test fun unknownSizeAndZeroLengthAreValid() {
         val bytes = ByteArray(65537) { it.toByte() }
         assertArrayEquals(bytes, DocumentIO.read(bytes.inputStream(), null))

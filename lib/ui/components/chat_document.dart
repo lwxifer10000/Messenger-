@@ -5,6 +5,7 @@ import '../../core/direct_document.dart';
 import '../../core/app_instances.dart' as api;
 import '../../translations.dart';
 import '../../util/document_name.dart';
+import '../../data/attachment_file_cache.dart' show deleteMedia;
 import '../shared_widgets.dart';
 
 const fileIcon = LucideData('Document', [
@@ -76,6 +77,58 @@ String fileSizeLabel(int size) {
 
 class ChatDocuments {
   static const channel = documentChannel;
+  // The Android picker returns only cache paths for inline media and
+  // one opaque source token for direct transfers, never the media bytes.
+  static Future<void> pickGallery({
+    required DirectDocuments documents,
+    required String peer,
+    required int slots,
+    required bool direct,
+    required bool Function() stillHere,
+    required void Function(String path, String mime) onInline,
+    required void Function(String message) onError,
+  }) async {
+    if (slots <= 0) return;
+    if (documents.busy) return onError('streamBusy');
+    final stream = direct && documents.preferInternet(peer);
+    final items = await channel.invokeListMethod<Object?>('pickGallery', {
+      'large': direct,
+      'stream': stream,
+      'limit': stream ? 1 : slots,
+    });
+    for (final item in items ?? const []) {
+      if (item is! Map) continue;
+      final token = item['token'], path = item['path'], type = item['type'];
+      final size = item['size'], error = item['error'];
+      String? issue;
+      if (error is String) {
+        issue = error;
+      } else if (size is! int ||
+          size <= 0 ||
+          type is! String ||
+          !(type.startsWith('image/') || type.startsWith('video/'))) {
+        issue = 'documentError';
+      } else if (size > otherFileMax) {
+        issue = 'galleryLimit';
+      } else if (stillHere()) {
+        if (token is String && direct && (stream || size > inlineFileMax)) {
+          if (documents.stage(peer, documentName(item['name']), size, token)) {
+            continue;
+          }
+          issue = documents.busy ? 'streamBusy' : 'streamRoute';
+        } else if (path is String && size <= inlineFileMax && !stream) {
+          onInline(path, type);
+          continue;
+        } else {
+          issue = 'documentError';
+        }
+      }
+      if (token is String) await documents.discard(token);
+      if (path is String) await deleteMedia(path);
+      if (issue != null && stillHere()) onError(issue);
+    }
+  }
+
   static Future<({String name, Uint8List bytes})?> pick({
     bool stream = false,
     void Function(String, int, String)? onLarge,
