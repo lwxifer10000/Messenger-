@@ -650,6 +650,17 @@ void main() {
       tester.view.physicalSize = const Size(640, 1300);
       await tester.pump();
       expect(find.text(t('callRtcRecovery')), findsOneWidget);
+      a.state.call = {
+        ...?a.state.call,
+        'simplexCall': false,
+        'mqttCall': true,
+        'mqttResumed': true,
+        'internetPath': 'mobile',
+      };
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(t('callMqttRecovery')), findsOneWidget);
+      expect(find.textContaining('MQTT · ${t('routeMobile')}'), findsOneWidget);
       expect(tester.takeException(), isNull);
       b.voice.speak();
       await tester.pump();
@@ -659,6 +670,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text(t('callRtcRecovery')), findsNothing);
+      expect(find.text(t('callMqttRecovery')), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await end(tester);
     });
@@ -701,6 +713,10 @@ void main() {
         a.calls.reconnectingRtc('b', a.state.call!.id!);
         await tester.pump();
         expect(find.bySemanticsLabel(t('callRtcRecovery')), findsOneWidget);
+        a.state.call = {...?a.state.call, 'mqttResumed': true};
+        await tester.pump();
+        await tester.pump();
+        expect(find.bySemanticsLabel(t('callMqttRecovery')), findsOneWidget);
         expect(tester.takeException(), isNull);
         final id = a.state.call!.id;
         a.calls.hangup();

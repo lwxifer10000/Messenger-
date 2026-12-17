@@ -20,6 +20,8 @@ class _RtcSession {
   RtcLink? link;
   bool connected = false, answered = false;
   bool resumable = false, moving = false;
+  bool mqttResume = false, mqttPending = false;
+  Stopwatch? mqttAttempt;
   int revision = 0, generation = -1;
   Stopwatch? lastAttempt;
 
@@ -242,6 +244,90 @@ class SimplexCalls {
     _core.calls.reconnectingRtc(s.peer, s.id);
   }
 
+  // Advertise this only for contacts with voice/video enabled on MQTT.
+  // Exclusive TURN and older clients keep WebRTC-only recovery.
+  bool _mqttEnabled(String peer) =>
+      options(peer)?.relayOnly == false && _core.internet.callsEnabled(peer);
+
+  bool _canMove(_RtcSession s) =>
+      s.mqttResume &&
+      _canResume(s) &&
+      _mqttEnabled(s.peer) &&
+      _core.internet.callReady(s.peer);
+
+  bool _onMqtt(String peer, String id) {
+    final call = _core.state.call;
+    return call?.peer == peer &&
+        call?.id == id &&
+        call?.status == 'active' &&
+        call?['mqttResumed'] == true;
+  }
+
+  // The MQTT transport acknowledges only after the receiving phone accepts
+  // this exact call. A fresh request after a lost receipt is idempotent.
+  bool _moveToMqtt(String peer, String id) {
+    if (_onMqtt(peer, id)) return true;
+    final s = _session;
+    if (s == null || s.peer != peer || s.id != id || !_canMove(s)) return false;
+    _finish(peer, id);
+    _core.calls.reconnectingRtc(peer, id);
+    _core.state.call = {
+      ...?_core.state.call,
+      'simplexCall': false,
+      'mqttCall': true,
+      'mqttResumed': true,
+      'internetPath': _core.internet.path == InternetPath.mobile
+          ? 'mobile'
+          : 'internet',
+    };
+    return true;
+  }
+
+  // Audio validated with the original call key also proves that the other
+  // phone switched, even if the MQTT control receipt itself was lost.
+  void _mqttAudio(String peer) {
+    final s = _session;
+    if (s != null && s.peer == peer && s.mqttAttempt != null) {
+      _moveToMqtt(peer, s.id);
+    }
+  }
+
+  bool _canEndMqtt(String peer, String id) {
+    final s = _session;
+    return s != null && s.peer == peer && s.id == id && _canMove(s);
+  }
+
+  Future<void> _requestMqtt(_RtcSession s) async {
+    final contact = _core.contactOf(s.peer);
+    if (contact == null ||
+        s.mqttPending ||
+        (s.mqttAttempt?.elapsedMilliseconds ?? 4000) < 4000) {
+      return;
+    }
+    s.mqttPending = true;
+    s.mqttAttempt = Stopwatch()..start();
+    bool valid() => _canMove(s) && identical(contact, _core.contactOf(s.peer));
+    try {
+      final packet = await _core.buildPacket(contact, {
+        't': 'call',
+        'k': 'switchMqtt',
+        'id': s.id,
+        'ts': now(),
+      }, true);
+      if (!valid()) return;
+      final accepted = await _core.internet.sendCall(
+        s.peer,
+        decodePacket(packet).payload,
+        valid: valid,
+      );
+      if (accepted && valid()) _moveToMqtt(s.peer, s.id);
+    } catch (_) {
+      // A missing receipt must not tear down the WebRTC recovery attempt.
+    } finally {
+      s.mqttPending = false;
+    }
+  }
+
   // Invoked by the existing call timer. Android can change network
   // generations without losing audio. Do not disturb a flowing stream.
   bool _recover(String peer, String id, int silenceMs) {
@@ -270,6 +356,10 @@ class SimplexCalls {
     final changed = _core.internet.generation != s.generation;
     if (s.connected && silenceMs < 2000) return false;
     if (s.connected && silenceMs < (changed ? 3000 : 6000)) return true;
+    // Let ICE recover first. A channel can also remain open but silent.
+    if (_canMove(s) && silenceMs >= (s.connected ? 8000 : 5000)) {
+      fire(_requestMqtt(s));
+    }
     if (!available(peer)) return true;
     if (s.caller) {
       // Only the original recipient generates SDP offers. This avoids
@@ -406,14 +496,25 @@ class SimplexCalls {
     final id = msg['id'] as String;
     if (msg['k'] == 'offer') {
       if (_session != null || !available(peer)) return false;
-      _session = _RtcSession(peer, id, true);
+      _session = _RtcSession(peer, id, true)..mqttResume = _mqttEnabled(peer);
       _core.state.call = {...?_core.state.call, 'simplexCall': true};
     }
     final s = _session;
     if (s == null || s.peer != peer || s.id != id) return false;
-    if (msg['k'] == 'offer') return _post(peer, {...msg, 'resume': 1});
+    if (msg['k'] == 'offer') {
+      return _post(peer, {
+        ...msg,
+        'resume': 1,
+        if (s.mqttResume) 'mqttResume': 1,
+      });
+    }
     if (msg['k'] == 'accept') {
-      return _negotiate(s, null, {...msg, if (s.resumable) 'resume': 1});
+      s.mqttResume = s.mqttResume && _mqttEnabled(peer);
+      return _negotiate(s, null, {
+        ...msg,
+        if (s.resumable) 'resume': 1,
+        if (s.mqttResume) 'mqttResume': 1,
+      });
     }
     return _post(peer, msg);
   }
@@ -469,6 +570,11 @@ class SimplexCalls {
       return;
     }
     var s = _session;
+    // A hangup can race the MQTT receipt while the sender still owns RTC.
+    if (kind == 'end' && _onMqtt(peer, id)) {
+      await _core.calls.onSignal(peer, msg, viaRelay: true);
+      return;
+    }
     if (s == null &&
         (kind == 'resumeRequest' || kind == 'resumeOffer' || kind == 'end')) {
       final role = _core.calls.wifiRole(peer, id);
@@ -498,7 +604,10 @@ class SimplexCalls {
         }
         return;
       }
-      _session = _RtcSession(peer, id, false)..resumable = msg['resume'] == 1;
+      _session = _RtcSession(peer, id, false)
+        ..resumable = msg['resume'] == 1
+        ..mqttResume =
+            msg['resume'] == 1 && msg['mqttResume'] == 1 && _mqttEnabled(peer);
       await _core.calls.onSignal(peer, msg, viaRelay: true);
       if (_core.state.call?.id != id || _core.state.call?.status != 'ringing') {
         _finish(peer, id);
@@ -524,6 +633,8 @@ class SimplexCalls {
         return;
       }
       s.resumable = msg['resume'] == 1;
+      s.mqttResume =
+          s.mqttResume && msg['mqttResume'] == 1 && _mqttEnabled(peer);
       fire(_negotiate(s, msg['sdp'], {'id': id, 'k': 'answer'}));
       fire(_core.calls.onSignal(peer, msg, viaRelay: true));
     } else if (kind == 'answer') {

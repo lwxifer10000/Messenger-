@@ -665,6 +665,7 @@ class Calls {
     String? node, {
     String? relayPeer,
     bool Function()? active,
+    void Function()? onAudio,
   }) async {
     final c = _cur;
     if (c == null || !c.live || (relayPeer != null && relayPeer != c.peer)) {
@@ -702,6 +703,7 @@ class Calls {
     } catch (_) {
       return;
     }
+    onAudio?.call();
     final now = js.now();
     if (c.heard) {
       final missing = opened.seq - c.lastSeq - 1;

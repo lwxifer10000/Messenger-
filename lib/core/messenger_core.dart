@@ -218,6 +218,11 @@ abstract class _Base {
       // Once both people opt in, retain video on Internet instead of dropping
       // to voice-only Bluetooth when the local Wi-Fi link disappears.
       if (rtc._carriesMedia(id)) return null;
+      if (this.state.call?.peer == id &&
+          this.state.call?['mqttResumed'] == true &&
+          internet.callReady(id)) {
+        return null;
+      }
       if ((internet.callReady(id) || canInviteRtc(id)) &&
           (calls.prefersRelay(id) ||
               n?.medium == 'ble' ||
@@ -345,7 +350,16 @@ abstract class _Base {
             if ((await transmit(packet, 2500, local.node)).ok) return true;
           }
           if (!valid()) return false;
-          if (rtc.owns(id)) return await rtc._signal(id, body);
+          if (rtc.owns(id)) {
+            if (body['k'] != 'end' ||
+                rtc._session?.mqttAttempt == null ||
+                !rtc._canEndMqtt(id, body['id'] as String)) {
+              return await rtc._signal(id, body);
+            }
+            // Hangup can race a lost MQTT transfer receipt or a failed SMP
+            // route. Both commands terminate only this authenticated call.
+            fire(rtc._signal(id, body));
+          }
           if (body['k'] == 'end' && this.state.call?.id == body['id'] &&
               this.state.call?['wifiHandover'] == true &&
               rtc._allowsWifi(id) && rtc.available(id) && !internet.callReady(id)) {

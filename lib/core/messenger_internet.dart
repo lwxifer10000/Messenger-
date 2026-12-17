@@ -104,7 +104,6 @@ extension _Internet on _Base {
         owner == internet &&
         active() &&
         owner.callReady(id) &&
-        !rtc.owns(id) &&
         identical(contact, contactOf(id)) &&
         canCall(contact);
     var accepted = false;
@@ -121,9 +120,28 @@ extension _Internet on _Base {
       final body = jsonDecode(unutf8(r.plaintext));
       if (body is! Map<String, dynamic> ||
           body['t'] != 'call' ||
-          !const {'offer', 'accept', 'decline', 'end'}.contains(body['k']) ||
+          !const {
+            'offer',
+            'accept',
+            'decline',
+            'end',
+            'switchMqtt',
+          }.contains(body['k']) ||
           body['id'] is! String ||
           unb64(body['id'] as String).length != 8) {
+        return;
+      }
+      final callId = body['id'] as String;
+      if (body['k'] == 'switchMqtt') {
+        final ts = body['ts'];
+        accepted =
+            ts is int &&
+            (now() - ts).abs() <= 45000 &&
+            rtc._moveToMqtt(id, callId);
+        return;
+      }
+      if (rtc.owns(id) &&
+          !(body['k'] == 'end' && rtc._canEndMqtt(id, callId))) {
         return;
       }
       if (body['k'] == 'offer') {
@@ -154,7 +172,13 @@ extension _Internet on _Base {
         !internet.callReady(id)) {
       return;
     }
-    await calls.onMedia(packet, null, relayPeer: id, active: active);
+    await calls.onMedia(
+      packet,
+      null,
+      relayPeer: id,
+      active: active,
+      onAudio: () => rtc._mqttAudio(id),
+    );
   }
 
   Future<bool> _relayInput(

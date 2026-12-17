@@ -727,6 +727,148 @@ void main() {
       expect(alerts(), 1);
     });
 
+    void breakWebRtc() {
+      final oldA = left, oldB = right;
+      newLinks();
+      right.reject = true;
+      oldA.connection(false);
+      oldB.connection(false);
+    }
+
+    test('MQTT recovery carries audio and video in the same call', () async {
+      await bothRoutes();
+      await call();
+      await speak(32);
+      final id = a.state.call!.id;
+      final since = a.state.call!.startedAt;
+      a.core.calls.video!.toggle();
+      b.core.calls.video!.toggle();
+      await waitFor(() => a.core.calls.video!.remote.value != null &&
+          b.core.calls.video!.remote.value != null);
+      final oldA = left, oldB = right;
+      a.core.setMuted(true);
+      breakWebRtc();
+      await waitFor(() => a.state.call?['mqttResumed'] == true &&
+          b.state.call?['mqttResumed'] == true, 15000);
+      expect(oldA.closed && oldB.closed, true);
+      expect(a.state.call!.muted, true);
+      expect(a.state.call!['simplexCall'], false);
+      expect(b.state.call!['mqttCall'], true);
+      expect(a.core.rtc.owns(b.id) || b.core.rtc.owns(a.id), false);
+      expect(a.state.call!.id, id);
+      expect(b.state.call!.id, id);
+      expect(a.state.call!.startedAt, since);
+      expect(a.core.calls.video!.remote.value, isNull);
+      expect(b.core.calls.video!.remote.value, isNull);
+      a.core.setMuted(false);
+      await speak(41);
+      await waitFor(() => a.core.calls.video!.remote.value != null &&
+          b.core.calls.video!.remote.value != null, 6000);
+      expect(cameraA.starts, 1);
+      expect(cameraB.starts, 1);
+      expect(a.state.call!['repairRtc'], false);
+      expect(b.state.call!['repairRtc'], false);
+      expect(alerts(), 1);
+      expect(a.state.outbox, isEmpty);
+      expect(b.state.outbox, isEmpty);
+      oldA.connection(false);
+      expect(a.state.call!['mqttResumed'], true);
+      a.core.hangUp();
+      await waitFor(() => b.state.call?.status == 'ended');
+    });
+
+    test('MQTT recovery keeps TURN-only calls on WebRTC', () async {
+      await bothRoutes();
+      await b.core.rtc.configure(a.id,
+          RtcOptions.turn('turn.example:5349', 'user', 'test'));
+      await call();
+      await speak(20);
+      breakWebRtc();
+      await Future<void>.delayed(const Duration(seconds: 7));
+      expect(a.state.call!['simplexCall'], true);
+      expect(b.state.call!['simplexCall'], true);
+      expect(right.options?.relayOnly, true);
+      expect(alerts(), 1);
+    });
+
+    test('MQTT recovery requires negotiation with the peer', () async {
+      await bothRoutes();
+      b.mesh.sealHook = (tag, bytes) {
+        final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;
+        msg.remove('mqttResume');
+        return b.mesh.sig.signalSeal(tag, Uint8List.fromList(
+            convert.utf8.encode(convert.jsonEncode(msg))));
+      };
+      await call();
+      await speak(20);
+      breakWebRtc();
+      await Future<void>.delayed(const Duration(seconds: 7));
+      expect(a.state.call!['simplexCall'], true);
+      expect(b.state.call!['simplexCall'], true);
+      expect(alerts(), 1);
+    });
+
+    Future<void> loseTransferReceipt() async {
+      await bothRoutes();
+      await call();
+      await speak(20);
+      bus.loseReceipt = true;
+      // Only the caller can send the transfer request in this scenario.
+      b.mesh.sealHook = (tag, bytes) {
+        final msg = convert.jsonDecode(convert.utf8.decode(bytes)) as Map;
+        if (msg['k'] == 'switchMqtt') throw StateError('offline');
+        return b.mesh.sig.signalSeal(tag, bytes);
+      };
+      breakWebRtc();
+      await waitFor(() => b.state.call?['mqttResumed'] == true, 12000);
+      expect(a.state.call!['simplexCall'], true);
+    }
+
+    test('MQTT recovery can end before a lost receipt with SMP down', () async {
+      await loseTransferReceipt();
+      x.reject = true;
+      a.core.hangUp();
+      await waitFor(() => b.state.call?.status == 'ended', 2000);
+      expect(alerts(), 1);
+    });
+
+    test('MQTT recovery accepts valid audio after a lost receipt', () async {
+      await loseTransferReceipt();
+      voiceB.say(71);
+      await waitFor(() => a.state.call?['mqttResumed'] == true &&
+          voiceA.played.contains(71), 2000);
+      bus.loseReceipt = false;
+      await speak(72);
+      expect(alerts(), 1);
+    });
+
+    test('MQTT recovery respects withdrawal during an active call', () async {
+      await bothRoutes();
+      await call();
+      await speak(20);
+      await a.core.setInternetCalls(b.id, false);
+      breakWebRtc();
+      await Future<void>.delayed(const Duration(seconds: 7));
+      expect(a.core.internet.callReady(b.id), false);
+      expect(a.state.call!['simplexCall'], true);
+      expect(b.state.call!['simplexCall'], true);
+    });
+
+    test('MQTT recovery keeps WebRTC when it recovers first', () async {
+      await bothRoutes();
+      await call();
+      await speak(20);
+      final previous = left, other = right;
+      newLinks();
+      previous.connection(false);
+      other.connection(false);
+      await waitFor(() => a.core.rtc.connected && b.core.rtc.connected, 4000);
+      await speak(30);
+      expect(a.state.call!['simplexCall'], true);
+      expect(b.state.call!['simplexCall'], true);
+      expect(alerts(), 1);
+    });
+
     test('dual routes prefer a confirmed SimpleX peer and ring once', () async {
       await bothRoutes();
       await call();

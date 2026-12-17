@@ -325,6 +325,7 @@ class _CallOverlayState extends State<CallOverlay> {
 
   String _recoveryLabel(CallInfo call) {
     if (call['repairRtc'] != true) return 'callReconnecting';
+    if (call['mqttResumed'] == true) return 'callMqttRecovery';
     return call['wifiHandover'] == true && call['simplexCall'] != true
         ? 'callWifiHandover'
         : 'callRtcRecovery';
