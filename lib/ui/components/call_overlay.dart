@@ -14,62 +14,10 @@ import '../../translations.dart';
 import '../../mesh/native_mesh_bridge.dart';
 import '../shared_widgets.dart';
 import 'app_icon.dart';
+import 'call_controls.dart';
 import '../../util/js_compat.dart' as js;
 
 final callInPip = ValueNotifier<bool>(false);
-const _pipIcon = LucideData('Pip', [
-  7,
-  2,
-  4,
-  20,
-  16,
-  2,
-  2,
-  7,
-  12,
-  11,
-  7,
-  6,
-  1,
-  1,
-]);
-const _speakerIcon = LucideData('Speaker', [
-  0,
-  2,
-  9,
-  1,
-  6,
-  9,
-  1,
-  11,
-  5,
-  1,
-  11,
-  19,
-  1,
-  6,
-  15,
-  1,
-  2,
-  15,
-  5,
-  0,
-  15,
-  9,
-  3,
-  18,
-  12,
-  15,
-  15,
-  0,
-  18,
-  5,
-  3,
-  25,
-  12,
-  18,
-  19,
-]);
 
 class CallOverlay extends StatefulWidget {
   const CallOverlay({
@@ -213,10 +161,10 @@ class _CallOverlayState extends State<CallOverlay> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Lucide(
-                      call.muted ? LucideIcons.micOff : LucideIcons.mic,
+                    CallGlyph(
+                      call.muted ? CallSymbol.muted : CallSymbol.mic,
+                      const Color(0xFFFFFFFF),
                       size: 14,
-                      color: const Color(0xFFFFFFFF),
                     ),
                     const SizedBox(width: 4),
                     if (call['reconnecting'] == true)
@@ -243,19 +191,24 @@ class _CallOverlayState extends State<CallOverlay> {
             Positioned(
               top: 6,
               right: 6,
-              child: Lucide(_cameraIcon, size: 18, color: rc.ok),
+              child: CallGlyph(CallSymbol.video, rc.ok, size: 18),
             ),
         ],
       ),
     );
   }
 
-  Widget _speaker(CallInfo c) => _round(
-    context,
-    icon: _speakerIcon,
-    size: 26,
-    bg: c['speaker'] == true ? context.rc.accent : context.rc.surface2,
-    fg: c['speaker'] == true ? context.rc.bg : context.rc.text,
+  Widget _mic(CallInfo c) => CallButton(
+    key: const ValueKey('callMic'),
+    symbol: c.muted ? CallSymbol.muted : CallSymbol.mic,
+    label: t(c.muted ? 'callUnmute' : 'callMute'),
+    toggled: c.muted,
+    onTap: () => api.setMuted(!c.muted),
+  );
+
+  Widget _speaker(CallInfo c) => CallButton(
+    key: const ValueKey('callSpeaker'),
+    symbol: CallSymbol.speaker,
     label: t('callSpeaker'),
     toggled: c['speaker'] == true,
     onTap: () async {
@@ -264,8 +217,19 @@ class _CallOverlayState extends State<CallOverlay> {
     },
   );
 
-  Widget _miniButton(CallInfo c) =>
-      RIconBtn(icon: _pipIcon, label: t('callPip'), onTap: () => _enter(c));
+  Widget _hangUp({bool incoming = false}) => CallButton(
+    key: const ValueKey('callHangUp'),
+    symbol: CallSymbol.hangUp,
+    incoming: incoming,
+    label: t(incoming ? 'callDecline' : 'callEnd'),
+    onTap: () => api.hangUp(),
+  );
+
+  Widget _miniButton(CallInfo c) => CallButton(
+    symbol: CallSymbol.pip,
+    label: t('callPip'),
+    onTap: () => _enter(c),
+  );
 
   @override
   void initState() {
@@ -396,29 +360,6 @@ class _CallOverlayState extends State<CallOverlay> {
     return t(c.dir == 'in' ? 'incomingCall' : 'calling');
   }
 
-  Widget _round(
-    BuildContext context, {
-    required LucideData icon,
-    required double size,
-    required Color bg,
-    required Color fg,
-    required String label,
-    required VoidCallback onTap,
-    bool? toggled,
-  }) => Pressable(
-    onTap: onTap,
-    label: label,
-    toggled: toggled,
-    radius: 34,
-    builder: (_, _) => Container(
-      width: 68,
-      height: 68,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-      child: Lucide(icon, size: size, color: fg),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([_state, locale]),
@@ -495,8 +436,7 @@ class _CallOverlayState extends State<CallOverlay> {
       final video = _video;
       if (video != null) {
         final cameraOn = c['cameraOn'] == true;
-        final requested = cameraOn || c['cameraPending'] == true;
-        final checking = c['videoProblem'] == 'callVideoChecking';
+        final pending = !cameraOn && c['cameraPending'] == true;
         final warning = c['reconnecting'] == true
             ? recovery
             : c['videoProblem'] as String? ??
@@ -661,44 +601,11 @@ class _CallOverlayState extends State<CallOverlay> {
                                 Positioned(
                                   left: 8,
                                   bottom: 8,
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: rc.surface2,
-                                      borderRadius: BorderRadius.circular(24),
-                                    ),
-                                    child: RIconBtn(
-                                      label: t('callMirror'),
-                                      color: _mirror ? rc.accent : rc.text,
-                                      icon: const LucideData('Mirror', [
-                                        0,
-                                        12,
-                                        3,
-                                        1,
-                                        12,
-                                        21,
-                                        0,
-                                        8,
-                                        6,
-                                        1,
-                                        2,
-                                        18,
-                                        1,
-                                        8,
-                                        18,
-                                        5,
-                                        0,
-                                        16,
-                                        6,
-                                        1,
-                                        22,
-                                        18,
-                                        1,
-                                        16,
-                                        18,
-                                        5,
-                                      ]),
-                                      onTap: () => js.fire(_toggleMirror()),
-                                    ),
+                                  child: CallButton(
+                                    symbol: CallSymbol.mirror,
+                                    label: t('callMirror'),
+                                    toggled: _mirror,
+                                    onTap: () => js.fire(_toggleMirror()),
                                   ),
                                 ),
                               if (cameraOn || remote != null)
@@ -731,67 +638,36 @@ class _CallOverlayState extends State<CallOverlay> {
                         ),
                       ),
                     const SizedBox(height: 14),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: gapped([
-                          _round(
-                            context,
-                            icon: c.muted
-                                ? LucideIcons.micOff
-                                : LucideIcons.mic,
-                            size: 26,
-                            bg: c.muted ? rc.text : rc.surface2,
-                            fg: c.muted ? rc.bg : rc.text,
-                            label: t(c.muted ? 'callUnmute' : 'callMute'),
-                            toggled: c.muted,
-                            onTap: () => api.setMuted(!c.muted),
+                    CallControls(
+                      children: [
+                        _mic(c),
+                        if (c['speaker'] is bool) _speaker(c),
+                        CallButton(
+                          key: const ValueKey('callCamera'),
+                          symbol: pending
+                              ? CallSymbol.pending
+                              : cameraOn
+                              ? CallSymbol.video
+                              : CallSymbol.videoOff,
+                          label: t(
+                            pending
+                                ? 'callCancelCheck'
+                                : cameraOn
+                                ? 'callCameraOff'
+                                : 'callCameraOn',
                           ),
-                          if (c['speaker'] is bool) _speaker(c),
-                          _round(
-                            context,
-                            icon: checking
-                                ? LucideIcons.refreshCw
-                                : _cameraIcon,
-                            size: 26,
-                            bg: requested ? rc.accent : rc.surface2,
-                            fg: requested
-                                ? rc.bg
-                                : c['videoLevel'] == 0 && localRoute == null
-                                ? rc.text2
-                                : rc.text,
-                            label: t(
-                              checking
-                                  ? 'callCancelCheck'
-                                  : requested
-                                  ? 'callCameraOff'
-                                  : 'callCameraOn',
-                            ),
-                            toggled: requested,
-                            onTap: video.toggle,
+                          toggled: cameraOn || pending,
+                          onTap: video.toggle,
+                        ),
+                        if (cameraOn)
+                          CallButton(
+                            key: const ValueKey('callSwap'),
+                            symbol: CallSymbol.swap,
+                            label: t('callCameraSwitch'),
+                            onTap: video.switchCamera,
                           ),
-                          if (cameraOn)
-                            _round(
-                              context,
-                              icon: LucideIcons.refreshCw,
-                              size: 24,
-                              bg: rc.surface2,
-                              fg: rc.text,
-                              label: t('callCameraSwitch'),
-                              onTap: video.switchCamera,
-                            ),
-                          _round(
-                            context,
-                            icon: LucideIcons.phoneOff,
-                            size: 28,
-                            bg: rc.danger,
-                            fg: const Color(0xFFFFFFFF),
-                            label: t('callEnd'),
-                            onTap: () => api.hangUp(),
-                          ),
-                        ], 16),
-                      ),
+                        _hangUp(),
+                      ],
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -802,6 +678,7 @@ class _CallOverlayState extends State<CallOverlay> {
         );
       }
 
+      final short = MediaQuery.sizeOf(context).height - pad.vertical < 500;
       return Semantics(
         container: true,
         scopesRoute: true,
@@ -811,151 +688,127 @@ class _CallOverlayState extends State<CallOverlay> {
         child: ColoredBox(
           color: rc.bg,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(24, pad.top + 72, 24, pad.bottom + 56),
+            padding: EdgeInsets.fromLTRB(
+              24 + pad.left,
+              pad.top + (short ? 12 : 72),
+              24 + pad.right,
+              pad.bottom + (short ? 12 : 56),
+            ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                SizedBox(
-                  width: double.infinity,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: gapped(
-                      [
-                        if (mini) _miniButton(c),
-                        Avatar(
-                          name: peer?.name,
-                          photo: peer?.avatar,
-                          size: 112,
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Text(
-                            peer?.name ?? '',
-                            textAlign: TextAlign.center,
-                            style: rs(
-                              context,
-                              RipploText.h1.copyWith(fontSize: 26),
-                            ),
+                // Keep the controls pinned while long call details scroll.
+                Flexible(
+                  child: SingleChildScrollView(
+                    primary: false,
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: gapped(
+                        [
+                          if (mini) _miniButton(c),
+                          Avatar(
+                            name: peer?.name,
+                            photo: peer?.avatar,
+                            size: short ? 64 : 112,
                           ),
-                        ),
-                        Semantics(
-                          liveRegion: true,
-                          child: Nudge(
-                            -1,
-                            child: c.status == 'active'
-                                ? c['reconnecting'] == true
-                                      ? Text(
-                                          t(recovery),
-                                          style: grey,
-                                          textAlign: TextAlign.center,
-                                        )
-                                      : _CallClock(c, grey)
-                                : Text(_status(c), style: grey),
-                          ),
-                        ),
-                        if (route != null && c.status != 'ended')
-                          Text(route, style: grey.copyWith(color: rc.accent)),
-                        if (c.status == 'active' &&
-                            const {
-                              'callDirectUnavailable',
-                              'callAwareUnavailable',
-                            }.contains(c['videoProblem']))
-                          Text(
-                            t(c['videoProblem'] as String),
-                            style: grey,
-                            textAlign: TextAlign.center,
-                          ),
-                        if (warn != null && warn != false && warn != '')
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 290),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
                             child: Text(
-                              t('callWarn_$warn'),
+                              peer?.name ?? '',
                               textAlign: TextAlign.center,
-                              style: grey.copyWith(letterSpacing: -.04),
-                            ),
-                          ),
-                        if (c.status == 'active' && stats != null)
-                          SizedBox(
-                            width: double.infinity,
-                            child: Text(
-                              (voiceGaps.isEmpty ? '' : '$voiceGaps\n') +
-                                  latency +
-                                  t('callStats', {
-                                    ...stats,
-                                  }).replaceAll(RegExp(r' {2,}'), ' '),
-                              textAlign: TextAlign.left,
                               style: rs(
                                 context,
-                                body.copyWith(
-                                  fontSize: 12,
-                                  letterSpacing: -.03,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                                rc.text2,
+                                RipploText.h1.copyWith(fontSize: 26),
                               ),
                             ),
                           ),
-                      ],
-                      8,
-                      vertical: true,
+                          Semantics(
+                            liveRegion: true,
+                            child: Nudge(
+                              -1,
+                              child: c.status == 'active'
+                                  ? c['reconnecting'] == true
+                                        ? Text(
+                                            t(recovery),
+                                            style: grey,
+                                            textAlign: TextAlign.center,
+                                          )
+                                        : _CallClock(c, grey)
+                                  : Text(_status(c), style: grey),
+                            ),
+                          ),
+                          if (route != null && c.status != 'ended')
+                            Text(route, style: grey.copyWith(color: rc.accent)),
+                          if (c.status == 'active' &&
+                              const {
+                                'callDirectUnavailable',
+                                'callAwareUnavailable',
+                              }.contains(c['videoProblem']))
+                            Text(
+                              t(c['videoProblem'] as String),
+                              style: grey,
+                              textAlign: TextAlign.center,
+                            ),
+                          if (warn != null && warn != false && warn != '')
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 290),
+                              child: Text(
+                                t('callWarn_$warn'),
+                                textAlign: TextAlign.center,
+                                style: grey.copyWith(letterSpacing: -.04),
+                              ),
+                            ),
+                          if (c.status == 'active' && stats != null)
+                            SizedBox(
+                              width: double.infinity,
+                              child: Text(
+                                (voiceGaps.isEmpty ? '' : '$voiceGaps\n') +
+                                    latency +
+                                    t('callStats', {
+                                      ...stats,
+                                    }).replaceAll(RegExp(r' {2,}'), ' '),
+                                textAlign: TextAlign.left,
+                                style: rs(
+                                  context,
+                                  body.copyWith(
+                                    fontSize: 12,
+                                    letterSpacing: -.03,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                  rc.text2,
+                                ),
+                              ),
+                            ),
+                        ],
+                        8,
+                        vertical: true,
+                      ),
                     ),
                   ),
                 ),
                 if (c.status != 'ended')
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: gapped(
-                      incoming
-                          ? [
-                              _round(
-                                context,
-                                icon: LucideIcons.phoneOff,
-                                size: 28,
-                                bg: rc.danger,
-                                fg: const Color(0xFFFFFFFF),
-                                label: t('callDecline'),
-                                onTap: () => api.hangUp(),
-                              ),
-                              _round(
-                                context,
-                                icon: LucideIcons.phone,
-                                size: 28,
-                                bg: rc.ok,
-                                fg: const Color(0xFFFFFFFF),
-                                label: t('callAnswer'),
-                                onTap: () => api.acceptCall(),
-                              ),
-                            ]
-                          : [
-                              if (c['speaker'] is bool) _speaker(c),
-                              _round(
-                                context,
-                                icon: c.muted
-                                    ? LucideIcons.micOff
-                                    : LucideIcons.mic,
-                                size: 26,
-                                bg: c.muted ? rc.text : rc.surface2,
-                                fg: c.muted ? rc.bg : rc.text,
-                                label: t(c.muted ? 'callUnmute' : 'callMute'),
-                                toggled: c.muted,
-                                onTap: () => api.setMuted(!c.muted),
-                              ),
-                              _round(
-                                context,
-                                icon: LucideIcons.phoneOff,
-                                size: 28,
-                                bg: rc.danger,
-                                fg: const Color(0xFFFFFFFF),
-                                label: t('callEnd'),
-                                onTap: () => api.hangUp(),
-                              ),
-                            ],
-                      c['speaker'] is bool ? 16 : 40,
-                    ),
+                  CallControls(
+                    incoming: incoming,
+                    children: incoming
+                        ? [
+                            _hangUp(incoming: true),
+                            CallButton(
+                              symbol: CallSymbol.answer,
+                              incoming: true,
+                              label: t('callAnswer'),
+                              onTap: () => api.acceptCall(),
+                            ),
+                          ]
+                        : [
+                            _mic(c),
+                            if (c['speaker'] is bool) _speaker(c),
+                            _hangUp(),
+                          ],
                   ),
               ],
             ),
@@ -1023,28 +876,6 @@ class _CallClockState extends State<_CallClock> {
   Widget build(BuildContext context) =>
       Text(_clock(widget.call), style: widget.style);
 }
-
-const _cameraIcon = LucideData('CallVideo', [
-  7,
-  2,
-  6,
-  13,
-  12,
-  2,
-  2,
-  0,
-  15,
-  10,
-  1,
-  22,
-  6,
-  1,
-  22,
-  18,
-  1,
-  15,
-  14,
-]);
 
 // A rendered camera preview is not a measurement of the WebRTC sender.
 String _sentRate(CallInfo call, CallVideo video) {

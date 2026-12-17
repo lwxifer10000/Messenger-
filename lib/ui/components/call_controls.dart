@@ -1,0 +1,185 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../shared_widgets.dart';
+
+part 'signal_call_paths.dart';
+
+enum CallSymbol {
+  mic,
+  muted,
+  video,
+  videoOff,
+  speaker,
+  hangUp,
+  answer,
+  swap,
+  mirror,
+  pip,
+  pending,
+}
+
+/// Match Signal Android's 48 dp controls and maximum 20 dp spacing.
+/// Reduce the gaps before wrapping, never the touch targets.
+class CallControls extends StatelessWidget {
+  const CallControls({
+    super.key,
+    required this.children,
+    this.incoming = false,
+  });
+
+  final List<Widget> children;
+  final bool incoming;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final diameter = incoming ? 64.0 : 48.0;
+      final gap = children.length < 2
+          ? 0.0
+          : (constraints.maxWidth - diameter * children.length) /
+                (children.length - 1);
+      return Wrap(
+        alignment: WrapAlignment.center,
+        spacing: gap.clamp(4.0, incoming ? 48.0 : 20.0),
+        runSpacing: 8,
+        children: children,
+      );
+    },
+  );
+}
+
+class CallButton extends StatelessWidget {
+  const CallButton({
+    super.key,
+    required this.symbol,
+    required this.label,
+    required this.onTap,
+    this.toggled,
+    this.incoming = false,
+  });
+
+  final CallSymbol symbol;
+  final String label;
+  final VoidCallback onTap;
+  final bool? toggled;
+  final bool incoming;
+
+  @override
+  Widget build(BuildContext context) {
+    final floating = symbol == CallSymbol.pip || symbol == CallSymbol.mirror;
+    final highlighted = switch (symbol) {
+      CallSymbol.muted || CallSymbol.videoOff => true,
+      CallSymbol.speaker || CallSymbol.mirror => toggled == true,
+      _ => false,
+    };
+    final background = switch (symbol) {
+      CallSymbol.hangUp => const Color(0xffed554f),
+      CallSymbol.answer => const Color(0xff23b85b),
+      _ when highlighted => const Color(0xffdce5f9),
+      _ when floating => const Color(0xc920222b),
+      _ => const Color(0xff414659),
+    };
+    final foreground = highlighted
+        ? const Color(0xff151d2c)
+        : const Color(0xffffffff);
+    final diameter = incoming
+        ? 64.0
+        : floating
+        ? 40.0
+        : 48.0;
+    final iconSize = incoming
+        ? 30.0
+        : floating
+        ? 22.0
+        : symbol == CallSymbol.swap
+        ? 24.0
+        : 28.0;
+    return Pressable(
+      label: label,
+      toggled: toggled,
+      onTap: onTap,
+      radius: incoming ? 32 : 24,
+      builder: (context, pressed) => SizedBox.square(
+        dimension: incoming ? 64 : 48,
+        child: Center(
+          child: AnimatedScale(
+            duration: motion(context, const Duration(milliseconds: 110)),
+            scale: pressed ? .91 : 1,
+            curve: Curves.easeOut,
+            child: Container(
+              height: diameter,
+              width: diameter,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: pressed
+                    ? Color.alphaBlend(const Color(0x23000000), background)
+                    : background,
+              ),
+              child: CallGlyph(symbol, foreground, size: iconSize),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class CallGlyph extends StatelessWidget {
+  const CallGlyph(this.symbol, this.color, {super.key, required this.size});
+  final CallSymbol symbol;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    if (symbol == CallSymbol.pip) {
+      return Lucide(
+        const LucideData('Pip', [7, 2, 4, 20, 16, 2, 2, 7, 12, 11, 7, 6, 1, 1]),
+        size: size,
+        color: color,
+      );
+    }
+    final icon = CustomPaint(
+      size: Size.square(size),
+      painter: _CallPainter(symbol, color),
+    );
+    return symbol == CallSymbol.pending ? RSpin(child: icon) : icon;
+  }
+}
+
+class _CallPainter extends CustomPainter {
+  const _CallPainter(this.symbol, this.color);
+
+  final CallSymbol symbol;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final brush = Paint()..color = color;
+    canvas.save();
+    canvas.scale(size.width / 24, size.height / 24);
+    if (symbol == CallSymbol.pending) {
+      brush
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 2;
+      canvas.drawArc(
+        const Rect.fromLTWH(3, 3, 18, 18),
+        -1.57,
+        4.7,
+        false,
+        brush,
+      );
+    } else {
+      for (final path in _paths[symbol]!) {
+        canvas.drawPath(path, brush);
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_CallPainter old) =>
+      old.symbol != symbol || old.color != color;
+}
