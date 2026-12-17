@@ -197,15 +197,16 @@ class ChatDocuments {
 }
 
 class DocumentBubble extends StatelessWidget {
-  const DocumentBubble(this.att, this.fg, this.save, {this.play, super.key});
+  const DocumentBubble(this.att, this.fg, this.save, {this.play, this.actionLabel, super.key});
   final Att att;
   final Color fg;
   final VoidCallback save;
   final VoidCallback? play;
+  final String? actionLabel;
 
   @override
   Widget build(BuildContext context) {
-    final action = t(play == null ? 'documentSave' : 'play');
+    final action = actionLabel ?? t(play == null ? 'documentSave' : 'play');
     final main = Pressable(
       label: action,
       onTap: play ?? save,

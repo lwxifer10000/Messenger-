@@ -657,9 +657,24 @@ class MobileFallback {
           for (final packet in page.frames) {
             if (!available(id)) break;
             try {
+              SxFile? xfile;
+              var payload = packet;
+              if (packet.startsWith('X1.')) {
+                final parts = packet.split('.');
+                if (parts.length != 3) continue;
+                final item = int.tryParse(parts[1]);
+                if (item == null || item <= 0) continue;
+                xfile = await engine.fileInfo(peer.id, item);
+                if (xfile == null || xfile.outgoing ||
+                    xfile.caption != 'X1.${parts.last}') {
+                  continue;
+                }
+                payload = parts.last;
+              }
               await _core._relayInput(
                 id,
-                unb64(packet),
+                unb64(payload),
+                xfile: xfile,
                 () => available(id),
                 lane: peer.id,
               );
@@ -1065,7 +1080,11 @@ class MobileFallback {
 
   Future<void> _delivered(String id, String mid) async {
     final m = _core.state.outbox[mid];
-    if (m == null ||
+    if (m == null) {
+      await _core.xftp._delivered(id, mid);
+      return;
+    }
+    if (
         m.unsent ||
         !_core._canRelay(m) ||
         !(m.undelivered?.contains(id) ?? false)) {

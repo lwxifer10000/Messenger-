@@ -1,0 +1,352 @@
+part of 'messenger_core.dart';
+
+/// Native SimpleX file items live on a specific paired lane. A receipt is
+/// emitted only after the local encrypted file has been fully authenticated.
+class XftpTransfers {
+  XftpTransfers._(this._core);
+  final _Base _core;
+  final _active = <String>{};
+  final _timers = <String, Timer>{};
+  final _failures = <String, int>{};
+  MobileFallback get _mobile => _core.mobile;
+  SimplexChat? get _engine => _mobile._client;
+  bool available(String peer) =>
+      _mobile.available(peer) &&
+      _core._filePeer(peer) &&
+      _engine?.filesReady == true;
+
+  static String _id(Msg m) => m.id.split('.').last;
+
+  String _path(String id) {
+    final dir = _engine?.filesFolder;
+    if (dir == null || !xftpId.hasMatch(id)) {
+      throw const SxException('xftpError');
+    }
+    return '$dir/$id.mxf';
+  }
+
+  Map<String, Object?> _args(Msg m) => {
+    'size': m.att!.size,
+    'name': documentName(m.att!['name']),
+    'key': unb64(m['xfKey'] as String),
+    'path': _path(_id(m)),
+  };
+
+  Future<void> send(String peer, String name, int size, String token) async {
+    final session = _core._delivery;
+    final c = _core.contactOf(peer);
+    final chat = _core.chatOf(peer);
+    bool current() =>
+        !session.closed &&
+        identical(c, _core.contactOf(peer)) &&
+        identical(chat, _core.chatOf(peer)) &&
+        available(peer);
+    final id = hex(random(16));
+    final engine = _engine;
+    File? file;
+    SxFile? sent;
+    Msg? row;
+    try {
+      if (size < 1 || size > xftpLimit) throw const SxException('xftpLimit');
+      if (c == null || chat == null || engine == null || !current()) {
+        throw const SxException('xftpError');
+      }
+      final path = _path(id);
+      file = File(path);
+      final key = await documentChannel.invokeMethod<Uint8List>('xftpSeal', {
+        'token': token,
+        'size': size,
+        'path': path,
+      });
+      if (!current() || key == null || key.length != 32) {
+        throw const SxException('xftpError');
+      }
+      final packet = await _core.buildPacket(c, {
+        't': 'xftpV1',
+        'id': id,
+        'size': size,
+        'name': documentName(name),
+        'key': b64(key),
+      }, true);
+      if (!current()) throw const SxException('xftpError');
+      final lane = _mobile._routes(peer).first;
+      final caption = 'X1.${b64(decodePacket(packet).payload)}';
+      sent = await engine.sendFile(lane, '$id.mxf', caption);
+      if (!current() || sent.size != xftpWireSize(size)) {
+        throw const SxException('xftpError');
+      }
+      final m = _core.addMsg({
+        'id': id,
+        'chatId': peer,
+        'ts': now(),
+        'from': 'me',
+        'status': 'xftpSending',
+        'total': 1,
+        'delivered': 0,
+        'undelivered': [peer],
+        ..._fields(lane, sent, name, size, b64(key)),
+      });
+      row = m;
+      await _core.db.waitForMessage(id);
+      if (session.closed || m.unsent) return;
+      _core.touchChat(peer, documentName(name), m.ts, 0, 'file');
+      _schedule(m);
+    } catch (_) {
+      if (row != null) {
+        row.unsent = true;
+        _core.state.msgs(peer)?.removeWhere((m) => m.id == id);
+      }
+      if (sent != null && engine != null) fire(engine.cancelFile(sent.file));
+      if (file != null) {
+        try {
+          await file.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    } finally {
+      fire(_core.documents.discard(token));
+    }
+  }
+
+  Map<String, Object?> _fields(
+    int lane,
+    SxFile f,
+    String name,
+    int size,
+    String key,
+  ) => {
+    'deliveryRoute': 'xftp',
+    'xfKey': key,
+    'xfLane': lane,
+    'xfItem': f.item,
+    'xfFile': f.file,
+    'att': {
+      'kind': 'file',
+      'name': documentName(name),
+      'size': size,
+      'mime': 'application/octet-stream',
+    },
+  };
+
+  Future<bool> _offer(String peer, int lane, SxFile file, Map body) async {
+    final id = body['id'],
+        size = body['size'],
+        key = body['key'],
+        name = body['name'];
+    if (file.outgoing ||
+        id is! String ||
+        !xftpId.hasMatch(id) ||
+        file.name != '$id.mxf' ||
+        name is! String ||
+        name.length > 200 ||
+        size is! int ||
+        size <= 0 ||
+        size > xftpLimit ||
+        file.size != xftpWireSize(size) ||
+        key is! String ||
+        key.length != 44 ||
+        unb64(key).length != 32 ||
+        !_core._filePeer(peer)) {
+      return false;
+    }
+    await _core.receive(
+      {
+        'id': '$peer.$id',
+        'chatId': peer,
+        'from': peer,
+        ..._fields(lane, file, name, size, key),
+      },
+      documentName(name),
+      t('notifAttachment'),
+    );
+    return true;
+  }
+
+  Future<SxFile> _info(Msg m) async {
+    final lane = m['xfLane'] as int;
+    if (!available(m.chatId) || !_mobile._routes(m.chatId).contains(lane)) {
+      throw const SxException('xftpOffline');
+    }
+    final f = await _engine!.fileInfo(lane, m['xfItem'] as int);
+    if (f == null ||
+        f.file != m['xfFile'] ||
+        f.name != '${_id(m)}.mxf' ||
+        f.outgoing != (m.from == 'me') ||
+        f.size != xftpWireSize(m.att!.size)) {
+      throw const SxException('xftpError');
+    }
+    return f;
+  }
+
+  void _schedule(Msg m, [int seconds = 1]) {
+    if (m.unsent || _core._delivery.closed || _timers.containsKey(m.id)) return;
+    _timers[m.id] = Timer(Duration(seconds: seconds), () {
+      _timers.remove(m.id);
+      if (!m.unsent && !_core._delivery.closed) fire(_poll(m));
+    });
+  }
+
+  void _resume(Iterable<Msg> messages) {
+    for (final m in messages) {
+      if (m.status == 'xftpUnknown') m.status = 'xftpSending';
+      if (m.status == 'xftpSending' || m['xfDownloading'] == true) _schedule(m);
+    }
+  }
+
+  Future<void> _poll(Msg m, {bool accept = false}) async {
+    if (m.unsent || !_active.add(m.id)) return;
+    if (m.status == 'delivered' || m['xfSaved'] == true) {
+      _active.remove(m.id);
+      return;
+    }
+    final session = _core._delivery;
+    bool valid() =>
+        !session.closed &&
+        !m.unsent &&
+        _core.chatOf(m.chatId)?.type == 'direct' &&
+        _core.state.msgs(m.chatId)?.contains(m) == true;
+    try {
+      final f = await _info(m);
+      _failures.remove(m.id);
+      if (!valid()) return;
+      if (f.outgoing) {
+        if (m.status != 'xftpSending') return;
+        if (f.status == 'sndComplete') {
+          m.status = 'xftpSent';
+        } else if (f.status == 'sndError' || f.status == 'sndCancelled') {
+          m.status = 'xftpFailed';
+        } else {
+          _schedule(m, 4);
+          return;
+        }
+        await _core.persistMsg(m);
+        return;
+      }
+      if (f.status == 'rcvComplete' && f.path == f.name) {
+        final ok = await documentChannel.invokeMethod<bool>(
+          'xftpCheck',
+          _args(m),
+        );
+        if (!valid()) return;
+        if (ok != true) throw const SxException('xftpError');
+        m.remove('xfFailed');
+        m.remove('xfDownloading');
+        m['xfSaved'] = true;
+        await _core.persistMsg(m);
+        if (valid()) await _mobile._ack(m.chatId, _id(m), m['xfLane'] as int);
+        return;
+      }
+      if (f.status == 'rcvInvitation' && accept) {
+        if (await File(_path(_id(m))).exists()) {
+          throw const SxException('xftpError');
+        }
+        if (!valid() || !available(m.chatId)) return;
+        await _engine!.receiveFile(f);
+      } else if (!const {'rcvAccepted', 'rcvTransfer'}.contains(f.status)) {
+        throw const SxException('xftpError');
+      }
+      if (!valid()) return;
+      if (m['xfDownloading'] != true) {
+        m['xfDownloading'] = true;
+        await _core.persistMsg(m);
+      }
+      _schedule(m, 3);
+    } catch (_) {
+      if (valid() && !available(m.chatId) && !accept) {
+        _schedule(m, 20);
+      } else if (valid() && m['xfDownloading'] == true) {
+        m.remove('xfDownloading');
+        m['xfFailed'] = true;
+        await _core.persistMsg(m);
+      } else if (valid() && m.status == 'xftpSending') {
+        final attempts = (_failures[m.id] ?? 0) + 1;
+        if (attempts >= 5) {
+          _failures.remove(m.id);
+          m.status = 'xftpUnknown';
+          await _core.persistMsg(m);
+        } else {
+          _failures[m.id] = attempts;
+          _schedule(m, 10 * attempts);
+        }
+      }
+      if (accept) rethrow;
+    } finally {
+      _active.remove(m.id);
+    }
+  }
+
+  Future<bool> open(Msg m) async {
+    if (m.unsent || m['deliveryRoute'] != 'xftp') return false;
+    if (m.from != 'me' && m['xfSaved'] != true) {
+      m.remove('xfFailed');
+      await _poll(m, accept: true);
+      return false;
+    }
+    if (m.status == 'xftpUnknown') {
+      m.status = 'xftpSending';
+      _schedule(m);
+      return false;
+    }
+    if (_engine == null) await _mobile._engine();
+    return await documentChannel.invokeMethod<bool>('xftpSave', _args(m)) ??
+        false;
+  }
+
+  Future<void> _delivered(String peer, String id) async {
+    final session = _core._delivery;
+    if (!xftpId.hasMatch(id) || !_mobile._known(peer)) return;
+    Msg? live() => _core.state.msgs(peer)?.where((m) => m.id == id).firstOrNull;
+    var m = live();
+    if (m == null) {
+      final row = await _core.db.get('messages', id);
+      if (row is! Map || row['chatId'] != peer || row['id'] != id) return;
+      m = live() ?? Msg(_core.state.map(Map<String, Object?>.from(row)));
+    }
+    if (session.closed ||
+        m.unsent ||
+        m.from != 'me' ||
+        m.chatId != peer ||
+        m['deliveryRoute'] != 'xftp' ||
+        m.status == 'delivered') {
+      return;
+    }
+    m.status = 'delivered';
+    m.delivered = 1;
+    m.undelivered = [];
+    await _core.persistMsg(m);
+  }
+
+  Future<void> _remove(Map row) async {
+    if (row['deliveryRoute'] != 'xftp') return;
+    final id = row['id'] as String;
+    _timers.remove(id)?.cancel();
+    _failures.remove(id);
+    if (row['from'] != 'me' &&
+        row['xfSaved'] != true &&
+        row['xfDownloading'] != true) {
+      return;
+    }
+    if (_engine == null) {
+      try {
+        await _mobile._engine();
+      } catch (_) {
+        return;
+      }
+    }
+    if (row['xfFile'] is int &&
+        (row['xfDownloading'] == true || row['status'] == 'xftpSending')) {
+      fire(_engine!.cancelFile(row['xfFile'] as int));
+    }
+    try {
+      await File(_path(id.split('.').last)).delete();
+    } catch (_) {}
+  }
+
+  void _close() {
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    _timers.clear();
+    _failures.clear();
+  }
+}

@@ -1,0 +1,49 @@
+package io.github.nahida4479.ripplo.bridge
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Test
+
+class XftpFileTest {
+    @Test fun smallAndPartialRecordsRoundTripWithIndependentKeys() {
+        for (size in listOf(1, XftpFile.BLOCK, XftpFile.BLOCK + 37)) {
+            val data = ByteArray(size) { it.toByte() }
+            val out = ByteArrayOutputStream()
+            val key = XftpFile.seal(data.inputStream(), out, size.toLong())
+            val stored = out.toByteArray()
+            assertEquals(XftpFile.wireSize(size.toLong()), stored.size.toLong())
+            val clear = ByteArrayOutputStream()
+            XftpFile.open(stored.inputStream(), clear, key, size.toLong())
+            assertArrayEquals(data, clear.toByteArray())
+            assertFalse(key.contentEquals(XftpFile.seal(data.inputStream(), out, size.toLong())))
+        }
+    }
+
+    @Test fun rejectsCorruptReorderedAndTruncatedFiles() {
+        val n = XftpFile.BLOCK * 2
+        val data = ByteArray(n) { (it % 43).toByte() }
+        val out = ByteArrayOutputStream()
+        val key = XftpFile.seal(data.inputStream(), out, n.toLong())
+        val wire = out.toByteArray()
+        val half = wire.size / 2
+        for (bad in listOf(wire.copyOf(wire.size - 1), wire + 0.toByte(),
+            wire.copyOfRange(half, wire.size) + wire.copyOfRange(0, half),
+            wire.clone().also { it[1] = (it[1].toInt() xor 1).toByte() })) {
+            assertTrue(runCatching { XftpFile.open(bad.inputStream(), null, key, n.toLong()) }.isFailure)
+        }
+    }
+
+    @Test fun sizeAndPathStayBounded() {
+        val root = File("app")
+        val dir = "app/mobile-smp/" + "f".repeat(64) + "/files/"
+        val name = "a".repeat(32) + ".mxf"
+        assertEquals(name, XftpFile.privateFile(root, dir + name).name)
+        for (bad in listOf("../$name", "a.txt", "folder/$name", "../../chat.db")) {
+            assertTrue(runCatching { XftpFile.privateFile(root, dir + bad) }.isFailure)
+        }
+        assertTrue(XftpFile.wireSize(XftpFile.MAX) < 1_000_000_000L)
+        assertTrue(runCatching { XftpFile.wireSize(XftpFile.MAX+1) }.isFailure)
+        assertTrue(runCatching { XftpFile.wireSize(0) }.isFailure)
+    }
+}

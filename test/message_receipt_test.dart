@@ -97,6 +97,46 @@ void main() {
     expect(tester.getRect(receipt), slot);
   });
 
+  testWidgets(
+    'Romanian XFTP offers distinguish upload, download and delivery',
+    (tester) async {
+      final previous = locale.value;
+      addTearDown(() => setLocale(previous));
+      setLocale('ro');
+      final sc = scene('chat-empty');
+      final id = sc.id!;
+      final s = sc.state;
+      s.messages[id] = s.list<Msg>([
+        for (final (i, status) in ['xftpSent', 'received', 'delivered'].indexed)
+          {
+            'id': 'doc-$i',
+            'from': status == 'received' ? id : 'me',
+            'chatId': id,
+            'ts': sc.nowMs - (3 - i) * 20000,
+            'status': status,
+            'deliveryRoute': 'xftp',
+            'total': 1,
+            'delivered': status == 'delivered' ? 1 : 0,
+            'att': {'kind': 'file', 'name': 'Arhivă-$i.zip', 'size': 27148415},
+          },
+      ]);
+      await pumpScreen(
+        tester,
+        ChatView(id: id, state: s, live: false),
+        theme: Brightness.dark,
+        scene: sc,
+      );
+      expect(find.text(t('status_xftpSent')), findsOneWidget);
+      expect(find.textContaining('XFTP · Descarcă'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<MessageReceipt>(find.byType(MessageReceipt))
+            .map((r) => r.state),
+        [ReceiptState.sent, ReceiptState.delivered],
+      );
+    },
+  );
+
   testWidgets('only outgoing messages have accessible delivery symbols', (
     tester,
   ) async {

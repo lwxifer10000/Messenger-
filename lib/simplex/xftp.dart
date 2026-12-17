@@ -1,0 +1,128 @@
+part of 'chat.dart';
+
+const xftpLimit = 999900000;
+int xftpWireSize(int size) => size + ((size + 262143) ~/ 262144) * 16;
+final xftpId = RegExp(r'^[a-f0-9]{32}$');
+
+class SxFile {
+  final int item, file, size;
+  final String name, status, caption;
+  final bool outgoing;
+  final String? path;
+  const SxFile(
+    this.item,
+    this.file,
+    this.size,
+    this.name,
+    this.status,
+    this.caption,
+    this.outgoing,
+    this.path,
+  );
+
+  static SxFile? parse(Object? raw) {
+    if (raw is! Map || raw['meta']?['itemDeleted'] != null) return null;
+    final f = raw['file'],
+        content = raw['content'],
+        item = raw['meta']?['itemId'];
+    if (f is! Map ||
+        content is! Map ||
+        f['fileProtocol'] != 'xftp' ||
+        content['msgContent']?['type'] != 'file' ||
+        !const {'sndMsgContent', 'rcvMsgContent'}.contains(content['type'])) {
+      return null;
+    }
+    final id = f['fileId'], name = f['fileName'], size = f['fileSize'];
+    final status = f['fileStatus']?['type'],
+        text = content['msgContent']['text'];
+    final path = f['fileSource']?['filePath'];
+    if (item is! int ||
+        item <= 0 ||
+        id is! int ||
+        id <= 0 ||
+        name is! String ||
+        !RegExp(r'^[a-f0-9]{32}\.mxf$').hasMatch(name) ||
+        size is! int ||
+        size <= 16 ||
+        size > xftpWireSize(xftpLimit) ||
+        status is! String ||
+        text is! String ||
+        !text.startsWith('X1.') ||
+        text.length > 12000 ||
+        (path != null && path != name)) {
+      return null;
+    }
+    return SxFile(
+      item,
+      id,
+      size,
+      name,
+      status,
+      text,
+      content['type'] == 'sndMsgContent',
+      path as String?,
+    );
+  }
+}
+
+extension SimplexFiles on SimplexChat {
+  Future<void> configureFiles() async {
+    final path = filesFolder!;
+    if (!path.startsWith('/') || path.contains(RegExp(r'[\x00-\x1f]'))) {
+      throw const SxException('sxRequestFailed');
+    }
+    await Directory('$path/tmp').create(recursive: true);
+    await _ask('/_temp_folder $path/tmp', {'cmdOk'});
+    await _ask('/_files_folder $path', {'cmdOk'});
+    filesReady = true;
+  }
+
+  Future<SxFile> sendFile(int lane, String name, String caption) async {
+    if (!running ||
+        !filesReady ||
+        lane <= 0 ||
+        !RegExp(r'^[a-f0-9]{32}\.mxf$').hasMatch(name) ||
+        !caption.startsWith('X1.') ||
+        caption.length > 12000) {
+      throw const SxException('sxRequestFailed');
+    }
+    final msg = jsonEncode([
+      {
+        'fileSource': {'filePath': name},
+        'msgContent': {'type': 'file', 'text': caption},
+      },
+    ]);
+    final result = await _ask(
+      '/_send @$lane live=off ttl=default sign=off json $msg',
+      {'newChatItems'},
+    );
+    final f = SxFile.parse(result['chatItems'].single['chatItem']);
+    if (f == null || !f.outgoing || f.name != name || f.caption != caption) {
+      throw const SxException('sxRequestFailed');
+    }
+    return f;
+  }
+
+  Future<SxFile?> fileInfo(int lane, int item) async {
+    if (lane <= 0 || item <= 0) return null;
+    final r = await _ask('/_get item info @$lane $item', {'chatItemInfo'});
+    final f = SxFile.parse(r['chatItem']['chatItem']);
+    return f?.item == item ? f : null;
+  }
+
+  Future<void> receiveFile(SxFile f) async {
+    if (!running || !filesReady || f.outgoing || f.status != 'rcvInvitation') {
+      throw const SxException('sxRequestFailed');
+    }
+    // Never auto-approve relays outside the user's configured operator set.
+    // The local file already contains the Messenger encrypted envelope.
+    await _ask(
+      '/freceive ${f.file} approved_relays=off encrypt=off inline=off',
+      {'rcvFileAccepted', 'rcvFileAcceptedSndCancelled'},
+    );
+  }
+
+  Future<void> cancelFile(int file) async {
+    if (file > 0 && running) await _transport.command('/fcancel $file');
+  }
+}

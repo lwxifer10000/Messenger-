@@ -35,6 +35,7 @@ import 'app_state.dart';
 
 part 'messenger_messages.dart';
 part 'messenger_reads.dart';
+part 'messenger_xftp.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
 part 'messenger_rtc.dart';
@@ -422,6 +423,7 @@ abstract class _Base {
   late MobileFallback mobile;
   final RtcLink Function()? rtcFactory;
   late SimplexCalls rtc;
+  late final xftp = XftpTransfers._(this);
   late InternetRoutes internet;
   final Mesh mesh;
   final String dbName;
@@ -1006,6 +1008,7 @@ abstract class _Base {
   Future<void> close() async {
     calls.hangup();
     _delivery.close();
+    xftp._close();
     documents.cancel(remote:true);
     internet.close();
     await mobile._close();
@@ -1468,6 +1471,7 @@ abstract class _Base {
       if (att is Map && att['attId'] is String) {
         await db.del('blobs', att['attId'] as String);
       }
+      await xftp._remove(m);
       await db.delMsg(m['id'] as String);
     }
     state.messages.remove(chatId);

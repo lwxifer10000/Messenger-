@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'native.dart';
 
 part 'relay_pool.dart';
+part 'xftp.dart';
 
 typedef SxContact = ({
   int id,
@@ -35,7 +37,9 @@ class SxException implements Exception {
 /// Only structured values cross the command boundary. Never concatenate
 /// message text or profile fields into the SimpleX CLI grammar.
 class SimplexChat {
-  SimplexChat(this._transport);
+  SimplexChat(this._transport, {this.filesFolder});
+  final String? filesFolder;
+  bool filesReady = false;
   final SimplexTransport _transport;
   int? _uid;
   String? name;
@@ -114,6 +118,14 @@ class SimplexChat {
 
   Future<void> start() async {
     if (_uid == null) throw const SxException('sxBadName');
+    // Keep SMP usable even if private attachment storage is unavailable.
+    if (filesFolder != null && !filesReady) {
+      try {
+        await configureFiles();
+      } catch (_) {
+        filesReady = false;
+      }
+    }
     await _ask('/_start main=on', {'chatStarted', 'chatRunning'});
     running = true;
   }
@@ -294,9 +306,17 @@ class SimplexChat {
         continue;
       }
       final message = content['msgContent'];
-      if (message['type'] != 'text') continue;
-      final text = message['text'] as String;
-      if (text.startsWith('M1.') && text.length <= 12000) {
+      final text = message['text'];
+      if (text is! String || text.length > 12000) continue;
+      if (message['type'] == 'file' &&
+          text.startsWith('X1.') &&
+          item['file']?['fileProtocol'] == 'xftp') {
+        // Only a native file item can enter the file path. Its local IDs
+        // are never taken from peer-supplied caption fields.
+        out.add('X1.$itemId.${text.substring(3)}');
+      } else if (message['type'] == 'text' &&
+          text.startsWith('M1.') &&
+          !text.substring(3).contains('.')) {
         out.add(text.substring(3));
       }
     }

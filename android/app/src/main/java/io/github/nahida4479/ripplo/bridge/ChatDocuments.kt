@@ -308,6 +308,46 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             return result.success(null)
         }
         val activity = host?.activity ?: return result.error("unavailable", null, null)
+        if (call.method == "xftpSeal" || call.method == "xftpCheck") {
+            val ctx = activity.applicationContext
+            val sending = call.method == "xftpSeal"
+            val src = if (sending) picked else null
+            val size = call.argument<Number>("size")?.toLong() ?: 0L
+            if (size !in 1..XftpFile.MAX) return result.error("too_big", null, null)
+            if (sending) {
+                if (src == null || src.token != call.argument<String>("token") || src.size != size)
+                    return result.error("stale", null, null)
+                picked = null
+            }
+            worker.execute {
+                try {
+                    val file = XftpFile.privateFile(ctx.filesDir, requireNotNull(call.argument<String>("path")))
+                    if (src != null) {
+                        check(file.createNewFile())
+                        try {
+                            val key = requireNotNull(ctx.contentResolver.openInputStream(src.uri)).use { input ->
+                                file.outputStream().use { output -> XftpFile.seal(input, output, size) }
+                            }
+                            check(file.length() == XftpFile.wireSize(size))
+                            result.success(key)
+                        } catch (e: Exception) {
+                            file.delete()
+                            throw e
+                        }
+                    } else {
+                        check(file.length() == XftpFile.wireSize(size))
+                        val key = requireNotNull(call.argument<ByteArray>("key"))
+                        file.inputStream().use { XftpFile.open(it, null, key, size) }
+                        result.success(true)
+                    }
+                } catch (_: Exception) {
+                    result.error("failed", null, null)
+                } finally {
+                    src?.temporary?.delete()
+                }
+            }
+            return
+        }
         if (call.method == "recentMedia" || call.method == "recentThumbnail") {
             val ctx = activity.applicationContext
             thumbnails.execute {
@@ -395,7 +435,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             worker.execute { prepareGallery(ctx, request, listOf(ComposerMedia.item(recent, videos))) }
             return
         }
-        val export = call.method == "save" || call.method == "saveStream"
+        val export = call.method == "save" || call.method == "saveStream" || call.method == "xftpSave"
         if (!gallery && !export && call.method != "pick") return result.notImplemented()
         val bytes = if (export) call.argument<ByteArray>("bytes") else null
         val intent = if (export) {
@@ -478,7 +518,24 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         worker.execute {
             try {
                 val cr = ctx.contentResolver
-                if (request.bytes == null) {
+                if (request.call.method == "xftpSave") {
+                    val requestCall = request.call
+                    val file = XftpFile.privateFile(ctx.filesDir, requireNotNull(requestCall.argument<String>("path")))
+                    val key = requireNotNull(requestCall.argument<ByteArray>("key"))
+                    val size = requireNotNull(requestCall.argument<Number>("size")).toLong()
+                    check(file.length() == XftpFile.wireSize(size))
+                    try {
+                        file.inputStream().use { input ->
+                            requireNotNull(cr.openOutputStream(uri, "wt")).use { out ->
+                                XftpFile.open(input, out, key, size)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runCatching { cr.delete(uri, null, null) }
+                        throw e
+                    }
+                    request.result.success(true)
+                } else if (request.bytes == null) {
                     var name: String? = null
                     var size: Long? = null
                     val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)

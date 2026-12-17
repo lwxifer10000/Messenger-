@@ -10,6 +10,7 @@ extension _Internet on _Base {
     Uint8List payload,
     bool Function() active, {
     int? lane,
+    SxFile? xfile,
   }) async {
     bool accepted = false;
     final session = _delivery;
@@ -34,6 +35,13 @@ extension _Internet on _Base {
       }
       final body = jsonDecode(unutf8(r.plaintext));
       if (body is! Map<String, dynamic>) return;
+      if (xfile != null) {
+        if (body['t'] == 'xftpV1' && lane != null && !xfile.outgoing &&
+            xfile.caption == 'X1.${b64(payload)}') {
+          accepted = await xftp._offer(id,lane,xfile,body);
+        }
+        return;
+      }
       if (body['t'] == 'readV1') {
         await _acceptReads(id, body['ids']);
         accepted = true;

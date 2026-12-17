@@ -14,6 +14,8 @@ enum ReceiptState {
   failed;
 
   static ReceiptState forMessage(Msg m) {
+    if (m.status == 'xftpSent') return sent;
+    if (m.status == 'xftpFailed') return failed;
     if (m.waiting && m.attachmentMissing) return failed;
     if (m.awaitingRelay) return m.relaySubmitted ? sent : pending;
     if (m.status == 'failed' || m.status == 'smsUnknown') return failed;

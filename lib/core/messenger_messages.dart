@@ -1098,7 +1098,10 @@ mixin _Msgs on _Base {
     if (att is Map && att['attId'] is String) {
       await db.del('blobs', att['attId'] as String);
     }
-    if (m != null) await db.delMsg(localId);
+    if (m != null) {
+      await xftp._remove(m);
+      await db.delMsg(localId);
+    }
     for (final x in (list ?? const <Msg>[]).toList()) {
       final re = x.re;
       if (re != null &&
@@ -1274,6 +1277,7 @@ mixin _Msgs on _Base {
       for (final m in state.msgs(chatId) ?? const <Msg>[])
         if (!m.unsent && !savedIds.contains(m.id)) m,
     ]);
+    xftp._resume(state.msgs(chatId)!);
     return state.msgs(chatId)!;
   }
 

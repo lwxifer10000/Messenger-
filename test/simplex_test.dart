@@ -1,6 +1,7 @@
 import 'dart:async' show StreamController;
 import 'dart:convert';
 import 'dart:io';
+import 'package:ripplo/core/direct_document.dart' show documentChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/data/app_database.dart';
@@ -126,7 +127,7 @@ class Mailbox implements SimplexChat {
 
 // Native integration uses a private loopback broker exclusively.
 class LocalEngine extends SimplexChat {
-  LocalEngine(this.native, this.smp) : super(native);
+  LocalEngine(this.native, this.smp, {String? folder}) : super(native,filesFolder:folder);
   final NativeSimplex native;
   final String smp;
   String? secondary;
@@ -165,6 +166,19 @@ class LocalEngine extends SimplexChat {
         'deleted': false,
       },
     ];
+    final xftpPath = Platform.environment['TEST_XFTP_FILE'];
+    if(xftpPath!=null) {
+      final server=File(xftpPath).readAsStringSync().trim();
+      if(!RegExp(r'^xftp://[^@]+@127\.0\.0\.1:[0-9]+$').hasMatch(server)) {
+        throw StateError('Loopback only');
+      }
+      for(final group in groups) {
+        for(final x in group['xftpServers']) {x['enabled']=false;}
+      }
+      groups.singleWhere((g)=>g['operator']==null)['xftpServers']=[
+        {'server':server,'preset':false,'enabled':true,'roles':{},'deleted':false},
+      ];
+    }
     final file = Platform.environment['TEST_SMP_SECOND'];
     if (file != null) {
       final server = File(file).readAsStringSync().trim();
@@ -931,8 +945,25 @@ void main() {
     expect(x.running, false);
     expect(a.core.mobile.available(b.id), false);
   });
+  test('XFTP accepts only opaque file names and bounded encrypted lengths', () {
+    final token='a'*32;
+    Map item(String name,{int size=22,String protocol='xftp',String? path})=> {
+      'meta':{'itemId':5},
+      'content':{'type':'rcvMsgContent','msgContent':{'type':'file','text':'X1.caption'}},
+      'file':{'fileId':1,'fileName':name,'fileSize':size,'fileProtocol':protocol,
+        'fileStatus':{'type':'rcvInvitation'},if(path!=null)'fileSource':{'filePath':path}},
+    };
+    expect(SxFile.parse(item('$token.mxf'))?.item,5);
+    expect(SxFile.parse(item('../$token.mxf')),isNull);
+    expect(SxFile.parse(item('$token.mxf',path:'/tmp/test')),isNull);
+    expect(SxFile.parse(item('$token.mxf',protocol:'smp')),isNull);
+    expect(SxFile.parse(item('$token.mxf',size:2000000000)),isNull);
+    expect(xftpWireSize(xftpLimit),lessThan(1000000000));
+    expect(xftpWireSize(262145),262177);
+  });
   final library = Platform.environment['TEST_SIMPLEX_LIB'];
   if (library != null) {
+    TestWidgetsFlutterBinding.ensureInitialized();
     test('Messenger through native SimpleX and private SMP', () async {
       final smp = File(
         Platform.environment['TEST_SMP_FILE']!,
@@ -949,8 +980,83 @@ void main() {
           library: library,
         ),
         smp,
+        folder: '${dir.path}/$name-files',
       );
-      await offline(await make('a'), await make('b'));
+      final one=await make('a'),two=await make('b');
+      if(Platform.environment['TEST_XFTP_FILE']==null) {
+        await offline(one,two);
+        return;
+      }
+      final (a,b)=await pair(one,two);
+      // Model the Android picker and compare every byte across real XFTP.
+      // A JVM bridge runs the actual Kotlin cipher when supplied.
+      final cp=Platform.environment['TEST_XFTP_CLASSPATH'];
+      final size=cp==null ? 525481 : 8*1024*1024+971;
+      final data=random(cp==null?xftpWireSize(size):size);
+      var key=random(32);
+      final source=File('${dir.path}/synthetic');
+      final output=File('${dir.path}/output');
+      Future<String> runJvm(String mode,File plain,File wire) async {
+        final run=await Process.run('java',['-cp',cp!,'XftpLoopback',mode,plain.path,wire.path,'$size'],
+          environment: {'TEST_XFTP_KEY':base64Encode(key)});
+        if(run.exitCode!=0) throw StateError('File cipher failed: ${run.stderr}');
+        return (run.stdout as String).trim();
+      }
+      var checks=0;
+      final bridge=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      bridge.setMockMethodCallHandler(documentChannel,(call)async {
+        if(call.method=='discardPick')return null;
+        final file=File(call.arguments['path'] as String);
+        if(call.method=='xftpSeal') {
+          if(cp==null) {
+            await file.writeAsBytes(data);
+          } else {
+            await source.writeAsBytes(data);
+            key=base64Decode(await runJvm('seal',source,file));
+          }
+          return key;
+        }
+        if(call.method=='xftpCheck'||call.method=='xftpSave'){
+          expect(call.arguments['key'],key);
+          if(cp!=null) await runJvm('open',output,file);
+          final actual=await (cp==null ? file : output).readAsBytes();
+          expect(actual.length,data.length);
+          for (var i=0;i<actual.length;i++) {
+            if(actual[i]!=data[i])fail('Wrong file at $i');
+          }
+          checks++;
+          return true;
+        }
+        throw UnsupportedError(call.method);
+      });
+      addTearDown(()=>bridge.setMockMethodCallHandler(documentChannel,null));
+      for(final (u,other) in [(a,b),(b,a)]) {
+        u.mesh.offline=true;
+        u.mesh.emit('neighbor',{'node':other.mesh.node,'up':false});
+      }
+      path(b,'none',2);
+      await waitFor(()=>!two.running);
+      expect(a.core.xftp.available(b.id),true);
+      await a.core.xftp.send(b.id,'Dosar/Probă.dat',size,'token');
+      final sent=a.state.msgs(b.id)!.last;
+      expect(sent['deliveryRoute'],'xftp');
+      await waitFor(()=>sent.status=='xftpSent',30000);
+      expect(sent.status,isNot('delivered'));
+      path(a,'none',2);
+      await waitFor(()=>!one.running);
+      path(b,'mobile',3);
+      final received=await waitFor(()=>b.state.msgs(a.id)?.where((m)=>m['deliveryRoute']=='xftp').firstOrNull,20000);
+      expect(received.att!['name'],'Probă.dat');
+      expect(checks,0);
+      await b.core.xftp.open(received);
+      await waitFor(()=>received['xfSaved']==true,20000);
+      expect(await b.core.xftp.open(received),true);
+      expect(checks,2);
+      path(a,'wifi',3);
+      await waitFor(()=>sent.status=='delivered',15000);
+      expect(b.state.msgs(a.id)!.where((m)=>m['deliveryRoute']=='xftp'),hasLength(1));
+      await b.core.removeMessage(a.id,received.id);
+      expect(File('${two.filesFolder}/${sent.id}.mxf').existsSync(),false);
     }, timeout: const Timeout(Duration(seconds: 90)));
   }
 }

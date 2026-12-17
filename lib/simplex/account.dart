@@ -40,5 +40,8 @@ Future<SimplexChat> openMobileRelay() async {
     await db.put('kv', slot, key);
   }
   if (!identical(db, app.core.db)) throw const SxException('sxUnavailable');
-  return SimplexChat(await NativeSimplex.open('${dir.path}/chat', key));
+  return SimplexChat(
+    await NativeSimplex.open('${dir.path}/chat', key),
+    filesFolder: '${dir.path}/files',
+  );
 }

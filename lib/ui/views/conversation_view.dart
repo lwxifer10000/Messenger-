@@ -18,6 +18,7 @@ import '../../core/app_state.dart';
 import '../../core/messenger_core.dart' show Core;
 import '../../mesh/internet_routes.dart';
 import '../../services/native_sms.dart';
+import '../../simplex/chat.dart' show xftpLimit;
 import '../../crypto/contact_card_codec.dart';
 import '../../services/app_lock.dart';
 import '../../services/local_notifications.dart';
@@ -382,6 +383,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   void showTool(String? value) {
+    if (value != 'xftpConfirm') _cancelXftp();
     focus.unfocus();
     setState(() {
       choosingAttachment = false;
@@ -653,6 +655,7 @@ class ChatViewState extends State<ChatView> {
 
   @override
   void dispose() {
+    _cancelXftp();
     for (final item in staged) { item.release(); }
     _holdTimer?.cancel();
     _lifecycle?.dispose();
@@ -1024,6 +1027,75 @@ class ChatViewState extends State<ChatView> {
       if (mounted) fail(e);
     } finally {
       if (mounted) setState(() => tinyBusy = false);
+    }
+  }
+
+  bool _preparingXftp = false;
+  ({String peer,String token,String name,int size})? _xfPending;
+
+  void _cancelXftp() {
+    final selection = _xfPending;
+    _xfPending = null;
+    if (selection != null) fire(api.core.documents.discard(selection.token));
+  }
+
+  Future<void> _sendXftp() async {
+    final pick = _xfPending;
+    if (pick==null || _preparingXftp || pick.peer!=id || mediaLocked ||
+        widget.lock?.locked==true || st.call!=null) {
+      return;
+    }
+    _xfPending = null;
+    showTool(null);
+    setState(() => _preparingXftp = true);
+    try {
+      await api.core.xftp.send(pick.peer, pick.name, pick.size, pick.token);
+    } catch (_) {
+      if (mounted) toast(t('xftpError'));
+    } finally {
+      if (mounted) setState(() => _preparingXftp = false);
+    }
+  }
+
+  Future<void> _pickXftp() async {
+    if (_preparingXftp || mediaLocked || isGroup || !api.core.xftp.available(id)) return;
+    final recipient = id;
+    final docs = api.core.documents;
+    String? token, label;
+    int length = 0;
+    setState(() => _preparingXftp = true);
+    try {
+      final inline = await ChatDocuments.pick(stream:true, onLarge:(name,size,source) {
+        token = source;
+        label = name;
+        length = size;
+      });
+      if (token == null || inline != null || !mounted || recipient != id || mediaLocked) return;
+      if (length <= 0 || length > xftpLimit) {
+        toast(t('xftpLimit'));
+        return;
+      }
+      _xfPending = (peer:recipient, token:token!, name:label!, size:length);
+      token = null;
+      showTool('xftpConfirm');
+    } catch (_) {
+      if (mounted) toast(t('xftpError'));
+    } finally {
+      if (token != null) fire(docs.discard(token!));
+      if (mounted) setState(() => _preparingXftp = false);
+    }
+  }
+
+  Future<void> _openXftp(Msg m) async {
+    if (exporting || mediaLocked || !widget.live || m.unsent) return;
+    exporting = true;
+    try {
+      final saved = await api.core.xftp.open(m);
+      if (saved && mounted) toast(t('documentSaved'));
+    } catch (_) {
+      if (mounted) toast(t('xftpError'));
+    } finally {
+      exporting = false;
     }
   }
 
@@ -1536,6 +1608,8 @@ class ChatViewState extends State<ChatView> {
           DirectFileBar(api.core.documents, id, canAutoReceive: () =>
               mounted && _historyReady && _canRead && !mediaLocked &&
               contact?.conflict == false && contact?.verification != 'none'),
+        if (_preparingXftp)
+          Padding(padding:const EdgeInsets.all(8),child:Text(t('xftpPreparing'))),
         if (!shortPanel && replyTo != null) _replyBar(context, c),
         if (!shortPanel && staged.isNotEmpty) _stagedRow(context, c),
         if (isGroup &&
@@ -1562,6 +1636,27 @@ class ChatViewState extends State<ChatView> {
           ),
         if (tool?.startsWith('radar:') == true)
           ChatRadar(msgs, st, tool!.substring(6), () => showTool(null)),
+        if (_xfPending case final pick? when tool=='xftpConfirm')
+          RSheet(label:t('xftpConfirm'),onDismiss:()=>showTool(null),children:[
+            RSheetTitle(t('xftpConfirm')),
+            Text('${pick.name} · ${fileSizeLabel(pick.size)}',style:_s(context,15,c.text)),
+            Text(t('xftpHint'),style:_s(context,14,c.text2)),
+            RBtn(text:t('send'),onTap:()=>fire(_sendXftp())),
+            RBtn(text:t('cancel'),kind:RBtnKind.ghost,onTap:()=>showTool(null)),
+          ]),
+        if (tool == 'fileRoute')
+          RSheet(label:t('documentLabel'), onDismiss:()=>showTool(null),children:[
+            RSheetTitle(t('documentLabel')),
+            RBtn(text:t('xftpSend'),onTap:(){
+              showTool(null);
+              fire(_pickXftp());
+            }),
+            RBtn(text:t('xftpDirect'),kind:RBtnKind.ghost,onTap:(){
+              showTool(null);
+              fire(pickDocument());
+            }),
+            RBtn(text:t('cancel'),kind:RBtnKind.ghost,onTap:()=>showTool(null)),
+          ]),
         if (tool == 'search') _searchSheet(),
         if (tool == 'emoji') EmojiSheet(text, () => showTool(null)),
         if (tool == 'group' && isGroup)
@@ -2346,7 +2441,16 @@ class ChatViewState extends State<ChatView> {
       );
     }
     final att = m.att;
-    if (att != null && att.kind == 'file') {
+    if (att != null && att.kind == 'file' && m['deliveryRoute']=='xftp') {
+      final action = m.status=='xftpUnknown' ? 'retry' :
+          m.from=='me' || m['xfSaved']==true ? 'documentSave' :
+          m['xfDownloading']==true ? 'xftpDownloading' :
+          m['xfFailed']==true ? 'retry' : 'xftpGet';
+      kids.add(DocumentBubble(att,fg,()=>fire(_openXftp(m)),actionLabel:'XFTP · ${t(action)}'));
+      if (m.from=='me' && m.status!='delivered') {
+        kids.add(Text(t('status_${m.status}'),style:_s(context,12,fg)));
+      }
+    } else if (att != null && att.kind == 'file') {
       kids.add(
         DocumentBubble(
           att,
@@ -2850,7 +2954,11 @@ class ChatViewState extends State<ChatView> {
                   toast(t('galleryOne'));
                   return;
                 }
-                fire(pickDocument());
+                if (widget.live && !isGroup && !mediaLocked && api.core.xftp.available(id)) {
+                  showTool('fileRoute');
+                } else {
+                  fire(pickDocument());
+                }
               },
               contact: () => fire(_pickCard()),
               location: () => showTool('location'),
