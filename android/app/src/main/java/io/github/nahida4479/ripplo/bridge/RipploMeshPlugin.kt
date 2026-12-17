@@ -494,8 +494,14 @@ class RipploMeshPlugin :
         call.resolve()
     }
 
+    private var pausedAt: Long? = null
+
     fun onHostPause() {
         foreground = false
+        if (live === this) {
+            pausedAt = SystemClock.elapsedRealtime()
+            emit("relayVisibility", JSONObject().put("background", true))
+        }
         videoCamera?.stop()
         if (live === this) relayOffer?.let {
             Ringer.stop()
@@ -508,6 +514,14 @@ class RipploMeshPlugin :
         foreground = true
         videoCamera?.resume()
         if (!::engine.isInitialized) return
+        if (live === this && sink != null) {
+            // Recover a default-route callback missed in Doze before probing TLS.
+            routeWatch.start()
+            val now = SystemClock.elapsedRealtime()
+            emit("relayVisibility", JSONObject().put("background", false)
+                .put("awayMs", pausedAt?.let { now - it } ?: 0L))
+        }
+        pausedAt = null
         engine.onForeground()
         onLora()
         Notifier.cancelUpdated(context)

@@ -49,7 +49,13 @@ class Bus {
   }
 }
 
-class Wire implements RelayWire {
+class Wire implements MonitoredRelay {
+  int checks = 0;
+  @override
+  void check({required bool publishing, bool urgent = false}) {
+    if (urgent) checks++;
+  }
+
   Wire(this.bus, this.address, this.topics, this.input, this.disconnected);
   final Bus bus;
   final String address;
@@ -128,6 +134,119 @@ void main() {
     },
   );
 
+  testWidgets('MQTT shares healthy presence ticks and limits urgent pings', (
+    tester,
+  ) async {
+    var clock = 0, pings = 0, failures = 0;
+    final health = RelayHealth(() => pings++, () => failures++, () => clock);
+    for (var i = 0; i < 10; ++i) {
+      clock += 55000;
+      health.check(publishing: true);
+      health.heard();
+    }
+    expect(pings, 0);
+    health.check(publishing: false);
+    expect(pings, 1);
+    health.check(publishing: false, urgent: true);
+    expect(pings, 1);
+    await tester.pump(const Duration(seconds: 3));
+    health.heard(pong: true);
+    await tester.pump(const Duration(seconds: 10));
+    expect(failures, 0);
+    clock += 70000;
+    health.check(publishing: true);
+    health.check(publishing: false, urgent: true);
+    await tester.pump(const Duration(seconds: 4));
+    expect(failures, 1);
+    expect(pings, 2);
+    health.check(publishing: false);
+    expect(pings, 2);
+  });
+
+  testWidgets('an idle relay times out once and closing cancels the deadline', (
+    tester,
+  ) async {
+    var failures = 0;
+    RelayHealth make() => RelayHealth(() {}, () => failures++, () => 0);
+    final alive = make();
+    final closed = make();
+    alive.check(publishing: false);
+    closed.check(publishing: false);
+    closed.close();
+    await tester.pump(const Duration(seconds: 9));
+    expect(failures, 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(failures, 1);
+    alive.close();
+  });
+
+  testWidgets(
+    'offline background contact backs off and resume probes immediately',
+    (tester) async {
+      final bus = Bus();
+      final routes = InternetRoutes(
+        receive: (_, _, _) async => true,
+        wake: (_) {},
+        changed: () {},
+        dial: bus.dial,
+      );
+      routes.configure(
+        'peer',
+        [RelayAddress.parse('one.example')],
+        Uint8List(32),
+        first: true,
+      );
+      routes.visibilityChanged({'background': true});
+      await tester.pump(Duration.zero);
+      expect(bus.packets, hasLength(1));
+      for (int i = 0; i < 8; ++i) {
+        await tester.pump(const Duration(seconds: 55));
+      }
+      // Initial hello, then probes at 55, 165 and 385 seconds.
+      expect(bus.packets, hasLength(4));
+      routes.visibilityChanged({'background': false, 'awayMs': 440000});
+      await tester.pump();
+      expect(bus.packets, hasLength(5));
+      expect(bus.clients.single.checks, 1);
+      routes.visibilityChanged({'background': false, 'awayMs': 440000});
+      routes.visibilityChanged({'background': true});
+      routes.visibilityChanged({'background': false, 'awayMs': 100});
+      await tester.pump();
+      expect(bus.clients.single.checks, 1);
+      routes.close();
+    },
+  );
+
+  testWidgets(
+    'a returning peer gets an immediate handshake during idle backoff',
+    (tester) async {
+      final bus = Bus();
+      InternetRoutes make() => InternetRoutes(
+        receive: (_, _, _) async => true,
+        wake: (_) {},
+        changed: () {},
+        dial: bus.dial,
+      );
+      final first = make(), second = make();
+      final hosts = [RelayAddress.parse('one.example')];
+      final key = Uint8List(32);
+      first.configure('b', hosts, key, first: true, calls: true);
+      first.visibilityChanged({'background': true});
+      await tester.pump(Duration.zero);
+      await tester.pump(const Duration(seconds: 220));
+      expect(first.callReady('b'), false);
+      second.configure('a', hosts, key, first: false, calls: true);
+      await tester.pump(Duration.zero);
+      expect(first.callReady('b'), true);
+      expect(second.callReady('a'), true);
+      await tester.pump(const Duration(seconds: 110));
+      expect(first.callReady('b'), true);
+      expect(second.callReady('a'), true);
+      first.close();
+      second.close();
+    },
+  );
+
   late Bus bus;
   late User a, b;
   const server = 'one.example:8883';
@@ -194,6 +313,29 @@ void main() {
     'kbps': 100,
   });
   List<String> vias() => (a.mesh as StableMesh).vias;
+
+  test(
+    'resume interrupts backoff but never bypasses radio-only mode',
+    () async {
+      await prepare();
+      await a.core.setInternetRelays(b.id, [server]);
+      await waitFor(() => bus.clients.isNotEmpty);
+      void resume() {
+        a.mesh.emit('relayVisibility', {'background': true});
+        a.mesh.emit('relayVisibility', {'background': false, 'awayMs': 60000});
+      }
+
+      bus.clients.single.close();
+      expect(a.core.internet.status(b.id), RelayStatus.retry);
+      resume();
+      await waitFor(() => bus.dials == 2, 1200);
+      a.core.internet.restrictToRadio(true);
+      resume();
+      await pause(120);
+      expect(bus.dials, 2);
+      expect(bus.clients, isEmpty);
+    },
+  );
 
   test(
     'Wi-Fi to cellular before receipt retries the same message only once',
@@ -756,6 +898,11 @@ void main() {
               MqttRelay.connect(addr, topics, input, down, context: context),
         );
         await pair([local]);
+        a.mesh.emit('relayVisibility', {'background': true});
+        a.mesh.emit('relayVisibility', {'background': false, 'awayMs': 60000});
+        // Let the urgent PINGRESP deadline pass on the real TLS socket.
+        await pause(4300);
+        expect(a.core.internet.status(b.id), RelayStatus.online);
         final m = await a.core.sendText(b.id, 'Salut prin TLS');
         await waitFor(() => m.status == 'delivered', 5000);
         expect(b.state.msgs(a.id)!.last.text, m.text);

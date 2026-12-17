@@ -144,6 +144,43 @@ void main() {
       });
     }, skip: codecs == null ? 'libopus.so.0 cannot be loaded in the test VM' : false);
 
+    test(
+      'Opus conceals 60 ms without counting it as received speech',
+      () async {
+        final sink = FakeBackend();
+        var time = 0;
+        final audio = OpusCallAudio(sink, codecs: codecs, clockMs: () => time);
+        final enc = codecs!.encoder();
+        await audio.start((_) {});
+        audio.concealBatch();
+        expect(sink.played, isEmpty);
+        audio.play(List.generate(3, (i) => enc.encode(sine(i, 0.4))));
+        time += 120;
+        audio.concealBatch();
+        expect(sink.played, hasLength(6));
+        expect(
+          sink.played.every((pcm) => pcm.length == callFrameBytes),
+          isTrue,
+        );
+        expect(audio.stats()['recv'], 3);
+        expect(audio.stats()['concealed'], 3);
+        expect(audio.stats()['errors'], 0);
+        audio.play(List.generate(12, (i) => enc.encode(sine(i + 6, 0.4))));
+        audio.concealBatch();
+        expect(
+          audio.stats()['concealed'],
+          3,
+          reason: 'reserve room for live audio',
+        );
+        audio.stop();
+        audio.concealBatch();
+        enc.destroy();
+      },
+      skip: codecs == null
+          ? 'libopus.so.0 cannot be loaded in the test VM'
+          : false,
+    );
+
     test('encoder runs at the configured bitrate', () {
       final enc = codecs!.encoder();
       var bytes = 0;

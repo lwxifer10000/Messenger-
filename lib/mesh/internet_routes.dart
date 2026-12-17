@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as c;
 import '../crypto/database_vault.dart';
 import '../util/byte_encoding.dart';
+import '../util/js_compat.dart' as js;
 import 'mqtt_relay.dart';
 
 typedef RelayReceiver =
@@ -46,6 +47,19 @@ class InternetRoutes {
   final _preferred = <String, _Peer>{};
   final _routes = <String, List<_Peer>>{};
   bool _closed = false;
+  bool _background = false;
+
+  void visibilityChanged(Map<String, Object?> event) {
+    final hidden = event['background'];
+    if (_closed || hidden is! bool || hidden == _background) return;
+    _background = hidden;
+    final away = event['awayMs'];
+    if (hidden || !_ready || away is! int || away < 15000) return;
+    for (final broker in _brokers.values) {
+      broker.resume();
+    }
+  }
+
   final Duration switchDelay;
   Timer? _switch;
   int _generation = -1;
@@ -163,9 +177,13 @@ class InternetRoutes {
     }
   }
 
+  int callRttMs(String id) => _callPaths(id).firstOrNull?.rttMs ?? 0;
+
   void switchCallRelay(String id) {
     final paths = _callPaths(id).toList();
-    if (paths.length > 1) _preferred[id] = paths[1];
+    if (paths.isEmpty) return;
+    paths.first.broker.check(urgent: true);
+    if (paths.length > 1 && paths[1].callReady) _preferred[id] = paths[1];
   }
 
   Future<bool> sendCall(
@@ -240,6 +258,27 @@ class _Broker {
     if (owner._ready) scheduled = Timer(Duration.zero, _connect);
   }
 
+  void check({bool publishing = false, bool urgent = false}) {
+    final active = wire;
+    if (active is MonitoredRelay) {
+      active.check(publishing: publishing, urgent: urgent);
+    }
+  }
+
+  void resume() {
+    if (retry != null) {
+      retry?.cancel();
+      retry = null;
+      schedule();
+      return;
+    }
+    if (wire == null) return;
+    check(urgent: true);
+    for (final p in peers.values) {
+      p.probe();
+    }
+  }
+
   void _down(int gen) {
     if (gen != _epoch) return;
     stop();
@@ -271,9 +310,14 @@ class _Broker {
         p.probe();
       }
       heartbeat = Timer.periodic(const Duration(seconds: 55), (_) {
+        var publishing = false;
         for (final p in peers.values) {
-          p.probe();
+          if (p.shouldProbe(owner._background)) {
+            p.probe();
+            publishing = true;
+          }
         }
+        check(publishing: publishing);
       });
     } catch (_) {
       _down(gen);
@@ -314,6 +358,9 @@ class _Peer {
 
   Future<bool> media(Uint8List frame) async {
     if (!callReady) return false;
+    // Reuse the authenticated v1 challenge instead of adding a new packet
+    // type or a timer for every contact. Sample only during live media.
+    if (js.now() - _lastProbe >= 5000) probe(sample: true);
     return _write(
       _callMedia,
       concat([_remote!, _session, frame]),
@@ -329,6 +376,30 @@ class _Peer {
   Uint8List _session = random(16);
   Uint8List? _remote, _challenge;
   Timer? _expiry;
+  int _lastProbe = 0, _measuredAt = 0, _rtt = 0, _skipped = 0, _backoff = 0;
+  bool _sample = false;
+
+  int get rttMs {
+    final age = js.now() - _measuredAt;
+    return age >= 0 && age < 12000 ? _rtt : 0;
+  }
+
+  // Unreachable contacts still answer an incoming hello immediately.
+  // Never slow down the 55 s refresh for an online contact (85 s expiry).
+  bool shouldProbe(bool background) {
+    if (online || !background) {
+      _backoff = _skipped = 0;
+      return true;
+    }
+    if (_skipped > 0) {
+      _skipped--;
+      return false;
+    }
+    _backoff = (_backoff + 1).clamp(0, 2);
+    _skipped = (1 << _backoff) - 1;
+    return true;
+  }
+
   bool _answered = false;
   int _work = 0;
   Future<void> _serial = Future.value();
@@ -338,6 +409,8 @@ class _Peer {
     _session = random(16);
     _remote = _challenge = _callSession = null;
     _expiry?.cancel();
+    _lastProbe = _measuredAt = _rtt = _backoff = _skipped = 0;
+    _sample = false;
     _answered = false;
     _seen.clear();
     for (final response in _waiting.values) {
@@ -379,7 +452,9 @@ class _Peer {
     }
   }
 
-  void probe() {
+  void probe({bool sample = false}) {
+    _lastProbe = js.now();
+    _sample = sample;
     _answered = false;
     _challenge = random(16);
     unawaited(_write(_hello, concat([_challenge!, _session])));
@@ -438,14 +513,19 @@ class _Peer {
             // A peer may reconnect before the last presence expires. Confirm
             // the new session with a fresh challenge before sending anything.
             if (_remote != null && !equal(_remote!, clear.sublist(17))) {
-              _remote = null;
+              _remote = _callSession = _challenge = null;
+              _rtt = 0;
               _answered = false;
               broker.owner.changed();
             }
             if (_answered) return;
             _answered = true;
             if (!online) {
-              _challenge ??= random(16);
+              if (_challenge == null) {
+                _challenge = random(16);
+                _lastProbe = js.now();
+                _sample = false;
+              }
               await _write(_hello, concat([_challenge!, _session]));
             }
           case _reply:
@@ -455,18 +535,29 @@ class _Peer {
               return;
             }
             _challenge = null;
-            _remote = clear.sublist(17);
+            final remote = clear.sublist(17);
+            final sampleOnly = _sample && callReady && equal(_remote!, remote);
+            _sample = false;
+            _measuredAt = js.now();
+            final elapsed = _measuredAt - _lastProbe;
+            _rtt = elapsed < 0 || elapsed > 12000 ? 0 : elapsed.clamp(1, 12000);
+            _backoff = _skipped = 0;
+            _remote = remote;
             // Separate capability message leaves v1 text-only handshakes intact.
-            if (calls) {
+            if (calls && !sampleOnly) {
               unawaited(_write(_callSupport, concat([_remote!, session])));
             }
             _expiry?.cancel();
             _expiry = Timer(const Duration(seconds: 85), () {
-              _remote = null;
+              _remote = _callSession = _challenge = null;
+              _answered = false;
+              _rtt = 0;
               broker.owner.changed();
             });
-            broker.owner.changed();
-            broker.owner.wake(id);
+            if (!sampleOnly) {
+              broker.owner.changed();
+              broker.owner.wake(id);
+            }
           case _callSupport:
             if (!calls || clear.length != 33 || !equal(arg, session)) return;
             final wasReady = callReady;

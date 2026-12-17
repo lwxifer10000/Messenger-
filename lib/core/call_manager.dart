@@ -343,7 +343,12 @@ class Calls {
         : !c.heard && js.now() - c.liveAt > warnAfter * 1000
         ? 'none'
         : '';
-    _set({'stats': st, 'warn': warn});
+    final link = path?.call(c.peer, c.node);
+    _set({
+      'stats': st,
+      'warn': warn,
+      'relayRttMs': isInternetCall(link) && link!.rttMs > 0 ? link.rttMs : null,
+    });
   }
 
   Future<void> start(String peer) async {
@@ -533,8 +538,22 @@ class Calls {
     } catch (_) {
       return;
     }
-    c.lastRx = js.now();
-    if (c.heard) c.lost += opened.seq - c.lastSeq - 1;
+    final now = js.now();
+    if (c.heard) {
+      final missing = opened.seq - c.lastSeq - 1;
+      c.lost += missing;
+      final Object? audio = c.audio;
+      if (relayPeer != null &&
+          missing == 1 &&
+          !c.reconnecting &&
+          now - c.lastRx >= 0 &&
+          now - c.lastRx <= 250 &&
+          frames.length == callBatch &&
+          audio is LossConcealment) {
+        audio.concealBatch();
+      }
+    }
+    c.lastRx = now;
     c.received++;
     c.lastSeq = opened.seq;
     c.heard = true;

@@ -234,13 +234,14 @@ abstract class _Base {
         final n = callLink(id, node);
         if (n == null) {
           if (!internet.callReady(id)) return null;
-          // These are pacing budgets, not a measured cellular link speed.
+          final rtt = internet.callRttMs(id);
+          // Pacing limits derived from end-to-end delay, not link speed.
           return (
             medium: internet.path == InternetPath.mobile
                 ? 'mobile'
                 : 'internet',
-            kbps: 2000,
-            rttMs: 0,
+            kbps: relayVideoBudget(rtt),
+            rttMs: rtt,
           );
         }
         return (
@@ -765,6 +766,7 @@ abstract class _Base {
     );
     unsubs.add(mesh.on('neighbor', onNeighbor));
     unsubs.add(mesh.on('networkRoute', internet.networkChanged));
+    unsubs.add(mesh.on('relayVisibility', internet.visibilityChanged));
     if (calls.relayAlert != null) {
       unsubs.add(
         mesh.on('relayDecline', (e) => calls.declineRelay(e['peer'], e['id'])),

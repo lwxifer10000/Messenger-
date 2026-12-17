@@ -11,10 +11,21 @@ typedef CallPath = ({String medium, int kbps, int rttMs});
 bool isInternetCall(CallPath? path) =>
     path?.medium == 'mobile' || path?.medium == 'internet';
 
+int relayVideoBudget(int rttMs) => switch (rttMs) {
+  >= 700 => 240,
+  >= 350 => 500,
+  >= 180 => 1100,
+  _ => 2000,
+};
+
 ({int bitrate, int level}) callQuality(CallPath? path, bool unstable) {
   if (unstable) return (bitrate: 12000, level: 0);
   if (path == null) return (bitrate: 16000, level: 0);
-  if (isInternetCall(path)) return (bitrate: 24000, level: 2);
+  if (isInternetCall(path)) {
+    if (path.rttMs >= 700) return (bitrate: 16000, level: 1);
+    if (path.rttMs >= 350) return (bitrate: 20000, level: 1);
+    return (bitrate: 24000, level: 2);
+  }
   final wifi = const {'lan', 'wifi-aware', 'wifi-direct'}.contains(path.medium);
   final speed = path.kbps;
   if (path.medium == 'ble' || path.rttMs >= 350 || speed > 0 && speed < 100) {

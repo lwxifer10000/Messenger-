@@ -15,7 +15,12 @@ import 'package:ripplo/util/js_compat.dart' as js;
 import 'support/pump_screen.dart';
 import 'support/fixtures.dart' show fixturePng;
 
-class _Voice implements CallAudio, AdaptiveAudio {
+class _Voice implements CallAudio, AdaptiveAudio, LossConcealment {
+  int concealed = 0;
+  @override
+  void concealBatch() => concealed++;
+  void batch() =>
+      capture(List.generate(callBatch, (_) => Uint8List.fromList([1, 2, 3])));
   late void Function(List<Uint8List>) capture;
   int rate = 0;
   int played = 0;
@@ -320,6 +325,66 @@ void main() {
       await end(tester);
     },
   );
+
+  testWidgets(
+    'mobile delay reduces video and restores quality after stable samples',
+    (tester) async {
+      CallPath mobile(int ms) =>
+          (medium: 'mobile', kbps: relayVideoBudget(ms), rttMs: ms);
+      a.path = b.path = mobile(100);
+      await a.connect(b);
+      final video = a.calls.video!;
+      expect(video.economy, true);
+      video.toggleEconomy();
+      video.toggle();
+      await tester.pump();
+      expect(video.captureLevel, 2);
+      a.path = mobile(400);
+      await tick(tester);
+      expect(video.captureLevel, 1);
+      expect(a.voice.rate, 20000);
+      expect(a.state.call!['relayRttMs'], 400);
+      a.path = mobile(800);
+      await tick(tester);
+      expect(a.voice.rate, 16000);
+      expect(frameIntervalMs(1, 15000, a.path!.kbps), greaterThan(800));
+      a.path = mobile(95);
+      await tick(tester, 2);
+      expect(video.captureLevel, 1);
+      await tick(tester);
+      expect(video.captureLevel, 2);
+      expect(a.voice.rate, 24000);
+      expect(a.camera.starts.length, 1);
+      expect(a.camera.stops, 0);
+      await end(tester);
+    },
+  );
+
+  testWidgets('only one missing authenticated relay batch may be concealed', (
+    tester,
+  ) async {
+    a.path = b.path = (medium: 'mobile', kbps: 2000, rttMs: 65);
+    await a.connect(b);
+    Future<void> deliver(int skip, int after) async {
+      for (int i = 0; i <= skip; ++i) {
+        b.voice.batch();
+        await tester.pump();
+      }
+      now += after;
+      final frame = b.sent.last;
+      await a.calls.onMedia(frame, null, relayPeer: 'b');
+      await a.calls.onMedia(frame, null, relayPeer: 'b');
+    }
+
+    await deliver(0, 0);
+    await deliver(1, 120);
+    expect(a.voice.concealed, 1);
+    await deliver(2, 180);
+    await deliver(1, 700);
+    expect(a.voice.concealed, 1);
+    expect(a.voice.played, 4);
+    await end(tester);
+  });
 
   testWidgets('only fresh authenticated voice restores the original call', (
     tester,

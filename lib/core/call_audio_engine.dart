@@ -136,6 +136,10 @@ class _NativeEnc implements OpusEnc, AdaptiveAudio {
   }
 }
 
+abstract interface class LossConcealment {
+  void concealBatch();
+}
+
 class _NativeDec implements OpusDec {
   _NativeDec() : _d = SimpleOpusDecoder(sampleRate: callRate, channels: 1);
 
@@ -143,6 +147,10 @@ class _NativeDec implements OpusDec {
 
   @override
   Int16List decode(Uint8List frame) => _d.decode(input: frame);
+
+  // opus_dart 3.0.1 passes loss straight to opus_decode as frame_size
+  // (samples per channel). 960 samples at 48 kHz correspond to 20 ms.
+  Int16List conceal() => _d.decode(loss: callFrame);
 
   @override
   void destroy() {
@@ -220,7 +228,7 @@ double _peak(Int16List s) {
   return top / 32768;
 }
 
-class OpusCallAudio implements CallAudio, AdaptiveAudio {
+class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
   int _target = callBitrate;
 
   @override
@@ -256,6 +264,7 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio {
   int _sent = 0;
   int _recv = 0;
   int _played = 0;
+  int _concealed = 0;
   int _errors = 0;
   int _frames = 0;
   double _micPeak = 0;
@@ -331,6 +340,26 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio {
     }
   }
 
+  // Only conceal an isolated missing batch. Reserve space for the real
+  // packet that follows so synthesis cannot displace fresh speech.
+  @override
+  void concealBatch() {
+    final decoder = _dec;
+    if (!_started || _stopped || decoder is! _NativeDec || _recv == 0) return;
+    if (_nextTime - _clockMs() / 1000 + 2 * callBatch * callFrame / callRate >
+        callMaxAhead) {
+      return;
+    }
+    try {
+      for (var i = 0; i < callBatch; i++) {
+        _playPcm(decoder.conceal());
+        _concealed++;
+      }
+    } catch (_) {
+      _errors++;
+    }
+  }
+
   @override
   void play(List<Uint8List> opusFrames) {
     if (!_started || _stopped) return;
@@ -374,6 +403,7 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio {
       'sent': _sent,
       'recv': _recv,
       'played': _played,
+      'concealed': _concealed,
       'errors': _errors,
       'frames': _frames,
       'mic': _micPeak,

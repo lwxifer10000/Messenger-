@@ -7,6 +7,7 @@ import 'package:ripplo/core/call_audio_engine.dart';
 import 'package:ripplo/core/call_video.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/data/app_database.dart';
+import 'package:ripplo/util/js_compat.dart' as js;
 import 'package:ripplo/mesh/internet_routes.dart';
 import 'package:ripplo/mesh/mqtt_relay.dart';
 import 'package:ripplo/mesh/native_mesh_bridge.dart' show RelayCallAlerts;
@@ -219,6 +220,34 @@ void main() {
     expect(cameraA.stops, 1);
     expect(cameraB.stops, 1);
   }
+
+  test(
+    'RTT samples expire, return with media and reset on network change',
+    () async {
+      await prepare();
+      await call();
+      final routes = a.core.internet;
+      expect(routes.callRttMs(b.id), greaterThan(0));
+      final original = js.now;
+      var time = original() + 15000;
+      js.now = () => time;
+      addTearDown(() => js.now = original);
+      expect(routes.callRttMs(b.id), 0);
+      bus.packets.clear();
+      voiceA.say(6);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(routes.callRttMs(b.id), 1);
+      expect(voiceB.played, contains(6));
+      expect(bus.packets, hasLength(3));
+      time += 500;
+      voiceA.say(8);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(bus.packets, hasLength(4));
+      network(a, 'none', 2);
+      await waitFor(() => routes.path == InternetPath.none);
+      expect(routes.callRttMs(b.id), 0);
+    },
+  );
 
   test('configured text relays need both call permissions', () async {
     await prepare(enable: false);

@@ -108,9 +108,69 @@ class MqttFrames {
   }
 }
 
+abstract interface class MonitoredRelay implements RelayWire {
+  void check({required bool publishing, bool urgent = false});
+}
+
+/// The broker's 55-second presence tick also covers MQTT's 60-second
+/// keepalive. Only an unanswered ping needs a separate timer.
+class RelayHealth {
+  RelayHealth(this.ping, this.fail, this.clock) : _lastInput = clock();
+  final void Function() ping, fail;
+  final int Function() clock;
+  int _lastInput;
+  Timer? _deadline;
+  int? _due;
+  bool _closed = false;
+
+  void heard({bool pong = false}) {
+    _lastInput = clock();
+    if (pong) {
+      _deadline?.cancel();
+      _deadline = null;
+      _due = null;
+    }
+  }
+
+  void check({required bool publishing, bool urgent = false}) {
+    if (_closed) return;
+    final now = clock();
+    final pending = _due;
+    if (pending == null &&
+        !urgent &&
+        publishing &&
+        now - _lastInput < 58000 &&
+        now >= _lastInput) {
+      return;
+    }
+    final wait = urgent ? 4000 : 10000;
+    if (pending != null && pending <= now + wait) return;
+    _deadline?.cancel();
+    _due = now + wait;
+    _deadline = Timer(Duration(milliseconds: wait), _timeout);
+    if (pending != null) return;
+    try {
+      ping();
+    } catch (_) {
+      _timeout();
+    }
+  }
+
+  void _timeout() {
+    if (_closed) return;
+    close();
+    fail();
+  }
+
+  void close() {
+    _closed = true;
+    _deadline?.cancel();
+  }
+}
+
 /// One clean session per endpoint. No retained messages or broker-side queue.
 /// A successful SUBACK is connectivity only, never a delivery receipt.
-class MqttRelay implements RelayWire {
+class MqttRelay implements MonitoredRelay {
   int _audioWrites = 0;
   bool _videoWrite = false;
 
@@ -151,8 +211,20 @@ class MqttRelay implements RelayWire {
   final RelayInput input;
   final void Function() disconnected;
   final _ready = Completer<void>();
-  Timer? _timer;
-  bool _closed = false, _connected = false, _ping = false;
+  bool _closed = false, _connected = false;
+  final _clock = Stopwatch()..start();
+  late final _health = RelayHealth(
+    () => socket.add([0xc0, 0]),
+    close,
+    () => _clock.elapsedMilliseconds,
+  );
+
+  @override
+  void check({required bool publishing, bool urgent = false}) {
+    if (!_closed && _ready.isCompleted) {
+      _health.check(publishing: publishing, urgent: urgent);
+    }
+  }
 
   static Future<MqttRelay> connect(
     RelayAddress endpoint,
@@ -168,6 +240,12 @@ class MqttRelay implements RelayWire {
       context: context,
       timeout: const Duration(seconds: 12),
     );
+    // Send short voice packets without waiting for another TCP segment.
+    try {
+      socket.setOption(SocketOption.tcpNoDelay, true);
+    } on SocketException {
+      // The TLS connection is usable even if the option isn't available.
+    }
     final relay = MqttRelay._(socket, topics, input, disconnected);
     final frames = MqttFrames(relay._packet);
     socket.listen(
@@ -239,22 +317,11 @@ class MqttRelay implements RelayWire {
         throw const FormatException('SUBACK');
       }
       _ready.complete();
-      _timer = Timer.periodic(const Duration(seconds: 25), (_) {
-        if (_ping) {
-          close();
-          return;
-        }
-        _ping = true;
-        try {
-          socket.add([0xc0, 0]);
-        } catch (_) {
-          close();
-        }
-      });
+      _health.heard();
       return;
     }
     if (type == 0xd0 && data.isEmpty) {
-      _ping = false;
+      _health.heard(pong: true);
       return;
     }
     if (type == 0x31) return; // Ignore retained publications.
@@ -263,6 +330,7 @@ class MqttRelay implements RelayWire {
     if (n == 0 || n > 128 || n + 2 >= data.length) return;
     final topic = unutf8(Uint8List.sublistView(data, 2, n + 2));
     if (topics.contains(topic)) {
+      _health.heard();
       input(topic, Uint8List.sublistView(data, n + 2));
     }
   }
@@ -284,7 +352,7 @@ class MqttRelay implements RelayWire {
   void close() {
     if (_closed) return;
     _closed = true;
-    _timer?.cancel();
+    _health.close();
     socket.destroy();
     if (!_ready.isCompleted) {
       _ready.complete();

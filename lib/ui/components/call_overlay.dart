@@ -127,7 +127,24 @@ class _CallOverlayState extends State<CallOverlay> {
         'internet' => t('callInternet'),
         _ => null,
       };
-      final stats = c.stats;
+      final raw = c.stats;
+      final stats = raw == null
+          ? null
+          : <String, Object?>{
+              ...raw,
+              if (c.muted || raw['track'] == 'ended' || raw['track'] == 'none')
+                'track': t('callStreamOff')
+              else if (raw['track'] == 'live')
+                'track': t('callTrackLive'),
+              if (raw['ctx'] == 'running')
+                'ctx': t('callAudioRunning')
+              else if (raw['ctx'] == 'none')
+                'ctx': t('callStreamOff'),
+            };
+      final rtt = c['relayRttMs'];
+      final latency = route != null && rtt is int && rtt > 0
+          ? "${t('callRoundTrip', {'ms': rtt})} · "
+          : '';
       final warn = c.warn;
       _video = c.status == 'active' && c['videoCapable'] == true
           ? widget.video ?? api.core.calls.video
@@ -204,7 +221,7 @@ class _CallOverlayState extends State<CallOverlay> {
                     ),
                     if (_details && stats != null)
                       Text(
-                        t('callStats', {...stats}),
+                        latency + t('callStats', {...stats}),
                         style: grey.copyWith(fontSize: 12),
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
@@ -418,9 +435,10 @@ class _CallOverlayState extends State<CallOverlay> {
                           SizedBox(
                             width: double.infinity,
                             child: Text(
-                              t('callStats', {
-                                ...stats,
-                              }).replaceAll(RegExp(r' {2,}'), ' '),
+                              latency +
+                                  t('callStats', {
+                                    ...stats,
+                                  }).replaceAll(RegExp(r' {2,}'), ' '),
                               textAlign: TextAlign.left,
                               style: rs(
                                 context,
