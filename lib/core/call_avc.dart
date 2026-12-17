@@ -16,17 +16,22 @@ const avcLabels = {
 };
 
 /// A local reference, never accepted as a wire format.
-Uint8List textureFrame(int id, int level, int turns) {
-  final b = Uint8List(11)
+Uint8List textureFrame(int id, int level, int turns, {int applied = 0}) {
+  final b = Uint8List(applied == 0 ? 11 : 12)
     ..[0] = _texture
     ..[1] = level
     ..[2] = turns;
   ByteData.sublistView(b).setUint64(3, id);
+  if (applied != 0) b[11] = applied;
   return b;
 }
 
 bool isTexture(Uint8List? bytes) =>
-    bytes?.length == 11 && bytes!.first == _texture;
+    bytes != null &&
+    (bytes.length == 11 || bytes.length == 12) &&
+    bytes.first == _texture;
+
+int surfaceTurns(Uint8List bytes) => bytes.length == 12 ? bytes[11] : 0;
 
 // The low byte holds the original 24 fps Full HD through UHD bits. Two
 // optional bytes carry the independently probed 30 and 60 fps profiles.
@@ -103,7 +108,11 @@ class AvcAdaptation {
     while (lower > 3 && _initialRate(lower, 60) == 0) {
       lower--;
     }
-    _select(lower > 3 ? lower : 3, lower > 3 ? _initialRate(lower, 60) : 0);
+    // Keep a compatible HD surface for link downgrades. Preserve the
+    // JPEG safety net after repeated hardware configuration failures.
+    final target = lower > 3 ? lower : 3;
+    final continueAvc = lower > 3 || lower == 3 && !disable;
+    _select(target, continueAvc ? _initialRate(target, 60) : 0);
     _hold = 8;
   }
 
@@ -153,7 +162,12 @@ class AvcAdaptation {
         _initialRate(target, limit) != 0 &&
         kbps >= const [0, 0, 2000, 8000, 8000, 11000, 12000][target] &&
         rtt <= const [0, 0, 150, 200, 200, 140, 100][target];
-    if (level < base || !hd && level != 2) _select(base, 0);
+    if (level < base || !hd && level != 2) {
+      _select(
+        base,
+        rate != 0 && supports(base) ? _initialRate(base, limit) : 0,
+      );
+    }
     while (level > 3 && !supports(level)) {
       backOff();
     }
@@ -322,8 +336,9 @@ class AvcAssembler {
 /// Serialize input to MediaCodec. Avoid feeding predicted pictures across
 /// gaps, a switch of profile, or the end of a camera session.
 class AvcPlayer {
-  AvcPlayer(this.render);
+  AvcPlayer(this.render, {this.needKey});
   final void Function(Uint8List, int) render;
+  final void Function()? needKey;
   int mask = 0;
   final _assembler = AvcAssembler();
   int _cadence = 0;
@@ -336,7 +351,13 @@ class AvcPlayer {
     if (frame == null || mask & rateBit(frame.level, frame.fps) == 0) {
       return null;
     }
-    if (_pending.length >= 3) _pending.clear();
+    // Drop obsolete predictions on a new key frame. Keep a complete GOP
+    // prefix queued during decoder setup instead of dropping the first IDR.
+    if (frame.key) _pending.clear();
+    if (_pending.length >= 6) {
+      needKey?.call();
+      return null;
+    }
     _pending.add(frame);
     if (!_busy) unawaited(_drain());
     return frame.seq;
@@ -349,6 +370,7 @@ class AvcPlayer {
         final frame = _pending.removeAt(0);
         final epoch = _epoch;
         if (!frame.key && (_level != frame.level || frame.id != _id + 1)) {
+          needKey?.call();
           continue;
         }
         try {
@@ -365,18 +387,33 @@ class AvcPlayer {
             _textureId = id!;
             _empty = 0;
           }
-          final count = await avcChannel.invokeMethod<int>('avcDecode', {
+          final result = await avcChannel.invokeMethod<Object>('avcDecode', {
             'bytes': frame.bytes,
             'fps': frame.fps,
+            'turns': frame.turns,
           });
           if (epoch != _epoch) continue;
-          if (count == null || count < 0 || count == 0 && ++_empty > 18) {
+          // Current Android returns the orientation of the picture actually
+          // released. Older hosts only report the number of pictures.
+          final (count, turns, applied) = switch (result) {
+            [int n, int t, int a] when t >= 0 && t <= 3 && a >= 0 && a <= 3 => (
+              n,
+              t,
+              a,
+            ),
+            int n => (n, frame.turns, 0),
+            _ => (-1, 0, 0),
+          };
+          if (count < 0 || count == 0 && ++_empty > 18) {
             throw StateError('decoder');
           }
           _id = frame.id;
           if (count > 0) {
             _empty = 0;
-            render(textureFrame(_textureId, frame.level, frame.turns), count);
+            render(
+              textureFrame(_textureId, frame.level, turns, applied: applied),
+              count,
+            );
           }
         } catch (_) {
           if (epoch == _epoch) {

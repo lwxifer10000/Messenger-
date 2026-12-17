@@ -4,6 +4,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AvcProfileTest {
+    @Test fun surfaceFlipAndCropDoNotCountAsAPhoneRotation() {
+        fun matrix(a: Float, b: Float, c: Float, d: Float) = FloatArray(16).apply {
+            this[0] = a; this[1] = b; this[4] = c; this[5] = d
+        }
+        assertEquals(0, FrameTurns.applied(matrix(1f, 0f, 0f, 1f)))
+        assertEquals(0, FrameTurns.applied(matrix(.999f, 0f, 0f, -.96f)))
+        assertEquals(1, FrameTurns.applied(matrix(0f, .98f, 1f, 0f)))
+        assertEquals(3, FrameTurns.applied(matrix(0f, -1f, -.9f, 0f)))
+    }
+
+    @Test fun delayedFramesUseTheirOwnOrientationAcrossAChangeOfCadence() {
+        val turns = FrameTurns()
+        turns.queued(0L, 3)
+        turns.queued(33333L, 3)
+        turns.queued(66666L, 0)
+        assertEquals(3, turns.released(33333L, 0))
+        assertEquals(3, turns.released(0L, 0))
+        assertEquals(0, turns.released(66666L, 3))
+        assertEquals(1, turns.released(0L, 1))
+    }
+
+    @Test fun rotationHistoryIsBoundedEvenIfDecoderSkipsPictures() {
+        val turns = FrameTurns()
+        for (i in 0L..79L) turns.queued(i, 1)
+        assertEquals(3, turns.released(47, 3))
+        assertEquals(1, turns.released(48, 3))
+        assertEquals(1, turns.released(79, 3))
+    }
+
     @Test fun neverInventIntermediateResolutions() {
         assertEquals(80, AvcProfile.mask { it.height == 1080 || it.height == 2160 })
         assertEquals(0, AvcProfile.mask { false })

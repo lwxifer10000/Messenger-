@@ -10,7 +10,7 @@ import 'call_avc.dart';
 const videoTag = 4;
 // Single-byte controls inside the existing authenticated video envelope.
 // Unknown controls are ignored by older receivers.
-const _noVideo = 254, _readyForVideo = 253;
+const _noVideo = 254, _readyForVideo = 253, _needKey = 250;
 typedef CallPath = ({String medium, int kbps, int rttMs});
 
 bool isInternetCall(CallPath? path) =>
@@ -256,7 +256,7 @@ class CallVideo {
       avc &&
       _auto.rate != 0 &&
       !_withholdVideo &&
-      captureLevel == (_auto.level == 2 ? 2 : 3);
+      captureLevel >= (_auto.level == 2 ? 2 : 3);
 
   // The Android texture refreshes itself. Rebuild Flutter only for a new
   // surface, geometry or orientation, not on every high-rate picture.
@@ -265,6 +265,7 @@ class CallVideo {
     if (isTexture(current) &&
         current![1] == frame[1] &&
         current[2] == frame[2] &&
+        surfaceTurns(current) == surfaceTurns(frame) &&
         ByteData.sublistView(current).getUint64(3) ==
             ByteData.sublistView(frame).getUint64(3)) {
       return;
@@ -274,12 +275,32 @@ class CallVideo {
 
   final _auto = AvcAdaptation();
   int _frameId = 0;
+  int? _lastKeyRequest, _lastSync;
+
+  void _askForKey() {
+    if (_closed || _audioOnly || level == 0) return;
+    final now = js.now();
+    final last = _lastKeyRequest;
+    if (last != null && now >= last && now - last < 500) return;
+    _lastKeyRequest = now;
+    js.fire(send(Uint8List.fromList([_needKey]), generation));
+  }
+
+  void _requestSync() {
+    if (!_enabled || !_useSurface || _closed || _audioOnly) return;
+    final now = js.now();
+    final last = _lastSync;
+    if (last != null && now >= last && now - last < 300) return;
+    _lastSync = now;
+    unawaited(avcChannel.invokeMethod<void>('avcSync', {}).catchError((_) {}));
+  }
+
   late final _player = AvcPlayer((bytes, count) {
     if (_closed || _audioOnly || level == 0) return;
     _lastRx = js.now();
     _framesIn += count;
     _present(remote, bytes);
-  });
+  }, needKey: _askForKey);
 
   void _clearRemote() {
     if (avc) _player.clear();
@@ -513,6 +534,8 @@ class CallVideo {
         ..start();
     } else if (plain.length == 1 && plain.first == _readyForVideo) {
       _peerHold.stop();
+    } else if (avc && plain.length == 1 && plain.first == _needKey) {
+      _requestSync();
     } else if (isVideoImage(plain)) {
       if (!_audioOnly && level > 0 && pathLevel() > 0) {
         if (avc) _player.clear();
@@ -553,10 +576,8 @@ class CallVideo {
         _useSurface &&
         _auto.level == tier &&
         (_auto.rate == 24) == (rate == 24);
-    local.value = null;
-    resolution.value = null;
-    await camera.stop();
-    if (token != generation) return;
+    // Android transfers the active lens to the encoder. Keep the last
+    // picture visible until its replacement has actually been sent.
     try {
       if (!active()) return;
       final texture = await avcChannel.invokeMethod<int>('avcStart', {
@@ -604,7 +625,12 @@ class CallVideo {
         }
         if (!active()) return;
         needKey = !accepted;
-        if (!accepted) _busyWriter = true;
+        if (!accepted) {
+          _busyWriter = true;
+          // A failed fragment invalidates the dependent frames. Do not wait
+          // a full GOP for a new sync picture after a transient queue stall.
+          _requestSync();
+        }
         if (accepted) {
           _framesOut++;
           resolution.value = avcLabels[tier];
@@ -614,9 +640,7 @@ class CallVideo {
     } catch (_) {
       if (active()) _auto.failed(tier, rate, fastSession: fastSession);
     } finally {
-      if (token == generation) {
-        local.value = null;
-        resolution.value = null;
+      if (token == generation && !_useSurface) {
         await avcChannel.invokeMethod<void>('avcStop', {});
         if (token == generation && !_useSurface) {
           await camera.start(_front, hd: hd);

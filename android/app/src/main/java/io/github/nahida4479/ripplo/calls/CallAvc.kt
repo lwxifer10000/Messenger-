@@ -1,6 +1,5 @@
 package io.github.nahida4479.ripplo.calls
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.graphics.SurfaceTexture
@@ -55,17 +54,47 @@ internal data class AvcProfile(val level: Int, val width: Int, val height: Int, 
     }
 }
 
+// Match the rotation to the picture released by the decoder, even when it
+// lags the input by several frames. Missing timestamps must not grow the map.
+internal class FrameTurns {
+    private val pending = LinkedHashMap<Long, Int>()
+    fun queued(pts: Long, turns: Int) {
+        require(turns in 0..3)
+        if (pending.size >= 32) pending.remove(pending.keys.first())
+        pending[pts] = turns
+    }
+
+    fun released(pts: Long, fallback: Int) = pending.remove(pts) ?: fallback
+
+    companion object {
+        // Android SurfaceTexture includes its vertical GL flip and may
+        // include an additional 90/270 degree buffer transform. Flutter
+        // consumes that matrix itself. Report only already-swapped axes.
+        fun applied(matrix: FloatArray): Int {
+            if (kotlin.math.abs(matrix[1]) <= kotlin.math.abs(matrix[0]) ||
+                kotlin.math.abs(matrix[4]) <= kotlin.math.abs(matrix[5])) return 0
+            return if (matrix[1] > 0) 1 else 3
+        }
+    }
+}
+
 // Keep camera pixels and decoded frames on Android surfaces. Only compressed
 // access units cross the Flutter boundary for authenticated call transport.
 @Suppress("DEPRECATION")
 internal class CallAvc(
     private val textures: TextureRegistry,
     private val host: () -> Activity?,
+    private val lens: CallLens,
+    private val capture: () -> Handler?,
+    private val endJpeg: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var thread: HandlerThread? = null
     private var writer: Writer? = null
     private var reader: Reader? = null
+    // Texture entries belong to the UI thread, not to an individual codec.
+    private var previewOutput: Output? = null
+    private var playbackOutput: Output? = null
     private val mime = MediaFormat.MIMETYPE_VIDEO_AVC
 
     private fun worker(): Handler {
@@ -139,17 +168,20 @@ internal class CallAvc(
         var surface: Surface? = null
         fun create(w: Int, h: Int): Surface {
             entry.surfaceTexture().setDefaultBufferSize(w, h)
-            return Surface(entry.surfaceTexture()).also { surface = it }
+            return surface ?: Surface(entry.surfaceTexture()).also { surface = it }
         }
         fun release() {
             surface?.release()
-            main.post { entry.release() }
+            surface = null
+            // The replacement JPEG may still be decoding in Flutter.
+            main.postDelayed({ entry.release() }, 300L)
         }
     }
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         val activity = host()
-        val h = worker()
+        val encoding = call.method in setOf("avcStart", "avcStop", "avcFrame", "avcRate", "avcSync")
+        val h = if (encoding) capture() ?: return result.error("camera", null, null) else worker()
         val front = call.argument<Boolean>("front") == true
         val level = call.argument<Int>("level")
         val rates = call.argument<Boolean>("rates") == true
@@ -158,8 +190,13 @@ internal class CallAvc(
         val profile = AvcProfile.all.firstOrNull { it.level == level }
         val display = activity?.windowManager?.defaultDisplay
         val manager = activity?.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
-        val output = if (call.method == "avcStart" || call.method == "avcOpen")
-            Output(textures.createSurfaceTexture()) else null
+        val output = when (call.method) {
+            "avcStart" -> previewOutput ?: Output(textures.createSurfaceTexture()).also { previewOutput = it }
+            "avcOpen" -> playbackOutput ?: Output(textures.createSurfaceTexture()).also { playbackOutput = it }
+            "avcStop" -> previewOutput.also { previewOutput = null }
+            "avcClose" -> playbackOutput.also { playbackOutput = null }
+            else -> null
+        }
         h.post {
             try {
                 when (call.method) {
@@ -169,7 +206,9 @@ internal class CallAvc(
                     })
                     "avcLimit" -> result.success(thermalLimit(activity))
                     "avcRate" -> result.success(writer?.changeRate(fps) == true)
+                    "avcSync" -> { writer?.requestKey(); result.success(null) }
                     "avcStart" -> {
+                        endJpeg()
                         writer?.close()
                         val w = Writer(output!!, h)
                         writer = w
@@ -177,16 +216,25 @@ internal class CallAvc(
                         result.success(output.entry.id())
                     }
                     "avcFrame" -> writer?.next(result) ?: result.success(null)
-                    "avcStop" -> { writer?.close(); result.success(null) }
-                    "avcOpen" -> {
-                        reader?.close()
-                        val r = Reader(output!!)
-                        reader = r
-                        r.open(profile!!, fps, ceiling)
-                        result.success(output.entry.id())
+                    "avcStop" -> {
+                        writer?.close()
+                        output?.release()
+                        result.success(null)
                     }
-                    "avcDecode" -> result.success(reader?.push(call.argument<ByteArray>("bytes")!!, fps) ?: -1)
-                    "avcClose" -> { reader?.close(); result.success(null) }
+                    "avcOpen" -> {
+                        val target = profile!!
+                        val out = output!!
+                        if (reader?.canReuse(target, ceiling) != true) {
+                            reader?.close()
+                            val r = Reader(out)
+                            reader = r
+                            r.open(target, fps, ceiling)
+                        }
+                        result.success(out.entry.id())
+                    }
+                    "avcDecode" -> result.success(reader?.push(call.argument<ByteArray>("bytes")!!,
+                        fps, call.argument<Int>("turns") ?: 0) ?: -1)
+                    "avcClose" -> { reader?.close(); output?.release(); result.success(null) }
                     else -> result.notImplemented()
                 }
             } catch (_: Exception) {
@@ -199,10 +247,18 @@ internal class CallAvc(
         }
     }
 
-    fun stop() { thread?.let { Handler(it.looper).post { writer?.close() } } }
+    fun stop() {
+        val out = previewOutput
+        previewOutput = null
+        capture()?.post { writer?.close(); out?.release() }
+    }
+
     fun detach() {
+        stop()
+        val out = playbackOutput
+        playbackOutput = null
         thread?.let {
-            Handler(it.looper).post { writer?.close(); reader?.close() }
+            Handler(it.looper).post { reader?.close(); out?.release() }
             it.quitSafely()
         }
         thread = null
@@ -211,11 +267,20 @@ internal class CallAvc(
     private inner class Writer(val output: Output, val handler: Handler) {
         var encoder: MediaCodec? = null
         var input: Surface? = null
-        var cameraDevice: CameraDevice? = null
         var session: CameraCaptureSession? = null
         var pending: MethodChannel.Result? = null
         var config = ByteArray(0)
         var waitingKey = true
+        var lastRequest = 0L
+
+        fun requestKey() {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (lastRequest > 0 && now - lastRequest < 300L) return
+            lastRequest = now
+            runCatching { encoder?.setParameters(Bundle().apply {
+                putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+            }) }
+        }
         val queue = ArrayDeque<ByteArray>()
         var updateRate: ((Int) -> Unit)? = null
 
@@ -232,10 +297,8 @@ internal class CallAvc(
             pending = null
             queue.clear()
             runCatching { session?.close() }
-            runCatching { cameraDevice?.close() }
             runCatching { encoder?.release() }
             input?.release()
-            output.release()
         }
 
         fun next(result: MethodChannel.Result) {
@@ -243,11 +306,9 @@ internal class CallAvc(
             if (queue.isEmpty()) pending = result else result.success(queue.removeFirst())
         }
 
-        @SuppressLint("MissingPermission")
         fun open(manager: CameraManager, display: Display, front: Boolean, p: AvcProfile, fps: Int, ceiling: Int) {
             val id = camera(manager, front)
             val info = manager.getCameraCharacteristics(id)
-            val angle = info[CameraCharacteristics.SENSOR_ORIENTATION] ?: 0
             val preview = preview(info, p, ceiling) ?: error("preview")
             val local = output.create(preview.width, preview.height)
             val enc = MediaCodec.createByCodecName(codec(p, true, ceiling)!!.name)
@@ -271,19 +332,19 @@ internal class CallAvc(
                     try {
                         try {
                             if (meta.size <= 0) return
-                            if (meta.size > AvcProfile.MAX_FRAME) { waitingKey = true; return }
+                            if (meta.size > AvcProfile.MAX_FRAME) { waitingKey = true; requestKey(); return }
                             val data = c.getOutputBuffer(index)!!
                             if (meta.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
                                 config = ByteArray(meta.size).also { data.get(it) }
                                 return
                             }
                             val key = meta.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                            if (queue.size >= 4) { queue.clear(); waitingKey = true }
+                            if (queue.size >= 4) { queue.clear(); waitingKey = true; if (!key) requestKey() }
                             if (!key && waitingKey) return
                             val prefix = if (key) config.size else 0
-                            if (meta.size + prefix > AvcProfile.MAX_FRAME) { waitingKey = true; return }
+                            if (meta.size + prefix > AvcProfile.MAX_FRAME) { waitingKey = true; requestKey(); return }
                             val bytes = ByteArray(2 + prefix + meta.size)
-                            bytes[0] = VideoPlane.turns(angle, display.rotation, front).toByte()
+                            bytes[0] = lens.turns(display).toByte()
                             bytes[1] = if (key) 1 else 0
                             if (key) config.copyInto(bytes, 2)
                             data.get(bytes, prefix + 2, meta.size)
@@ -301,43 +362,39 @@ internal class CallAvc(
             val surface = enc.createInputSurface()
             input = surface
             enc.start()
-            manager.openCamera(id, object : CameraDevice.StateCallback() {
-                override fun onOpened(device: CameraDevice) {
-                    if (writer !== this@Writer) return device.close()
-                    cameraDevice = device
-                    try {
-                        fun request(rate: Int) = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
-                            addTarget(surface)
-                            addTarget(local)
-                            val range = exposure(info, rate)
-                            require(rate == 24 || range != null)
-                            if (range != null) set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
-                        }.build()
-                        device.createCaptureSession(listOf(surface, local), object : CameraCaptureSession.StateCallback() {
-                            override fun onConfigured(s: CameraCaptureSession) {
-                                if (writer !== this@Writer) return s.close()
-                                session = s
-                                try {
-                                    s.setRepeatingRequest(request(fps), null, handler)
-                                    // Change cadence on the live capture session. Never discard
-                                    // predictive frames to simulate a slower camera.
-                                    if (ceiling == 60) updateRate = { rate ->
-                                        require(rate == 30 || rate == 60)
-                                        enc.setParameters(Bundle().apply {
-                                            putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, p.bitrateAt(rate))
-                                            putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
-                                        })
-                                        s.setRepeatingRequest(request(rate), null, handler)
-                                    }
-                                } catch (_: Exception) { close() }
-                            }
-                            override fun onConfigureFailed(s: CameraCaptureSession) { s.close(); close() }
-                        }, handler)
-                    } catch (_: Exception) { close() }
-                }
-                override fun onDisconnected(c: CameraDevice) { c.close(); close() }
-                override fun onError(c: CameraDevice, error: Int) = onDisconnected(c)
-            }, handler)
+            lens.use(manager, id, handler, ::close) { device ->
+                if (writer !== this@Writer) return@use
+                try {
+                    fun request(rate: Int) = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                        addTarget(surface)
+                        addTarget(local)
+                        CallLens.rawSensor(this, info)
+                        val range = exposure(info, rate)
+                        require(rate == 24 || range != null)
+                        if (range != null) set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
+                    }.build()
+                    device.createCaptureSession(listOf(surface, local), object : CameraCaptureSession.StateCallback() {
+                        override fun onConfigured(s: CameraCaptureSession) {
+                            if (writer !== this@Writer) return s.close()
+                            session = s
+                            try {
+                                s.setRepeatingRequest(request(fps), null, handler)
+                                // Change cadence on the live capture session. Never discard
+                                // predictive frames to simulate a slower camera.
+                                if (ceiling == 60) updateRate = { rate ->
+                                    require(rate == 30 || rate == 60)
+                                    enc.setParameters(Bundle().apply {
+                                        putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, p.bitrateAt(rate))
+                                        putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+                                    })
+                                    s.setRepeatingRequest(request(rate), null, handler)
+                                }
+                            } catch (_: Exception) { close() }
+                        }
+                        override fun onConfigureFailed(s: CameraCaptureSession) { s.close(); close() }
+                    }, handler)
+                } catch (_: Exception) { close() }
+            }
         }
     }
 
@@ -346,26 +403,68 @@ internal class CallAvc(
         var startUs = 0L
         var pictures = 0L
         var rate = 24
+        private var maxTier = 0
+        private var maxRate = 0
+        private var codecName = ""
+        private val turnsByTime = FrameTurns()
+        private val surfaceMatrix = FloatArray(16)
+
+        fun canReuse(p: AvcProfile, ceiling: Int): Boolean =
+            decoder != null && p.level <= maxTier && ceiling <= maxRate &&
+                codec(p, false, ceiling)?.name == codecName
+
         fun open(p: AvcProfile, fps: Int, ceiling: Int) {
             rate = fps
-            val dec = MediaCodec.createByCodecName(codec(p, false, ceiling)!!.name)
-            decoder = dec
-            val format = MediaFormat.createVideoFormat(mime, p.width, p.height).apply {
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AvcProfile.MAX_FRAME)
-                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                setInteger(MediaFormat.KEY_OPERATING_RATE, ceiling)
-                setInteger(MediaFormat.KEY_PRIORITY, 0)
-                if (Build.VERSION.SDK_INT >= 30 && codec(p, false, ceiling)!!.getCapabilitiesForType(mime)
-                        .isFeatureSupported("low-latency")) setInteger("low-latency", 1)
+            val selected = codec(p, false, ceiling) ?: error("decoder")
+            codecName = selected.name
+            val caps = selected.getCapabilitiesForType(mime)
+            val adaptive = caps.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_AdaptivePlayback)
+            // Bound preallocation to one step above the current resolution.
+            // A new stream starts with SPS/PPS and a sync frame.
+            val next = AvcProfile.all.firstOrNull { it.level == p.level + 1 &&
+                codec(it, false, ceiling)?.name == selected.name }
+            fun configure(reuse: Boolean) {
+                val dec = MediaCodec.createByCodecName(selected.name)
+                decoder = dec
+                val format = MediaFormat.createVideoFormat(mime, p.width, p.height).apply {
+                    // Orientation is authenticated separately from the AVC bytes.
+                    // Do not let a Surface decoder apply another quarter turn.
+                    setInteger(MediaFormat.KEY_ROTATION, 0)
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AvcProfile.MAX_FRAME)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                    setInteger(MediaFormat.KEY_OPERATING_RATE, ceiling)
+                    setInteger(MediaFormat.KEY_PRIORITY, 0)
+                    if (reuse) {
+                        val max = next ?: p
+                        setInteger(MediaFormat.KEY_MAX_WIDTH, max.width)
+                        setInteger(MediaFormat.KEY_MAX_HEIGHT, max.height)
+                        maxTier = max.level
+                        maxRate = ceiling
+                    }
+                    if (Build.VERSION.SDK_INT >= 30 && caps.isFeatureSupported("low-latency")) {
+                        setInteger("low-latency", 1)
+                    }
+                }
+                dec.configure(format, output.create(p.width, p.height), null, 0)
+                dec.start()
             }
-            dec.configure(format, output.create(p.width, p.height), null, 0)
-            dec.start()
+            try {
+                configure(adaptive)
+            } catch (e: Exception) {
+                if (!adaptive) throw e
+                runCatching { decoder?.release() }
+                maxTier = 0
+                configure(false)
+            }
         }
-        fun push(bytes: ByteArray, fps: Int): Int {
+
+        fun push(bytes: ByteArray, fps: Int, turns: Int): Any {
+            require(turns in 0..3)
             require(bytes.size in 1..AvcProfile.MAX_FRAME)
             val dec = decoder!!
             val info = MediaCodec.BufferInfo()
             var rendered = 0
+            var shownTurns = turns
             fun drain() {
                 while (true) {
                     val out = dec.dequeueOutputBuffer(info, 0)
@@ -376,8 +475,14 @@ internal class CallAvc(
                         continue
                     }
                     if (out < 0) return
-                    dec.releaseOutputBuffer(out, true)
-                    rendered++
+                    // A decoder may return a previous picture while the new
+                    // resolution or phone orientation is already queued.
+                    val show = info.flags and (MediaCodec.BUFFER_FLAG_CODEC_CONFIG or MediaCodec.BUFFER_FLAG_END_OF_STREAM) == 0
+                    if (show) {
+                        shownTurns = turnsByTime.released(info.presentationTimeUs, turns)
+                        rendered++
+                    }
+                    dec.releaseOutputBuffer(out, show)
                 }
             }
             drain()
@@ -390,15 +495,20 @@ internal class CallAvc(
                 pictures = 0
             }
             val pts = startUs + AvcProfile.nextTimestamp(pictures++, rate)
+            turnsByTime.queued(pts, turns)
             dec.queueInputBuffer(index, 0, bytes.size, pts, 0)
             drain()
-            return rendered
+            if (rendered == 0) return 0
+            val applied = runCatching {
+                output.entry.surfaceTexture().getTransformMatrix(surfaceMatrix)
+                FrameTurns.applied(surfaceMatrix)
+            }.getOrDefault(0)
+            return listOf(rendered, shownTurns, applied)
         }
         fun close() {
             if (reader !== this) return
             reader = null
             runCatching { decoder?.release() }
-            output.release()
         }
     }
 }

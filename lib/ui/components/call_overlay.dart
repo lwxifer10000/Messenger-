@@ -1190,6 +1190,7 @@ class _Frame extends StatefulWidget {
 
 class _FrameState extends State<_Frame> {
   ui.Image? image;
+  Uint8List? previousTexture;
   int turns = 0;
   bool busy = false;
 
@@ -1202,6 +1203,9 @@ class _FrameState extends State<_Frame> {
   @override
   void didUpdateWidget(_Frame oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (isTexture(oldWidget.bytes) && !isTexture(widget.bytes)) {
+      previousTexture = oldWidget.bytes;
+    }
     if (!busy && oldWidget.bytes != widget.bytes) _decode();
   }
 
@@ -1209,6 +1213,7 @@ class _FrameState extends State<_Frame> {
     if (isTexture(widget.bytes)) {
       image?.dispose();
       image = null;
+      previousTexture = null;
       return;
     }
     busy = true;
@@ -1232,7 +1237,7 @@ class _FrameState extends State<_Frame> {
             : height,
       );
       final frame = await codec.getNextFrame();
-      if (!mounted) {
+      if (!mounted || isTexture(widget.bytes)) {
         frame.image.dispose();
         return;
       }
@@ -1248,6 +1253,7 @@ class _FrameState extends State<_Frame> {
       }
       setState(() {
         image?.dispose();
+        previousTexture = null;
         image = frame.image;
         turns = bytes.first;
       });
@@ -1270,20 +1276,26 @@ class _FrameState extends State<_Frame> {
 
   @override
   Widget build(BuildContext context) {
-    final surface = isTexture(widget.bytes);
-    final upright = RotatedBox(
-      quarterTurns: surface ? widget.bytes[2] : turns,
-      child: surface
-          ? Center(
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
+    final surface = isTexture(widget.bytes) ? widget.bytes : previousTexture;
+    final orientation = surface?[2] ?? turns;
+    // Reserve the upright rectangle before rotating. SurfaceTexture may
+    // already contain a quarter turn, independent of the sender's posture.
+    final upright = surface == null
+        ? RotatedBox(
+            quarterTurns: orientation,
+            child: RawImage(image: image, fit: BoxFit.contain),
+          )
+        : Center(
+            child: AspectRatio(
+              aspectRatio: orientation.isOdd ? 9 / 16 : 16 / 9,
+              child: RotatedBox(
+                quarterTurns: (orientation - surfaceTurns(surface)) % 4,
                 child: Texture(
-                  textureId: ByteData.sublistView(widget.bytes).getUint64(3),
+                  textureId: ByteData.sublistView(surface).getUint64(3),
                 ),
               ),
-            )
-          : RawImage(image: image, fit: BoxFit.contain),
-    );
+            ),
+          );
     return widget.mirror && widget.source != null
         ? Transform.flip(flipX: true, child: upright)
         : upright;

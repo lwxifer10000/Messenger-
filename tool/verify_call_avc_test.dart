@@ -76,8 +76,9 @@ void main() {
         final assembler = AvcAssembler();
         var seq = 0;
         for (var j = 0; j < frames; j++) {
+          final turns = (j * 4 ~/ frames) % 4;
           final source = Uint8List.fromList([
-            1,
+            turns,
             j % fps == 0 ? 1 : 0,
             ...stream.sublist(split[j], split[j + 1]),
           ]);
@@ -93,6 +94,8 @@ void main() {
             final unit = assembler.accept(plain.seq, plain.plain);
             if (unit != null) {
               expect(unit.fps, fps);
+              expect(unit.turns, turns);
+              expect(unit.level, tier);
               out.add(unit.bytes);
             }
           }

@@ -245,6 +245,25 @@ void main() {
       },
     );
 
+    test('switches compatible SD and HD streams without a JPEG detour', () {
+      auto.available = 0x0c0c00;
+      tick(4, kbps: 3200, sd: true);
+      expect((auto.level, auto.rate), (2, 30));
+      tick(1, kbps: 9000);
+      expect((auto.level, auto.rate), (3, 30));
+      tick(1, kbps: 3200, sd: true);
+      expect((auto.level, auto.rate), (2, 30));
+    });
+
+    test('a Full HD downgrade keeps the negotiated HD hardware profile', () {
+      tick(4, kbps: 9000);
+      expect((auto.level, auto.rate), (4, 30));
+      auto.backOff();
+      expect((auto.level, auto.rate), (3, 30));
+      tick(4, kbps: 9000);
+      expect((auto.level, auto.rate), (3, 30));
+    });
+
     test('SD and HD cameras can reach 60 without higher profiles', () {
       auto.available = 0x0c0c00;
       tick(10, kbps: 3200, sd: true);

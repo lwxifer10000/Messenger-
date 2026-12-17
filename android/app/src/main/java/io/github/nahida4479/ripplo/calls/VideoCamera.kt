@@ -103,6 +103,72 @@ internal object VideoPlane {
         (sensor + (if (front) display else -display) * 90 + 360) % 360 / 90
 }
 
+// A single lens and coordinate system for the whole camera-on interval.
+// Only its capture session changes when the output moves between JPEG and
+// MediaCodec. All access (including Camera2 callbacks) uses one handler.
+internal class CallLens {
+    private var device: CameraDevice? = null
+    private var generation = 0L
+    private var failure: (() -> Unit)? = null
+    private var sensor = 0
+    private var front = false
+
+    fun turns(display: Display) = VideoPlane.turns(sensor, display.rotation, front)
+
+    fun close() {
+        generation++
+        failure = null
+        val old = device
+        device = null
+        runCatching { old?.close() }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    fun use(manager: CameraManager, id: String, handler: Handler, failed: () -> Unit,
+            ready: (CameraDevice) -> Unit) {
+        val current = device
+        if (current != null && current.id == id) {
+            failure = failed
+            ready(current)
+            return
+        }
+        close()
+        val info = manager.getCameraCharacteristics(id)
+        sensor = info[CameraCharacteristics.SENSOR_ORIENTATION] ?: 0
+        front = info[CameraCharacteristics.LENS_FACING] == CameraCharacteristics.LENS_FACING_FRONT
+        failure = failed
+        val ticket = generation
+        manager.openCamera(id, object : CameraDevice.StateCallback() {
+            override fun onOpened(camera: CameraDevice) {
+                if (ticket != generation) return camera.close()
+                device = camera
+                ready(camera)
+            }
+            override fun onDisconnected(camera: CameraDevice) {
+                if (ticket != generation) return camera.close()
+                val notify = failure
+                if (device == null) camera.close()
+                close()
+                notify?.invoke()
+            }
+            override fun onError(camera: CameraDevice, error: Int) = onDisconnected(camera)
+        }, handler)
+    }
+
+    companion object {
+        // Do the display rotation once, in the renderer. Camera2 AUTO can
+        // change its crop/rotation when switching from PREVIEW to RECORD.
+        fun rawSensor(request: CaptureRequest.Builder, info: CameraCharacteristics) {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                val none = CameraMetadata.SCALER_ROTATE_AND_CROP_NONE
+                if (info[CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES]?.contains(none) == true) {
+                    request.set(CaptureRequest.SCALER_ROTATE_AND_CROP, none)
+                }
+            }
+        }
+    }
+}
+
 /** No capture on negotiation. Dart requests at most one frame at a time. */
 @Suppress("DEPRECATION")
 internal class VideoCamera(
@@ -120,7 +186,7 @@ internal class VideoCamera(
 
     // These fields are confined to the camera thread.
     private var reader: ImageReader? = null
-    private var device: CameraDevice? = null
+    private val lens = CallLens()
     private var session: CameraCaptureSession? = null
     private var pending: MethodChannel.Result? = null
     private var level = 1
@@ -128,7 +194,7 @@ internal class VideoCamera(
     private val scratch = ByteArray(1280)
     private val main = Handler(Looper.getMainLooper())
     private val inFlight = AtomicInteger()
-    private val avc = CallAvc(textures, host)
+    private val avc = CallAvc(textures, host, lens, { worker }, ::closeSession)
     private var detached = false
 
     // LAN video goes to Flutter as binary, without JSON/base64 expansion.
@@ -198,7 +264,7 @@ internal class VideoCamera(
                             Handler(it.looper).also { h -> worker = h }
                         }
                         handler.post {
-                            close()
+                            closeSession()
                             try {
                                 open(manager, display, call.argument<Boolean>("front") == true,
                                     call.argument<Boolean>("hd") == true, handler)
@@ -270,6 +336,11 @@ internal class VideoCamera(
     }
 
     private fun close() {
+        closeSession()
+        lens.close()
+    }
+
+    private fun closeSession() {
         pending?.success(null)
         pending = null
         pixels = ByteArray(0)
@@ -283,8 +354,6 @@ internal class VideoCamera(
         reader = null
         runCatching { session?.close() }
         session = null
-        runCatching { device?.close() }
-        device = null
         runCatching { old?.close() }
     }
 
@@ -295,7 +364,6 @@ internal class VideoCamera(
             manager.getCameraCharacteristics(it)[CameraCharacteristics.LENS_FACING] == facing
         }
         val info = manager.getCameraCharacteristics(id)
-        val sensor = info[CameraCharacteristics.SENSOR_ORIENTATION] ?: 0
         val format = ImageFormat.YUV_420_888
         val sizes = info[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!.getOutputSizes(format)
         val (width, height) = VideoPlane.choose(sizes.map { it.width to it.height }, hd) ?: error("resolution")
@@ -306,7 +374,7 @@ internal class VideoCamera(
             try {
                 source.acquireLatestImage()?.use { image ->
                     val reply = pending ?: return@use
-                    val frame = encode(image, VideoPlane.turns(sensor, display.rotation, front))
+                    val frame = encode(image, lens.turns(display))
                     pending = null
                     reply.success(frame)
                 }
@@ -314,38 +382,30 @@ internal class VideoCamera(
                 close()
             }
         }, handler)
-        manager.openCamera(id, object : CameraDevice.StateCallback() {
-            override fun onOpened(camera: CameraDevice) {
-                if (reader !== source) return camera.close()
-                device = camera
-                try {
-                    val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                        addTarget(source.surface)
-                        val rates = info[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]
-                        rates?.filter { it.upper == 30 && it.lower in 15..30 }?.minByOrNull { it.lower }?.let {
-                            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
-                        }
-                    }.build()
-                    camera.createCaptureSession(listOf(source.surface), object : CameraCaptureSession.StateCallback() {
-                        override fun onConfigured(s: CameraCaptureSession) {
-                            if (reader !== source) return s.close()
-                            session = s
-                            try { s.setRepeatingRequest(request, null, handler) }
-                            catch (_: Exception) { close() }
-                        }
-                        override fun onConfigureFailed(s: CameraCaptureSession) {
-                            s.close()
-                            if (reader === source) close()
-                        }
-                    }, handler)
-                } catch (_: Exception) { close() }
-            }
-            override fun onDisconnected(camera: CameraDevice) {
-                camera.close()
-                if (reader === source) close()
-            }
-            override fun onError(camera: CameraDevice, error: Int) = onDisconnected(camera)
-        }, handler)
+        lens.use(manager, id, handler, ::close) { camera ->
+            try {
+                val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                    addTarget(source.surface)
+                    CallLens.rawSensor(this, info)
+                    val rates = info[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]
+                    rates?.filter { it.upper == 30 && it.lower in 15..30 }?.minByOrNull { it.lower }?.let {
+                        set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
+                    }
+                }.build()
+                camera.createCaptureSession(listOf(source.surface), object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(s: CameraCaptureSession) {
+                        if (reader !== source) return s.close()
+                        session = s
+                        try { s.setRepeatingRequest(request, null, handler) }
+                        catch (_: Exception) { close() }
+                    }
+                    override fun onConfigureFailed(s: CameraCaptureSession) {
+                        s.close()
+                        if (reader === source) close()
+                    }
+                }, handler)
+            } catch (_: Exception) { close() }
+        }
     }
 
     private fun encode(image: Image, turns: Int): ByteArray {

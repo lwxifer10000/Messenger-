@@ -674,6 +674,121 @@ void main() {
     await end(tester);
   });
 
+  for (final path in [_hd, (medium: 'mobile', kbps: 14400, rttMs: 42)]) {
+    testWidgets('remote FHD stays upright across tiers on ${path.medium}', (
+      tester,
+    ) async {
+      final bridge = tester.binding.defaultBinaryMessenger;
+      var applied = 0;
+      var delayed = false;
+      bridge.setMockMethodCallHandler(avcChannel, (call) async {
+        switch (call.method) {
+          case 'avcReceivers':
+            return 0x7c7c70;
+          case 'avcOpen':
+            return 33;
+          case 'avcDecode':
+            return delayed ? 0 : [1, call.arguments['turns'], applied];
+        }
+        return null;
+      });
+      addTearDown(() => bridge.setMockMethodCallHandler(avcChannel, null));
+      a = _Phone(android: AndroidCallCamera())..path = path;
+      b = _Phone(android: AndroidCallCamera())..path = path;
+      await a.connect(b);
+      final video = a.calls.video!;
+      await pumpScreen(
+        tester,
+        CallOverlay(
+          state: a.state,
+          video: video,
+          onKeepAwake: (_) {},
+          onRing: (_) {},
+        ),
+        theme: Brightness.dark,
+        settle: false,
+      );
+      await tester.pump();
+      var seq = 0;
+      Future<void> put(int tier, int orientation, {bool key = true}) async {
+        final bytes = Uint8List.fromList([orientation, key ? 1 : 0, 7, 9]);
+        final part = avcParts(bytes, tier, ++seq, fps: 30).single;
+        expect(video.receive(seq, part), isTrue);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      void check(int turns) {
+        final texture = find.byType(Texture);
+        expect(tester.widget<Texture>(texture).textureId, 33);
+        final box = find
+            .ancestor(of: texture, matching: find.byType(RotatedBox))
+            .first;
+        expect(
+          (tester.widget<RotatedBox>(box).quarterTurns + applied) % 4,
+          turns,
+        );
+        final size = tester.getSize(box);
+        expect(size.aspectRatio, closeTo(turns.isOdd ? 9 / 16 : 16 / 9, 0.001));
+      }
+
+      await put(3, 3);
+      check(3);
+      final before = video.remote.value;
+      delayed = true;
+      await put(4, 3);
+      expect(video.remote.value, same(before));
+      check(3);
+      delayed = false;
+      applied = 3;
+      await put(4, 3, key: false);
+      check(3);
+      applied = 0;
+      for (final tier in [5, 6, 4, 3, 2, 4]) {
+        await put(tier, 3);
+        check(3);
+      }
+      await put(4, 0, key: false);
+      check(0);
+      await put(4, 1, key: false);
+      check(1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await end(tester);
+    });
+  }
+
+  testWidgets(
+    'missing reference requests a bounded sync without opening the camera',
+    (tester) async {
+      final bridge = tester.binding.defaultBinaryMessenger;
+      bridge.setMockMethodCallHandler(
+        avcChannel,
+        (call) async => call.method == 'avcReceivers' ? 0x7c7c70 : null,
+      );
+      addTearDown(() => bridge.setMockMethodCallHandler(avcChannel, null));
+      a = _Phone(android: AndroidCallCamera())..path = _hd;
+      b = _Phone(android: AndroidCallCamera())..path = _hd;
+      await a.connect(b);
+      await tester.pump();
+      for (var seq = 1; seq <= 20; seq++) {
+        final part = avcParts(
+          Uint8List.fromList([3, 0, 9]),
+          4,
+          seq,
+          fps: 30,
+        ).single;
+        a.calls.video!.receive(seq, part);
+        await tester.pump();
+      }
+      expect(a.sent.length, 1);
+      await b.calls.onMedia(a.sent.single, 'a');
+      expect(b.state.call!['cameraOn'], isNot(true));
+      expect(b.calls.video!.local.value, isNull);
+      await end(tester);
+    },
+  );
+
   testWidgets('top right video status follows receive-only, route and FPS', (
     tester,
   ) async {
