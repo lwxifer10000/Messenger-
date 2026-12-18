@@ -58,15 +58,21 @@ internal class BackupEngine(ctx: Context) {
         val code = buildString { repeat(CODE_DIGITS) { append(rng.nextInt(10)) } }
         val salt = ByteArray(16)
         rng.nextBytes(salt)
-        enableWith(code, salt)
+        record(wrap(code, salt), false)
         return code
     }
 
-    fun adopt(st: Staged) {
-        enableWith(st.digits ?: return, st.salt ?: return)
+    fun prepare(st: Staged): String = wrap(checkNotNull(st.digits), checkNotNull(st.salt))
+
+    // Restore can repeat this after a crash. Never prune the previous identity's
+    // last archive as part of the restored identity's first automatic backup.
+    fun record(wrapped: String, restored: Boolean) {
+        val change = prefs().edit().putString("wrapped", wrapped).remove("lastAt")
+        if (restored) change.remove("managedBackup").remove("managedName")
+        check(change.commit())
     }
 
-    private fun enableWith(code: String, salt: ByteArray) {
+    private fun wrap(code: String, salt: ByteArray): String {
         val key = BackupFormat.pbkdf2(code.toByteArray(StandardCharsets.US_ASCII), salt, ITERATIONS, 32)
         val plain = ByteBuffer.allocate(CODE_DIGITS + 16 + 32)
             .put(code.toByteArray(StandardCharsets.US_ASCII)).put(salt).put(key).array()
@@ -74,8 +80,7 @@ internal class BackupEngine(ctx: Context) {
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.ENCRYPT_MODE, wrapKey())
             val blob = c.iv + c.doFinal(plain)
-            check(prefs().edit().putString("wrapped", Base64.encodeToString(blob, Base64.NO_WRAP))
-                .remove("lastAt").commit())
+            return Base64.encodeToString(blob, Base64.NO_WRAP)
         } finally {
             plain.fill(0)
             key.fill(0)
@@ -88,11 +93,14 @@ internal class BackupEngine(ctx: Context) {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, wrapKey(), GCMParameterSpec(128, blob, 0, 12))
         val p = c.doFinal(blob, 12, blob.size - 12)
-        return Secrets(
-            String(p, 0, CODE_DIGITS, StandardCharsets.US_ASCII),
-            p.copyOfRange(CODE_DIGITS, CODE_DIGITS + 16),
-            p.copyOfRange(CODE_DIGITS + 16, p.size),
-        )
+        try {
+            check(p.size == CODE_DIGITS + 16 + 32)
+            return Secrets(
+                String(p, 0, CODE_DIGITS, StandardCharsets.US_ASCII),
+                p.copyOfRange(CODE_DIGITS, CODE_DIGITS + 16),
+                p.copyOfRange(CODE_DIGITS + 16, p.size),
+            )
+        } finally { p.fill(0) }
     }
 
     // A configured contact must not silently revert to direct WebRTC after

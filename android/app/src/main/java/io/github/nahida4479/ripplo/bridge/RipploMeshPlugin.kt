@@ -1526,6 +1526,11 @@ class RipploMeshPlugin :
         }
     }
 
+    // Restore owns the Signal executor. Serialize its identity swap with
+    // archives and recovery-code changes on the separate backup executor.
+    private fun backupJob(call: Call, op: () -> JSONObject?) =
+        run(backupExec, call) { synchronized(backupGate) { op() } }
+
     private fun backupStatus(call: Call) {
         val sp = backup().prefs()
         val r = JSONObject()
@@ -1546,13 +1551,14 @@ class RipploMeshPlugin :
                 call.reject("auth_failed", "auth_failed")
                 return@authenticateThen
             }
-            run(backupExec, call) {
+            backupJob(call) {
                 val engine = backup()
                 val code = if (create) {
                     check(!engine.enabled()) { "already_enabled" }
                     engine.enable()
                 } else {
-                    engine.secrets()?.code ?: throw IllegalStateException("not_enabled")
+                    val secrets = engine.secrets() ?: throw IllegalStateException("not_enabled")
+                    try { secrets.code } finally { secrets.key.fill(0) }
                 }
                 JSONObject().put("code", code)
             }
@@ -1565,7 +1571,7 @@ class RipploMeshPlugin :
                 call.reject("auth_failed", "auth_failed")
                 return@authenticateThen
             }
-            run(backupExec, call) {
+            backupJob(call) {
                 val sp = backup().prefs()
                 val old = sp.getString("folder", null)
                 check(sp.edit().clear().commit())
@@ -1654,7 +1660,7 @@ class RipploMeshPlugin :
             call.reject("cancelled", "cancelled")
             return
         }
-        run(backupExec, call) {
+        backupJob(call) {
             val sp = backup().prefs()
             val old = sp.getString("folder", null)
             val name = displayName(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
@@ -1687,8 +1693,10 @@ class RipploMeshPlugin :
     private fun writeBackup(raw: OutputStream, call: Call): Long {
         val s = backup().secrets() ?: throw IllegalStateException("not_enabled")
         val out = Counting(BufferedOutputStream(raw, 65536))
-        backup().write(out, call.getObject("meta", JSONObject()).toString(), Shared.dbKey(context), s, Shared.signalStore(context), db())
-        return out.n
+        try {
+            backup().write(out, call.getObject("meta", JSONObject()).toString(), Shared.dbKey(context), s, Shared.signalStore(context), db())
+            return out.n
+        } finally { s.key.fill(0) }
     }
 
     private fun created(name: String, size: Long): JSONObject {
@@ -1723,7 +1731,7 @@ class RipploMeshPlugin :
             call.resolve(r)
             return
         }
-        run(backupExec, call) { writeToFolder(folder, call) }
+        backupJob(call) { writeToFolder(folder, call) }
     }
 
     private fun writeToFolder(folder: String, call: Call): JSONObject {
@@ -1778,7 +1786,7 @@ class RipploMeshPlugin :
             call.reject("cancelled", "cancelled")
             return
         }
-        run(backupExec, call) {
+        backupJob(call) {
             val cr = context.contentResolver
             val size = try {
                 cr.openOutputStream(uri, "wt").use { o ->
@@ -1830,10 +1838,9 @@ class RipploMeshPlugin :
                 } catch (e: JSONException) {
                     throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
                 }
-                Shared.installRestore(context, st)
-                try {
-                    be.adopt(st)
-                } catch (ignored: Exception) {
+                val candidate = be.prepare(st)
+                synchronized(backupGate) {
+                    Shared.installRestore(context, st, candidate)
                 }
                 val r = JSONObject()
                 r.put("meta", meta)
@@ -2016,6 +2023,7 @@ class RipploMeshPlugin :
         private val callExec = Executors.newSingleThreadExecutor()
         private val signalExec = Executors.newSingleThreadExecutor()
         private val storeExec = Executors.newSingleThreadExecutor()
+        private val backupGate = Any()
         private val backupExec = Executors.newSingleThreadExecutor()
         private const val REQ_FOLDER = 7101
         private const val REQ_CREATE = 7102

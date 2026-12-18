@@ -90,6 +90,31 @@ class RestorePolicyTest {
         assertThrows(BackupFormat.BackupException::class.java) { verify("one", "chat") }
     }
 
+    @Test fun interruptedCodeAdoptionKeepsJournalAndPreviousIdentityUntilRetry() {
+        for (committed in listOf(false, true)) {
+            val root = Files.createTempDirectory("messenger-code").toFile()
+            try {
+                File(root,"signal").mkdir()
+                File(root,"signal.restore").mkdir()
+                val steps = mutableListOf<String>()
+                if (committed) {
+                    assertThrows(IllegalStateException::class.java) {
+                        RestorePolicy.finish(root, true, { error("preference write failed") }) {
+                            steps.add("cleared")
+                        }
+                    }
+                    assertTrue(File(root,"signal.old").isDirectory)
+                    assertTrue(steps.isEmpty())
+                }
+                RestorePolicy.finish(root, committed, { steps.add("adopted") }) {
+                    steps.add("cleared")
+                }
+                assertEquals(if (committed) listOf("adopted","cleared") else listOf("cleared"), steps)
+                assertFalse(File(root,"signal.old").exists())
+            } finally { root.deleteRecursively() }
+        }
+    }
+
     @Test fun interruptedSwapResumesAtEitherRenameOrRollsBackBeforeCommit() {
         for (step in 0..3) {
             val root = Files.createTempDirectory("messenger-restore").toFile()

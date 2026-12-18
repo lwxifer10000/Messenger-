@@ -27,6 +27,7 @@ internal object Shared {
     private var nativeStoreInstance: NativeStore? = null
     private var cachedKey: ByteArray? = null
     private var restoreChecked = false
+    private const val NEXT_BACKUP = "restore_backup_wrapped"
     private const val NEXT_KEY = "restore_wrapped"
     private const val NEXT_MARKER = "restore_marker"
 
@@ -39,8 +40,12 @@ internal object Shared {
         if (marker != null) {
             val wrapped = checkNotNull(prefs.getString(NEXT_KEY, null))
             val committed = rawDb(ctx).get("kv", RestorePolicy.RESET) == marker
-            RestorePolicy.finish(ctx.filesDir, committed) {
-                val ed = prefs.edit().remove(NEXT_KEY).remove(NEXT_MARKER)
+            // Older versions did not write the wrapped backup secret.
+            val backup = prefs.getString(NEXT_BACKUP, null)
+            RestorePolicy.finish(ctx.filesDir, committed, adopt = {
+                if (backup != null) BackupEngine(ctx).record(backup, true)
+            }) {
+                val ed = prefs.edit().remove(NEXT_KEY).remove(NEXT_MARKER).remove(NEXT_BACKUP)
                 if (committed) ed.putString("dbkey", wrapped)
                 check(ed.commit())
             }
@@ -54,7 +59,7 @@ internal object Shared {
     }
 
     @Synchronized
-    fun installRestore(ctx: Context, st: BackupEngine.Staged) {
+    fun installRestore(ctx: Context, st: BackupEngine.Staged, backup: String) {
         recover(ctx)
         val next = File(ctx.filesDir, "signal.restore")
         val previous = File(ctx.filesDir, "signal.old")
@@ -70,7 +75,8 @@ internal object Shared {
             SignalCore(store).init()
             val wrapped = wrapDbKey(key)
             restoreChecked = false
-            check(prefs.edit().putString(NEXT_KEY, wrapped).putString(NEXT_MARKER, marker).commit())
+            check(prefs.edit().putString(NEXT_KEY, wrapped).putString(NEXT_MARKER, marker)
+                .putString(NEXT_BACKUP, backup).commit())
             db.replaceAllFrom(st.rows)
         } finally {
             if (restoreChecked) next.deleteRecursively() else recover(ctx)

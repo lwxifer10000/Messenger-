@@ -56,7 +56,7 @@ internal object RestorePolicy {
 
     // The SQLite commit is the decision point. This is safe to repeat after
     // either directory rename; the journal is cleared only with the new key.
-    fun finish(files: File, committed: Boolean, commitKey: () -> Unit) {
+    fun finish(files: File, committed: Boolean, adopt: (() -> Unit)? = null, commitKey: () -> Unit) {
         val active = File(files, "signal")
         val next = File(files, "signal.restore")
         val previous = File(files, "signal.old")
@@ -66,6 +66,9 @@ internal object RestorePolicy {
                 check(next.renameTo(active))
             }
             check(active.isDirectory)
+            // Adoption precedes clearing the key journal. A failed write must
+            // leave the marker and old identity available for the next launch.
+            adopt?.invoke()
         } else {
             check(!next.exists() || next.deleteRecursively())
         }
