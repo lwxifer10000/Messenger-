@@ -114,6 +114,8 @@ extension _Handover on _Base {
     final relay = text && _canRelay(m);
     bool alternativeAvailable() => !internet.radioOnly && _direct(rid);
 
+    final radioBody = text && peer['savedV1']==true
+        ? <String,Object?>{...body,'savedV1':true} : body;
     Uint8List? compact;
     Future<TxResult> byRadio() async {
       if (!active() || !text || (!relay && automatic)) return txFail;
@@ -121,7 +123,7 @@ extension _Handover on _Base {
           (!peer.cardAck || m.retryPaused || m['manualRetryOnly'] == true)) {
         return txFail;
       }
-      final packet = await buildPacket(peer, body, peer.cardAck);
+      final packet = await buildPacket(peer, radioBody, peer.cardAck);
       compact = packet;
       if (!active() || packet.length > _radioLimit) return txFail;
       if (alternativeAvailable()) return txFail;
@@ -185,7 +187,7 @@ extension _Handover on _Base {
           (m['smpVia'] is! Map ||
               !(m['smpVia'] as Map).containsKey(rid) ||
               now() - (session.radioAt[rid] ?? 0) > 120000)) {
-        final small = await buildPacket(peer, body, peer.cardAck);
+        final small = await buildPacket(peer, radioBody, peer.cardAck);
         if (valid() && small.length <= _radioLimit) {
           session.radioAt[rid] = now();
           final sent = await transmit(small, null, 'radio');

@@ -73,7 +73,7 @@ internal object Opener {
         return true
     }
 
-    fun process(ctx: Context, payload: ByteArray): Result? {
+    fun process(ctx: Context, payload: ByteArray, visibleNow: () -> Boolean): Result? {
         val (key, o) = try {
             synchronized(Shared) { Shared.dbKey(ctx) to Shared.signal(ctx).open(payload) }
         } catch (e: Exception) {
@@ -91,7 +91,7 @@ internal object Opener {
                 "att" -> msg.optString("attId").length == 32
                 else -> false
             }
-            val r = announce(ctx, key, o, msg)
+            val r = announce(ctx, key, o, msg, visibleNow)
             notified = r[0] != null
             callId = r[1]
         } catch (ignored: Exception) {
@@ -122,13 +122,13 @@ internal object Opener {
         return (0 until members.length()).any { id == members.optString(it) }
     }
 
-    private fun announce(ctx: Context, key: ByteArray, o: SignalCore.Opened, msg: JSONObject): Array<String?> {
+    private fun announce(ctx: Context, key: ByteArray, o: SignalCore.Opened, msg: JSONObject, visibleNow: () -> Boolean): Array<String?> {
         val id = Ids.ripploId(o.tag)
         val contact = Shared.row(ctx, key, "contacts", id)
         val (appLock, hidden) = MessageAlerts.privacy {
             val settings = Shared.readRow(ctx, key, "kv", "settings")
             (settings?.opt("appLock") != false && settings?.has("appLock") == true ||
-                settings?.opt("privateAlerts") != false) to settings?.opt("hidden")
+                settings?.opt("privateAlerts") != false) to !visibleNow()
         }
         val pending = contact != null && contact.optString("request") == "in"
         var name = if (contact != null) Ids.clean(contact.optString("name")) else ""
@@ -156,6 +156,13 @@ internal object Opener {
                 if (caption.length > MAX_TEXT) caption = ""
                 ctx.getString(if (msg.optString("kind") == "image") R.string.notif_photo else R.string.notif_attachment) +
                     (if (caption.isEmpty()) "" else ": " + cut(caption))
+            }
+            if (!msg.has("g")) {
+                // A suppressed notification must stay suppressed on inbox replay.
+                val mode = Shared.readRow(ctx, key, "chats", id)?.optString("alerts").orEmpty()
+                if (!MessageAlerts.allowed(mode, msg.optString("text")) {
+                        Shared.readRow(ctx, key, "kv", "profile")?.optString("name").orEmpty()
+                    }) return arrayOf("1", null)
             }
             var chatId = id
             var title = name

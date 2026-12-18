@@ -37,6 +37,7 @@ import 'app_state.dart';
 import 'reactions.dart';
 
 part 'messenger_messages.dart';
+part 'messenger_saved.dart';
 part 'messenger_reads.dart';
 part 'messenger_session_upgrade.dart';
 part 'messenger_xftp.dart';
@@ -700,14 +701,23 @@ abstract class _Base {
   }
 
   void enqueue(Future<void> Function() fn) {
-    queue = queue.then((_) => fn()).then<void>((_) {}, onError: (Object _) {});
+    queue = queue.then((_) => fn()).then<void>((_) {}, onError: (Object e) {
+      diagLog('inbox operation failed ${e.runtimeType}');
+    });
   }
 
   void later(int ms, void Function() fn) {
     Timer(Duration(milliseconds: ms), fn);
   }
 
-  Future<void> persistContact(Contact c) => db.put('contacts', c.id, c);
+  final _acceptTimers = <String, Timer>{};
+  final _acceptSending = <String>{};
+  final _inviteJobs = <String, Object>{};
+  void _resumeAcceptance(Contact c);
+
+  Future<void> persistContact(Contact c) async {
+    if (identical(contactOf(c.id), c)) await db.put('contacts', c.id, c);
+  }
 
   Future<void> persistChat(Chat c) => db.put('chats', c.id, c);
 
@@ -1048,6 +1058,7 @@ abstract class _Base {
       loadMe(profile['name'] as String, (profile['avatar'] as String?) ?? '');
       await dropExpired();
       final restored = await db.get('kv', 'needsSessionReset') != null;
+      if (!restored) await _recoverUnlistedChats();
       await recoverOutbox(reset: restored);
       // Serialize local recovery with incoming chunks, without waiting for a peer.
       if (restored) {
@@ -1072,7 +1083,22 @@ abstract class _Base {
       // local sessions are either renewed or blocked for a later retry.
       final renewed = await _retryRestoredSessions();
       if (!restored) enqueue(_recoverTransfers);
+      if (restored) {
+        for (final chat in state.chats) {
+          if (chat.remove('pendingRoster') != null) {
+            chat.remove('rosterPacket');
+            await persistChat(chat);
+          }
+        }
+      }
       await start();
+      if (!restored) {
+        for (final id in state.contacts.keys.toList()) {
+          final peer = contactOf(id);
+          if (peer!=null && peer.request=='out') _expireInvite(peer);
+          if (peer?['acceptUntil'] != null) _resumeAcceptance(peer!);
+        }
+      }
       for (final peer in renewed) {
         _announceReset(peer);
       }
@@ -1246,6 +1272,11 @@ abstract class _Base {
   Future<void> close() async {
     calls.hangup();
     _visibilityTimer?.cancel();
+    for (final timer in _acceptTimers.values) {
+      timer.cancel();
+    }
+    _acceptTimers.clear();
+    _inviteJobs.clear();
     _delivery.close();
     xftp._close();
     documents.cancel(remote:true);
@@ -1546,6 +1577,9 @@ abstract class _Base {
       }
       if (c['keyStored'] case final int seen) obj = {...obj, 'kr': seen};
     }
+    if (!bare && const {'invite','accept','profile','group','msg'}.contains(extra['t'])) {
+      obj = {...obj, 'savedV1':true};
+    }
     final payload = await _sealFor(c, utf8(jsonEncode(obj)));
     return encodePacket(
       type: PacketType.data,
@@ -1840,6 +1874,11 @@ abstract class _Base {
   }
 
   Future<void> deleteContact(String id) async {
+    _delivery.expiry.remove(id)?.cancel();
+    _inviteJobs.remove(id);
+    _acceptTimers.remove(id)?.cancel();
+    contactOf(id)?.remove('acceptUntil');
+    running.remove(id);
     if (documents.current?.peer == id) documents.cancel();
     if (state.call?.peer == id) calls.hangup();
     if (rtc.supported) await rtc._forget(id);

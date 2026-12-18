@@ -44,10 +44,23 @@ class _DeliveryQueue {
   final radioAttempts = <String, bool Function()>{};
   final sending = <String, Future<void>>{};
   final checks = <String, _TransferCheck>{};
+  final saved = <(String,String),Completer<bool>>{};
+  final rosters = <(String,String),Future<bool>>{};
+  final expiry = <String,Timer>{};
+  final declines = <String,Timer>{};
   bool closed = false;
 
   void close() {
     closed = true;
+    for (final wait in saved.values) {
+      if (!wait.isCompleted) wait.complete(false);
+    }
+    for (final timer in declines.values) { timer.cancel(); }
+    for(final timer in expiry.values) { timer.cancel(); }
+    expiry.clear();
+    declines.clear();
+    saved.clear();
+    rosters.clear();
     for (final timer in readTimers.values) { timer.cancel(); }
     readTimers.clear();
     radioGrace?.cancel();
@@ -119,7 +132,7 @@ mixin _Msgs on _Base {
           try {
             r = transfer != null
                 ? await transfer(rid)
-                : await _routeMessage(
+                : await _sendSavedText(
                     m,
                     rid,
                     body,
@@ -701,6 +714,7 @@ mixin _Msgs on _Base {
   @override
   void resendFor(String id, {bool radio = false}) {
     final q = _delivery;
+    if (!radio && !q.closed) _resumeRosters(id);
     if (!radio && state.settings.readReceipts) _wakeReads(id);
     if (!radio && q.radioAttempts.isNotEmpty) _resumeRadioAttempts();
     if (q.closed || !state.outbox.values.any((m) => _eligible(m, id, radio))) {
@@ -1001,6 +1015,13 @@ mixin _Msgs on _Base {
       state.msgs(chatId)?.removeWhere((item) => item.id == mid);
       rethrow;
     }
+    if (chatId == from && chatOf(chatId)==null && !msg.unsent && msg['reaction']==null) {
+      final peer = contactOf(from);
+      if (peer != null && peer.request == null) {
+        final direct = ensureChat(from, 'direct', peer.name);
+        await persistChat(direct);
+      }
+    }
     if (msg['reaction'] case final int seq) {
       // A withdrawal or late duplicate must not ring, create unread messages,
       // or expose the protocol marker in a notification. Keep it in history
@@ -1114,6 +1135,12 @@ mixin _Msgs on _Base {
         : await loadMessages(chatId);
     final i = list == null ? -1 : list.indexWhere((x) => x.id == localId);
     final m = i < 0 ? (sending?.chatId == chatId ? sending : null) : list![i];
+    if (owner!=null && owner.unread>0 && i>=0 && m?.status=='received' &&
+        m?['reaction']==null) {
+      final newer = list!.skip(i+1).where((row)=>row.status=='received' &&
+          row['reaction']==null && !row.unsent).take(owner.unread).length;
+      if (newer<owner.unread) owner.unread=owner.unread-1;
+    }
     if (m != null) m['unsent'] = true;
     if (i >= 0) list!.removeAt(i);
     if (!identical(previous, list)) {
@@ -1353,7 +1380,6 @@ mixin _Msgs on _Base {
     chat['owner'] = me.id;
     chat['description'] = description.trim();
     chat['announcements'] = announcements;
-    await persistChat(chat);
     final body = {
       if (announcements) 'announcements': true,
       if (description.trim().isNotEmpty) 'description': description.trim(),
@@ -1362,19 +1388,10 @@ mixin _Msgs on _Base {
       'name': clean,
       'members': [b64(me.card), for (final i in ids) contactOf(i)!.card],
     };
-    await Future.wait([
-      for (final i in ids)
-        () async {
-          try {
-            final packet = await buildPacket(contactOf(i)!, body);
-            if (state.settings.directMesh || state.settings.nearbyOff) {
-              await transmit(packet);
-            } else {
-              await mesh.send(packet);
-            }
-          } catch (_) {}
-        }(),
-    ]);
+    chat['pendingRoster'] = [...ids];
+    chat['rosterPacket'] = body;
+    await persistChat(chat);
+    await Future.wait([for (final id in ids) _sendRoster(chat,id)]);
     return chat;
   }
 

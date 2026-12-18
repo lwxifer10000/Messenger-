@@ -1,0 +1,234 @@
+part of 'messenger_core.dart';
+
+// A transport ACK can precede both decryption and the database commit.
+// Only the authenticated peer can finish its own pending operation.
+extension _SavedDelivery on _Base {
+  // Recover only received rows left behind by older versions after a local
+  // chat deletion. A deleted conversation with no new messages stays deleted.
+  Future<void> _recoverUnlistedChats() async {
+    final q = _delivery;
+    for (final id in state.contacts.keys.toList()) {
+      if (q.closed) return;
+      final peer = contactOf(id);
+      if (peer == null || !consented(peer) || chatOf(id) != null) continue;
+      try {
+        final rows = (await db.msgs(id))
+            .where(
+              (row) =>
+                  row['from'] == id &&
+                  row['chatId'] == id &&
+                  row['status'] == 'received' &&
+                  row['reaction'] == null &&
+                  row['unsent'] != true,
+            )
+            .toList();
+        if (q.closed ||
+            rows.isEmpty ||
+            !identical(contactOf(id), peer) ||
+            chatOf(id) != null ||
+            !consented(peer)) {
+          continue;
+        }
+        final chat = ensureChat(id, 'direct', peer.name);
+        _restoreMessagePreview(chat, rows);
+        chat.unread = rows.length;
+        await persistChat(chat);
+      } catch (_) {
+        diagLog('unlisted chat recovery failed');
+      }
+    }
+  }
+
+  void _resolveSaved(String peer, Object? key) {
+    if (key is! String) return;
+    final wait = _delivery.saved[(peer, key)];
+    if (wait != null && !wait.isCompleted) wait.complete(true);
+  }
+
+  Future<void> _confirmSaved(Contact peer, String key) async {
+    final session = _delivery;
+    final via = fromLora ? 'radio' : null;
+    final packet = await buildPacket(peer, {'t': 'savedV1', 'key': key}, true);
+    if (!session.closed &&
+        identical(contactOf(peer.id), peer) &&
+        peer.request == null) {
+      await transmit(packet, null, via);
+    }
+  }
+
+  Future<TxResult> _withSaved(
+    Contact peer,
+    String key,
+    Future<TxResult> Function() send, {
+    required bool Function() active,
+    bool retry = false,
+  }) async {
+    final q = _delivery;
+    final k = (peer.id, key);
+    if (q.saved.containsKey(k)) return txFail;
+    final done = q.saved[k] = Completer<bool>();
+    try {
+      for (var attempt = 0; attempt < (retry ? 2 : 1); attempt++) {
+        if (q.closed || !active()) return txFail;
+        final result = await send();
+        if (q.closed || !active()) return txFail;
+        if (!result.ok) return result;
+        final timeout = retry && attempt == 0 ? 400 : min(8000, tm('ack'));
+        if (await done.future.timeout(
+          Duration(milliseconds: timeout),
+          onTimeout: () => false,
+        )) {
+          return result;
+        }
+      }
+      return txFail;
+    } finally {
+      q.saved.remove(k);
+    }
+  }
+
+  Future<TxResult> _sendSavedText(
+    Msg msg,
+    String to,
+    Map<String, Object?> body, {
+    required bool radio,
+    required bool automatic,
+  }) async {
+    final c = contactOf(to);
+    if (c == null) return txFail;
+    final group = chatOf(msg.chatId);
+    if (group != null &&
+        !_rosterKnown(group, to) &&
+        !await _sendRoster(group, to)) {
+      return txFail;
+    }
+    bool active() =>
+        !msg.unsent &&
+        identical(contactOf(to), c) &&
+        c.request == null &&
+        identical(chatOf(msg.chatId), group) &&
+        (!automatic || !msg.retryPaused);
+    if (!active()) return txFail;
+    // SMP has its own persistent receipt protocol. A local fallback still
+    // negotiates savedV1. Compact radio frames carry only the receipt flag.
+    final ask = c['savedV1'] == true && body['t'] == 'msg';
+    Future<TxResult> send() =>
+        _routeMessage(msg, to, body, radio: radio, automatic: automatic);
+    if (!ask) return send();
+    return _withSaved(
+      c,
+      'm/${msg.id}',
+      send,
+      active: active,
+      retry:
+          !msg.retryPaused &&
+          !mobile.selected(to) &&
+          !radio &&
+          !internet.radioOnly,
+    );
+  }
+
+  bool _rosterKnown(Chat chat, String id) =>
+      chat['pendingRoster'] is! List ||
+      !(chat['pendingRoster'] as List).contains(id);
+
+  Future<bool> _sendRoster(Chat chat, String id) {
+    if (_rosterKnown(chat, id)) return Future.value(true);
+    final q = _delivery;
+    final key = (chat.id, id);
+    return q.rosters.putIfAbsent(
+      key,
+      () =>
+          Future<bool>.microtask(() async {
+            final peer = contactOf(id);
+            final body = chat['rosterPacket'];
+            if (peer == null || body is! Map || chat['owner'] != me.id) {
+              return false;
+            }
+            bool active() =>
+                !q.closed &&
+                identical(chatOf(chat.id), chat) &&
+                identical(contactOf(id), peer) &&
+                peer.request == null &&
+                (chat.members?.contains(id) ?? false);
+            if (!active()) return false;
+            Future<TxResult> send() async {
+              if (peer['savedV1'] == true &&
+                  mobile.available(id) &&
+                  !_direct(id)) {
+                var sent = false;
+                await mobile._post(
+                  id,
+                  {...Map<String, Object?>.from(body), 'savedV1': true},
+                  needed: active,
+                  submitted: (_, _) => sent = true,
+                );
+                return (ok: sent, hops: null, error: false);
+              }
+              final packet = await buildPacket(
+                peer,
+                Map<String, Object?>.from(body),
+              );
+              if (!active()) return txFail;
+              return transmit(packet);
+            }
+
+            try {
+              final result = peer['savedV1'] == true
+                  ? await _withSaved(peer, 'g/${chat.id}', send, active: active)
+                  : await send();
+              if (!active() || !result.ok) return false;
+              (chat['pendingRoster'] as List).remove(id);
+              if ((chat['pendingRoster'] as List).isEmpty) {
+                chat.remove('pendingRoster');
+                chat.remove('rosterPacket');
+              }
+              await persistChat(chat);
+              return true;
+            } catch (_) {
+              return false;
+            }
+          }).whenComplete(() {
+            q.rosters.remove(key);
+          }),
+    );
+  }
+
+  void _resumeRosters(String id) {
+    for (final chat in state.chats.toList()) {
+      if (!_rosterKnown(chat, id)) fire(_sendRoster(chat, id));
+    }
+  }
+
+  // The expiry also covers a device that never reconnects after declining.
+  void _expireInvite(Contact peer) {
+    final q = _delivery;
+    q.expiry.remove(peer.id)?.cancel();
+    if (peer.request != 'out' || peer.inviteFailed || q.closed) return;
+    final start = peer['invitedAt'];
+    final ms = start is int ? (start + 600000 - now()).clamp(0, 600000) : 0;
+    q.expiry[peer.id] = Timer(Duration(milliseconds: ms), () {
+      q.expiry.remove(peer.id);
+      if (q.closed ||
+          !identical(contactOf(peer.id), peer) ||
+          peer.request != 'out') {
+        return;
+      }
+      peer.inviteFailed = true;
+      fire(persistContact(peer));
+    });
+  }
+
+  // Keep only the sealed refusal for a short time. Never recreate the contact.
+  void _retryDecline(String id, Uint8List packet, int remaining) {
+    final q = _delivery;
+    if (q.closed || contactOf(id) != null || remaining <= 0) return;
+    q.declines.remove(id)?.cancel();
+    q.declines[id] = Timer(const Duration(seconds: 3), () async {
+      q.declines.remove(id);
+      if (q.closed || contactOf(id) != null) return;
+      final r = await transmit(_freshPacket(packet));
+      if (!r.ok && !q.closed) _retryDecline(id, packet, remaining - 1);
+    });
+  }
+}

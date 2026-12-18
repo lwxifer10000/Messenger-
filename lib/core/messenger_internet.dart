@@ -59,6 +59,22 @@ extension _Internet on _Base {
         accepted = true;
         return;
       }
+      if (body['t']=='savedV1') {
+        _resolveSaved(id,body['key']);
+        accepted=true;
+        return;
+      }
+      if (body['t']=='group' && body['savedV1']==true && body['g'] is String) {
+        final group=body['g'] as String;
+        if (!_msgGroupRe.hasMatch(group)) return;
+        await onGroup(id,body);
+        if (enabled() && chatOf(group)?['owner']==id &&
+            (await db.get('chats',group) as Map?)?['owner']==id) {
+          accepted=true;
+          fire(mobile._post(id,{'t':'savedV1','key':'g/$group'},lane:lane,needed:enabled));
+        }
+        return;
+      }
       if (body['t'] == 'readV1') {
         await _acceptReads(id, body['ids']);
         accepted = true;

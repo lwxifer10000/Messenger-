@@ -52,8 +52,12 @@ class FakeMesh implements Mesh {
   @override
   Future<({String tag, Uint8List ik, Uint8List plaintext})> signalOpen(Uint8List payload) => sig.signalOpen(payload);
 
+  bool failProof = false;
   @override
-  Future<Uint8List> signalProof(Uint8List ik, Uint8List n, Uint8List challengerTag, Uint8List proverTag) => sig.signalProof(ik, n, challengerTag, proverTag);
+  Future<Uint8List> signalProof(Uint8List ik, Uint8List n, Uint8List challengerTag, Uint8List proverTag) async {
+    if (failProof) throw StateError('native proof unavailable');
+    return sig.signalProof(ik, n, challengerTag, proverTag);
+  }
 
   @override
   Future<String> signalSafetyNumber(Uint8List ik) => sig.signalSafetyNumber(ik);
@@ -633,7 +637,7 @@ void main() {
       expect(seen, isEmpty);
       await b.core.declineRequest(a.id);
       await waitFor(() => seen.length == 1);
-      expect(seen[0], {'t': 'decline'});
+      expect(seen[0], {'t': 'decline', 'inviteId': isA<String>()});
     });
 
     test('scanning the QR of someone who invited you accepts the request', () async {

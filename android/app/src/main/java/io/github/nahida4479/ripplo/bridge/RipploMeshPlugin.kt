@@ -1067,7 +1067,15 @@ class RipploMeshPlugin :
 
     private fun getDiag(call: Call) {
         val r = JSONObject()
-        r.put("log", Diag.dump())
+        // Do not export Android descriptions, traces, PID, or peer data.
+        val exit = runCatching {
+            if (android.os.Build.VERSION.SDK_INT < 30) return@runCatching null
+            context.getSystemService(android.app.ActivityManager::class.java)
+                ?.getHistoricalProcessExitReasons(null, 0, 8)
+                ?.firstOrNull { it.processName == context.packageName }
+                ?.let { "Android last exit reason=" + it.reason + " status=" + it.status }
+        }.getOrNull()
+        r.put("log", listOfNotNull(exit, Diag.dump()).joinToString("\n"))
         call.resolve(r)
     }
 
@@ -1209,6 +1217,9 @@ class RipploMeshPlugin :
         signalExec.execute {
             try {
                 call.resolve(op.run(Shared.signal(context)))
+            } catch (e: LinkageError) {
+                Diag.w("signal bridge linkage failure")
+                call.reject(SignalCore.BAD_MESSAGE, SignalCore.BAD_MESSAGE)
             } catch (e: Exception) {
                 val code = when (val m = e.message) {
                     SignalCore.BAD_BUNDLE, SignalCore.NO_SESSION, SignalCore.UNTRUSTED, SignalCore.DUPLICATE -> m

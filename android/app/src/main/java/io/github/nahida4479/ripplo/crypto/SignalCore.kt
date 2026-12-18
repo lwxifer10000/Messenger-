@@ -162,7 +162,9 @@ class SignalCore @JvmOverloads constructor(
         val address = addr(tagOf(peer))
         if (store.getIdentity(address)?.serialize()?.contentEquals(peer) != true) return false
         val session = store.loadSession(address)
-        return session.hasSenderChain(java.time.Instant.now()) &&
+        // Let libsignal obtain the current instant in its own time namespace.
+        // Android may desugar java.time to j$.time in a different DEX.
+        return session.hasSenderChain() &&
             session.sessionVersion >= 4 &&
             session.remoteIdentityKey?.serialize()?.contentEquals(peer) == true
     }

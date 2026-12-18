@@ -630,9 +630,12 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         }
     }
 
+    private fun visibleNow() = visibleCard != null && !nearbyOff &&
+        android.os.SystemClock.elapsedRealtime() < visibleUntil
+
     private fun answerHello(p: Packet, from: String) {
         val card = visibleCard ?: return
-        if (nearbyOff || android.os.SystemClock.elapsedRealtime() >= visibleUntil || p.payload.isEmpty() || p.payload[0] != '{'.code.toByte()) return
+        if (!visibleNow() || p.payload.isEmpty() || p.payload[0] != '{'.code.toByte()) return
         val now = System.currentTimeMillis()
         synchronized(lock) {
             if (now - (helloAt[from] ?: 0L) < 5000L) return
@@ -656,7 +659,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     fun storeData(p: Packet, from: String): Boolean {
         if (p.payload.isNotEmpty() && p.payload[0].toInt() == 1) {
             if (!inbox.hasRoom()) return false
-            val r = Opener.process(ctx, p.payload)
+            val r = Opener.process(ctx, p.payload, ::visibleNow)
             if (r != null) return inbox.addOpened(r.sealed, r.callId, r.retain)
         }
         if (!inbox.add(p.encode(), from)) return false
