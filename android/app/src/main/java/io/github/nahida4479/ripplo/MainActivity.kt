@@ -13,11 +13,9 @@ import io.flutter.plugin.common.MethodChannel
 import io.github.nahida4479.ripplo.calls.CallActionReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.android.FlutterFragment
 import io.github.nahida4479.ripplo.calls.VoiceService
@@ -61,10 +59,9 @@ class MainActivity : FlutterFragmentActivity() {
     private var pipId: String? = null
     private var prepared: Pair<String, PictureInPictureParams>? = null
 
-    private fun supportsPip() = Build.VERSION.SDK_INT >= 26 &&
+    private fun supportsPip() =
         packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
-    @android.annotation.TargetApi(26)
     private fun params(id: String, muted: Boolean, mic: String, end: String): PictureInPictureParams {
         fun action(name: String, label: String, icon: Int): RemoteAction {
             val intent = Intent(this, CallActionReceiver::class.java).apply {
@@ -86,7 +83,7 @@ class MainActivity : FlutterFragmentActivity() {
     private fun bindPip(engine: FlutterEngine) {
         pip = MethodChannel(engine.dartExecutor.binaryMessenger, "messenger/callPip").also { channel ->
             channel.setMethodCallHandler { call, result ->
-                if (!supportsPip() || Build.VERSION.SDK_INT < 26) {
+                if (!supportsPip()) {
                     result.success(false)
                     return@setMethodCallHandler
                 }
@@ -163,7 +160,7 @@ class MainActivity : FlutterFragmentActivity() {
         internal fun pipAction(uri: Uri?) {
             val host = current?.get() ?: return
             val path = uri?.pathSegments ?: return
-            if (Build.VERSION.SDK_INT < 26 || !host.isInPictureInPictureMode ||
+            if (!host.isInPictureInPictureMode ||
                 path.size != 2 || path.first() != host.pipId) return
             if (path.last() in setOf("mute", "unmute", "end")) {
                 host.pip?.invokeMethod(path.last(), host.pipId)
@@ -220,7 +217,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT < 26 || !resumed || isFinishing ||
+        if (!resumed || isFinishing ||
             pipId != null || isInPictureInPictureMode || !mesh.hasLiveVoice()) return
         val (id, config) = prepared ?: return
         if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return
@@ -251,7 +248,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
-        if (Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode) leavePip()
+        if (!isInPictureInPictureMode) leavePip()
         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager?
         if (km != null && !km.isKeyguardLocked) overLock(false)
         mesh.onHostResume()
@@ -268,14 +265,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun overLock(on: Boolean) {
-        if (Build.VERSION.SDK_INT >= 27) {
-            setShowWhenLocked(on)
-            setTurnScreenOn(on)
-        } else if (on) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
-        }
+        setShowWhenLocked(on)
+        setTurnScreenOn(on)
     }
 
     override fun onDestroy() {

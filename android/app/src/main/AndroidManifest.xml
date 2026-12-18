@@ -6,6 +6,10 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi.aware" android:required="false" />
+
     <application
         android:name="${applicationName}"
         android:allowBackup="false"
@@ -45,8 +49,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="ripplo" android:host="add" />
-                <data android:scheme="messenger-mesh" android:host="add" />
+                <data android:scheme="ripplo" />
+                <data android:scheme="messenger-mesh" />
+                <data android:host="add" />
             </intent-filter>
 
             <intent-filter>
@@ -133,10 +138,6 @@
             <data android:mimeType="text/plain" />
         </intent>
     </queries>
-
-    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
-    <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
-    <uses-feature android:name="android.hardware.wifi.aware" android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
