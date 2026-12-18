@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/messenger_core.dart';
 import '../../translations.dart';
+import '../../util/js_compat.dart' as js;
 import '../shared_widgets.dart';
 
 /// The native event is only an invalidation. The same pinned session check
@@ -11,6 +12,28 @@ class SessionKeyBadge extends StatefulWidget {
 
   final Core core;
   final String peer;
+
+  /// Use the same eligibility and identity boundary in the list and the chat.
+  /// The name can shrink first, preserving space for a confirmed key.
+  static Widget beside(Widget name, {required String id, required Core? core}) {
+    if (core == null || core.state.devCrypto || core.state.lockedCall) {
+      return name;
+    }
+    final peer = core.contactOf(id);
+    if (peer == null ||
+        peer.ik == null ||
+        peer.conflict ||
+        js.truthy(peer.request)) {
+      return name;
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: name),
+        SessionKeyBadge(key: ValueKey((id, peer.ik)), core: core, peer: id),
+      ],
+    );
+  }
 
   @override
   State<SessionKeyBadge> createState() => _SessionKeyBadgeState();

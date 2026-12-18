@@ -1808,11 +1808,8 @@ class ChatViewState extends State<ChatView> {
   }
 
   Widget _header(BuildContext context, RipploColors c) {
-    final peer = contact;
-    final showSession = !isGroup &&
-        (widget.callCore != null || (widget.live && Platform.isAndroid)) &&
-        !st.devCrypto && !st.lockedCall && widget.lock?.locked != true &&
-        peer != null && peer.ik != null && !peer.conflict && !js.truthy(peer.request);
+    final showSession = !isGroup && widget.lock?.locked != true &&
+        (widget.callCore != null || (widget.live && Platform.isAndroid));
     final who = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: isGroup
@@ -1840,24 +1837,15 @@ class ChatViewState extends State<ChatView> {
                 children: [
                   _u(
                     1,
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            name,
-                            style: rs(context, RipploText.titleMedium),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (showSession)
-                          SessionKeyBadge(
-                            key: ValueKey((id, peer.ik)),
-                            core: _callCore,
-                            peer: id,
-                          ),
-                      ],
+                    SessionKeyBadge.beside(
+                      Text(
+                        name,
+                        style: rs(context, RipploText.titleMedium),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      id: id,
+                      core: showSession ? _callCore : null,
                     ),
                   ),
                   Row(

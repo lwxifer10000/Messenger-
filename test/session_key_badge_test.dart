@@ -5,7 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/mesh/native_mesh_bridge.dart';
+import 'package:ripplo/core/app_state.dart' show Chat;
+import 'package:ripplo/services/app_lock.dart';
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/util/byte_encoding.dart' show b64;
+import 'package:ripplo/ui/views/chat_list_view.dart';
 import 'package:ripplo/ui/components/session_key_badge.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import 'package:ripplo/ui/views/conversation_view.dart';
@@ -18,7 +22,11 @@ class _Sessions extends FakeMesh
     implements SignalPreKeys, SignalSessionUpgrade {
   bool protected = true;
   bool active = false;
+  final confirmed = <String>{};
   int queries = 0;
+  @override
+  Future<void> setSecure(bool on) async {}
+
   Completer<bool>? delayed;
 
   @override
@@ -30,7 +38,8 @@ class _Sessions extends FakeMesh
   @override
   Future<bool> signalSingle(Uint8List peer) {
     queries++;
-    return delayed?.future ?? Future.value(active);
+    return delayed?.future ??
+        Future.value(active || confirmed.contains(b64(peer)));
   }
 
   void changed([String? tag]) => emit('signalSessionChanged', {'tag': ?tag});
@@ -90,6 +99,39 @@ void main() {
     await tester.pump(Duration.zero);
     await tester.pump();
   }
+
+  void prepareList() {
+    sc = scene('chats-list');
+    final state = sc.state;
+    state.devCrypto = false;
+    core = Core(mesh: mesh, state: state);
+    for (final id in [kBobId, kCarolId]) {
+      state.contact(id)!.remove('request');
+    }
+    mesh.confirmed.add(state.contact(kBobId)!.ik!);
+  }
+
+  Future<void> showList(
+    WidgetTester tester, {
+    AppLock? lock,
+    Brightness theme = Brightness.dark,
+  }) async {
+    await pumpScreen(
+      tester,
+      ChatsView(
+        state: sc.state,
+        sessionCore: core,
+        lock: lock,
+        onOpenChat: (id) => opened = id,
+      ),
+      theme: theme,
+      scene: sc,
+    );
+    await flush(tester);
+  }
+
+  Finder keyFor(String id) =>
+      find.descendant(of: find.byKey(ValueKey(id)), matching: badge);
 
   testWidgets(
     'one-time key appears live, is separate from identity and links to the profile',
@@ -215,4 +257,176 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'list keeps the key on its own direct row and reacts without opening the chat',
+    (tester) async {
+      prepareList();
+      await showList(tester);
+      final state = sc.state;
+      expect(mesh.queries, 2);
+      expect(badge, findsOneWidget);
+      expect(keyFor(kBobId), findsOneWidget);
+      expect(keyFor(kGroupId), findsNothing);
+      expect(keyFor(kCarolId), findsNothing);
+      final first = state.chats.firstWhere((c) => c.id == kBobId);
+      first.unread = 12;
+      first.lastText = 'Updated';
+      await flush(tester);
+      expect(mesh.queries, 2);
+      mesh.confirmed.add(state.contact(kCarolId)!.ik!);
+      mesh.changed(core.nodeOf(kCarolId));
+      await flush(tester);
+      expect(mesh.queries, 3);
+      expect(badge, findsNWidgets(2));
+      mesh.confirmed.remove(state.contact(kBobId)!.ik!);
+      mesh.changed(core.nodeOf(kBobId));
+      await flush(tester);
+      expect(mesh.queries, 4);
+      expect(badge, findsOneWidget);
+      expect(keyFor(kCarolId), findsOneWidget);
+      expect(opened, isNull);
+      await tester.tap(keyFor(kCarolId));
+      expect(opened, kCarolId);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(mesh.handlers['signalSessionChanged'], isEmpty);
+    },
+  );
+
+  testWidgets('pinned, filtered and archived rows never inherit another key', (
+    tester,
+  ) async {
+    prepareList();
+    final bob = sc.state.chats.firstWhere((c) => c.id == kBobId);
+    final carol = sc.state.chats.firstWhere((c) => c.id == kCarolId);
+    await showList(tester);
+    carol.put('pinned', true);
+    await flush(tester);
+    expect(keyFor(kBobId), findsOneWidget);
+    expect(keyFor(kCarolId), findsNothing);
+    await tester.enterText(find.byType(EditableText), carol.name);
+    await tester.pumpAndSettle();
+    expect(badge, findsNothing);
+    await tester.enterText(find.byType(EditableText), '');
+    await tester.pumpAndSettle();
+    expect(keyFor(kBobId), findsOneWidget);
+    bob.put('pinned', true);
+    await flush(tester);
+    expect(keyFor(kBobId), findsOneWidget);
+    bob.put('archived', true);
+    await flush(tester);
+    expect(badge, findsNothing);
+    await tester.tap(find.text(t('archivedChats')));
+    await tester.pumpAndSettle();
+    expect(keyFor(kBobId), findsOneWidget);
+    expect(keyFor(kCarolId), findsNothing);
+  });
+
+  testWidgets(
+    'list hides the key during lock, conflict, requests and replacement of identity',
+    (tester) async {
+      prepareList();
+      final state = sc.state;
+      final lock = AppLock(
+        mesh: mesh,
+        state: state,
+        saveSettings: (_) async {},
+      );
+      addTearDown(lock.dispose);
+      final bob = state.contact(kBobId)!;
+      await showList(tester, lock: lock);
+      expect(badge, findsOneWidget);
+      final reload = Completer<void>();
+      final done = lock.restoreProfile(() => reload.future);
+      await flush(tester);
+      expect(badge, findsNothing);
+      expect(mesh.handlers['signalSessionChanged'], isEmpty);
+      reload.complete();
+      await done;
+      await flush(tester);
+      expect(keyFor(kBobId), findsOneWidget);
+      bob.conflict = true;
+      await flush(tester);
+      expect(badge, findsNothing);
+      bob.conflict = false;
+      bob.request = 'out';
+      await flush(tester);
+      expect(badge, findsNothing);
+      bob.request = null;
+      await flush(tester);
+      expect(keyFor(kBobId), findsOneWidget);
+      bob.put('ik', state.contact(kCarolId)!.ik);
+      await flush(tester);
+      expect(badge, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'long list mounts checks near the viewport and keeps the key clear of unread counts',
+    (tester) async {
+      prepareList();
+      final state = sc.state;
+      final first = state.chats.firstWhere((c) => c.id == kBobId);
+      first.name = 'Alexandru Florin Dumitrescu';
+      first.unread = 123;
+      for (var i = 0; i < 80; i++) {
+        final id = 'other$i';
+        state.contacts[id] = {
+          'id': id,
+          'ik': b64(
+            Uint8List(33)
+              ..[0] = 5
+              ..[32] = i,
+          ),
+        };
+        state.chats.add(
+          Chat(state.map({'id': id, 'name': 'Person $i', 'type': 'direct'})),
+        );
+      }
+      await showList(tester, theme: Brightness.light);
+      tester.view.physicalSize = const Size(640, 1400);
+      await flush(tester);
+      expect(mesh.queries, lessThan(30));
+      expect(keyFor(kBobId), findsOneWidget);
+      expect(
+        tester.getTopRight(find.text(first.name)).dx,
+        lessThan(tester.getTopLeft(badge).dx),
+      );
+      expect(
+        tester.getTopRight(badge).dx,
+        lessThan(tester.getTopLeft(find.text('123')).dx),
+      );
+      await tester.drag(find.byType(ListView), const Offset(0, -1800));
+      await tester.pumpAndSettle();
+      expect(badge, findsNothing);
+      expect(mesh.handlers['signalSessionChanged']!.length, lessThan(30));
+
+      // The field can be disposed while the list is scrolled. The visible
+      // query and the active filter must still agree when it comes back.
+      final scroll = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(ListView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(keyFor(kBobId), findsOneWidget);
+      await tester.enterText(find.byType(EditableText), 'Person');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      scroll.jumpTo(1800);
+      await tester.pumpAndSettle();
+      expect(find.byType(EditableText), findsNothing);
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(find.text('Person'), findsOneWidget);
+      expect(find.text(first.name), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

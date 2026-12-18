@@ -215,12 +215,14 @@ class RPage extends StatelessWidget {
     super.key,
     required this.children,
     this.full = false,
+    this.lazy = false,
     this.keepClearOfBars = false,
     this.controller,
   });
 
   final List<Widget> children;
   final bool full;
+  final bool lazy;
   final bool keepClearOfBars;
   final ScrollController? controller;
 
@@ -253,31 +255,36 @@ class RPage extends StatelessWidget {
     // Scroll padding alone only protects the first and last items.
     final inset = keepClearOfBars && !full;
     final bottom = inset ? RTabBar.clearance(context) : 0.0;
-    final Widget body = full
-        ? ClipRect(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(kPagePadX, top, kPagePadX, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: vstack(children, edges: true),
-              ),
-            ),
-          )
-        : SingleChildScrollView(
-            controller: controller,
-            padding: EdgeInsets.fromLTRB(
-              kPagePadX,
-              inset ? kPageTop : top,
-              kPagePadX,
-              inset
-                  ? math.max(kPad, kPageBottomReserve - bottom)
-                  : pad.bottom + kPageBottomReserve,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: vstack(children, edges: true),
-            ),
-          );
+    final items = vstack(children, edges: true);
+    Widget column() => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: items,
+    );
+    final Widget body;
+    if (full) {
+      body = ClipRect(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(kPagePadX, top, kPagePadX, 0),
+          child: column(),
+        ),
+      );
+    } else {
+      final padding = EdgeInsets.fromLTRB(
+        kPagePadX,
+        inset ? kPageTop : top,
+        kPagePadX,
+        inset
+            ? math.max(kPad, kPageBottomReserve - bottom)
+            : pad.bottom + kPageBottomReserve,
+      );
+      body = lazy
+          ? ListView(controller: controller, padding: padding, children: items)
+          : SingleChildScrollView(
+              controller: controller,
+              padding: padding,
+              child: column(),
+            );
+    }
     return DefaultTextStyle(
       style: rs(context, RipploText.body),
       child: Stack(

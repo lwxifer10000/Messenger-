@@ -1,13 +1,17 @@
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
+import '../../core/messenger_core.dart' show Core;
+import '../../services/app_lock.dart';
 import '../../translations.dart';
 import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../components/outbox_sheet.dart';
+import '../components/session_key_badge.dart';
 import '../../util/js_compat.dart' as js;
 
 String formatChatTime(int ts) {
@@ -56,6 +60,8 @@ class ChatsView extends StatefulWidget {
   const ChatsView({
     super.key,
     this.state,
+    this.lock,
+    this.sessionCore,
     this.radioShortcut,
     this.onOpenSettings,
     this.onOpenChat,
@@ -64,6 +70,8 @@ class ChatsView extends StatefulWidget {
   });
 
   final RipploState? state;
+  final AppLock? lock;
+  final Core? sessionCore;
   final Widget? radioShortcut;
   final VoidCallback? onOpenSettings;
   final ValueChanged<String>? onOpenChat;
@@ -75,11 +83,23 @@ class ChatsView extends StatefulWidget {
 }
 
 class _ChatsViewState extends State<ChatsView> {
-  String _q = '';
+  final _search = TextEditingController();
   bool _archive = false;
   final _selection = <String>{};
   String? _focusedChat;
   bool get _live => widget.state == null || identical(_state, api.state);
+
+  Core? get _sessionCore {
+    if (widget.lock?.locked == true) return null;
+    return widget.sessionCore ??
+        (_live && Platform.isAndroid ? api.core : null);
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   void _select(Chat c) => setState(() {
     if (!_selection.remove(c.id)) _selection.add(c.id);
@@ -315,10 +335,10 @@ class _ChatsViewState extends State<ChatsView> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_state, locale]),
+    listenable: Listenable.merge([_state, locale, widget.lock]),
     builder: (context, _) {
       final s = _state;
-      final q = _q.toLowerCase();
+      final q = _search.text.toLowerCase();
       final list = [
         for (final pinned in [true, false])
           for (final c in s.chats)
@@ -354,6 +374,8 @@ class _ChatsViewState extends State<ChatsView> {
           });
         },
         child: RPage(
+          // Mount session listeners only for rows in or near the viewport.
+          lazy: true,
           children: [
             if (_selection.isNotEmpty)
               _selectionBar()
@@ -387,7 +409,8 @@ class _ChatsViewState extends State<ChatsView> {
                 search: true,
                 hint: t('search'),
                 label: t('search'),
-                onChanged: (v) => setState(() => _q = v),
+                controller: _search,
+                onChanged: (_) => setState(() {}),
               ),
             if (!_archive && _selection.isEmpty && q.isEmpty && queued > 0)
               RListRow(
@@ -521,6 +544,7 @@ class _ChatsViewState extends State<ChatsView> {
         : [Text(c.lastText)];
     final selected = _selection.contains(c.id);
     return GestureDetector(
+      key: ValueKey(c.id),
       onLongPressStart: (e) => _menu(c, e.globalPosition),
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -556,7 +580,11 @@ class _ChatsViewState extends State<ChatsView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  RListName(c.name),
+                  SessionKeyBadge.beside(
+                    RListName(c.name),
+                    id: c.id,
+                    core: c.type == 'direct' ? _sessionCore : null,
+                  ),
                   if (prev != null) RListPrev(children: prev),
                 ],
               ),
