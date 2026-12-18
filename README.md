@@ -1,4 +1,8 @@
-# Messenger 0.66.103
+# Messenger 0.66.104 · candidat local
+
+[Notele versiunii de test](VERSIUNE-0.66.104.md) · [Audit](AUDIT_MASTER.md) · [Matricea probelor](TEST_MATRIX.md)
+
+Linkurile de descărcare de mai jos se referă la versiunea publică 0.66.103.
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 

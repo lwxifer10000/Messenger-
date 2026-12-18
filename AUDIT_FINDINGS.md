@@ -1,6 +1,46 @@
-# 0.66.104 · în lucru
+# Constatări pentru Messenger 0.66.104
 
-Bază v0.66.103 (6d2705d), ramura audit-066104. 92 teste Flutter inițiale trecute. Fără dispozitive ADB.
+Fișierele Android de mai jos sunt relative la android/app/src/main/java/io/github/nahida4479/ripplo/. Liniile sunt din candidatul local 6704. Scenariile de telefon rămân de confirmat pe dispozitive. Pentru fișele marcate „inspecție”, comportamentul anterior rezultă din citirea codului.
+
+## MSG-104-01 · P1 · Confirmarea de livrare
+
+În lib/core/messenger_mobile.dart la 615, 949–985 și 1262–1301, o dată de încărcare în viitor invalida așteptarea confirmării la întoarcerea ceasului. Testul „clock rollback” din test/simplex_test.dart a eșuat inițial. După mutarea înapoi a ceasului, aplicația recalculează termenele, păstrează starea încărcării și cere dovada salvării. Continuă procesarea confirmărilor acumulate. Testul trece fără retransmiterea textului în acest scenariu. Starea de citire rămâne separată. Rezolvat în simulare. Livrarea depinde în continuare de ambele procese și de rețea.
+
+## HIST-104-02 · P2/P3 · Navigare și scrieri simultane
+
+În lib/data/app_database.dart la 317–383 și lib/data/history_cursor.dart la 107–190, pagina nativă de 128 era urmată de acumularea întregii conversații în Dart. O modificare în timpul citirii putea lăsa un rând vechi. Testul cu citirea suspendată, înlocuire, inserare și ștergere a detectat și o inversare a mesajelor cu aceeași oră în prima implementare. Indexul temporar reconciliază scrierile confirmate și păstrează ordinea. În lib/core/messenger_messages.dart la 1340–1410, pagina activă include 80 de mesaje de bază plus dependențe și operații în curs. La închidere se eliberează indexul și rândurile inactive. Testele history_window_test.dart trec. Prima deschidere citește istoricul integral în loturi. Mărimea indexului rămâne proporțională cu numărul de rânduri. Operațiile globale pot încă materializa toate mesajele.
+
+## UI-104-03 · P1 · Mesaj nou invizibil în timpul navigării
+
+În lib/ui/views/conversation_view.dart la 687, 743 și 866, după o încărcare integrală, filtrul primei implementări din 6704 ascundea mesajul p170. Testul widget din test/chat_visibility_test.dart a reprodus lipsa. Folosim poziția inserării în index, ignorăm paginile abandonate și revenim la capăt după trimitere. Testul trece cu 170 de rânduri inițiale, salturi în ambele sensuri, sosire, trimitere și închidere. Navigarea folosește butoane între pagini. Căutarea rămâne disponibilă în tot istoricul.
+
+## PWR-104-04 · P3 · Activitate fără trafic
+
+Inspecție în lib/core/messenger_mobile.dart la 420–448, 548 și 854. Se menținea un control periodic inclusiv fără rută. Acum temporizatorul se oprește fără internet eligibil. Cu ascultător nativ activ și cozi inactive, intervalul implicit crește de la 1 la 2 secunde în prim-plan și de la 2 la 4 secunde în fundal. Evenimentele native trezesc sincronizarea. Testele pentru eveniment pierdut, revenire și fundal din simplex_test.dart trec. Efectul asupra bateriei rămâne nemăsurat pe telefon.
+
+## BK-104-05 · P1 · Integritatea copiei și restaurarea după întrerupere
+
+Inspecție în bridge/RipploMeshPlugin.kt la 1531, 1758 și 1841, data/BackupRotation.kt la 10, data/BackupEngine.kt la 65 și 175, data/RestorePolicy.kt la 38 și mesh/Shared.kt la 30–84. Ștergerea vechii copii înainte de înlocuire putea pierde ultima arhivă validă. Codul pentru salvările următoare era preluat după schimbarea identității, cu erorile ignorate. Acum copiile automate se recitesc în flux, se verifică prin SHA-256 și se înregistrează înaintea retragerii copiei anterioare gestionate. Restaurarea autentifică în zona temporară inclusiv datele interne și leagă mesajele de conversații. Jurnalul include secretul învelit cu Android Keystore și se închide după preluarea codului. BackupRotationTest și RestorePolicyTest trec cu redenumire refuzată, trunchiere, identificator schimbat, scriere eșuată și reluare în timpul adoptării. Un furnizor de fișiere poate lăsa o copie suplimentară. Copiile manuale sau cele vechi fără marcaj de proprietate nu sunt rotite automat. Furnizorul real, Keystore și oprirea procesului pe Android rămân de testat.
+
+## RTC-104-06 · P1 · Prima cerere de reconectare pierdută
+
+În lib/core/messenger_rtc.dart la 238–256, pierderea primei cereri după schimbarea rețelei producea expirarea testului „lost initial ICE repair request” din test/internet_calls_test.dart. Acum se repetă aceeași revizie de cel mult două ori, după intervale de 2 și 4 secunde, fără invitație nouă. Testul trece. Politicile TURN și stările microfonului și camerei au teste separate. Nu se garantează o tranziție fără întreruperi media.
+
+## AND-104-07 · P2/P4 · Android 12 și versiuni ulterioare
+
+Inspecție în calls/Ringer.kt, calls/CallAudio.kt, MainActivity.kt, platform/AppLock.kt, transport/ și AndroidManifest.xml. Ramurile pentru versiuni sub API 31 îngreunau verificarea. O oprire deja extrasă din coada principală putea opri soneria apelului următor. Temporizatorul verifică acum dacă încă aparține apelului activ. Restaurarea modului audio nu depinde de succesul resetării rutei. S-au păstrat verificările de hardware și permisiuni. Testele JVM și Lint verifică implementarea la nivel de surse. Sunt necesare probe cu apeluri succesive, blocare și rutare audio reală.
+
+## UPD-104-08 · P1 · Originea și versiunea actualizării
+
+Inspecție în update/ReleaseSource.java la 38–57 și update/UpdateEngine.kt la 196–274. Redirecționările erau automate și versiunea internă putea diferi de etichetă. Acum sunt acceptate maximum trei redirecționări HTTPS către destinații aprobate pentru APK. Verificarea versiunii completează validarea pachetului, semnatarului, codului crescător și digestului. ReleaseSourceTest trece pentru versiuni incompatibile și destinații respinse. SEC-01 rămâne deschis pentru cheia de test înaintea distribuției de producție. Niciun flux public de actualizare nu a fost modificat pe server.
+
+## BLD-104-09 · P1 · Verificarea APK-ului Debug
+
+În timpul acestei compilări, partajarea fizică a trei copii temporare ale kernelului a făcut ca o scriere să trunchieze toate copiile. Gradle a reușit, dar kernel_blob.bin era gol. Am respins pachetul, separat fișierele și recompilat din surse. tool/verify_debug_apk.py verifică semnătura, ABI, integritatea ZIP și amprenta kernelului față de app.dill. Ambele teste din tool/test_verify_debug_apk.py trec, inclusiv cazurile cu date lipsă, goale sau diferite. Controlul a trecut pe APK-ul Debug final. Release utilizează cod AOT separat, verificat în libapp.so. Pornirea pe telefon necesită dispozitiv.
+
+---
+
+## Arhivă până la 0.66.103 inclusiv
 
 # Constatări
 

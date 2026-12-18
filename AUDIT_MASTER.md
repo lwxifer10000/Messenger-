@@ -1,6 +1,25 @@
-# 0.66.104 · în lucru
+# Messenger 0.66.104 · audit local
 
-Bază v0.66.103 (6d2705d), ramura audit-066104. 92 teste Flutter inițiale trecute. Fără dispozitive ADB.
+Versiunea 6704 pornește de la v0.66.103, commit 6d2705d. Pe ramura locală audit-066104 am lucrat la cele opt obiective. APK-ul Release ARM64 este semnat local. Versiunea publică și canalul de actualizări au rămas neschimbate.
+
+| Obiectiv | Modificare | Verificare și limită |
+|---|---|---|
+| 1. Livrarea prin SimpleX | Tratarea ceasului dat înapoi și a confirmărilor acumulate | Cazul de regresie trece. Două bife depind de dovada de la destinatar. Testul real cu ecran blocat rămâne deschis. |
+| 2. Conversații lungi | Fereastră mobilă de 80 de mesaje, salt după ID, pagini suprapuse, căutare în întregul istoric | Probe cu 20.000 de rânduri și un test widget. Indexul inițial necesită scanare și memorie proporțională cu numărul de rânduri. |
+| 3. Baterie și RAM | Mai puține verificări fără trafic, oprire fără rută și eliberarea paginilor | Măsurători pe gazdă. Consumul pe telefon rămâne de măsurat. |
+| 4. Persistență și restaurare | Reconcilierea modificărilor concurente, rotație după recitire, autentificare și recuperarea codului după întrerupere | Teste de defecte în Dart și JVM. Keystore, SAF și restaurarea pe un alt telefon necesită dispozitive. |
+| 5. Apeluri | Repetarea unei cereri de reluare pierdute în timpul stabilirii legăturii | Simulări cu aceeași sesiune și cu politicile media păstrate. ICE, TURN și schimbarea rețelei pe dispozitiv rămân de măsurat. |
+| 6. Android | Curățarea ramurilor sub API 31 și a controalelor pentru audio, PiP, permisiuni și transport | Lint Release are 0 erori, 62 de avertismente și 3 sugestii. Varianta 6703 avea 135 de avertismente. |
+| 7. Teste automate | Întreruperi și reconectări repetate, navigare aleatorie reproductibilă și controlul APK-ului Debug | 829 de cicluri simulate în 120 de secunde, 120 de salturi cu redeschiderea bazei. Nu este o probă de anduranță pe durata unei zile. |
+| 8. Actualizare | Restricții la redirecționare, verificarea versiunii declarate în APK și a semnatarului | Verificare locală 6703 → 6704. SEC-01 rămâne deschis pentru semnarea de producție. |
+
+[Matricea probelor](TEST_MATRIX.md) · [Fișele constatărilor](AUDIT_FINDINGS.md) · [Securitate](SECURITY_REPORT.md) · [Jurnal](AUDIT_PROGRESS.md) · [Note și sumă de control](VERSIUNE-0.66.104.md)
+
+Pentru următoarea validare sunt necesare două telefoane de test și un profil cu date sintetice. Se verifică actualizarea peste 6703, istoricul înainte și după, dovada salvării cu aplicația în fundal, apelul în curs la schimbarea rețelei, starea camerei și a microfonului, întreruperea restaurării și consumul în repaus. Nu se folosește dezinstalarea pentru a depăși o eroare de actualizare.
+
+---
+
+## Arhivă până la 0.66.103 inclusiv
 
 # Messenger · Audit local 0.66.103
 

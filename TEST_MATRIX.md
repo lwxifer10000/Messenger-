@@ -1,6 +1,59 @@
-# 0.66.104 · în lucru
+# Matrice de verificare · 0.66.104+6704
 
-Bază v0.66.103 (6d2705d), ramura audit-066104. 92 teste Flutter inițiale trecute. Fără dispozitive ADB.
+| Probă executată | Rezultat | Domeniu |
+|---|---|---|
+| flutter pub get --offline --enforce-lockfile | trecut | Dependențe locale, lockfile păstrat |
+| dart format --output=none --set-exit-if-changed . | 275 fișiere Git, 0 schimbări | Rulat și pe o copie curată a surselor Dart. În directorul de lucru comanda include și build/public103/update_test.dart, un fișier temporar anterior, neformatat și necomis. |
+| flutter analyze --no-pub și dart analyze lib test tool | fără probleme | Analiză statică |
+| flutter test --no-pub -j 3 -r expanded | 1.193/1.193 în 2 min 43 s | Teste Dart, widgeturi, modele criptografice și transporturi simulate |
+| flutter test --no-pub -j 2 -r expanded tool/*test.dart | 56/56 | Stres de istoric, video, preview și transfer simulat de 20 MiB, 641 de fragmente distincte, patru schimbări de legătură și digest verificat |
+| MESSENGER_SOAK_SECONDS=120, tool/reliability_soak_test.dart | 829 de cicluri, coadă finală goală | Două instanțe sintetice trecute alternativ prin offline, Wi-Fi și date mobile. Nu se conectează la relee publice. |
+| Istoric nativ simulat | 20.000 de rânduri, 157 cereri, vârf de 128 | În proba separată de citire integrală, variația RSS a procesului a fost 5.308.416 octeți în rularea finală. Această valoare nu estimează RAM-ul pe telefon. |
+| Fereastră cu 20.000 de mesaje criptate | 120 de salturi, cel mult 80 de rânduri în proba fără atașamente, 12 ștergeri și o redeschidere | În două rulări pe gazdă, prima afișare de date în test a necesitat 577 și 796 ms. Duratele includ indexarea. Nu s-a măsurat randarea pe Android. |
+| bash tool/verify_android.sh --check-tools | 8/8 teste Python | Gradle wrapper, JDK 21, Flutter 3.50.1, inventar, verificări APK și manifest |
+| :app:testFullReleaseUnitTest | 259/259, 46 clase, 0 omise | JVM, inclusiv restaurare, rotația copiilor, politici de actualizare și rutare |
+| :app:testFullDebugUnitTest | 259/259, 46 clase, 0 omise | Aceeași suită pe varianta Debug, executată separat de împachetare |
+| :app:lintFullRelease | 0 erori, 62 avertismente și 3 sugestii | 73 de avertismente mai puține decât 6703 |
+| :app:assembleFullRelease și :app:assembleFullDebug | APK-uri ARM64 construite | Gradle 9.5.0 în mod offline, compilare Flutter și Android din surse. Debug are 158.064.061 octeți și semnătură separată. |
+| tool/verify_debug_apk.py | trecut | Semnătură, ABI, integritate ZIP și potrivirea a 125.200.560 de octeți din kernel cu app.dill prin SHA-256 |
+| tool/verify_signed_update.py | trecut | APK semnat 6704 față de APK 6703, pachet, permisiuni, versiune, certificat, ZIP, DEX, ARM64, ELF, aliniere și digest SimpleX |
+| fullReleaseRuntimeClasspath și tool/release_inventory.py | Rezoluție reușită, inventar CycloneDX cu 313 componente | Include intrări declarate și fișiere observate. Nu este un rezultat al unei verificări CVE actualizate. |
+| adb devices | niciun dispozitiv | Instalarea, testele instrumentate și probele radio nu au fost executate. |
+
+### Reproducerea verificărilor
+
+Se folosește un mediu Android configurat conform proiectului, cu biblioteca SimpleX pregătită și verificată. Se rulează succesiv, cu spațiu liber pentru extracția bibliotecilor. Căile către APK-urile semnate și către app.dill se setează din mediul local. Varianta Release Gradle fără configurația de semnare produce APK-ul nesemnat.
+
+```sh
+export TZ=Europe/Warsaw
+bash tool/verify_android.sh --check-tools
+flutter pub get --enforce-lockfile
+dart format --output=none --set-exit-if-changed .
+flutter analyze --no-pub
+dart analyze lib test tool
+flutter test --no-pub -j 3 -r expanded
+flutter test --no-pub -j 2 -r expanded tool/*test.dart
+MESSENGER_SOAK_SECONDS=120 flutter test --no-pub tool/reliability_soak_test.dart
+(
+  cd android
+  gradle --offline :app:testFullReleaseUnitTest :app:lintFullRelease :app:assembleFullRelease -Ptarget-platform=android-arm64 -Ptarget=lib/main.dart -Ptree-shake-icons=true -Pdart-obfuscation=false
+  gradle --offline :app:testFullDebugUnitTest -Ptarget-platform=android-arm64 -Ptarget=lib/main.dart -Ptree-shake-icons=false -Pdart-obfuscation=false
+  gradle --offline :app:assembleFullDebug -Ptarget-platform=android-arm64 -Ptarget=lib/main.dart -Ptree-shake-icons=false -Pdart-obfuscation=false
+)
+python3 -B tool/verify_debug_apk.py build/app/outputs/apk/full/debug/app-full-debug.apk "$DEBUG_DILL"
+python3 -B tool/verify_signed_update.py "$APK_6703" "$APK_6704"
+```
+
+### Rămâne de verificat pe dispozitive
+
+- Actualizare pe loc, păstrarea identității, istoricului, contactelor și setărilor. Furnizori SAF reali, Keystore și întreruperea restaurării.
+- Două telefoane cu ecran blocat, Doze, procese terminate, relee SimpleX reale, schimbare IP, Wi-Fi și date mobile în ambele sensuri.
+- Apeluri cu TURN, căști, microfon dezactivat, cameră oprită, PiP și sonerie la două apeluri succesive. Cronometrarea întreruperii media.
+- Profilare de baterie, memorie și latență pe telefoane, probă peste noapte, GrapheneOS și versiunile Android 12–17. Bluetooth, LoRa și transferurile de ordinul gigaocteților nu sunt validate fizic în această rundă.
+
+---
+
+## Arhivă până la 0.66.103 inclusiv
 
 # Matrice de verificare
 

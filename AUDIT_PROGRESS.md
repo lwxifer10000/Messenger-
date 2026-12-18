@@ -1,6 +1,22 @@
-# 0.66.104 · în lucru
+# Jurnal 0.66.104 · candidat local 6704
 
-Bază v0.66.103 (6d2705d), ramura audit-066104. 92 teste Flutter inițiale trecute. Fără dispozitive ADB.
+Baza este v0.66.103, 6d2705d. Modificările sunt pe ramura audit-066104. Nu s-au publicat taguri, feed sau release.
+
+1. Pregătire în 98e8e69. Dependențe Flutter rezolvate offline, versiune 6704 și 92 de teste inițiale trecute. ADB fără dispozitiv.
+2. Actualizări și stocare în 9885e8f și d72cd10. Am separat validarea etichetei și a redirecționărilor, rotația verificată și autentificarea rândurilor restaurate. Prima compilare nativă a întâlnit un test adăugat în timpul compilării. Cu sursele complete au trecut 258 de teste JVM.
+3. Compatibilitate Android în bbe4d0b și b249423. Lint a trecut de la 135 la 111, apoi la 73 de avertismente. Au rămas active verificările de hardware și permisiuni.
+4. Livrare și apeluri în 61dc192 și c3b2959. Două eșecuri reproduse înaintea schimbărilor, apoi ambele teste și toate cele 112 teste de conectivitate selectate au trecut.
+5. Istoric și anduranță în a49608e și 092446e. Am corectat ordinea la actualizări simultane și afișarea după o citire integrală. Testul widget a reprodus lipsa mesajului p170. Testul de traduceri a semnalat cele trei chei noi. Am adăugat verificări explicite în ambele limbi. O primă execuție Flutter a fost întreruptă după stagnare. Rularea integrală, cu trei procese, a trecut 1.193/1.193. Suplimentar au trecut 56/56 probe din tool și o rulare de două minute cu date sintetice.
+6. Jurnalizarea codului de recuperare în 65de96a și simplificările Android din d9bed33 au dus suita la 259 de teste JVM trecute în fiecare variantă. Lint final are 0 erori, 62 de avertismente și 3 sugestii.
+7. Gradle Release a întâlnit un cache AOT incomplet, apoi spațiu insuficient la îmbinarea JNI. Am regenerat fișierele compilatorului, redistribuit spațiul temporar și verificat bibliotecile față de arhive. Compilarea Release a trecut. APK-ul a fost semnat local și verificat față de 6703. Am generat inventarul CycloneDX.
+8. Prima rulare JVM Debug nu a avut spațiu pentru extracția nativă. Testele au trecut după eliberarea intermediarilor Release. La împachetare, deduplicarea fizică a trei copii a produs un kernel gol. Am respins APK-ul, refăcut fișierele independente și repetat împachetarea cu spațiu suficient. Verificarea din b04735e a confirmat identitatea kernelului față de compilator. Am restaurat copiile temporare și am comparat opt extrageri din cache cu arhivele originale.
+9. Control final. Analiza Flutter și Dart este curată, fișierele Dart urmărite sunt formatate, 8/8 teste Python au trecut. Verificarea semnăturii și a conținutului a fost repetată pe ambele variante. Rezultatele și avertismentele rămase sunt în TEST_MATRIX.md și SECURITY_REPORT.md.
+
+Reluarea validării începe cu testele pe dispozitive din TEST_MATRIX.md. APK-ul Release local din VERSIUNE-0.66.104.md este singurul candidat pentru testarea actualizării peste 0.66.103.
+
+---
+
+## Arhivă până la 0.66.103 inclusiv
 
 # Jurnal de verificare înainte de publicare
 

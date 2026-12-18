@@ -1,6 +1,22 @@
-# 0.66.104 · în lucru
+# Verificări defensive · Messenger 0.66.104
 
-Bază v0.66.103 (6d2705d), ramura audit-066104. 92 teste Flutter inițiale trecute. Fără dispozitive ADB.
+## Distribuție și risc de semnare
+
+Certificatul v3 Messenger Local Test are SHA-256 `9fec8def5509917e6a1abb0a018e56691df9f3e034ae832ffd2204306fb532d6`. Același certificat a fost verificat pe 6703 și 6704. APK-ul Release nu este debuggable. Pachetul rămâne `org.meshchat.messenger`. Manifestul nu adaugă permisiuni. Testele nu au detectat integrare cu telefonia operatorului sau agenda de contacte.
+
+**SEC-01 rămâne deschis pentru producție.** Dacă o persoană obține cheia de test, comparația cu semnatarul instalat nu poate deosebi un APK semnat de acea persoană. Am păstrat cheia de semnare existentă. O migrare înaintea distribuției de producție cere autorizare, protejarea cheii de producție și testarea întregului lanț de semnare pe Android 12–17. Actualizatorul compară seturile de semnatari curenți. O rotație trebuie întâi să asigure validarea autorizată a succesiunii, păstrarea datelor și respingerea revenirii la o cheie retrasă. Nu se livrează cheia privată cu sursele.
+
+- **Actualizări.** Identitatea pachetului, certificatul, codul strict crescător, eticheta și SHA-256 sunt verificate. Verificarea feedului nu urmează redirecționări. Pentru APK se verifică fiecare destinație HTTPS și se acceptă cel mult trei salturi către gazde permise. SHA-256 publicat prin același canal nu constituie o a doua semnătură independentă. Politica mai strictă din 6704 se aplică după instalarea acestei versiuni.
+- **Persistență.** Rândurile restaurate sunt autentificate înainte de înlocuire. Un mesaj trebuie să corespundă identificatorului și indexului de conversație. Secretul de backup protejat de Keystore este pregătit înainte de comutare. La reluare, markerul SQLite decide dacă trebuie preluat. Scrierile nereușite păstrează posibilitatea reluării. Testele JVM exercită etapele, fără a înlocui probele cu un dispozitiv și un furnizor de documente real.
+- **Istoric.** Timpul și detaliile relațiilor dintre mesaje rămân în indexul temporar din proces. Nu am mutat marcajele temporale în coloane noi SQLite. Căutarea locală scanează istoricul criptat. Eliberarea referințelor nu garantează ștergerea fizică imediată a memoriei de către Dart.
+- **Rețea.** O încărcare confirmată de releu nu produce singură două bife. Reluarea apelului folosește sesiunea existentă. Protocoalele, primitivele criptografice și alegerea SimpleX ca releu de mesagerie au fost păstrate. Testele de tranziție între rețele nu măsoară expunerea IP în trafic real.
+- **Lint și dependențe.** Din 62 de avertismente, 30 privesc folosirea KTX. Au rămas și resurse neutilizate, recomandări de actualizare a dependențelor și a SDK, pictograme, spațiu de stocare, PiP și cererea de exceptare de la economisirea bateriei. Câmpul static MeshEngine este creat cu applicationContext. Profilarea pe dispozitiv rămâne necesară. Intrarea automată în PiP nu a fost forțată peste controalele de blocare. Nu s-au oprit verificări Lint. Inventarul CycloneDX descrie 313 intrări. O scanare actualizată a tuturor avizelor de securitate nu a fost efectuată în această rundă.
+
+Aceste verificări nu constituie certificare MASVS sau validare independentă a criptografiei. Riscurile rămase sunt documentate în AUDIT_FINDINGS.md și TEST_MATRIX.md.
+
+---
+
+## Arhivă până la 0.66.103 inclusiv
 
 # Securitate · verificări defensive și limite
 
