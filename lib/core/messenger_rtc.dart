@@ -10,7 +10,7 @@ class _RtcSession {
   bool resumable = false, moving = false, retrySetup = false;
   bool posted = false;
   Timer? retry;
-  int revision = 0, generation = -1;
+  int revision = 0, generation = -1, setupRequests = 0;
   Stopwatch? lastAttempt, reopened;
 
   final ready = Completer<bool>();
@@ -238,7 +238,17 @@ class SimplexCalls {
       return;
     }
     if (s.caller) {
+      // The request can be submitted to a route that dies immediately.
+      // Retry the same revision, never the invitation or the media session.
+      if (s.setupRequests >= 3) return;
+      s.setupRequests++;
       fire(_post(s.peer, {'id': s.id, 'k': 'resumeRequest', 'rev': 0}));
+      if (s.setupRequests < 3) {
+        s.retry = Timer(
+          Duration(seconds: 2 * s.setupRequests),
+          () => _retrySetup(s),
+        );
+      }
     } else {
       _replaceLink(s, 1, null);
     }

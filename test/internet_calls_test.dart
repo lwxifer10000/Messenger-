@@ -1153,6 +1153,36 @@ void main() {
       },
     );
 
+    test('lost initial ICE repair request survives a network switch', () async {
+      right.stall = true;
+      final first = left, second = right;
+      await a.core.startCall(b.id);
+      await waitFor(() => b.state.call?.status == 'ringing');
+      final id = a.state.call!.id;
+      final connected = b.core.acceptCall();
+      await waitFor(
+        () =>
+            first.started &&
+            second.started &&
+            a.state.call?.status == 'connecting',
+      );
+      await pause(250);
+      newLinks();
+      final before = x.submissions.length;
+      x.hold = true;
+      first.connection(false);
+      await waitFor(() => x.submissions.length > before);
+      x.hold = false;
+      network(a, 'wifi', 7);
+      await waitFor(() => left.opened && right.opened, 6500);
+      await connected;
+      expect(a.state.call!.id, id);
+      expect(b.state.call!.id, id);
+      expect(alerts(), 1);
+      expect(first.closed && second.closed, true);
+      a.core.hangUp();
+    });
+
     test('a failed WebRTC negotiation stops both peers', () async {
       right.reject = true;
       await a.core.startCall(b.id);
