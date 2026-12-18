@@ -1,0 +1,3 @@
+3361d2fc164e43fd8b3155b5fcf829e795d36f9ae00b2dceab0c5b10c2673f64  Messenger-v0.66.88-arm64-v8a.apk
+47a868079d8ac7f632165fd03bf766161d15a763485c0453dfadcd07fee40fb9  Messenger-0.66.88-surse.zip
+e7aa9a3b27ddf2dc29bcd4a829cbe74df9b1e52be5c8b7b05bb4e4f392f48a50  VERSIUNE-0.66.88.md
