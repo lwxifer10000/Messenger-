@@ -105,89 +105,289 @@ extension _MessageActions on ChatViewState {
     ),
   );
 
-  Widget _reactionBar(Msg m, Map<String, Msg> items, RipploColors c) {
+  Map<String, int> _counts(Iterable<Msg> items) {
     final counts = <String, int>{};
-    for (final entry in items.values) {
-      if (isPaletteEmoji(entry.text)) {
-        counts.update(entry.text!, (n) => n + 1, ifAbsent: () => 1);
+    for (final m in items) {
+      if (isPaletteEmoji(m.text)) {
+        counts.update(m.text!, (n) => n + 1, ifAbsent: () => 1);
       }
     }
+    return counts;
+  }
+
+  Widget _reactionBar(Msg m, Map<String, Msg> items, RipploColors c) {
+    final counts = _counts(items.values);
     final own = items['me'];
     final pending = own != null && own.waiting;
-    if (counts.isEmpty && !pending) return const SizedBox.shrink();
-    return GestureDetector(
-      onTap: () => _showActions(m),
+    final visible = counts.keys.take(4).toList();
+    // Always keep my reaction visible, even in a busy group.
+    if (counts.containsKey(own?.text) && !visible.contains(own?.text)) {
+      visible.last = own!.text!;
+    }
+    final extra = counts.entries
+        .where((e) => !visible.contains(e.key))
+        .fold(0, (n, e) => n + e.value);
+    final out = m.from == 'me';
+    final bar = counts.isEmpty && !pending
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(top: 3, bottom: 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (counts.isNotEmpty)
+                  Flexible(
+                    child: Pressable(
+                      key: ValueKey('reactions-${m.id}'),
+                      radius: 20,
+                      label: t('msgReactions'),
+                      onTap: () {
+                        if (m.unsent || _selected.isNotEmpty || rec) return;
+                        _actionMessage = m;
+                        _reactionFilter = null;
+                        showTool('reactionDetails');
+                      },
+                      builder: (context, pressed) => Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        alignment: out
+                            ? WrapAlignment.end
+                            : WrapAlignment.start,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (final symbol in visible)
+                            _reactionPill(
+                              symbol,
+                              counts[symbol]!,
+                              symbol == own?.text,
+                              pressed,
+                              c,
+                            ),
+                          if (extra > 0)
+                            _reactionPill(null, extra, false, pressed, c),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (pending) ...[
+                  if (counts.isNotEmpty) const SizedBox(width: 6),
+                  if (own.awaitingRelay)
+                    Semantics(
+                      label: statusLabel(own),
+                      child: Lucide(
+                        LucideIcons.historyClock,
+                        size: 16,
+                        color: c.text2,
+                      ),
+                    )
+                  else
+                    Pressable(
+                      label: '${statusLabel(own)} · ${t('retry')}',
+                      onTap: () {
+                        if (widget.live) fire(api.retry(own.id));
+                      },
+                      builder: (context, pressed) => Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Lucide(
+                          LucideIcons.refreshCw,
+                          size: 18,
+                          color: c.actionText,
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          );
+    if (MediaQuery.disableAnimationsOf(context)) return bar;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 185),
+      curve: Curves.easeOutCubic,
+      alignment: out ? Alignment.topRight : Alignment.topLeft,
+      child: bar,
+    );
+  }
+
+  // A new count or a change to my own selection replays just this emoji.
+  // Stable keys keep unrelated updates and delayed packets from restarting it.
+  Widget _reactionPill(
+    String? symbol,
+    int n,
+    bool mine,
+    bool pressed,
+    RipploColors c,
+  ) {
+    final ink = mine ? c.actionText : c.text;
+    return TweenAnimationBuilder<double>(
+      key: ValueKey((symbol, n, mine)),
+      tween: Tween(begin: .72, end: 1.0),
+      duration: motion(context, const Duration(milliseconds: 320)),
+      curve: Curves.easeOutBack,
+      builder: (context, size, child) =>
+          Transform.scale(scale: size, child: child),
       child: Container(
-        margin: const EdgeInsets.only(top: 2, bottom: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        constraints: const BoxConstraints(minHeight: 34, minWidth: 39),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
         decoration: BoxDecoration(
-          color: c.surface,
-          border: Border.all(
-            color: counts.containsKey(items['me']?.text)
-                ? c.actionText
-                : c.divider,
+          color: Color.alphaBlend(
+            c.accent.withValues(
+              alpha: pressed
+                  ? .23
+                  : mine
+                  ? .15
+                  : 0,
+            ),
+            c.surface,
           ),
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: mine ? ink.withValues(alpha: .8) : c.divider,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (counts.isNotEmpty)
-              Flexible(
-                child: Wrap(
-                  spacing: 4,
-                  runSpacing: 2,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final e in counts.entries)
-                      Row(
-                        key: ValueKey(e.key),
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          reactionIcon(e.key, 24),
-                          if (e.value > 1)
-                            Text(
-                              '${e.value}',
-                              style: rs(context, RipploText.rowHint),
-                            ),
-                        ],
-                      ),
-                  ],
-                ),
+            if (symbol != null) reactionIcon(symbol, 26),
+            if (n > 1 && symbol != null) const SizedBox(width: 4),
+            if (n > 1 || symbol == null)
+              Text(
+                symbol == null ? '+$n' : '$n',
+                style: rs(context, RipploText.labelMedium, ink),
               ),
-            if (pending) ...[
-              if (counts.isNotEmpty) const SizedBox(width: 6),
-              if (own.awaitingRelay)
-                Semantics(
-                  label: statusLabel(own),
-                  child: Lucide(
-                    LucideIcons.historyClock,
-                    size: 16,
-                    color: c.text2,
-                  ),
-                )
-              else
-                Pressable(
-                  label: '${statusLabel(own)} · ${t('retry')}',
-                  onTap: () {
-                    if (widget.live) fire(api.retry(own.id));
-                  },
-                  builder: (context, pressed) => Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 6,
-                      horizontal: 4,
-                    ),
-                    child: Lucide(
-                      LucideIcons.refreshCw,
-                      size: 18,
-                      color: c.actionText,
-                    ),
-                  ),
-                ),
-            ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _reactionDetails(Msg m) {
+    final c = context.rc;
+    final items = _reactions[m.id] ?? const <String, Msg>{};
+    final counts = _counts(items.values);
+    final own = items['me'];
+    final hasMine = isPaletteEmoji(own?.text);
+    final entries = [
+      if (hasMine) own!,
+      ...items.values.where((v) => v.from != 'me' && isPaletteEmoji(v.text)),
+    ];
+    // When the last member in a filtered category leaves, show the full list.
+    if (!counts.containsKey(_reactionFilter)) _reactionFilter = null;
+    final colors = isGroup
+        ? groupAuthorColors([
+            ?st.profile?.ripploId,
+            ...?chat?.members?.whereType<String>(),
+          ], c)
+        : const <String, Color>{};
+
+    Widget filter(String? symbol, int count) {
+      final selected = symbol == _reactionFilter;
+      final ink = selected ? c.actionText : c.text2;
+      return Pressable(
+        key: ValueKey('filter-${symbol ?? 'all'}'),
+        selected: selected,
+        radius: 24,
+        onTap: () => _editActions(() => _reactionFilter = symbol),
+        builder: (_, pressed) => Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          decoration: BoxDecoration(
+            color: selected || pressed
+                ? Color.alphaBlend(c.accent.withValues(alpha: .15), c.surface)
+                : c.surface,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: selected ? ink : c.divider),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (symbol == null)
+                Text(
+                  t('reactionAll'),
+                  style: rs(context, RipploText.labelLarge, ink),
+                )
+              else
+                reactionIcon(symbol, 26),
+              const SizedBox(width: 6),
+              Text('$count', style: rs(context, RipploText.labelLarge, ink)),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget member(Msg v) {
+      final self = v.from == 'me';
+      final canRemove = self && _mayPost;
+      final name = authorOf(v);
+      return RRow(
+        key: ValueKey(v.from),
+        onTap: canRemove ? () => fire(_react(m, v.text!)) : null,
+        children: [
+          Avatar(
+            name: self ? st.profile?.name : name,
+            photo: self ? st.profile?.avatar : st.contact(v.from)?.avatar,
+            size: 38,
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RListName(
+                  name,
+                  color: colors[self ? st.profile?.ripploId : v.from],
+                ),
+                Text(
+                  canRemove ? t('reactionRemoveHint') : timeLabel(v.ts),
+                  style: rs(context, RipploText.sub, c.text2),
+                ),
+              ],
+            ),
+          ),
+          reactionIcon(v.text!, 36),
+        ],
+      );
+    }
+
+    return RSheet(
+      label: t('msgReactions'),
+      onDismiss: _closeActions,
+      children: [
+        RActionHeader(t('msgReactions'), _closeActions, t('close')),
+        if (entries.isEmpty)
+          RSheetText(t('reactionEmpty'))
+        else ...[
+          if (counts.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    filter(null, entries.length),
+                    for (final e in counts.entries) ...[
+                      const SizedBox(width: 8),
+                      filter(e.key, e.value),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          RCard(
+            children: [
+              for (final v in entries)
+                if (_reactionFilter == null || v.text == _reactionFilter)
+                  member(v),
+            ],
+          ),
+        ],
+        if (_mayPost)
+          RBtn(
+            text: t(hasMine ? 'reactionChange' : 'reactionAdd'),
+            icon: hasMine ? LucideIcons.pencil : LucideIcons.plus,
+            onTap: () => showTool('reactionPicker'),
+          ),
+      ],
     );
   }
 

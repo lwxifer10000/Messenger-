@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/ui/shared_widgets.dart' show RSheet;
 import 'package:ripplo/core/reactions.dart';
 import 'package:ripplo/ui/components/animated_symbol.dart';
 import 'package:ripplo/ui/components/chat_tools.dart' show EmojiSheet;
@@ -12,6 +13,227 @@ import 'support/pump_screen.dart';
 
 void main() {
   setUpAll(setUpGoldens);
+
+  Msg target(Scene sc) => sc.state
+      .msgs(sc.id!)!
+      .lastWhere((m) => m.text != null && !m.unsent && m.from != 'system');
+  void react(Scene sc, Msg target, String from, int seq, String symbol) {
+    sc.state
+        .msgs(sc.id!)!
+        .add(
+          Msg(
+            sc.state.map({
+              'id': '$from-$seq',
+              'chatId': sc.id,
+              'from': from,
+              'ts': sc.nowMs + seq,
+              'text': symbol,
+              'status': from == 'me' ? 'delivered' : 'received',
+              'reaction': seq,
+              're': {'mid': target.id},
+            }),
+          ),
+        );
+  }
+
+  testWidgets('only a changed reaction replays and motion stops', (
+    tester,
+  ) async {
+    final sc = scene('chat-group');
+    final original = target(sc);
+    react(sc, original, kBobId, 1, '😂');
+    react(sc, original, 'me', 1, '❤️');
+    await pumpScreen(
+      tester,
+      ChatView(id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await tester.pumpAndSettle();
+    final bar = find.byKey(ValueKey('reactions-${original.id}'));
+    Finder motionOf(String symbol) => find.descendant(
+      of: bar,
+      matching: find.byWidgetPredicate(
+        (w) => w is EmojiMotion && w.symbol == symbol,
+      ),
+    );
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: false);
+    await tester.pumpAndSettle();
+    final heart = tester.state(motionOf('❤️'));
+    final laugh = tester.state(motionOf('😂'));
+    react(sc, original, kCarolId, 3, '😂');
+    // RipploState coalesces notifications into a microtask before the rebuild.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.descendant(of: bar, matching: find.text('2')), findsOneWidget);
+    expect(tester.state(motionOf('❤️')), same(heart));
+    final replay = tester.state(motionOf('😂'));
+    expect(replay, isNot(same(laugh)));
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pumpAndSettle();
+    react(sc, original, kCarolId, 2, '👍');
+    await tester.pumpAndSettle();
+    expect(tester.state(motionOf('😂')), same(replay));
+    expect(motionOf('👍'), findsNothing);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pumpAndSettle();
+    react(sc, original, kCarolId, 4, '❤️');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('live group details filter by author choice and keep a draft', (
+    tester,
+  ) async {
+    final sc = scene('chat-group');
+    final original = target(sc);
+    final key = GlobalKey<ChatViewState>();
+    react(sc, original, kBobId, 1, '😂');
+    react(sc, original, 'me', 1, '❤️');
+    react(sc, original, kCarolId, 1, '❤️');
+    await pumpScreen(
+      tester,
+      ChatView(key: key, id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await tester.pumpAndSettle();
+    key.currentState!.text.text = 'draft';
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('reactions-${original.id}')));
+    await tester.pumpAndSettle();
+    Finder member(String id) => find.descendant(
+      of: find.byType(RSheet),
+      matching: find.byKey(ValueKey(id)),
+    );
+    expect(member('me'), findsOneWidget);
+    expect(member(kBobId), findsOneWidget);
+    expect(member(kCarolId), findsOneWidget);
+    expect(find.text(t('reactionRemoveHint')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('filter-😂')));
+    await tester.pumpAndSettle();
+    expect(member('me'), findsNothing);
+    expect(member(kBobId), findsOneWidget);
+    expect(member(kCarolId), findsNothing);
+    react(sc, original, kBobId, 3, '✖️');
+    react(sc, original, kBobId, 2, '😂');
+    await tester.pumpAndSettle();
+    expect(member(kBobId), findsNothing);
+    expect(member(kCarolId), findsOneWidget);
+    expect(member('me'), findsOneWidget);
+    expect(find.byKey(const ValueKey('filter-😂')), findsNothing);
+    await tester.tap(find.text(t('reactionChange')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<EmojiSheet>(find.byType(EmojiSheet)).selected, '❤️');
+    expect(key.currentState!.text.text, 'draft');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('direct details support addition, removal and the empty state', (
+    tester,
+  ) async {
+    final sc = scene('chat-messages');
+    final original = target(sc);
+    react(sc, original, kBobId, 1, '😎');
+    final bar = find.byKey(ValueKey('reactions-${original.id}'));
+    await pumpScreen(
+      tester,
+      ChatView(id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.light,
+      scene: sc,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(bar);
+    await tester.pumpAndSettle();
+    expect(find.text(t('reactionAdd')), findsOneWidget);
+    react(sc, original, kBobId, 2, '✖️');
+    await tester.pumpAndSettle();
+    expect(find.text(t('reactionEmpty')), findsOneWidget);
+    expect(bar, findsNothing);
+    react(sc, original, 'me', 1, '😎');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('reactionRemoveHint')));
+    await tester.pumpAndSettle();
+    expect(find.byType(RSheet), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact reactions keep my choice visible in a narrow group', (
+    tester,
+  ) async {
+    final sc = scene('chat-group');
+    final original = target(sc);
+    for (final (i, symbol) in ['👍', '😂', '🥳', '❤️', '😎', '🦄'].indexed) {
+      react(sc, original, i == 5 ? 'me' : 'peer$i', 1, symbol);
+    }
+    await pumpScreen(
+      tester,
+      ChatView(id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    tester.view.physicalSize = const Size(640, 1420);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.35;
+    await tester.pumpAndSettle();
+    final bar = find.byKey(ValueKey('reactions-${original.id}'));
+    final icons = find.descendant(of: bar, matching: find.byType(EmojiMotion));
+    expect(icons, findsNWidgets(4));
+    expect(
+      tester.widgetList<EmojiMotion>(icons).map((w) => w.symbol),
+      contains('🦄'),
+    );
+    expect(find.descendant(of: bar, matching: find.text('+2')), findsOneWidget);
+    await tester.tap(bar);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('filter-😎')), findsOneWidget);
+    expect(find.byKey(const ValueKey('filter-❤️')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a reaction does not scroll past the message being read', (
+    tester,
+  ) async {
+    final sc = scene('chat-messages');
+    final original = target(sc);
+    final key = GlobalKey<ChatViewState>();
+    for (var i = 0; i < 32; i++) {
+      sc.state
+          .msgs(sc.id!)!
+          .add(
+            Msg(
+              sc.state.map({
+                ...original,
+                'id': 'long-$i',
+                'text': 'A message $i',
+              }),
+            ),
+          );
+    }
+    await pumpScreen(
+      tester,
+      ChatView(key: key, id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await tester.pumpAndSettle();
+    final scroll = key.currentState!.scroll;
+    expect(scroll.position.maxScrollExtent, greaterThan(200));
+    scroll.jumpTo(80);
+    await tester.pumpAndSettle();
+    react(sc, original, kBobId, 1, '😂');
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 80);
+    react(sc, original, kBobId, 2, '✖️');
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 80);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'chat menu manages reminders, pins, mute and archive without folders',
     (tester) async {

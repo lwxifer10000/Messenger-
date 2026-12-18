@@ -255,6 +255,7 @@ class ChatViewState extends State<ChatView> {
 
   Msg? replyTo;
   Msg? _actionMessage;
+  String? _reactionFilter;
   final _selected=<String>{};
   final _reactions=<String,Map<String,Msg>>{};
   void _editActions(VoidCallback change)=>setState(change);
@@ -389,7 +390,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   void showTool(String? value) {
-    if (!const {'message','reactionPicker','messageInfo','deleteMessage','forward'}.contains(value)) {
+    if (!const {'message','reactionDetails','reactionPicker','messageInfo','deleteMessage','forward'}.contains(value)) {
       _actionMessage = null;
     }
     if (value == 'search') query = '';
@@ -458,7 +459,11 @@ class ChatViewState extends State<ChatView> {
   Timer? tick;
   StreamSubscription<Amplitude>? amp;
 
-  int lastLen = 0;
+  // Incoming reactions are metadata. Updating a bubble must not jump away
+  // from a message being read further up the history.
+  String? _lastMessage;
+  String? get _latestMessageId =>
+      msgs.reversed.where((m) => !_isReaction(m)).firstOrNull?.id;
   int lastTypers = 0;
 
   String get id => widget.id;
@@ -500,7 +505,7 @@ class ChatViewState extends State<ChatView> {
     text.addListener(_onText);
     st.addListener(_onState);
     locale.addListener(_onState);
-    lastLen = msgs.length;
+    _lastMessage = _latestMessageId;
     lastTypers = typers.length;
     _toBottom();
     if (widget.live) {
@@ -603,10 +608,10 @@ class ChatViewState extends State<ChatView> {
       lastCallOffer = info.id;
       offerCallRoutes(info['simplexCall'] == true ? 'callDirectFailed' : 'call_${info.reason}');
     }
-    final n = msgs.length;
+    final latest = _latestMessageId;
     final k = typers.length;
-    if (n != lastLen) {
-      lastLen = n;
+    if (latest != _lastMessage) {
+      _lastMessage = latest;
       _toBottom();
     }
     if (k != lastTypers) {
@@ -1584,13 +1589,15 @@ class ChatViewState extends State<ChatView> {
     // Make space for the actions on short landscape screens. Return to the
     // normal composer (including any pending attachments) before sending.
     final shortPanel = choosingAttachment && MediaQuery.sizeOf(context).height < 500;
+    // Build the message list and any open reaction sheet from one snapshot.
+    final visible = _visibleMessages();
     final page = RPage(
       full: true,
       children: [
         if (_selected.isEmpty) _header(context, c) else _selectionBar(),
         if (_pin case final item?) _pinnedBar(item),
         if (banner != null) _banner(context, c, banner!),
-        Expanded(child: _log(context, c)),
+        Expanded(child: _log(context, c, visible)),
         if (widget.live && Platform.isAndroid && !isGroup)
           DirectFileBar(api.core.documents, id, canAutoReceive: () =>
               mounted && _historyReady && _canRead && !mediaLocked &&
@@ -1620,6 +1627,7 @@ class ChatViewState extends State<ChatView> {
         page,
         if (tool == 'message') _actionOverlay(),
         if (tool == 'forward') _forwardSheet(),
+        if (tool == 'reactionDetails') _reactionDetails(_actionMessage!),
         if (tool == 'messageInfo' || tool == 'reactionPicker' || tool=='deleteMessage') _detailSheet(),
         if (viewer case final m?)
           ChatMediaViewer(
@@ -1984,10 +1992,9 @@ class ChatViewState extends State<ChatView> {
     ),
   );
 
-  Widget _log(BuildContext context, RipploColors c) {
+  Widget _log(BuildContext context, RipploColors c, List<Msg> list) {
     return LayoutBuilder(
       builder: (context, bc) {
-        final list = _visibleMessages();
         final colors = isGroup ? groupAuthorColors([
           ?st.profile?.ripploId,
           ...?chat?.members?.whereType<String>(),

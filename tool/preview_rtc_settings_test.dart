@@ -86,6 +86,7 @@ void main() {
     'symbols',
     'groupEmoji',
     'groupReactions',
+    'reactionDetails',
     'pendingReactions',
     'emojiMenu',
     'reactionMenu',
@@ -131,7 +132,7 @@ void main() {
         'chatMenu' => 'chats-list',
         'characters' => 'settings-top',
         'symbols' || 'emojiMenu' || 'reactionMenu' => 'chat-messages',
-        'groupEmoji' || 'groupReactions' => 'chat-group',
+        'groupEmoji' || 'groupReactions' || 'reactionDetails' => 'chat-group',
         'emoji' => 'chat-messages',
         'actions' => 'chat-messages',
         'webrtc' => 'contact-verified',
@@ -181,16 +182,30 @@ void main() {
       if (page == 'symbols' || page == 'emojiMenu' || page == 'reactionMenu') {
         symbolScene(sc);
       }
-      if (page == 'groupReactions' || page == 'groupEmoji') {
+      final reactions = page == 'groupReactions' || page == 'reactionDetails';
+      if (reactions || page == 'groupEmoji') {
         groupSymbols(sc);
         state.chats.firstWhere((c) => c.id == sc.id).name = 'Prietenii mei';
-        if (page == 'groupReactions') {
+        if (reactions) {
+          state.profile?.avatar = await tester.runAsync(
+            () => const Portrait(27).avatar(),
+          );
+          for (final (id, name, portrait) in [
+            (kBobId, 'Mara', 24),
+            (kCarolId, 'Alex', 7),
+          ]) {
+            state.contact(id)!.name = name;
+            state.contact(id)!.avatar = await tester.runAsync(
+              () => Portrait(portrait).avatar(),
+            );
+          }
           final msgs = state.msgs(sc.id!)!;
           msgs.first.text = 'Cine vine la plimbare?';
           msgs.last.text = 'Ne vedem în parc la 17:30!';
           for (final (i, who, symbol) in [
             (0, 'me', '👍'),
             (0, kCarolId, '👍'),
+            (1, 'me', '❤️'),
             (1, kBobId, '❤️'),
             (1, kCarolId, '🥳'),
           ]) {
@@ -344,6 +359,7 @@ void main() {
         'symbols' ||
         'groupEmoji' ||
         'groupReactions' ||
+        'reactionDetails' ||
         'emojiMenu' ||
         'reactionMenu' ||
         'actions' ||
@@ -530,6 +546,49 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(t('chatArchive')), findsOneWidget);
       }
+      if (page == 'reactionDetails') {
+        final bar = find.byKey(const ValueKey('reactions-symbol-1'));
+        final frames = Platform.environment['MESSENGER_REACTION_FRAMES'];
+        if (frames != null) {
+          final rows = state.msgs(sc.id!)!;
+          final changes = rows
+              .where((m) => m.re?['mid'] == 'symbol-1')
+              .toList();
+          rows.removeWhere((m) => changes.contains(m));
+          await tester.pumpAndSettle();
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(disableAnimations: false);
+          await tester.pumpAndSettle();
+          for (var i = 0; i < 144; i++) {
+            if (i == 6) rows.add(changes[0]);
+            if (i == 33) rows.add(changes[1]);
+            if (i == 58) rows.add(changes[2]);
+            if (i == 86) await tester.tap(bar);
+            if (i == 123) {
+              await tester.tap(find.byKey(const ValueKey('filter-❤️')));
+            }
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.runAsync(() async {
+              final boundary =
+                  key.currentContext!.findRenderObject()!
+                      as RenderRepaintBoundary;
+              final frame = await boundary.toImage();
+              final bytes = await frame.toByteData(
+                format: graphics.ImageByteFormat.png,
+              );
+              File(
+                '$frames/$i.png',
+              ).writeAsBytesSync(bytes!.buffer.asUint8List());
+              frame.dispose();
+            });
+          }
+          await tester.tap(find.byKey(const ValueKey('filter-all')));
+        } else {
+          await tester.tap(bar);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text(t('reactionChange')), findsOneWidget);
+      }
       if (page == 'emojiMenu' || page == 'reactionMenu') {
         await tester.longPress(
           find.byKey(chatKey.currentState!.keys['symbol-1']!),
@@ -618,7 +677,7 @@ void main() {
         );
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.89-$page.png',
+          'docs/messenger-0.66.90-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });
