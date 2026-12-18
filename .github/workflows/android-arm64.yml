@@ -1,0 +1,45 @@
+name: Messenger Android ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'build/messenger-*'
+
+# Read-only verification. Distribution and signing stay separate.
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TZ: Europe/Warsaw
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+      - name: Check toolchain and prepare verified SimpleX library
+        run: |
+          bash tool/verify_android.sh --check-tools
+          flutter pub get --enforce-lockfile
+          bash tool/simplex/android.sh
+      - name: Compile full Release for ARM64 without signing credentials
+        run: |
+          flutter build apk --release --flavor full --target-platform android-arm64 --no-pub
+          apk=build/app/outputs/flutter-apk/app-full-release.apk
+          test -s "$apk"
+          manifest=build/app/intermediates/packaged_manifests/fullRelease/processFullReleaseManifestForPackage/AndroidManifest.xml
+          python3 tool/check_no_telephony.py "$manifest" "$apk"
+          sha256sum "$apk"
+      - name: JVM release tests
+        working-directory: android
+        run: ./gradlew --no-daemon -Ptarget-platform=android-arm64 :app:testFullReleaseUnitTest
