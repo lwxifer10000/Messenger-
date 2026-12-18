@@ -20,6 +20,7 @@ class MobileFallback {
   final _lastProbe = <String, int>{};
   final _readyReply = <String, int>{};
   Timer? _timer;
+  int _interval = 0;
   StreamSubscription<void>? _receiver;
   bool _notified = false, _receiverFailed = false;
   bool _enabled = false, _polling = false, _closed = false;
@@ -412,18 +413,37 @@ class MobileFallback {
   }
 
   void _watch() {
+    _scheduleMaintenance();
+    _core.state.touch();
+  }
+
+  void _scheduleMaintenance() {
+    if (!_allowed) {
+      _timer?.cancel();
+      return;
+    }
+    // A native activity notification still wakes sync immediately. Idle
+    // maintenance need not wake up twice just to skip the inbox check.
+    final idle =
+        _receiver != null &&
+        _receipts.isEmpty &&
+        _core.state.outbox.isEmpty &&
+        _invites.isEmpty &&
+        _retryReply.isEmpty;
+    final interval = _background
+        ? _core.tm('smpBackground') * (idle ? 2 : 1)
+        : _receiver == null
+        ? _core.tm('smpPoll')
+        : idle
+        ? 2000
+        : 1000;
+    if (_timer?.isActive == true && _interval == interval) return;
     _timer?.cancel();
+    _interval = interval;
     _timer = Timer.periodic(
-      Duration(
-        milliseconds: _background
-            ? _core.tm('smpBackground')
-            : _receiver == null
-            ? _core.tm('smpPoll')
-            : 1000,
-      ),
+      Duration(milliseconds: interval),
       (_) => fire(sync()),
     );
-    _core.state.touch();
   }
 
   Future<void> disable() async {
@@ -525,6 +545,7 @@ class MobileFallback {
     );
     _latency.clear();
     _samples.clear();
+    _scheduleMaintenance();
     _lastSync = 0;
     _core.state.touch();
     if (!_allowed) {
@@ -594,8 +615,27 @@ class MobileFallback {
           (_receiver == null && await engine.changed()) || _notified;
       _notified = false;
       if (!current() || offline) return;
-      _flushReceipts();
       final time = now();
+      if (time < _lastSync || time < _lastReview || time < _lastInbox) {
+        // Relative retry deadlines must not freeze when wall time rolls back.
+        _lastReconnect = 0;
+        _lastProbe.clear();
+        _penaltyUntil.clear();
+        _askedReceipt.updateAll(
+          (_, r) => (
+            tries: r.tries,
+            next: min(r.next, time + _core.tm('smpReceiptCheck')),
+          ),
+        );
+        _localChecks.updateAll(
+          (_, r) => (tries: r.tries, next: min(r.next, time + 5000)),
+        );
+        for (final r in _receipts.values) {
+          r.next = min(r.next, time + 500);
+          r.sent = min(r.sent, time);
+        }
+      }
+      _flushReceipts();
       final sweep =
           _lastSync == 0 ||
           time < _lastSync ||
@@ -605,7 +645,8 @@ class MobileFallback {
       final probe =
           sweep || time < _lastProbeScan || time - _lastProbeScan >= 2000;
       final review =
-          time - _lastReview >= 1000 && _core.state.outbox.isNotEmpty;
+          (time < _lastReview || time - _lastReview >= 1000) &&
+          _core.state.outbox.isNotEmpty;
       if (_core.state.outbox.isEmpty) {
         _askedReceipt.clear();
         _localChecks.clear();
@@ -810,6 +851,7 @@ class MobileFallback {
       }
     } finally {
       _polling = false;
+      _scheduleMaintenance();
       if (_allowed && (_epoch != epoch || (_notified && !failed))) {
         fire(sync());
       }
@@ -904,7 +946,7 @@ class MobileFallback {
     // Zero denotes a verified upload. Older Messenger versions only saved
     // the enqueue time, which is not evidence that the broker got the item.
     final submitted = _value(m, 'smpItems', id) == 0;
-    return age >= 0 && age < (submitted ? 3600000 : _core.tm('smpRetry'));
+    return age < (submitted ? 3600000 : _core.tm('smpRetry'));
   }
 
   // Check only unresolved uploads for this peer. A SimpleX sndRcvd is still
@@ -919,8 +961,24 @@ class MobileFallback {
     var retry = false;
     for (final m in _core.state.outbox.values.toList()) {
       if (!available(id)) break;
-      final at = _value(m, 'smpAt', id);
+      var at = _value(m, 'smpAt', id);
       final item = _value(m, 'smpItems', id);
+      if (at != null &&
+          at > time &&
+          at > now() &&
+          !m.unsent &&
+          (m.undelivered?.contains(id) ?? false)) {
+        // Rebase persisted timestamps once, also after a process restart.
+        // Keep the original encrypted upload and request proof of storage.
+        at = time;
+        (m['smpAt'] as Map)[id] = time;
+        await _core.persistMsg(m);
+        if (!available(id) ||
+            m.unsent ||
+            _value(m, 'smpItems', id) != item ||
+            !(m.undelivered?.contains(id) ?? false))
+          continue;
+      }
       if (item == 0 && at != null && time - at >= 1500) {
         _probeLocal(id, m);
       }
@@ -1237,7 +1295,10 @@ class MobileFallback {
       if (!current()) return;
       if (status == 'sndSent' || status == 'sndRcvd') {
         await _core.db.del('kv', '$_receiptRoot/$id/$mid');
-        if (identical(_receipts[k], r)) _receipts.remove(k);
+        if (identical(_receipts[k], r)) {
+          _receipts.remove(k);
+          if (_receipts.isNotEmpty) scheduleMicrotask(_flushReceipts);
+        }
         return;
       }
       if (!status.startsWith('sndError') &&

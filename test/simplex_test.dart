@@ -1205,6 +1205,38 @@ void main() {
     return (a, b);
   }
 
+  test(
+    'clock rollback rechecks a submitted message without replaying text',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      final (a, b) = await cellular(x, y);
+      a.core.timing['smpReceiptCheck'] = 550;
+      y.hold = true;
+      final m = await a.core.sendText(b.id, 'clock rollback');
+      await waitFor(
+        () =>
+            y.submissions.containsValue('sndSent') &&
+            (m['smpItems'] as Map?)?[b.id] == 0,
+      );
+      expect(m.status, isNot('delivered'));
+      y.hold = false;
+      final previous = clock.now;
+      try {
+        clock.now = () => previous() - 3600000;
+        expect(a.core.mobile.pending(m, b.id), isTrue);
+        await waitFor(() => m.status == 'delivered', 4500);
+        expect(y.frames, hasLength(2));
+        expect(
+          b.state.msgs(a.id)!.where((row) => row.text == m.text),
+          hasLength(1),
+        );
+        expect(await a.core.db.isQueued(m.id), isFalse);
+      } finally {
+        clock.now = previous;
+      }
+    },
+  );
+
   for (final saved in [true, false]) {
     test(
       'direct receipt requires a saved SMP message (saved=$saved)',
