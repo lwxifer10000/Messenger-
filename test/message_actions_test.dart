@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/ui/ui_request_state.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/shared_widgets.dart' show RSheet;
@@ -35,6 +37,92 @@ void main() {
           ),
         );
   }
+
+  Future<Msg> openTextMenu(WidgetTester tester, Scene sc) async {
+    final key = GlobalKey<ChatViewState>();
+    await pumpScreen(
+      tester,
+      ChatView(key: key, id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await tester.pumpAndSettle();
+    final chat = key.currentState!;
+    final item = chat.msgs.lastWhere(
+      (m) => m.from != 'system' && (m.text ?? '').isNotEmpty && m.att == null,
+    );
+    final row = find.byKey(chat.keys[item.id]!);
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.longPress(row);
+    await tester.pumpAndSettle();
+    return item;
+  }
+
+  testWidgets('forward sheet excludes untrusted and read-only destinations', (
+    tester,
+  ) async {
+    final sc = scene('chat-messages');
+    addTearDown(ui.reset);
+    for (final name in ['Eligible', 'Pending', 'Conflict', 'Announcements']) {
+      final group = name == 'Announcements';
+      if (!group) {
+        sc.state.contacts[name] = {
+          'id': name,
+          'name': name,
+          if (name == 'Pending') 'request': 'incoming',
+          if (name == 'Conflict') 'conflict': true,
+        };
+      }
+      sc.state.chats.add(
+        Chat(
+          sc.state.map({
+            'id': name,
+            'name': name,
+            'type': group ? 'group' : 'direct',
+            if (group) ...{'owner': 'someoneElse', 'announcements': true},
+          }),
+        ),
+      );
+    }
+    await openTextMenu(tester, sc);
+    await tester.tap(find.text(t('msgForward')));
+    await tester.pumpAndSettle();
+    expect(find.text('Eligible'), findsOneWidget);
+    for (final name in ['Pending', 'Conflict', 'Announcements']) {
+      expect(find.text(name), findsNothing);
+    }
+    expect(ui.confirm, isNull);
+    await tester.tap(find.text('Eligible'));
+    await tester.pumpAndSettle();
+    expect(ui.confirm!.text, contains('Eligible'));
+    ui.closeTop();
+    expect(ui.confirm, isNull);
+  });
+
+  testWidgets(
+    'copy from chat delegates only message text and reports refusal',
+    (tester) async {
+      const channel = MethodChannel('ripplo/mesh', JSONMethodCodec());
+      final calls = <MethodCall>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        throw PlatformException(code: 'clipboard_unavailable');
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        ui.reset();
+      });
+      final message = await openTextMenu(tester, scene('chat-messages'));
+      await tester.tap(find.text(t('copyPoint')));
+      await tester.pumpAndSettle();
+      expect(calls.single.method, 'copySensitive');
+      expect(calls.single.arguments, {'text': message.text});
+      expect(ui.toastText, t('msgActionError'));
+      await tester.pump(UiState.toastDuration);
+    },
+  );
 
   testWidgets('a legacy reply cannot display an invented quote or location', (
     tester,
