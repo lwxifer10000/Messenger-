@@ -1,15 +1,19 @@
 // Renders the real Flutter screens with fictional data, without any network.
+import 'package:ripplo/mesh/meshtastic.dart';
 import 'dart:io';
+import 'package:flutter/services.dart' show FontLoader, ByteData;
 import 'dart:math' show Random;
 import '../test/crypto_test.dart' show makeLink;
-import 'package:ripplo/crypto/contact_card_codec.dart' show shareInviteLink;
+import 'package:ripplo/crypto/contact_card_codec.dart'
+    show checkCard, encodeRemoteInvite;
 import 'dart:ui' as ui;
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary, OffsetLayer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/translations.dart' show setLocale, t;
 import 'package:ripplo/ui/components/rtc_settings.dart';
 import 'package:ripplo/ui/components/add_contact_sheet.dart';
+import 'package:ripplo/ui/views/conversation_view.dart';
 import 'package:ripplo/ui/views/contact_profile_view.dart';
 import 'package:ripplo/ui/theme.dart';
 import 'package:ripplo/simplex/rtc.dart';
@@ -34,14 +38,37 @@ class _Station extends MeshBridge {
   );
   @override
   Future<LoraInfo> loraInfo() async => LoraInfo.empty;
+  @override
+  Future<RadioSnapshot?> radioAtlas() async => null;
+  @override
+  Future<Map<String, Object?>> radioArchive([int? node]) async => {'items': []};
+  @override
+  Future<Map<String, Object?>> radioAlerts([
+    Map<String, Object?>? policy,
+  ]) async => {'mode': 'off', 'start': 1200, 'end': 480};
 }
 
 void main() {
   setUpAll(setUpGoldens);
   setUpAll(loadRadioTestFont);
+  setUpAll(() async {
+    final emoji = File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf');
+    if (emoji.existsSync()) {
+      await (FontLoader('Noto Color Emoji')..addFont(
+            Future.value(ByteData.sublistView(emoji.readAsBytesSync())),
+          ))
+          .load();
+    }
+  });
   for (final page in [
     'webrtc',
     'network',
+    'actions',
+    'chatMenu',
+    'raTitle',
+    'radioHealth',
+    'archiveTitle',
+    'atlasTitle',
     'appearance',
     'invite',
     'paste',
@@ -49,6 +76,8 @@ void main() {
   ]) {
     testWidgets('Romanian Messenger $page', (tester) async {
       final sc = scene(switch (page) {
+        'chatMenu' => 'chats-list',
+        'actions' => 'chat-messages',
         'webrtc' => 'contact-verified',
         'invite' || 'paste' => 'addcontact-code',
         _ => 'settings-network',
@@ -61,12 +90,20 @@ void main() {
       final key = GlobalKey();
       final controller = ScrollController();
       addTearDown(controller.dispose);
-      final appearance = ThemeController(
-        mode: 'amoled',
-        accent: '#ea6a5f',
-        textPercent: page == 'appearance' ? 125 : 100,
-      );
+      final appearance = ThemeController(mode: 'amoled', accent: '#ea6a5f');
+      final chatKey = GlobalKey<ChatViewState>();
+      if (page == 'chatMenu') {
+        state.chats.first['pinned'] = true;
+        state.chats[1].unread = 0;
+      }
       final screen = switch (page) {
+        'chatMenu' => chatsScreen(sc),
+        'actions' => ChatView(
+          key: chatKey,
+          id: sc.id!,
+          state: state,
+          live: false,
+        ),
         'webrtc' => Stack(
           fit: StackFit.expand,
           children: [
@@ -105,21 +142,29 @@ void main() {
         scene: sc,
         amoled: true,
         accent: '#ea6a5f',
-        wrap: (child) => RepaintBoundary(
-          key: key,
-          child: Builder(
-            builder: (ctx) => MediaQuery(
-              data: MediaQuery.of(ctx).copyWith(
-                textScaler: appearance.readingScaler(
-                  MediaQuery.textScalerOf(ctx),
-                ),
-              ),
-              child: child,
-            ),
-          ),
-        ),
+        wrap: (child) => RepaintBoundary(key: key, child: child),
       );
       await tester.pumpAndSettle();
+      if (page == 'chatMenu') {
+        await tester.longPress(find.text(state.chats[1].name).first);
+        await tester.pumpAndSettle();
+        expect(find.text(t('chatFolder')), findsOneWidget);
+      }
+      if (page == 'actions') {
+        final m = state
+            .msgs(sc.id!)!
+            .lastWhere(
+              (m) => m.from == 'me' && m.text != null && m.att == null,
+            );
+        m.text = 'Ne vedem mâine la ora zece în fața bibliotecii?';
+        await tester.pumpAndSettle();
+        final message = find.byKey(chatKey.currentState!.keys[m.id]!);
+        await tester.ensureVisible(message);
+        await tester.pumpAndSettle();
+        await tester.longPress(message);
+        await tester.pumpAndSettle();
+        expect(find.text(t('msgReply')), findsOneWidget);
+      }
       if (page == 'paste') {
         await tester.tap(find.text(t('pasteLink')));
         await tester.pumpAndSettle();
@@ -128,26 +173,52 @@ void main() {
             of: find.byType(AddContactSheet),
             matching: find.byType(TextField),
           ),
-          shareInviteLink(makeLink('Mara', Random(167)).link),
+          encodeRemoteInvite(
+            checkCard(makeLink('Mara', Random(167)).card),
+            'simplex:/invitation#preview',
+          ),
         );
         await tester.pumpAndSettle();
       }
-      if (page == 'network' || page == 'appearance') {
+      final detail = [
+        'raTitle',
+        'radioHealth',
+        'archiveTitle',
+        'atlasTitle',
+      ].contains(page);
+      if (detail || page == 'network' || page == 'appearance') {
         controller.jumpTo(
-          tester.getTopLeft(find.text(t(page).toUpperCase())).dy - 44,
+          tester
+                  .getTopLeft(
+                    find.text(t(detail ? 'network' : page).toUpperCase()),
+                  )
+                  .dy -
+              44,
         );
+        await tester.pumpAndSettle();
+      }
+      if (detail) {
+        await tester.ensureVisible(find.text(t(page)));
+        await tester.tap(find.text(t(page)));
         await tester.pumpAndSettle();
       }
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.takeException(), isNull);
       await tester.runAsync(() async {
-        final view =
-            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-        final image = await view.toImage(pixelRatio: 1.5);
+        final image = detail || page == 'chatMenu'
+            ? await (tester.binding.renderViews.first.debugLayer!
+                      as OffsetLayer)
+                  .toImage(
+                    Offset.zero & tester.view.physicalSize,
+                    pixelRatio: .75,
+                  )
+            : await (key.currentContext!.findRenderObject()!
+                      as RenderRepaintBoundary)
+                  .toImage(pixelRatio: 1.5);
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.79-$page.png',
+          'docs/messenger-0.66.80-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

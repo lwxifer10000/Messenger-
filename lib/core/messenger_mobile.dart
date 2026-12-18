@@ -11,6 +11,8 @@ class MobileFallback {
   final _loaded = <String>{};
   final _slots = <String, int>{};
   final _ready = <String, int>{};
+  final _invites = <int, Map<String, dynamic>>{};
+  final _retryJoin = <int,int>{};
   final _busy = <String>{};
   final _lastProbe = <String, int>{};
   final _readyReply = <String, int>{};
@@ -58,6 +60,9 @@ class MobileFallback {
     _lastSync = _lastProbeScan = 0;
     _core.state.touch();
     if (!use) {
+      for(final entry in _invites.entries.toList()) {
+        if(entry.value['peer']==id) await _discardInvite(entry.key);
+      }
       _core.rtc._cancel(id);
       _askedReceipt.removeWhere((k, _) => k.$1 == id);
       await _dropReceipts(id);
@@ -272,6 +277,8 @@ class MobileFallback {
 
   bool get enabled => _enabled;
   bool get supported => _open != null;
+  Future<String> createInvite() => _createInvite();
+  bool joining(String id) => enabled && _joining(id);
   int get count => _ready.keys.where(selected).length;
   bool get _allowed =>
       enabled &&
@@ -310,7 +317,7 @@ class MobileFallback {
   Future<SxPolicy> policy() async => (await _engine()).prepare();
 
   // A contact-level opt-in must never enroll unrelated contacts.
-  Future<void> enable(SxPolicy policy, {String? only}) async {
+  Future<void> enable(SxPolicy policy, {String? only, bool invitation = false}) async {
     if (only != null && _core.contactOf(only) == null) {
       throw StateError('contact');
     }
@@ -319,7 +326,7 @@ class MobileFallback {
     if (engine.name == null) await engine.create('M${hex(random(8))}');
     await engine.accept(policy);
     if (_closed) return;
-    await _saveSelection(only == null, {?only});
+    await _saveSelection(only == null && !invitation, {?only});
     _enabled = true;
     _epoch++;
     _watch();
@@ -347,6 +354,7 @@ class MobileFallback {
       }
       // Version 0.66.38 saved true for all contacts.
       _enabled = true;
+      await _restoreInvites();
       await _restoreReceipts(false);
       _watch();
       fire(sync());
@@ -408,6 +416,9 @@ class MobileFallback {
     _core.rtc._cancel();
     _enabled = false;
     _timer?.cancel();
+    for(final conn in _invites.keys.toList()) {
+      await _discardInvite(conn);
+    }
     await _dropReceipts();
     _askedReceipt.clear();
     _ready.clear();
@@ -448,6 +459,9 @@ class MobileFallback {
     _ready.remove(id);
     _askedReceipt.removeWhere((k, _) => k.$1 == id);
     await _dropReceipts(id);
+    for(final entry in _invites.entries.toList()) {
+      if(entry.value['peer']==id) await _discardInvite(entry.key);
+    }
     _slots.remove(id);
     _spares.remove(id);
     _lanes.remove(id);
@@ -591,7 +605,7 @@ class MobileFallback {
         // Only one endpoint asks for a channel. Neither endpoint has to
         // display, paste or scan a SimpleX invitation.
         if (!_slots.containsKey(id) &&
-            _core._direct(id) &&
+            !_joining(id) && _core._direct(id) &&
             (!_lastProbe.containsKey(id) || time - _lastProbe[id]! >= 30000)) {
           _lastProbe[id] = time;
           fire(
@@ -609,12 +623,14 @@ class MobileFallback {
           _background &&
           _receiver != null &&
           (time < _lastInbox || time - _lastInbox >= 4000);
-      if (!current() || !(changed || sweep || review || checkInbox)) return;
+      if (!current() || !(changed || sweep || review || checkInbox || (probe && _invites.isNotEmpty))) return;
       _lastInbox = time;
       if (sweep) _lastSync = time;
       final peers = await engine.contacts();
       if (!current()) return;
       final links = {for (final p in peers) p.connection: p};
+      await _processInvites(engine, links,current);
+      if(!current()) return;
       for (final entry in _slots.entries.toList()) {
         final id = entry.key;
         final queued = [entry.value, ...?_spares[id]?.values];
@@ -657,6 +673,17 @@ class MobileFallback {
           for (final packet in page.frames) {
             if (!available(id)) break;
             try {
+              if (packet.startsWith('A1.')) continue;
+              if (packet.startsWith('J1.')) {
+                // A lost confirmation can be replayed only to the same
+                // authenticated peer for the original, identical request.
+                if (row['reply'] is String && row['requestHash']==_hashJoin(packet) &&
+                    (row['until'] as int)>now() && (row['confirmedAt']??0)+5000<=now()) {
+                  await engine.send(peer.id,row['reply'] as String);
+                  row['confirmedAt']=now();
+                }
+                continue;
+              }
               SxFile? xfile;
               var payload = packet;
               if (packet.startsWith('X1.')) {
@@ -688,6 +715,7 @@ class MobileFallback {
                   row['latest'] != peer.latest ||
                   row['offer'] != null)) {
             await _core.db.put('kv', key, {
+              if (row['reply']!=null && (row['until'] as int)>now()) ...row,
               'conn': slot,
               'cursor': page.cursor,
               'latest': peer.latest,
@@ -734,7 +762,7 @@ class MobileFallback {
     if (!_allowed ||
         offline ||
         !_known(id) ||
-        msg['v'] != 1 ||
+        msg['v'] != 1 || _joining(id) ||
         !_busy.add(id)) {
       return;
     }

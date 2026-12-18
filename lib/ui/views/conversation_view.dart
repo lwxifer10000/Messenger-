@@ -41,6 +41,9 @@ import '../../util/js_compat.dart' as js;
 import '../../util/coded_link_check.dart';
 import '../../util/image_compression.dart';
 
+import '../../core/reactions.dart' show quickReactions,clearReaction;
+part 'message_actions.dart';
+
 const TextLeadingDistribution _even = TextLeadingDistribution.even;
 const int _maxStaged = 10;
 const int _waveBars = 40;
@@ -250,6 +253,10 @@ class ChatViewState extends State<ChatView> {
   final ImagePicker picker = ImagePicker();
 
   Msg? replyTo;
+  Msg? _actionMessage;
+  final _selected=<String>{};
+  final _reactions=<String,Map<String,Msg>>{};
+  void _editActions(VoidCallback change)=>setState(change);
   List<StagedMedia> staged = [];
   Msg? viewer;
   String? tool;
@@ -407,11 +414,13 @@ class ChatViewState extends State<ChatView> {
     if (choosingAttachment) setState(() => choosingAttachment = false);
   }
 
-  bool get _hasOverlay => tool != null || choosingAttachment || rec;
+  bool get _hasOverlay => _selected.isNotEmpty || tool != null || choosingAttachment || rec;
 
   void _dismissComposer() {
     if (tool != null) {
       showTool(null);
+    } else if (_selected.isNotEmpty) {
+      setState(_selected.clear);
     } else if (rec) {
       fire(stopRec(true));
     } else {
@@ -515,6 +524,13 @@ class ChatViewState extends State<ChatView> {
   void _refreshVisibility() {
     if (widget.lock?.locked == true) {
       _interruptVoice();
+      if(mounted && (_actionMessage!=null || _selected.isNotEmpty)) {
+        setState((){
+          _actionMessage=null;
+          _selected.clear();
+          tool=null;
+        });
+      }
       if (_voice != null || audio != null) fire(stopAudio());
       if (mounted && viewer != null) setState(() => viewer = null);
     }
@@ -559,6 +575,11 @@ class ChatViewState extends State<ChatView> {
   }
 
   void _onState() {
+    if(_selected.isNotEmpty) _selected.retainAll(msgs.map((m)=>m.id));
+    if(_actionMessage!=null && (_actionMessage?.unsent!=false || !msgs.contains(_actionMessage))) {
+      tool=null;
+      _actionMessage=null;
+    }
     if (!mounted) return;
     if (viewer case final m? when m.unsent || m.att == null) viewer = null;
     if (st.call != null || st.lockedCall) _interruptVoice();
@@ -720,6 +741,7 @@ class ChatViewState extends State<ChatView> {
       return out.join(' + ');
     }
     if (widget.live && Platform.isAndroid && c != null) {
+      if (api.core.mobile.joining(c.id)) return t('joiningSimplex');
       if (api.core.rtc.available(c.id)) return t('rtcEnabled');
     }
     if (c != null && c.loraAt > 0 && js.now() - c.loraAt < 30 * 60000) {
@@ -1186,13 +1208,13 @@ class ChatViewState extends State<ChatView> {
     final onBubble =
         box is RenderBox &&
         box.paintBounds.contains(box.globalToLocal(e.position));
-    if (m.from == 'me' && onBubble) {
+    if (onBubble && !rec && _selected.isEmpty) {
       d.press = Timer(const Duration(milliseconds: 550), () {
         if (identical(drag, d) && !d.locked) {
           swiped = true;
           drag = null;
           HapticFeedback.mediumImpact();
-          confirmUnsend(m);
+          _showActions(m);
         }
       });
     }
@@ -1564,7 +1586,8 @@ class ChatViewState extends State<ChatView> {
     final page = RPage(
       full: true,
       children: [
-        _header(context, c),
+        if (_selected.isEmpty) _header(context, c) else _selectionBar(),
+        if (_pin case final item?) _pinnedBar(item),
         if (banner != null) _banner(context, c, banner!),
         Expanded(child: _log(context, c)),
         if (widget.live && Platform.isAndroid && !isGroup)
@@ -1575,7 +1598,9 @@ class ChatViewState extends State<ChatView> {
           Padding(padding:const EdgeInsets.all(8),child:Text(t('xftpPreparing'))),
         if (!shortPanel && replyTo != null) _replyBar(context, c),
         if (!shortPanel && staged.isNotEmpty) _stagedRow(context, c),
-        if (isGroup &&
+        if (_selected.isNotEmpty)
+          const SafeArea(top:false,child:SizedBox(height:8))
+        else if (isGroup &&
             chat?['announcements'] == true &&
             chat?['owner'] != st.profile?.ripploId)
           SafeArea(top: false, child: RSection(t('ownerPosts')))
@@ -1592,6 +1617,9 @@ class ChatViewState extends State<ChatView> {
       fit: StackFit.expand,
       children: [
         page,
+        if (tool == 'message') _actionOverlay(),
+        if (tool == 'forward') _forwardSheet(),
+        if (tool == 'messageInfo' || tool == 'reactionPicker' || tool=='deleteMessage') _detailSheet(),
         if (viewer case final m?)
           ChatMediaViewer(
             message: m,
@@ -1958,7 +1986,7 @@ class ChatViewState extends State<ChatView> {
   Widget _log(BuildContext context, RipploColors c) {
     return LayoutBuilder(
       builder: (context, bc) {
-        final list = msgs;
+        final list = _visibleMessages();
         final colors = isGroup ? groupAuthorColors([
           ?st.profile?.ripploId,
           ...?chat?.members?.whereType<String>(),
@@ -2244,7 +2272,7 @@ class ChatViewState extends State<ChatView> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => toggleStatus(m),
-        onSecondaryTap: out ? () => confirmUnsend(m) : null,
+        onSecondaryTap: () => _showActions(m),
         child: bubble,
       ),
     );
@@ -2261,7 +2289,7 @@ class ChatViewState extends State<ChatView> {
               crossAxisAlignment: out
                   ? CrossAxisAlignment.end
                   : CrossAxisAlignment.start,
-              children: [moving, ?below],
+              children: [moving,if (_reactions[m.id] case final reactions?) _reactionBar(m,reactions,c), ?below],
             ),
             if (swipeHere)
               Positioned(
@@ -2280,6 +2308,8 @@ class ChatViewState extends State<ChatView> {
         ),
       ),
     );
+    if (tool=='message' && _actionMessage?.id==m.id) return Opacity(opacity:0,child:row);
+    if (_selected.isNotEmpty) return _selectionRow(m,row,c);
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (e) => onDown(e, m),

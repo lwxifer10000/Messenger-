@@ -26,6 +26,10 @@ void main() {
       u.confirm = null;
       links.handle('ripplo://add/abc');
       expect(u.confirm, isNotNull);
+      u.confirm = null;
+      links.handle('messenger-mesh://add/s1.abc');
+      expect(u.add?.invitation, 'messenger-mesh://add/s1.abc');
+      expect(u.confirm, isNull);
       links.dispose();
     });
   });

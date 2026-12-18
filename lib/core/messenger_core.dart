@@ -31,12 +31,14 @@ import 'call_video.dart';
 import 'diagnostic_log.dart';
 import 'observable_collections.dart';
 import 'app_state.dart';
+import 'reactions.dart';
 
 part 'messenger_messages.dart';
 part 'messenger_reads.dart';
 part 'messenger_xftp.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
+part 'messenger_invites.dart';
 part 'messenger_rtc.dart';
 part 'messenger_handover.dart';
 part 'messenger_transfers.dart';

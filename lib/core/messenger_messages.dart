@@ -150,6 +150,7 @@ mixin _Msgs on _Base {
       if (m['askRead'] == true && state.settings.readReceipts) 'askRead': true,
       'id': m.id,
       'text': m.text,
+      if (m['reaction'] is int) 'reaction':m['reaction'],
       'ts': m.ts,
       if (truthy(group)) 'g': group,
       if (re != null) 're': wireRe(re),
@@ -308,12 +309,28 @@ mixin _Msgs on _Base {
     }
   }
 
+  Future<Msg> react(String chatId,String target,String symbol) async {
+    final ref=localRef(chatId,target);
+    if(ref==null || !validReaction(symbol)) throw RipploError('no_message');
+    ref..remove('text')..remove('kind');
+    int seq=1;
+    for(final item in state.msgs(chatId)??const <Msg>[]) {
+      final old=item['reaction'];
+      if(old is int && old>=seq && item.from=='me' && item.re?['mid']==target) seq=old+1;
+    }
+    return _queueText(chatId,symbol,ref,reaction:seq);
+  }
+
   @override
   Future<Msg> sendText(String chatId, Object? text, [String? replyTo]) async {
     if (text is! String || text.trim().isEmpty) throw RipploError('empty');
     if (text.length > maxText) throw RipploError('too_long');
     final re = truthy(replyTo) ? localRef(chatId, replyTo!) : null;
-    final o = newOutgoing(chatId, {'text': text, 're': ?re});
+    return _queueText(chatId,text,re);
+  }
+
+  Future<Msg> _queueText(String chatId,String text,Map<String,Object?>? re,{int? reaction}) async {
+    final o = newOutgoing(chatId, {'text': text, 're': ?re, 'reaction':?reaction});
     await _commitOutgoing(o.m, meshPixels(text) == null ? text : t('meshPhoto'));
     if (o.m.unsent) return o.m;
     fire(_track(o.m, fanout(o.m, textBody(o.m, groupOf(chatId)), o.recips)));
@@ -758,7 +775,16 @@ mixin _Msgs on _Base {
         final chatId = routeChat(f, m);
         if (chatId == null) return;
         final re = parseRe(m['re']);
+        final reaction=m['reaction'];
+        if(reaction!=null && (reaction is! int || reaction<1 || reaction>0x7fffffff ||
+            re==null || !validReaction(text))) {
+          return;
+        }
+        if(reaction!=null) {
+          re!..remove('text')..remove('kind');
+        }
         await receive({
+          'reaction':?reaction,
           'id': '$f.$id',
           'chatId': chatId,
           'from': f,
@@ -955,6 +981,8 @@ mixin _Msgs on _Base {
       }
     }
     // Stop retries synchronously, before any history or media read.
+    final owner=chatOf(chatId);
+    if(owner?['pinnedMessage']==localId) owner!.remove('pinnedMessage');
     final previous = state.msgs(chatId);
     final sending = state.outbox[localId];
     if (sending != null && sending.chatId == chatId) {
@@ -983,6 +1011,13 @@ mixin _Msgs on _Base {
     }
     for (final x in (list ?? const <Msg>[]).toList()) {
       final re = x.re;
+      if (x['reaction']!=null && re?['mid']==localId) {
+        x.unsent=true;
+        state.outbox.remove(x.id);
+        list!.remove(x);
+        await db.delMsg(x.id);
+        continue;
+      }
       if (re != null &&
           re['mid'] == localId &&
           (truthy(re['text']) || truthy(re['kind']))) {

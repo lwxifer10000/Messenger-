@@ -178,162 +178,164 @@ class _ConnectionDiagnosticsState extends State<ConnectionDiagnostics> {
       _ => radio?.state ?? '',
     };
     final large = MediaQuery.textScalerOf(context).scale(14) > 18;
-    return RSheet(
-      label: t('diagnose'),
-      onDismiss: () => Navigator.pop(context),
-      children: [
-        Row(
-          children: [
-            Expanded(child: RSheetTitle(t('diagnose'))),
-            if (widget.refresh != null)
+    return SettingsStyle(
+      child: RSheet(
+        label: t('diagnose'),
+        onDismiss: () => Navigator.pop(context),
+        children: [
+          Row(
+            children: [
+              Expanded(child: RSheetTitle(t('diagnose'))),
+              if (widget.refresh != null)
+                RIconBtn(
+                  icon: LucideIcons.refreshCw,
+                  label: t('diagRefresh'),
+                  color: loading ? c.text2 : c.accent,
+                  onTap: _refresh,
+                ),
               RIconBtn(
-                icon: LucideIcons.refreshCw,
-                label: t('diagRefresh'),
-                color: loading ? c.text2 : c.accent,
-                onTap: _refresh,
+                icon: LucideIcons.x,
+                label: t('close'),
+                onTap: () => Navigator.pop(context),
               ),
-            RIconBtn(
-              icon: LucideIcons.x,
-              label: t('close'),
-              onTap: () => Navigator.pop(context),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.alphaBlend(c.accent.withValues(alpha: .14), c.surface),
+                  c.surface,
+                ],
+              ),
+              borderRadius: BorderRadius.circular(kRadiusCard),
             ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 16),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color.alphaBlend(c.accent.withValues(alpha: .14), c.surface),
-                c.surface,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _metric(
+                  t('diagPeers'),
+                  widget.links.length,
+                  c.accent,
+                  LucideIcons.users,
+                ),
+                _metric(
+                  t('radioLinks'),
+                  widget.links.where((l) => l.radio).length,
+                  c.ok,
+                  LucideIcons.radioTower,
+                ),
+                _metric(
+                  t('diagQueue'),
+                  widget.pending,
+                  widget.pending > 0 ? c.warn : c.text2,
+                  LucideIcons.historyClock,
+                ),
               ],
             ),
-            borderRadius: BorderRadius.circular(kRadiusCard),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _metric(
-                t('diagPeers'),
-                widget.links.length,
-                c.accent,
-                LucideIcons.users,
-              ),
-              _metric(
-                t('radioLinks'),
-                widget.links.where((l) => l.radio).length,
-                c.ok,
-                LucideIcons.radioTower,
-              ),
-              _metric(
-                t('diagQueue'),
-                widget.pending,
-                widget.pending > 0 ? c.warn : c.text2,
-                LucideIcons.historyClock,
-              ),
-            ],
-          ),
-        ),
-        if (relay != null || widget.refresh != null) ...[
-          RSection(t('diagState')),
-          RCard(
-            marginBottom: 0,
-            children: [
-              if (relay != null)
-                _row(
-                  LucideIcons.wifi,
-                  'SimpleX',
-                  relay.label,
-                  relay.error
-                      ? c.warn
-                      : relay.active
-                      ? c.ok
-                      : c.text2,
-                  action: relay.reconnect == null
-                      ? null
-                      : RIconBtn(
-                          label: t('mobileReconnect'),
-                          icon: LucideIcons.refreshCw,
-                          onTap: relay.reconnect,
-                        ),
-                ),
-              if (failed)
-                _row(
-                  LucideIcons.triangleAlert,
-                  'Meshtastic',
-                  t('diagRetry'),
-                  c.warn,
-                )
-              else if (radio != null) ...[
-                _row(
-                  LucideIcons.radioTower,
-                  header.radioName ?? 'Meshtastic',
-                  [
-                    if (header.link != null) header.link!.toUpperCase(),
-                    if (large || !active) state,
-                    '${t("hopLimit")} · ${header.hopLimit}',
-                  ].join(' · '),
-                  active ? c.ok : c.text2,
-                  value: !large && active ? state : null,
-                ),
-                if (active || radio.tx + radio.rx > 0)
+          if (relay != null || widget.refresh != null) ...[
+            RSection(t('diagState')),
+            RCard(
+              marginBottom: 0,
+              children: [
+                if (relay != null)
                   _row(
-                    LucideIcons.pulse,
-                    t('diagTraffic'),
-                    'TX ${radio.tx}    ·    RX ${radio.rx}',
-                    c.accent,
+                    LucideIcons.wifi,
+                    'SimpleX',
+                    relay.label,
+                    relay.error
+                        ? c.warn
+                        : relay.active
+                        ? c.ok
+                        : c.text2,
+                    action: relay.reconnect == null
+                        ? null
+                        : RIconBtn(
+                            label: t('mobileReconnect'),
+                            icon: LucideIcons.refreshCw,
+                            onTap: relay.reconnect,
+                          ),
                   ),
-                _row(
-                  radio.permitted
-                      ? LucideIcons.shieldCheck
-                      : LucideIcons.shieldAlert,
-                  t('devLoraPerm'),
-                  t(radio.permitted ? 'devLoraPermitted' : 'devLoraMissing'),
-                  radio.permitted ? c.ok : c.warn,
-                ),
-                if (radio.error.isNotEmpty)
+                if (failed)
                   _row(
-                    LucideIcons.circleAlert,
+                    LucideIcons.triangleAlert,
+                    'Meshtastic',
                     t('diagRetry'),
-                    radioIssue(radio.error),
                     c.warn,
+                  )
+                else if (radio != null) ...[
+                  _row(
+                    LucideIcons.radioTower,
+                    header.radioName ?? 'Meshtastic',
+                    [
+                      if (header.link != null) header.link!.toUpperCase(),
+                      if (large || !active) state,
+                      '${t("hopLimit")} · ${header.hopLimit}',
+                    ].join(' · '),
+                    active ? c.ok : c.text2,
+                    value: !large && active ? state : null,
                   ),
-                for (final r in radio.seen)
-                  _row(LucideIcons.waves, r.name, r.link, c.text2),
-              ] else if (loading)
-                _row(LucideIcons.refreshCw, 'Meshtastic', '…', c.text2),
+                  if (active || radio.tx + radio.rx > 0)
+                    _row(
+                      LucideIcons.pulse,
+                      t('diagTraffic'),
+                      'TX ${radio.tx}    ·    RX ${radio.rx}',
+                      c.accent,
+                    ),
+                  _row(
+                    radio.permitted
+                        ? LucideIcons.shieldCheck
+                        : LucideIcons.shieldAlert,
+                    t('devLoraPerm'),
+                    t(radio.permitted ? 'devLoraPermitted' : 'devLoraMissing'),
+                    radio.permitted ? c.ok : c.warn,
+                  ),
+                  if (radio.error.isNotEmpty)
+                    _row(
+                      LucideIcons.circleAlert,
+                      t('diagRetry'),
+                      radioIssue(radio.error),
+                      c.warn,
+                    ),
+                  for (final r in radio.seen)
+                    _row(LucideIcons.waves, r.name, r.link, c.text2),
+                ] else if (loading)
+                  _row(LucideIcons.refreshCw, 'Meshtastic', '…', c.text2),
+              ],
+            ),
+          ],
+          RSection(t('diagLocal')),
+          RCard(
+            marginBottom: 8,
+            children: [
+              if (widget.links.isEmpty)
+                _row(LucideIcons.users, t('nobodyNearby'), '', c.text2),
+              for (final l in widget.links)
+                _row(
+                  l.radio
+                      ? LucideIcons.waves
+                      : l.medium.startsWith('BLE')
+                      ? LucideIcons.bluetooth
+                      : LucideIcons.wifi,
+                  l.name,
+                  [
+                    l.medium,
+                    if (l.speed.isNotEmpty) l.speed,
+                    if (large && l.latency != null) '${l.latency} ms',
+                  ].join(' · '),
+                  l.latency != null && l.latency! > 250 ? c.warn : c.accent,
+                  value: !large && l.latency != null ? '${l.latency} ms' : null,
+                ),
             ],
           ),
+          RHint(t('diagnoseHint')),
         ],
-        RSection(t('diagLocal')),
-        RCard(
-          marginBottom: 8,
-          children: [
-            if (widget.links.isEmpty)
-              _row(LucideIcons.users, t('nobodyNearby'), '', c.text2),
-            for (final l in widget.links)
-              _row(
-                l.radio
-                    ? LucideIcons.waves
-                    : l.medium.startsWith('BLE')
-                    ? LucideIcons.bluetooth
-                    : LucideIcons.wifi,
-                l.name,
-                [
-                  l.medium,
-                  if (l.speed.isNotEmpty) l.speed,
-                  if (large && l.latency != null) '${l.latency} ms',
-                ].join(' · '),
-                l.latency != null && l.latency! > 250 ? c.warn : c.accent,
-                value: !large && l.latency != null ? '${l.latency} ms' : null,
-              ),
-          ],
-        ),
-        RHint(t('diagnoseHint')),
-      ],
+      ),
     );
   }
 }

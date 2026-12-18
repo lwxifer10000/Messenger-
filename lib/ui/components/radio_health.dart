@@ -122,7 +122,17 @@ class _RadioHealthState extends State<RadioHealthView> {
                 t(key),
                 style: rs(context, RipploText.body, context.rc.text2),
               ),
-              RLabel(value),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: context.rc.surface2,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(value, style: rs(context, RipploText.rowLabel)),
+              ),
             ],
           ),
         ),
@@ -153,6 +163,7 @@ class _RadioHealthState extends State<RadioHealthView> {
         if (issue.isNotEmpty) ...[
           const SizedBox(height: 12),
           RCard(
+            borderColor: context.rc.warn.withValues(alpha: .32),
             children: [
               REntry(
                 LucideIcons.circleAlert,
@@ -169,7 +180,7 @@ class _RadioHealthState extends State<RadioHealthView> {
           ),
         ],
         if (waiting) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
           if (data.retryAt > 0)
             RLabel(
               t(paused ? 'radioPausedUntil' : 'radioRetryAt', {

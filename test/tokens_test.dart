@@ -91,7 +91,18 @@ void main() {
   });
 
   test('on-accent rule with 0.0556', () {
+    expect(kAccents.toSet(), hasLength(20));
     for (final a in kAccents) {
+      for (final light in [true, false]) {
+        final colors = RipploColors.resolve(light: light, accent: hexColor(a));
+        final ink = colors.onAction.computeLuminance();
+        final bg = colors.action.computeLuminance();
+        expect(
+          bg > ink ? (bg + .05) / (ink + .05) : (ink + .05) / (bg + .05),
+          greaterThanOrEqualTo(4.5),
+          reason: a,
+        );
+      }
       expect(onAccentFor(hexColor(a)), kOnAccentDark, reason: a);
     }
     expect(onAccentFor(hexColor('#1e3a8a')), kOnAccentWhite);

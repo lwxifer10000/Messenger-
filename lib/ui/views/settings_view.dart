@@ -155,8 +155,6 @@ class _SettingsViewState extends State<SettingsView> {
   Timer? _devTimer;
   int _devTaps = 0;
   String? _openId;
-  String? _openNode;
-  List<String> _detail = const [];
   String _devLog = '';
   ({bool coded, bool extended}) _bleCaps = (coded: false, extended: false);
   List<Map<String, Object?>> _devTransports = const [];
@@ -439,39 +437,6 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
-  Future<void> _toggleNet(Neighbor n) async {
-    if (_openNode == n.node) {
-      setState(() => _openNode = null);
-      return;
-    }
-    setState(() => _openNode = n.node);
-    Map? fresh;
-    try {
-      for (final x in await _mesh.getNeighbors()) {
-        if (x['node'] == n.node) {
-          fresh = x;
-          break;
-        }
-      }
-    } catch (_) {}
-    var links = _links(fresh?['links']);
-    if (links.isEmpty) links = _links(n['links']);
-    if (links.isEmpty) links = [n];
-    final card = n['card'];
-    final detail = [
-      'node ${n.node}',
-      'card ${card is Map ? '${card['id']} (${card['name']})' : 'none'}',
-      'unsupported ${js.truthy(n['unsupported'])}',
-      for (final l in links)
-        '${_linkLabel(l)} ${_num(l['kbps'])} kbps${js.truthy(l['rttMs']) ? ' rtt ${_num(l['rttMs'])} ms' : ''}${l['outbound'] == null
-            ? ''
-            : js.truthy(l['outbound'])
-            ? ' out'
-            : ' in'}',
-    ];
-    if (mounted) setState(() => _detail = detail);
-  }
-
   Future<void> _saveName() async {
     try {
       await api.setName(_draft ?? '');
@@ -586,6 +551,7 @@ class _SettingsViewState extends State<SettingsView> {
     ValueChanged<bool> on, {
     required LucideData icon,
   }) => RRow(
+    onTap:()=>on(!value),
     children: [
       RIconFrame(icon),
       _twoLine(context, label, hint),
@@ -752,19 +718,6 @@ class _SettingsViewState extends State<SettingsView> {
                 th.mode,
                 th.setMode,
                 86,
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _hint(t('textSize')),
-                  const SizedBox(height: 6),
-                  _choices<int>(
-                    [for (final size in kReadingSizes) (size, '$size%')],
-                    th.textPercent,
-                    th.setTextPercent,
-                    56,
-                  ),
-                ],
               ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -969,7 +922,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   Widget _loraAutoRow(bridge.LoraStatus l, ValueChanged<bool> on) => RRow(
     children: [
-      RIconFrame(LucideIcons.refreshCw),
+      RIconFrame(LucideIcons.wifi),
       _oneLine(context, t('loraAuto')),
       RSwitch(value: l.auto, onChanged: on, label: t('loraAuto')),
     ],
@@ -1008,7 +961,7 @@ class _SettingsViewState extends State<SettingsView> {
           }
           Widget tile((LucideData, String, VoidCallback) item) {
             final (icon, label, open) = item;
-            return RRow(
+            return RRows(children:[RRow(
               compact: true,
               onTap: open,
               children: [
@@ -1025,14 +978,16 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
                 Lucide(LucideIcons.chevronRight, size: 15, color: c.text2),
               ],
-            );
+            )]);
           }
 
           return Table(
             defaultVerticalAlignment:
                 TableCellVerticalAlignment.intrinsicHeight,
             border: TableBorder(
+              top: BorderSide(color:c.divider,width:kBorderWidth),
               verticalInside: BorderSide(color: c.divider, width: kBorderWidth),
+              horizontalInside: BorderSide(color:c.divider,width:kBorderWidth),
             ),
             children: [
               for (var i = 0; i < links.length; i += 2)
@@ -1238,7 +1193,6 @@ class _SettingsViewState extends State<SettingsView> {
             api.core.mobile.supported
         ? api.core.mobile
         : null;
-    final c = context.rc;
     return RCard(
       children: [
         if (relay != null)
@@ -1282,36 +1236,6 @@ class _SettingsViewState extends State<SettingsView> {
           }),
           icon: LucideIcons.refreshCw,
         ),
-        if (s.neighbors.isEmpty) _hintRow(t('noNeighbors')),
-        for (final n in s.neighbors) ...[
-          RRow(
-            onTap: () => _toggleNet(n),
-            children: [
-              _twoLine(
-                context,
-                _nodeName(n),
-                '${{
-                  for (final l in _links(n['links']).isEmpty ? [n] : _links(n['links'])) _linkLabel(l),
-                }.join(' + ')} · ${_kbps(n)}',
-              ),
-              if (js.truthy(n['unsupported']))
-                _Chip(t('updateNeeded'))
-              else
-                _Chip(t('connected'), kind: RChipKind.ok),
-            ],
-          ),
-          if (_openNode == n.node)
-            RRow(
-              children: [
-                Expanded(
-                  child: Text(
-                    _detail.join('\n'),
-                    style: monoStyle(context, RipploText.rowHint, c.text2),
-                  ),
-                ),
-              ],
-            ),
-        ],
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
       ],
     );
@@ -1873,11 +1797,11 @@ class _SettingsViewState extends State<SettingsView> {
         _about(s),
         if (s.settings.dev) ...[SectionHead(t('developer')), _developer(s)],
       ];
-      return RPage(
+      return SettingsStyle(child:RPage(
         controller: widget.controller,
         keepClearOfBars: true,
         children: kids,
-      );
+      ));
     },
   );
 }

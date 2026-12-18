@@ -42,7 +42,12 @@ class SectionHead extends StatelessWidget implements Margined {
     padding: const EdgeInsets.symmetric(horizontal: 4),
     child: FracText(
       text.toUpperCase(),
-      rs(context, RipploText.section, context.rc.text2),
+      rs(context, RipploText.section, context.rc.text2).copyWith(
+        letterSpacing: SettingsStyle.of(context) ? 0.85 : null,
+        fontWeight: SettingsStyle.of(context)
+            ? FontWeight.w600
+            : RipploText.section.fontWeight,
+      ),
       dy: -2,
     ),
   );

@@ -304,6 +304,8 @@ mixin _Contacts on _Base {
     String text, [
     String via = 'link',
   ]) async {
+    final remote = parseRemoteInvite(text);
+    if (remote != null) return mobile._joinInvite(remote);
     final v = parseLink(text);
     if (v.id == me.id) throw RipploError('self');
     return addCard(v.card, via, v.token);

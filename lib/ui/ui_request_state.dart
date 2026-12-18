@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart';
 
 @immutable
 class AddRequest {
-  const AddRequest({this.mode = 'add', this.id});
+  const AddRequest({this.mode = 'add', this.id, this.invitation});
+  final String? invitation;
   final String mode;
   final String? id;
   bool get verify => mode == 'verify';

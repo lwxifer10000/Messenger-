@@ -19,22 +19,15 @@ void main() {
   setUpAll(setUpGoldens);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('reading size persists and composes with the system scaler', () async {
+  test('old size override is dropped when saving the appearance', () async {
     final theme = await ThemeController.load(
-      Prefs(theme: {'textPercent': 999}),
+      Prefs(theme: {'textPercent': 140}),
     );
-    const system = TextScaler.linear(1.2);
-    expect(theme.readingScaler(system), same(system));
-    theme.setTextPercent(125);
-    theme.setTextPercent(-1);
     theme.setAccent('#ea6a5f');
     await Future<void>.delayed(Duration.zero);
-    final restored = await ThemeController.load();
-    expect(restored.textPercent, 125);
-    expect(restored.readingScaler(system).scale(20), closeTo(30, 0.001));
-    restored.setTextPercent(100);
-    await Future<void>.delayed(Duration.zero);
-    expect((await ThemeController.load()).textPercent, 100);
+    final saved = (await Prefs.load()).theme;
+    expect(saved, isNot(contains('textPercent')));
+    expect(saved.values, contains('#ea6a5f'));
   });
 
   for (final lang in ['ro', 'en']) {
@@ -57,27 +50,17 @@ void main() {
         ),
         theme: Brightness.dark,
         scene: s,
-        wrap: (body) => ListenableBuilder(
-          listenable: appearance,
-          builder: (context, _) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: appearance.readingScaler(
-                MediaQuery.textScalerOf(context),
-              ),
-            ),
-            child: body,
-          ),
-        ),
       );
+      tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       tester.view.physicalSize = const Size(640, 1360);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('140%'));
-      await tester.tap(find.text('140%'));
-      await tester.pumpAndSettle();
-      expect(appearance.textPercent, 140);
+      expect(find.text('140%'), findsNothing);
       double top(String key) => tester.getTopLeft(find.text(t(key)).first).dy;
       expect(top('mobileFallback'), lessThan(top('backgroundRelay')));
-      expect(top('backgroundRelay'), lessThan(top('connected')));
+      expect(top('backgroundRelay'), lessThan(top('diagnose')));
+      expect(find.text(t('connected')), findsNothing);
+      expect(find.text(t('noNeighbors')), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }

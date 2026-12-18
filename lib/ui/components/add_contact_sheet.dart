@@ -7,7 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../crypto/contact_card_codec.dart'
-    show RipploError, shareInviteLink, ParsedCard, parseLink, formatId;
+    show RipploError, shareInviteLink, parseRemoteInvite, parseLink, formatId;
 import '../../services/app_updater.dart' show projectUrl;
 import '../../translations.dart';
 import '../qr_code_encoder.dart';
@@ -15,6 +15,7 @@ import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../../util/qr_multipart_codec.dart';
 import 'qr_scanner.dart';
+import 'relay_consent.dart';
 
 typedef ScannerBuilder =
     Widget Function(ValueChanged<String> onCode, VoidCallback onError);
@@ -61,7 +62,7 @@ class _AddContactSheetState extends State<AddContactSheet> {
   void initState() {
     super.initState();
     _seen = ui.add;
-    if (ui.add != null) _tab = _verify ? 'scan' : 'code';
+    _applyRequest();
     _sync();
     ui.addListener(_onUi);
   }
@@ -74,12 +75,22 @@ class _AddContactSheetState extends State<AddContactSheet> {
     super.dispose();
   }
 
+  void _applyRequest() {
+    if (ui.add == null) return;
+    _pasted.text = ui.add?.invitation ?? '';
+    _tab = _verify
+        ? 'scan'
+        : _pasted.text.isEmpty
+        ? 'code'
+        : 'paste';
+  }
+
   void _onUi() {
     if (identical(ui.add, _seen)) return;
     _seen = ui.add;
     setState(() {
       _pasted.clear();
-      if (ui.add != null) _tab = _verify ? 'scan' : 'code';
+      _applyRequest();
       _sync();
     });
   }
@@ -143,6 +154,11 @@ class _AddContactSheetState extends State<AddContactSheet> {
         }
         _close();
       } else {
+        final online = parseRemoteInvite(text) != null;
+        if (online && !await _ensureRelay()) {
+          _busy = false;
+          return;
+        }
         final c = await api.addContactFromLink(text, via);
         unawaited(HapticFeedback.lightImpact());
         toast(t('added'));
@@ -155,19 +171,51 @@ class _AddContactSheetState extends State<AddContactSheet> {
     }
   }
 
-  Future<void> _share({bool install = false}) async {
+  bool _sharing = false;
+  Future<bool> _ensureRelay() async {
+    final relay = api.core.mobile;
+    if (!relay.supported ||
+        _state.devCrypto ||
+        _state.insecureStorage ||
+        relay.offline ||
+        api.core.internet.radioOnly) {
+      throw RipploError('invite_network');
+    }
+    if (!relay.enabled) await enableSimplexRelay(context, invitation: true);
+    return mounted &&
+        identical(_seen, ui.add) &&
+        relay.enabled &&
+        relay == api.core.mobile;
+  }
+
+  Future<void> _share({bool install = false, bool local = false}) async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
     try {
-      final text = install
-          ? 'Messenger · Android 12+ ARM64\n$projectUrl/releases'
-          : '${t('inviteShareText')}\n${shareInviteLink(widget.inviteLink?.call() ?? api.myInviteLink())}';
+      final String text;
+      if (install) {
+        text = 'Messenger · Android 12+ ARM64\n$projectUrl/releases';
+      } else if (local || widget.inviteLink != null) {
+        text =
+            '${t('inviteShareText')}\n${shareInviteLink(widget.inviteLink?.call() ?? api.myInviteLink())}';
+      } else {
+        if (!await _ensureRelay()) return;
+        final url = await api.core.mobile.createInvite();
+        if (!mounted || !identical(_seen, ui.add)) return;
+        text = '${t('inviteShareText')}\n$url';
+      }
       final result = await SharePlus.instance.share(
         ShareParams(title: 'Messenger', text: text),
       );
       if (result.status == ShareResultStatus.unavailable && mounted) {
         toast(t('inviteFailed'));
       }
+    } on RipploError catch (e) {
+      if (mounted) toast(t('err_${e.code}'));
     } catch (_) {
       if (mounted) toast(t('inviteFailed'));
+    } finally {
+      if (mounted) setState(() => _sharing = false);
     }
   }
 
@@ -258,8 +306,8 @@ class _AddContactSheetState extends State<AddContactSheet> {
         RBtn(
           block: true,
           icon: LucideIcons.send,
-          onTap: _share,
-          text: t('inviteFriend'),
+          onTap: _sharing ? null : _share,
+          text: t(_sharing ? 'mobileBusy' : 'inviteFriend'),
         ),
         const SizedBox(height: 5),
         Text(
@@ -270,6 +318,13 @@ class _AddContactSheetState extends State<AddContactSheet> {
         const SizedBox(height: 10),
         RCard(
           children: [
+            REntry(
+              LucideIcons.users,
+              t('inviteLocal'),
+              subtitle: RHint(t('inviteLocalHint')),
+              opens: true,
+              onTap: () => _share(local: true),
+            ),
             REntry(
               LucideIcons.download,
               t('inviteInstall'),
@@ -342,16 +397,22 @@ class _AddContactSheetState extends State<AddContactSheet> {
   Widget _pasteTab(BuildContext context) {
     final th = Theme.of(context);
     final raw = _pasted.text.trim();
-    ParsedCard? contact;
+    ({String id, String name, bool online})? contact;
     String? error;
     if (raw.isNotEmpty) {
       try {
         if (raw.length > 16384) throw RipploError('bad_link');
-        final parsed = parseLink(raw);
-        if (parsed.id == _state.profile?.ripploId) {
+        final remote = parseRemoteInvite(raw);
+        final card = remote == null ? parseLink(raw) : null;
+        final id = remote?.id ?? card!.id;
+        if (id == _state.profile?.ripploId) {
           error = t('err_self');
         } else {
-          contact = parsed;
+          contact = (
+            id: id,
+            name: remote?.name ?? card!.name,
+            online: remote != null,
+          );
         }
       } on RipploError catch (e) {
         error = t('err_${e.code}');
@@ -379,6 +440,10 @@ class _AddContactSheetState extends State<AddContactSheet> {
         ),
         const SizedBox(height: 12),
         if (contact != null) ...[
+          if (contact.online) ...[
+            RHint(t('smpJoinHint')),
+            const SizedBox(height: 10),
+          ],
           RCard(
             children: [
               REntry(

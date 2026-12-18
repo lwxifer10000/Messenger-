@@ -324,7 +324,17 @@ class _Settings extends State<RadioAlertSettings> {
           RSheetText(t('raLocal')),
         ],
         const SizedBox(height: 10),
-        RSheetText(t('raPrivate')),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Lucide(LucideIcons.shieldCheck, size: 19, color: context.rc.ok),
+              const SizedBox(width: 9),
+              Expanded(child: RHint(t('raPrivate'))),
+            ],
+          ),
+        ),
         if (enabled && !allowed)
           Text(
             t('raBlocked'),
@@ -365,7 +375,11 @@ class _Settings extends State<RadioAlertSettings> {
           ),
         ],
         const SizedBox(height: 14),
-        RBtn(text: t('save'), onTap: saving ? null : save),
+        RBtn(
+          icon: LucideIcons.check,
+          text: t('save'),
+          onTap: saving ? null : save,
+        ),
       ],
     );
   }

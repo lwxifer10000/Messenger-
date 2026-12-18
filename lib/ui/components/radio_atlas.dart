@@ -489,194 +489,232 @@ class _AtlasState extends State<RadioAtlas> {
         .where((v) => v.label.toLowerCase().contains(query))
         .toList();
     final tip = rs(context, RipploText.sub, c.text2);
-    return Material(
-      color: c.bg,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      t('atlasTitle'),
-                      style: rs(context, RipploText.h1),
-                    ),
-                  ),
-                  RIconBtn(
-                    icon: LucideIcons.refreshCw,
-                    label: t('refresh'),
-                    onTap: _refresh,
-                  ),
-                  RIconBtn(
-                    icon: LucideIcons.x,
-                    label: t('close'),
-                    onTap: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              RSeg<bool>(
-                options: [(false, t('atlasMap')), (true, t('atlasStats'))],
-                value: stats,
-                onChanged: (v) {
-                  setState(() => stats = v);
-                  if (scroll.hasClients) scroll.jumpTo(0);
-                },
-              ),
-              const SizedBox(height: 10),
-              // Keep scale/pan gestures outside the list's vertical drag recognizer.
-              SizedBox(
-                child: !stats && MediaQuery.viewInsetsOf(context).bottom == 0
-                    ? Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _map(marks),
-                      )
-                    : null,
-              ),
-              Expanded(
-                child: ListView(
-                  controller: scroll,
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
-                  ),
-                  children: gapped(
-                    [
-                      if (failed)
-                        RSheetText(t('atlasRadioError'))
-                      else if (radio == null && !loading)
-                        RSheetText(t('atlasConnect'))
-                      else if (radio != null) ...[
-                        Text(
-                          t('atlasCount', {
-                            'pins': marks.length,
-                            'total': list.length,
-                          }),
-                          style: tip,
-                        ),
-                        if (!radio!.enabled && !stats)
-                          RSheetText(t('atlasManual')),
-                      ],
-                      if (n != null) _card(n),
-                      if (!stats) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: RBtn(
-                                text: t('atlasFix'),
-                                icon: locationPin,
-                                onTap: locating ? null : _gps,
-                                kind: RBtnKind.ghost,
-                              ),
-                            ),
-                            if (n != null && point(n) != null) ...[
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: RBtn(
-                                  text: t('atlasRadar'),
-                                  onTap: locating ? null : _radar,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        if (locating) RSheetText(t('gpsWaiting')),
-                        if (error.isNotEmpty) RSheetText(t(error)),
-                        if (origin?.accuracy != null)
-                          Text(
-                            t('gpsAccuracy', {'meters': origin?.accuracy}),
-                            style: tip,
+    return SettingsStyle(
+      child: Material(
+        color: c.bg,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        t('atlasTitle'),
+                        style: rs(
+                          context,
+                          RipploText.titleLarge.copyWith(
+                            fontWeight: FontWeight.w600,
                           ),
-                        Text(t('atlasHint'), style: tip),
-                      ] else if (n != null)
-                        RadioMetrics(n),
-                      if (list.isNotEmpty) ...[
-                        RField(
-                          controller: search,
-                          hint: t('radioSearch'),
-                          search: true,
-                          label: t('radioSearch'),
-                          onChanged: (v) => setState(() {
-                            query = v.toLowerCase().trim();
-                            limit = 12;
-                          }),
                         ),
-                        if (matches.isEmpty) RSheetText(t('noHeard')),
-                        for (final node in matches.take(limit))
-                          RListRow(
-                            onTap: () => _select(node),
+                      ),
+                    ),
+                    RIconBtn(
+                      icon: LucideIcons.refreshCw,
+                      label: t('refresh'),
+                      onTap: _refresh,
+                    ),
+                    RIconBtn(
+                      icon: LucideIcons.x,
+                      label: t('close'),
+                      onTap: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                RSeg<bool>(
+                  options: [(false, t('atlasMap')), (true, t('atlasStats'))],
+                  value: stats,
+                  onChanged: (v) {
+                    setState(() => stats = v);
+                    if (scroll.hasClients) scroll.jumpTo(0);
+                  },
+                ),
+                const SizedBox(height: 10),
+                // Keep scale/pan gestures outside the list's vertical drag recognizer.
+                SizedBox(
+                  child: !stats && MediaQuery.viewInsetsOf(context).bottom == 0
+                      ? Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _map(marks),
+                        )
+                      : null,
+                ),
+                Expanded(
+                  child: ListView(
+                    controller: scroll,
+                    padding: EdgeInsets.only(
+                      bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
+                    ),
+                    children: gapped(
+                      [
+                        if (failed)
+                          RSheetText(t('atlasRadioError'))
+                        else if (radio == null && !loading)
+                          Row(
                             children: [
                               Lucide(
-                                node.id == selected
-                                    ? LucideIcons.check
-                                    : locationPin,
-                                color: node.id == selected
-                                    ? c.accent
-                                    : point(node) == null
-                                    ? c.text2
-                                    : stale(node)
-                                    ? c.warn
-                                    : c.ok,
+                                LucideIcons.radioTower,
                                 size: 20,
-                              ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    RListName(node.label),
-                                    Text(
-                                      point(node) == null
-                                          ? t('atlasNoPoint')
-                                          : origin == null
-                                          ? radioDate(node.fixAt)
-                                          : _distanceTo(point(node)!),
-                                      style: tip,
-                                    ),
-                                  ],
+                                color: SettingsStyle.tint(
+                                  context,
+                                  LucideIcons.radioTower,
                                 ),
                               ),
-                              if (node.battery == 101)
-                                Semantics(
-                                  label: t('radioPower'),
-                                  child: Lucide(
-                                    LucideIcons.batteryCharging,
-                                    size: 20,
-                                    color: c.ok,
+                              const SizedBox(width: 8),
+                              Expanded(child: RHint(t('atlasConnect'))),
+                            ],
+                          )
+                        else if (radio != null) ...[
+                          Text(
+                            t('atlasCount', {
+                              'pins': marks.length,
+                              'total': list.length,
+                            }),
+                            style: tip,
+                          ),
+                          if (!radio!.enabled && !stats)
+                            RSheetText(t('atlasManual')),
+                        ],
+                        if (n != null) _card(n),
+                        if (!stats) ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: RBtn(
+                                  text: t('atlasFix'),
+                                  icon: locationPin,
+                                  onTap: locating ? null : _gps,
+                                ),
+                              ),
+                              if (n != null && point(n) != null) ...[
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: RBtn(
+                                    text: t('atlasRadar'),
+                                    onTap: locating ? null : _radar,
                                   ),
-                                )
-                              else if (node.battery != null)
-                                Text('${node.battery}%', style: tip),
+                                ),
+                              ],
                             ],
                           ),
-                        if (matches.length > limit)
-                          RBtn(
-                            text: t('moreNodes'),
-                            kind: RBtnKind.ghost,
-                            onTap: () => setState(() => limit += 12),
+                          if (locating) RSheetText(t('gpsWaiting')),
+                          if (error.isNotEmpty) RSheetText(t(error)),
+                          if (origin?.accuracy != null)
+                            Text(
+                              t('gpsAccuracy', {'meters': origin?.accuracy}),
+                              style: tip,
+                            ),
+                          RCard(
+                            children: [
+                              REntry(
+                                LucideIcons.foldedMap,
+                                t(
+                                  trails == null
+                                      ? 'atlasTrail'
+                                      : 'atlasTrailHide',
+                                ),
+                                subtitle: RHint(t('atlasMapNote')),
+                                opens: true,
+                                onTap: opening ? null : _trail,
+                              ),
+                            ],
                           ),
-                      ],
-                      if (!stats) ...[
-                        RBtn(
-                          text: t(
-                            trails == null ? 'atlasTrail' : 'atlasTrailHide',
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Lucide(
+                                LucideIcons.lock,
+                                size: 16,
+                                color: c.text2,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text(t('atlasHint'), style: tip)),
+                            ],
                           ),
-                          kind: RBtnKind.ghost,
-                          onTap: opening ? null : _trail,
-                        ),
-                        Text(t('atlasMapNote'), style: tip),
-                        Text(
-                          '${t("atlasSource")} · Natural Earth · GeoNames.org (CC BY 4.0)\nhttps://creativecommons.org/licenses/by/4.0/',
-                          style: tip,
-                        ),
+                        ] else if (n != null)
+                          RadioMetrics(n),
+                        if (list.isNotEmpty) ...[
+                          RField(
+                            controller: search,
+                            hint: t('radioSearch'),
+                            search: true,
+                            label: t('radioSearch'),
+                            onChanged: (v) => setState(() {
+                              query = v.toLowerCase().trim();
+                              limit = 12;
+                            }),
+                          ),
+                          if (matches.isEmpty) RSheetText(t('noHeard')),
+                          for (final node in matches.take(limit))
+                            RListRow(
+                              onTap: () => _select(node),
+                              children: [
+                                Lucide(
+                                  node.id == selected
+                                      ? LucideIcons.check
+                                      : locationPin,
+                                  color: node.id == selected
+                                      ? c.accent
+                                      : point(node) == null
+                                      ? c.text2
+                                      : stale(node)
+                                      ? c.warn
+                                      : c.ok,
+                                  size: 20,
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      RListName(node.label),
+                                      Text(
+                                        point(node) == null
+                                            ? t('atlasNoPoint')
+                                            : origin == null
+                                            ? radioDate(node.fixAt)
+                                            : _distanceTo(point(node)!),
+                                        style: tip,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (node.battery == 101)
+                                  Semantics(
+                                    label: t('radioPower'),
+                                    child: Lucide(
+                                      LucideIcons.batteryCharging,
+                                      size: 20,
+                                      color: c.ok,
+                                    ),
+                                  )
+                                else if (node.battery != null)
+                                  Text('${node.battery}%', style: tip),
+                              ],
+                            ),
+                          if (matches.length > limit)
+                            RBtn(
+                              text: t('moreNodes'),
+                              kind: RBtnKind.ghost,
+                              onTap: () => setState(() => limit += 12),
+                            ),
+                        ],
+                        if (!stats) ...[
+                          Text(
+                            '${t("atlasSource")} · Natural Earth · GeoNames.org (CC BY 4.0)\nhttps://creativecommons.org/licenses/by/4.0/',
+                            style: tip,
+                          ),
+                        ],
                       ],
-                    ],
-                    10,
-                    vertical: true,
+                      10,
+                      vertical: true,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

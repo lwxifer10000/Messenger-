@@ -5,7 +5,11 @@ import '../shared_widgets.dart';
 import '../ui_request_state.dart';
 import 'radio_layout.dart';
 
-Future<void> enableSimplexRelay(BuildContext context, {String? contact}) async {
+Future<void> enableSimplexRelay(
+  BuildContext context, {
+  String? contact,
+  bool invitation = false,
+}) async {
   final relay = api.core.mobile;
   if (api.core.internet.radioOnly) {
     toast(t('mobileRadio'));
@@ -24,9 +28,10 @@ Future<void> enableSimplexRelay(BuildContext context, {String? contact}) async {
       transitionDuration: Duration.zero,
       pageBuilder: (context, _, _) => RadioSheet(
         t('mobileFallback'),
-        t(contact == null ? 'mobileDisclosure' : 'smpDisclosure', {
-          'providers': policy.providers,
-        }),
+        t(
+          contact == null && !invitation ? 'mobileDisclosure' : 'smpDisclosure',
+          {'providers': policy.providers},
+        ),
         body: StatefulBuilder(
           builder: (ctx, update) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -60,6 +65,6 @@ Future<void> enableSimplexRelay(BuildContext context, {String? contact}) async {
     ui.hideTabs = false;
   }
   if (consent && context.mounted && relay == api.core.mobile) {
-    await relay.enable(policy, only: contact);
+    await relay.enable(policy, only: contact, invitation: invitation);
   }
 }

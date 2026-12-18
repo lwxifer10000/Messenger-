@@ -44,6 +44,14 @@ class DeepLinks {
   }
 
   void _ask(String url) {
+    if (url.startsWith(remoteInvitePrefix)) {
+      if (url.length <= 16384) {
+        ui.add = AddRequest(invitation: url);
+      } else {
+        ui.toast(t('err_bad_link'));
+      }
+      return;
+    }
     ui.confirm = ConfirmRequest(
       title: t('addContact'),
       text: t('deepLinkConfirm'),

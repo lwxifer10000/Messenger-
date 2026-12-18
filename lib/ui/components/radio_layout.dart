@@ -12,18 +12,64 @@ class RadioSheet extends StatelessWidget {
   final Widget? body;
 
   @override
-  Widget build(BuildContext context) => RSheet(
-    label: title,
-    onDismiss: () => Navigator.pop(context),
-    children: [
-      RSheetTitle(title),
-      RSheetText(description),
-      if (body != null) ...[body!, const SizedBox(height: 16)],
-      RBtn(
-        text: t('close'),
-        kind: RBtnKind.ghost,
-        onTap: () => Navigator.pop(context),
+  Widget build(BuildContext context) {
+    final icon = switch (title) {
+      final name when name == t('raTitle') => LucideIcons.bell,
+      final name when name == t('archiveTitle') => LucideIcons.historyClock,
+      final name when name == t('radioHealth') => LucideIcons.radioTower,
+      final name when name == t('channelsTitle') => LucideIcons.channelSliders,
+      final name when name == t('radioChat') || name == t('mobileFallback') =>
+        LucideIcons.messageCircle,
+      final name when name == t('portraits') => LucideIcons.users,
+      _ => LucideIcons.waves,
+    };
+    final tint = SettingsStyle.tint(context, icon);
+    return SettingsStyle(
+      child: RSheet(
+        label: title,
+        onDismiss: () => Navigator.pop(context),
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 10),
+            child: Row(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: .14),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Lucide(icon, size: 24, color: tint),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: rs(
+                      context,
+                      RipploText.titleLarge.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: RHint(description),
+          ),
+          if (body != null) ...[body!, const SizedBox(height: 16)],
+          RBtn(
+            text: t('close'),
+            kind: RBtnKind.ghost,
+            onTap: () => Navigator.pop(context),
+          ),
+        ],
       ),
-    ],
-  );
+    );
+  }
 }

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:ripplo/core/direct_document.dart' show documentChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/crypto/contact_card_codec.dart';
+import 'package:ripplo/util/js_compat.dart' as clock;
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/simplex/chat.dart';
 import 'package:ripplo/simplex/native.dart';
@@ -97,11 +99,11 @@ class Mailbox implements SimplexChat {
     int after,
   ) async => (
     cursor: frames.length,
-    frames: [for (final f in frames.skip(after)) f.substring(3)],
+    frames: [for (final f in frames.skip(after)) f.startsWith('M1.') ? f.substring(3) : f],
   );
   @override
   Future<int> send(int id, String text) async {
-    if (!running || id != 3 || !text.startsWith('M1.')) {
+    if (!running || id != 3 || !RegExp(r'^(M1|J1|A1)\.').hasMatch(text)) {
       throw StateError('bad packet');
     }
     if (slow) await pause(1200);
@@ -245,6 +247,41 @@ Future<(User, User)> pair(SimplexChat one, SimplexChat two) async {
     18000,
   );
   return (a, b);
+}
+
+Future<void> remotePair(SimplexChat one, SimplexChat two) async {
+  final a=await phone('Ana',one), b=await phone('Ion',two);
+  a.mesh.offline=b.mesh.offline=true;
+  for(final u in [a,b]) {
+    path(u,'mobile',2);
+    await waitFor(()=>u.core.internet.path.name=='mobile');
+    await u.core.mobile.enable(await u.core.mobile.policy(),invitation:true);
+  }
+  final url=await a.core.mobile.createInvite();
+  final parsed=parseRemoteInvite(url)!;
+  expect(parsed.id,a.id);
+  expect(parsed.name,'Ana');
+  expect(url.length,lessThan(4096));
+  expect(()=>parseRemoteInvite(url.substring(0,url.length-2)),throwsA(isA<RipploError>()));
+  await expectLater(a.core.addContactFromLink(url),throwsA(isA<RipploError>()));
+  expect(b.state.contacts,isEmpty);
+  await b.core.addContactFromLink('Messenger\\n$url');
+  await waitFor(()=>a.core.mobile.available(b.id) && b.core.mobile.available(a.id),24000);
+  for(final (u,other) in [(b,a),(a,b)]) {
+    expect(u.state.neighbors,isEmpty);
+    expect(u.core.contactOf(other.id)!.verification,'none');
+    expect(u.core.contactOf(other.id)!.card,isNotEmpty);
+    final m=await u.core.sendText(other.id,'Salut ${other.id}');
+    await waitFor(()=>m.status=='delivered',14000);
+    expect(m['deliveryRoute'],'smp');
+    final received=other.state.msgs(u.id)!.singleWhere((msg)=>msg.text=='Salut ${other.id}');
+    final reaction=await other.core.react(u.id,received.id,'👍');
+    await waitFor(()=>reaction.status=='delivered',14000);
+    final answer=u.state.msgs(other.id)!.lastWhere((msg)=>msg.text=='👍');
+    expect(answer.re?['mid'],m.id);
+    expect(answer.re?['text'],isNull);
+    expect(answer['reaction'],1);
+  }
 }
 
 Future<void> offline(SimplexChat one, SimplexChat two) async {
@@ -425,6 +462,66 @@ void main() {
   setUp(() {
     local = _Local();
     client = SimplexChat(local);
+  });
+
+  test('remote invitation with no shared network, two-way SMP receipts', () async {
+    final a=Mailbox(),b=Mailbox();
+    a.other=b;
+    b.other=a;
+    await remotePair(a,b);
+  });
+  test('an invitation survives restart and does not trust a forged handshake', () async {
+    final raw=MemoryRawStore(), mesh=StableMesh();
+    final a=Mailbox(),b=Mailbox();
+    a.other=b;
+    b.other=a;
+    Core start()=>Core(mesh:mesh, raw:raw, notifier:(_){},mobileFactory:()async=>a,
+      timing:{...timing,'smpPoll':120,'smpReview':400});
+    final first=start();
+    await first.init();
+    await first.createProfile('Ana');
+    final id=first.state.profile!.ripploId;
+    void online(Core c)=>path(User(mesh,c,id,c.myInviteLink()),'mobile',4);
+    online(first);
+    await first.mobile.enable(localPolicy,invitation:true);
+    final url=await first.mobile.createInvite();
+    await first.close();
+    final next=start();
+    await next.init();
+    addTearDown(next.close);
+    online(next);
+    await waitFor(()=>a.running);
+    final other=await phone('Dan',b);
+    other.mesh.offline=mesh.offline=true;
+    await other.core.mobile.enable(localPolicy,invitation:true);
+    b.hold=true;
+    await other.core.addContactFromLink(url);
+    await waitFor(()=>b.submissions.isNotEmpty);
+    final pending=await other.core.db.get('kv','smpFallback/${other.id}/invites/1') as Map;
+    final hello=pending['frame'] as String;
+    a.frames.add('J1.${'A'*43}.${hello.split('.').last}');
+    await pause(500);
+    expect(next.contactOf(other.id),isNull);
+    expect(next.mobile.available(other.id),false);
+    a.frames.add(hello);
+    await waitFor(()=>next.mobile.available(other.id) && other.core.mobile.available(id),5000);
+    expect(next.contactOf(other.id)!.verification,'none');
+    expect(await next.db.keysByPrefix('kv','smpFallback/$id/invites'),isEmpty);
+  });
+
+  test('expired and disabled invitations cannot enroll contacts', () async {
+    final a=await phone('Ana',Mailbox()),b=await phone('Dan',Mailbox());
+    await a.core.mobile.enable(localPolicy,invitation:true);
+    final url=await a.core.mobile.createInvite();
+    await expectLater(b.core.addContactFromLink(url),throwsA(isA<RipploError>()));
+    expect(b.state.contacts,isEmpty);
+    final orig=clock.now;
+    try {
+      clock.now=()=>orig()+inviteLifetime.inMilliseconds+10;
+      expect(()=>parseRemoteInvite(url),throwsA(isA<RipploError>()));
+    } finally {clock.now=orig;}
+    await a.core.mobile.disable();
+    expect(await a.core.db.keysByPrefix('kv','smpFallback/${a.id}/invites'),isEmpty);
   });
 
   test('upgrade keeps SimpleX opt-ins, exclusions and route data', () async {
@@ -983,6 +1080,10 @@ void main() {
         folder: '${dir.path}/$name-files',
       );
       final one=await make('a'),two=await make('b');
+      if(Platform.environment['TEST_REMOTE_INVITE']=='1') {
+        await remotePair(one,two);
+        return;
+      }
       if(Platform.environment['TEST_XFTP_FILE']==null) {
         await offline(one,two);
         return;

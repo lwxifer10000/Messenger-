@@ -152,6 +152,88 @@ ParsedCard parseLink(Object? text) {
         );
 }
 
+// Keep the full prekey bundle out of the shared URL. It is exchanged on
+// the encrypted, single-use SimpleX connection after the recipient opts in.
+const remoteInvitePrefix = '${messengerInvitePrefix}s1.';
+const inviteLifetime = Duration(hours: 48);
+typedef RemoteInvite = ({
+  String name,
+  String id,
+  Uint8List ik,
+  int expires,
+  String ticket,
+  String link,
+});
+
+String encodeRemoteInvite(ParsedCard owner, String link) {
+  final name = utf8(owner.name);
+  final payload = concat([
+    (ByteData(4)..setUint32(0, (now() + inviteLifetime.inMilliseconds) ~/ 1000))
+        .buffer
+        .asUint8List(),
+    random(32),
+    owner.ik,
+    [name.length],
+    name,
+    utf8(link),
+  ]);
+  return '$remoteInvitePrefix${b64url(payload)}.${b64url(_sha256(payload).sublist(0, 6))}';
+}
+
+RemoteInvite? parseRemoteInvite(String text) {
+  final start = text.indexOf(remoteInvitePrefix);
+  if (start < 0) return null;
+  if (text.length > 16384) throw RipploError('bad_link');
+  final parts = text
+      .substring(start + remoteInvitePrefix.length)
+      .split(RegExp(r'\s'))
+      .first
+      .split('.');
+  if (parts.length != 2 || parts.last.length != 8) {
+    throw RipploError('bad_link');
+  }
+  try {
+    final raw = unb64url(parts.first);
+    if (raw.length < 72 ||
+        raw[36] != 5 ||
+        raw[69] < 1 ||
+        raw[69] > _maxNameBytes ||
+        raw.length <= 70 + raw[69] ||
+        b64url(raw) != parts.first) {
+      throw RipploError('bad_link');
+    }
+    final digest = _sha256(raw);
+    if (b64url(digest.sublist(0, 6)) != parts.last) {
+      throw RipploError('bad_checksum');
+    }
+    final expires = ByteData.sublistView(raw).getUint32(0) * 1000;
+    if (expires <= now()) throw RipploError('invite_expired');
+    if (expires > now() + inviteLifetime.inMilliseconds + 3600000) {
+      throw RipploError('bad_link');
+    }
+    final ik = raw.sublist(36, 69);
+    final name = cleanName(unutf8(raw.sublist(70, 70 + raw[69])));
+    final link = unutf8(raw.sublist(70 + raw[69]));
+    if (name.isEmpty ||
+        !equal(utf8(name), raw.sublist(70, 70 + raw[69])) ||
+        !RegExp(
+          r'^(?:simplex:/|https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/)(?:invitation|i)#[!-~]+$',
+        ).hasMatch(link)) {
+      throw RipploError('bad_link');
+    }
+    return (
+      id: deriveIds(ik).ripploId,
+      ik: ik,
+      name: name,
+      expires: expires,
+      ticket: b64url(digest),
+      link: link,
+    );
+  } on FormatException {
+    throw RipploError('bad_link');
+  }
+}
+
 String jsLowerCase(String s) {
   final runes = s.runes.toList();
   bool isCased(int i) => _cased.hasMatch(String.fromCharCode(runes[i]));

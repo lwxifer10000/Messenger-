@@ -127,10 +127,28 @@ class _HistoryState extends State<RadioHistoryView> {
       children: [
         if (error != null) RSheetText(t(error!)),
         if (node == null) ...[
-          if (radios.isEmpty && error == null) RSheetText(t('archiveEmpty')),
-          if (radios.isEmpty || error != null) const SizedBox(height: 12),
+          if (error != null) const SizedBox(height: 12),
           RCard(
             children: [
+              if (radios.isEmpty && error == null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                  child: Column(
+                    children: [
+                      Lucide(
+                        LucideIcons.archiveBox,
+                        size: 32,
+                        color: context.rc.text2,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        t('archiveEmpty'),
+                        textAlign: TextAlign.center,
+                        style: rs(context, RipploText.rowLabel),
+                      ),
+                    ],
+                  ),
+                ),
               for (final (id, count, n) in radios)
                 REntry(
                   LucideIcons.radioTower,
