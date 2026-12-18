@@ -86,7 +86,12 @@ void main() {
       theme: Brightness.dark,
       scene: sc,
     );
-    expect(find.text('Verificat · Bluetooth'), findsOneWidget);
+    expect(find.text('Bluetooth'), findsOneWidget);
+    expect(find.textContaining('Verificat'), findsNothing);
+    expect(
+      find.byTooltip("${t('identityConfirmed')}\n${t('method_qr')}"),
+      findsOneWidget,
+    );
     for (final path in ['Wi-Fi', 'date mobile', 'LoRa', 'Bluetooth']) {
       expect(find.text('Livrat prin $path'), findsOneWidget);
     }

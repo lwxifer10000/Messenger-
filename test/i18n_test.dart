@@ -12,7 +12,31 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    const backupKeys = {
+    const newKeys = {
+      'identityConfirmed',
+      'setPersonal',
+      'setConnection',
+      'setSystem',
+      'setPrivacyHint',
+      'setChats',
+      'setChatsHint',
+      'setLookHint',
+      'setNetworkHint',
+      'setRadio',
+      'setRadioHint',
+      'setBackup',
+      'setBackupHint',
+      'setAbout',
+      'setNew',
+      'setProfile',
+      'setLocal',
+      'setCalls',
+      'setDevice',
+      'setAlerts',
+      'setDetails',
+      'setDevHint',
+      'setEditHint',
+
       'bk_as',
       'bk_writing',
       'bk_checking',
@@ -22,12 +46,12 @@ void main() {
       'bk_storage',
       'bk_invalid_source',
     };
-    expect(en.length, 975 + backupKeys.length);
-    expect(ro.length, 977 + backupKeys.length);
-    for (final k in backupKeys) {
+    expect(en.length, 975 + newKeys.length);
+    expect(ro.length, 977 + newKeys.length);
+    for (final k in newKeys) {
       expect(en[k], isNotEmpty, reason: k);
       expect(ro[k], isNotEmpty, reason: k);
-      expect(ro[k], isNot(en[k]), reason: k);
+      if (k != 'setPersonal') expect(ro[k], isNot(en[k]), reason: k);
     }
     expect(ro['newerMessages'], 'Arată mesajele mai noi');
     expect(ro['latestMessages'], 'Mergi la ultimele mesaje');

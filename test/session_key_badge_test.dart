@@ -149,6 +149,82 @@ void main() {
   Finder keyFor(String id) =>
       find.descendant(of: find.byKey(ValueKey(id)), matching: badge);
 
+  testWidgets(
+    'header badges are independent, ordered, accessible and fail closed',
+    (tester) async {
+      final live = _Live();
+      mesh = live;
+      await chat(tester, name: 'Mara Alexandra Dumitrescu');
+      final peer = sc.state.contact(sc.id!)!;
+      final id = peer.ik!;
+      Finder icon(LucideData data) => find.byWidgetPredicate(
+        (w) => w is Lucide && w.icon == data && w.size == 20,
+      );
+      final tick = icon(LucideIcons.check);
+      final shield = icon(LucideIcons.shieldCheck);
+      expect(find.textContaining(t('verified')), findsNothing);
+      expect(tick, findsOneWidget);
+      expect(shield, findsNothing);
+      expect(badge, findsNothing);
+      expect(
+        find.byTooltip("${t('identityConfirmed')}\n${t('method_qr')}"),
+        findsOneWidget,
+      );
+      live.flags[id] = 51;
+      live.changed();
+      await flush(tester);
+      final all = [tick, shield, badge];
+      await expectGolden(
+        tester,
+        'messenger',
+        'header-security',
+        Brightness.dark,
+      );
+      for (final f in all) {
+        expect(f, findsOneWidget);
+        expect(
+          tester.widget<Lucide>(f).color,
+          tester.widget<Lucide>(tick).color,
+        );
+        expect(tester.getCenter(f).dy, tester.getCenter(tick).dy);
+        expect(tester.getSize(f), tester.getSize(tick));
+      }
+      expect(tester.getCenter(tick).dx, lessThan(tester.getCenter(shield).dx));
+      expect(tester.getCenter(shield).dx, lessThan(tester.getCenter(badge).dx));
+      tester.view.physicalSize = const Size(640, 1360);
+      await flush(tester);
+      expect(tester.takeException(), isNull);
+      locale.value = 'en';
+      for (final value in ['none', 'unknown', '']) {
+        peer.verification = value;
+        await flush(tester);
+        expect(tick, findsNothing);
+        expect(shield, findsOneWidget);
+        expect(badge, findsOneWidget);
+      }
+      peer.remove('verification');
+      await flush(tester);
+      expect(tick, findsNothing);
+      for (final value in ['manual', 'nearby', 'qr']) {
+        peer.verification = value;
+        await flush(tester);
+        expect(tick, findsOneWidget);
+        expect(find.textContaining(t('verified')), findsNothing);
+      }
+      peer.conflict = true;
+      await flush(tester);
+      for (final f in all) {
+        expect(f, findsNothing);
+      }
+      peer.conflict = false;
+      peer.request = 'incoming';
+      await flush(tester);
+      for (final f in all) {
+        expect(f, findsNothing);
+      }
+    },
+  );
+
   for (final group in [false, true]) {
     testWidgets(
       'live SPQR requires every peer and both directions group=$group',
@@ -159,7 +235,7 @@ void main() {
         final ids = group ? [kCarolId, kBobId] : [sc.id!];
         expect(
           find.byTooltip("Triple Ratchet\n${t('trWaiting')}"),
-          findsOneWidget,
+          findsNothing,
         );
         for (final id in ids) {
           final ik = sc.state.contact(id)!.ik!;
@@ -168,7 +244,7 @@ void main() {
           await flush(tester);
           expect(
             find.byTooltip("Triple Ratchet\n${t('trWaiting')}"),
-            findsOneWidget,
+            findsNothing,
           );
           live.flags[ik] = 35;
           live.changed(core.nodeOf(id));
@@ -182,14 +258,14 @@ void main() {
         await flush(tester);
         expect(
           find.byTooltip("Triple Ratchet\n${t('trMissing')}"),
-          findsOneWidget,
+          findsNothing,
         );
         live.flags.clear();
         live.changed();
         await flush(tester);
         expect(
           find.byTooltip("Triple Ratchet\n${t('trWaiting')}"),
-          findsOneWidget,
+          findsNothing,
         );
       },
     );

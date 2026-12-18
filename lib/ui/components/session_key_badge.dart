@@ -19,18 +19,39 @@ class SessionKeyBadge extends StatefulWidget {
     required super.key,
     required this.core,
     required this.group,
+    required this.header,
     required List<_Member> members,
   }) : _members = members;
 
   final Core core;
   final bool group;
+  final bool header;
   final List<_Member> _members;
+
+  static Widget symbol(
+    BuildContext context,
+    LucideData icon,
+    String label, {
+    Color? color,
+  }) => Tooltip(
+    message: label,
+    child: Padding(
+      padding: const EdgeInsetsDirectional.only(start: 4),
+      child: Lucide(
+        icon,
+        size: 20,
+        strokeWidth: 2,
+        color: color ?? context.rc.ok,
+      ),
+    ),
+  );
 
   static Widget beside(
     Widget name, {
     required String id,
     required Chat? chat,
     required Core? core,
+    bool header = false,
   }) {
     if (core == null || core.state.devCrypto || core.state.lockedCall) {
       return name;
@@ -69,6 +90,7 @@ class SessionKeyBadge extends StatefulWidget {
           key: ValueKey(('session', id)),
           core: core,
           group: group,
+          header: header,
           members: members,
         ),
       ],
@@ -199,7 +221,7 @@ class _SessionKeyBadgeState extends State<SessionKeyBadge> {
   @override
   Widget build(BuildContext context) {
     if (_checks.isEmpty) return const SizedBox.shrink();
-    final green = context.rc.ok;
+
     final single = _checks.every((c) => (c.value & 16) != 0);
     final live = _checks.any((c) => (c.value & 32) != 0);
     final both = _checks.every((c) => (c.value & 47) == 35);
@@ -214,45 +236,26 @@ class _SessionKeyBadgeState extends State<SessionKeyBadge> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (live)
-          Tooltip(
-            message: 'Triple Ratchet\n${t(hint)}',
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 5),
-              child: Lucide(
-                missing
-                    ? LucideIcons.shieldAlert
-                    : both
-                    ? LucideIcons.shieldCheck
-                    : LucideIcons.shieldQuestion,
-                color: missing
-                    ? context.rc.warn
-                    : both
-                    ? green
-                    : context.rc.text2,
-                size: 20,
-              ),
-            ),
+        if (both || (live && !widget.header))
+          SessionKeyBadge.symbol(
+            context,
+            missing
+                ? LucideIcons.shieldAlert
+                : both
+                ? LucideIcons.shieldCheck
+                : LucideIcons.shieldQuestion,
+            'Triple Ratchet\n${t(hint)}',
+            color: missing
+                ? context.rc.warn
+                : both
+                ? context.rc.ok
+                : context.rc.text2,
           ),
         if (single)
-          Tooltip(
-            message:
-                "${t('pqActive')}\n${t(widget.group ? 'pqGroup' : 'pqSingle')}",
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 6),
-              child: DecoratedBox(
-                decoration: BoxDecoration(color: green, shape: BoxShape.circle),
-                child: Padding(
-                  padding: const EdgeInsets.all(3),
-                  child: Lucide(
-                    LucideIcons.keyRound,
-                    color: onAccentFor(green),
-                    size: 14,
-                    strokeWidth: 2.4,
-                  ),
-                ),
-              ),
-            ),
+          SessionKeyBadge.symbol(
+            context,
+            LucideIcons.keyRound,
+            "${t('pqActive')}\n${t(widget.group ? 'pqGroup' : 'pqSingle')}",
           ),
       ],
     );

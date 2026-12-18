@@ -25,6 +25,11 @@ extension type Contact(ObsMap m) implements ObsMap {
   String? get card => m['card'] as String?;
   set card(String? v) => m.put('card', v);
   String get verification => m['verification'] as String? ?? 'none';
+  // Only local, completed checks count. A peer's claim is not our proof.
+  bool get identityVerified =>
+      !conflict &&
+      (request ?? '').isEmpty &&
+      const {'qr', 'manual', 'nearby'}.contains(m['verification']);
   set verification(String v) => m['verification'] = v;
   int get verifiedAt => _int(m['verifiedAt']);
   set verifiedAt(int v) => m['verifiedAt'] = v;

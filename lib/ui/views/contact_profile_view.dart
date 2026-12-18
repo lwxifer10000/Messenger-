@@ -61,10 +61,12 @@ class SessionProtectionCard extends StatelessWidget implements Margined {
     required this.active,
     required this.onRefresh,
     this.single = false,
+    this.evidence = 0,
   });
 
   final bool active;
   final bool single;
+  final int evidence;
   final VoidCallback onRefresh;
   @override
   double get marginTop => 8;
@@ -104,6 +106,27 @@ class SessionProtectionCard extends StatelessWidget implements Margined {
                     t(active ? 'pqHint' : 'pqWaiting'),
                     style: rs(context, RipploText.rowHint, colors.text2),
                   ),
+                  if ((evidence & 32) != 0) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Triple Ratchet',
+                      style: rs(context, RipploText.rowLabel),
+                    ),
+                    Text(
+                      t(
+                        (evidence & 12) != 0
+                            ? 'trMissing'
+                            : (evidence & 47) == 35
+                            ? 'trBoth'
+                            : 'trWaiting',
+                      ),
+                      style: rs(
+                        context,
+                        RipploText.rowHint,
+                        (evidence & 47) == 35 ? colors.ok : colors.text2,
+                      ),
+                    ),
+                  ],
                   if (active && single) ...[
                     const SizedBox(height: 4),
                     Text(
@@ -153,11 +176,11 @@ class ContactView extends StatefulWidget {
 class _ContactViewState extends State<ContactView> {
   String _digits = '';
   bool _loading = false;
-  Future<({bool active, bool single})>? _protection;
+  Future<({bool active, int evidence})>? _protection;
 
-  Future<({bool active, bool single})> _sessionStatus(String id) async {
+  Future<({bool active, int evidence})> _sessionStatus(String id) async {
     final active = await api.core.protectedSession(id);
-    return (active: active, single: active && await api.core.singleUsed(id));
+    return (active: active, evidence: await api.core.liveEvidence(id));
   }
 
   void _checkSession() {
@@ -251,7 +274,7 @@ class _ContactViewState extends State<ContactView> {
       final c = _state.contact(widget.id);
       if (c == null) return const SizedBox.shrink();
       final rc = context.rc;
-      final verified = c.m['verification'] != 'none';
+      final verified = c.identityVerified;
       final conflict = c.conflict;
       final showSafety = !verified || conflict;
       _ensureDigits(showSafety);
@@ -305,15 +328,20 @@ class _ContactViewState extends State<ContactView> {
           tint: tint,
           hint: hint,
         ),
-        if (_protection != null && !truthy(c.request))
-          FutureBuilder<({bool active, bool single})>(
+        if (_protection != null && !truthy(c.request) && !conflict)
+          FutureBuilder<({bool active, int evidence})>(
             key: ValueKey('pq-${c.id}'),
             future: _protection,
             builder: (context, result) => SessionProtectionCard(
               active:
                   result.connectionState == ConnectionState.done &&
                   result.data?.active == true,
-              single: result.data?.single == true,
+              single:
+                  result.connectionState == ConnectionState.done &&
+                  ((result.data?.evidence ?? 0) & 16) != 0,
+              evidence: result.connectionState == ConnectionState.done
+                  ? result.data?.evidence ?? 0
+                  : 0,
               onRefresh: () => setState(_checkSession),
             ),
           ),

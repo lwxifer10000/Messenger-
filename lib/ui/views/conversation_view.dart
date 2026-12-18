@@ -1144,17 +1144,14 @@ class ChatViewState extends State<ChatView> {
 
   String subLine() {
     if (isGroup) return t('members', {'n': (chat?.members?.length ?? 0) + 1});
-    final label = t(
-      banner == null && contact != null ? 'verified' : 'notVerified',
-    );
-    return '$label · ${routeLine() ?? t('outOfRange')}';
+    return routeLine() ?? t('outOfRange');
   }
 
   String? get banner {
     final c = contact;
     if (isGroup || c == null) return null;
     if (c.conflict) return 'red';
-    return c.verification == 'none' ? 'amber' : null;
+    return c.identityVerified ? null : 'amber';
   }
 
   Future<void> call() async {
@@ -2060,8 +2057,7 @@ class ChatViewState extends State<ChatView> {
                 _historyReady &&
                 _canRead &&
                 !mediaLocked &&
-                contact?.conflict == false &&
-                contact?.verification != 'none',
+                contact?.identityVerified == true,
           ),
         if (_preparingXftp)
           Padding(
@@ -2247,8 +2243,27 @@ class ChatViewState extends State<ChatView> {
     final enabled =
         widget.lock?.locked != true &&
         (widget.callCore != null || (widget.live && Platform.isAndroid));
+    final peer = contact;
+    if (!isGroup &&
+        widget.lock?.locked != true &&
+        !st.lockedCall &&
+        peer != null &&
+        peer.identityVerified) {
+      title = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: title),
+          SessionKeyBadge.symbol(
+            context,
+            LucideIcons.check,
+            "${t('identityConfirmed')}\n${t('method_${peer.verification}')}",
+          ),
+        ],
+      );
+    }
     return SessionKeyBadge.beside(
       title,
+      header: true,
       id: id,
       chat: chat,
       core: enabled ? _callCore : null,
@@ -2292,26 +2307,11 @@ class ChatViewState extends State<ChatView> {
                       ),
                     ),
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!isGroup) ...[
-                        Lucide(
-                          banner == null && contact != null
-                              ? LucideIcons.shieldCheck
-                              : LucideIcons.shieldAlert,
-                          size: 14,
-                          color: banner == 'red' ? c.danger : c.text2,
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                      Flexible(
-                        child: Text(
-                          subLine(),
-                          style: rs(context, RipploText.caption, c.text2),
-                        ),
-                      ),
-                    ],
+                  Text(
+                    subLine(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: rs(context, RipploText.caption, c.text2),
                   ),
                 ],
               ),
