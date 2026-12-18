@@ -161,7 +161,17 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     text: t('restoreOverwrite'),
     ok: t('continue'),
     danger: true,
-    onOk: () => setState(() => _step = 'restore'),
+    onOk: () => _run(() async {
+      final privacy = _mesh as bridge.RecoveryPrivacy;
+      _protectedBy = privacy;
+      try {
+        await privacy.secureRecovery(true);
+        if (!mounted || _hidden) return;
+        setState(() => _step = 'restore');
+      } finally {
+        if (_step != 'restore') _releaseProtection();
+      }
+    }),
   );
 
   void _onRestoreCode(String v) {
@@ -467,6 +477,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
           const SizedBox(height: 12),
           if (_setup) ...[
             _hint(t('codeWarn')),
+            _hint(t('backupSeparate')),
             const SizedBox(height: 12),
             RBtn(text: t('codeWritten'), block: true, onTap: _wrote),
           ] else
@@ -506,6 +517,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
           _stack([
             _bold(t('restoreFromBackup')),
             _hint(t('restoreHint')),
+            _hint(t('backupSeparate')),
             RField(
               controller: _restoreCode,
               obscure: true,

@@ -504,9 +504,7 @@ extension _MessageActions on ChatViewState {
 
   void _copyMessages(List<Msg> list) async {
     try {
-      await Clipboard.setData(
-        ClipboardData(text: list.map((m) => m.text!).join('\n')),
-      );
+      await copySensitive(list.map((m) => m.text!).join('\n'));
       toast(t('msgCopied'));
     } catch (_) {
       toast(t('msgActionError'));

@@ -1,9 +1,9 @@
+import '../../services/private_clipboard.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -231,9 +231,6 @@ class _SettingsViewState extends State<SettingsView> {
   Future<String> _summary() async {
     var out = '--- summary ---\n';
     try {
-      out += await _mesh.getDeviceInfo();
-    } catch (_) {}
-    try {
       final tr = await _mesh.getTransports();
       out +=
           'transports ${tr.map((x) => '${x['name']}:${js.truthy(x['running'])
@@ -247,7 +244,7 @@ class _SettingsViewState extends State<SettingsView> {
         'neighbors ${nb.isNotEmpty ? nb.map((n) {
                 final links = _links(n['links']);
                 final via = links.isNotEmpty ? links.map((l) => l['medium']).join('+') : n.medium;
-                return '${n.node.substring(0, n.node.length.clamp(0, 8))}/$via${js.truthy(n['card']) ? '' : '/nocard'}';
+                return '$via${js.truthy(n['card']) ? '' : '/nocard'}';
               }).join(' ') : 'none'}\n';
     return out;
   }
@@ -257,8 +254,8 @@ class _SettingsViewState extends State<SettingsView> {
     final native = await _mesh.getDiag();
     final head =
         'Messenger ${_state.update.current.isEmpty ? '?' : _state.update.current} ${DateTime.fromMillisecondsSinceEpoch(js.now(), isUtc: true).toIso8601String()}\n';
-    final text =
-        '$head${await _summary()}--- native log ---\n${native.isNotEmpty ? '$native\n--- JS ---\n' : ''}${diagText()}';
+    final text = privateDiagnostic(
+        '$head${await _summary()}--- native log ---\n${native.isNotEmpty ? '$native\n--- JS ---\n' : ''}${diagText()}');
     if (await _mesh.usbLog(text)) {
       toast(t('logSent'));
       return;
@@ -355,7 +352,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   Future<void> _usbSend(DevLog l) async {
     final ok = await _mesh.usbLog(
-      'RECEIVED LOG ${localeDateTime(l.ts, 'en')}\n${l.text}',
+      privateDiagnostic(l.text),
     );
     toast(t(ok ? 'logSent' : 'logNotSent'));
   }
@@ -431,7 +428,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   Future<void> _copy(String text) async {
     try {
-      await Clipboard.setData(ClipboardData(text: text));
+      await copySensitive(privateDiagnostic(text));
       toast(t('copiedLog'));
     } catch (_) {
       toast(t('err_bad_link'));
@@ -654,10 +651,10 @@ class _SettingsViewState extends State<SettingsView> {
           ],
         ),
         _toggle(
-          t('discoverable'),
-          t('discoverableHint'),
+          t('visibility10'),
+          t(s.settings.nearbyOff ? 'nearbyOffHint' : 'visibilityHint'),
           !s.settings.hidden,
-          (_) => api.saveSettings({'hidden': !s.settings.hidden}),
+          (on) => s.settings.nearbyOff ? toast(t('nearbyOff')) : api.saveSettings({'hidden': !on}),
           leading: const RIconFrame(LucideIcons.users),
         ),
         RRow(
@@ -1276,6 +1273,20 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
+  Widget _privacyOption(RipploState s, String key, LucideData icon, bool value) =>
+      _toggle(t(key), t('${key}Hint'), value, (on) async {
+        if (const {'nearbyOff','directMesh','relayOnly'}.contains(key) &&
+            (s.call != null || api.core.documents.busy)) {
+          toast(t('privacyBusy'));
+          return;
+        }
+        try {
+          await api.saveSettings({key: on});
+        } catch (_) {
+          toast(t('saveFailed'));
+        }
+      }, leading: RIconFrame(icon));
+
   Widget _security(RipploState s) {
     final c = context.rc;
     final (icon, hint) = switch (s.integrity.status) {
@@ -1335,6 +1346,17 @@ class _SettingsViewState extends State<SettingsView> {
             _twoLine(context, t('signal'), t('signalInfo')),
           ],
         ),
+        _privacyOption(s, 'privateAlerts', LucideIcons.bell, s.settings.privateAlerts),
+        _privacyOption(s, 'relayOnly', LucideIcons.shieldCheck, s.settings.relayOnly),
+        _privacyOption(s, 'nearbyOff', LucideIcons.wifi, s.settings.nearbyOff),
+        if (!s.settings.nearbyOff)
+          _privacyOption(s, 'directMesh', LucideIcons.radioTower, s.settings.directMesh),
+        RRow(children: [
+          const RIconFrame(LucideIcons.lock),
+          _twoLine(context, t('privatePhotos'), t('privatePhotosHint')),
+        ]),
+        _privacyOption(s, 'fullGallery', LucideIcons.picture, s.settings.fullGallery),
+        _privacyOption(s, 'askVideo', LucideIcons.play, s.settings.askVideo),
         _toggle(
           t('readReceipts'),
           t('readReceiptsHint'),
@@ -1342,6 +1364,7 @@ class _SettingsViewState extends State<SettingsView> {
           (on) => api.saveSettings({'readReceipts': on}),
           leading: const RIconFrame(LucideIcons.checkCheck),
         ),
+        if (!s.settings.askVideo)
         _toggle(
           t('autoVideoPreview'),
           t('autoVideoHint'),
@@ -1357,6 +1380,8 @@ class _SettingsViewState extends State<SettingsView> {
             (v) => widget.onSetAppLock?.call(v),
             leading: const AppIcon(size: kIconFrameSize),
           ),
+        if (_mesh.isNative && s.settings.appLock)
+          _privacyOption(s, 'lockNow', LucideIcons.lock, s.settings.lockNow),
       ],
     );
   }
@@ -1668,7 +1693,7 @@ class _SettingsViewState extends State<SettingsView> {
               _sm(
                 t('devLogCopy'),
                 () => _copy(
-                  '${l.name.isNotEmpty ? l.name : l.from.substring(0, l.from.length.clamp(0, 8))} ${localeDateTime(l.ts, 'en')}\n${l.text}',
+                  l.text,
                 ),
               ),
               _sm(t('devLogUsb'), () => _usbSend(l)),

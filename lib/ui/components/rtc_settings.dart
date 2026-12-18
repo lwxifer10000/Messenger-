@@ -19,6 +19,7 @@ Future<void> showRtcSettings(
       barrierColor: const Color(0x00000000),
       transitionDuration: Duration.zero,
       pageBuilder: (context, _, _) => RtcSettings(
+        requireRelay: rtc.requireRelay,
         initial: rtc.options(id),
         apply: (options) => rtc.configure(id, options),
       ),
@@ -29,7 +30,8 @@ Future<void> showRtcSettings(
 }
 
 class RtcSettings extends StatefulWidget {
-  const RtcSettings({super.key, required this.initial, required this.apply});
+  const RtcSettings({super.key, required this.initial, required this.apply, this.requireRelay = false});
+  final bool requireRelay;
   final RtcOptions? initial;
   final Future<void> Function(RtcOptions?) apply;
 
@@ -41,7 +43,7 @@ class _RtcSettingsState extends State<RtcSettings> {
   late final host = TextEditingController(text: widget.initial?.address);
   late final user = TextEditingController(text: widget.initial?.user);
   late final password = TextEditingController(text: widget.initial?.password);
-  late bool turn = widget.initial?.server.isNotEmpty ?? false;
+  late bool turn = widget.requireRelay || (widget.initial?.server.isNotEmpty ?? false);
   late bool relayOnly = widget.initial?.server.isNotEmpty == true
       ? widget.initial!.relayOnly
       : true;
@@ -90,7 +92,11 @@ class _RtcSettingsState extends State<RtcSettings> {
     }
   }
 
-  RtcOptions relayOptions() => RtcOptions.turn(
+  RtcOptions relayOptions() {
+    if (widget.requireRelay && !host.text.trim().startsWith('turns:')) {
+      throw const FormatException('TURN');
+    }
+    return RtcOptions.turn(
     host.text.trim(),
     user.text.trim(),
     password.text,
@@ -98,6 +104,7 @@ class _RtcSettingsState extends State<RtcSettings> {
     stun: stun,
     relayOnly: relayOnly,
   );
+  }
 
   Future<void> checkRelay() async {
     if (busy) return;
@@ -236,7 +243,7 @@ class _RtcSettingsState extends State<RtcSettings> {
           t('close'),
           leading: RIconFrame(LucideIcons.phone),
         ),
-        RHint(t('rtcIntro')),
+        RHint(t(widget.requireRelay ? 'relayOnlyHint' : 'rtcIntro')),
         const SizedBox(height: 14),
         if (!turn || !relayOnly)
           option(
@@ -270,7 +277,7 @@ class _RtcSettingsState extends State<RtcSettings> {
           'rtcExternal',
           turn,
           (v) => setState(() {
-            turn = v;
+            turn = widget.requireRelay || v;
             error = null;
           }),
           hint: turn ? 'rtcRelayHint' : null,
@@ -282,7 +289,7 @@ class _RtcSettingsState extends State<RtcSettings> {
                 trailing: RSwitch(
                   label: t('rtcTurn'),
                   value: relayOnly,
-                  onChanged: busy ? null : (v) => setState(() => relayOnly = v),
+                  onChanged: busy || widget.requireRelay ? null : (v) => setState(() => relayOnly = v),
                 ),
               ),
               Padding(

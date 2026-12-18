@@ -50,7 +50,7 @@ Future<void> main() async {
         state.call == null &&
         !ui.hasSheet,
     hidePreview: () =>
-        state.settings.appLock || lock.locked || state.lockedCall,
+        state.settings.privateAlerts || state.settings.appLock || lock.locked || state.lockedCall,
   );
   api.notifySink = notifications.notifier;
   router.addListener(() => notifications.setOpenChat(router.chatId));

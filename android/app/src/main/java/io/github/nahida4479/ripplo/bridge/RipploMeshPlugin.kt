@@ -188,6 +188,7 @@ class RipploMeshPlugin :
         "setSecure" to ::setSecure,
         "secureRecovery" to ::secureRecovery,
         "copyRecovery" to ::copyRecovery,
+        "copySensitive" to ::copySensitive,
         "backupStatus" to ::backupStatus,
         "backupEnable" to ::backupEnable,
         "backupShowCode" to ::backupShowCode,
@@ -940,7 +941,8 @@ class RipploMeshPlugin :
                 call.reject("bad selfTag")
                 return
             }
-            engine.start(self, call.getBoolean("background", true), true)
+            engine.start(self, call.getBoolean("background", true), true,
+                call.getBoolean("nearbyOff", false), call.getBoolean("directMesh", false))
             routeWatch.start()
             emit("radioOnly", JSONObject().put("enabled", engine.loraOnly()))
             val r = JSONObject()
@@ -1436,7 +1438,10 @@ class RipploMeshPlugin :
             privacy.lock = on
             updatePrivacy(a)
             run(storeExec, call) {
-                Notifier.maskPreviews(context, on)
+                val hide = on || runCatching {
+                    Shared.readRow(context, Shared.dbKey(context), "kv", "settings")?.opt("privateAlerts") != false
+                }.getOrDefault(true)
+                Notifier.maskPreviews(context, hide)
                 null
             }
         }
@@ -1461,6 +1466,15 @@ class RipploMeshPlugin :
         if (!privacy.recovery || code == null || !Regex("[0-9]{30}").matches(code)) {
             return call.reject("failed")
         }
+        copySensitive(call, code)
+    }
+
+    private fun copySensitive(call: Call) {
+        val text = call.getString("text") ?: return call.reject("failed")
+        copySensitive(call, text)
+    }
+
+    private fun copySensitive(call: Call, code: String) {
         try {
             val board = context.getSystemService(ClipboardManager::class.java)
                 ?: return call.reject("failed")
@@ -1781,8 +1795,14 @@ class RipploMeshPlugin :
             call.reject("bad_code", "bad_code")
             return
         }
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-        launch(call, i, REQ_RESTORE)
+        authenticateThen("Messenger") { ok ->
+            if (!ok) {
+                call.reject("auth_failed", "auth_failed")
+                return@authenticateThen
+            }
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            launch(call, i, REQ_RESTORE)
+        }
     }
 
     private fun restorePicked(call: Call, resultCode: Int, data: Intent?) {

@@ -1,16 +1,25 @@
-# Messenger 0.66.97
+# Messenger 0.66.98
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.97) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.98) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.97/Messenger-v0.66.97-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.97.md) · [Verificări și limite](AUDIT-0.66.97.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.98/Messenger-v0.66.98-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.98.md) · [Verificări și limite](AUDIT-0.66.98.md)
 
-## Ce se schimbă în 0.66.97
+## Ce se schimbă în 0.66.98
+
+- **Fotografii și clipuri.** Galeria elimină locația și alte metadate din formatele compatibile. Dacă procesarea eșuează, trimiterea se oprește. Opțiunea Fișier permite trimiterea originalului după avertisment.
+- **Notificări și vizibilitate.** Mesajele sunt mascate implicit. Profilul rămâne ascuns până când îl faci vizibil timp de 10 minute. Poți opri separat conexiunile locale.
+- **Apeluri și linkuri.** Aplicația cere acordul înaintea primului apel direct prin internet și înainte de încărcarea clipurilor YouTube sau TikTok. Ascunderea IP-ului în apeluri necesită un releu TURN cu TLS configurat pentru fiecare contact.
+- **Acces local.** Poți activa blocarea imediată. Restaurarea cere autentificarea telefonului. Diagnosticul maschează adresele, iar copiile sensibile din clipboard expiră când Android permite.
+
+[Setări în tema închisă](https://github.com/lwxifer10000/Messenger-/blob/v0.66.98/docs/Messenger-0.66.98-RO-dark.png) · [Tema deschisă](https://github.com/lwxifer10000/Messenger-/blob/v0.66.98/docs/Messenger-0.66.98-RO-light.png)
+
+## Ce s-a schimbat în 0.66.97
 
 - **Cheia verde apare lângă numele grupului** în lista de conversații, în antetul chatului și în meniul grupului. Ține apăsat pe cheie pentru explicația în română sau engleză.
 - **Ce confirmă cheia.** Telefonul tău a confirmat că fiecare sesiune a ta cu ceilalți membri a fost inițiată cu o cheie postcuantică de unică folosință. Fiecare telefon verifică propriile sesiuni. Telefonul tău nu poate verifica sesiunile dintre ceilalți membri.
@@ -35,7 +44,7 @@ Cu 0.66.81 sau mai nou pe ambele telefoane, Messenger poate cere și printr-o co
 
 ## Cum adaugi un prieten prin SimpleX
 
-1. Actualizați ambele telefoane la **0.66.97**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
+1. Actualizați ambele telefoane la **0.66.98**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
 2. În **Conversații**, apasă pictograma QR și alege **Codul meu → Invită un prieten**. La prima folosire, citește condițiile furnizorilor SimpleX și confirmă dacă ești de acord.
 3. Trimite **în privat** mesajul complet. Invitația este pentru o singură persoană și expiră în 48 de ore. Oricine primește linkul îl poate folosi primul.
 4. Pe celălalt telefon deschide invitația în Messenger sau copiază tot mesajul în **Adaugă un contact → Lipește linkul**. Verifică numele și identificatorul, apoi apasă **Adaugă** și confirmă folosirea SimpleX dacă apare solicitarea.
@@ -162,7 +171,7 @@ Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează r
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.97.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.98.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -467,6 +476,8 @@ flutter build apk --release --flavor full --target-platform android-arm64
 Pentru o distribuție proprie configurează semnarea prin variabilele din `android/app/build.gradle`. Folosește aceeași cheie privată pentru actualizările viitoare. Nu include cheia în arhiva surselor. Pentru un fork modifică depozitul de actualizări în `lib/services/app_updater.dart`, `UpdateEngine.kt` și `ReleaseSource.java`. Formatul metadatelor este descris în [ghidul versiunii 0.64.4](VERSIUNE-0.64.4.md).
 
 ## APK de test
+
+Pentru 0.66.98 am recompilat Dart și modulul Android Java/Kotlin, am restrâns accesul camerei și am folosit bibliotecile pachetului anterior verificat. [Inventar de componente](docs/Messenger-0.66.98.cdx.json) · [Verificări și limite](AUDIT-0.66.98.md). Scriptul `bash tool/verify_android.sh` automatizează separat compilarea completă din surse într-un mediu fără date de semnare.
 
 Pentru 0.66.97 am recompilat codul Flutter pentru ARM64. Pachetul păstrează modulul Android Java/Kotlin și resursele versiunii 0.66.96 și bibliotecile de bază din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 

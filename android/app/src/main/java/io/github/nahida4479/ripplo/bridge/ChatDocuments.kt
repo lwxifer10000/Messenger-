@@ -289,6 +289,17 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     @Suppress("DEPRECATION")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "privateVideo" || call.method == "privateImage") {
+            val ctx = host?.activity?.applicationContext ?: return result.error("unavailable", null, null)
+            val bytes = call.arguments as? ByteArray ?: return result.error("invalid", null, null)
+            worker.execute {
+                try {
+                    val clean = PrivateMedia.inline(ctx, bytes, call.method == "privateVideo")
+                    main.post { result.success(clean) }
+                } catch (_: Exception) { main.post { result.error("privateMediaError", null, null) } }
+            }
+            return
+        }
         if (call.method == "discardPick") {
             if (picked?.token == call.argument<String>("token")) {
                 picked?.temporary?.delete()
@@ -607,13 +618,23 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                         request.call.argument<Boolean>("large") != true -> rows.add(mapOf("error" to "fileTooBig"))
                         large != null -> rows.add(mapOf("error" to "galleryOne"))
                         else -> {
-                            val src = Source(uri, length, java.util.UUID.randomUUID().toString(), shot?.file)
-                            large = src
-                            val info = if (mime.startsWith("video/"))
-                                runCatching { PreviewFrame.extract(ctx, uri) }.getOrNull() else null
-                            if (mime.startsWith("video/") && videoType(name) == null && ext != "bin") name += ".$ext"
-                            rows.add(mapOf("token" to src.token, "size" to length, "name" to name,
-                                "type" to mime) + info.orEmpty())
+                            val video = mime.startsWith("video/")
+                            val copy = PrivateMedia.filter(ctx, uri, video, length)
+                            try {
+                                val type = if (video) "video/mp4" else "image/jpeg"
+                                val cleanUri = Uri.fromFile(copy)
+                                val size = copy.length()
+                                if (DocumentIO.galleryStream(size) || stream) {
+                                    val src = Source(cleanUri, size, java.util.UUID.randomUUID().toString(), copy)
+                                    val info = if (video) runCatching { PreviewFrame.extract(ctx, cleanUri) }.getOrNull() else null
+                                    large = src
+                                    rows.add(mapOf("token" to src.token, "size" to size, "type" to type,
+                                        "name" to if (video) "Messenger.mp4" else "Messenger.jpg") + info.orEmpty())
+                                } else {
+                                    cached.add(copy)
+                                    rows.add(mapOf("path" to copy.path, "type" to type, "size" to size))
+                                }
+                            } catch (e: Exception) { copy.delete(); throw e }
                         }
                     }
                 } else {
@@ -633,12 +654,13 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             } catch (_: DocumentIO.TooLarge) {
                 rows.add(mapOf("error" to "galleryLimit"))
             } catch (_: Exception) {
-                rows.add(mapOf("error" to "documentError"))
+                rows.add(mapOf("error" to "privateMediaError"))
             }
         }
         main.post {
-            if (large == null || pending !== request) shot?.file?.delete()
+            shot?.file?.delete()
             if (pending !== request) {
+                large?.temporary?.delete()
                 cached.forEach { it.delete() }
             } else {
                 pending = null

@@ -45,6 +45,13 @@ void main() {
 
   tearDown(() => lock.dispose());
 
+  test('immediate lock does not wait for a timer', () {
+    state.settings.appLock = true;
+    state.settings['lockNow'] = true;
+    lock.away();
+    expect(lock.locked, isTrue);
+  });
+
   test('prompt title uses Messenger language for every unlock', () async {
     final initial = locale.value;
     final capture = _ReasonMesh();

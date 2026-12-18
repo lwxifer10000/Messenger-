@@ -101,6 +101,10 @@ class AppLock extends ChangeNotifier {
     if (_hiddenAt != null) return;
     _hiddenAt = _now();
     if (!_locked && state.settings.appLock) {
+      if (state.settings.lockNow) {
+        _set(locked: true);
+        return;
+      }
       _lockTimer = Timer(const Duration(milliseconds: _away), () {
         if (_hiddenAt != null && state.settings.appLock) _set(locked: true);
       });
@@ -112,7 +116,7 @@ class AppLock extends ChangeNotifier {
     final hiddenAt = _hiddenAt;
     if (hiddenAt == null) return;
     final elapsed = _now() - hiddenAt;
-    final long = elapsed < 0 || elapsed >= _away;
+    final long = state.settings.lockNow || elapsed < 0 || elapsed >= _away;
     _hiddenAt = null;
     if (long && state.settings.appLock) {
       _set(locked: true);

@@ -1,3 +1,4 @@
+import 'package:ripplo/core/app_instances.dart' as api;
 import 'dart:async';
 import 'dart:io';
 import 'package:ripplo/data/attachment_file_cache.dart' show revokePlayback;
@@ -24,8 +25,40 @@ class _SlowLink extends LinkReader {
 }
 
 void main() {
-  setUpAll(setUpGoldens);
   const yt = 'jNQXAC9IVRw';
+  setUp(() {
+    // Existing playback tests exercise an explicit opt-in.
+    api.state.settings['askVideo'] = false;
+  });
+  testWidgets('privacy prompt blocks automatic and cancelled online previews', (tester) async {
+    api.state.settings['askVideo'] = true;
+    final calls = <String>[];
+    final pool = VideoPreviewPool((link) async {
+      calls.add('metadata');
+      throw const FormatException();
+    });
+    final platform = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('messenger/player');
+    platform.setMockMethodCallHandler(channel, (_) async { calls.add('player'); return true; });
+    addTearDown(() => platform.setMockMethodCallHandler(channel, null));
+    await pumpScreen(tester, SizedBox(width: 290,
+      child: LinkedMessage('https://youtu.be/$yt', const Color(0xffffffff), autoVideo: true, pool: pool)),
+      theme: Brightness.dark, settle: false);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('YouTube'));
+    await tester.pumpAndSettle();
+    expect(find.text(t('videoNotice')), findsOneWidget);
+    expect(calls, isEmpty);
+    await tester.tap(find.text(t('cancel')));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+    await tester.tap(find.text('YouTube'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('continue')));
+    await tester.pumpAndSettle();
+    expect(calls, ['player']);
+  });
+  setUpAll(setUpGoldens);
   const tt = '7331234567890123456';
   test('handles Romanian punctuation and several links', () {
     final links = ChatLink.scan(

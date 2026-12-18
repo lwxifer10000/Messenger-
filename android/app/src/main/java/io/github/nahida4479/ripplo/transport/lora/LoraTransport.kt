@@ -23,6 +23,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         io.github.nahida4479.ripplo.mesh.Shared.dbKey(ctx)
     }
     private val prefs = ctx.getSharedPreferences("ripplo_lora", Context.MODE_PRIVATE)
+    private val privatePrefs = RadioPreferences(ctx)
     private val scan = LoraScan(ctx)
     private val failed = ConcurrentHashMap<String, Long>()
     @Volatile private var state = "off"
@@ -50,7 +51,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
 
     override fun name(): String = "lora"
 
-    private fun own(): String? = prefs.getString("own", null)
+    private fun own(): String? = privatePrefs.read("own")
 
     fun state(): String = state
 
@@ -259,7 +260,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
                             else "radio_connect_failed"
                     }
                     if (lastError == "usb_permission" && selected == found.id) {
-                        prefs.edit().remove("own").remove("ownName").apply()
+                        privatePrefs.save("own" to null, "ownName" to null, "lastTcp" to null, "lastTcpName" to null)
                     }
                 }
             }
@@ -295,7 +296,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             seenRadios = ble
             ble.firstOrNull { it.id == own }?.let { return it to "" }
         }
-        val tail = prefs.getString("ownName", null)?.takeLast(4)?.lowercase()
+        val tail = privatePrefs.read("ownName")?.takeLast(4)?.lowercase()
         if (!tcp && tail.isNullOrBlank()) {
             return null to (bleIssue ?: if (scan.scanError.isEmpty()) missing else "radio_scan_failed")
         }
@@ -308,8 +309,8 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
         if (tcp) {
             val ownHost = own.removePrefix("tcp:").substringBeforeLast(":")
             lan.firstOrNull { it.id.removePrefix("tcp:").substringBeforeLast(":") == ownHost }?.let { return it to "" }
-            val lastName = prefs.getString("lastTcpName", null)
-            if (prefs.getString("lastTcp", null) == own && lastName != null) {
+            val lastName = privatePrefs.read("lastTcpName")
+            if (privatePrefs.read("lastTcp") == own && lastName != null) {
                 lan.firstOrNull { it.name == lastName }?.let { return it to "" }
             }
         }
@@ -348,14 +349,14 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
             sessionOwn = r.id == selected
             lastError = ""
             scanNote = ""
-            if (sessionOwn) prefs.edit().putString("ownName", r.name).apply()
+            if (sessionOwn) privatePrefs.save("ownName" to r.name)
             val l = LoraLink(engine) { p ->
                 val ok = session === s && s.send(p)
                 if (ok) tx.incrementAndGet()
                 ok
             }
             link = l
-            if (r.link == "tcp") prefs.edit().putString("lastTcp", r.id).putString("lastTcpName", r.name).apply()
+            if (r.link == "tcp") privatePrefs.save("lastTcp" to r.id, "lastTcpName" to r.name)
             sessionAt = System.currentTimeMillis()
             recovery.connected(elapsed())
             state = "connected"
@@ -420,7 +421,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     fun connectOwn(id: String) {
         if (id.startsWith("usb:")) LoraUsb.request(ctx, id)
         synchronized(recovery) {
-            prefs.edit().putString("own", id).remove("ownName").apply()
+            privatePrefs.save("own" to id, "ownName" to null)
             failed.remove(id)
             reset(running)
         }?.end()
@@ -430,7 +431,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
 
     fun disconnect() {
         synchronized(recovery) {
-            prefs.edit().remove("own").remove("ownName").apply()
+            privatePrefs.save("own" to null, "ownName" to null, "lastTcp" to null, "lastTcpName" to null)
             radio?.let { failed[it.id] = elapsed() + FAIL_MS }
             reset(running)
         }?.end()

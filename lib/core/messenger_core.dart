@@ -20,6 +20,8 @@ import '../mesh/native_mesh_bridge.dart' hide mesh;
 import '../mesh/mesh_packet.dart';
 import '../mesh/internet_routes.dart';
 import '../util/avatar_image_processing.dart';
+import '../util/image_compression.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import '../util/byte_encoding.dart';
 import '../util/js_compat.dart';
 import '../util/mesh_thumbnail.dart';
@@ -236,7 +238,7 @@ abstract class _Base {
       final n = neighborOf(id, node);
       // Once both people opt in, retain video on Internet instead of dropping
       // to voice-only Bluetooth when the local Wi-Fi link disappears.
-      if (rtc._carriesMedia(id)) return null;
+      if (this.state.settings.relayOnly || rtc._carriesMedia(id)) return null;
       if (canInviteRtc(id) &&
           (calls.prefersRelay(id) ||
               n?.medium == 'ble' ||
@@ -284,7 +286,7 @@ abstract class _Base {
       relayAlert: alerts is RelayCallAlerts && alerts.supportsRelayAlerts
           ? (peer, id, phase) {
               final redact =
-                  this.state.settings.appLock || this.state.lockedCall;
+                  this.state.settings.privateAlerts || this.state.settings.appLock || this.state.lockedCall;
               final name = !redact && phase == 'ringing'
                   ? contactOf(peer)?.name
                   : null;
@@ -957,6 +959,8 @@ abstract class _Base {
         state.settings['${e.key}'] = e.value;
       }
     }
+    // Visibility is a short-lived grant. Never recover one from disk.
+    if (mesh is MeshBridge) state.settings.hidden = true;
     state.contacts = {
       for (final (id, v) in await db.all('contacts'))
         id: {..._obj(v), 'verifyState': 'idle'},
@@ -1135,6 +1139,18 @@ abstract class _Base {
     }
   }
 
+  Timer? _visibilityTimer;
+
+  Future<void> _startTransport() async {
+    final native = mesh;
+    final prefs = state.settings;
+    if (native is MeshBridge) {
+      await native.startPrivate(me.tag, prefs.backgroundRelay, prefs.nearbyOff, prefs.directMesh);
+    } else {
+      await mesh.start(me.tag);
+    }
+  }
+
   Future<void> start() async {
     if (mesh.isNative && Platform.isAndroid) {
       unsubs.add(AndroidCallCamera.listen((data) => calls.onMedia(data, null)));
@@ -1172,7 +1188,7 @@ abstract class _Base {
     );
     unsubs.add(mesh.on('loraReach', (e) => onLoraReach('${e['dest']}')));
     unsubs.add(mesh.on('opened', (rec) => enqueue(() => handleOpened(rec))));
-    await mesh.start(me.tag);
+    await _startTransport();
     fire(mesh.setHello(b64(me.card), state.settings.hidden));
     for (final n in await mesh.getNeighbors()) {
       onNeighbor({...n, 'up': true});
@@ -1211,6 +1227,7 @@ abstract class _Base {
 
   Future<void> close() async {
     calls.hangup();
+    _visibilityTimer?.cancel();
     _delivery.close();
     xftp._close();
     documents.cancel(remote:true);
@@ -1408,7 +1425,26 @@ abstract class _Base {
     }
   }
 
+  // Pin the first hop to the known recipient. No flood, bridge or LoRa
+  // fallback. The destination itself still sees its normal routing tag.
+  String? _privateHop(Uint8List pkt) {
+    final dest = hex(decodePacket(pkt).dest);
+    for (final id in state.contacts.keys) {
+      final peer = contactOf(id);
+      if (peer == null || peer.conflict || !truthy(peer.ik) ||
+          truthy(peer.request) || hex(tagOf(peer)) != dest) { continue; }
+      final n = neighborOf(id, null);
+      if (n != null && !n.bridge && !n.lora && !bridges.contains(n.node)) return n.node;
+    }
+    return null;
+  }
+
   Future<TxResult> transmit(Uint8List pkt, [int? ms, String? via]) {
+    if (state.settings.nearbyOff) return Future.value(txFail);
+    if (state.settings.directMesh && pkt[1] == PacketType.data) {
+      via = _privateHop(pkt);
+      if (via == null || mesh is! RoutedMesh) return Future.value(txFail);
+    }
     final id = pktId(pkt);
     final done = Completer<TxResult>();
     final timer = Timer(
@@ -1524,12 +1560,21 @@ abstract class _Base {
     return CallAccess(simplex, local: simplex != SimplexCallStatus.ready && calls.hasNeighbor(id,null));
   }
 
+  bool needsCallConsent(String id) =>
+      mesh is MeshBridge && state.settings['directConsent'] != true &&
+      rtc.options(id)?.relayOnly == false;
+
   Future<void> startCall(String id) async {
     if (!canCall(contactOf(id))) throw RipploError('call_no_contact');
+    if (needsCallConsent(id)) throw RipploError('call_no_link');
     return calls.start(id);
   }
 
-  Future<void> acceptCall() => calls.accept();
+  Future<void> acceptCall() async {
+    final peer = state.call?.peer;
+    if (peer != null && needsCallConsent(peer)) return;
+    await calls.accept();
+  }
 
   void hangUp() => calls.hangup();
 
@@ -1795,7 +1840,17 @@ abstract class _Base {
   }
 
   Future<void> saveSettings(Map<String, Object?> patch) async {
+    if (patch['nearbyOff'] == true) patch = {...patch, 'hidden': true};
+    if (patch['hidden'] == false && state.settings.nearbyOff) return;
+    if (patch['relayOnly'] == true && !state.settings.relayOnly) {
+      rtc._cancel();
+      for (final id in state.contacts.keys.toList()) {
+        documents.cancelInternet(id);
+      }
+    }
     for (final k in const [
+      'lockNow','privateAlerts','nearbyOff','directMesh','relayOnly',
+      'askVideo','fullGallery','directConsent',
       'autoUpdate',
       'autoVideoPreview',
       'readReceipts',
@@ -1818,7 +1873,11 @@ abstract class _Base {
         }
       }
     }
+    if (patch['hidden'] is bool) _visibilityTimer?.cancel();
     if (patch['hidden'] == false) {
+      _visibilityTimer = Timer(const Duration(minutes: 10), () {
+        if (!_delivery.closed) fire(saveSettings({'hidden': true}));
+      });
       for (final n in state.neighbors.toList()) {
         sendHello(n.node, !truthy(n['card']));
       }
@@ -1833,9 +1892,16 @@ abstract class _Base {
       }
     }
     if (patch['hidden'] is bool) {
-      fire(mesh.setHello(b64(me.card), state.settings.hidden));
+      await mesh.setHello(b64(me.card), state.settings.hidden);
     }
-    await db.put('kv', 'settings', {...state.settings});
+    await db.put('kv', 'settings', {...state.settings,
+      if (mesh is MeshBridge) 'hidden': true});
+    if (mesh is MeshBridge) {
+      if (patch.containsKey('privateAlerts')) await mesh.setSecure(state.settings.appLock);
+      if (patch.keys.any(const {'nearbyOff','directMesh','backgroundRelay'}.contains)) {
+        await _startTransport();
+      }
+    }
   }
 
   ({Msg m, List<String> recips}) newOutgoing(

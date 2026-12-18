@@ -1,3 +1,4 @@
+import '../../core/app_instances.dart' as api;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -166,6 +167,10 @@ class _ComposerPanelState extends State<ComposerPanel>
 
   Future<void> _load() async {
     final current = ++revision;
+    if (!api.state.settings.fullGallery) {
+      setState(() { items = []; loading = false; });
+      return;
+    }
     Map? raw;
     try {
       raw = await documentChannel.invokeMapMethod<Object?, Object?>(
@@ -265,7 +270,7 @@ class _ComposerPanelState extends State<ComposerPanel>
           ),
         );
     final extras = <({String label, LucideData icon, VoidCallback run})>[
-      if (!access || partial)
+      if (api.state.settings.fullGallery && (!access || partial))
         (label: 'showRecent', icon: LucideIcons.picture, run: _grant),
       (label: 'galleryVideo', icon: LucideIcons.play, run: widget.video),
       if (widget.tiny != null)

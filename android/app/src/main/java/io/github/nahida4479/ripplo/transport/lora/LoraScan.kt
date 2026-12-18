@@ -181,8 +181,8 @@ internal class LoraScan(private val ctx: Context) {
     }
 
     private fun remembered(net: android.net.Network?): LoraFound? {
-        val prefs = ctx.getSharedPreferences("ripplo_lora", Context.MODE_PRIVATE)
-        val id = prefs.getString("lastTcp", null) ?: return null
+        val privatePrefs = RadioPreferences(ctx)
+        val id = privatePrefs.read("lastTcp") ?: return null
         val hostPort = id.removePrefix("tcp:")
         val host = hostPort.substringBeforeLast(":")
         val port = hostPort.substringAfterLast(":").toIntOrNull() ?: return null
@@ -194,7 +194,7 @@ internal class LoraScan(private val ctx: Context) {
                 sock.close()
             }
             Diag.i("lora remembered radio answers")
-            LoraFound(id, prefs.getString("lastTcpName", null) ?: host, "tcp")
+            LoraFound(id, privatePrefs.read("lastTcpName") ?: host, "tcp")
         } catch (e: Exception) {
             null
         }

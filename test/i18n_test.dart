@@ -12,8 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 944);
-    expect(ro.length, 946);
+    expect(en.length, 968);
+    expect(ro.length, 970);
     expect(en['pqGroup'], contains('each other member'));
     expect(en['pqGroup'], contains('cannot verify sessions'));
     expect(ro['pqGroup'], contains('fiecare dintre ceilalți membri'));

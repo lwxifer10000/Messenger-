@@ -27,6 +27,7 @@ void main() {
     api.core.internet = InternetRoutes(changed: () {});
     commands.clear();
     access = true;
+    api.state.settings['fullGallery'] = true;
   });
 
   Future<void> start(
@@ -110,6 +111,14 @@ void main() {
     }
     await tester.pumpAndSettle();
   }
+
+  testWidgets('private gallery does not enumerate device thumbnails', (tester) async {
+    api.state.settings['fullGallery'] = false;
+    await start(tester);
+    await open(tester);
+    expect(commands.where((c) => ['recentMedia', 'recentThumbnail', 'requestMedia'].contains(c.method)), isEmpty);
+    expect(find.text('Galerie'), findsOneWidget);
+  });
 
   for (final theme in Brightness.values) {
     testWidgets('inline strip and three actions ${theme.name}', (tester) async {

@@ -262,6 +262,21 @@ void main() {
       );
     });
 
+    test('global relay privacy never falls back to direct calls or plain TURN', () async {
+      final rtc = a.core.rtc;
+      await a.core.saveSettings({'relayOnly': true});
+      expect(rtc.options(b.id), isNull);
+      expect(rtc.available(b.id), isFalse);
+      await expectLater(rtc.configure(b.id, const RtcOptions.direct()), throwsFormatException);
+      await expectLater(rtc.configure(b.id, RtcOptions.turn(
+        'turn:relay.example:3478', 'client', 'test')), throwsFormatException);
+      await rtc.configure(b.id, RtcOptions.turn('turns:relay.example:443', 'client', 'test'));
+      expect(rtc.options(b.id)?.relayOnly, isTrue);
+      expect(rtc.options(b.id)?.stun, isFalse);
+      await a.core.saveSettings({'relayOnly': false});
+      expect(rtc.options(b.id)?.relayOnly, isTrue);
+    });
+
     for (final mode in ['invalid TURN', 'opt-out', 'TURN only', 'STUN off']) {
       test('restore keeps $mode private', () async {
         if (mode == 'invalid TURN') {

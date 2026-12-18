@@ -29,11 +29,15 @@ class SimplexCalls {
   final _ended = <String, int>{};
   _RtcSession? _session;
 
+  bool get requireRelay => _core.state.settings.relayOnly;
   bool get supported => _create != null && _core.mobile.supported;
   RtcOptions? options(String id) {
     if (!supported || _core.state.insecureStorage) return null;
-    if (_options.containsKey(id)) return _options[id];
-    return _core.mobile.paired(id) ? const RtcOptions.direct() : null;
+    final value = _options.containsKey(id) ? _options[id] :
+        _core.mobile.paired(id) ? const RtcOptions.direct() : null;
+    if (_core.state.settings.relayOnly &&
+        (value == null || !value.relayOnly || value.plainTurn)) { return null; }
+    return value;
   }
 
   bool allowed(String id) =>
@@ -101,6 +105,9 @@ class SimplexCalls {
       _options[peer] = null;
       await _core.db.put('kv', '$_root/$peer', {'v': 1, 'mode': 'off'});
     } else {
+      if (requireRelay && (!value.relayOnly || value.plainTurn)) {
+        throw const FormatException('TURN');
+      }
       if (!supported ||
           !_core.mobile._known(peer) ||
           _core.state.insecureStorage ||

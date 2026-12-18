@@ -6,9 +6,18 @@ const int imageQuality = 80;
 
 typedef CompressedImage = ({Uint8List bytes, String type});
 
-CompressedImage? _compress(Uint8List bytes) {
+CompressedImage _compress(Uint8List bytes) {
   final decoded = img.decodeImage(bytes);
-  if (decoded == null || decoded.hasAlpha || decoded.numFrames > 1) return null;
+  if (decoded == null) throw const FormatException('Unsupported image');
+  // Never reuse the source container. It may still carry EXIF, XMP or IPTC.
+  if (decoded.numFrames > 1) {
+    for (final frame in decoded.frames) {
+      frame.exif = img.ExifData();
+      frame.textData = null;
+      frame.iccProfile = null;
+    }
+    return (bytes: img.encodeGif(decoded), type: 'image/gif');
+  }
   var image = img.bakeOrientation(decoded);
   final longest = image.width > image.height ? image.width : image.height;
   if (longest > maxImageSide) {
@@ -24,17 +33,14 @@ CompressedImage? _compress(Uint8List bytes) {
             interpolation: img.Interpolation.average,
           );
   }
-  final out = Uint8List.fromList(img.encodeJpg(image, quality: imageQuality));
-  if (out.length >= bytes.length) return null;
-  return (bytes: out, type: 'image/jpeg');
+  image.exif = img.ExifData();
+  image.textData = null;
+  image.iccProfile = null;
+  if (image.hasAlpha) {
+    return (bytes: img.encodePng(image), type: 'image/png');
+  }
+  return (bytes: img.encodeJpg(image, quality: imageQuality), type: 'image/jpeg');
 }
 
-Future<CompressedImage> compressImage(Uint8List bytes, String type) async {
-  if (type == 'image/gif') return (bytes: bytes, type: type);
-  try {
-    final r = await compute(_compress, bytes);
-    return r ?? (bytes: bytes, type: type);
-  } catch (_) {
-    return (bytes: bytes, type: type);
-  }
-}
+Future<CompressedImage> compressImage(Uint8List bytes, String type) =>
+    compute(_compress, bytes);

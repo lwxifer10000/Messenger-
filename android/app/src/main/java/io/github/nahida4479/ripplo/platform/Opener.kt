@@ -127,7 +127,8 @@ internal object Opener {
         val contact = Shared.row(ctx, key, "contacts", id)
         val (appLock, hidden) = MessageAlerts.privacy {
             val settings = Shared.readRow(ctx, key, "kv", "settings")
-            settings?.opt("appLock") to settings?.opt("hidden")
+            (settings?.opt("appLock") != false && settings?.has("appLock") == true ||
+                settings?.opt("privateAlerts") != false) to settings?.opt("hidden")
         }
         val pending = contact != null && contact.optString("request") == "in"
         var name = if (contact != null) Ids.clean(contact.optString("name")) else ""

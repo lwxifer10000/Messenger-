@@ -1,4 +1,6 @@
+import '../../services/private_clipboard.dart';
 import 'dart:async';
+import '../components/privacy_prompt.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show compute;
 import '../../util/mesh_thumbnail.dart';
@@ -40,7 +42,6 @@ import '../components/radar.dart';
 import '../shared_widgets.dart';
 import '../../util/js_compat.dart' as js;
 import '../../util/coded_link_check.dart';
-import '../../util/image_compression.dart';
 
 import '../../core/reactions.dart' show quickReactions,clearReaction,isPaletteEmoji;
 import '../components/animated_symbol.dart';
@@ -775,7 +776,7 @@ class ChatViewState extends State<ChatView> {
 
   void fail(Object e) {
     if (e is RipploError) {
-      toast(e.code == 'media_locked' ? t('err_media_locked') : e.message);
+      toast(e.code == 'privateMediaError' ? t('privateMediaError') : e.code == 'media_locked' ? t('err_media_locked') : e.message);
     } else {
       toast('$e');
     }
@@ -890,7 +891,13 @@ class ChatViewState extends State<ChatView> {
       return;
     }
     try {
-        await _callCore.startCall(id);
+      final peer = id;
+      if (_callCore.needsCallConsent(peer)) {
+        if (!await confirmPrivacy(context, 'directNotice') || !mounted || id != peer) return;
+        await _callCore.saveSettings({'directConsent': true});
+        if (!mounted || id != peer) return;
+      }
+      await _callCore.startCall(peer);
     } catch (e) {
       final code = e is RipploError ? e.code : 'call_unsupported';
       if (code == 'call_no_link' && offerCallRoutes('err_call_no_link')) return;
@@ -1009,13 +1016,8 @@ class ChatViewState extends State<ChatView> {
       }
       for (var i = 0; i < items.length; i++) {
         final last = i == items.length - 1;
-        var bytes = await items[i].read();
-        var type = items[i].type;
-        if (items[i].kind == 'image') {
-          final z = await compressImage(bytes, type);
-          bytes = z.bytes;
-          type = z.type;
-        }
+        final bytes = await items[i].read();
+        final type = items[i].type;
         await api.sendAttachment(
           recipient,
           (bytes: bytes, type: type, duration: null),
@@ -1135,6 +1137,9 @@ class ChatViewState extends State<ChatView> {
   }
 
   Future<void> _pickXftp() async {
+    final currentPeer = id;
+    if (widget.live && (!await confirmPrivacy(context, 'originalWarning') ||
+        !mounted || id != currentPeer)) { return; }
     if (_preparingXftp || mediaLocked || isGroup || !api.core.xftp.available(id)) return;
     final recipient = id;
     final docs = api.core.documents;
@@ -1177,6 +1182,9 @@ class ChatViewState extends State<ChatView> {
   }
 
   Future<void> pickDocument() async {
+    final currentPeer = id;
+    if (widget.live && (!await confirmPrivacy(context, 'originalWarning') ||
+        !mounted || id != currentPeer)) { return; }
     if (mediaLocked) {
       toast(t('err_media_locked'));
       return;
@@ -2702,7 +2710,7 @@ class ChatViewState extends State<ChatView> {
     if (linked) {
       kids.add(LinkedMessage(txt, fg, key: ValueKey(m.id),
           pool: widget.videoPreviews,
-          autoVideo: !out && st.settings.autoVideoPreview &&
+          autoVideo: !out && !st.settings.askVideo && st.settings.autoVideoPreview &&
               !js.truthy(contact?.request) &&
               (widget.live ? !_callCore.internet.radioOnly : widget.videoPreviews != null)));
     }

@@ -40,7 +40,11 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     private val sched: ScheduledExecutorService = Executors.newScheduledThreadPool(2) { r -> daemon(r, "ripplo-sched") }
     private val prefs: SharedPreferences = ctx.getSharedPreferences("ripplo_mesh", Context.MODE_PRIVATE)
     private val inbox = Inbox(ctx)
-    private val nodeTag: String = Packet.hex(Packet.newId())
+    @Volatile private var nearbyOff = prefs.getBoolean("nearbyOff", false)
+    @Volatile private var directMesh = prefs.getBoolean("directMesh", false)
+    @Volatile private var visibleCard: String? = null
+    @Volatile private var visibleUntil = 0L
+    @Volatile private var nodeTag: String = Packet.hex(Packet.newId())
     private val wake: PowerManager.WakeLock
     private val wifiLock: WifiManager.WifiLock
     private val multicastLock: WifiManager.MulticastLock
@@ -107,17 +111,35 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     }
 
     @Synchronized
-    fun start(self: ByteArray, background: Boolean, launchService: Boolean) {
-        prefs.edit().putString("selfTag", Packet.hex(self)).putBoolean("background", background).apply()
-        if (running && self.contentEquals(selfTag)) {
+    fun start(self: ByteArray, background: Boolean, launchService: Boolean,
+              pause: Boolean = nearbyOff, direct: Boolean = directMesh) {
+        val changed = pause != nearbyOff
+        val other = selfTag?.contentEquals(self) == false
+        nearbyOff = pause
+        directMesh = direct
+        if (pause || other) setHello("", true)
+        val edit = prefs.edit().remove("selfTag").remove("helloCard").remove("helloHidden")
+            .remove("sealedTag").putBoolean("background", background)
+            .putBoolean("nearbyOff", pause).putBoolean("directMesh", direct)
+        if (background && !pause) runCatching {
+            val protected = Shared.seal(Shared.metadataKey(ctx), self, "mesh/resume-v1")
+            edit.putString("sealedTag", android.util.Base64.encodeToString(protected, android.util.Base64.NO_WRAP))
+        }
+        check(edit.commit())
+        if (!changed && running && self.contentEquals(selfTag)) {
             if (launchService) MeshService.launch(ctx)
             return
         }
         if (running) stop(false)
+        nodeTag = Packet.hex(Packet.newId())
         selfTag = self
         router = Router(this, self)
         running = true
         Diag.i("engine start node=" + nodeTag.substring(0, 8) + " self=" + Packet.hex(self).substring(0, 8))
+        if (nearbyOff) {
+            if (launchService) MeshService.launch(ctx)
+            return
+        }
         power.start()
         holdLocks(true)
         if (Build.VERSION.SDK_INT >= 29) transports.add(WifiAwareTransport(ctx, this))
@@ -130,16 +152,22 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         } catch (ignored: ReflectiveOperationException) {
             transports.add(WifiDirectTransport(ctx, this))
         }
-        for (t in transports) sched.execute { t.start() }
+        for (t in transports) sched.execute {
+            synchronized(this) { if (running && !nearbyOff && t in transports) t.start() }
+        }
         tickTask = sched.scheduleWithFixedDelay({ tick() }, TICK_SECONDS, TICK_SECONDS, TimeUnit.SECONDS)
         if (launchService) MeshService.launch(ctx)
     }
 
     @Synchronized
     fun resumeFromPrefs(): Boolean {
-        val s = prefs.getString("selfTag", null)
-        if (s == null || s.length != 32 || !background()) return false
-        start(Packet.unhex(s), true, false)
+        if (!background() || nearbyOff) return false
+        val saved = prefs.getString("sealedTag", null) ?: return false
+        val self = runCatching {
+            Shared.open(Shared.metadataKey(ctx), android.util.Base64.decode(saved, android.util.Base64.NO_WRAP), "mesh/resume-v1")
+        }.getOrNull() ?: return false
+        if (self.size != 16) return false
+        start(self, true, false)
         return true
     }
 
@@ -164,7 +192,8 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         for (l in all) l.close()
         router = null
         if (clear) {
-            prefs.edit().remove("selfTag").apply()
+            setHello("", true)
+            prefs.edit().remove("selfTag").remove("sealedTag").remove("helloCard").apply()
             ctx.stopService(Intent(ctx, MeshService::class.java))
         }
     }
@@ -245,7 +274,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     }
 
     internal fun addLink(link: Link): Boolean {
-        if (!running) {
+        if (!running || nearbyOff) {
             link.close()
             return false
         }
@@ -559,7 +588,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         Diag.i("dev: own messages go " + (if (on) "over LoRa only" else "over every link"))
     }
 
-    override fun relayAllowed(): Boolean = power.relayAllowed()
+    override fun relayAllowed(): Boolean = !nearbyOff && !directMesh && power.relayAllowed()
 
     override fun neighbors(): List<String> = synchronized(lock) { ArrayList(byNode.keys) }
 
@@ -591,12 +620,19 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     }
 
     fun setHello(card: String, hidden: Boolean) {
-        prefs.edit().putString("helloCard", card).putBoolean("helloHidden", hidden).apply()
+        // Visibility is never restored, and repeated profile updates cannot extend it.
+        if (hidden || nearbyOff || card.isBlank()) {
+            visibleCard = null
+            visibleUntil = 0L
+        } else {
+            if (visibleCard == null) visibleUntil = android.os.SystemClock.elapsedRealtime() + 600_000L
+            visibleCard = card
+        }
     }
 
     private fun answerHello(p: Packet, from: String) {
-        val card = prefs.getString("helloCard", null) ?: return
-        if (prefs.getBoolean("helloHidden", false) || p.payload.isEmpty() || p.payload[0] != '{'.code.toByte()) return
+        val card = visibleCard ?: return
+        if (nearbyOff || android.os.SystemClock.elapsedRealtime() >= visibleUntil || p.payload.isEmpty() || p.payload[0] != '{'.code.toByte()) return
         val now = System.currentTimeMillis()
         synchronized(lock) {
             if (now - (helloAt[from] ?: 0L) < 5000L) return
@@ -644,6 +680,8 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         val r = router ?: throw IllegalStateException("not started")
         val p = Packet.decode(bytes)
         if (p.type != Packet.DATA && p.type != Packet.DISCOVER && p.type != Packet.REPLY) throw IllegalArgumentException("type")
+        if (nearbyOff || (directMesh && (p.type == Packet.DISCOVER ||
+                p.type == Packet.DATA && (loraOnly || via == null || via in setOf("radio", "local", RADIO_NODE))))) return 0
         if (loraOnly && p.type == Packet.DATA) {
             val tag = RADIO_NODE
             Diag.i("lora-only send " + Packet.hex(p.id).substring(0, 8) + " lora link=" + neighbors().contains(tag))

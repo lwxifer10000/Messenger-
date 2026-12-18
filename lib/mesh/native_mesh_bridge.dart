@@ -528,8 +528,12 @@ class MeshBridge
   }
 
   @override
-  Future<String> start(Uint8List selfTag) async =>
-      _map(await _call('start', {'selfTag': b64(selfTag)}))['nodeTag']
+  Future<String> start(Uint8List selfTag) => startPrivate(selfTag, true, false, false);
+
+  Future<String> startPrivate(Uint8List selfTag, bool background,
+      bool nearbyOff, bool directMesh) async =>
+      _map(await _call('start', {'selfTag': b64(selfTag), 'background': background,
+        'nearbyOff': nearbyOff, 'directMesh': directMesh}))['nodeTag']
           as String;
 
   @override

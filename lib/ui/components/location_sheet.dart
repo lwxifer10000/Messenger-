@@ -1,3 +1,4 @@
+import '../../services/private_clipboard.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -82,7 +83,7 @@ class LocationBubble extends StatelessWidget {
           _action(t('openMap'), point.open),
           if (radar != null) _action(t('radar'), radar!),
           _action(t('copyPoint'), () async {
-            await Clipboard.setData(ClipboardData(text: point.coordinates));
+            await copySensitive(point.coordinates);
             toast(t('pointCopied'));
           }),
         ],

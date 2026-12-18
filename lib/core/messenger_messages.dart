@@ -431,6 +431,30 @@ mixin _Msgs on _Base {
     final chat = chatOf(chatId);
     final session = _delivery;
     final storage = db;
+    // Common boundary for camera, gallery, Android shares and forwarding.
+    // Test transports may carry arbitrary test bytes instead of media.
+    if (mesh is MeshBridge && (kind == 'image' || kind == 'video')) {
+      try {
+        const channel = MethodChannel('messenger/documents');
+        if (kind == 'image') {
+          CompressedImage clean;
+          try {
+            clean = await compressImage(file.bytes, file.type);
+          } on Exception {
+            final jpeg = await channel.invokeMethod<Uint8List>('privateImage', file.bytes);
+            clean = (bytes: jpeg!, type: 'image/jpeg');
+          }
+          file = (bytes: clean.bytes, type: clean.type, duration: file.duration);
+        } else {
+          final mp4 = await channel.invokeMethod<Uint8List>('privateVideo', file.bytes);
+          file = (bytes: mp4!, type: 'video/mp4', duration: file.duration);
+        }
+      } catch (_) {
+        throw RipploError('privateMediaError');
+      }
+      if (file.bytes.length > maxFile) throw RipploError('too_big');
+      if (session.closed || !identical(chat, chatOf(chatId))) throw RipploError('no_chat');
+    }
     final bytes = file.bytes;
     final attId = hex(random(16));
     final att = <String, Object?>{
@@ -1342,7 +1366,12 @@ mixin _Msgs on _Base {
       for (final i in ids)
         () async {
           try {
-            await mesh.send(await buildPacket(contactOf(i)!, body));
+            final packet = await buildPacket(contactOf(i)!, body);
+            if (state.settings.directMesh || state.settings.nearbyOff) {
+              await transmit(packet);
+            } else {
+              await mesh.send(packet);
+            }
           } catch (_) {}
         }(),
     ]);

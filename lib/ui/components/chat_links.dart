@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../../core/app_instances.dart' as api;
+import 'privacy_prompt.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +24,8 @@ Future<void> openChatLink(
   ChatLink link, {
   LinkReader Function() createReader = LinkReader.new,
 }) async {
+  if (link.video && api.state.settings.askVideo &&
+      (!await confirmPrivacy(context, 'videoNotice') || !context.mounted)) { return; }
   _cancelPendingLink?.call();
   LinkReader? reader;
   AppLifecycleListener? lifecycle;
@@ -237,6 +241,9 @@ class _LinkCardState extends State<_LinkCard> {
 
   Future<void> _load({bool automatic = false}) async {
     if (loading) return;
+    if (widget.link.video && api.state.settings.askVideo) {
+      if (automatic || !await confirmPrivacy(context, 'videoNotice') || !mounted) return;
+    }
     _requested = true;
     _position?.removeListener(_schedule);
     _timer?.cancel();

@@ -117,7 +117,7 @@ void main() {
     respond((c) => {'nodeTag': 'n1'});
     expect(await bridge.start(bytes), 'n1');
     expect(calls.single.method, 'start');
-    expect(args(), {'selfTag': enc});
+    expect(args(), {'selfTag': enc, 'background': true, 'nearbyOff': false, 'directMesh': false});
 
     calls.clear();
     respond((c) => {'neighbors': 3});

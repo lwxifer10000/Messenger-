@@ -536,7 +536,7 @@ Scene scene(String name) {
       extras['section'] = const {
         'settings-appearance': 'Appearance',
         'settings-network': 'Network',
-        'settings-security': 'Security',
+        'settings-security': 'Privacy & security',
         'settings-updates': 'Updates',
         'settings-about': 'About',
       }[name];

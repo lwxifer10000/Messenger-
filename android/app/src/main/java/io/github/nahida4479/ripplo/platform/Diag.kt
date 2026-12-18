@@ -8,11 +8,14 @@ import java.util.Locale
 internal object Diag {
     private const val MAX = 600
     private val address = Regex("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
+    private val ip = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b|(?:[0-9a-fA-F]{0,4}:){2,}[0-9a-fA-F:]{0,39}(?:%\w+)?""")
+    private val identifier = Regex("""\b(?:[0-9a-fA-F]{8,}|[0-9A-Z]{16})\b""")
     private val controls = Regex("[\\p{Cntrl}]")
 
     // Keep diagnostics local and bounded, including platform error messages.
     private fun clean(value: String): String =
-        controls.replace(address.replace(value.take(530), "[device]"), " ").take(512)
+        controls.replace(value.take(530), " ").replace(address, "[device]")
+            .replace(ip, "[address]").replace(identifier, "[id]").take(512)
 
     private val lines = ArrayDeque<String>()
     private var added = 0L

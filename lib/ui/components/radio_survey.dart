@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart';
+import '../../services/private_clipboard.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../mesh/meshtastic.dart';
 import '../../mesh/native_mesh_bridge.dart' as bridge;
@@ -174,7 +174,7 @@ class _SurveyState extends State<RadioSurvey> {
                         ),
                       },
                       onTap: () async {
-                        await Clipboard.setData(ClipboardData(text: n.id));
+                        await copySensitive(n.id);
                         if (mounted) toast(t('nodeCopied'));
                       },
                     ),
