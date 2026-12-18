@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/crypto/contact_card_codec.dart' show deriveIds;
 import 'package:ripplo/mesh/native_mesh_bridge.dart';
 import 'package:ripplo/core/app_state.dart' show Chat;
 import 'package:ripplo/services/app_lock.dart';
@@ -109,6 +110,15 @@ void main() {
       state.contact(id)!.remove('request');
     }
     mesh.confirmed.add(state.contact(kBobId)!.ik!);
+  }
+
+  String addContact(int i) {
+    final key = Uint8List(33)
+      ..[0] = 5
+      ..[32] = i;
+    final id = deriveIds(key).ripploId;
+    sc.state.contacts[id] = {'id': id, 'ik': b64(key)};
+    return id;
   }
 
   Future<void> showList(
@@ -235,11 +245,200 @@ void main() {
     expect(badge, findsNothing);
   });
 
-  testWidgets('no per-contact status in a group', (tester) async {
+  testWidgets('group header follows the last session and hides on reset', (
+    tester,
+  ) async {
+    await chat(tester, group: true);
+    final state = sc.state;
+    expect(mesh.queries, 2);
+    expect(badge, findsNothing);
+    for (final id in [kCarolId, kBobId]) {
+      mesh.confirmed.add(state.contact(id)!.ik!);
+      mesh.changed(core.nodeOf(id));
+      await flush(tester);
+      expect(badge, id == kBobId ? findsOneWidget : findsNothing);
+    }
+    expect(mesh.queries, 4);
+    expect(find.byTooltip("${t('pqActive')}\n${t('pqGroup')}"), findsOneWidget);
+    locale.value = 'en';
+    await flush(tester);
+    expect(find.byTooltip("${t('pqActive')}\n${t('pqGroup')}"), findsOneWidget);
+    mesh.confirmed.remove(state.contact(kCarolId)!.ik!);
+    mesh.changed(core.nodeOf(kCarolId));
+    await flush(tester);
+    expect(badge, findsNothing);
+    expect(mesh.queries, 5);
+    expect(opened, isNull);
+  });
+
+  testWidgets(
+    'group key needs a complete, distinct roster with eligible contacts',
+    (tester) async {
+      mesh.active = true;
+      await chat(tester, group: true);
+      final state = sc.state;
+      final group = state.chats.firstWhere((c) => c.id == kGroupId);
+      expect(badge, findsOneWidget);
+      for (final members in <List<Object?>?>[
+        null,
+        [],
+        [kBobId, null],
+        [kBobId, 3],
+        [kBobId, kBobId],
+        [kBobId, 'unknown'],
+        [kBobId, state.profile!.ripploId],
+      ]) {
+        group.members = members;
+        await flush(tester);
+        expect(badge, findsNothing, reason: 'Invalid roster: $members');
+      }
+      group.members = [kBobId];
+      await flush(tester);
+      expect(badge, findsOneWidget);
+      final peer = state.contact(kCarolId)!;
+      final ik = peer.ik;
+      peer.request = 'out';
+      group.members = [kBobId, kCarolId];
+      await flush(tester);
+      expect(badge, findsNothing);
+      peer.request = null;
+      peer.conflict = true;
+      await flush(tester);
+      expect(badge, findsNothing);
+      peer.conflict = false;
+      for (final invalid in [null, 'bad!', state.contact(kBobId)!.ik]) {
+        peer.put('ik', invalid);
+        await flush(tester);
+        expect(badge, findsNothing);
+      }
+      peer.put('ik', ik);
+      await flush(tester);
+      expect(badge, findsOneWidget);
+      state.contacts.remove(kCarolId);
+      await flush(tester);
+      expect(badge, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'old group checks cannot restore a badge after changing the roster',
+    (tester) async {
+      final old = mesh.delayed = Completer<bool>();
+      await chat(tester, group: true);
+      final group = sc.state.chats.firstWhere((c) => c.id == kGroupId);
+      expect(mesh.queries, 2);
+      mesh.delayed = null;
+      group.members = [kCarolId];
+      await flush(tester);
+      old.complete(true);
+      await flush(tester);
+      expect(badge, findsNothing);
+      mesh.active = true;
+      mesh.changed();
+      await flush(tester);
+      expect(badge, findsOneWidget);
+      final error = mesh.delayed = Completer<bool>();
+      mesh.changed(core.nodeOf(kCarolId));
+      await flush(tester);
+      expect(badge, findsNothing);
+      error.completeError(StateError('unavailable'));
+      await flush(tester);
+      expect(badge, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'overlapping groups share local checks but never share a group verdict',
+    (tester) async {
+      prepareList();
+      final state = sc.state;
+      const second = 'second';
+      state.chats.add(
+        Chat(
+          state.map({
+            'id': second,
+            'name': 'Friends',
+            'type': 'group',
+            'members': [kBobId],
+          }),
+        ),
+      );
+      await showList(tester);
+      expect(mesh.queries, 2);
+      expect(keyFor(kGroupId), findsNothing);
+      expect(keyFor(second), findsOneWidget);
+      mesh.confirmed.add(state.contact(kCarolId)!.ik!);
+      mesh.changed(core.nodeOf(kCarolId));
+      await flush(tester);
+      expect(mesh.queries, 3);
+      expect(keyFor(kGroupId), findsOneWidget);
+      expect(keyFor(second), findsOneWidget);
+      mesh.confirmed.clear();
+      mesh.changed(core.nodeOf(kBobId));
+      await flush(tester);
+      expect(mesh.queries, 4);
+      expect(keyFor(kGroupId), findsNothing);
+      expect(keyFor(second), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(mesh.handlers['signalSessionChanged'], isEmpty);
+    },
+  );
+
+  testWidgets(
+    'all nineteen other members are required even if only the group is visible',
+    (tester) async {
+      prepareList();
+      final state = sc.state;
+      state.chats.removeWhere((c) => c.id != kGroupId);
+      final group = state.chats.single;
+      final ids = <String>[];
+      for (var i = 0; i < maxGroup - 1; i++) {
+        ids.add(addContact(i));
+        if (i < maxGroup - 2) mesh.confirmed.add(state.contact(ids.last)!.ik!);
+      }
+      group.members = ids;
+      group.name = 'Drumeții cu colegii de la facultate și prietenii lor';
+      group.put('pinned', true);
+      group.put('announcements', true);
+      await showList(tester, theme: Brightness.light);
+      expect(mesh.queries, maxGroup - 1);
+      expect(badge, findsNothing);
+      mesh.confirmed.add(state.contact(ids.last)!.ik!);
+      mesh.changed(core.nodeOf(ids.last));
+      tester.view.physicalSize = const Size(640, 1400);
+      await flush(tester);
+      expect(mesh.queries, maxGroup);
+      expect(keyFor(kGroupId), findsOneWidget);
+      expect(
+        tester.getTopRight(find.text(group.name)).dx,
+        lessThan(tester.getTopLeft(badge).dx),
+      );
+      group.members = [...ids, kBobId];
+      await flush(tester);
+      expect(badge, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('group options use the same live checks as the header', (
+    tester,
+  ) async {
     mesh.active = true;
     await chat(tester, group: true);
-    expect(find.byType(SessionKeyBadge), findsNothing);
-    expect(mesh.queries, 0);
+    final group = sc.state.chats.firstWhere((c) => c.id == kGroupId);
+    expect(badge, findsOneWidget);
+    await tester.tap(find.text(group.name).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(SessionKeyBadge), findsNWidgets(2));
+    expect(badge, findsNWidgets(2));
+    expect(mesh.queries, 2);
+    mesh.active = false;
+    mesh.changed(core.nodeOf(kCarolId));
+    await flush(tester);
+    expect(mesh.queries, 3);
+    expect(badge, findsNothing);
   });
 
   testWidgets('long names remain truncated before the key on narrow screens', (
@@ -278,7 +477,8 @@ void main() {
       mesh.changed(core.nodeOf(kCarolId));
       await flush(tester);
       expect(mesh.queries, 3);
-      expect(badge, findsNWidgets(2));
+      expect(badge, findsNWidgets(3));
+      expect(keyFor(kGroupId), findsOneWidget);
       mesh.confirmed.remove(state.contact(kBobId)!.ik!);
       mesh.changed(core.nodeOf(kBobId));
       await flush(tester);
@@ -370,15 +570,7 @@ void main() {
       first.name = 'Alexandru Florin Dumitrescu';
       first.unread = 123;
       for (var i = 0; i < 80; i++) {
-        final id = 'other$i';
-        state.contacts[id] = {
-          'id': id,
-          'ik': b64(
-            Uint8List(33)
-              ..[0] = 5
-              ..[32] = i,
-          ),
-        };
+        final id = addContact(i);
         state.chats.add(
           Chat(state.map({'id': id, 'name': 'Person $i', 'type': 'direct'})),
         );

@@ -583,7 +583,8 @@ class _ChatsViewState extends State<ChatsView> {
                   SessionKeyBadge.beside(
                     RListName(c.name),
                     id: c.id,
-                    core: c.type == 'direct' ? _sessionCore : null,
+                    chat: c,
+                    core: _sessionCore,
                   ),
                   if (prev != null) RListPrev(children: prev),
                 ],

@@ -12,8 +12,12 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 943);
-    expect(ro.length, 945);
+    expect(en.length, 944);
+    expect(ro.length, 946);
+    expect(en['pqGroup'], contains('each other member'));
+    expect(en['pqGroup'], contains('cannot verify sessions'));
+    expect(ro['pqGroup'], contains('fiecare dintre ceilalți membri'));
+    expect(ro['pqGroup'], contains('nu poate verifica sesiunile'));
     expect(en['outReaction'], 'Reaction');
     expect(ro['outReaction'], 'Reacție');
     expect(en['btNorth'], contains('magnetic north'));

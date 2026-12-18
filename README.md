@@ -1,23 +1,25 @@
-# Messenger 0.66.96
+# Messenger 0.66.97
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.96) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.97) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.96/Messenger-v0.66.96-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.96.md) · [Verificări și limite](AUDIT-0.66.96.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.97/Messenger-v0.66.97-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.97.md) · [Verificări și limite](AUDIT-0.66.97.md)
 
-## Ce se schimbă în 0.66.96
+## Ce se schimbă în 0.66.97
 
-- **Cheia verde apare lângă numele contactului în lista de conversații.** O vezi și în conversațiile fixate, în rezultatele căutării și în arhivă. Poți verifica starea direct în listă, fără să deschizi chatul.
-- **Ce confirmă cheia.** Telefonul tău a confirmat că sesiunea Signal pentru acel contact a fost inițiată cu o cheie postcuantică de unică folosință. Messenger verifică local aceeași stare în listă și în chat. Scutul de pe avatar privește separat verificarea identității.
-- **Actualizare automată.** La schimbarea sesiunii sau la revenirea în aplicație, Messenger verifică din nou starea. Cheia rămâne ascunsă dacă lipsesc datele de confirmare, în grupuri și la cereri de contact. O conversație fără pictogramă poate fi în continuare criptată.
-- **Liste lungi.** Aplicația verifică rândurile vizibile și cele din apropiere pe măsură ce derulezi. Numele lungi se scurtează înaintea cheii, lăsând loc orei și numărului de mesaje necitite.
+- **Cheia verde apare lângă numele grupului** în lista de conversații, în antetul chatului și în meniul grupului. Ține apăsat pe cheie pentru explicația în română sau engleză.
+- **Ce confirmă cheia.** Telefonul tău a confirmat că fiecare sesiune a ta cu ceilalți membri a fost inițiată cu o cheie postcuantică de unică folosință. Fiecare telefon verifică propriile sesiuni. Telefonul tău nu poate verifica sesiunile dintre ceilalți membri.
+- **Dacă lipsește o singură confirmare**, cheia grupului rămâne ascunsă. La resetarea unei sesiuni, pictograma dispare din grupurile afectate până la reconfirmare. Absența ei nu înseamnă că mesajele sunt necriptate.
+- **Verificare locală.** Conversațiile vizibile care au membri comuni folosesc aceeași verificare pentru fiecare identitate. Verificarea nu trimite mesaje sau cereri către membrii grupului.
 
-[Previzualizare în tema închisă](https://github.com/lwxifer10000/Messenger-/blob/v0.66.96/docs/messenger-0.66.96-list-dark.png) · [Tema deschisă](https://github.com/lwxifer10000/Messenger-/blob/v0.66.96/docs/messenger-0.66.96-list-light.png)
+În exemplele cu date fictive, „Drumeții” are toate confirmările. În „Familie” lipsește una.
+
+[Lista în tema închisă](https://github.com/lwxifer10000/Messenger-/blob/v0.66.97/docs/messenger-0.66.97-groups-dark.png) · [Lista în tema deschisă](https://github.com/lwxifer10000/Messenger-/blob/v0.66.97/docs/messenger-0.66.97-groups-light.png) · [Antet în tema închisă](https://github.com/lwxifer10000/Messenger-/blob/v0.66.97/docs/messenger-0.66.97-group-dark.png) · [Antet în tema deschisă](https://github.com/lwxifer10000/Messenger-/blob/v0.66.97/docs/messenger-0.66.97-group-light.png)
 
 [Blocare RO](docs/messenger-0.66.91-lockPrompt.png) · [Blocare EN](docs/messenger-0.66.91-lockEnglish.png) · [Deblocare](docs/messenger-0.66.91-lock.png) · [Persoane](docs/messenger-0.66.91-people.png) · [Radar](docs/messenger-0.66.91-radar.png) · [Busolă](docs/messenger-0.66.91-compass.png) · [Emoji](docs/messenger-0.66.91-emoji.png) · [Personaje](docs/messenger-0.66.91-characters.png) · [Distribuire](docs/messenger-0.66.91-tiktok.png)
 
@@ -33,7 +35,7 @@ Cu 0.66.81 sau mai nou pe ambele telefoane, Messenger poate cere și printr-o co
 
 ## Cum adaugi un prieten prin SimpleX
 
-1. Actualizați ambele telefoane la **0.66.96**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
+1. Actualizați ambele telefoane la **0.66.97**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
 2. În **Conversații**, apasă pictograma QR și alege **Codul meu → Invită un prieten**. La prima folosire, citește condițiile furnizorilor SimpleX și confirmă dacă ești de acord.
 3. Trimite **în privat** mesajul complet. Invitația este pentru o singură persoană și expiră în 48 de ore. Oricine primește linkul îl poate folosi primul.
 4. Pe celălalt telefon deschide invitația în Messenger sau copiază tot mesajul în **Adaugă un contact → Lipește linkul**. Verifică numele și identificatorul, apoi apasă **Adaugă** și confirmă folosirea SimpleX dacă apare solicitarea.
@@ -160,7 +162,7 @@ Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează r
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.96.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.97.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -466,7 +468,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pentru 0.66.96 am recompilat codul Flutter pentru ARM64. Pachetul păstrează modulul Android Java/Kotlin și resursele versiunii 0.66.95 și bibliotecile de bază din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pentru 0.66.97 am recompilat codul Flutter pentru ARM64. Pachetul păstrează modulul Android Java/Kotlin și resursele versiunii 0.66.96 și bibliotecile de bază din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

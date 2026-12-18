@@ -366,12 +366,14 @@ class GroupOptions extends StatelessWidget {
     this.editor,
     this.close, {
     super.key,
+    this.decorateTitle,
     required this.onSearch,
     required this.onShared,
     required this.onToggle,
     required this.onAlerts,
   });
   final Chat group;
+  final Widget Function(Widget)? decorateTitle;
   final RipploState state;
   final TextEditingController editor;
   final VoidCallback close, onSearch, onShared;
@@ -400,6 +402,7 @@ class GroupOptions extends StatelessWidget {
           group.name,
           close,
           t('close'),
+          decorateTitle: decorateTitle,
           leading: Avatar(name: group.name, group: true, size: 40),
         ),
         if (group['description'] case final String about when about.isNotEmpty)

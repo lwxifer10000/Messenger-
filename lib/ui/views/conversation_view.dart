@@ -1750,6 +1750,7 @@ class ChatViewState extends State<ChatView> {
         if (tool == 'emoji') EmojiSheet(text, () => showTool(null)),
         if (tool == 'group' && isGroup)
           GroupOptions(chat!, st, text, () => showTool(null),
+            decorateTitle: _sessionTitle,
             onSearch:()=>showTool('search'),onShared:()=>showTool('shared'),
             onToggle:_option,onAlerts:(value)=>_option('alerts',mode:value),
           ),
@@ -1807,9 +1808,18 @@ class ChatViewState extends State<ChatView> {
     ));
   }
 
-  Widget _header(BuildContext context, RipploColors c) {
-    final showSession = !isGroup && widget.lock?.locked != true &&
+  Widget _sessionTitle(Widget title) {
+    final enabled = widget.lock?.locked != true &&
         (widget.callCore != null || (widget.live && Platform.isAndroid));
+    return SessionKeyBadge.beside(
+      title,
+      id: id,
+      chat: chat,
+      core: enabled ? _callCore : null,
+    );
+  }
+
+  Widget _header(BuildContext context, RipploColors c) {
     final who = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: isGroup
@@ -1837,15 +1847,13 @@ class ChatViewState extends State<ChatView> {
                 children: [
                   _u(
                     1,
-                    SessionKeyBadge.beside(
+                    _sessionTitle(
                       Text(
                         name,
                         style: rs(context, RipploText.titleMedium),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      id: id,
-                      core: showSession ? _callCore : null,
                     ),
                   ),
                   Row(

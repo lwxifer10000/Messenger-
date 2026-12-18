@@ -1681,28 +1681,33 @@ class RActionHeader extends StatelessWidget implements Margined {
     this.dismissLabel, {
     super.key,
     this.leading,
+    this.decorateTitle,
   });
   final String title;
   final VoidCallback dismiss;
   final String dismissLabel;
   final Widget? leading;
+  final Widget Function(Widget)? decorateTitle;
   @override
   double get marginTop => 0;
   @override
   double get marginBottom => 12;
 
+  Widget _title(BuildContext context) {
+    final text = Text(
+      title,
+      style: rs(context, RipploText.sheetTitle),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+    return decorateTitle?.call(text) ?? text;
+  }
+
   @override
   Widget build(BuildContext context) => Row(
     children: [
       if (leading != null) ...[leading!, const SizedBox(width: 12)],
-      Expanded(
-        child: Text(
-          title,
-          style: rs(context, RipploText.sheetTitle),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
+      Expanded(child: _title(context)),
       RIconBtn(
         icon: LucideIcons.x,
         size: 22,
