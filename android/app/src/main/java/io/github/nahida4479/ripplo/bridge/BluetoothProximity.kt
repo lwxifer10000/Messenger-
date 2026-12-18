@@ -1,0 +1,152 @@
+package io.github.nahida4479.ripplo.bridge
+
+import android.Manifest
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import io.github.nahida4479.ripplo.mesh.MeshEngine
+
+// UI-scoped RSSI readings. No scanning, advertising data, location request,
+// remote service discovery, storage, or Bluetooth address on the channel.
+internal class BluetoothProximity(
+    private val context: Context,
+    messenger: BinaryMessenger,
+    private val engine: MeshEngine,
+    private val visible: () -> Boolean,
+) {
+    private val channel = MethodChannel(messenger, "messenger/proximity")
+    private val main = Handler(Looper.getMainLooper())
+    private val probes = mutableMapOf<String, Probe>()
+    private var sequence = 0
+    private val expire = Runnable { stop() }
+
+    init {
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "stop" -> { stop(); result.success(null) }
+                "sample" -> {
+                    val nodes = call.argument<List<String>>("nodes").orEmpty().toSet()
+                    if (!visible() || nodes.isEmpty()) {
+                        stop()
+                        result.success(emptyMap<String, Any>())
+                    } else try {
+                        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
+                            PackageManager.PERMISSION_GRANTED) throw SecurityException()
+                        result.success(sample(nodes))
+                    } catch (_: SecurityException) {
+                        stop()
+                        result.error("permission", null, null)
+                    } catch (_: RuntimeException) {
+                        stop()
+                        result.error("unavailable", null, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun sample(nodes: Set<String>): Map<String, Map<String, Int>> {
+        main.removeCallbacks(expire)
+        main.postDelayed(expire, 5500)
+        val now = SystemClock.elapsedRealtime()
+        val peers = engine.bluetoothPeers(nodes)
+        for ((id, p) in probes.toMap()) {
+            if (peers[id] != p.device || p.failed || now - p.lastSuccess > 12000) {
+                probes.remove(id)
+                p.close()
+            }
+        }
+        val manager = context.getSystemService(BluetoothManager::class.java)
+        return peers.mapValues { (id, device) ->
+            // Android only exposes readRemoteRssi on a GATT client. Attach
+            // a read-only client to the existing LE connection, independently
+            // of chat writes, even when Messenger acts as the GATT server.
+            if (id !in probes && probes.size < 8 && manager != null &&
+                manager.getConnectionState(device, BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED) {
+                val p = Probe(device)
+                probes[id] = p
+                p.open()
+            }
+            probes[id]?.poll(now) ?: emptyMap()
+        }
+    }
+
+    private inner class Probe(val device: BluetoothDevice) : BluetoothGattCallback() {
+        private var gatt: BluetoothGatt? = null
+        private var serial = 0
+        private var connected = false
+        private var requested = 0L
+        private var rssi: Int? = null
+        var failed = false
+        var lastSuccess = SystemClock.elapsedRealtime()
+
+        fun open() {
+            gatt = device.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE)
+            failed = gatt == null
+        }
+
+        fun poll(now: Long): Map<String, Int> {
+            if (connected && now - requested >= 1000) {
+                requested = now
+                gatt?.readRemoteRssi()
+            }
+            val level = rssi ?: return emptyMap()
+            val age = now - lastSuccess
+            if (age !in 0L..4800L) return emptyMap()
+            return mapOf("rssi" to level, "age" to age.toInt(), "sample" to serial)
+        }
+
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
+            main.post {
+                if (gatt !== g) return@post
+                connected = status == BluetoothGatt.GATT_SUCCESS && state == BluetoothProfile.STATE_CONNECTED
+                if (connected && visible()) {
+                    try { poll(SystemClock.elapsedRealtime()) } catch (_: RuntimeException) { failed = true }
+                } else {
+                    failed = true
+                    close()
+                }
+            }
+        }
+
+        override fun onReadRemoteRssi(g: BluetoothGatt, level: Int, status: Int) {
+            main.post {
+                if (gatt !== g || !connected || !visible() ||
+                    status != BluetoothGatt.GATT_SUCCESS || level !in -125..-1) return@post
+                serial = ++sequence
+                rssi = level
+                lastSuccess = SystemClock.elapsedRealtime()
+            }
+        }
+
+        fun close() {
+            val old = gatt
+            gatt = null
+            connected = false
+            rssi = null
+            // Release our registration only. The mesh owns the connection.
+            try { old?.close() } catch (_: RuntimeException) { }
+        }
+    }
+
+    fun stop() {
+        main.removeCallbacks(expire)
+        probes.values.forEach { it.close() }
+        probes.clear()
+    }
+
+    fun detach() {
+        stop()
+        channel.setMethodCallHandler(null)
+    }
+}

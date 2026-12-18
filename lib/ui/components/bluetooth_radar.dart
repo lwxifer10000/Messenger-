@@ -1,0 +1,319 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/app_state.dart';
+import '../../translations.dart';
+import '../shared_widgets.dart';
+import 'friend_dial.dart';
+import 'location_sensors.dart';
+
+typedef NearbyPeer = ({String id, String name, String? avatar, bool linked});
+
+/// Only use locally validated, visible Messenger cards. Native code checks
+/// for a current BLE/L2CAP link again because another medium may be primary.
+Map<String, NearbyPeer> visibleBluetoothPeers(RipploState state) {
+  final peers = <String, NearbyPeer>{};
+  for (final n in state.neighbors) {
+    final card = n['card'];
+    if (n.bridge || n['unsupported'] == true || card is! Map) continue;
+    final id = card['id'];
+    if (id is! String || id.isEmpty || state.profile?.ripploId == id) continue;
+    final contact = state.contact(id);
+    if (contact?.conflict == true || contact?.request != null) continue;
+    final name = contact?.name ?? card['name'];
+    if (name is! String || name.trim().isEmpty) continue;
+    final links = n['links'];
+    bool ble(Object? medium) => medium == 'ble' || medium == 'l2cap';
+    peers[n.node] = (
+      id: id,
+      name: name,
+      avatar: contact?.avatar,
+      linked:
+          ble(n.medium) ||
+          (links is List && links.any((l) => l is Map && ble(l['medium']))),
+    );
+  }
+  return peers;
+}
+
+/// Approximate indoor log-distance model. Phones do not provide calibrated
+/// one-metre power, so display broad limits and whole metres only.
+class SignalRange {
+  final _samples = <int>[];
+  int? _lastSample;
+  int? get level {
+    if (_samples.isEmpty) return null;
+    final sorted = _samples.toList()..sort();
+    final i = sorted.length ~/ 2;
+    return ((sorted[i] + sorted[(sorted.length - 1) ~/ 2]) / 2).round();
+  }
+
+  double? get meters =>
+      level == null ? null : math.pow(10, (-59 - level!) / 22).toDouble();
+
+  void add(Object? sample) {
+    if (sample is Map && sample['age'] is int && sample['rssi'] is int) {
+      final age = sample['age'] as int;
+      final rssi = sample['rssi'] as int;
+      if (age >= 0 && age <= 4800 && rssi >= -125 && rssi < 0) {
+        // Do not count the same reading repeatedly after a missed callback.
+        final serial = sample['sample'];
+        if (serial is! int || serial != _lastSample) {
+          _lastSample = serial is int ? serial : null;
+          _samples.add(rssi);
+          if (_samples.length > 5) _samples.removeAt(0);
+        }
+        return;
+      }
+    }
+    _lastSample = null;
+    _samples.clear();
+  }
+
+  String get label {
+    final m = meters;
+    if (m == null) return '—';
+    if (m < 1) return t('btClose');
+    if (m > 30) return t('btFar');
+    return t('friendDistance', {'distance': '${m.round()} m'});
+  }
+}
+
+class BluetoothRadar extends StatefulWidget {
+  const BluetoothRadar({
+    super.key,
+    required this.state,
+    required this.radar,
+    required this.active,
+    required this.showCompass,
+  });
+  final RipploState state;
+  final bool radar, active;
+  final VoidCallback showCompass;
+  @override
+  State<BluetoothRadar> createState() => _BluetoothRadarState();
+}
+
+class _BluetoothRadarState extends State<BluetoothRadar> {
+  static const _channel = MethodChannel('messenger/proximity');
+  final _heading = LocalCompass();
+  final _ranges = <String, SignalRange>{};
+  final _identities = <String, String>{};
+  Timer? _timer;
+  String? _selected, _error;
+  int _revision = 0, _polls = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _start();
+  }
+
+  @override
+  void didUpdateWidget(BluetoothRadar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active) {
+      if (widget.active) {
+        _start();
+      } else {
+        _stop();
+      }
+    }
+  }
+
+  void _start() {
+    _heading.start();
+    unawaited(_poll(++_revision));
+  }
+
+  void _stop() {
+    _revision++;
+    _timer?.cancel();
+    _heading.stop();
+    _ranges.clear();
+    _identities.clear();
+    _polls = 0;
+    _error = null;
+    _selected = null;
+    unawaited(_channel.invokeMethod<void>('stop').catchError((Object _) {}));
+  }
+
+  @override
+  void dispose() {
+    if (widget.active) _stop();
+    _heading.dispose();
+    super.dispose();
+  }
+
+  Future<void> _poll(int token) async {
+    final peers = visibleBluetoothPeers(widget.state);
+    Map<Object?, Object?> data = const {};
+    String? error;
+    try {
+      data =
+          await _channel
+              .invokeMapMethod<Object?, Object?>('sample', {
+                'nodes': peers.keys.toList(),
+              })
+              .timeout(const Duration(seconds: 3)) ??
+          const {};
+    } on PlatformException catch (e) {
+      error = e.code == 'permission' ? 'btPermission' : 'btUnavailable';
+    } on MissingPluginException {
+      error = 'btUnavailable';
+    } on TimeoutException {
+      error = 'btUnavailable';
+    }
+    if (!mounted || token != _revision || !widget.active) return;
+    setState(() {
+      _error = error;
+      _polls++;
+      _ranges.removeWhere(
+        (node, _) =>
+            !data.containsKey(node) || _identities[node] != peers[node]?.id,
+      );
+      _identities.clear();
+      for (final entry in peers.entries) {
+        if (!data.containsKey(entry.key)) continue;
+        _identities[entry.key] = entry.value.id;
+        (_ranges[entry.key] ??= SignalRange()).add(data[entry.key]);
+      }
+    });
+    _timer = Timer(const Duration(milliseconds: 1800), () => _poll(token));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final peers = visibleBluetoothPeers(widget.state);
+    final nodes =
+        _ranges.keys
+            .where(
+              (node) =>
+                  peers[node] != null && _identities[node] == peers[node]!.id,
+            )
+            .toList()
+          ..sort(
+            (a, b) => (_ranges[b]!.level ?? -130).compareTo(
+              _ranges[a]!.level ?? -130,
+            ),
+          );
+    final node = nodes.contains(_selected) ? _selected : nodes.firstOrNull;
+    final who = peers[node];
+    final range = _ranges[node];
+    final missing =
+        _error ??
+        (_polls < 3 && peers.isNotEmpty
+            ? 'btReading'
+            : who == null
+            ? 'btEmpty'
+            : 'btUnavailable');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FriendDial(
+          radar: widget.radar,
+          heading: _heading,
+          active: widget.active,
+          magnetic: true,
+          proximity: range?.meters,
+          pins: const [],
+          selected: null,
+          onPin: (_) {},
+          me: widget.state.profile?.name ?? '',
+          myPhoto: widget.state.profile?.avatar,
+          uncertainty: 0,
+        ),
+        const SizedBox(height: 14),
+        if (range?.level != null) ...[
+          Text(
+            range!.label,
+            textAlign: TextAlign.center,
+            style: rs(
+              context,
+              RipploText.headlineMedium,
+            ).copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '${who!.name} · ${range.level} dBm',
+            textAlign: TextAlign.center,
+            style: rs(context, RipploText.bodyMedium),
+          ),
+        ] else
+          Text(
+            t(missing),
+            textAlign: TextAlign.center,
+            style: rs(context, RipploText.bodyMedium),
+          ),
+        const SizedBox(height: 6),
+        if (widget.radar)
+          Text(
+            t('btHint'),
+            textAlign: TextAlign.center,
+            style: rs(context, RipploText.sub, c.text2),
+          )
+        else
+          ValueListenableBuilder<double?>(
+            valueListenable: _heading,
+            builder: (_, v, _) => Text(
+              v == null
+                  ? t('northFixed')
+                  : '${v.round() % 360}° · ${t("btNorth")}',
+              textAlign: TextAlign.center,
+              style: rs(context, RipploText.sub, c.text2),
+            ),
+          ),
+        if (nodes.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          RSection(t('btEstimate')),
+          const SizedBox(height: 7),
+          RCard(
+            children: [
+              for (final id in nodes)
+                RRow(
+                  onTap: () {
+                    setState(() => _selected = id);
+                    if (widget.radar) widget.showCompass();
+                  },
+                  children: [
+                    Avatar(
+                      name: peers[id]!.name,
+                      photo: peers[id]!.avatar,
+                      size: 39,
+                    ),
+                    Expanded(
+                      child: Text(
+                        peers[id]!.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: rs(context, RipploText.rowLabel),
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        _ranges[id]!.label,
+                        style: rs(
+                          context,
+                          RipploText.bodySmall,
+                          id == node ? c.actionText : c.text2,
+                        ),
+                      ),
+                    ),
+                    Lucide(
+                      id == node ? LucideIcons.check : LucideIcons.bluetooth,
+                      size: 18,
+                      color: id == node ? c.actionText : c.text2,
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show compute;
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
 import '../../mesh/meshtastic.dart';
@@ -22,8 +21,8 @@ class RadioAtlas extends StatefulWidget {
   State<RadioAtlas> createState() => _AtlasState();
 }
 
-class _AtlasState extends State<RadioAtlas> {
-  static const location = MethodChannel('messenger/chat_location');
+class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
+  final _request = GpsRequest();
   final scroll = ScrollController();
   final search = TextEditingController();
   late final Unsub off;
@@ -45,6 +44,7 @@ class _AtlasState extends State<RadioAtlas> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     atlas = widget.base;
     if (atlas == null) unawaited(_load());
     off = widget.mesh.on('lora', (event) {
@@ -84,16 +84,28 @@ class _AtlasState extends State<RadioAtlas> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _request.cancel();
+      if (locating || origin != null) {
+        setState(() {
+          origin = null;
+          locating = false;
+        });
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     off();
     cooldown?.cancel();
     scroll.dispose();
     search.dispose();
-    if (locating) {
-      unawaited(
-        location.invokeMethod<void>('cancel').catchError((Object _) {}),
-      );
-    }
+    _request.cancel();
     super.dispose();
   }
 
@@ -169,31 +181,10 @@ class _AtlasState extends State<RadioAtlas> {
       locating = true;
       error = '';
     });
-    ChatPoint? result;
-    var reason = 'gpsUnavailable';
-    try {
-      final data = await location.invokeListMethod<num?>('current');
-      if (data != null &&
-          data.length == 3 &&
-          data[0] != null &&
-          data[1] != null) {
-        result = ChatPoint.checked(
-          data[0]!.toDouble(),
-          data[1]!.toDouble(),
-          data[2]?.toDouble(),
-        );
-      }
-    } on PlatformException catch (e) {
-      reason = switch (e.code) {
-        'disabled' => 'gpsDisabled',
-        'timeout' => 'gpsTimeout',
-        'permission' => 'gpsPermission',
-        _ => 'gpsUnavailable',
-      };
-    } on MissingPluginException {
-      reason = 'gpsUnavailable';
-    }
-    if (!mounted) return;
+    final fix = await _request.read();
+    if (!mounted || fix == null) return;
+    final result = fix.point;
+    final reason = fix.error;
     setState(() {
       origin = result;
       locating = false;
@@ -288,7 +279,9 @@ class _AtlasState extends State<RadioAtlas> {
     final distance = v.meters < 1000
         ? '${v.meters.round()} m'
         : '${(v.meters / 1000).toStringAsFixed(2)} km';
-    return v.meters < 1 ? distance : '$distance · ${v.degrees.round() % 360}°';
+    return v.meters <= (origin!.accuracy ?? 1)
+        ? distance
+        : '$distance · ${v.degrees.round() % 360}°';
   }
 
   void _select(MeshNode node) {

@@ -566,6 +566,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     }
 
     private inner class ServerLink(val device: BluetoothDevice) : Link(this@BleTransport.engine, "ble", false) {
+        override val bluetoothPeer get() = device
         val notifyDone = Awaiter()
 
         override fun writeFrame(frame: ByteArray) {
@@ -600,6 +601,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     }
 
     private inner class ClientLink(val device: BluetoothDevice, val phyMask: Int) : Link(this@BleTransport.engine, "ble", true) {
+        override val bluetoothPeer get() = device
         val writeDone = Awaiter()
         @Volatile var gatt: BluetoothGatt? = null
         @Volatile var mtu = 23

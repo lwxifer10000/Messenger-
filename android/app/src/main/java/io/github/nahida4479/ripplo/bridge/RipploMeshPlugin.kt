@@ -101,6 +101,7 @@ class RipploMeshPlugin :
     private var activity: Activity? = null
     private var binding: ActivityPluginBinding? = null
     private var methods: MethodChannel? = null
+    private var proximity: BluetoothProximity? = null
     private var events: EventChannel? = null
     private var callAudio: CallAudio? = null
     @Volatile private var voiceActive = false
@@ -220,6 +221,9 @@ class RipploMeshPlugin :
         val m = MethodChannel(binding.binaryMessenger, "ripplo/mesh", JSONMethodCodec.INSTANCE)
         m.setMethodCallHandler(this)
         methods = m
+        proximity = BluetoothProximity(context, binding.binaryMessenger, engine) {
+            foreground && live === this && activity != null && !voiceActive
+        }
         val e = EventChannel(binding.binaryMessenger, "ripplo/mesh/events", JSONMethodCodec.INSTANCE)
         e.setStreamHandler(this)
         events = e
@@ -241,6 +245,8 @@ class RipploMeshPlugin :
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         routeWatch.stop()
+        proximity?.detach()
+        proximity = null
         methods?.setMethodCallHandler(null)
         methods = null
         events?.setStreamHandler(null)
@@ -290,6 +296,7 @@ class RipploMeshPlugin :
     }
 
     private fun unbind() {
+        proximity?.stop()
         directHost?.pauseCamera()
         val b = binding
         if (b != null) {
@@ -539,6 +546,7 @@ class RipploMeshPlugin :
     }
 
     fun onHostPause(inPip: Boolean) {
+        proximity?.stop()
         visiblePip = inPip
         foreground = false
         if (live === this) {

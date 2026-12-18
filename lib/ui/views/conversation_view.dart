@@ -2552,7 +2552,19 @@ class ChatViewState extends State<ChatView> {
       );
     }
     final symbol = m.att == null && isChatEmoji(m.text);
-    if (symbol) kids.add(AnimatedSymbol(m.text!, key: ValueKey(m.id)));
+    if (symbol) {
+      // The bubble stretches to its widest line. Keep the animated canvas
+      // square even when a timestamp, author or receipt is wider than it.
+      kids.add(Center(child: AnimatedSymbol(m.text!, key: ValueKey(m.id))));
+      kids.add(const SizedBox(height: 5));
+      kids.add(
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: _meta(context, m, fg, emoji: true),
+        ),
+      );
+      return kids;
+    }
     final pixels = m.att == null ? meshPixels(m.text) : null;
     if (pixels != null) {
       kids.add(
@@ -2565,7 +2577,7 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     }
-    final txt = point == null && !symbol && pixels == null ? m.text : null;
+    final txt = point == null && pixels == null ? m.text : null;
     final linked = txt != null && ChatLink.scan(txt).isNotEmpty;
     if (linked) {
       kids.add(LinkedMessage(txt, fg, key: ValueKey(m.id),
@@ -2585,10 +2597,10 @@ class ChatViewState extends State<ChatView> {
     return kids;
   }
 
-  Widget _meta(BuildContext context, Msg m, Color fg) {
+  Widget _meta(BuildContext context, Msg m, Color fg, {bool emoji = false}) {
     final kids = <Widget>[
       Text(
-        m.from == 'me' ? timeLabel(m.ts) : '${timeLabel(m.ts)} ',
+        emoji || m.from == 'me' ? timeLabel(m.ts) : '${timeLabel(m.ts)} ',
         style: _s(context, 11, fg),
       ),
     ];
@@ -2607,7 +2619,7 @@ class ChatViewState extends State<ChatView> {
     return Opacity(
       opacity: .75,
       child: SizedBox(
-        height: 15.4,
+        height: emoji ? null : 15.4,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,

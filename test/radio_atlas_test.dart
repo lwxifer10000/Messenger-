@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -272,6 +273,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(map().camera.zoom, greaterThan(old.zoom));
     expect(calls, isEmpty);
+  });
+
+  testWidgets('backgrounding the atlas cancels GPS and discards a late fix', (
+    tester,
+  ) async {
+    final fix = Completer<List<num>>();
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(gps, (
+      call,
+    ) async {
+      calls.add(call.method);
+      if (call.method == 'current') return fix.future;
+      return null;
+    });
+    await open(tester, Station());
+    await tester.tap(find.text(t('atlasFix')));
+    await tester.pump();
+    expect(calls, ['current']);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+      await tester.pump();
+    }
+    fix.complete([45.56, 25.54, 8.0]);
+    await tester.pumpAndSettle();
+    expect(calls, ['current', 'cancel']);
+    expect(find.textContaining('km · '), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('GPS button supplies compass locally without a second fix', (

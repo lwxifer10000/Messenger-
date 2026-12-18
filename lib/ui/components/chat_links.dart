@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../data/attachment_file_cache.dart' show playbackEpoch;
 import '../../services/chat_links.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
@@ -12,8 +13,27 @@ import '../ui_request_state.dart' show toast;
 
 const _player = MethodChannel('messenger/player');
 
-Future<void> openChatLink(ChatLink link) async {
+// A short link may resolve several seconds after the tap. Only the latest
+// tap in the visible chat is allowed to open a native player.
+VoidCallback? _cancelPendingLink;
+
+Future<void> openChatLink(
+  BuildContext context,
+  ChatLink link, {
+  LinkReader Function() createReader = LinkReader.new,
+}) async {
+  _cancelPendingLink?.call();
   LinkReader? reader;
+  AppLifecycleListener? lifecycle;
+  var cancelled = false;
+  void cancel() {
+    if (cancelled) return;
+    cancelled = true;
+    _cancelPendingLink = null;
+    reader?.close();
+    reader = null;
+  }
+
   try {
     if (!link.video) {
       if (!await launchUrl(link.uri, mode: LaunchMode.externalApplication)) {
@@ -23,10 +43,19 @@ Future<void> openChatLink(ChatLink link) async {
     }
     var id = link.id;
     if (id == null) {
-      reader = LinkReader();
-      id = await reader
+      final resolver = createReader();
+      reader = resolver;
+      _cancelPendingLink = cancel;
+      lifecycle = AppLifecycleListener(onHide: cancel);
+      playbackEpoch.addListener(cancel);
+      id = await resolver
           .resolveTikTok(link)
           .timeout(const Duration(seconds: 10));
+      if (cancelled ||
+          !context.mounted ||
+          ModalRoute.isCurrentOf(context) == false) {
+        return;
+      }
     }
     if (id == null ||
         await _player.invokeMethod<bool>('play', {
@@ -40,9 +69,17 @@ Future<void> openChatLink(ChatLink link) async {
       throw const FormatException();
     }
   } catch (_) {
-    toast(t(link.video ? 'videoFailed' : 'linkFailed'));
+    if (!cancelled &&
+        context.mounted &&
+        ModalRoute.isCurrentOf(context) != false) {
+      toast(t(link.video ? 'videoFailed' : 'linkFailed'));
+    }
   } finally {
-    reader?.close();
+    if (lifecycle != null) {
+      lifecycle.dispose();
+      playbackEpoch.removeListener(cancel);
+      if (!cancelled) cancel();
+    }
   }
 }
 
@@ -90,7 +127,8 @@ class _LinkedMessageState extends State<LinkedMessage> {
     matches = ChatLink.scan(widget.text).take(16).toList();
     for (final hit in matches) {
       taps.add(
-        TapGestureRecognizer()..onTap = () => unawaited(openChatLink(hit.link)),
+        TapGestureRecognizer()
+          ..onTap = () => unawaited(openChatLink(context, hit.link)),
       );
     }
   }
@@ -243,7 +281,7 @@ class _LinkCardState extends State<_LinkCard> {
     if (opening) return;
     setState(() => opening = true);
     try {
-      await openChatLink(widget.link);
+      await openChatLink(context, widget.link);
     } finally {
       if (mounted) setState(() => opening = false);
     }

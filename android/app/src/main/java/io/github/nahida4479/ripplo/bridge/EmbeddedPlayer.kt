@@ -10,6 +10,9 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.*
 import android.widget.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -22,7 +25,7 @@ internal object VideoProvider {
         provider == "youtube" && Regex("[a-zA-Z0-9_-]{11}").matches(id) ->
             "https://www.youtube-nocookie.com/embed/$id?playsinline=1&rel=0&autoplay=0&controls=0&enablejsapi=1&hl=ro&cc_lang_pref=ro&cc_load_policy=1&iv_load_policy=3"
         provider == "tiktok" && Regex("[0-9]{10,24}").matches(id) ->
-            "https://www.tiktok.com/player/v1/$id?autoplay=1&controls=0&loop=1&force_muted=0&rel=0&music_info=0&description=0&closed_caption=0"
+            "https://www.tiktok.com/player/v1/$id?autoplay=0&controls=0&loop=1&force_muted=0&rel=0&music_info=0&description=0&closed_caption=0"
         else -> null
     }
 
@@ -76,13 +79,20 @@ internal class EmbeddedPlayer : FlutterPlugin, ActivityAware {
     private var activity: Activity? = null
     private var channel: MethodChannel? = null
     private var dialog: MovieDialog? = null
+    // A native dialog sits above the Flutter lock overlay. Stop the WebView
+    // when the host is hidden, including when a screen lock stops the Activity.
+    private val lifecycleObserver = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_STOP) dialog?.dismiss()
+    }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel = MethodChannel(binding.binaryMessenger, "messenger/player").also {
             it.setMethodCallHandler { call, result ->
                 if (call.method != "play") return@setMethodCallHandler result.notImplemented()
                 val a = activity
-                if (a == null || a.isFinishing || dialog != null) {
+                val lifecycle = (a as? LifecycleOwner)?.lifecycle
+                if (a == null || a.isFinishing || a.isDestroyed || dialog != null ||
+                    lifecycle?.currentState != Lifecycle.State.RESUMED) {
                     return@setMethodCallHandler result.success(false)
                 }
                 val provider = call.argument<String>("provider").orEmpty()
@@ -170,8 +180,12 @@ internal class EmbeddedPlayer : FlutterPlugin, ActivityAware {
         web.loadDataWithBaseURL("$origin/", html, "text/html", "UTF-8", null)
     }
 
-    override fun onAttachedToActivity(binding: ActivityPluginBinding) { activity = binding.activity }
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        activity = binding.activity
+        (activity as? LifecycleOwner)?.lifecycle?.addObserver(lifecycleObserver)
+    }
     override fun onDetachedFromActivity() {
+        (activity as? LifecycleOwner)?.lifecycle?.removeObserver(lifecycleObserver)
         dialog?.dismiss()
         dialog = null
         activity = null

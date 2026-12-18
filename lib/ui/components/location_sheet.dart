@@ -1,68 +1,13 @@
-import 'dart:async';
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../translations.dart';
 import '../shared_widgets.dart';
 import 'chat_document.dart';
 import '../ui_request_state.dart';
 
-/// Only a latitude/longitude pair. Never launch arbitrary text from a message.
-class ChatPoint {
-  const ChatPoint._(this.lat, this.lon, this.accuracy);
-  final double lat, lon;
-  final int? accuracy;
-
-  static ChatPoint? checked(double lat, double lon, [double? accuracy]) {
-    if (!lat.isFinite || !lon.isFinite || lat.abs() > 90 || lon.abs() > 180) {
-      return null;
-    }
-    return ChatPoint._(
-      lat,
-      lon,
-      accuracy != null && accuracy.isFinite && accuracy >= 0
-          ? accuracy.ceil()
-          : null,
-    );
-  }
-
-  static final _pair = RegExp(
-    r'^(-?[0-9]{1,3}(?:\.[0-9]{1,12})?), *(-?[0-9]{1,3}(?:\.[0-9]{1,12})?)$',
-  );
-
-  static ChatPoint? parse(String? value, {bool clipboard = false}) {
-    if (value == null || value.length > 80) return null;
-    var input = value.trim();
-    if (input.startsWith('geo:')) {
-      input = input.substring(4);
-    } else if (!clipboard) {
-      return null;
-    }
-    final m = _pair.firstMatch(input);
-    if (m == null) return null;
-    return checked(double.parse(m[1]!), double.parse(m[2]!));
-  }
-
-  String get coordinates =>
-      '${lat.toStringAsFixed(5)},${lon.toStringAsFixed(5)}';
-  String get message => 'geo:$coordinates';
-
-  Future<void> open() async {
-    final uri = Platform.isAndroid
-        ? Uri.parse('$message?q=$coordinates')
-        : Uri.https('www.openstreetmap.org', '/', {
-            'mlat': lat.toStringAsFixed(5),
-            'mlon': lon.toStringAsFixed(5),
-          });
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {}
-    toast(t('noMapApp'));
-  }
-}
+import 'location_sensors.dart';
+export 'location_sensors.dart' show ChatPoint, GpsRequest, LocalCompass;
 
 const locationPin = LucideData('LocationPin', [
   0,
@@ -190,7 +135,7 @@ class AttachmentSheet extends StatefulWidget {
 
 class _AttachmentSheetState extends State<AttachmentSheet>
     with WidgetsBindingObserver {
-  static const channel = MethodChannel('messenger/chat_location');
+  final _gps = GpsRequest();
   ChatPoint? point;
   String? error;
   bool waiting = false;
@@ -206,13 +151,15 @@ class _AttachmentSheetState extends State<AttachmentSheet>
     closed = true;
     if (waiting) {
       waiting = false;
-      unawaited(channel.invokeMethod<void>('cancel').catchError((Object _) {}));
+      _gps.cancel();
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && waiting) {
+    if ((state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused) &&
+        waiting) {
       _stop();
       widget.dismiss();
     }
@@ -231,31 +178,10 @@ class _AttachmentSheetState extends State<AttachmentSheet>
       waiting = true;
       error = null;
     });
-    ChatPoint? result;
-    String reason = 'gpsUnavailable';
-    try {
-      final values = await channel.invokeListMethod<num?>('current');
-      if (values != null &&
-          values.length == 3 &&
-          values[0] != null &&
-          values[1] != null) {
-        result = ChatPoint.checked(
-          values[0]!.toDouble(),
-          values[1]!.toDouble(),
-          values[2]?.toDouble(),
-        );
-      }
-    } on PlatformException catch (e) {
-      reason = switch (e.code) {
-        'permission' => 'gpsPermission',
-        'disabled' => 'gpsDisabled',
-        'timeout' => 'gpsTimeout',
-        _ => 'gpsUnavailable',
-      };
-    } on Object {
-      reason = 'gpsUnavailable';
-    }
-    if (!mounted || closed) return;
+    final fix = await _gps.read();
+    if (!mounted || closed || fix == null) return;
+    final result = fix.point;
+    final reason = fix.error;
     setState(() {
       waiting = false;
       point = result;

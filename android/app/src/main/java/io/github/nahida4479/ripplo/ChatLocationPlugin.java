@@ -63,7 +63,8 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
             float[] screen = new float[9];
             SensorManager.remapCoordinateSystem(matrix, x, y, screen);
             double azimuth = Math.toDegrees(SensorManager.getOrientation(screen, new float[3])[0]);
-            channel.invokeMethod("heading", (azimuth + declination + 360) % 360);
+            channel.invokeMethod("heading", Double.isFinite(azimuth)
+                    ? (azimuth + declination + 360) % 360 : null);
         }
     };
     private void stopCompass() {
@@ -114,12 +115,22 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         } else if ("startCompass".equals(call.method)) {
             stopCompass();
             if (host == null) { result.success(false); return; }
-            double lat = call.argument("lat"), lon = call.argument("lon");
-            declination = new GeomagneticField((float)lat, (float)lon, 0,
-                    System.currentTimeMillis()).getDeclination();
+            // A standalone compass needs no GPS fix and shows magnetic north.
+            Number lat = call.argument("lat"), lon = call.argument("lon");
+            declination = lat == null || lon == null ? 0 :
+                    new GeomagneticField(lat.floatValue(), lon.floatValue(), 0,
+                            System.currentTimeMillis()).getDeclination();
             sensors = (SensorManager)host.getActivity().getSystemService(Context.SENSOR_SERVICE);
-            Sensor sensor = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
-            result.success(sensor != null && sensors.registerListener(compass, sensor, SensorManager.SENSOR_DELAY_UI));
+            boolean active = false;
+            if (sensors != null) {
+                try {
+                    Sensor sensor = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+                    if (sensor == null) sensor = sensors.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR);
+                    active = sensor != null && sensors.registerListener(compass, sensor, SensorManager.SENSOR_DELAY_UI);
+                } catch (RuntimeException ignored) {}
+            }
+            if (!active) stopCompass();
+            result.success(active);
         } else if ("cancel".equals(call.method)) {
             finish("cancelled", null);
             result.success(null);
@@ -170,7 +181,11 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     }
 
     @Override public void onLocationChanged(Location location) {
-        if (manager == null || location.getElapsedRealtimeNanos() < started) return;
+        long stamp = location.getElapsedRealtimeNanos();
+        long age = SystemClock.elapsedRealtimeNanos() - stamp;
+        if (manager == null || stamp < started || age < 0 || age > 10000000000L ||
+                !Double.isFinite(location.getLatitude()) || !Double.isFinite(location.getLongitude()) ||
+                Math.abs(location.getLatitude()) > 90 || Math.abs(location.getLongitude()) > 180) return;
         finish(null, location);
     }
 
@@ -182,7 +197,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     private void finish(String error, Location location) {
         timer.removeCallbacks(this);
         if (manager != null) {
-            try { manager.removeUpdates(this); } catch (SecurityException ignored) {}
+            try { manager.removeUpdates(this); } catch (RuntimeException ignored) {}
             manager = null;
         }
         MethodChannel.Result result = pending;

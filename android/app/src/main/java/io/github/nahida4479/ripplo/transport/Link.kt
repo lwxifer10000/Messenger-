@@ -71,6 +71,9 @@ internal abstract class Link(val engine: MeshEngine, override val medium: String
     @Throws(IOException::class)
     abstract fun writeFrame(frame: ByteArray)
 
+    // The device is available only on a live, direct Bluetooth link.
+    open val bluetoothPeer: android.bluetooth.BluetoothDevice? get() = null
+
     abstract fun closeImpl()
 
     fun start() {

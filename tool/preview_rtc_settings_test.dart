@@ -1,13 +1,15 @@
 // Renders the real Flutter screens with fictional data, without any network.
 import 'package:ripplo/mesh/meshtastic.dart';
 import 'dart:io';
-import 'package:flutter/services.dart' show FontLoader, ByteData, MethodChannel;
+import 'package:flutter/services.dart'
+    show FontLoader, ByteData, MethodChannel, StandardMethodCodec, MethodCall;
 import 'package:ripplo/core/app_state.dart' show Msg;
 import 'package:ripplo/ui/components/portraits.dart';
 import 'package:ripplo/ui/components/app_icon.dart';
 import 'package:ripplo/ui/components/lock_overlay.dart';
 import 'package:ripplo/ui/components/share_sheet.dart';
 import 'package:ripplo/ui/ui_request_state.dart';
+import '../test/proximity_test.dart' show proximity, nearbyScene, symbolScene;
 import '../test/views/people_view_golden_test.dart' show peopleScreen;
 import 'dart:math' show Random;
 import '../test/crypto_test.dart' show makeLink;
@@ -68,6 +70,9 @@ void main() {
     }
   });
   for (final page in [
+    'bluetoothRadar',
+    'bluetoothCompass',
+    'symbols',
     'lock',
     'lockPrompt',
     'lockEnglish',
@@ -93,19 +98,22 @@ void main() {
   ]) {
     testWidgets('Romanian Messenger $page', (tester) async {
       final sc = scene(switch (page) {
+        'bluetoothCompass' ||
+        'bluetoothRadar' ||
         'people' ||
         'radar' ||
         'compass' ||
         'tiktok' ||
         'chatMenu' => 'chats-list',
         'characters' => 'settings-top',
+        'symbols' => 'chat-messages',
         'emoji' => 'chat-messages',
         'actions' => 'chat-messages',
         'webrtc' => 'contact-verified',
         'invite' || 'revoke' || 'paste' => 'addcontact-code',
         _ => 'settings-network',
       });
-      setLocale(page == 'lockEnglish' ? 'en' : 'ro');
+      setLocale(page == 'lockEnglish' || page == 'symbols' ? 'en' : 'ro');
       final state = sc.state
         ..devCrypto = false
         ..insecureStorage = false;
@@ -119,7 +127,9 @@ void main() {
         state.chats.first['pinned'] = true;
         state.chats[1].unread = 0;
       }
-      final nearby = ['people', 'radar', 'compass'].contains(page);
+      final bluetooth = page.startsWith('bluetooth');
+      if (page == 'symbols') symbolScene(sc);
+      final nearby = bluetooth || ['people', 'radar', 'compass'].contains(page);
       if (nearby || page == 'tiktok' || page == 'emoji') {
         state.profile?.avatar = await tester.runAsync(
           () => const Portrait(27).avatar(),
@@ -137,6 +147,18 @@ void main() {
         }
       }
       if (nearby) {
+        if (bluetooth) {
+          nearbyScene(sc);
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            proximity,
+            (call) async => call.method == 'sample'
+                ? {
+                    'one': {'rssi': -72, 'age': 850},
+                    'two': {'rssi': -83, 'age': 560},
+                  }
+                : null,
+          );
+        }
         final group = state.chats.firstWhere((c) => c.type == 'group')
           ..name = 'Prietenii mei';
         state.chats.remove(group);
@@ -164,7 +186,11 @@ void main() {
       final screen = switch (page) {
         'lock' => LockOverlay(onUnlock: () {}),
         'lockPrompt' || 'lockEnglish' => const LockOverlay(busy: true),
-        'radar' || 'compass' || 'people' => peopleScreen(sc),
+        'bluetoothRadar' ||
+        'bluetoothCompass' ||
+        'radar' ||
+        'compass' ||
+        'people' => peopleScreen(sc),
         'tiktok' => Stack(
           fit: StackFit.expand,
           children: [
@@ -173,7 +199,7 @@ void main() {
           ],
         ),
         'chatMenu' => chatsScreen(sc),
-        'actions' || 'emoji' => ChatView(
+        'symbols' || 'actions' || 'emoji' => ChatView(
           key: chatKey,
           id: sc.id!,
           state: state,
@@ -225,6 +251,20 @@ void main() {
         wrap: (child) => RepaintBoundary(key: key, child: child),
       );
       await tester.pumpAndSettle();
+      if (bluetooth) {
+        await tester.tap(
+          find.text(page == 'bluetoothRadar' ? 'Radar' : t('compass')),
+        );
+        await tester.pumpAndSettle();
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'messenger/chat_location',
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('heading', 42.0),
+          ),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
       if (page == 'radar' || page == 'compass') {
         await tester.tap(find.text(page == 'radar' ? 'Radar' : t('compass')));
         await tester.pumpAndSettle();
@@ -336,7 +376,7 @@ void main() {
         );
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.82-$page.png',
+          'docs/messenger-0.66.83-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

@@ -15,20 +15,24 @@ const assert=require('node:assert/strict');
  const poster=fs.readFileSync('tool/fixtures/'+kind+'.png').toString('base64');
  await page.route('**/*',route=>{
    const url=new URL(route.request().url());
-   if(url.host==='org.meshchat.messenger')return route.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync(process.argv[2]+'/'+kind+'.html','utf8')});
+   if(url.host==='org.meshchat.messenger'){
+     const html=fs.readFileSync(process.argv[2]+'/'+kind+'.html','utf8');
+     return route.fulfill({contentType:'text/html; charset=utf-8',body:url.search?html.replace('id="clip"','id="clip" name="delayed"'):html});
+   }
    if(url.pathname==='/iframe_api')return route.fulfill({contentType:'text/javascript',body:`
      let mockMuted=true, mockGain=17;
      window.YT={Player:class {
        constructor(id,{events}){
         this.events=events;
-        events.onReady({target:this});
+        window.fireReady=()=>events.onReady({target:this});
+        if(!location.search)window.fireReady();
         events.onPlaybackQualityChange({data:'hd1080'});
        }
        getCurrentTime(){return 74} getDuration(){return 221} isMuted(){return mockMuted}
        setVolume(v){mockGain=v;console.log('fixture gain '+v)}
        playVideo(){console.log('fixture play '+mockGain+' '+mockMuted);this.events.onStateChange({data:1})}
        pauseVideo(){this.events.onStateChange({data:2})}
-       mute(){mockMuted=true}
+       mute(){mockMuted=true;console.log('fixture mute')}
        unMute(){mockMuted=false;console.log('fixture unMute')}
        seekTo(t){console.log('fixture seekTo')}
      }};
@@ -44,7 +48,7 @@ const assert=require('node:assert/strict');
        if(type==='play'||type==='pause')reply('onStateChange',type==='play'?1:2);
        if(type==='mute'||type==='unMute')reply('onMute',type==='mute');
       });
-      reply('onPlayerReady');
+      if(!window.name)reply('onPlayerReady');
       reply('onCurrentTime',{currentTime:7,duration:23});
       <\/script>`});
    return route.abort();
@@ -79,6 +83,22 @@ const assert=require('node:assert/strict');
  await page.click('#sound');
  await page.waitForSelector('#sound[aria-label="Oprește sunetul"]',{timeout:2100});
  assert.equal(log.filter(s=>s==='fixture unMute').length,2);
+ // The user can tap Mute while the provider is still initializing.
+ log.length=0;
+ await page.goto('https://org.meshchat.messenger/?delayed');
+ await page.click('#sound');
+ const ready=()=>yt?page.evaluate(()=>window.fireReady()):page.frames()[1].evaluate(()=>reply('onPlayerReady'));
+ await ready();
+ await page.waitForSelector('#play[aria-label="Pauză"]',{timeout:2100});
+ await ready();
+ await page.waitForTimeout(500);
+ assert.deepEqual(log,yt?['fixture gain 100','fixture mute','fixture play 100 true']:['fixture mute','fixture play']);
+ assert.equal(await page.locator('#sound').getAttribute('aria-label'),'Pornește sunetul');
+ // A fresh clip starts with normal gain again, independent of the last clip.
+ log.length=0;
+ await page.goto('https://org.meshchat.messenger/');
+ await page.waitForSelector('#play[aria-label="Pauză"]',{timeout:2100});
+ assert.deepEqual(log,yt?['fixture gain 100','fixture unMute','fixture play 100 false']:['fixture unMute','fixture play']);
  assert.deepEqual(errors,[]);
  console.log(kind,box,log);
  await page.close();

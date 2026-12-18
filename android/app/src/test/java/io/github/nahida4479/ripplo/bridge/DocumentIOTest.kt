@@ -17,11 +17,12 @@ class DocumentIOTest {
 
     @Test fun playersUseOfficialControlsAndOnlyTrustedMessages() {
         val tt = VideoProvider.embed("tiktok", "7331234567890123456")!!
+        assertTrue(tt.contains("autoplay=0"))
         assertTrue(tt.contains("loop=1"))
         assertTrue(tt.contains("force_muted=0"))
         assertTrue(tt.contains("controls=0"))
         val yt = VideoProvider.embed("youtube", "jNQXAC9IVRw")!!
-        for (parameter in listOf("controls=0", "enablejsapi=1", "hl=ro", "cc_lang_pref=ro", "rel=0"))
+        for (parameter in listOf("autoplay=0", "controls=0", "enablejsapi=1", "hl=ro", "cc_lang_pref=ro", "rel=0"))
             assertTrue(yt.contains(parameter))
         val page = PlayerPage.render(true, yt, "https://org.meshchat.messenger", true)
         assertTrue(page.contains("origin=https://org.meshchat.messenger"))

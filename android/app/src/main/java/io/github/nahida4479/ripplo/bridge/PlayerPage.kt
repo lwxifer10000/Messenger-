@@ -31,7 +31,7 @@ time{font-variant-numeric:tabular-nums;margin-left:4px}small{margin-left:auto;co
 const byId=id=>document.getElementById(id);
 const frame=byId('clip'), toggle=byId('play'), sound=byId('sound'), seek=byId('seek');
 const yt=$youtube, ro=$ro;
-let playing=false, muted=false, dragging=false, player=null;
+let playing=false, muted=false, dragging=false, player=null, ready=false;
 function state(on){
  playing=on;
  toggle.setAttribute('aria-label',on?(ro?'Pauză':'Pause'):(ro?'Redă':'Play'));
@@ -57,9 +57,15 @@ toggle.onclick=()=>{
  if(yt){if(player)playing?player.pauseVideo():player.playVideo()}
  else send(playing?'pause':'play');
 };
+// Keep a tap during loading local until the provider can accept it.
+function applySound(){
+ if(yt)muted?player.mute():player.unMute();
+ else if(muted)send('mute');
+ else send('unMute');
+}
 sound.onclick=()=>{
- if(yt){if(player)muted?player.unMute():player.mute()}
- else send(muted?'unMute':'mute');
+ volume(!muted);
+ if(ready)applySound();
 };
 seek.oninput=()=>dragging=true;
 seek.onpointercancel=()=>dragging=false;
@@ -72,10 +78,12 @@ if(yt){
  window.onYouTubeIframeAPIReady=function(){
   new YT.Player('clip',{events:{
    onReady:e=>{
+    if(ready)return;
+    ready=true;
     player=e.target;
     // Unity gain inside the iframe. Android applies the device level once.
     player.setVolume(100);
-    player.unMute();
+    applySound();
     player.playVideo();
     setInterval(()=>{progress(player.getCurrentTime(),player.getDuration());volume(player.isMuted())},400);
    },
@@ -89,12 +97,12 @@ if(yt){
  frame.src='$src';
  const script=document.createElement('script');script.src='https://www.youtube.com/iframe_api';document.head.appendChild(script);
 }else{
- let started=false;
  window.addEventListener('message',e=>{
   if(e.origin!==tt || e.source!==frame.contentWindow)return;
   const m=e.data;
   if(!m || m['x-tiktok-player']!==true)return;
-  if(m.type==='onPlayerReady' && !started){started=true;send('unMute');send('play')}
+  if(m.type==='onPlayerReady' && !ready){ready=true;applySound();send('play')}
+  if(!ready)return;
   if(m.type==='onMute')volume(m.value===true);
   if(m.type==='onStateChange'){state(m.value===1 || m.value===3);if(m.value===0)send('play')}
   if(m.type==='onCurrentTime' && m.value)progress(m.value.currentTime,m.value.duration);

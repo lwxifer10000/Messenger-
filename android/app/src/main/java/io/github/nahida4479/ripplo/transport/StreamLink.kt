@@ -14,6 +14,7 @@ internal class StreamLink(
     private val output: OutputStream,
     private val closeable: Closeable,
 ) : Link(engine, medium, outbound) {
+    override val bluetoothPeer get() = (closeable as? android.bluetooth.BluetoothSocket)?.remoteDevice
     var chunk = 0
 
     override fun writeFrame(frame: ByteArray) {

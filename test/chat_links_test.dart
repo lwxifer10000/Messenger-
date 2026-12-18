@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'package:ripplo/data/attachment_file_cache.dart' show revokePlayback;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,20 @@ import 'package:ripplo/services/chat_links.dart';
 import 'package:ripplo/ui/components/chat_links.dart';
 import 'package:ripplo/translations.dart';
 import 'support/pump_screen.dart';
+
+class _SlowLink extends LinkReader {
+  final answer = Completer<String?>();
+  int closes = 0;
+
+  @override
+  Future<String?> resolveTikTok(ChatLink link) => answer.future;
+
+  @override
+  void close() {
+    closes++;
+    super.close();
+  }
+}
 
 void main() {
   setUpAll(setUpGoldens);
@@ -173,6 +189,72 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  for (final action in [
+    'resolve',
+    'leave chat',
+    'background',
+    'lock',
+    'another clip',
+  ]) {
+    testWidgets('delayed TikTok link handles $action', (tester) async {
+      final platform =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('messenger/player');
+      final ids = <String>[];
+      platform.setMockMethodCallHandler(channel, (call) async {
+        ids.add(call.arguments['id'] as String);
+        return true;
+      });
+      addTearDown(() => platform.setMockMethodCallHandler(channel, null));
+      const key = ValueKey('message');
+      await pumpScreen(
+        tester,
+        const SizedBox(key: key),
+        theme: Brightness.dark,
+      );
+      final context = tester.element(find.byKey(key));
+      final slow = _SlowLink();
+      final pending = openChatLink(
+        context,
+        ChatLink.parse('https://vm.tiktok.com/Ab3456/')!,
+        createReader: () => slow,
+      );
+      await tester.pump();
+      expect(ids, isEmpty);
+      switch (action) {
+        case 'leave chat':
+          await tester.pumpWidget(const SizedBox.shrink());
+        case 'background':
+          for (final s in [
+            AppLifecycleState.inactive,
+            AppLifecycleState.hidden,
+            AppLifecycleState.paused,
+            AppLifecycleState.hidden,
+            AppLifecycleState.inactive,
+            AppLifecycleState.resumed,
+          ]) {
+            tester.binding.handleAppLifecycleStateChanged(s);
+          }
+        case 'lock':
+          await revokePlayback();
+        case 'another clip':
+          await openChatLink(context, ChatLink.parse('https://youtu.be/$yt')!);
+      }
+      if (['lock', 'background', 'another clip'].contains(action)) {
+        expect(slow.closes, 1);
+      }
+      slow.answer.complete(tt);
+      await pending;
+      await tester.pump();
+      expect(slow.closes, 1);
+      expect(ids, [
+        if (action == 'another clip') yt,
+        if (action == 'resolve') tt,
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('in-app video player gets only a provider and ID after tap', (
     tester,
   ) async {

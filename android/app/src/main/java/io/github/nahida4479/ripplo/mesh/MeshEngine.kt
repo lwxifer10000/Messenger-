@@ -838,6 +838,19 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         return out
     }
 
+    fun bluetoothPeers(visible: Set<String>): Map<String, android.bluetooth.BluetoothDevice> {
+        val links = synchronized(lock) {
+            visible.mapNotNull { node ->
+                byNode[node]?.firstOrNull {
+                    it.alive.get() && (it.medium == "ble" || it.medium == "l2cap")
+                }?.let { node to it }
+            }
+        }
+        return links.mapNotNull { (node, link) ->
+            link.bluetoothPeer?.takeIf { link.alive.get() }?.let { node to it }
+        }.toMap()
+    }
+
     fun neighborsJson(): JSONArray {
         val out = JSONArray()
         for (node in neighbors()) {

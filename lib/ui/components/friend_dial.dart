@@ -10,6 +10,10 @@ typedef DialPin = ({String id, String label, String? avatar, Bearing bearing});
 Offset _polar(double degrees, double radius) =>
     Offset.fromDirection((degrees - 90) * math.pi / 180, radius);
 
+/// Unwrap north so 359° to 1° travels two degrees.
+double nextHeading(double current, double target) =>
+    current + (target - current + 540) % 360 - 180;
+
 /// Distances in radar mode share one scale. In compass mode the selected
 /// avatar sits on the rim, regardless of distance.
 class FriendDial extends StatefulWidget {
@@ -23,8 +27,13 @@ class FriendDial extends StatefulWidget {
     required this.me,
     required this.myPhoto,
     required this.uncertainty,
+    this.compact = false,
+    this.magnetic = false,
+    this.active = true,
+    this.proximity,
   });
-  final bool radar;
+  final bool radar, compact, magnetic, active;
+  final double? proximity;
   final ValueNotifier<double?> heading;
   final List<DialPin> pins;
   final String? selected;
@@ -42,10 +51,10 @@ class _FriendDialState extends State<FriendDial>
     vsync: this,
     duration: const Duration(seconds: 6),
   );
+  double? _angle;
   void _sync() {
     final active =
-        widget.radar &&
-        widget.pins.isNotEmpty &&
+        widget.active &&
         !MediaQuery.disableAnimationsOf(context) &&
         TickerMode.valuesOf(context).enabled;
     if (active && !_sweep.isAnimating) _sweep.repeat();
@@ -88,7 +97,9 @@ class _FriendDialState extends State<FriendDial>
       builder: (context, box) {
         final side = math.min(
           box.maxWidth,
-          (MediaQuery.sizeOf(context).height * .355).clamp(230.0, 332.0),
+          widget.compact
+              ? 232.0
+              : (MediaQuery.sizeOf(context).height * .355).clamp(230.0, 332.0),
         );
         return Center(
           child: RepaintBoundary(
@@ -110,70 +121,97 @@ class _FriendDialState extends State<FriendDial>
               child: ValueListenableBuilder<double?>(
                 valueListenable: widget.heading,
                 builder: (context, heading, _) {
-                  final north = heading ?? 0;
-                  return Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Positioned.fill(
-                        child: RepaintBoundary(
-                          child: CustomPaint(
-                            painter: _Face(
-                              c,
-                              north,
-                              radar,
-                              arrow,
-                              _sweep,
-                              locale.value == 'ro',
+                  final reduced = MediaQuery.disableAnimationsOf(context);
+                  final previous = _angle;
+                  _angle = heading == null
+                      ? null
+                      : nextHeading(previous ?? heading, heading);
+                  final distance = widget.proximity;
+                  final radius = distance == null
+                      ? 0.0
+                      : (.17 + math.log(1 + distance.clamp(0, 30)) * .175);
+                  return TweenAnimationBuilder<double>(
+                    tween: Tween(end: _angle ?? 0),
+                    duration: Duration(
+                      milliseconds:
+                          reduced || previous == null || heading == null
+                          ? 0
+                          : 140,
+                    ),
+                    builder: (_, north, _) => Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Positioned.fill(
+                          child: RepaintBoundary(
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(end: radius),
+                              duration: Duration(
+                                milliseconds: reduced || radius == 0 ? 0 : 550,
+                              ),
+                              curve: Curves.easeOutCubic,
+                              builder: (_, ring, _) => CustomPaint(
+                                painter: _Face(
+                                  c,
+                                  north,
+                                  radar,
+                                  widget.magnetic && heading != null
+                                      ? 0
+                                      : arrow,
+                                  ring,
+                                  _sweep,
+                                  locale.value == 'ro',
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      if (radar)
-                        Avatar(
-                          name: widget.me,
-                          photo: widget.myPhoto,
-                          size: 34,
-                        ),
-                      for (final pin in widget.pins)
-                        if (radar || (pin == target && arrow != null))
-                          Transform.translate(
-                            offset: _polar(
-                              pin.bearing.degrees - north,
-                              side *
-                                  (radar
-                                      ? .385 * pin.bearing.meters / range
-                                      : .334),
-                            ),
-                            child: Semantics(
-                              label: pin.label,
-                              button: true,
-                              selected: pin == target,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () => widget.onPin(pin.id),
-                                child: SizedBox.square(
-                                  dimension: 48,
-                                  child: Center(
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: pin == target
-                                            ? c.action
-                                            : c.surface2,
-                                        boxShadow: const [
-                                          BoxShadow(
-                                            color: Color(0x39000000),
-                                            blurRadius: 6,
-                                            offset: Offset(0, 2),
+                        if (radar && !widget.compact)
+                          Avatar(
+                            name: widget.me,
+                            photo: widget.myPhoto,
+                            size: 34,
+                          ),
+                        for (final pin in widget.pins)
+                          if (radar || (pin == target && arrow != null))
+                            Transform.translate(
+                              offset: _polar(
+                                pin.bearing.degrees - north,
+                                side *
+                                    (radar
+                                        ? .385 * pin.bearing.meters / range
+                                        : .32 - 13 / side),
+                              ),
+                              child: Semantics(
+                                label: pin.label,
+                                button: true,
+                                selected: pin == target,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => widget.onPin(pin.id),
+                                  child: SizedBox.square(
+                                    dimension: 48,
+                                    child: Center(
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: pin == target
+                                              ? c.action
+                                              : c.surface2,
+                                          boxShadow: const [
+                                            BoxShadow(
+                                              color: Color(0x39000000),
+                                              blurRadius: 6,
+                                              offset: Offset(0, 2),
+                                            ),
+                                          ],
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(2.5),
+                                          child: Avatar(
+                                            name: pin.label,
+                                            photo: pin.avatar,
+                                            size: pin == target ? 34 : 26,
                                           ),
-                                        ],
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(2.5),
-                                        child: Avatar(
-                                          name: pin.label,
-                                          photo: pin.avatar,
-                                          size: pin == target ? 34 : 26,
                                         ),
                                       ),
                                     ),
@@ -181,8 +219,8 @@ class _FriendDialState extends State<FriendDial>
                                 ),
                               ),
                             ),
-                          ),
-                    ],
+                      ],
+                    ),
                   );
                 },
               ),
@@ -195,10 +233,17 @@ class _FriendDialState extends State<FriendDial>
 }
 
 class _Face extends CustomPainter {
-  _Face(this.c, this.heading, this.radar, this.bearing, this.sweep, this.ro)
-    : super(repaint: radar ? sweep : null);
+  _Face(
+    this.c,
+    this.heading,
+    this.radar,
+    this.bearing,
+    this.ring,
+    this.sweep,
+    this.ro,
+  ) : super(repaint: sweep);
   final RipploColors c;
-  final double heading;
+  final double heading, ring;
   final bool radar, ro;
   final double? bearing;
   final Animation<double> sweep;
@@ -240,6 +285,24 @@ class _Face extends CustomPainter {
           ..strokeWidth = 1.5,
       );
       canvas.restore();
+    }
+    // RSSI gives a range, never an azimuth. Highlight the whole ring.
+    final wave = (sweep.value * 2) % 1;
+    if (ring > 0) {
+      final fraction = ring * (radar ? 1 : .83);
+      paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * .08
+        ..color = tint.withValues(alpha: .17);
+      canvas.drawCircle(Offset.zero, r * fraction, paint);
+      paint
+        ..strokeWidth = 2
+        ..color = tint;
+      canvas.drawCircle(Offset.zero, r * fraction, paint);
+      paint
+        ..strokeWidth = 1.5
+        ..color = tint.withValues(alpha: (1 - wave) * .65);
+      canvas.drawCircle(Offset.zero, r * (fraction + .065 * wave), paint);
     }
     for (var i = 0; i < 60; i++) {
       final angle = i * 6 - heading;
@@ -300,6 +363,14 @@ class _Face extends CustomPainter {
       canvas.drawPath(diamond, Paint()..color = c.text2.withValues(alpha: .44));
       canvas.restore();
     }
+    canvas.drawCircle(
+      Offset.zero,
+      r * (.09 + wave * .19),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = tint.withValues(alpha: (1 - wave) * .6),
+    );
     canvas.drawCircle(Offset.zero, r * .085, Paint()..color = c.surface);
     canvas.drawCircle(Offset.zero, r * .052, Paint()..color = c.action);
   }
@@ -309,6 +380,7 @@ class _Face extends CustomPainter {
       c != old.c ||
       heading != old.heading ||
       bearing != old.bearing ||
+      ring != old.ring ||
       radar != old.radar ||
       ro != old.ro;
 }
