@@ -46,6 +46,14 @@ async function gather(pc, media, stage, separate, policy) {
   return { type: description.type, sdp: filter(input, media, policy) };
 }
 
+// Only timestamp decoded frames. A connected state alone is not media.
+const gaps = { audio: [], video: [] };
+const last = { audio: [0, 0], video: [0, 0] };
+function decoded(kind, side, count) {
+  const now = performance.now();
+  if (count === 1 && last[kind][side]) gaps[kind].push(now - last[kind][side]);
+  last[kind][side] = now;
+}
 async function connect(media, separate, policy) {
   const peers = [0, 1].map(() => new RTCPeerConnection({
     iceServers: [], bundlePolicy: 'max-bundle', sdpSemantics: 'unified-plan'
@@ -61,13 +69,13 @@ async function connect(media, separate, policy) {
           if (track.kind === 'video') {
             const sink = new RTCVideoSink(track);
             sink.onframe = ({frame}) => {
-              counts[i]++;
+              decoded('video', i, ++counts[i]);
               if (frame.width === 1280 && frame.height === 720) full[i]++;
             };
             sinks.push(sink);
           } else {
             const sink = new RTCAudioSink(track);
-            sink.ondata = () => sounds[i]++;
+            sink.ondata = () => decoded('audio', i, ++sounds[i]);
             sinks.push(sink);
           }
         };
@@ -163,6 +171,16 @@ async function discovery() {
 
 async function main() {
   await discovery();
+  if (process.argv.includes('--handover')) {
+    // Replace both local peers after closing the previous channels.
+    for (let i = 0; i <= 20; i++) await connect(true, i % 2 === 0, i % 2 ? 'lan' : 'internet');
+    for (const [kind, ms] of Object.entries(gaps)) {
+      assert.equal(ms.length, 40);
+      ms.sort((a, b) => a - b);
+      console.log(kind, 'local replacement gaps ms', JSON.stringify(ms.map(Math.round)));
+    }
+    return;
+  }
   for (const [policy, separate] of [['lan', false], ['lan', true], ['internet', true]]) {
     for (const media of [false, true]) await connect(media, separate, policy);
   }

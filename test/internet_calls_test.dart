@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:convert' as convert;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart' show MethodCall, StandardMethodCodec;
 import 'package:ripplo/core/direct_document.dart';
@@ -28,6 +29,7 @@ class _LoopRtc implements RtcLink {
   late void Function(bool) connection;
   bool started = false, closed = false, reject = false, opened = false;
   bool stall = false;
+  Completer<void>? gathering;
   RtcOptions? options;
   final sent = <Uint8List>[];
   static const sdp =
@@ -44,6 +46,7 @@ class _LoopRtc implements RtcLink {
     started = true;
     receive = packet;
     connection = state;
+    await gathering?.future;
     if (reject) throw StateError('unreachable');
     return sdp;
   }
@@ -73,6 +76,25 @@ class _LoopRtc implements RtcLink {
 
 class _AlertMesh extends StableMesh implements RelayCallAlerts {
   final alerts = <(String, String, String, String?)>[];
+  Future<void> Function()? afterEndOpened;
+  @override
+  Future<({String tag, Uint8List ik, Uint8List plaintext})> signalOpen(
+    Uint8List payload,
+  ) async {
+    final result = await super.signalOpen(payload);
+    final hook = afterEndOpened;
+    if (hook != null) {
+      final message = convert.jsonDecode(convert.utf8.decode(result.plaintext));
+      if (message is Map &&
+          message['t'] == 'rtcCall' &&
+          message['k'] == 'end') {
+        afterEndOpened = null;
+        await hook();
+      }
+    }
+    return result;
+  }
+
   @override
   bool get supportsRelayAlerts => true;
   @override
@@ -706,6 +728,84 @@ void main() {
       });
     }
 
+    test(
+      'handover after opening a remote end stops ringing even offline',
+      () async {
+        await a.core.startCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing');
+        final mesh = b.mesh as _AlertMesh;
+        mesh.afterEndOpened = () async {
+          network(b, 'none', 3);
+          await waitFor(() => !y.running);
+        };
+        a.core.hangUp();
+        await waitFor(() => !y.running, 3000);
+        await b.core.queue;
+        await waitFor(() => b.state.call?.status == 'ended', 1500);
+        expect(mesh.afterEndOpened, isNull);
+        expect(alerts(), 1);
+        expect(right.started, isFalse);
+        expect(b.core.rtc.owns(a.id), isFalse);
+      },
+    );
+
+    test(
+      'handover during accept waits for the validated route without ringing again',
+      () async {
+        await a.core.startCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing');
+        final id = b.state.call!.id;
+        network(b, 'none', 3);
+        await waitFor(() => !y.running);
+        final accepting = b.core.acceptCall();
+        await waitFor(() => b.state.call?.status == 'connecting');
+        expect(right.started, isFalse);
+        network(b, 'wifi', 4);
+        await waitFor(
+          () =>
+              a.state.call?.status == 'active' &&
+              b.state.call?.status == 'active',
+          3500,
+        );
+        await accepting;
+        expect(b.state.call?.id, id);
+        expect(alerts(), 1);
+        await speak(34);
+        a.core.hangUp();
+      },
+    );
+
+    test(
+      'handover discards stale SDP if Wi-Fi changes while gathering',
+      () async {
+        await a.core.startCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing');
+        final old = right..gathering = Completer<void>();
+        final accepting = b.core.acceptCall();
+        await waitFor(() => old.started);
+        network(b, 'wifi', 3);
+        await waitFor(
+          () =>
+              b.core.internet.path == InternetPath.wifi &&
+              b.core.rtc.available(a.id),
+        );
+        newLinks();
+        old.gathering!.complete();
+        await waitFor(
+          () =>
+              a.state.call?.status == 'active' &&
+              b.state.call?.status == 'active',
+          4000,
+        );
+        await accepting;
+        expect(old.closed, isTrue);
+        expect(right.opened, isTrue);
+        expect(alerts(), 1);
+        await speak(18);
+        a.core.hangUp();
+      },
+    );
+
     test('local Wi-Fi moves to SimpleX without ringing again', () async {
       await localStart();
       final id = a.state.call!.id;
@@ -970,6 +1070,57 @@ void main() {
         expect(cameraA.stops, 1);
         expect(alerts(), 1);
       },
+    );
+
+    test(
+      'twenty consecutive bidirectional media recoveries keep a single call',
+      () async {
+        await call();
+        await speak(9);
+        final id = a.state.call!.id;
+        a.core.calls.video!.toggle();
+        b.core.calls.video!.toggle();
+        await waitFor(
+          () =>
+              a.core.calls.video!.remote.value != null &&
+              b.core.calls.video!.remote.value != null,
+        );
+        final durations = <int>[];
+        for (var i = 0; i < 20; i++) {
+          final oldLeft = left, oldRight = right;
+          newLinks();
+          final clock = Stopwatch()..start();
+          if (i % 3 != 1) network(a, i.isEven ? 'wifi' : 'mobile', i + 3);
+          if (i % 3 != 0) network(b, i.isEven ? 'mobile' : 'wifi', i + 3);
+          if (i % 3 != 1) oldLeft.connection(false);
+          if (i % 3 != 0) oldRight.connection(false);
+          await waitFor(
+            () =>
+                left.opened &&
+                right.opened &&
+                a.core.rtc.connected &&
+                b.core.rtc.connected,
+            16000,
+          );
+          expect(oldLeft.closed && oldRight.closed, isTrue);
+          await speak(100 + i * 2);
+          await waitFor(
+            () =>
+                left.sent.any((p) => p.first == 4) &&
+                right.sent.any((p) => p.first == 4),
+            5500,
+          );
+          durations.add(clock.elapsedMilliseconds);
+          expect(a.state.call!.id, id);
+          expect(b.state.call!.id, id);
+          expect(alerts(), 1);
+        }
+        expect(cameraA.starts, 1);
+        expect(cameraB.starts, 1);
+        debugPrint('RTC simulated repair until media ms=$durations');
+        a.core.hangUp();
+      },
+      timeout: const Timeout(Duration(seconds: 120)),
     );
 
     test('a healthy path change keeps the working channel', () async {

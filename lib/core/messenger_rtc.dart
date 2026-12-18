@@ -176,16 +176,23 @@ class SimplexCalls {
     return ok;
   }
 
-  Future<bool> _post(String peer, Map<String, Object?> msg) async {
+  Future<bool> _post(
+    String peer,
+    Map<String, Object?> msg, {
+    bool Function()? needed,
+  }) async {
     if (!available(peer)) return false;
     try {
-      await _core.mobile._post(peer, {
-        ...msg,
-        't': 'rtcCall',
-        'v': 1,
-        'ts': now(),
-      });
-      return true;
+      var submitted = false;
+      await _core.mobile._post(
+        peer,
+        {...msg, 't': 'rtcCall', 'v': 1, 'ts': now()},
+        needed: needed,
+        submitted: (_, _) => submitted = true,
+      );
+      // A revoked route or a cancelled session can short-circuit _post
+      // while Signal is sealing. Only count an actual native enqueue.
+      return submitted;
     } catch (_) {
       return false;
     }
@@ -404,11 +411,27 @@ class SimplexCalls {
   Future<bool> _negotiate(
     _RtcSession s,
     String? offer,
-    Map<String, Object?> msg,
-  ) async {
-    if (!identical(_session, s) || s.link != null || !available(s.peer)) {
-      return false;
+    Map<String, Object?> msg, {
+    int regather = 1,
+  }) async {
+    final revision = s.revision;
+    bool wanted() =>
+        identical(_session, s) &&
+        s.revision == revision &&
+        s.link == null &&
+        active(s.peer) &&
+        _core.state.call?.id == s.id;
+    // The user can answer while Android has no default route. The call
+    // manager owns the original deadline. Do not ring again or start media.
+    if (revision == 0) {
+      final waiting = Stopwatch()..start();
+      while (wanted() &&
+          !available(s.peer) &&
+          waiting.elapsedMilliseconds < 12000) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
     }
+    if (!wanted() || !available(s.peer)) return false;
     final link = s.link = _create!();
     final feedback = s.feedback = CallFeedback();
     void acknowledge(Uint8List bytes) {
@@ -422,6 +445,19 @@ class SimplexCalls {
     s.generation = _core.internet.generation;
     bool current() =>
         identical(s, _session) && identical(s.link, link) && active(s.peer);
+    bool stale() =>
+        s.generation != _core.internet.generation || !available(s.peer);
+    Future<bool> refresh() async {
+      // Only replace unsignalled SDP. After submission use the negotiated
+      // resume protocol so peers never receive competing initial offers.
+      s.link = null;
+      s.feedback = null;
+      s.posted = false;
+      await link.close();
+      if (!wanted()) return false;
+      return _negotiate(s, offer, msg, regather: regather - 1);
+    }
+
     try {
       final sdp = await link.start(
         options(s.peer)!,
@@ -476,15 +512,24 @@ class SimplexCalls {
           }
         },
       );
+      if (current() && stale() && regather > 0) return await refresh();
       if (current() && validRtcSdp(sdp)) {
-        s.posted = true;
-        if (await _post(s.peer, {...msg, 'sdp': sdp})) return true;
+        final posted = await _post(s.peer, {
+          ...msg,
+          'sdp': sdp,
+        }, needed: () => current() && !stale());
+        if (posted) {
+          if (current()) s.posted = true;
+          return true;
+        }
+        if (current() && stale() && regather > 0) return await refresh();
         if (current()) _failed(s, link, 'signal');
         return false;
       }
     } catch (_) {
       // Keep local SDP, ICE server details and credentials out of diagnostics.
     }
+    if (current() && stale() && regather > 0) return await refresh();
     if (current()) _failed(s, link);
     return false;
   }
@@ -499,7 +544,11 @@ class SimplexCalls {
     final s = _session;
     if (s == null || s.peer != peer || s.id != id) return false;
     if (msg['k'] == 'offer') {
-      final sent = await _post(peer, {...msg, 'resume': 1, 'iceRetry': 1});
+      final sent = await _post(peer, {
+        ...msg,
+        'resume': 1,
+        'iceRetry': 1,
+      }, needed: () => identical(s, _session) && active(peer));
       if (!sent) _diagnose(s, 'signal');
       return sent;
     }
@@ -516,7 +565,11 @@ class SimplexCalls {
   // Called exclusively after Signal decryption and contact identity checks.
   Future<void> _receive(String peer, Map<String, dynamic> msg) async {
     final id = msg['id'], stamp = msg['ts'], kind = msg['k'];
-    if (!available(peer) ||
+    // Signal has already authenticated and consumed this frame. Losing the
+    // socket while opening it must not discard an end/decline or strand
+    // an accepted call. Keep consent and the paired identity mandatory.
+    if (!allowed(peer) ||
+        !_core.mobile.paired(peer) ||
         msg['v'] != 1 ||
         id is! String ||
         id.length > 24 ||
