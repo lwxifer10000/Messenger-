@@ -61,7 +61,7 @@ object BackupFormat {
         var o = 0
         while (o < n) {
             val r = input.read(b, o, n - o)
-            if (r < 0) throw BackupException(BAD_FILE)
+            if (r <= 0) throw BackupException(BAD_FILE)
             o += r
         }
         return b
@@ -111,6 +111,7 @@ object BackupFormat {
         }
 
         fun record(type: Int, data: ByteArray) {
+            if (data.size > MAX_RECORD) throw BackupException(BAD_FILE)
             write(ByteBuffer.allocate(5).put(type.toByte()).putInt(data.size).array())
             write(data)
         }
@@ -144,6 +145,15 @@ object BackupFormat {
             n = 0
         }
 
+        // Never authenticate a truncated but otherwise well-formed prefix
+        // if collecting the next database row failed.
+        internal fun abort() {
+            if (closed) return
+            closed = true
+            buf.fill(0)
+            out.close()
+        }
+
         override fun close() {
             if (closed) return
             closed = true
@@ -151,6 +161,7 @@ object BackupFormat {
                 frame(true)
                 out.flush()
             } finally {
+                buf.fill(0)
                 out.close()
             }
         }

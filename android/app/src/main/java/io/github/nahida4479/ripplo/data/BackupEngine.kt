@@ -68,8 +68,23 @@ internal class BackupEngine(ctx: Context) {
     // last archive as part of the restored identity's first automatic backup.
     fun record(wrapped: String, restored: Boolean) {
         val change = prefs().edit().putString("wrapped", wrapped).remove("lastAt")
-        if (restored) change.remove("managedBackup").remove("managedName")
+        // The folder permission belongs to the old local account. Do not
+        // silently export the restored identity to that destination.
+        val folder = if (restored) prefs().getString("folder", null) else null
+        if (restored) change.remove("lastError").remove("managedBackup").remove("managedName")
+            .remove("folder").remove("folderName")
         check(change.commit())
+        if (folder != null) {
+            try {
+                ctx.contentResolver.releasePersistableUriPermission(
+                    android.net.Uri.parse(folder),
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+                // Already revoked. No reference remains in the backup preferences.
+            }
+        }
     }
 
     private fun wrap(code: String, salt: ByteArray): String {
@@ -103,35 +118,10 @@ internal class BackupEngine(ctx: Context) {
         } finally { p.fill(0) }
     }
 
-    // A configured contact must not silently revert to direct WebRTC after
-    // a restore. Keep an explicit opt-out instead of copying TURN passwords.
-    private fun portable(store: String, name: String, value: ByteArray, key: ByteArray): ByteArray =
-        if (store == "kv" && name.startsWith("rtcCalls/"))
-            Shared.seal(key, """{"v":1,"mode":"off"}""".toByteArray(), "$store/$name")
-        else value
-
     fun write(out: OutputStream, meta: String, dbKey: ByteArray, s: Secrets, signal: SignalFileStore, rows: NativeStore) {
-        BackupFormat.Writer(out, BackupFormat.header(ITERATIONS, s.salt), s.key).use { w ->
-            w.record(1, meta.toByteArray(StandardCharsets.UTF_8))
-            w.record(2, dbKey)
-            val identity = io.github.nahida4479.ripplo.crypto.SignalPreKeys.backup(signal)
-            RestorePolicy.identity(identity)
-            for ((name, v) in identity) {
-                val k = name.toByteArray(StandardCharsets.UTF_8)
-                w.record(3, ByteBuffer.allocate(2 + k.size + v.size).putShort(k.size.toShort()).put(k).put(v).array())
-            }
-            rows.forEachRow { store, key, idx, original ->
-                if (RestorePolicy.omit(store, key)) return@forEachRow
-                val value = portable(store, key, original, dbKey)
-                val a = store.toByteArray(StandardCharsets.UTF_8)
-                val b = key.toByteArray(StandardCharsets.UTF_8)
-                val i = idx?.toByteArray(StandardCharsets.UTF_8)
-                val bb = ByteBuffer.allocate(6 + a.size + b.size + (i?.size ?: 0) + value.size)
-                bb.putShort(a.size.toShort()).put(a).putShort(b.size.toShort()).put(b)
-                    .putShort((i?.size ?: 0xFFFF).toShort())
-                if (i != null) bb.put(i)
-                w.record(4, bb.put(value).array())
-            }
+        BackupArchive.write(out, meta, dbKey, s.key, BackupFormat.header(ITERATIONS, s.salt),
+            io.github.nahida4479.ripplo.crypto.SignalPreKeys.backup(signal)) { sink ->
+            rows.forEachRow { store, key, idx, bytes -> sink(store, key, idx, bytes) }
         }
     }
 
@@ -171,7 +161,7 @@ internal class BackupEngine(ctx: Context) {
                         if (RestorePolicy.omit(store, k)) continue
                         val dbKey = st.dbKey ?: throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
                         if (st.rows.has(store, k)) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
-                        val value = portable(store, k, take(b, b.remaining()), dbKey)
+                        val value = BackupArchive.portable(store, k, take(b, b.remaining()), dbKey)
                         RestorePolicy.authenticateRow(dbKey, store, k, idx, value)
                         st.rows.put(store, k, idx, value)
                     }

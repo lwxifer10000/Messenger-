@@ -79,13 +79,7 @@ class _OnboardingViewState extends State<OnboardingView>
           ? e.code
           : null;
       if (mounted) {
-        setState(
-          () => _error = t(
-            const ['bad_code', 'bad_file', 'need_factor'].contains(code)
-                ? 'bk_$code'
-                : 'bk_failed',
-          ),
-        );
+        setState(() => _error = t(backupErrorKey(code)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

@@ -39,6 +39,10 @@ internal object RestorePolicy {
         try {
             val plain = io.github.nahida4479.ripplo.mesh.Shared.open(key, value, "$store/$id")
             try {
+                if (store == "kv" && (id == "profile" || id == "settings")) {
+                    val row = org.json.JSONObject(String(plain, Charsets.UTF_8))
+                    if (id == "profile") require(row.getString("name").isNotBlank())
+                }
                 if (store == "messages") {
                     val row = org.json.JSONObject(String(plain, Charsets.UTF_8))
                     require(!idx.isNullOrEmpty() && row.getString("chatId") == idx && row.getString("id") == id)

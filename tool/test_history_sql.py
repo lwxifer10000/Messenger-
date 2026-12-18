@@ -8,6 +8,7 @@ import hashlib
 from pathlib import Path
 import re
 import sqlite3
+import tempfile
 import unittest
 
 
@@ -36,6 +37,54 @@ class HistorySQL(unittest.TestCase):
         self.addCleanup(self.db.close)
         for sql in re.findall(r'db.execSQL\("(CREATE [^"]+)"', src):
             self.db.execute(sql)
+
+    def test_active_backup_snapshot_and_restore_rollback(self):
+        # Use the exact Android SELECTs and DDL with two WAL connections.
+        # Refill the cursor while a message arrives and an attachment changes.
+        src = (DATA / "NativeStore.kt").read_text()
+        cols = re.search(r'const val COLS = "([^"]+)"', src)[1]
+        chunk = int(re.search(r'const val CHUNK = (\d+)', src)[1])
+        scan = re.search(r'fun forEachRow.*?"(SELECT [^"]+)"', src, re.S)[1]
+        scan = scan.replace("$COLS", cols.replace("$CHUNK", str(chunk)))
+        page = re.search(r'"(SELECT substr[^"]+)"', src)[1]
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        file = Path(folder.name) / "wal.db"
+        reader = sqlite3.connect(file, isolation_level=None)
+        writer = sqlite3.connect(file, timeout=0, isolation_level=None)
+        self.addCleanup(reader.close)
+        self.addCleanup(writer.close)
+        self.db.backup(reader)
+        self.assertEqual(reader.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+        original = b"abcdef" * 250000
+        writer.execute(self.upsert, ("blobs", "file", None, original, b"meta"))
+        writer.execute(self.upsert, ("messages", "first", "c", b"one", b"meta"))
+        reader.execute("BEGIN")
+        cursor = reader.execute(scan)
+        key, size, part, _, _, store = cursor.fetchone()
+        writer.execute(self.upsert, ("blobs", "file", None, bytes(size), b"meta"))
+        writer.execute(self.upsert, ("messages", "late", "c", b"two", b"meta"))
+        for offset in range(chunk, size, chunk):
+            part += reader.execute(page, (offset + 1, chunk, store, key)).fetchone()[0]
+        self.assertEqual(part, original)
+        self.assertEqual([r[0] for r in cursor], ["first"])
+        reader.commit()
+        self.assertEqual([r[0] for r in reader.execute(scan)], ["file", "first", "late"])
+        # API 31–34 uses a non-exclusive writer transaction. Another writer
+        # can proceed after the local snapshot, before the provider upload.
+        reader.execute("BEGIN IMMEDIATE")
+        with self.assertRaises(sqlite3.OperationalError):
+            writer.execute(self.upsert, ("messages", "next", "c", b"x", b"meta"))
+        reader.commit()
+        writer.execute(self.upsert, ("messages", "next", "c", b"x", b"meta"))
+        before = reader.execute(scan).fetchall()
+        with self.assertRaises(OSError), reader:
+            reader.execute("BEGIN IMMEDIATE")
+            reader.execute("DELETE FROM rows")
+            reader.execute(self.upsert, ("messages", "partial", "c", b"x", b"meta"))
+            raise OSError("interrupted restore")
+        self.assertEqual(reader.execute(scan).fetchall(), before)
+        self.assertEqual(reader.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_isolation_order_and_replacement_across_pages(self):
         keys = [token(i) for i in range(20000)]

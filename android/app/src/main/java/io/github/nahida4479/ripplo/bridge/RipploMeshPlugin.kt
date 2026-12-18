@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.bridge
 
+import androidx.core.content.edit
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
@@ -1531,10 +1532,42 @@ class RipploMeshPlugin :
     private fun backupJob(call: Call, op: () -> JSONObject?) =
         run(backupExec, call) { synchronized(backupGate) { op() } }
 
+    private fun backupProgress(phase: String) {
+        emit("backupProgress", JSONObject().put("phase", phase))
+    }
+
+    private fun backupFailure(e: Exception): BackupFormat.BackupException {
+        if (e is BackupFormat.BackupException) return e
+        val code = when {
+            e is SecurityException -> "permission"
+            e is android.database.sqlite.SQLiteFullException ||
+                e.message?.contains("ENOSPC") == true ||
+                (e.cause as? android.system.ErrnoException)?.errno == android.system.OsConstants.ENOSPC -> "space"
+            e.message == "incomplete_backup" -> "incomplete"
+            e is java.io.IOException || e is UnsupportedOperationException ||
+                e.message == "folder_unavailable" -> "storage"
+            else -> "failed"
+        }
+        return BackupFormat.BackupException(code).also { it.initCause(e) }
+    }
+
+    private fun exportJob(call: Call, op: () -> JSONObject) = backupJob(call) {
+        try {
+            op()
+        } catch (e: Exception) {
+            val failure = backupFailure(e)
+            backup().prefs().edit { putString("lastError", failure.code) }
+            throw failure
+        } finally {
+            backupProgress("done")
+        }
+    }
+
     private fun backupStatus(call: Call) {
         val sp = backup().prefs()
         val r = JSONObject()
         r.put("enabled", backup().enabled())
+        r.put("lastError", sp.getString("lastError", null))
         r.put("lastAt", sp.getLong("lastAt", 0L))
         val f = sp.getString("folderName", null)
         r.put("folder", if (sp.getString("folder", null) == null || f == null) JSONObject.NULL else f)
@@ -1665,9 +1698,13 @@ class RipploMeshPlugin :
             val old = sp.getString("folder", null)
             val name = displayName(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
                 ?: tree.lastPathSegment
-            context.contentResolver.takePersistableUriPermission(
-                tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            } catch (e: SecurityException) {
+                throw backupFailure(e)
+            }
             val change = sp.edit().putString("folder", tree.toString()).putString("folderName", name)
             if (old != tree.toString()) change.remove("managedBackup").remove("managedName").remove("lastAt")
             check(change.commit())
@@ -1692,11 +1729,39 @@ class RipploMeshPlugin :
 
     private fun writeBackup(raw: OutputStream, call: Call): Long {
         val s = backup().secrets() ?: throw IllegalStateException("not_enabled")
+        val key = Shared.dbKey(context)
         val out = Counting(BufferedOutputStream(raw, 65536))
+        val meta = call.getObject("meta", JSONObject()).toString()
         try {
-            backup().write(out, call.getObject("meta", JSONObject()).toString(), Shared.dbKey(context), s, Shared.signalStore(context), db())
+            backupProgress("writing")
+            val signal = Shared.signalStore(context)
+            val rows = db()
+            if (Build.VERSION.SDK_INT >= 35) {
+                backup().write(out, meta, key, s, signal, rows)
+            } else {
+                // Older SQLite APIs hold a writer lock. Never keep it through
+                // a slow provider call. Unlink the encrypted spool immediately.
+                val tmp = File.createTempFile("bk-", ".enc", context.cacheDir)
+                try {
+                    FileInputStream(tmp).use { input ->
+                        FileOutputStream(tmp).buffered(65536).use { encrypted ->
+                            check(tmp.delete())
+                            backup().write(encrypted, meta, key, s, signal, rows)
+                        }
+                        out.use { input.copyTo(it, 65536) }
+                    }
+                } finally {
+                    if (tmp.exists()) check(tmp.delete())
+                }
+            }
             return out.n
-        } finally { s.key.fill(0) }
+        } catch (e: BackupFormat.BackupException) {
+            if (e.code == BackupFormat.BAD_FILE) throw BackupFormat.BackupException("invalid_source").also { it.initCause(e) }
+            throw e
+        } finally {
+            key.fill(0)
+            s.key.fill(0)
+        }
     }
 
     private fun created(name: String, size: Long): JSONObject {
@@ -1717,6 +1782,7 @@ class RipploMeshPlugin :
         val folder = sp.getString("folder", null)
         if (mode == "pick" || (mode == "now" && folder == null)) {
             val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, backupName())
             launch(call, i, REQ_CREATE)
             return
@@ -1725,13 +1791,14 @@ class RipploMeshPlugin :
             call.reject("no_folder", "no_folder")
             return
         }
-        if (mode == "auto" && System.currentTimeMillis() - sp.getLong("lastAt", 0L) in 0 until 86400000L) {
-            val r = JSONObject()
-            r.put("skipped", true)
-            call.resolve(r)
-            return
+        exportJob(call) {
+            // Resume and folder selection can race. Check inside the same
+            // serialized job as the write, after any previous commit.
+            if (mode == "auto" && (folder != sp.getString("folder", null) ||
+                    System.currentTimeMillis() - sp.getLong("lastAt", 0L) in 0 until 86400000L)) {
+                JSONObject().put("skipped", true)
+            } else writeToFolder(folder, call)
         }
-        backupJob(call) { writeToFolder(folder, call) }
     }
 
     private fun writeToFolder(folder: String, call: Call): JSONObject {
@@ -1751,17 +1818,44 @@ class RipploMeshPlugin :
         check(tmp != old)
         val sum = MessageDigest.getInstance("SHA-256")
         var renamed = false
+        var published: Uri? = null
+        var recorded = false
         try {
             val size = cr.openOutputStream(tmp, "wt").use { raw ->
                 writeBackup(java.security.DigestOutputStream(checkNotNull(raw), sum), call)
             }
+            backupProgress("checking")
             val done = BackupRotation.publish(old, {
-                val result = DocumentsContract.renameDocument(cr, tmp, name) ?: error("folder_unavailable")
-                renamed = true
-                result
+                val result = try {
+                    DocumentsContract.renameDocument(cr, tmp, name)
+                } catch (_: UnsupportedOperationException) {
+                    null
+                }
+                if (result != null) {
+                    renamed = true
+                    published = result
+                    result
+                } else {
+                    // Android document providers need not implement rename.
+                    // Copy only to a newly created, unique document, then
+                    // verify the final URI under the same rotation policy.
+                    val target = DocumentsContract.createDocument(cr, parent, "application/octet-stream", name)
+                        ?: error("folder_unavailable")
+                    check(target != old && target != tmp)
+                    published = target
+                    checkNotNull(cr.openInputStream(tmp)).use { source ->
+                        checkNotNull(cr.openOutputStream(target, "wt")).use { out ->
+                            check(source.copyTo(out, 65536) == size) { "incomplete_backup" }
+                        }
+                    }
+                    check(DocumentsContract.deleteDocument(cr, tmp))
+                    renamed = true
+                    target
+                }
             }, { checkNotNull(cr.openInputStream(it)) }, sum.digest(), { uri ->
-                sp.edit().putString("managedBackup", uri.toString()).putString("managedName", name)
-                    .putLong("lastAt", System.currentTimeMillis()).commit()
+                recorded = sp.edit().putString("managedBackup", uri.toString()).putString("managedName", name)
+                    .remove("lastError").putLong("lastAt", System.currentTimeMillis()).commit()
+                recorded
             }, { previous ->
                 if (oldName != null && previous.authority == tree.authority &&
                     DocumentsContract.isTreeUri(previous) && DocumentsContract.getTreeDocumentId(previous) == treeId &&
@@ -1771,8 +1865,9 @@ class RipploMeshPlugin :
             })
             return created(displayName(done) ?: name, size)
         } catch (failure: Exception) {
-            if (!renamed) try {
-                DocumentsContract.deleteDocument(cr, tmp)
+            val unused = setOfNotNull(if (!renamed) tmp else null, if (!recorded) published else null)
+            for (file in unused) if (file != old) try {
+                check(DocumentsContract.deleteDocument(cr, file))
             } catch (cleanup: Exception) {
                 failure.addSuppressed(cleanup)
             }
@@ -1786,22 +1881,29 @@ class RipploMeshPlugin :
             call.reject("cancelled", "cancelled")
             return
         }
-        backupJob(call) {
+        exportJob(call) {
             val cr = context.contentResolver
-            val size = try {
-                cr.openOutputStream(uri, "wt").use { o ->
-                    if (o == null) throw IllegalStateException("failed")
-                    writeBackup(o, call)
-                }
-            } catch (e: Exception) {
-                try {
-                    DocumentsContract.deleteDocument(cr, uri)
-                } catch (ignored: Exception) {
-                }
-                throw e
+            val sp = backup().prefs()
+            check(uri.toString() != sp.getString("managedBackup", null))
+            val digest = MessageDigest.getInstance("SHA-256")
+            // ACTION_CREATE_DOCUMENT gives the user control over this URI.
+            // A read/metadata failure after a complete export must never
+            // cause us to delete a document we do not manage.
+            val size = cr.openOutputStream(uri, "wt").use { raw ->
+                writeBackup(java.security.DigestOutputStream(checkNotNull(raw), digest), call)
             }
-            check(backup().prefs().edit().putLong("lastAt", System.currentTimeMillis()).commit())
+            backupProgress("checking")
+            BackupRotation.publish(null, { uri }, { checkNotNull(cr.openInputStream(it)) },
+                digest.digest(), {
+                    val change = sp.edit()
+                    // A separate manual copy must not defer the daily one.
+                    if (sp.getString("folder", null) == null) {
+                        change.putLong("lastAt", System.currentTimeMillis()).remove("lastError")
+                    }
+                    change.commit()
+                }, {})
             created(displayName(uri) ?: backupName(), size)
+
         }
     }
 
@@ -1828,9 +1930,13 @@ class RipploMeshPlugin :
         }
         run(signalExec, call) {
             val be = backup()
-            val st = context.contentResolver.openInputStream(uri).use { raw ->
-                if (raw == null) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
-                be.stage(BufferedInputStream(raw, 65536), call.getString("code", ""))
+            val st = try {
+                context.contentResolver.openInputStream(uri).use { raw ->
+                    if (raw == null) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
+                    be.stage(BufferedInputStream(raw, 65536), call.getString("code", ""))
+                }
+            } catch (e: Exception) {
+                throw backupFailure(e)
             }
             try {
                 val meta = try {

@@ -12,8 +12,23 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 975);
-    expect(ro.length, 977);
+    const backupKeys = {
+      'bk_as',
+      'bk_writing',
+      'bk_checking',
+      'bk_permission',
+      'bk_space',
+      'bk_incomplete',
+      'bk_storage',
+      'bk_invalid_source',
+    };
+    expect(en.length, 975 + backupKeys.length);
+    expect(ro.length, 977 + backupKeys.length);
+    for (final k in backupKeys) {
+      expect(en[k], isNotEmpty, reason: k);
+      expect(ro[k], isNotEmpty, reason: k);
+      expect(ro[k], isNot(en[k]), reason: k);
+    }
     expect(ro['newerMessages'], 'Arată mesajele mai noi');
     expect(ro['latestMessages'], 'Mergi la ultimele mesaje');
     expect(ro['historyFailed'], 'Nu am putut încărca mesajele');

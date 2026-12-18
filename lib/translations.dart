@@ -1044,7 +1044,17 @@ const Map<String, String> _en = {
   'done': 'Done',
   'folderTitle': 'Automatic backup',
   'folderHint':
-      'Pick a folder and Messenger saves a fresh backup there when you open the app, at most once a day. Each new backup replaces the previous one, so there is always a single file.',
+      'Choose a folder for the first backup. Messenger checks for a new backup when you return to the app, at most once a day.',
+  'bk_as': 'Save a separate copy…',
+  'bk_writing': 'Writing encrypted backup…',
+  'bk_checking': 'Checking the saved file…',
+  'bk_permission': 'Choose a folder that allows reading and writing.',
+  'bk_space': 'Not enough space. Free some space or choose another folder.',
+  'bk_incomplete':
+      'The saved file could not be verified. Choose another location.',
+  'bk_storage': 'Cannot access the file. Check the location and try again.',
+  'bk_invalid_source':
+      'Some local data could not be verified. Keep your previous backup.',
   'restoreFromBackup': 'Restore from backup',
   'restoreOverwrite':
       'Restoring replaces everything on this phone with the contents of the backup file: chats, contacts and your identity.',
@@ -2211,7 +2221,18 @@ const Map<String, String> _ro = {
   'done': 'Gata',
   'folderTitle': 'Copie automată',
   'folderHint':
-      'Alege un dosar. Când deschizi aplicația, Messenger salvează acolo o copie nouă cel mult o dată pe zi. Fiecare copie o înlocuiește pe cea anterioară, astfel încât rămâne un singur fișier.',
+      'Alege dosarul pentru prima copie. Când revii în aplicație, Messenger creează automat o copie nouă cel mult o dată pe zi.',
+  'bk_as': 'Salvează o copie separată…',
+  'bk_writing': 'Se scrie copia criptată…',
+  'bk_checking': 'Se verifică fișierul salvat…',
+  'bk_permission': 'Alege un dosar cu acces la citire și scriere.',
+  'bk_space': 'Spațiu insuficient. Eliberează spațiu sau alege alt dosar.',
+  'bk_incomplete':
+      'Fișierul salvat nu a putut fi verificat. Alege altă locație.',
+  'bk_storage':
+      'Fișierul nu poate fi accesat. Verifică locația și încearcă din nou.',
+  'bk_invalid_source':
+      'Unele date locale nu au putut fi verificate. Păstrează copia anterioară.',
   'restoreFromBackup': 'Restaurează din copie',
   'restoreOverwrite':
       'Restaurarea înlocuiește toate datele aplicației de pe acest telefon cu cele din copie, inclusiv conversațiile, contactele și identitatea ta.',

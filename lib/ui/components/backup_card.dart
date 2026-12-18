@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../crypto/contact_card_codec.dart' show RipploError;
-import '../../data/backup_metadata.dart' show groupCode;
+import '../../data/backup_metadata.dart'
+    show groupCode, saveBackup, backupErrorKey;
 import '../../translations.dart';
 import '../../mesh/native_mesh_bridge.dart' as bridge;
 import '../ui_request_state.dart';
@@ -83,6 +84,9 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
   bool _setup = false;
   String _check = '';
   bool _busy = false;
+  String? _progress;
+  String? _failure;
+  bridge.Unsub? _unlisten;
   final _input = TextEditingController();
   final _restoreCode = TextEditingController();
   final _saveUser = TextEditingController(text: 'Messenger');
@@ -102,11 +106,24 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (_mesh.isNative) _refresh();
+    if (_mesh is bridge.MeshBridge) {
+      _unlisten = _mesh.on('backupProgress', (data) {
+        if (!mounted) return;
+        final phase = data['phase'];
+        if (phase == 'done') {
+          setState(() => _progress = null);
+          _refresh();
+        } else if (phase == 'writing' || phase == 'checking') {
+          setState(() => _progress = 'bk_$phase');
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _unlisten?.call();
     _releaseProtection();
     _input.dispose();
     _restoreCode.dispose();
@@ -121,9 +138,21 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
   Future<void> _refresh() async {
     try {
       final s = await _mesh.backupStatus();
-      if (mounted) setState(() => _status = s);
-    } catch (_) {
-      return;
+      if (mounted) {
+        setState(() {
+          _status = s;
+          _failure = s['lastError'] is String
+              ? backupErrorKey(s['lastError'] as String)
+              : null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () =>
+              _failure = backupErrorKey(e is bridge.MeshError ? e.code : null),
+        );
+      }
     }
   }
 
@@ -135,7 +164,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     } catch (e) {
       final code = e is bridge.MeshError ? e.code : null;
       if (code != 'cancelled') {
-        toast(t(code == 'auth_failed' ? 'bk_auth_failed' : 'bk_failed'));
+        if (mounted) toast(t(backupErrorKey(code)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -203,13 +232,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
           ? e.code
           : null;
       if (mounted && code != 'cancelled') {
-        setState(
-          () => _restoreError = t(
-            const ['bad_code', 'bad_file', 'need_factor'].contains(code)
-                ? 'bk_$code'
-                : 'bk_failed',
-          ),
-        );
+        setState(() => _restoreError = t(backupErrorKey(code)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -271,6 +294,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
   });
 
   void _verify() {
+    if (!mounted || _step != 'check' || _code.isEmpty) return;
     if (_check.replaceAll(RegExp(r'\D'), '') != _groups.last) {
       toast(t('codeMismatch'));
       return;
@@ -284,18 +308,40 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> _create(String mode) async {
+    if (mounted) setState(() => _failure = null);
+    try {
+      final saved = await saveBackup(
+        _mesh,
+        mode,
+        widget.backupMeta?.call() ?? const {},
+      );
+      if (saved && mounted) toast(t('backupDone'));
+    } finally {
+      if (mounted) await _refresh();
+    }
+  }
+
   Future<void> _folder() => _run(() async {
-    await _mesh.backupChooseFolder();
-    if (!mounted) return;
-    _close();
-    await _refresh();
+    final metadata = widget.backupMeta?.call() ?? const <String, Object?>{};
+    final mesh = _mesh;
+    await mesh.backupChooseFolder();
+    // Android resumes before the folder permission has necessarily been
+    // stored. Request an idempotent first export even if the card was closed.
+    if (mounted) _close();
+    try {
+      final saved = await saveBackup(mesh, 'auto', metadata);
+      if (saved && mounted) toast(t('backupDone'));
+    } finally {
+      if (mounted) await _refresh();
+    }
   });
 
-  Future<void> _now() => _run(() async {
-    if (!await _mesh.authenticate(t('unlockReason'))) return;
-    await _mesh.backupCreate('now', widget.backupMeta?.call() ?? const {});
-    toast(t('backupDone'));
-    await _refresh();
+  Future<void> _now([String mode = 'now']) => _run(() async {
+    if (!await _mesh.authenticate(t('unlockReason'))) {
+      throw const bridge.MeshError('auth_failed', 'auth_failed');
+    }
+    if (mounted) await _create(mode);
   });
 
   void _off() => ui.confirm = ConfirmRequest(
@@ -607,6 +653,13 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
           ),
         ),
         _hint(t('codeWarn')),
+        if (folder is String)
+          RBtn(
+            text: t('bk_as'),
+            block: true,
+            kind: RBtnKind.ghost,
+            onTap: _busy ? null : () => _now('pick'),
+          ),
         _acts([
           RBtn(text: t('backupNow'), block: true, onTap: _busy ? null : _now),
           RBtn(
@@ -646,7 +699,15 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
           children: [
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _body(),
+              children: [
+                if (_progress != null) _hint(t(_progress!)),
+                if (_failure != null)
+                  Text(
+                    t(_failure!),
+                    style: rs(context, RipploText.rowHint, context.rc.danger),
+                  ),
+                ..._body(),
+              ],
             ),
           ],
         ),

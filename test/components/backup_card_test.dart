@@ -20,6 +20,7 @@ class NativeMesh implements bridge.Mesh, bridge.RecoveryPrivacy {
   Map<String, Object?> status = {'enabled': false, 'lastAt': 0, 'folder': null};
   int created = 0;
   bool allowed = true;
+  bool truncated = false;
   @override
   Future<({bool biometric, bool deviceCredential})> authAvailable() async =>
       (biometric: false, deviceCredential: allowed);
@@ -38,7 +39,10 @@ class NativeMesh implements bridge.Mesh, bridge.RecoveryPrivacy {
   }
 
   @override
-  Future<String> backupChooseFolder() async => 'Docs';
+  Future<String> backupChooseFolder() async {
+    status['folder'] = 'Docs';
+    return 'Docs';
+  }
 
   @override
   Future<bool> authenticate(String reason) async => true;
@@ -49,7 +53,9 @@ class NativeMesh implements bridge.Mesh, bridge.RecoveryPrivacy {
     Map<String, Object?> meta,
   ) async {
     created++;
-    return {};
+    if (truncated) return {'ok': false, 'size': 0};
+    status['lastAt'] = 1700000000000;
+    return {'ok': true, 'size': 2000, 'name': 'test.rbk'};
   }
 
   @override
@@ -143,6 +149,19 @@ void main() {
     },
   );
 
+  testWidgets('handover backup never reports an incomplete document as saved', (
+    tester,
+  ) async {
+    final mesh = NativeMesh()..truncated = true;
+    mesh.status['enabled'] = true;
+    await pumpCard(tester, mesh);
+    await tester.tap(find.text(t('backupNow')));
+    await tester.pumpAndSettle();
+    expect(mesh.created, 1);
+    expect(ui.toastText, isNot(t('backupDone')));
+    ui.reset();
+  });
+
   testWidgets('enable shows code, verifies last group, then folder step', (
     tester,
   ) async {
@@ -185,11 +204,17 @@ void main() {
     await tester.tap(find.text(t('chooseFolder')));
     await tester.pump();
     await tester.pump();
+    await tester.pumpAndSettle();
+    expect(
+      mesh.created,
+      1,
+      reason: 'The selected folder must already have a first backup',
+    );
     expect(find.text(t('backupNow')), findsOneWidget);
     await tester.tap(find.text(t('backupNow')));
     await tester.pump();
     await tester.pump();
-    expect(mesh.created, 1);
+    expect(mesh.created, 2);
     ui.reset();
   });
 }

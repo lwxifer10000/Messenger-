@@ -196,13 +196,23 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
     @Throws(Exception::class)
     fun forEachRow(sink: RowSink) {
         val db = readableDatabase
-        db.rawQuery("SELECT $COLS, store FROM rows ORDER BY store, key", null).use { c ->
-            while (c.moveToNext()) {
-                val store = c.getString(5)
-                val id = c.getString(0)
-                val (key, idx) = privateIndex.open(store, id, c.getString(3), c.getBlob(4))
-                sink.row(store, key, idx, value(db, store, id, c))
+        // A CursorWindow refill or a second substr() must see the same
+        // snapshot. WAL permits concurrent writers on API 35+. On older
+        // versions the bridge spools locally, away from slow SAF providers.
+        if (android.os.Build.VERSION.SDK_INT >= 35) db.beginTransactionReadOnly()
+        else db.beginTransactionNonExclusive()
+        try {
+            db.rawQuery("SELECT $COLS, store FROM rows ORDER BY store, key", null).use { c ->
+                while (c.moveToNext()) {
+                    val store = c.getString(5)
+                    val id = c.getString(0)
+                    val (key, idx) = privateIndex.open(store, id, c.getString(3), c.getBlob(4))
+                    sink.row(store, key, idx, value(db, store, id, c))
+                }
             }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
     }
 
