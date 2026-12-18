@@ -19,7 +19,6 @@ internal object Ringer {
     private val HANDLER = Handler(Looper.getMainLooper())
     private var tone: Ringtone? = null
     private var vibrator: Vibrator? = null
-    private var replay: Runnable? = null
     private var limit: Runnable? = null
 
     @JvmStatic
@@ -30,8 +29,7 @@ internal object Ringer {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager?
         if (am == null) return
         val mode = am.ringerMode
-        val filter = if (Build.VERSION.SDK_INT >= 23 && nm != null) nm.currentInterruptionFilter
-        else NotificationManager.INTERRUPTION_FILTER_ALL
+        val filter = nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
         val quiet = filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
             filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
         if (mode == AudioManager.RINGER_MODE_SILENT || quiet) return
@@ -49,19 +47,7 @@ internal object Ringer {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
             )
-            if (Build.VERSION.SDK_INT >= 28) {
-                r.setLooping(true)
-            } else {
-                val tick = object : Runnable {
-                    override fun run() {
-                        if (tone != r) return
-                        if (!r.isPlaying) r.play()
-                        HANDLER.postDelayed(this, 1000)
-                    }
-                }
-                replay = tick
-                HANDLER.postDelayed(tick, 1000)
-            }
+            r.setLooping(true)
             tone = r
             r.play()
         } catch (ignored: RuntimeException) {
@@ -72,23 +58,18 @@ internal object Ringer {
     @Suppress("deprecation")
     private fun vibrate(ctx: Context) {
         try {
-            val v: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
-                (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
-            } else {
-                ctx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator?
-            }
-            if (v == null || !v.hasVibrator()) return
+            val v = ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
+            if (!v.hasVibrator()) return
             vibrator = v
             when {
                 Build.VERSION.SDK_INT >= 33 -> v.vibrate(
                     VibrationEffect.createWaveform(PATTERN, 0),
                     VibrationAttributes.createForUsage(VibrationAttributes.USAGE_RINGTONE)
                 )
-                Build.VERSION.SDK_INT >= 26 -> v.vibrate(
+                else -> v.vibrate(
                     VibrationEffect.createWaveform(PATTERN, 0),
                     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
                 )
-                else -> v.vibrate(PATTERN, 0)
             }
         } catch (ignored: RuntimeException) {
             vibrator = null
@@ -99,7 +80,13 @@ internal object Ringer {
     @Synchronized
     fun startFor(ctx: Context, ms: Long) {
         start(ctx)
-        val stopper = Runnable { stop() }
+        // An expired callback already dequeued on the main thread must
+        // never stop a newer incoming call.
+        val stopper = object : Runnable {
+            override fun run() = synchronized(Ringer) {
+                if (limit === this) stop()
+            }
+        }
         limit = stopper
         HANDLER.postDelayed(stopper, ms)
     }
@@ -109,8 +96,6 @@ internal object Ringer {
     fun stop() {
         limit?.let { HANDLER.removeCallbacks(it) }
         limit = null
-        replay?.let { HANDLER.removeCallbacks(it) }
-        replay = null
         tone?.let {
             try {
                 it.stop()

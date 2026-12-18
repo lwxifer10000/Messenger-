@@ -3,7 +3,6 @@ package io.github.nahida4479.ripplo.bridge
 import android.graphics.Bitmap
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
-import android.os.Build
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
@@ -35,20 +34,9 @@ internal object PreviewFrame {
     private fun sample(reader: MediaMetadataRetriever): Bitmap? {
         val width = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: return null
         val height = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
-        if (!canDecode(width, height, Build.VERSION.SDK_INT >= 27)) return null
+        if (!canDecode(width, height, scaled = true)) return null
         val sync = MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-        if (Build.VERSION.SDK_INT >= 27) {
-            return reader.getScaledFrameAtTime(-1L, sync, EDGE, EDGE)
-        }
-        val bitmap = reader.getFrameAtTime(-1L, sync) ?: return null
-        val longest = maxOf(bitmap.width, bitmap.height)
-        if (longest <= EDGE) return bitmap
-        return try {
-            Bitmap.createScaledBitmap(bitmap, maxOf(1, bitmap.width * EDGE / longest),
-                maxOf(1, bitmap.height * EDGE / longest), true)
-        } finally {
-            bitmap.recycle()
-        }
+        return reader.getScaledFrameAtTime(-1L, sync, EDGE, EDGE)
     }
 
     fun extract(bytes: ByteArray): Map<String, Any>? {

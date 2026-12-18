@@ -2,7 +2,6 @@ package io.github.nahida4479.ripplo.platform
 
 import android.app.KeyguardManager
 import android.content.Context
-import android.os.Build
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -14,8 +13,7 @@ internal object AppLock {
     }
 
     private fun biometricStrength(): Int =
-        if (Build.VERSION.SDK_INT >= 30) BiometricManager.Authenticators.BIOMETRIC_STRONG
-        else BiometricManager.Authenticators.BIOMETRIC_WEAK
+        BiometricManager.Authenticators.BIOMETRIC_STRONG
 
     private fun authenticators(): Int =
         biometricStrength() or BiometricManager.Authenticators.DEVICE_CREDENTIAL
