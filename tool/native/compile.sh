@@ -32,7 +32,13 @@ with zipfile.ZipFile(out/'app.jar','w') as z:
  for f in (out/'classes').rglob('*.class'):
   z.write(f,f.relative_to(out/'classes'))
 PY
-java -Xmx3G -cp "$d/deps/r8-8.13.17.jar" com.android.tools.r8.D8 --release --min-api 24 --lib "$android" --classpath "$flutter" --classpath "$d/deps/kotlin-stdlib-2.3.20.jar" --output "$out/dex" "$out/app.jar"
+# Match AGP 9.3.1 and minSdk. Robolectric supplies the Android framework
+# but does not define java.lang.Object and the rest of the Java runtime.
+jdk=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+test -d "$jdk"
+java -Xmx3G -cp "$d/deps/r8-9.3.16.jar" com.android.tools.r8.D8 --release --min-api 31 \
+  --lib "$jdk" --lib "$android" --classpath "$flutter" --classpath "$d/deps/kotlin-stdlib-2.3.20.jar" \
+  --output "$out/dex" "$out/app.jar"
 
 mkdir -p "$out/test"
 cat > "$out/Log.java" <<'JAVA'
@@ -40,8 +46,16 @@ package android.util;
 public class Log { public static int i(String t,String m) {return 0;} public static int w(String t,String m) {return 0;} }
 JAVA
 java -jar "$d/deps/ecj-3.39.0.jar" -1.8 -proc:none -cp "$android" -d "$out/test" "$out/Log.java"
-libs=$out/test:$out/classes:$(find "$d/deps" -name '*.jar' ! -name 'kotlin-compiler*' ! -name 'r8*' ! -name 'android-all*' ! -name 'ecj*' | paste -sd:):$android
+libs=$out/test:$out/classes:$flutter:$(find "$d/deps" -name '*.jar' ! -name 'kotlin-compiler*' ! -name 'r8*' ! -name 'android-all*' ! -name 'ecj*' | paste -sd:):$android
 java -Xmx2G -cp "$d/deps/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 1.8 -Xfriend-paths="$out/classes" -classpath "$libs" -d "$out/test" android/app/src/test/java
-java -cp "$libs" org.junit.runner.JUnitCore $(find android/app/src/test/java -name '*Test.kt' |sed 's|android/app/src/test/java/||;s|/|.|g;s|.kt$||')
+tests=android/app/src/test/java
+mapfile -d '' -t java_tests < <(find "$tests" -name '*.java' -print0)
+if ((${#java_tests[@]})); then
+  java -jar "$d/deps/ecj-3.39.0.jar" -1.8 -proc:none -cp "$libs" -d "$out/test" "${java_tests[@]}"
+fi
+mapfile -t suites < <(find "$tests" \( -name '*Test.kt' -o -name '*Test.java' \) |
+  sed -E 's|^android/app/src/test/java/||;s|/|.|g;s/\.(kt|java)$//' | sort -u)
+((${#suites[@]} > 0))
+java -cp "$libs" org.junit.runner.JUnitCore "${suites[@]}"
 
 echo "DEX: $out/dex/classes.dex"

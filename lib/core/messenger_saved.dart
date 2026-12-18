@@ -39,19 +39,47 @@ extension _SavedDelivery on _Base {
     }
   }
 
-  void _resolveSaved(String peer, Object? key) {
+  Future<void> _resolveSaved(String peer, Object? key) async {
     if (key is! String) return;
     final wait = _delivery.saved[(peer, key)];
     if (wait != null && !wait.isCompleted) wait.complete(true);
+
+    // A genuine receipt may arrive after the transport timeout or after
+    // restart. Do not lose it just because the per-attempt timer expired.
+    if (_delivery.closed || !key.startsWith('m/')) return;
+    final id = key.substring(2);
+    if (!_msgWireId(id)) return;
+    final msg = state.outbox[id];
+    if (msg == null ||
+        msg.from != 'me' ||
+        msg.unsent ||
+        msg.att != null ||
+        msg.text == null ||
+        msg['manualRetryOnly'] == true ||
+        !(msg.undelivered?.contains(peer) ?? false)) {
+      return;
+    }
+    msg.undelivered = msg.undelivered!.where((x) => x != peer).toList();
+    msg.delivered = msg.total - msg.undelivered!.length;
+    if (msg.undelivered!.isEmpty) {
+      msg.status = 'delivered';
+      msg.remove('smpAt');
+      msg.remove('smpItems');
+      msg.remove('smpVia');
+    }
+    await persistMsg(msg);
+    state.touch();
   }
 
   Future<void> _confirmSaved(Contact peer, String key) async {
     final session = _delivery;
+    if (session.closed || !consented(peer) || peer.conflict) return;
     final via = fromLora ? 'radio' : null;
     final packet = await buildPacket(peer, {'t': 'savedV1', 'key': key}, true);
     if (!session.closed &&
         identical(contactOf(peer.id), peer) &&
-        peer.request == null) {
+        consented(peer) &&
+        !peer.conflict) {
       await transmit(packet, null, via);
     }
   }

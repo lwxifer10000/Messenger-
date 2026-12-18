@@ -52,11 +52,13 @@ Widget settingsScreen(
       controller: controller,
       android: radio != null,
       offlinePreview: offlinePreview,
-      theme: appearance ?? ThemeController(
-        mode: theme.name,
-        accent: s.accent,
-        gradient: s.gradient,
-      ),
+      theme:
+          appearance ??
+          ThemeController(
+            mode: theme.name,
+            accent: s.accent,
+            gradient: s.gradient,
+          ),
     ),
     RTabBar(
       current: 'settings',

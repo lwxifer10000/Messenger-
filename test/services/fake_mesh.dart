@@ -31,7 +31,10 @@ class FakeMesh implements Mesh {
   }
 
   @override
-  Future<Map<String, Object?>> backupCreate(String mode, Map<String, Object?> meta) async {
+  Future<Map<String, Object?>> backupCreate(
+    String mode,
+    Map<String, Object?> meta,
+  ) async {
     created.add((mode, meta));
     return {};
   }

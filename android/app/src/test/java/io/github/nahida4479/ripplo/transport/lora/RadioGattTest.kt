@@ -58,4 +58,28 @@ class RadioGattTest {
         gate.finish(Op.SERVICES, 0)
         assertThrows(IOException::class.java) { gate.begin(Op.SERVICES) }
     }
+
+    @Test fun revokedPermissionCannotLeavePendingOperation() {
+        val denied = SecurityException("revoked")
+        val error = assertThrows(IOException::class.java) {
+            gate.start(Op.WRITE) { throw denied }
+        }
+        assertSame(denied, error.cause)
+        gate.finish(Op.WRITE, 0)
+        assertThrows(IOException::class.java) { gate.begin(Op.READ) }
+    }
+
+    @Test fun rejectedStartRequiresFreshConnection() {
+        assertThrows(IOException::class.java) { gate.start(Op.MTU) { false } }
+        assertThrows(IOException::class.java) { gate.begin(Op.MTU) }
+    }
+
+    @Test fun immediateCompletionIsNotLost() {
+        val request = gate.start(Op.READ) {
+            gate.finish(Op.READ, 0, byteArrayOf(7))
+            true
+        }
+        assertEquals(0, gate.await(request, 100))
+        assertArrayEquals(byteArrayOf(7), request.bytes)
+    }
 }

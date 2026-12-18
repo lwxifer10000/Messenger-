@@ -112,11 +112,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('private gallery does not enumerate device thumbnails', (tester) async {
+  testWidgets('private gallery does not enumerate device thumbnails', (
+    tester,
+  ) async {
     api.state.settings['fullGallery'] = false;
     await start(tester);
     await open(tester);
-    expect(commands.where((c) => ['recentMedia', 'recentThumbnail', 'requestMedia'].contains(c.method)), isEmpty);
+    expect(
+      commands.where(
+        (c) => [
+          'recentMedia',
+          'recentThumbnail',
+          'requestMedia',
+        ].contains(c.method),
+      ),
+      isEmpty,
+    );
     expect(find.text('Galerie'), findsOneWidget);
   });
 
@@ -149,29 +160,27 @@ void main() {
     });
   }
 
+  testWidgets('draft survives opening and closing the panel', (tester) async {
+    await start(tester, draft: 'Salut!');
+    expect(send, findsOneWidget);
+    await open(tester);
+    await tester.tap(plus);
+    await tester.pumpAndSettle();
+    expect(find.text('Salut!'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(send, findsNothing);
+    expect(plus, findsOneWidget);
+  });
+
   testWidgets(
-    'draft survives opening and closing the panel',
+    'old phone cards remain readable as text without an address-book action',
     (tester) async {
-      await start(tester, draft: 'Salut!');
-      expect(send, findsOneWidget);
-      await open(tester);
-      await tester.tap(plus);
-      await tester.pumpAndSettle();
-      expect(find.text('Salut!'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '');
-      await tester.pumpAndSettle();
-      expect(send, findsNothing);
-      expect(plus, findsOneWidget);
+      await start(tester, card: true);
+      expect(find.text('Adaugă în agendă'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(r'\+40700000000')), findsWidgets);
     },
   );
-
-  testWidgets('old phone cards remain readable as text without an address-book action', (
-    tester,
-  ) async {
-    await start(tester, card: true);
-    expect(find.text('Adaugă în agendă'), findsNothing);
-    expect(find.bySemanticsLabel(RegExp(r'\+40700000000')), findsWidgets);
-  });
 
   testWidgets('camera tap takes a photo and hold opens video capture', (
     tester,

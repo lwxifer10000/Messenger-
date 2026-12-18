@@ -334,7 +334,11 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
         await _playWhenActive(player);
       }
     } catch (_) {
-      if (mounted && epoch == playbackEpoch.value && identical(_player, opening)) _failed();
+      if (mounted &&
+          epoch == playbackEpoch.value &&
+          identical(_player, opening)) {
+        _failed();
+      }
     }
   }
 

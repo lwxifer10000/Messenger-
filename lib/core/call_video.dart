@@ -245,6 +245,7 @@ class CallVideo {
     media = next;
     if (_requested && !_audioOnly) unawaited(next.start());
   }
+
   final String Function()? medium;
   // The Android texture refreshes itself. Rebuild Flutter only for a new
   // surface, geometry or orientation, not on every high-rate picture.

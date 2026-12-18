@@ -17,6 +17,9 @@ def check_manifest(path):
     root = ET.parse(path).getroot()
     for element in root.iter():
         name = element.get(ANDROID + "name", "")
+        if name == "com.google.android.gms.metadata.ModuleDependencies":
+            if element.get("{http://schemas.android.com/tools}node") != "remove":
+                raise ValueError("Unexpected Google Play module dependency")
         if name.startswith("android.permission.") and name.split(".")[-1] in BLOCKED:
             raise ValueError(name)
         if name.startswith(("android.provider.Telephony.", "android.hardware.telephony")) or ".sms." in name:

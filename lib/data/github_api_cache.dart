@@ -4,6 +4,7 @@ import '../util/js_compat.dart' as js;
 
 const _backoffKey = 'gh:backoff';
 const _fallbackBackoff = 15 * 60 * 1000;
+const _maxBackoff = 24 * 60 * 60 * 1000;
 const _minBackoff = 60 * 1000;
 
 abstract class GhStorage {
@@ -47,9 +48,18 @@ GhGet createGithub({
 }) {
   int clock() => (now ?? js.now)();
 
+  String? stored(String key) {
+    try {
+      return storage.getItem(key);
+    } catch (_) {
+      // Storage is optional. Network requests still need to work.
+      return null;
+    }
+  }
+
   Map<String, Object?>? read(String k) {
     try {
-      final v = jsonDecode(storage.getItem(k) ?? 'null');
+      final v = jsonDecode(stored(k) ?? 'null');
       return v is Map ? Map<String, Object?>.from(v) : null;
     } catch (_) {
       return null;
@@ -69,11 +79,17 @@ GhGet createGithub({
     final key = 'gh:$url';
     final cached = read(key);
     final at = cached?['at'];
-    if (cached != null && at is num && clock() - at < limit) {
+    final time = clock();
+    // Wall-clock corrections cannot turn a future entry into a fresh one.
+    if (cached != null &&
+        at is int &&
+        at >= 0 &&
+        at <= time &&
+        time - at < limit) {
       return cached['body'];
     }
-    final until = _number(storage.getItem(_backoffKey));
-    if (until > clock()) {
+    final until = _number(stored(_backoffKey));
+    if (until.isFinite && until > time && until <= time + _maxBackoff) {
       if (cached != null) return cached['body'];
       throw rate(until.toInt());
     }
@@ -89,7 +105,7 @@ GhGet createGithub({
     }
     if (r.status == 403 || r.status == 429) {
       final reset = _number(r.header('x-ratelimit-reset')) * 1000;
-      final base = reset.isFinite && reset > 0
+      final base = reset.isFinite && reset > 0 && reset <= clock() + _maxBackoff
           ? reset
           : clock() + _fallbackBackoff;
       final wait = (base > clock() + _minBackoff ? base : clock() + _minBackoff)

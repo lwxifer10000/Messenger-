@@ -114,8 +114,9 @@ extension _Handover on _Base {
     final relay = text && _canRelay(m);
     bool alternativeAvailable() => !internet.radioOnly && _direct(rid);
 
-    final radioBody = text && peer['savedV1']==true
-        ? <String,Object?>{...body,'savedV1':true} : body;
+    final radioBody = text && peer['savedV1'] == true
+        ? <String, Object?>{...body, 'savedV1': true}
+        : body;
     Uint8List? compact;
     Future<TxResult> byRadio() async {
       if (!active() || !text || (!relay && automatic)) return txFail;

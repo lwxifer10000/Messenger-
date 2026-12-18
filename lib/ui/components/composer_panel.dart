@@ -12,16 +12,7 @@ import '../ui_request_state.dart' show toast;
 
 part 'signal_composer_paths.dart';
 
-enum ComposerIcon {
-  emoji,
-  camera,
-  mic,
-  plus,
-  gallery,
-  file,
-  location,
-  send,
-}
+enum ComposerIcon { emoji, camera, mic, plus, gallery, file, location, send }
 
 class ComposerGlyph extends StatelessWidget {
   const ComposerGlyph(this.icon, this.color, {super.key, this.size = 26});
@@ -168,7 +159,10 @@ class _ComposerPanelState extends State<ComposerPanel>
   Future<void> _load() async {
     final current = ++revision;
     if (!api.state.settings.fullGallery) {
-      setState(() { items = []; loading = false; });
+      setState(() {
+        items = [];
+        loading = false;
+      });
       return;
     }
     Map? raw;

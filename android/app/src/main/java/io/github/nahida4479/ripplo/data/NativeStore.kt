@@ -112,6 +112,7 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
             ).use { p ->
                 if (!p.moveToFirst()) throw IllegalStateException("storage")
                 val b = p.getBlob(0)
+                check(b.isNotEmpty() && b.size <= len - off) { "storage" }
                 out.write(b, 0, b.size)
                 off += b.size
             }
@@ -152,6 +153,29 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
     fun all(store: String): List<Row> = query("store = ?", arrayOf(store), store)
 
     fun byIdx(store: String, idx: String): List<Row> = query("store = ? AND idx = ?", arrayOf(store, privateIndex.index(store, idx)!!), store)
+
+    // A replacement may change rowid, but the blinded primary key of a
+    // message is stable. Resume strictly after it, without holding a cursor
+    // or a transaction across Flutter calls.
+    fun messagePage(idx: String, after: String?): Pair<List<Row>, String?> {
+        val store = "messages"
+        val group = privateIndex.index(store, idx)!!
+        val db = readableDatabase
+        val rows = ArrayList<Row>()
+        val page = HistoryPage(after)
+        db.rawQuery(
+            "SELECT $COLS FROM rows WHERE store = ? AND idx = ? AND key > ? ORDER BY key LIMIT ${HistoryPage.LIMIT + 1}",
+            arrayOf(store, group, after.orEmpty())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(0)
+                if (!page.add(id, c.getLong(1))) return rows to page.last
+                val key = privateIndex.open(store, id, group, c.getBlob(4)).first
+                rows.add(Row(key, text(value(db, store, id, c))))
+            }
+        }
+        return rows to null
+    }
 
     private fun query(where: String, args: Array<String>, store: String): List<Row> {
         val out = ArrayList<Row>()

@@ -46,7 +46,9 @@ class ShareSheet extends StatelessWidget {
         e is RipploError && e.code == 'media_locked'
             ? t('err_media_locked')
             : e is RipploError
-            ? e.code == 'privateMediaError' ? t('privateMediaError') : e.message
+            ? e.code == 'privateMediaError'
+                  ? t('privateMediaError')
+                  : e.message
             : t('playFailed'),
       );
     }

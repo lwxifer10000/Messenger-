@@ -115,12 +115,16 @@ extension type Msg(ObsMap m) implements ObsMap {
     final items = m['smpItems'];
     return awaitingRelay && items is Map && items[chatId] == 0;
   }
+
   bool get awaitingRelay =>
       waiting && !retryPaused && total == 1 && m['smpAt'] is Map;
   // Read-only historical copies must not be retried or recalled over Messenger.
-  bool get externalCopy => m['deliveryRoute'] == 'sms' ||
-      status == 'smsUnknown' || status == 'smsSubmitted';
-  bool get waiting => !externalCopy && (status == 'failed' || status == 'out_of_range');
+  bool get externalCopy =>
+      m['deliveryRoute'] == 'sms' ||
+      status == 'smsUnknown' ||
+      status == 'smsSubmitted';
+  bool get waiting =>
+      !externalCopy && (status == 'failed' || status == 'out_of_range');
   bool get errored => m['errored'] == true;
   set errored(bool? v) => m.put('errored', v);
   bool get unsent => m['unsent'] == true;

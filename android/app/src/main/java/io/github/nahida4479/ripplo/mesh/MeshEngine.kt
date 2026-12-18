@@ -77,22 +77,31 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         multicastLock.setReferenceCounted(false)
     }
 
+    private val lockGuard = Any()
+
     private fun applyPower() {
-        if (running) holdLocks(true)
+        holdLocks(true)
     }
 
-    private fun holdLocks(hold: Boolean) {
+    private fun holdLocks(hold: Boolean) = synchronized(lockGuard) {
+        val full = hold && running && !nearbyOff && power.fullLocks()
         try {
-            if (hold && power.fullLocks()) {
-                wake.acquire()
-                wifiLock.acquire()
-                multicastLock.acquire()
-            } else {
-                if (wake.isHeld) wake.release()
-                if (wifiLock.isHeld) wifiLock.release()
-                if (multicastLock.isHeld) multicastLock.release()
-            }
-        } catch (ignored: RuntimeException) {
+            if (full) wake.acquire(WAKE_LEASE_MS)
+            else if (wake.isHeld) wake.release()
+        } catch (_: RuntimeException) {
+            Diag.w("mesh CPU lock unavailable")
+        }
+        try {
+            if (full && !wifiLock.isHeld) wifiLock.acquire()
+            else if (!full && wifiLock.isHeld) wifiLock.release()
+        } catch (_: RuntimeException) {
+            Diag.w("mesh Wi-Fi lock unavailable")
+        }
+        try {
+            if (full && !multicastLock.isHeld) multicastLock.acquire()
+            else if (!full && multicastLock.isHeld) multicastLock.release()
+        } catch (_: RuntimeException) {
+            Diag.w("mesh multicast lock unavailable")
         }
     }
 
@@ -205,6 +214,9 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         }
         val now = System.nanoTime()
         tickCount++
+        // Renew only from the existing scheduler. A stalled or stopped engine
+        // cannot keep the CPU awake indefinitely. Leave short traffic locks alone.
+        if (tickCount % 6 == 0 && power.fullLocks()) holdLocks(true)
         val stuck = ArrayList<Link>()
         synchronized(lock) {
             for (l in pending) if (now - l.born > 30L * 1000000000L) stuck.add(l)
@@ -265,8 +277,8 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     private val helloAt = HashMap<String, Long>()
 
-    private fun touchWake() {
-        if (wake.isHeld) return
+    private fun touchWake() = synchronized(lockGuard) {
+        if (!running || nearbyOff || wake.isHeld) return@synchronized
         try {
             wake.acquire(30000)
         } catch (ignored: RuntimeException) {
@@ -930,6 +942,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         private val RADIO_NODE = Packet.hex(io.github.nahida4479.ripplo.transport.lora.LoraLink.TAG)
         private const val QUIET_NANOS = 30L * 1000000000L
         private const val TICK_SECONDS = 5L
+        private const val WAKE_LEASE_MS = 90_000L
         private const val FOREGROUND_SCAN_GAP_MS = 20000L
         private const val RESCAN_GAP_MS = 8000L
         private const val FORCE_MS = 20000L

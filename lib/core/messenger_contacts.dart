@@ -65,30 +65,38 @@ mixin _Contacts on _Base {
       return;
     }
     if (m?['t'] == 'readV1') {
-      if (!fromLora && contactOf(f)?.ik == b64(r.ik)) await _acceptReads(f, m!['ids']);
+      if (!fromLora && contactOf(f)?.ik == b64(r.ik)) {
+        await _acceptReads(f, m!['ids']);
+      }
       return;
     }
-    if (m?['t']=='smpLocalCheck' || m?['t']=='smpLocalSaved') {
-      final mid=m!['id'];
-      if (fromLora || internet.radioOnly || !_msgWireId(mid) ||
-          contactOf(f)?.ik!=b64(r.ik) || !mobile._known(f)) {
+    if (m?['t'] == 'smpLocalCheck' || m?['t'] == 'smpLocalSaved') {
+      final mid = m!['id'];
+      if (fromLora ||
+          internet.radioOnly ||
+          !_msgWireId(mid) ||
+          contactOf(f)?.ik != b64(r.ik) ||
+          !mobile._known(f)) {
         return;
       }
-      if (m['t']=='smpLocalCheck') {
-        fire(mobile._localReceipt(f,mid as String,check:false));
+      if (m['t'] == 'smpLocalCheck') {
+        fire(mobile._localReceipt(f, mid as String, check: false));
       } else {
-        await mobile._acceptLocalReceipt(f,mid as String);
+        await mobile._acceptLocalReceipt(f, mid as String);
       }
       return;
     }
     if (m?['t'] == 'smpRoute') {
-      final peer=contactOf(f);
-      if (mobile.enabled && peer?.ik==b64(r.ik)) fire(mobile._pair(f,m!));
+      final peer = contactOf(f);
+      if (mobile.enabled && peer?.ik == b64(r.ik)) fire(mobile._pair(f, m!));
       return;
     }
     if (m?['t'] == 'fileOffer' || m?['t'] == 'fileStop') {
-      if (mesh.isNative && Platform.isAndroid && !fromLora && contactOf(f)?.ik==b64(r.ik)) {
-        documents.receive(f,m!);
+      if (mesh.isNative &&
+          Platform.isAndroid &&
+          !fromLora &&
+          contactOf(f)?.ik == b64(r.ik)) {
+        documents.receive(f, m!);
       }
       return;
     }
@@ -100,22 +108,33 @@ mixin _Contacts on _Base {
     final kind = m?['t'];
     final previous = contactOf(f);
     if (kind == 'savedV1') {
-      if (previous != null && previous.request == null && previous.ik == b64(r.ik)) {
-        _resolveSaved(f,m!['key']);
+      if (previous != null &&
+          previous.request == null &&
+          previous.ik == b64(r.ik)) {
+        await _resolveSaved(f, m!['key']);
       }
       return;
     }
     // Control traffic cannot resurrect a deleted contact or grant consent.
     if (kind == 'accept' || kind == 'decline') {
       if (previous?.request != 'out') return;
-      if (m!.containsKey('inviteId') && m['inviteId'] != previous!['inviteId']) return;
+      if (m!.containsKey('inviteId') &&
+          m['inviteId'] != previous!['inviteId']) {
+        return;
+      }
       if (kind == 'decline') {
         await deleteContact(f);
         return;
       }
     }
-    if (kind == 'profile' && previous == null && !tokenPending.contains(m?['tk'])) return;
-    if (previous?.request == 'out' && kind != 'invite' && kind != 'accept') return;
+    if (kind == 'profile' &&
+        previous == null &&
+        !tokenPending.contains(m?['tk'])) {
+      return;
+    }
+    if (previous?.request == 'out' && kind != 'invite' && kind != 'accept') {
+      return;
+    }
     if (previous == null) {
       final asking = m?['t'] == 'invite';
       if (asking && state.settings.hidden) return;
@@ -131,8 +150,8 @@ mixin _Contacts on _Base {
     }
     final c = contactOf(f);
     if (c == null || (previous != null && !identical(previous, c))) return;
-    if (m?['savedV1']==true && c['savedV1']!=true) {
-      c['savedV1']=true;
+    if (m?['savedV1'] == true && c['savedV1'] != true) {
+      c['savedV1'] = true;
       await persistContact(c);
     }
     final incomingId = m?['inviteId'];
@@ -156,7 +175,9 @@ mixin _Contacts on _Base {
     }
     final mc = m?['c'];
     final native = _signalKeys;
-    if (native != null && m?['kr'] is int && m?['kr'] == c['keySent'] &&
+    if (native != null &&
+        m?['kr'] is int &&
+        m?['kr'] == c['keySent'] &&
         c['keyAck'] != m?['kr']) {
       c['keyAck'] = m!['kr'];
       fire(persistContact(c));
@@ -174,7 +195,8 @@ mixin _Contacts on _Base {
             final old = checkCard(unb64(c.card!));
             final revision = ByteData.sublistView(v.bundle).getUint32(38);
             if (revision > ByteData.sublistView(old.bundle).getUint32(38) &&
-                await native.signalValidate(v.bundle) && identical(contactOf(f), c)) {
+                await native.signalValidate(v.bundle) &&
+                identical(contactOf(f), c)) {
               c.card = mc;
               c['keyStored'] = revision;
               await persistContact(c);
@@ -237,22 +259,38 @@ mixin _Contacts on _Base {
     }
     if (kind == 'accept') return;
     await onAppMessage(f, msg);
-    if (m?['savedV1']==true && identical(contactOf(f),c) && c.request==null) {
-      final mid=m!['id'];
-      final g=m['g'];
-      if (kind=='msg' && mid is String && _msgWireId(mid) &&
-          routeChat(f,m)!=null && await _hasSavedText(f,mid)) {
-        final saved = await db.get('messages','$f.$mid');
-        if (saved is! Map || saved['chatId']!=routeChat(f,m) ||
-            saved['text']!=m['text'] || saved['reaction']!=m['reaction']) { return; }
-        fire(_confirmSaved(c,'m/$mid'));
-      } else if (kind=='group' && g is String && chatOf(g)?['owner']==f &&
-          (await db.get('chats',g) as Map?)?['owner']==f) {
-        fire(_confirmSaved(c,'g/$g'));
+    if (m?['savedV1'] == true &&
+        identical(contactOf(f), c) &&
+        c.request == null) {
+      final mid = m!['id'];
+      final g = m['g'];
+      if (kind == 'msg' &&
+          mid is String &&
+          _msgWireId(mid) &&
+          routeChat(f, m) != null &&
+          await _hasSavedText(f, mid)) {
+        final saved = await db.get('messages', '$f.$mid');
+        if (saved is! Map ||
+            saved['chatId'] != routeChat(f, m) ||
+            saved['text'] != m['text'] ||
+            saved['reaction'] != m['reaction']) {
+          return;
+        }
+        fire(_confirmSaved(c, 'm/$mid'));
+      } else if (kind == 'group' &&
+          g is String &&
+          chatOf(g)?['owner'] == f &&
+          (await db.get('chats', g) as Map?)?['owner'] == f) {
+        fire(_confirmSaved(c, 'g/$g'));
       }
     }
-    if (!fromLora && pinned != null && m?['t'] == 'msg' && m?['pq1'] == true &&
-        _msgWireId(m?['id']) && m?['text'] is String && routeChat(f, m!) != null) {
+    if (!fromLora &&
+        pinned != null &&
+        m?['t'] == 'msg' &&
+        m?['pq1'] == true &&
+        _msgWireId(m?['id']) &&
+        m?['text'] is String &&
+        routeChat(f, m!) != null) {
       fire(_upgrade(c, 'hint', Uint8List(0)));
     }
   }
@@ -464,17 +502,22 @@ mixin _Contacts on _Base {
     if (!identical(contactOf(c.id), c) || c.request != 'out') return null;
     final job = Object();
     _inviteJobs[c.id] = job;
-    bool active() => identical(_inviteJobs[target.id], job) &&
-        identical(contactOf(target.id), target) && target.request == 'out';
+    bool active() =>
+        identical(_inviteJobs[target.id], job) &&
+        identical(contactOf(target.id), target) &&
+        target.request == 'out';
     target.inviteFailed = false;
-    target['invitedAt']=now();
+    target['invitedAt'] = now();
     _expireInvite(target);
     target['inviteId'] ??= hex(random(16));
     await persistContact(target);
     fire(() async {
       try {
         if (!active()) return;
-        final packet = await buildPacket(target, {'t': 'invite', 'inviteId': target['inviteId']});
+        final packet = await buildPacket(target, {
+          't': 'invite',
+          'inviteId': target['inviteId'],
+        });
         if (!active() || (await transmit(packet)).ok) return;
       } catch (e) {
         diagLog('invitation send failed ${e.runtimeType}');
@@ -490,8 +533,12 @@ mixin _Contacts on _Base {
   void _resumeAcceptance(Contact c) {
     final id = c.id;
     final session = _delivery;
-    bool current() => !session.closed && identical(session, _delivery) &&
-        identical(contactOf(id), c) && c.request == null && c['acceptUntil'] is int;
+    bool current() =>
+        !session.closed &&
+        identical(session, _delivery) &&
+        identical(contactOf(id), c) &&
+        c.request == null &&
+        c['acceptUntil'] is int;
     if (!current() || !_acceptSending.add(id)) return;
     _acceptTimers.remove(id)?.cancel();
     fire(() async {
@@ -499,7 +546,10 @@ mixin _Contacts on _Base {
       var delivered = false;
       try {
         if ((c['acceptUntil'] as int) > now()) {
-          final packet = await buildPacket(c, {'t':'accept', if (reply is String) 'inviteId': reply});
+          final packet = await buildPacket(c, {
+            't': 'accept',
+            if (reply is String) 'inviteId': reply,
+          });
           if (current()) delivered = (await transmit(packet)).ok;
         }
       } catch (e) {
@@ -508,7 +558,8 @@ mixin _Contacts on _Base {
         _acceptSending.remove(id);
       }
       if (!current()) return;
-      if ((delivered && reply == c['replyInviteId']) || (c['acceptUntil'] as int) <= now()) {
+      if ((delivered && reply == c['replyInviteId']) ||
+          (c['acceptUntil'] as int) <= now()) {
         c.remove('acceptUntil');
         c.remove('replyInviteId');
         await persistContact(c);
@@ -536,13 +587,16 @@ mixin _Contacts on _Base {
     final c = contactOf(id);
     if (c == null || c.request != 'in') return;
     final pkt = await buildPacket(c, {
-      't': 'decline', if (c['replyInviteId'] is String) 'inviteId': c['replyInviteId'],
+      't': 'decline',
+      if (c['replyInviteId'] is String) 'inviteId': c['replyInviteId'],
     }, true);
     if (!identical(contactOf(id), c) || c.request != 'in') return;
     await deleteContact(id);
     fire(() async {
-      final session=_delivery;
-      if (!(await transmit(pkt)).ok && !session.closed) _retryDecline(id,pkt,20);
+      final session = _delivery;
+      if (!(await transmit(pkt)).ok && !session.closed) {
+        _retryDecline(id, pkt, 20);
+      }
     }());
   }
 
@@ -569,7 +623,9 @@ mixin _Contacts on _Base {
       'hello' || 'bye' || 'bridge' || 'challenge' || 'proof' => t,
       _ => 'other',
     };
-    diagLog('app in ${cut(from, 0, 8)} $kind${nb == null ? ' (no neighbor)' : ''}');
+    diagLog(
+      'app in ${cut(from, 0, 8)} $kind${nb == null ? ' (no neighbor)' : ''}',
+    );
     if (t == 'bridge') {
       bridges.add(from);
       if (nb != null) nb['bridge'] = true;
@@ -735,13 +791,17 @@ mixin _Contacts on _Base {
     final existing = running[id];
     if (existing != null) return existing;
     late final Future<bool> job;
-    job = _verifyJob(id).catchError((Object e) {
-      diagLog('nearby proof failed ${e.runtimeType}');
-      if (identical(running[id], job)) contactOf(id)?.verifyState = 'failed';
-      return false;
-    }).whenComplete(() {
-      if (identical(running[id], job)) running.remove(id);
-    });
+    job = _verifyJob(id)
+        .catchError((Object e) {
+          diagLog('nearby proof failed ${e.runtimeType}');
+          if (identical(running[id], job)) {
+            contactOf(id)?.verifyState = 'failed';
+          }
+          return false;
+        })
+        .whenComplete(() {
+          if (identical(running[id], job)) running.remove(id);
+        });
     running[id] = job;
     return job;
   }

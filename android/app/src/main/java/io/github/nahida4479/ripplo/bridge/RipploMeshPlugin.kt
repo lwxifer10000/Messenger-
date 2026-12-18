@@ -1400,7 +1400,16 @@ class RipploMeshPlugin :
     }
 
     private fun dbByIdx(call: Call) {
-        run(storeExec, call) { rowsResult(db().byIdx(need(call, "store"), need(call, "idx"))) }
+        run(storeExec, call) {
+            val store = need(call, "store")
+            val idx = need(call, "idx")
+            if (store == "messages" && call.getBoolean("paged", false)) {
+                val (rows, next) = db().messagePage(idx, call.getString("after"))
+                rowsResult(rows).apply { if (next != null) put("next", next) }
+            } else {
+                rowsResult(db().byIdx(store, idx))
+            }
+        }
     }
 
     private fun dbCount(call: Call) {

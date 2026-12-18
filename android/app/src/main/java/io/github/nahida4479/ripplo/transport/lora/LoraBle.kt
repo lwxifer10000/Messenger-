@@ -61,6 +61,9 @@ internal object LoraBle {
         private var fromRadio: BluetoothGattCharacteristic? = null
 
         fun open() {
+            if (ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                throw IOException("bluetooth permission missing")
+            }
             val end = android.os.SystemClock.elapsedRealtime() + 20000L
             val mgr = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
             val dev = mgr.adapter?.getRemoteDevice(address) ?: throw IOException("bluetooth off")
@@ -119,8 +122,7 @@ internal object LoraBle {
             synchronized(lock) {
                 while (true) {
                     if (android.os.SystemClock.elapsedRealtime() >= end) throw IOException("gatt timeout")
-                    val request = operations.begin(op)
-                    if (!start()) throw IOException("gatt busy")
+                    val request = operations.start(op, start)
                     val status = operations.await(request, end - android.os.SystemClock.elapsedRealtime())
                     if (status == BluetoothGatt.GATT_SUCCESS) return request.bytes
                     if ((status == 5 || status == 15) && end - android.os.SystemClock.elapsedRealtime() > 500) {
@@ -146,6 +148,9 @@ internal object LoraBle {
         private fun drain() {
             try {
                 while (!closed.get()) {
+                    if (ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                        throw IOException("bluetooth permission missing")
+                    }
                     val fr = fromRadio ?: return
                     val g = gatt ?: return
                     val d = run(Op.READ, android.os.SystemClock.elapsedRealtime() + 5000L) {
@@ -165,6 +170,9 @@ internal object LoraBle {
         }
 
         override fun write(message: ByteArray) {
+            if (ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                throw IOException("bluetooth permission missing")
+            }
             val c = toRadio
             val g = gatt
             if (closed.get() || c == null || g == null) throw IOException("closed")
@@ -183,11 +191,17 @@ internal object LoraBle {
             operations.close()
             try {
                 gatt?.disconnect()
-            } catch (ignored: Exception) {
+            } catch (_: SecurityException) {
+                Diag.w("radio BLE permission revoked during disconnect")
+            } catch (e: Exception) {
+                Diag.w("radio BLE disconnect failed: " + e.javaClass.simpleName)
             }
             try {
                 gatt?.close()
-            } catch (ignored: Exception) {
+            } catch (_: SecurityException) {
+                Diag.w("radio BLE permission revoked during close")
+            } catch (e: Exception) {
+                Diag.w("radio BLE close failed: " + e.javaClass.simpleName)
             }
             worker.shutdownNow()
         }

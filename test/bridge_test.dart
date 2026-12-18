@@ -21,7 +21,8 @@ void respond(Object? Function(MethodCall) h) => handler = h;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final bridge = MeshBridge();
   final bytes = Uint8List.fromList([1, 2, 250, 255]);
   final enc = b64(bytes);
@@ -34,35 +35,42 @@ void main() {
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-  Map<String, dynamic> args() => Map<String, dynamic>.from(calls.single.arguments as Map);
+  Map<String, dynamic> args() =>
+      Map<String, dynamic>.from(calls.single.arguments as Map);
 
-  test('Signal invitation and session methods keep the two key bundles distinct', () async {
-    final second = Uint8List.fromList([7, 8]);
-    respond((c) => {'card': enc, 'single': b64(second)});
-    final pair = await bridge.signalInvite(bytes);
-    expect(pair.card, bytes);
-    expect(pair.single, second);
-    expect(calls.last.method, 'signalInvite');
-    respond((c) => {'tag': 'peer'});
-    expect(await bridge.signalAccept(bytes, second), 'peer');
-    expect(calls.last.arguments, {'card': enc, 'single': b64(second)});
-    respond((c) => {'ok': c.method == 'signalValidate'});
-    expect(await bridge.signalProtected(bytes), isFalse);
-    expect(await bridge.signalValidate(bytes), isTrue);
-  });
+  test(
+    'Signal invitation and session methods keep the two key bundles distinct',
+    () async {
+      final second = Uint8List.fromList([7, 8]);
+      respond((c) => {'card': enc, 'single': b64(second)});
+      final pair = await bridge.signalInvite(bytes);
+      expect(pair.card, bytes);
+      expect(pair.single, second);
+      expect(calls.last.method, 'signalInvite');
+      respond((c) => {'tag': 'peer'});
+      expect(await bridge.signalAccept(bytes, second), 'peer');
+      expect(calls.last.arguments, {'card': enc, 'single': b64(second)});
+      respond((c) => {'ok': c.method == 'signalValidate'});
+      expect(await bridge.signalProtected(bytes), isFalse);
+      expect(await bridge.signalValidate(bytes), isTrue);
+    },
+  );
 
-  test('session upgrade passes only authenticated peer and binary control', () async {
-    respond((c) => {'step': 'request', 'data': enc});
-    final reply = await bridge.signalUpgrade(bytes, 'hint', Uint8List(0));
-    expect(calls.single.method, 'signalUpgrade');
-    expect(args(), {'ik': enc, 'step': 'hint', 'data': ''});
-    expect(reply?.data, bytes);
-    expect(reply?.step, 'request');
-    respond((c) => <String, Object?>{});
-    expect(await bridge.signalUpgrade(bytes, 'offer', bytes), isNull);
-    respond((c) => {'ok': c.method == 'signalSingle'});
-    expect(await bridge.signalSingle(bytes), isTrue);
-  });
+  test(
+    'session upgrade passes only authenticated peer and binary control',
+    () async {
+      respond((c) => {'step': 'request', 'data': enc});
+      final reply = await bridge.signalUpgrade(bytes, 'hint', Uint8List(0));
+      expect(calls.single.method, 'signalUpgrade');
+      expect(args(), {'ik': enc, 'step': 'hint', 'data': ''});
+      expect(reply?.data, bytes);
+      expect(reply?.step, 'request');
+      respond((c) => <String, Object?>{});
+      expect(await bridge.signalUpgrade(bytes, 'offer', bytes), isNull);
+      respond((c) => {'ok': c.method == 'signalSingle'});
+      expect(await bridge.signalSingle(bytes), isTrue);
+    },
+  );
 
   test('flags', () {
     expect(bridge.isNative, isTrue);
@@ -99,7 +107,12 @@ void main() {
     respond((c) => {'mac': enc});
     final other = Uint8List.fromList([9]);
     expect(await bridge.signalProof(bytes, other, other, bytes), bytes);
-    expect(args(), {'ik': enc, 'n': b64(other), 'challengerTag': b64(other), 'proverTag': enc});
+    expect(args(), {
+      'ik': enc,
+      'n': b64(other),
+      'challengerTag': b64(other),
+      'proverTag': enc,
+    });
 
     calls.clear();
     respond((c) => {'digits': '123'});
@@ -117,7 +130,12 @@ void main() {
     respond((c) => {'nodeTag': 'n1'});
     expect(await bridge.start(bytes), 'n1');
     expect(calls.single.method, 'start');
-    expect(args(), {'selfTag': enc, 'background': true, 'nearbyOff': false, 'directMesh': false});
+    expect(args(), {
+      'selfTag': enc,
+      'background': true,
+      'nearbyOff': false,
+      'directMesh': false,
+    });
 
     calls.clear();
     respond((c) => {'neighbors': 3});
@@ -131,13 +149,29 @@ void main() {
     expect(args(), {'node': 'ff', 'payload': enc});
 
     calls.clear();
-    respond((c) => {'neighbors': [{'node': 'a', 'kbps': 5}]});
-    expect(await bridge.getNeighbors(), [{'node': 'a', 'kbps': 5}]);
+    respond(
+      (c) => {
+        'neighbors': [
+          {'node': 'a', 'kbps': 5},
+        ],
+      },
+    );
+    expect(await bridge.getNeighbors(), [
+      {'node': 'a', 'kbps': 5},
+    ]);
     expect(calls.single.method, 'getNeighbors');
 
     calls.clear();
-    respond((c) => {'transports': [{'name': 'ble'}]});
-    expect(await bridge.getTransports(), [{'name': 'ble'}]);
+    respond(
+      (c) => {
+        'transports': [
+          {'name': 'ble'},
+        ],
+      },
+    );
+    expect(await bridge.getTransports(), [
+      {'name': 'ble'},
+    ]);
     expect(calls.single.method, 'getTransports');
   });
 
@@ -148,12 +182,16 @@ void main() {
   });
 
   test('drainInbox maps packets and opened', () async {
-    respond((c) => {
-          'packets': [
-            {'packet': enc, 'from': 'x'},
-            {'opened': {'a': 1}},
-          ]
-        });
+    respond(
+      (c) => {
+        'packets': [
+          {'packet': enc, 'from': 'x'},
+          {
+            'opened': {'a': 1},
+          },
+        ],
+      },
+    );
     final r = await bridge.drainInbox();
     expect(calls.single.method, 'drainInbox');
     final p = r[0] as InboxPacket;
@@ -197,13 +235,21 @@ void main() {
     expect(await bridge.getBleCaps(), (coded: true, extended: false));
     respond((c) => {'locked': true});
     expect(await bridge.isLocked(), isTrue);
-    respond((c) => {'open': {'chatId': 'c'}});
+    respond(
+      (c) => {
+        'open': {'chatId': 'c'},
+      },
+    );
     expect(await bridge.takeOpen(), {'chatId': 'c'});
     respond((c) => {});
     expect(await bridge.takeOpen(), isNull);
     respond((c) => {'play': true});
     expect(await bridge.fromPlay(), isTrue);
-    respond((c) => {'share': {'kind': 'text', 'text': 't'}});
+    respond(
+      (c) => {
+        'share': {'kind': 'text', 'text': 't'},
+      },
+    );
     expect(await bridge.takeShare(), {'kind': 'text', 'text': 't'});
     respond((c) => null);
     await bridge.devDisconnect('n', 'm');
@@ -229,7 +275,10 @@ void main() {
 
   test('other errors from the three unguarded methods propagate', () async {
     respond((c) => PlatformException(code: 'boom', message: 'bad'));
-    await expectLater(bridge.startRing(), throwsA(isA<MeshError>().having((e) => e.code, 'code', 'boom')));
+    await expectLater(
+      bridge.startRing(),
+      throwsA(isA<MeshError>().having((e) => e.code, 'code', 'boom')),
+    );
     await expectLater(bridge.requestFullScreen(), throwsA(isA<MeshError>()));
     await expectLater(bridge.setAutoUpdate(false), throwsA(isA<MeshError>()));
   });
@@ -253,7 +302,11 @@ void main() {
       'backupDisable',
     ]);
     expect(Map.from(calls[2].arguments as Map), {'enabled': true});
-    expect(Map.from(calls[4].arguments as Map), {'url': 'https://x', 'sha256': 'ab', 'prompt': true});
+    expect(Map.from(calls[4].arguments as Map), {
+      'url': 'https://x',
+      'sha256': 'ab',
+      'prompt': true,
+    });
     expect(Map.from(calls[5].arguments as Map), {'on': true});
   });
 
@@ -267,17 +320,30 @@ void main() {
     respond((c) => {'sha256': null});
     expect(await bridge.selfHash(), isNull);
     respond((c) => {'bluetooth': 'granted', 'wifi': 'prompt'});
-    expect(await bridge.checkPermissions(), {'bluetooth': 'granted', 'wifi': 'prompt'});
-    expect(await bridge.requestPermissions(), {'bluetooth': 'granted', 'wifi': 'prompt'});
+    expect(await bridge.checkPermissions(), {
+      'bluetooth': 'granted',
+      'wifi': 'prompt',
+    });
+    expect(await bridge.requestPermissions(), {
+      'bluetooth': 'granted',
+      'wifi': 'prompt',
+    });
     respond((c) => {'biometric': true, 'deviceCredential': false});
-    expect(await bridge.authAvailable(), (biometric: true, deviceCredential: false));
+    expect(await bridge.authAvailable(), (
+      biometric: true,
+      deviceCredential: false,
+    ));
     respond((c) => {'ok': true});
     expect(await bridge.authenticate('why'), isTrue);
     expect(Map.from(calls.last.arguments as Map), {'reason': 'why'});
     respond((c) => null);
     await bridge.notify('t', 'b', 'chat');
     expect(calls.last.method, 'notify');
-    expect(Map.from(calls.last.arguments as Map), {'title': 't', 'body': 'b', 'chatId': 'chat'});
+    expect(Map.from(calls.last.arguments as Map), {
+      'title': 't',
+      'body': 'b',
+      'chatId': 'chat',
+    });
     await bridge.notify('t', 'b', null);
     expect(Map.from(calls.last.arguments as Map), {'title': 't', 'body': 'b'});
   });
@@ -286,9 +352,18 @@ void main() {
     respond((c) => null);
     await bridge.dbPut('s', 'k', 'i', bytes);
     expect(calls.last.method, 'dbPut');
-    expect(Map.from(calls.last.arguments as Map), {'store': 's', 'key': 'k', 'idx': 'i', 'value': enc});
+    expect(Map.from(calls.last.arguments as Map), {
+      'store': 's',
+      'key': 'k',
+      'idx': 'i',
+      'value': enc,
+    });
     await bridge.dbPut('s', 'k', null, bytes);
-    expect(Map.from(calls.last.arguments as Map), {'store': 's', 'key': 'k', 'value': enc});
+    expect(Map.from(calls.last.arguments as Map), {
+      'store': 's',
+      'key': 'k',
+      'value': enc,
+    });
     await bridge.dbDel('s', 'k');
     expect(calls.last.method, 'dbDel');
     expect(Map.from(calls.last.arguments as Map), {'store': 's', 'key': 'k'});
@@ -302,15 +377,31 @@ void main() {
       respond((c) => {'found': present});
       expect(await bridge.dbHas('blobs', 'photo'), present);
       expect(calls.last.method, 'dbHas');
-      expect(Map.from(calls.last.arguments as Map), {'store': 'blobs', 'key': 'photo'});
+      expect(Map.from(calls.last.arguments as Map), {
+        'store': 'blobs',
+        'key': 'photo',
+      });
     }
-    respond((c) => {'keys': ['a', 'b']});
+    respond(
+      (c) => {
+        'keys': ['a', 'b'],
+      },
+    );
     expect(await bridge.dbKeys('s', prefix: 'p'), ['a', 'b']);
-    expect(Map.from(calls.last.arguments as Map), {'store': 's', 'prefix': 'p'});
+    expect(Map.from(calls.last.arguments as Map), {
+      'store': 's',
+      'prefix': 'p',
+    });
     await bridge.dbKeys('s');
     expect(Map.from(calls.last.arguments as Map), {'store': 's'});
 
-    respond((c) => {'rows': [{'key': 'a', 'value': enc}]});
+    respond(
+      (c) => {
+        'rows': [
+          {'key': 'a', 'value': enc},
+        ],
+      },
+    );
     var all = await bridge.dbAll('s');
     expect(all.single.$1, 'a');
     expect(all.single.$2, bytes);
@@ -324,7 +415,11 @@ void main() {
 
   test('backup methods', () async {
     respond((c) => {'enabled': true, 'lastAt': 1, 'folder': null});
-    expect(await bridge.backupStatus(), {'enabled': true, 'lastAt': 1, 'folder': null});
+    expect(await bridge.backupStatus(), {
+      'enabled': true,
+      'lastAt': 1,
+      'folder': null,
+    });
     respond((c) => {});
     await bridge.secureRecovery(true);
     expect(calls.last.method, 'secureRecovery');
@@ -338,21 +433,36 @@ void main() {
     respond((c) => {'folder': 'f'});
     expect(await bridge.backupChooseFolder(), 'f');
     respond((c) => {'ok': true, 'name': 'n', 'size': 3});
-    expect(await bridge.backupCreate('now', {'a': 1}), {'ok': true, 'name': 'n', 'size': 3});
+    expect(await bridge.backupCreate('now', {'a': 1}), {
+      'ok': true,
+      'name': 'n',
+      'size': 3,
+    });
     expect(calls.last.method, 'backupCreate');
-    expect(Map.from(calls.last.arguments as Map), {'mode': 'now', 'meta': {'a': 1}});
+    expect(Map.from(calls.last.arguments as Map), {
+      'mode': 'now',
+      'meta': {'a': 1},
+    });
     respond((c) => {'meta': {}});
     expect(await bridge.backupRestore('code'), {'meta': {}});
     expect(Map.from(calls.last.arguments as Map), {'code': 'code'});
   });
 
   test('errors become MeshError with details', () async {
-    respond((c) => PlatformException(code: 'untrusted_identity', message: 'm', details: {'tag': 'ab'}));
+    respond(
+      (c) => PlatformException(
+        code: 'untrusted_identity',
+        message: 'm',
+        details: {'tag': 'ab'},
+      ),
+    );
     await expectLater(
       bridge.signalSeal('ab', bytes),
-      throwsA(isA<MeshError>()
-          .having((e) => e.code, 'code', 'untrusted_identity')
-          .having((e) => e.data, 'data', {'tag': 'ab'})),
+      throwsA(
+        isA<MeshError>()
+            .having((e) => e.code, 'code', 'untrusted_identity')
+            .having((e) => e.data, 'data', {'tag': 'ab'}),
+      ),
     );
   });
 
@@ -367,15 +477,29 @@ void main() {
     final off = bridge.on('packet', got.add);
     bridge.on('neighbor', neighbors.add);
     await Future<void>.delayed(Duration.zero);
-    sink.success({'event': 'packet', 'data': {'packet': enc, 'from': 'x'}});
-    sink.success({'event': 'neighbor', 'data': {'node': 'n', 'up': true, 'medium': 'ble', 'kbps': 5.5}});
+    sink.success({
+      'event': 'packet',
+      'data': {'packet': enc, 'from': 'x'},
+    });
+    sink.success({
+      'event': 'neighbor',
+      'data': {'node': 'n', 'up': true, 'medium': 'ble', 'kbps': 5.5},
+    });
     sink.success({'event': 'open', 'data': {}});
     await Future<void>.delayed(Duration.zero);
     expect(got.single['packet'], bytes);
     expect(got.single['from'], 'x');
-    expect(neighbors.single, {'node': 'n', 'up': true, 'medium': 'ble', 'kbps': 5.5});
+    expect(neighbors.single, {
+      'node': 'n',
+      'up': true,
+      'medium': 'ble',
+      'kbps': 5.5,
+    });
     off();
-    sink.success({'event': 'packet', 'data': {'packet': enc, 'from': 'y'}});
+    sink.success({
+      'event': 'packet',
+      'data': {'packet': enc, 'from': 'y'},
+    });
     await Future<void>.delayed(Duration.zero);
     expect(got.length, 1);
   });

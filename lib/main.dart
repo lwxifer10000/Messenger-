@@ -27,7 +27,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Render the permission gate without serializing disk cleanup and the
   // audio library load. Wait for both before allowing any new media writes.
-  final warmup = Future.wait<Object?>([wipeMediaCache(coldStart: true), prepareAudio()]);
+  final warmup = Future.wait<Object?>([
+    wipeMediaCache(coldStart: true),
+    prepareAudio(),
+  ]);
   final prefs = await Prefs.load();
   final theme = await ThemeController.load(prefs);
   theme.attach();
@@ -50,7 +53,10 @@ Future<void> main() async {
         state.call == null &&
         !ui.hasSheet,
     hidePreview: () =>
-        state.settings.privateAlerts || state.settings.appLock || lock.locked || state.lockedCall,
+        state.settings.privateAlerts ||
+        state.settings.appLock ||
+        lock.locked ||
+        state.lockedCall,
   );
   api.notifySink = notifications.notifier;
   router.addListener(() => notifications.setOpenChat(router.chatId));

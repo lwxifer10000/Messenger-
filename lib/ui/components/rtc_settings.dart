@@ -30,7 +30,12 @@ Future<void> showRtcSettings(
 }
 
 class RtcSettings extends StatefulWidget {
-  const RtcSettings({super.key, required this.initial, required this.apply, this.requireRelay = false});
+  const RtcSettings({
+    super.key,
+    required this.initial,
+    required this.apply,
+    this.requireRelay = false,
+  });
   final bool requireRelay;
   final RtcOptions? initial;
   final Future<void> Function(RtcOptions?) apply;
@@ -43,7 +48,8 @@ class _RtcSettingsState extends State<RtcSettings> {
   late final host = TextEditingController(text: widget.initial?.address);
   late final user = TextEditingController(text: widget.initial?.user);
   late final password = TextEditingController(text: widget.initial?.password);
-  late bool turn = widget.requireRelay || (widget.initial?.server.isNotEmpty ?? false);
+  late bool turn =
+      widget.requireRelay || (widget.initial?.server.isNotEmpty ?? false);
   late bool relayOnly = widget.initial?.server.isNotEmpty == true
       ? widget.initial!.relayOnly
       : true;
@@ -97,13 +103,13 @@ class _RtcSettingsState extends State<RtcSettings> {
       throw const FormatException('TURN');
     }
     return RtcOptions.turn(
-    host.text.trim(),
-    user.text.trim(),
-    password.text,
-    wifiHandover: wifiHandover,
-    stun: stun,
-    relayOnly: relayOnly,
-  );
+      host.text.trim(),
+      user.text.trim(),
+      password.text,
+      wifiHandover: wifiHandover,
+      stun: stun,
+      relayOnly: relayOnly,
+    );
   }
 
   Future<void> checkRelay() async {
@@ -289,7 +295,9 @@ class _RtcSettingsState extends State<RtcSettings> {
                 trailing: RSwitch(
                   label: t('rtcTurn'),
                   value: relayOnly,
-                  onChanged: busy || widget.requireRelay ? null : (v) => setState(() => relayOnly = v),
+                  onChanged: busy || widget.requireRelay
+                      ? null
+                      : (v) => setState(() => relayOnly = v),
                 ),
               ),
               Padding(

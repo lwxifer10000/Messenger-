@@ -1,9 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Messenger</string>
-    <string name="title_activity_main">Messenger</string>
-    <string name="package_name">io.github.nahida4479.ripplo</string>
-    <string name="custom_url_scheme">io.github.nahida4479.ripplo</string>
+    <string name="app_name" translatable="false">Messenger</string>
+    <string name="title_activity_main" translatable="false">Messenger</string>
+    <string name="package_name" translatable="false">io.github.nahida4479.ripplo</string>
+    <string name="custom_url_scheme" translatable="false">io.github.nahida4479.ripplo</string>
     <string name="channel_relay">Mesh relay</string>
     <string name="channel_messages">Messages</string>
     <string name="channel_updates">Updates</string>

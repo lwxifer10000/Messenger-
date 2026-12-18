@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'core_contacts_test.dart' hide main;
@@ -231,5 +232,62 @@ void main() {
     final m = await b.core.sendText(g.id, 'after restart');
     await waitFor(() => m.status == 'delivered', 5000);
     expect(a.state.msgs(g.id)?.single.text, 'after restart');
+  });
+  test('late saved ACK reconciles outbox after local timeout', () async {
+    final (a, b) = await pair();
+    final block = Completer<void>();
+    b.mesh.sendHook = (p, orig) async {
+      await block.future;
+      return orig(p);
+    };
+    final sent = await a.core.sendText(b.id, 'slow receipt');
+    await waitFor(() => b.core.chatOf(a.id)?.unread == 1);
+    await waitFor(() => sent.status == 'out_of_range', 5000);
+    expect(a.state.outbox.containsKey(sent.id), isTrue);
+    block.complete();
+    await pause(350);
+    expect(sent.status, 'delivered');
+    expect(sent['readByPeer'], isNot(true));
+    expect(a.state.outbox.containsKey(sent.id), isFalse);
+    expect(await a.core.db.isQueued(sent.id), isFalse);
+    expect(b.state.msgs(a.id)!.length, 1);
+  });
+
+  test('an unredeemed stranger gets no automatic saved receipt', () async {
+    final a = await user('Sender'), b = await user('Receiver');
+    addTearDown(a.core.close);
+    addTearDown(b.core.close);
+    await burn(b);
+    final replies = <String>[];
+    b.mesh.sealHook = (tag, bytes, orig) {
+      final obj = jsonDecode(utf8.decode(bytes));
+      if (obj['t'] == 'savedV1') replies.add(obj['key'] as String);
+      return orig(tag, bytes);
+    };
+    await a.core.addContactFromLink(b.link);
+    final m = await a.core.sendText(b.id, 'first');
+    await waitFor(() => b.state.msgs(a.id)?.isNotEmpty == true);
+    await pause(120);
+    expect(b.contact(a.id)!.addedVia, 'incoming');
+    expect(replies, isNot(contains('m/${m.id}')));
+  });
+
+  test('receipt from another paired peer never drains the outbox', () async {
+    final (a, b) = await pair();
+    final c = await user('Other');
+    addTearDown(c.core.close);
+    await a.core.invite(personOf(c));
+    await waitFor(() => c.contact(a.id)?.request == 'in');
+    await c.core.acceptRequest(a.id);
+    await waitFor(() => a.core.chatOf(c.id) != null);
+    b.mesh.offline = true;
+    final m = await a.core.sendText(b.id, 'private');
+    await waitFor(() => m.waiting);
+    await a.core.handleOpened(
+      record(c, {'t': 'savedV1', 'key': 'm/${m.id}'}, false),
+    );
+    expect(a.state.outbox.containsKey(m.id), isTrue);
+    expect(m.delivered, 0);
+    expect(m.undelivered, [b.id]);
   });
 }

@@ -1,6 +1,6 @@
 // Regenerate with flutter test tool/preview_webrtc_test.dart.
 // Real Flutter call overlay with two simulated video frames and FPS samples.
-import 'dart:io';
+import 'preview_output.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
@@ -102,8 +102,8 @@ void main() {
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
         final im = await boundary.toImage(pixelRatio: 1.5);
         final data = await im.toByteData(format: ui.ImageByteFormat.png);
-        File(
-          'docs/webrtc-0.66.68-$name.png',
+        previewOutput(
+          'webrtc-0.66.68-$name.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         im.dispose();
       });

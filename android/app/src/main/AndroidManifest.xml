@@ -121,7 +121,10 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-        <service android:name="com.google.android.gms.metadata.ModuleDependencies" tools:node="remove" />
+        <!-- Removal marker for image_picker_android. This class must be absent
+             from the merged application, as checked by check_no_telephony.py. -->
+        <service android:name="com.google.android.gms.metadata.ModuleDependencies"
+            tools:node="remove" tools:ignore="MissingClass" />
     </application>
 
     <queries>

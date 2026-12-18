@@ -23,6 +23,22 @@ internal class RadioGatt {
         return Request(op).also { pending = it }
     }
 
+    // Register before calling Android, which can complete synchronously.
+    // A failed start must never leave a phantom operation in pending.
+    fun start(op: Op, send: () -> Boolean): Request {
+        val request = begin(op)
+        try {
+            if (!send()) throw IOException("gatt busy")
+        } catch (e: SecurityException) {
+            close()
+            throw IOException("bluetooth permission revoked", e)
+        } catch (e: Exception) {
+            close()
+            throw e
+        }
+        return request
+    }
+
     @Synchronized fun finish(op: Op, status: Int, bytes: ByteArray? = null) {
         val request = pending ?: return
         if (op != request.op) return

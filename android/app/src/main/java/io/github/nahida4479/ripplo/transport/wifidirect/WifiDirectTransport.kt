@@ -115,16 +115,25 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
         Handler(Looper.getMainLooper()).postDelayed(r, 400)
     }
 
+    private fun permissionLost() {
+        setting = false
+        Diag.stage("wifi-direct", "", "failed", "Wi-Fi Direct permission revoked")
+    }
+
     private fun setup(n: Int = 0) {
         val m = manager ?: return
         val ch = channel ?: return
-        if (!localAdded) {
-            m.addLocalService(ch, localService, setupListener("add local service", n) { localAdded = true })
-        } else if (!requestAdded) {
-            m.addServiceRequest(ch, request, setupListener("add service request", n) { requestAdded = true })
-        } else {
-            setting = false
-            discoverNow()
+        try {
+            if (!localAdded) {
+                m.addLocalService(ch, localService, setupListener("add local service", n) { localAdded = true })
+            } else if (!requestAdded) {
+                m.addServiceRequest(ch, request, setupListener("add service request", n) { requestAdded = true })
+            } else {
+                setting = false
+                discoverNow()
+            }
+        } catch (_: SecurityException) {
+            permissionLost()
         }
     }
 
@@ -153,51 +162,58 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
     private fun discoverServices() {
         val m = manager ?: return
         val ch = channel ?: return
-        m.discoverServices(ch, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                svcRetries = 0
-                Diag.stage("wifi-direct", "", "started", "service discovery running")
-            }
-
-            override fun onFailure(reason: Int) {
-                Diag.stage("wifi-direct", "", "failed", "service discovery reason=$reason" + reasonText(reason))
-                if (reason == 3 && ++svcRetries <= 4 && !setting) {
-                    requestAdded = false
-                    setting = true
-                    m.clearServiceRequests(ch, object : WifiP2pManager.ActionListener {
-                        override fun onSuccess() = setup()
-                        override fun onFailure(reason: Int) = setup()
-                    })
+        try {
+            m.discoverServices(ch, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    svcRetries = 0
+                    Diag.stage("wifi-direct", "", "started", "service discovery running")
                 }
-            }
-        })
+
+                override fun onFailure(reason: Int) {
+                    Diag.stage("wifi-direct", "", "failed", "service discovery reason=$reason" + reasonText(reason))
+                    if (reason == 3 && ++svcRetries <= 4 && !setting) {
+                        requestAdded = false
+                        setting = true
+                        m.clearServiceRequests(ch, object : WifiP2pManager.ActionListener {
+                            override fun onSuccess() = setup()
+                            override fun onFailure(reason: Int) = setup()
+                        })
+                    }
+                }
+            })
+        } catch (_: SecurityException) {
+            permissionLost()
+        }
     }
 
-    @SuppressLint("MissingPermission")
     private fun discoverNow() {
         val m = manager ?: return
         val ch = channel ?: return
         discovery.mark(SystemClock.elapsedRealtime())
-        m.discoverPeers(ch, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                busyRetries = 0
-                log("discover ok")
-                Diag.stage("wifi-direct", "", "started", "discovery running")
-                step { discoverServices() }
-            }
-
-            override fun onFailure(reason: Int) {
-                log("discover failed reason=$reason")
-                Diag.stage("wifi-direct", "", "failed", "discovery reason=$reason" + reasonText(reason))
-                if (reason == WifiP2pManager.BUSY && ++busyRetries <= 5) {
-                    try {
-                        m.stopPeerDiscovery(ch, null)
-                    } catch (ignored: Exception) {
-                    }
-                    Handler(Looper.getMainLooper()).postDelayed({ discoverNow() }, 3000L * busyRetries)
+        try {
+            m.discoverPeers(ch, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    busyRetries = 0
+                    log("discover ok")
+                    Diag.stage("wifi-direct", "", "started", "discovery running")
+                    step { discoverServices() }
                 }
-            }
-        })
+
+                override fun onFailure(reason: Int) {
+                    log("discover failed reason=$reason")
+                    Diag.stage("wifi-direct", "", "failed", "discovery reason=$reason" + reasonText(reason))
+                    if (reason == WifiP2pManager.BUSY && ++busyRetries <= 5) {
+                        try {
+                            m.stopPeerDiscovery(ch, null)
+                        } catch (ignored: Exception) {
+                        }
+                        Handler(Looper.getMainLooper()).postDelayed({ discoverNow() }, 3000L * busyRetries)
+                    }
+                }
+            })
+        } catch (_: SecurityException) {
+            permissionLost()
+        }
     }
 
     private fun onPeer(tag: String, dev: WifiP2pDevice) {
@@ -268,23 +284,28 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
         }
     }
 
-    @SuppressLint("MissingPermission")
     private fun requestConnect(tag: String, dev: WifiP2pDevice) {
         val cfg = WifiP2pConfig()
         cfg.deviceAddress = dev.deviceAddress
         cfg.wps.setup = WpsInfo.PBC
         log("connect " + tag.take(8))
-        manager!!.connect(channel!!, cfg, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                log("connect requested")
-                Diag.stage("wifi-direct", tag, "connecting", "request accepted by system")
-            }
+        try {
+            val m = manager ?: return
+            val ch = channel ?: return
+            m.connect(ch, cfg, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    log("connect requested")
+                    Diag.stage("wifi-direct", tag, "connecting", "request accepted by system")
+                }
 
-            override fun onFailure(reason: Int) {
-                log("connect failed reason=$reason")
-                Diag.stage("wifi-direct", tag, "rejected", "system refused, reason=$reason")
-            }
-        })
+                override fun onFailure(reason: Int) {
+                    log("connect failed reason=$reason")
+                    Diag.stage("wifi-direct", tag, "rejected", "system refused, reason=$reason")
+                }
+            })
+        } catch (_: SecurityException) {
+            permissionLost()
+        }
     }
 
     private fun onConnectionInfo(info: WifiP2pInfo?) {
@@ -409,6 +430,9 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
         }
         channel = null
         manager = null
+        setting = false
+        requestAdded = false
+        localAdded = false
         devices.clear()
     }
 

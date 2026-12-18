@@ -256,10 +256,8 @@ class RPage extends StatelessWidget {
     final inset = keepClearOfBars && !full;
     final bottom = inset ? RTabBar.clearance(context) : 0.0;
     final items = vstack(children, edges: true);
-    Widget column() => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: items,
-    );
+    Widget column() =>
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: items);
     final Widget body;
     if (full) {
       body = ClipRect(
@@ -474,7 +472,9 @@ class RBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
-    final radius=SettingsStyle.of(context)? (sm?13.0:16.0):kRadiusButton;
+    final radius = SettingsStyle.of(context)
+        ? (sm ? 13.0 : 16.0)
+        : kRadiusButton;
     final (Color bg, Color fg) = switch (kind) {
       RBtnKind.primary when onTap == null => (c.surface2, c.text2),
       RBtnKind.primary => (c.action, c.onAction),
@@ -680,20 +680,32 @@ class SettingsStyle extends InheritedWidget {
   bool updateShouldNotify(SettingsStyle oldWidget) => false;
 
   static Color tint(BuildContext context, LucideData icon) {
-    final c=context.rc;
-    return switch(icon) {
-      LucideIcons.wifi || LucideIcons.refreshCw || LucideIcons.radioTower ||
-      LucideIcons.download || LucideIcons.bluetooth || LucideIcons.checkCheck =>
+    final c = context.rc;
+    return switch (icon) {
+      LucideIcons.wifi ||
+      LucideIcons.refreshCw ||
+      LucideIcons.radioTower ||
+      LucideIcons.download ||
+      LucideIcons.bluetooth ||
+      LucideIcons.checkCheck =>
         c.light ? const Color(0xff195eb9) : const Color(0xff84baff),
-      LucideIcons.lock || LucideIcons.shieldCheck || LucideIcons.batteryCharging ||
-      LucideIcons.foldedMap || LucideIcons.keyRound || LucideIcons.pulse =>
+      LucideIcons.lock ||
+      LucideIcons.shieldCheck ||
+      LucideIcons.batteryCharging ||
+      LucideIcons.foldedMap ||
+      LucideIcons.keyRound ||
+      LucideIcons.pulse =>
         c.light ? const Color(0xff00755f) : const Color(0xff67dcc4),
-      LucideIcons.users || LucideIcons.historyClock || LucideIcons.quietMoon ||
-      LucideIcons.channelSliders || LucideIcons.picture || LucideIcons.qrCode =>
+      LucideIcons.users ||
+      LucideIcons.historyClock ||
+      LucideIcons.quietMoon ||
+      LucideIcons.channelSliders ||
+      LucideIcons.picture ||
+      LucideIcons.qrCode =>
         c.light ? const Color(0xff6945bb) : const Color(0xffbba5ff),
       LucideIcons.bell || LucideIcons.pause || LucideIcons.shieldQuestion =>
         c.light ? const Color(0xff955508) : const Color(0xffffc775),
-      _ => Color.lerp(c.actionText,c.text,.14)!,
+      _ => Color.lerp(c.actionText, c.text, .14)!,
     };
   }
 }
@@ -738,10 +750,25 @@ class RCard extends StatelessWidget implements Margined {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: c.surface,
-        gradient:settings ? LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
-          colors:[Color.lerp(c.surface,c.text,c.light ? 0.012 : 0.018)!,c.surface]) : null,
-        border: borderColor != null ? Border.all(color:borderColor!) : settings ?
-          Border.all(color:c.text.withValues(alpha:.075),width:.6,strokeAlign:BorderSide.strokeAlignOutside) : null,
+        gradient: settings
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.lerp(c.surface, c.text, c.light ? 0.012 : 0.018)!,
+                  c.surface,
+                ],
+              )
+            : null,
+        border: borderColor != null
+            ? Border.all(color: borderColor!)
+            : settings
+            ? Border.all(
+                color: c.text.withValues(alpha: .075),
+                width: .6,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              )
+            : null,
         borderRadius: BorderRadius.circular(kRadiusCard),
       ),
       child: body,
@@ -855,16 +882,22 @@ class RIconFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
-    final settings=SettingsStyle.of(context);
-    final ink=color??(settings ?SettingsStyle.tint(context,icon) : Color.lerp(c.actionText,c.text,.17)!);
+    final settings = SettingsStyle.of(context);
+    final ink =
+        color ??
+        (settings
+            ? SettingsStyle.tint(context, icon)
+            : Color.lerp(c.actionText, c.text, .17)!);
     return Container(
       width: kIconFrameSize,
       height: kIconFrameSize,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: (settings?ink:(color ?? c.accent)).withValues(alpha: .12),
-        borderRadius: BorderRadius.circular(settings?12:kIconFrameRadius),
-        border:settings?Border.all(color:ink.withValues(alpha:.18),width:.6):null,
+        color: (settings ? ink : (color ?? c.accent)).withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(settings ? 12 : kIconFrameRadius),
+        border: settings
+            ? Border.all(color: ink.withValues(alpha: .18), width: .6)
+            : null,
       ),
       child: Lucide(
         icon,

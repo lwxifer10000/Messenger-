@@ -28,7 +28,9 @@ class DeepLinks {
   bool get _usable => state.ready && !state.needsOnboarding;
 
   void handle(String url) {
-    if (!url.startsWith(_prefix) && !url.startsWith(messengerInvitePrefix)) return;
+    if (!url.startsWith(_prefix) && !url.startsWith(messengerInvitePrefix)) {
+      return;
+    }
     if (_usable) {
       _ask(url);
     } else {

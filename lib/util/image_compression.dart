@@ -39,7 +39,10 @@ CompressedImage _compress(Uint8List bytes) {
   if (image.hasAlpha) {
     return (bytes: img.encodePng(image), type: 'image/png');
   }
-  return (bytes: img.encodeJpg(image, quality: imageQuality), type: 'image/jpeg');
+  return (
+    bytes: img.encodeJpg(image, quality: imageQuality),
+    type: 'image/jpeg',
+  );
 }
 
 Future<CompressedImage> compressImage(Uint8List bytes, String type) =>

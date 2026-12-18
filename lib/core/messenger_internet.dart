@@ -48,9 +48,11 @@ extension _Internet on _Base {
       final body = jsonDecode(unutf8(r.plaintext));
       if (body is! Map<String, dynamic>) return;
       if (xfile != null) {
-        if (body['t'] == 'xftpV1' && lane != null && !xfile.outgoing &&
+        if (body['t'] == 'xftpV1' &&
+            lane != null &&
+            !xfile.outgoing &&
             xfile.caption == 'X1.${b64(payload)}') {
-          accepted = await xftp._offer(id,lane,xfile,body);
+          accepted = await xftp._offer(id, lane, xfile, body);
         }
         return;
       }
@@ -59,19 +61,29 @@ extension _Internet on _Base {
         accepted = true;
         return;
       }
-      if (body['t']=='savedV1') {
-        _resolveSaved(id,body['key']);
-        accepted=true;
+      if (body['t'] == 'savedV1') {
+        await _resolveSaved(id, body['key']);
+        accepted = true;
         return;
       }
-      if (body['t']=='group' && body['savedV1']==true && body['g'] is String) {
-        final group=body['g'] as String;
+      if (body['t'] == 'group' &&
+          body['savedV1'] == true &&
+          body['g'] is String) {
+        final group = body['g'] as String;
         if (!_msgGroupRe.hasMatch(group)) return;
-        await onGroup(id,body);
-        if (enabled() && chatOf(group)?['owner']==id &&
-            (await db.get('chats',group) as Map?)?['owner']==id) {
-          accepted=true;
-          fire(mobile._post(id,{'t':'savedV1','key':'g/$group'},lane:lane,needed:enabled));
+        await onGroup(id, body);
+        if (enabled() &&
+            chatOf(group)?['owner'] == id &&
+            (await db.get('chats', group) as Map?)?['owner'] == id) {
+          accepted = true;
+          fire(
+            mobile._post(
+              id,
+              {'t': 'savedV1', 'key': 'g/$group'},
+              lane: lane,
+              needed: enabled,
+            ),
+          );
         }
         return;
       }
@@ -151,7 +163,8 @@ extension _Internet on _Base {
           saved['text'] == text &&
           saved['reaction'] == body['reaction'] &&
           (body['reaction'] == null ||
-              (body['re'] is Map && saved['re'] is Map &&
+              (body['re'] is Map &&
+                  saved['re'] is Map &&
                   saved['re']['id'] == body['re']['id'] &&
                   saved['re']['who'] == body['re']['who']));
       if (accepted) await mobile._ack(id, body['id'] as String, lane);

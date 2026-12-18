@@ -41,16 +41,27 @@ class FakeMesh implements Mesh {
   Future<({Uint8List bundle, Uint8List ik})> signalInit() => sig.signalInit();
 
   @override
-  Future<String> signalAddContact(Uint8List bundle) => sig.signalAddContact(bundle);
+  Future<String> signalAddContact(Uint8List bundle) =>
+      sig.signalAddContact(bundle);
 
   @override
-  Future<Uint8List> signalSeal(String tag, Uint8List plaintext) => sealHook != null ? sealHook!(tag, plaintext) : sig.signalSeal(tag, plaintext);
+  Future<Uint8List> signalSeal(String tag, Uint8List plaintext) =>
+      sealHook != null
+      ? sealHook!(tag, plaintext)
+      : sig.signalSeal(tag, plaintext);
 
   @override
-  Future<({String tag, Uint8List ik, Uint8List plaintext})> signalOpen(Uint8List payload) => sig.signalOpen(payload);
+  Future<({String tag, Uint8List ik, Uint8List plaintext})> signalOpen(
+    Uint8List payload,
+  ) => sig.signalOpen(payload);
 
   @override
-  Future<Uint8List> signalProof(Uint8List ik, Uint8List n, Uint8List challengerTag, Uint8List proverTag) => sig.signalProof(ik, n, challengerTag, proverTag);
+  Future<Uint8List> signalProof(
+    Uint8List ik,
+    Uint8List n,
+    Uint8List challengerTag,
+    Uint8List proverTag,
+  ) => sig.signalProof(ik, n, challengerTag, proverTag);
 
   @override
   Future<String> signalSafetyNumber(Uint8List ik) => sig.signalSafetyNumber(ik);
@@ -85,7 +96,8 @@ class FakeMesh implements Mesh {
   Future<List<InboxItem>> drainInbox() async => [];
 
   @override
-  Future<({Uint8List key, bool insecure})> getDbKey() async => (key: random(32), insecure: false);
+  Future<({Uint8List key, bool insecure})> getDbKey() async =>
+      (key: random(32), insecure: false);
 
   @override
   Future<void> notify(String title, String body, String? chatId) async {}
@@ -94,21 +106,32 @@ class FakeMesh implements Mesh {
   Future<void> sendApp(String node, Uint8List payload) async {
     final t = nodes.where((n) => n.node == node).firstOrNull;
     if (t != null && neighbors.contains(node)) {
-      t.emit('packet', {'packet': encodePacket(type: PacketType.app, payload: payload), 'from': this.node});
+      t.emit('packet', {
+        'packet': encodePacket(type: PacketType.app, payload: payload),
+        'from': this.node,
+      });
     }
   }
 
   Future<int> rawSend(Uint8List pkt) async {
     final p = decodePacket(pkt);
-    final others = nodes.where((n) => n != this && !n.offline && !offline).toList();
+    final others = nodes
+        .where((n) => n != this && !n.offline && !offline)
+        .toList();
     if (p.type == PacketType.data) {
       final t = others.where((n) => n.tag == hex(p.dest)).firstOrNull;
       if (t == null) {
-        emit('packet', {'packet': encodePacket(type: PacketType.deadEnd, dest: p.id), 'from': 'self'});
+        emit('packet', {
+          'packet': encodePacket(type: PacketType.deadEnd, dest: p.id),
+          'from': 'self',
+        });
         return 0;
       }
       t.emit('packet', {'packet': pkt, 'from': node});
-      emit('packet', {'packet': encodePacket(type: PacketType.ack, dest: p.id, hops: 1), 'from': 'self'});
+      emit('packet', {
+        'packet': encodePacket(type: PacketType.ack, dest: p.id, hops: 1),
+        'from': 'self',
+      });
     }
     return others.length;
   }
@@ -129,8 +152,18 @@ class FakeMesh implements Mesh {
 void connect(FakeMesh a, FakeMesh b) {
   a.neighbors.add(b.node);
   b.neighbors.add(a.node);
-  a.emit('neighbor', {'node': b.node, 'up': true, 'medium': 'lan', 'kbps': 1000});
-  b.emit('neighbor', {'node': a.node, 'up': true, 'medium': 'lan', 'kbps': 1000});
+  a.emit('neighbor', {
+    'node': b.node,
+    'up': true,
+    'medium': 'lan',
+    'kbps': 1000,
+  });
+  b.emit('neighbor', {
+    'node': a.node,
+    'up': true,
+    'medium': 'lan',
+    'kbps': 1000,
+  });
 }
 
 Future<T> waitFor<T extends Object>(T? Function() fn, [int ms = 15000]) async {
@@ -138,12 +171,24 @@ Future<T> waitFor<T extends Object>(T? Function() fn, [int ms = 15000]) async {
   for (;;) {
     final v = fn();
     if (v != null && v != false) return v;
-    if (DateTime.now().millisecondsSinceEpoch > end) throw TimeoutException('waitFor');
+    if (DateTime.now().millisecondsSinceEpoch > end) {
+      throw TimeoutException('waitFor');
+    }
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
 }
 
-const timing = {'helloRetry': 40, 'ack': 1500, 'verify': 1200, 'proof': 300, 'poll': 30, 'discover': 600, 'quiet': 150, 'ring': 500, 'quietRing': 150};
+const timing = {
+  'helloRetry': 40,
+  'ack': 1500,
+  'verify': 1200,
+  'proof': 300,
+  'poll': 30,
+  'discover': 600,
+  'quiet': 150,
+  'ring': 500,
+  'quietRing': 150,
+};
 
 class User {
   User(this.mesh, this.core, this.id, this.link);
@@ -157,7 +202,13 @@ class User {
 
 Future<User> user(String name, [Map<String, int> tm = timing]) async {
   final mesh = FakeMesh();
-  final core = Core(mesh: mesh, dbName: 'db-$name-${hex(random(4))}', notifier: (_) {}, timing: tm, raw: MemoryRawStore());
+  final core = Core(
+    mesh: mesh,
+    dbName: 'db-$name-${hex(random(4))}',
+    notifier: (_) {},
+    timing: tm,
+    raw: MemoryRawStore(),
+  );
   await core.init();
   await core.createProfile(name);
   return User(mesh, core, core.state.profile!.ripploId, core.myInviteLink());
@@ -181,47 +232,62 @@ Future<String?> codeOf(Future<Object?> p) async {
 
 Future<void> pause(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
 
-AttFile file(Uint8List bytes, String type, [num? duration]) => (bytes: bytes, type: type, duration: duration);
+AttFile file(Uint8List bytes, String type, [num? duration]) =>
+    (bytes: bytes, type: type, duration: duration);
 
-Msg? withAtt(User u, String chat) => u.state.msgs(chat)?.where((x) => x.att != null).firstOrNull;
+Msg? withAtt(User u, String chat) =>
+    u.state.msgs(chat)?.where((x) => x.att != null).firstOrNull;
 
-bool typingOf(User u, String chat, String who) => ((u.state.typing[chat] as List?) ?? const []).contains(who);
+bool typingOf(User u, String chat, String who) =>
+    ((u.state.typing[chat] as List?) ?? const []).contains(who);
 
-bool anyTyping(User u, String chat) => ((u.state.typing[chat] as List?) ?? const []).isNotEmpty;
+bool anyTyping(User u, String chat) =>
+    ((u.state.typing[chat] as List?) ?? const []).isNotEmpty;
 
 void main() {
   setUp(nodes.clear);
   tearDown(() => js.now = () => DateTime.now().millisecondsSinceEpoch);
 
   group('messaging', () {
-    test('local read receipts require opt-in and match only the actual peer', () async {
-      final a=await user('Alice'), b=await user('Bob');
-      addTearDown(a.core.close);
-      addTearDown(b.core.close);
-      connect(a.mesh,b.mesh);
-      await a.core.addContactFromLink(b.link);
-      await unlock(a,b);
-      expect(b.state.settings.readReceipts,isFalse);
-      final old=await a.core.sendText(b.id,'old');
-      await waitFor(()=>old.status=='delivered');
-      await a.core.saveSettings({'readReceipts':true});
-      await b.core.saveSettings({'readReceipts':true});
-      final one=await a.core.sendText(b.id,'one');
-      final two=await a.core.sendText(b.id,'two');
-      await waitFor(()=>two.status=='delivered' && one.status=='delivered');
-      expect(one['readByPeer'],isNull);
-      b.core.markRead(a.id);
-      await waitFor(()=>one['readByPeer']==true && two['readByPeer']==true,3500);
-      expect(old['readByPeer'],isNull);
-      final pending=await a.core.sendText(b.id,'cancel pending');
-      await waitFor(()=>pending.status=='delivered' && b.core.chatOf(a.id)!.unread>0);
-      b.core.markRead(a.id);
-      await b.core.saveSettings({'readReceipts':false});
-      expect(b.core.chatOf(a.id)!['pendingReads'],isNull);
-      await pause(450);
-      expect(pending['readByPeer'],isNull);
-      expect(pending.status,'delivered');
-    });
+    test(
+      'local read receipts require opt-in and match only the actual peer',
+      () async {
+        final a = await user('Alice'), b = await user('Bob');
+        addTearDown(a.core.close);
+        addTearDown(b.core.close);
+        connect(a.mesh, b.mesh);
+        await a.core.addContactFromLink(b.link);
+        await unlock(a, b);
+        expect(b.state.settings.readReceipts, isFalse);
+        final old = await a.core.sendText(b.id, 'old');
+        await waitFor(() => old.status == 'delivered');
+        await a.core.saveSettings({'readReceipts': true});
+        await b.core.saveSettings({'readReceipts': true});
+        final one = await a.core.sendText(b.id, 'one');
+        final two = await a.core.sendText(b.id, 'two');
+        await waitFor(
+          () => two.status == 'delivered' && one.status == 'delivered',
+        );
+        expect(one['readByPeer'], isNull);
+        b.core.markRead(a.id);
+        await waitFor(
+          () => one['readByPeer'] == true && two['readByPeer'] == true,
+          3500,
+        );
+        expect(old['readByPeer'], isNull);
+        final pending = await a.core.sendText(b.id, 'cancel pending');
+        await waitFor(
+          () =>
+              pending.status == 'delivered' && b.core.chatOf(a.id)!.unread > 0,
+        );
+        b.core.markRead(a.id);
+        await b.core.saveSettings({'readReceipts': false});
+        expect(b.core.chatOf(a.id)!['pendingReads'], isNull);
+        await pause(450);
+        expect(pending['readByPeer'], isNull);
+        expect(pending.status, 'delivered');
+      },
+    );
 
     test('Alice -> Bob (PreKey), Bob -> Alice, several messages', () async {
       final a = await user('Alice'), b = await user('Bob');
@@ -243,8 +309,15 @@ void main() {
         await a.core.sendText(b.id, 'a$i');
         await b.core.sendText(a.id, 'b$i');
       }
-      await waitFor(() => b.state.msgs(a.id)!.length == 12 && a.state.msgs(b.id)!.length == 12);
-      final got = [for (final m in b.state.msgs(a.id)!) if (m.text!.startsWith('a')) m.text!]..sort();
+      await waitFor(
+        () =>
+            b.state.msgs(a.id)!.length == 12 &&
+            a.state.msgs(b.id)!.length == 12,
+      );
+      final got = [
+        for (final m in b.state.msgs(a.id)!)
+          if (m.text!.startsWith('a')) m.text!,
+      ]..sort();
       expect(got, ['a0', 'a1', 'a2', 'a3', 'a4']);
       b.core.markRead(a.id);
       expect(b.state.chats.firstWhere((c) => c.id == a.id).unread, 0);
@@ -277,7 +350,11 @@ void main() {
       await a.core.addContactFromLink(b.link);
       await unlock(a, b);
       final data = random(100 * 1024);
-      final m = await a.core.sendAttachment(b.id, file(data, 'image/png', null), 'image');
+      final m = await a.core.sendAttachment(
+        b.id,
+        file(data, 'image/png', null),
+        'image',
+      );
       await waitFor(() => m.status == 'delivered', 8000);
       expect(m.progress, 1);
       final got = await waitFor(() => withAtt(b, a.id), 8000);
@@ -292,128 +369,219 @@ void main() {
     test('rejects files over 20 MiB', () async {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);
-      expect(await codeOf(a.core.sendAttachment(b.id, file(Uint8List(21 * 1024 * 1024), 'video/mp4'), 'video')), 'too_big');
-      expect(await codeOf(a.core.sendAttachment(b.id, file(Uint8List(5), 'video/mp4'), 'gif')), 'bad_kind');
+      expect(
+        await codeOf(
+          a.core.sendAttachment(
+            b.id,
+            file(Uint8List(21 * 1024 * 1024), 'video/mp4'),
+            'video',
+          ),
+        ),
+        'too_big',
+      );
+      expect(
+        await codeOf(
+          a.core.sendAttachment(b.id, file(Uint8List(5), 'video/mp4'), 'gif'),
+        ),
+        'bad_kind',
+      );
     });
 
-    for (final groupChat in [false,true]) {
-      test('reaction changes and removal preserve the chat preview, group=$groupChat', () async {
-        final a = await user('Alice'), b = await user('Bob');
-        final c = groupChat ? await user('Carol') : null;
-        for(final u in [a, b, ?c]) { addTearDown(u.core.close); }
-        await a.core.addContactFromLink(b.link);
-        String? g;
-        if(c!=null) {
-          await a.core.addContactFromLink(c.link);
-          g=(await a.core.createGroup('Reactions',[b.id,c.id])).id;
-          await waitFor(()=>b.core.chatOf(g!)!=null && c.core.chatOf(g)!=null);
-        } else {
-          await unlock(a,b);
-        }
-        final sender=g??b.id, recipient=g??a.id;
-        final m=await a.core.sendText(sender,'Visible text');
-        await waitFor(()=>m.status=='delivered');
-        final original=b.state.msgs(recipient)!.lastWhere((msg)=>msg.text=='Visible text');
-        a.core.markRead(sender);
-        final chat=a.core.chatOf(sender)!;
-        final before=chat.lastTs;
-        for(final (index,symbol) in ['👍','😂','✖️'].indexed) {
-          final sent=await b.core.react(recipient,original.id,symbol);
-          await waitFor(()=>sent.status=='delivered');
-          final received=a.state.msgs(sender)!.lastWhere((msg)=>msg['reaction']==index+1);
-          expect(received.text,symbol);
-          expect(received.re?['mid'],m.id);
-          expect(received.re?['text'],isNull);
-          expect(chat.lastText,'Visible text');
-          expect(chat.lastTs,before);
-          expect(chat.unread,0);
-          expect(b.core.chatOf(recipient)!.lastText,'Visible text');
-          if(c!=null) {
-            final third=c.state.msgs(recipient)!.lastWhere((msg)=>msg['reaction']==index+1);
-            expect(third.re?['mid'],'${a.id}.${m.id}');
-            expect(c.core.chatOf(recipient)!.lastText,'Visible text');
+    for (final groupChat in [false, true]) {
+      test(
+        'reaction changes and removal preserve the chat preview, group=$groupChat',
+        () async {
+          final a = await user('Alice'), b = await user('Bob');
+          final c = groupChat ? await user('Carol') : null;
+          for (final u in [a, b, ?c]) {
+            addTearDown(u.core.close);
           }
-          expect(await codeOf(a.core.react(sender,received.id,'❤️')),'no_message');
-        }
-        final lastReaction = a.state.msgs(sender)!.last;
-        chat.lastText='✖️';
-        chat.lastTs=lastReaction.ts;
-        a.core.loaded.remove(sender);
-        await a.core.loadMessages(sender);
-        expect(chat.lastText,'Visible text');
-        expect(chat.lastTs,before);
-        final text=await b.core.sendText(recipient,'✖️');
-        await waitFor(()=>text.status=='delivered');
-        expect(chat.lastText,'✖️');
-        expect(chat.unread,1);
-        a.core.loaded.remove(sender);
-        await a.core.loadMessages(sender);
-        expect(chat.lastText,'✖️');
-      });
+          await a.core.addContactFromLink(b.link);
+          String? g;
+          if (c != null) {
+            await a.core.addContactFromLink(c.link);
+            g = (await a.core.createGroup('Reactions', [b.id, c.id])).id;
+            await waitFor(
+              () => b.core.chatOf(g!) != null && c.core.chatOf(g) != null,
+            );
+          } else {
+            await unlock(a, b);
+          }
+          final sender = g ?? b.id, recipient = g ?? a.id;
+          final m = await a.core.sendText(sender, 'Visible text');
+          await waitFor(() => m.status == 'delivered');
+          final original = b.state
+              .msgs(recipient)!
+              .lastWhere((msg) => msg.text == 'Visible text');
+          a.core.markRead(sender);
+          final chat = a.core.chatOf(sender)!;
+          final before = chat.lastTs;
+          for (final (index, symbol) in ['👍', '😂', '✖️'].indexed) {
+            final sent = await b.core.react(recipient, original.id, symbol);
+            await waitFor(() => sent.status == 'delivered');
+            final received = a.state
+                .msgs(sender)!
+                .lastWhere((msg) => msg['reaction'] == index + 1);
+            expect(received.text, symbol);
+            expect(received.re?['mid'], m.id);
+            expect(received.re?['text'], isNull);
+            expect(chat.lastText, 'Visible text');
+            expect(chat.lastTs, before);
+            expect(chat.unread, 0);
+            expect(b.core.chatOf(recipient)!.lastText, 'Visible text');
+            if (c != null) {
+              final third = c.state
+                  .msgs(recipient)!
+                  .lastWhere((msg) => msg['reaction'] == index + 1);
+              expect(third.re?['mid'], '${a.id}.${m.id}');
+              expect(c.core.chatOf(recipient)!.lastText, 'Visible text');
+            }
+            expect(
+              await codeOf(a.core.react(sender, received.id, '❤️')),
+              'no_message',
+            );
+          }
+          final lastReaction = a.state.msgs(sender)!.last;
+          chat.lastText = '✖️';
+          chat.lastTs = lastReaction.ts;
+          a.core.loaded.remove(sender);
+          await a.core.loadMessages(sender);
+          expect(chat.lastText, 'Visible text');
+          expect(chat.lastTs, before);
+          final text = await b.core.sendText(recipient, '✖️');
+          await waitFor(() => text.status == 'delivered');
+          expect(chat.lastText, '✖️');
+          expect(chat.unread, 1);
+          a.core.loaded.remove(sender);
+          await a.core.loadMessages(sender);
+          expect(chat.lastText, '✖️');
+        },
+      );
     }
 
     test('group fan-out tracks delivered/total', () async {
-      final a = await user('Alice'), b = await user('Bob'), c = await user('Carol');
+      final a = await user('Alice'),
+          b = await user('Bob'),
+          c = await user('Carol');
       await a.core.addContactFromLink(b.link);
       await a.core.addContactFromLink(c.link);
       final chat = await a.core.createGroup('Trio', [b.id, c.id]);
-      await waitFor(() => b.state.chats.any((x) => x.id == chat.id) && c.state.chats.any((x) => x.id == chat.id));
+      await waitFor(
+        () =>
+            b.state.chats.any((x) => x.id == chat.id) &&
+            c.state.chats.any((x) => x.id == chat.id),
+      );
       final m = await a.core.sendText(chat.id, 'all');
       await waitFor(() => m.status == 'delivered');
       expect([m.delivered, m.total], [2, 2]);
-      await waitFor(() => b.state.msgs(chat.id)?.firstOrNull?.text == 'all' && c.state.msgs(chat.id)?.firstOrNull?.text == 'all');
+      await waitFor(
+        () =>
+            b.state.msgs(chat.id)?.firstOrNull?.text == 'all' &&
+            c.state.msgs(chat.id)?.firstOrNull?.text == 'all',
+      );
       final reply = await b.core.sendText(chat.id, 'from bob');
       await waitFor(() => reply.status == 'delivered');
-      await waitFor(() => c.state.msgs(chat.id)!.length == 2 && a.state.msgs(chat.id)!.length == 2);
+      await waitFor(
+        () =>
+            c.state.msgs(chat.id)!.length == 2 &&
+            a.state.msgs(chat.id)!.length == 2,
+      );
     });
 
-    test('announcement groups enforce owner and ignore replacement invitations', () async {
-      final a=await user('Alice'), b=await user('Bob');
-      await a.core.addContactFromLink(b.link);
-      final g=await a.core.createGroup('Radio',[b.id,b.id],description:'News',announcements:true);
-      await waitFor(()=>b.state.chats.any((x)=>x.id==g.id));
-      final replica=b.state.chats.firstWhere((x)=>x.id==g.id);
-      expect(replica['owner'],a.id);
-      expect(replica['description'],'News');
-      expect(g.members,[b.id]);
-      expect(await codeOf(b.core.sendText(g.id,'blocked')),'read_only');
-      expect(a.core.routeChat(b.id,{'g':g.id}),isNull);
-      await b.core.onGroup(a.id,{'g':g.id,'members':[g['owner'],b.id],'name':'Other'});
-      expect(replica.name,'Radio');
-      expect(await codeOf(a.core.createGroup('Too many',[for(var i=0;i<20;i++) 'p$i'])),'too_many');
-      expect(await codeOf(a.core.createGroup('Allowed',[for(var i=0;i<19;i++) 'p$i'])),'no_contact');
-    });
+    test(
+      'announcement groups enforce owner and ignore replacement invitations',
+      () async {
+        final a = await user('Alice'), b = await user('Bob');
+        await a.core.addContactFromLink(b.link);
+        final g = await a.core.createGroup(
+          'Radio',
+          [b.id, b.id],
+          description: 'News',
+          announcements: true,
+        );
+        await waitFor(() => b.state.chats.any((x) => x.id == g.id));
+        final replica = b.state.chats.firstWhere((x) => x.id == g.id);
+        expect(replica['owner'], a.id);
+        expect(replica['description'], 'News');
+        expect(g.members, [b.id]);
+        expect(await codeOf(b.core.sendText(g.id, 'blocked')), 'read_only');
+        expect(a.core.routeChat(b.id, {'g': g.id}), isNull);
+        await b.core.onGroup(a.id, {
+          'g': g.id,
+          'members': [g['owner'], b.id],
+          'name': 'Other',
+        });
+        expect(replica.name, 'Radio');
+        expect(
+          await codeOf(
+            a.core.createGroup('Too many', [
+              for (var i = 0; i < 20; i++) 'p$i',
+            ]),
+          ),
+          'too_many',
+        );
+        expect(
+          await codeOf(
+            a.core.createGroup('Allowed', [for (var i = 0; i < 19; i++) 'p$i']),
+          ),
+          'no_contact',
+        );
+      },
+    );
     test('createGroup validates its input', () async {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);
       expect(await codeOf(a.core.createGroup('   ', [b.id])), 'bad_group');
       expect(await codeOf(a.core.createGroup('Solo', [])), 'bad_group');
-      expect(await codeOf(a.core.createGroup('Ghost', ['0' * 16])), 'no_contact');
-      expect(await codeOf(a.core.createGroup('Many', [for (var i = 0; i < 31; i++) '$i'])), 'too_many');
+      expect(
+        await codeOf(a.core.createGroup('Ghost', ['0' * 16])),
+        'no_contact',
+      );
+      expect(
+        await codeOf(
+          a.core.createGroup('Many', [for (var i = 0; i < 31; i++) '$i']),
+        ),
+        'too_many',
+      );
     });
   });
 
   group('voice messages', () {
-    test('carries the duration and the waveform to the receiver and bounds them', () async {
-      final a = await user('Alice'), b = await user('Bob');
-      await a.core.addContactFromLink(b.link);
-      await unlock(a, b);
-      final wave = [for (var i = 0; i < 40; i++) (i * 6) % 256];
-      final m = await a.core.sendAttachment(b.id, file(random(2000), 'audio/webm'), 'voice', duration: 3, wave: wave);
-      await waitFor(() => m.status == 'delivered', 8000);
-      final got = await waitFor(() => withAtt(b, a.id), 8000);
-      expect(got.att!.kind, 'voice');
-      expect(got.att!.mime, 'audio/webm');
-      expect(got.att!.duration, 3);
-      expect(got.att!.wave, wave);
-      expect(m.att!.duration, 3);
-    });
+    test(
+      'carries the duration and the waveform to the receiver and bounds them',
+      () async {
+        final a = await user('Alice'), b = await user('Bob');
+        await a.core.addContactFromLink(b.link);
+        await unlock(a, b);
+        final wave = [for (var i = 0; i < 40; i++) (i * 6) % 256];
+        final m = await a.core.sendAttachment(
+          b.id,
+          file(random(2000), 'audio/webm'),
+          'voice',
+          duration: 3,
+          wave: wave,
+        );
+        await waitFor(() => m.status == 'delivered', 8000);
+        final got = await waitFor(() => withAtt(b, a.id), 8000);
+        expect(got.att!.kind, 'voice');
+        expect(got.att!.mime, 'audio/webm');
+        expect(got.att!.duration, 3);
+        expect(got.att!.wave, wave);
+        expect(m.att!.duration, 3);
+      },
+    );
 
     test('drops an oversized waveform and a silly duration', () async {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);
       await unlock(a, b);
-      final m = await a.core.sendAttachment(b.id, file(random(500), 'audio/webm'), 'voice', duration: 99999, wave: List.filled(500, 9));
+      final m = await a.core.sendAttachment(
+        b.id,
+        file(random(500), 'audio/webm'),
+        'voice',
+        duration: 99999,
+        wave: List.filled(500, 9),
+      );
       expect(m.att!.wave, isNull);
       expect(m.att!.duration, 3600);
       expect(m.att!.containsKey('url'), false);
@@ -421,42 +589,61 @@ void main() {
   });
 
   group('media from and to people who have not replied', () {
-    test('blocks sending media until the other person answers, text is fine', () async {
-      final a = await user('Alice'), b = await user('Bob');
-      await a.core.addContactFromLink(b.link);
-      final blob = file(random(300), 'image/png');
-      expect(await codeOf(a.core.sendAttachment(b.id, blob, 'image')), 'media_locked');
-      await a.core.sendText(b.id, 'hi');
-      await waitFor(() => b.state.contact(a.id)?.card);
-      expect(await codeOf(a.core.sendAttachment(b.id, blob, 'image')), 'media_locked');
-      await b.core.sendText(a.id, 'hello');
-      await waitFor(() => a.state.contact(b.id)!.cardAck);
-      final m = await a.core.sendAttachment(b.id, blob, 'image');
-      await waitFor(() => m.status == 'delivered', 8000);
-    });
+    test(
+      'blocks sending media until the other person answers, text is fine',
+      () async {
+        final a = await user('Alice'), b = await user('Bob');
+        await a.core.addContactFromLink(b.link);
+        final blob = file(random(300), 'image/png');
+        expect(
+          await codeOf(a.core.sendAttachment(b.id, blob, 'image')),
+          'media_locked',
+        );
+        await a.core.sendText(b.id, 'hi');
+        await waitFor(() => b.state.contact(a.id)?.card);
+        expect(
+          await codeOf(a.core.sendAttachment(b.id, blob, 'image')),
+          'media_locked',
+        );
+        await b.core.sendText(a.id, 'hello');
+        await waitFor(() => a.state.contact(b.id)!.cardAck);
+        final m = await a.core.sendAttachment(b.id, blob, 'image');
+        await waitFor(() => m.status == 'delivered', 8000);
+      },
+    );
 
-    test('drops a media pointer from a stranger who wrote first until you reply', () async {
-      final a = await user('Alice', {...timing, 'fileCheck': 350}), b = await user('Bob');
-      final burner = await user('Burner');
-      await burner.core.addContactFromLink(b.link);
-      await burner.core.sendText(b.id, 'x');
-      await waitFor(() => b.state.contact(burner.id)?.addedVia == 'link');
-      await a.core.addContactFromLink(b.link);
-      await a.core.sendText(b.id, 'hi');
-      await waitFor(() => b.state.contact(a.id)?.card);
-      a.state.contact(b.id)!.cardAck = true;
-      final blob = file(random(300), 'image/png');
-      final m = await a.core.sendAttachment(b.id, blob, 'image');
-      await waitFor(() => m.waiting, 8000);
-      expect(m.delivered, 0);
-      await pause(200);
-      expect((b.state.msgs(a.id) ?? const <Msg>[]).any((x) => x.att != null), false);
-      await b.core.sendText(a.id, 'ok');
-      await waitFor(() => b.state.contact(a.id)!.cardSent != 0);
-      final m2 = await a.core.sendAttachment(b.id, blob, 'image');
-      await waitFor(() => m2.status == 'delivered', 8000);
-      await waitFor(() => (b.state.msgs(a.id) ?? const <Msg>[]).any((x) => x.att != null), 8000);
-    });
+    test(
+      'drops a media pointer from a stranger who wrote first until you reply',
+      () async {
+        final a = await user('Alice', {...timing, 'fileCheck': 350}),
+            b = await user('Bob');
+        final burner = await user('Burner');
+        await burner.core.addContactFromLink(b.link);
+        await burner.core.sendText(b.id, 'x');
+        await waitFor(() => b.state.contact(burner.id)?.addedVia == 'link');
+        await a.core.addContactFromLink(b.link);
+        await a.core.sendText(b.id, 'hi');
+        await waitFor(() => b.state.contact(a.id)?.card);
+        a.state.contact(b.id)!.cardAck = true;
+        final blob = file(random(300), 'image/png');
+        final m = await a.core.sendAttachment(b.id, blob, 'image');
+        await waitFor(() => m.waiting, 8000);
+        expect(m.delivered, 0);
+        await pause(200);
+        expect(
+          (b.state.msgs(a.id) ?? const <Msg>[]).any((x) => x.att != null),
+          false,
+        );
+        await b.core.sendText(a.id, 'ok');
+        await waitFor(() => b.state.contact(a.id)!.cardSent != 0);
+        final m2 = await a.core.sendAttachment(b.id, blob, 'image');
+        await waitFor(() => m2.status == 'delivered', 8000);
+        await waitFor(
+          () => (b.state.msgs(a.id) ?? const <Msg>[]).any((x) => x.att != null),
+          8000,
+        );
+      },
+    );
   });
 
   group('replies and captions', () {
@@ -469,8 +656,15 @@ void main() {
       final original = await a.core.sendText(b.id, 'original');
       await waitFor(() => original.status == 'delivered');
       await a.core.onAppMessage(b.id, {
-        't': 'msg', 'id': 'quote1', 'text': 'reply',
-        're': {'who': a.id, 'id': original.id, 'text': 'different', 'kind': 'image'},
+        't': 'msg',
+        'id': 'quote1',
+        'text': 'reply',
+        're': {
+          'who': a.id,
+          'id': original.id,
+          'text': 'different',
+          'kind': 'image',
+        },
       });
       final reply = a.state.msgs(b.id)!.singleWhere((m) => m.text == 'reply');
       expect(reply.re?['text'], 'original');
@@ -478,92 +672,141 @@ void main() {
       expect(wireRe(reply.re!), {'who': a.id, 'id': original.id});
     });
 
-    test('late originals never use remote previews or non-member identities', () async {
-      final a = await user('Ana'), b = await user('Mara'), c = await user('Dan');
-      for (final u in [a, b, c]) {
-        addTearDown(u.core.close);
-      }
-      await a.core.addContactFromLink(b.link);
-      await unlock(a, b);
-      final group = a.core.ensureChat('group_test', 'group', 'Team', [b.id]);
-      for (final who in [b.id, c.id]) {
+    test(
+      'late originals never use remote previews or non-member identities',
+      () async {
+        final a = await user('Ana'),
+            b = await user('Mara'),
+            c = await user('Dan');
+        for (final u in [a, b, c]) {
+          addTearDown(u.core.close);
+        }
+        await a.core.addContactFromLink(b.link);
+        await unlock(a, b);
+        final group = a.core.ensureChat('group_test', 'group', 'Team', [b.id]);
+        for (final who in [b.id, c.id]) {
+          await a.core.onAppMessage(b.id, {
+            't': 'msg',
+            'g': group.id,
+            'id': 'reply$who',
+            'text': 'reply$who',
+            're': {
+              'who': who,
+              'id': 'late',
+              'text': 'untrusted',
+              'kind': 'image',
+            },
+          });
+        }
+        final messages = a.state.msgs(group.id)!;
+        expect(messages.last.re, isNull);
+        final ref = messages.first.re!;
+        expect(ref['mid'], '${b.id}.late');
+        expect(ref.containsKey('text'), isFalse);
+        expect(ref.containsKey('kind'), isFalse);
         await a.core.onAppMessage(b.id, {
-          't': 'msg', 'g': group.id, 'id': 'reply$who', 'text': 'reply$who',
-          're': {'who': who, 'id': 'late', 'text': 'untrusted', 'kind': 'image'},
+          't': 'msg',
+          'g': group.id,
+          'id': 'late',
+          'text': 'real original',
         });
-      }
-      final messages = a.state.msgs(group.id)!;
-      expect(messages.last.re, isNull);
-      final ref = messages.first.re!;
-      expect(ref['mid'], '${b.id}.late');
-      expect(ref.containsKey('text'), isFalse);
-      expect(ref.containsKey('kind'), isFalse);
-      await a.core.onAppMessage(b.id, {
-        't': 'msg', 'g': group.id, 'id': 'late', 'text': 'real original',
-      });
-      expect(messages.last.id, ref['mid']);
-      expect(messages.last.text, 'real original');
-    });
+        expect(messages.last.id, ref['mid']);
+        expect(messages.last.text, 'real original');
+      },
+    );
 
-    test('a reference cannot bring content or reactions across chats', () async {
-      final a = await user('Ana'), b = await user('Mara'), c = await user('Dan');
-      for (final u in [a, b, c]) {
-        addTearDown(u.core.close);
-      }
-      for (final peer in [b, c]) {
-        await a.core.addContactFromLink(peer.link);
-        await unlock(a, peer);
-      }
-      final original = await a.core.sendText(c.id, 'another chat');
-      await waitFor(() => original.status == 'delivered');
-      final reference = {'who': a.id, 'id': original.id, 'text': 'untrusted'};
-      await a.core.onAppMessage(b.id, {
-        't': 'msg', 'id': 'quote2', 'text': 'keep this', 're': reference,
-      });
-      final kept = a.state.msgs(b.id)!.singleWhere((m) => m.text == 'keep this');
-      expect(kept.re, isNull);
-      await a.core.onAppMessage(b.id, {
-        't': 'msg', 'id': 'react2', 'text': '😂', 're': reference, 'reaction': 1,
-      });
-      expect(await a.core.db.hasMsg('${b.id}.react2'), isFalse);
-      expect(original.unsent, isFalse);
-    });
+    test(
+      'a reference cannot bring content or reactions across chats',
+      () async {
+        final a = await user('Ana'),
+            b = await user('Mara'),
+            c = await user('Dan');
+        for (final u in [a, b, c]) {
+          addTearDown(u.core.close);
+        }
+        for (final peer in [b, c]) {
+          await a.core.addContactFromLink(peer.link);
+          await unlock(a, peer);
+        }
+        final original = await a.core.sendText(c.id, 'another chat');
+        await waitFor(() => original.status == 'delivered');
+        final reference = {'who': a.id, 'id': original.id, 'text': 'untrusted'};
+        await a.core.onAppMessage(b.id, {
+          't': 'msg',
+          'id': 'quote2',
+          'text': 'keep this',
+          're': reference,
+        });
+        final kept = a.state
+            .msgs(b.id)!
+            .singleWhere((m) => m.text == 'keep this');
+        expect(kept.re, isNull);
+        await a.core.onAppMessage(b.id, {
+          't': 'msg',
+          'id': 'react2',
+          'text': '😂',
+          're': reference,
+          'reaction': 1,
+        });
+        expect(await a.core.db.hasMsg('${b.id}.react2'), isFalse);
+        expect(original.unsent, isFalse);
+      },
+    );
 
-    test('an unsend cannot mark an original in a different chat as withdrawn', () async {
-      final a = await user('Ana'), b = await user('Mara');
-      addTearDown(a.core.close);
-      addTearDown(b.core.close);
-      await a.core.addContactFromLink(b.link);
-      await unlock(a,b);
-      final group = a.core.ensureChat('group_test', 'group', 'Team', [b.id]);
-      await a.core.onAppMessage(b.id, {
-        't': 'msg', 'g': group.id, 'id': 'groupmsg', 'text': 'team',
-      });
-      final mid = '${b.id}.groupmsg';
-      await a.core.onAppMessage(b.id, {'t': 'unsend', 'id': 'groupmsg'});
-      expect(a.core.unsent.contains(mid), isFalse);
-      expect(await a.core.db.hasMsg(mid),isTrue);
-      await a.core.onAppMessage(b.id, {'t': 'unsend', 'id': 'groupmsg', 'g': group.id});
-      expect(await a.core.db.hasMsg(mid),isFalse);
-    });
+    test(
+      'an unsend cannot mark an original in a different chat as withdrawn',
+      () async {
+        final a = await user('Ana'), b = await user('Mara');
+        addTearDown(a.core.close);
+        addTearDown(b.core.close);
+        await a.core.addContactFromLink(b.link);
+        await unlock(a, b);
+        final group = a.core.ensureChat('group_test', 'group', 'Team', [b.id]);
+        await a.core.onAppMessage(b.id, {
+          't': 'msg',
+          'g': group.id,
+          'id': 'groupmsg',
+          'text': 'team',
+        });
+        final mid = '${b.id}.groupmsg';
+        await a.core.onAppMessage(b.id, {'t': 'unsend', 'id': 'groupmsg'});
+        expect(a.core.unsent.contains(mid), isFalse);
+        expect(await a.core.db.hasMsg(mid), isTrue);
+        await a.core.onAppMessage(b.id, {
+          't': 'unsend',
+          'id': 'groupmsg',
+          'g': group.id,
+        });
+        expect(await a.core.db.hasMsg(mid), isFalse);
+      },
+    );
 
     test('quotes the replied text message on both sides', () async {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);
       final first = await a.core.sendText(b.id, 'lunch at noon?');
-      final got = await waitFor(() => b.state.msgs(a.id)?.where((x) => x.text == 'lunch at noon?').firstOrNull);
+      final got = await waitFor(
+        () => b.state
+            .msgs(a.id)
+            ?.where((x) => x.text == 'lunch at noon?')
+            .firstOrNull,
+      );
       final mine = await b.core.sendText(a.id, 'sure', got.id);
       expect(mine.re!['who'], a.id);
       expect(mine.re!['text'], 'lunch at noon?');
       expect(mine.re!['mid'], got.id);
-      final back = await waitFor(() => a.state.msgs(b.id)?.where((x) => x.text == 'sure').firstOrNull);
+      final back = await waitFor(
+        () => a.state.msgs(b.id)?.where((x) => x.text == 'sure').firstOrNull,
+      );
       expect(back.re!['who'], a.id);
       expect(back.re!['text'], 'lunch at noon?');
       expect(back.re!['mid'], first.id);
       final again = await a.core.sendText(b.id, 'great', back.id);
       expect(again.re!['who'], b.id);
       expect(again.re!['text'], 'sure');
-      final seen = await waitFor(() => b.state.msgs(a.id)?.where((x) => x.text == 'great').firstOrNull);
+      final seen = await waitFor(
+        () => b.state.msgs(a.id)?.where((x) => x.text == 'great').firstOrNull,
+      );
       expect(seen.re!['mid'], mine.id);
     });
 
@@ -571,14 +814,29 @@ void main() {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);
       await unlock(a, b);
-      final m = await a.core.sendAttachment(b.id, file(random(400), 'image/png'), 'image', caption: 'look!');
+      final m = await a.core.sendAttachment(
+        b.id,
+        file(random(400), 'image/png'),
+        'image',
+        caption: 'look!',
+      );
       await waitFor(() => m.status == 'delivered', 8000);
       final got = await waitFor(() => withAtt(b, a.id), 8000);
       expect(got.text, 'look!');
       final r = await b.core.sendText(a.id, 'nice one', got.id);
       expect(r.re!['kind'], 'image');
       expect(r.re!['text'], 'look!');
-      expect(await codeOf(a.core.sendAttachment(b.id, file(random(50), 'image/png'), 'image', caption: 'x' * 1001)), 'too_long');
+      expect(
+        await codeOf(
+          a.core.sendAttachment(
+            b.id,
+            file(random(50), 'image/png'),
+            'image',
+            caption: 'x' * 1001,
+          ),
+        ),
+        'too_long',
+      );
     });
 
     test('drops a malformed reply reference but keeps the message', () async {
@@ -590,7 +848,12 @@ void main() {
         return a.mesh.sig.signalSeal(tag, utf8(jsonEncode(o)));
       };
       await a.core.sendText(b.id, 'hello there');
-      final got = await waitFor(() => b.state.msgs(a.id)?.where((x) => x.text == 'hello there').firstOrNull);
+      final got = await waitFor(
+        () => b.state
+            .msgs(a.id)
+            ?.where((x) => x.text == 'hello there')
+            .firstOrNull,
+      );
       expect(got.re, isNull);
     });
   });
@@ -600,62 +863,83 @@ void main() {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);
       final m = await a.core.sendText(b.id, 'wrong chat');
-      await waitFor(() => b.state.msgs(a.id)?.any((x) => x.text == 'wrong chat'));
+      await waitFor(
+        () => b.state.msgs(a.id)?.any((x) => x.text == 'wrong chat'),
+      );
       await a.core.unsendMessage(b.id, m.id);
       expect(a.state.msgs(b.id)!.any((x) => x.id == m.id), false);
-      await waitFor(() => !b.state.msgs(a.id)!.any((x) => x.text == 'wrong chat'));
+      await waitFor(
+        () => !b.state.msgs(a.id)!.any((x) => x.text == 'wrong chat'),
+      );
       expect(b.state.chats.firstWhere((c) => c.id == a.id).lastText, '');
     });
 
-    test('only the author can unsend and a message that arrives after its unsend is dropped', () async {
-      final a = await user('Alice'), b = await user('Bob');
-      await a.core.addContactFromLink(b.link);
-      final theirs = await a.core.sendText(b.id, 'keep me');
-      await waitFor(() => b.state.msgs(a.id)?.length == 1);
-      expect(await codeOf(b.core.unsendMessage(a.id, b.state.msgs(a.id)![0].id)), 'no_message');
-      expect(b.state.msgs(a.id), hasLength(1));
-      final held = <Uint8List>[];
-      final seen = <String>[];
-      var hold = true;
-      a.mesh.sealHook = (tag, pt) {
-        seen.add((jsonDecode(unutf8(pt)) as Map)['t'] as String);
-        return a.mesh.sig.signalSeal(tag, pt);
-      };
-      a.mesh.sendHook = (pkt) async {
-        if (hold && decodePacket(pkt).type == PacketType.data) {
-          held.add(pkt);
-          return 1;
-        }
-        return null;
-      };
-      final m = await a.core.sendText(b.id, 'late');
-      await waitFor(() => seen.contains('msg'));
-      await a.core.unsendMessage(b.id, m.id);
-      await waitFor(() => held.length >= 2);
-      hold = false;
-      final ordered = seen.indexOf('msg') < seen.indexOf('unsend') ? [held[1], held[0]] : [held[0], held[1]];
-      await a.mesh.rawSend(ordered[0]);
-      await pause(100);
-      await a.mesh.rawSend(ordered[1]);
-      await pause(200);
-      expect(b.state.msgs(a.id)!.any((x) => x.text == 'late'), false);
-      expect(b.state.msgs(a.id)!.any((x) => x.text == 'keep me'), true);
-      expect(theirs.text, 'keep me');
-    });
+    test(
+      'only the author can unsend and a message that arrives after its unsend is dropped',
+      () async {
+        final a = await user('Alice'), b = await user('Bob');
+        await a.core.addContactFromLink(b.link);
+        final theirs = await a.core.sendText(b.id, 'keep me');
+        await waitFor(() => b.state.msgs(a.id)?.length == 1);
+        expect(
+          await codeOf(b.core.unsendMessage(a.id, b.state.msgs(a.id)![0].id)),
+          'no_message',
+        );
+        expect(b.state.msgs(a.id), hasLength(1));
+        final held = <Uint8List>[];
+        final seen = <String>[];
+        var hold = true;
+        a.mesh.sealHook = (tag, pt) {
+          seen.add((jsonDecode(unutf8(pt)) as Map)['t'] as String);
+          return a.mesh.sig.signalSeal(tag, pt);
+        };
+        a.mesh.sendHook = (pkt) async {
+          if (hold && decodePacket(pkt).type == PacketType.data) {
+            held.add(pkt);
+            return 1;
+          }
+          return null;
+        };
+        final m = await a.core.sendText(b.id, 'late');
+        await waitFor(() => seen.contains('msg'));
+        await a.core.unsendMessage(b.id, m.id);
+        await waitFor(() => held.length >= 2);
+        hold = false;
+        final ordered = seen.indexOf('msg') < seen.indexOf('unsend')
+            ? [held[1], held[0]]
+            : [held[0], held[1]];
+        await a.mesh.rawSend(ordered[0]);
+        await pause(100);
+        await a.mesh.rawSend(ordered[1]);
+        await pause(200);
+        expect(b.state.msgs(a.id)!.any((x) => x.text == 'late'), false);
+        expect(b.state.msgs(a.id)!.any((x) => x.text == 'keep me'), true);
+        expect(theirs.text, 'keep me');
+      },
+    );
 
     test('removes a photo and clears the quoted excerpt in replies', () async {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);
       await unlock(a, b);
-      final m = await a.core.sendAttachment(b.id, file(random(300), 'image/png'), 'image', caption: 'secret pic');
+      final m = await a.core.sendAttachment(
+        b.id,
+        file(random(300), 'image/png'),
+        'image',
+        caption: 'secret pic',
+      );
       final got = await waitFor(() => withAtt(b, a.id), 8000);
       final reply = await b.core.sendText(a.id, 'what is this', got.id);
-      await waitFor(() => a.state.msgs(b.id)?.any((x) => x.text == 'what is this'));
+      await waitFor(
+        () => a.state.msgs(b.id)?.any((x) => x.text == 'what is this'),
+      );
       expect(reply.re!['text'], 'secret pic');
       final attId = m.att!.attId!;
       await a.core.unsendMessage(b.id, m.id);
       await waitFor(() => !b.state.msgs(a.id)!.any((x) => x.att != null));
-      final quoted = b.state.msgs(a.id)!.firstWhere((x) => x.text == 'what is this');
+      final quoted = b.state
+          .msgs(a.id)!
+          .firstWhere((x) => x.text == 'what is this');
       expect(quoted.re!.containsKey('text'), false);
       expect(await a.core.db.getBin('blobs', attId), isNull);
     });
@@ -668,16 +952,23 @@ void main() {
       await a.core.addContactFromLink(b.link);
       await unlock(a, b);
       connect(a.mesh, b.mesh);
-      await waitFor(() => a.state.neighbors.firstOrNull?['card'] != null && b.state.neighbors.firstOrNull?['card'] != null);
+      await waitFor(
+        () =>
+            a.state.neighbors.firstOrNull?['card'] != null &&
+            b.state.neighbors.firstOrNull?['card'] != null,
+      );
     }
 
-    test('shows that the other person is typing and clears it after a moment', () async {
-      final a = await user('Alice', fast), b = await user('Bob', fast);
-      await near(a, b);
-      await a.core.sendTyping(b.id);
-      await waitFor(() => typingOf(b, a.id, a.id));
-      await waitFor(() => !anyTyping(b, a.id));
-    });
+    test(
+      'shows that the other person is typing and clears it after a moment',
+      () async {
+        final a = await user('Alice', fast), b = await user('Bob', fast);
+        await near(a, b);
+        await a.core.sendTyping(b.id);
+        await waitFor(() => typingOf(b, a.id, a.id));
+        await waitFor(() => !anyTyping(b, a.id));
+      },
+    );
 
     test('clears the indicator when the message arrives', () async {
       final slow = {...fast, 'typingTtl': 5000};
@@ -689,78 +980,103 @@ void main() {
       await waitFor(() => !anyTyping(b, a.id));
     });
 
-    test('does not send typing to someone who is not a direct neighbor', () async {
-      final a = await user('Alice', fast), b = await user('Bob', fast);
-      await a.core.addContactFromLink(b.link);
-      await unlock(a, b);
-      await a.core.sendTyping(b.id);
-      await pause(200);
-      expect(anyTyping(b, a.id), false);
-    });
+    test(
+      'does not send typing to someone who is not a direct neighbor',
+      () async {
+        final a = await user('Alice', fast), b = await user('Bob', fast);
+        await a.core.addContactFromLink(b.link);
+        await unlock(a, b);
+        await a.core.sendTyping(b.id);
+        await pause(200);
+        expect(anyTyping(b, a.id), false);
+      },
+    );
 
     test('outbox after memory loss retries without opening chat', () async {
       final a = await user('Alice', fast), b = await user('Bob', fast);
       await a.core.addContactFromLink(b.link);
-      await unlock(a,b);
-      b.mesh.offline=true;
-      final m=await a.core.sendText(b.id,'after restart');
-      await waitFor(()=>m.status=='out_of_range');
+      await unlock(a, b);
+      b.mesh.offline = true;
+      final m = await a.core.sendText(b.id, 'after restart');
+      await waitFor(() => m.status == 'out_of_range');
       a.state.messages.clear();
       await a.core.recoverOutbox();
       await a.core.recoverOutbox();
-      expect(a.state.msgs(b.id)!.single.id,m.id);
-      b.mesh.offline=false;
-      connect(a.mesh,b.mesh);
-      await waitFor(()=>a.state.msgs(b.id)!.single.status=='delivered',6000);
-      expect(await a.core.db.pendingMessages(),isEmpty);
-      expect(b.state.msgs(a.id)!.where((x)=>x.text=='after restart'),hasLength(1));
+      expect(a.state.msgs(b.id)!.single.id, m.id);
+      b.mesh.offline = false;
+      connect(a.mesh, b.mesh);
+      await waitFor(
+        () => a.state.msgs(b.id)!.single.status == 'delivered',
+        6000,
+      );
+      expect(await a.core.db.pendingMessages(), isEmpty);
+      expect(
+        b.state.msgs(a.id)!.where((x) => x.text == 'after restart'),
+        hasLength(1),
+      );
     });
 
     test('deleted messages and backups are not replayed', () async {
-      final a=await user('Alice',fast),b=await user('Bob',fast);
-      await a.core.addContactFromLink(b.link);
-      await unlock(a,b);
-      b.mesh.offline=true;
-      final m=await a.core.sendText(b.id,'delete');
-      await waitFor(()=>m.status=='out_of_range');
-      await a.core.removeMessage(b.id,m.id);
-      expect(await a.core.db.pendingMessages(),isEmpty);
-      final n=await a.core.sendText(b.id,'backup');
-      await waitFor(()=>n.status=='out_of_range');
-      a.state.messages.clear();
-      await a.core.recoverOutbox(reset:true);
-      await a.core.recoverOutbox();
-      expect(a.state.msgs(b.id),isNull);
-    });
-    test('resends an undelivered message when the contact comes back into range', () async {
       final a = await user('Alice', fast), b = await user('Bob', fast);
       await a.core.addContactFromLink(b.link);
       await unlock(a, b);
       b.mesh.offline = true;
-      final m = await a.core.sendText(b.id, 'later');
+      final m = await a.core.sendText(b.id, 'delete');
       await waitFor(() => m.status == 'out_of_range');
-      b.mesh.offline = false;
-      connect(a.mesh, b.mesh);
-      await waitFor(() => m.status == 'delivered', 6000);
+      await a.core.removeMessage(b.id, m.id);
+      expect(await a.core.db.pendingMessages(), isEmpty);
+      final n = await a.core.sendText(b.id, 'backup');
+      await waitFor(() => n.status == 'out_of_range');
+      a.state.messages.clear();
+      await a.core.recoverOutbox(reset: true);
+      await a.core.recoverOutbox();
+      expect(a.state.msgs(b.id), isNull);
     });
+    test(
+      'resends an undelivered message when the contact comes back into range',
+      () async {
+        final a = await user('Alice', fast), b = await user('Bob', fast);
+        await a.core.addContactFromLink(b.link);
+        await unlock(a, b);
+        b.mesh.offline = true;
+        final m = await a.core.sendText(b.id, 'later');
+        await waitFor(() => m.status == 'out_of_range');
+        b.mesh.offline = false;
+        connect(a.mesh, b.mesh);
+        await waitFor(() => m.status == 'delivered', 6000);
+      },
+    );
   });
 
   group('chunks and expiry', () {
-    test('drops chunks of an unannounced transfer after the pending TTL', () async {
-      final b = await user('Bob');
-      final ct = random(1000);
-      final attId = random(16);
-      final tag = unhex(b.state.profile!.tag);
-      b.mesh.emit('packet', {'packet': encodePacket(type: PacketType.data, dest: tag, payload: chunkPayloadFor(attId, ct, 0, 2)), 'from': 'x'});
-      await waitFor(() => b.core.pending.isNotEmpty);
-      expect(b.core.pendingBytes(), 1000);
-      expect(await b.core.db.keysByPrefix('chunks', hex(attId)), hasLength(1));
-      final base = DateTime.now().millisecondsSinceEpoch;
-      js.now = () => base + pendingTtl + 1000;
-      await b.core.dropExpired();
-      expect(b.core.pending, isEmpty);
-      expect(await b.core.db.keysByPrefix('chunks', hex(attId)), isEmpty);
-    });
+    test(
+      'drops chunks of an unannounced transfer after the pending TTL',
+      () async {
+        final b = await user('Bob');
+        final ct = random(1000);
+        final attId = random(16);
+        final tag = unhex(b.state.profile!.tag);
+        b.mesh.emit('packet', {
+          'packet': encodePacket(
+            type: PacketType.data,
+            dest: tag,
+            payload: chunkPayloadFor(attId, ct, 0, 2),
+          ),
+          'from': 'x',
+        });
+        await waitFor(() => b.core.pending.isNotEmpty);
+        expect(b.core.pendingBytes(), 1000);
+        expect(
+          await b.core.db.keysByPrefix('chunks', hex(attId)),
+          hasLength(1),
+        );
+        final base = DateTime.now().millisecondsSinceEpoch;
+        js.now = () => base + pendingTtl + 1000;
+        await b.core.dropExpired();
+        expect(b.core.pending, isEmpty);
+        expect(await b.core.db.keysByPrefix('chunks', hex(attId)), isEmpty);
+      },
+    );
 
     test('ignores malformed chunks and chunks past the limits', () async {
       final b = await user('Bob');
@@ -772,7 +1088,10 @@ void main() {
         chunkPayloadFor(attId, random(10), 5, 2),
         Uint8List.fromList([2, 1, 2, 3]),
       ]) {
-        b.mesh.emit('packet', {'packet': encodePacket(type: PacketType.data, dest: tag, payload: p), 'from': 'x'});
+        b.mesh.emit('packet', {
+          'packet': encodePacket(type: PacketType.data, dest: tag, payload: p),
+          'from': 'x',
+        });
       }
       await pause(200);
       expect(b.core.pending, isEmpty);
@@ -780,30 +1099,48 @@ void main() {
   });
 
   group('developer logs', () {
-    test('nearby discovery keeps the contact name and unknown packet data out of diagnostics', () async {
-      final a = await user('Ana'), b = await user('Victor');
-      addTearDown(a.core.close);
-      addTearDown(b.core.close);
-      diagClear();
-      connect(a.mesh, b.mesh);
-      await waitFor(() => a.state.neighbors.any((n) => n['card'] != null));
-      await a.core.onApp(decodePacket(encodePacket(
-        type: PacketType.app, payload: utf8(jsonEncode({'t': 'private note'})),
-      )), b.mesh.node);
-      expect(diagText(), contains('hello in'));
-      expect(diagText(), isNot(contains('Victor')));
-      expect(diagText(), isNot(contains('private note')));
-      diagClear();
-    });
+    test(
+      'nearby discovery keeps the contact name and unknown packet data out of diagnostics',
+      () async {
+        final a = await user('Ana'), b = await user('Victor');
+        addTearDown(a.core.close);
+        addTearDown(b.core.close);
+        diagClear();
+        connect(a.mesh, b.mesh);
+        await waitFor(() => a.state.neighbors.any((n) => n['card'] != null));
+        await a.core.onApp(
+          decodePacket(
+            encodePacket(
+              type: PacketType.app,
+              payload: utf8(jsonEncode({'t': 'private note'})),
+            ),
+          ),
+          b.mesh.node,
+        );
+        expect(diagText(), contains('hello in'));
+        expect(diagText(), isNot(contains('Victor')));
+        expect(diagText(), isNot(contains('private note')));
+        diagClear();
+      },
+    );
 
     test('diagnostic imports enforce limits before accepting text', () async {
       final a = await user('Ana');
       addTearDown(a.core.close);
       final text = 'Ș' * 400000;
-      expect((await a.core.unpackLog(await a.core.packLog(text)))?.length, 400000);
+      expect(
+        (await a.core.unpackLog(await a.core.packLog(text)))?.length,
+        400000,
+      );
       expect(await a.core.unpackLog({'raw': 'x' * 400001}) == null, true);
-      expect(await a.core.unpackLog(await a.core.packLog('x' * 400001)) == null, true);
-      expect(await a.core.unpackLog(await a.core.packLog('Ș' * 700000)) == null, true);
+      expect(
+        await a.core.unpackLog(await a.core.packLog('x' * 400001)) == null,
+        true,
+      );
+      expect(
+        await a.core.unpackLog(await a.core.packLog('Ș' * 700000)) == null,
+        true,
+      );
     });
 
     test('sends a log to a contact and deletes it again', () async {
@@ -823,7 +1160,12 @@ void main() {
   });
 }
 
-Uint8List chunkPayloadFor(Uint8List attId, Uint8List ct, int index, int total) => concat([
+Uint8List chunkPayloadFor(
+  Uint8List attId,
+  Uint8List ct,
+  int index,
+  int total,
+) => concat([
   [2],
   attId,
   u32(index),

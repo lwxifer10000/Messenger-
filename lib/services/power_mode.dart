@@ -25,7 +25,10 @@ class PowerModeService {
 
   Future<PowerMode> read() async {
     try {
-      final r = await _ch.invokeMethod<Object?>('powerMode', <String, Object?>{});
+      final r = await _ch.invokeMethod<Object?>(
+        'powerMode',
+        <String, Object?>{},
+      );
       return PowerMode.fromId(r is Map ? r['mode'] : null);
     } catch (_) {
       return PowerMode.balanced;

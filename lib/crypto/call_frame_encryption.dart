@@ -33,7 +33,11 @@ Future<Uint8List> sealFrame(
   int seq,
   Uint8List plain,
 ) async {
-  if (role < 0 || role > 255 || seq < 0 || seq > 0xffffffff) {
+  if (callId.length != 8 ||
+      role < 0 ||
+      role > 255 ||
+      seq < 0 ||
+      seq > 0xffffffff) {
     throw RipploError('bad_frame');
   }
   final ct = await gcmSeal(
@@ -56,11 +60,15 @@ Future<({int seq, Uint8List plain})> openFrame(
   int role,
   Uint8List packet,
 ) async {
-  if (packet.length < 29 || packet[0] != frameTag) {
+  if (callId.length != 8 ||
+      role < 0 ||
+      role > 255 ||
+      packet.length < 29 ||
+      packet[0] != frameTag) {
     throw RipploError('bad_frame');
   }
   for (var i = 0; i < 8; i++) {
-    if (i >= callId.length || packet[1 + i] != callId[i]) {
+    if (packet[1 + i] != callId[i]) {
       throw RipploError('bad_call');
     }
   }

@@ -197,7 +197,14 @@ class ChatDocuments {
 }
 
 class DocumentBubble extends StatelessWidget {
-  const DocumentBubble(this.att, this.fg, this.save, {this.play, this.actionLabel, super.key});
+  const DocumentBubble(
+    this.att,
+    this.fg,
+    this.save, {
+    this.play,
+    this.actionLabel,
+    super.key,
+  });
   final Att att;
   final Color fg;
   final VoidCallback save;

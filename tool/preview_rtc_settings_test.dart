@@ -4,6 +4,7 @@ import 'package:ripplo/crypto/database_vault.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/data/bluetooth_references.dart';
 import 'dart:io';
+import 'preview_output.dart';
 import 'package:flutter/services.dart'
     show FontLoader, ByteData, MethodChannel, StandardMethodCodec, MethodCall;
 import 'package:ripplo/core/app_state.dart' show Msg;
@@ -732,9 +733,8 @@ void main() {
         final data = await image.toByteData(
           format: graphics.ImageByteFormat.png,
         );
-        Directory('docs').createSync(recursive: true);
-        File(
-          'docs/messenger-0.66.91-$page.png',
+        previewOutput(
+          'messenger-0.66.91-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

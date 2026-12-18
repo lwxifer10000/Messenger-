@@ -255,7 +255,8 @@ class _SettingsViewState extends State<SettingsView> {
     final head =
         'Messenger ${_state.update.current.isEmpty ? '?' : _state.update.current} ${DateTime.fromMillisecondsSinceEpoch(js.now(), isUtc: true).toIso8601String()}\n';
     final text = privateDiagnostic(
-        '$head${await _summary()}--- native log ---\n${native.isNotEmpty ? '$native\n--- JS ---\n' : ''}${diagText()}');
+      '$head${await _summary()}--- native log ---\n${native.isNotEmpty ? '$native\n--- JS ---\n' : ''}${diagText()}',
+    );
     if (await _mesh.usbLog(text)) {
       toast(t('logSent'));
       return;
@@ -351,9 +352,7 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Future<void> _usbSend(DevLog l) async {
-    final ok = await _mesh.usbLog(
-      privateDiagnostic(l.text),
-    );
+    final ok = await _mesh.usbLog(privateDiagnostic(l.text));
     toast(t(ok ? 'logSent' : 'logNotSent'));
   }
 
@@ -549,7 +548,7 @@ class _SettingsViewState extends State<SettingsView> {
     ValueChanged<bool> on, {
     required Widget leading,
   }) => RRow(
-    onTap:()=>on(!value),
+    onTap: () => on(!value),
     children: [
       leading,
       _twoLine(context, label, hint),
@@ -654,7 +653,9 @@ class _SettingsViewState extends State<SettingsView> {
           t('visibility10'),
           t(s.settings.nearbyOff ? 'nearbyOffHint' : 'visibilityHint'),
           !s.settings.hidden,
-          (on) => s.settings.nearbyOff ? toast(t('nearbyOff')) : api.saveSettings({'hidden': !on}),
+          (on) => s.settings.nearbyOff
+              ? toast(t('nearbyOff'))
+              : api.saveSettings({'hidden': !on}),
           leading: const RIconFrame(LucideIcons.users),
         ),
         RRow(
@@ -936,24 +937,27 @@ class _SettingsViewState extends State<SettingsView> {
         ],
       );
 
-  Widget _radioTools(List<(LucideData, String, VoidCallback)> links) =>
-      LayoutBuilder(
-        builder: (context, box) {
-          final c = context.rc;
-          final paired =
-              box.maxWidth >= 316 &&
-              box.maxWidth >= MediaQuery.textScalerOf(context).scale(14) * 23;
-          if (!paired) {
-            return RRows(
-              children: [
-                for (final (icon, label, open) in links)
-                  _settingsLink(icon, label, open),
-              ],
-            );
-          }
-          Widget tile((LucideData, String, VoidCallback) item) {
-            final (icon, label, open) = item;
-            return RRows(children:[RRow(
+  Widget _radioTools(
+    List<(LucideData, String, VoidCallback)> links,
+  ) => LayoutBuilder(
+    builder: (context, box) {
+      final c = context.rc;
+      final paired =
+          box.maxWidth >= 316 &&
+          box.maxWidth >= MediaQuery.textScalerOf(context).scale(14) * 23;
+      if (!paired) {
+        return RRows(
+          children: [
+            for (final (icon, label, open) in links)
+              _settingsLink(icon, label, open),
+          ],
+        );
+      }
+      Widget tile((LucideData, String, VoidCallback) item) {
+        final (icon, label, open) = item;
+        return RRows(
+          children: [
+            RRow(
               compact: true,
               onTap: open,
               children: [
@@ -970,32 +974,33 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
                 Lucide(LucideIcons.chevronRight, size: 15, color: c.text2),
               ],
-            )]);
-          }
-
-          return Table(
-            defaultVerticalAlignment:
-                TableCellVerticalAlignment.intrinsicHeight,
-            border: TableBorder(
-              top: BorderSide(color:c.divider,width:kBorderWidth),
-              verticalInside: BorderSide(color: c.divider, width: kBorderWidth),
-              horizontalInside: BorderSide(color:c.divider,width:kBorderWidth),
             ),
-            children: [
-              for (var i = 0; i < links.length; i += 2)
-                TableRow(
-                  children: [
-                    tile(links[i]),
-                    if (i + 1 < links.length)
-                      tile(links[i + 1])
-                    else
-                      const SizedBox.shrink(),
-                  ],
-                ),
-            ],
-          );
-        },
+          ],
+        );
+      }
+
+      return Table(
+        defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
+        border: TableBorder(
+          top: BorderSide(color: c.divider, width: kBorderWidth),
+          verticalInside: BorderSide(color: c.divider, width: kBorderWidth),
+          horizontalInside: BorderSide(color: c.divider, width: kBorderWidth),
+        ),
+        children: [
+          for (var i = 0; i < links.length; i += 2)
+            TableRow(
+              children: [
+                tile(links[i]),
+                if (i + 1 < links.length)
+                  tile(links[i + 1])
+                else
+                  const SizedBox.shrink(),
+              ],
+            ),
+        ],
       );
+    },
+  );
 
   Widget _loraCard() {
     final l = _lora;
@@ -1273,19 +1278,23 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
-  Widget _privacyOption(RipploState s, String key, LucideData icon, bool value) =>
-      _toggle(t(key), t('${key}Hint'), value, (on) async {
-        if (const {'nearbyOff','directMesh','relayOnly'}.contains(key) &&
-            (s.call != null || api.core.documents.busy)) {
-          toast(t('privacyBusy'));
-          return;
-        }
-        try {
-          await api.saveSettings({key: on});
-        } catch (_) {
-          toast(t('saveFailed'));
-        }
-      }, leading: RIconFrame(icon));
+  Widget _privacyOption(
+    RipploState s,
+    String key,
+    LucideData icon,
+    bool value,
+  ) => _toggle(t(key), t('${key}Hint'), value, (on) async {
+    if (const {'nearbyOff', 'directMesh', 'relayOnly'}.contains(key) &&
+        (s.call != null || api.core.documents.busy)) {
+      toast(t('privacyBusy'));
+      return;
+    }
+    try {
+      await api.saveSettings({key: on});
+    } catch (_) {
+      toast(t('saveFailed'));
+    }
+  }, leading: RIconFrame(icon));
 
   Widget _security(RipploState s) {
     final c = context.rc;
@@ -1346,16 +1355,38 @@ class _SettingsViewState extends State<SettingsView> {
             _twoLine(context, t('signal'), t('signalInfo')),
           ],
         ),
-        _privacyOption(s, 'privateAlerts', LucideIcons.bell, s.settings.privateAlerts),
-        _privacyOption(s, 'relayOnly', LucideIcons.shieldCheck, s.settings.relayOnly),
+        _privacyOption(
+          s,
+          'privateAlerts',
+          LucideIcons.bell,
+          s.settings.privateAlerts,
+        ),
+        _privacyOption(
+          s,
+          'relayOnly',
+          LucideIcons.shieldCheck,
+          s.settings.relayOnly,
+        ),
         _privacyOption(s, 'nearbyOff', LucideIcons.wifi, s.settings.nearbyOff),
         if (!s.settings.nearbyOff)
-          _privacyOption(s, 'directMesh', LucideIcons.radioTower, s.settings.directMesh),
-        RRow(children: [
-          const RIconFrame(LucideIcons.lock),
-          _twoLine(context, t('privatePhotos'), t('privatePhotosHint')),
-        ]),
-        _privacyOption(s, 'fullGallery', LucideIcons.picture, s.settings.fullGallery),
+          _privacyOption(
+            s,
+            'directMesh',
+            LucideIcons.radioTower,
+            s.settings.directMesh,
+          ),
+        RRow(
+          children: [
+            const RIconFrame(LucideIcons.lock),
+            _twoLine(context, t('privatePhotos'), t('privatePhotosHint')),
+          ],
+        ),
+        _privacyOption(
+          s,
+          'fullGallery',
+          LucideIcons.picture,
+          s.settings.fullGallery,
+        ),
         _privacyOption(s, 'askVideo', LucideIcons.play, s.settings.askVideo),
         _toggle(
           t('readReceipts'),
@@ -1365,13 +1396,13 @@ class _SettingsViewState extends State<SettingsView> {
           leading: const RIconFrame(LucideIcons.checkCheck),
         ),
         if (!s.settings.askVideo)
-        _toggle(
-          t('autoVideoPreview'),
-          t('autoVideoHint'),
-          s.settings.autoVideoPreview,
-          (on) => api.saveSettings({'autoVideoPreview': on}),
-          leading: const RIconFrame(LucideIcons.play),
-        ),
+          _toggle(
+            t('autoVideoPreview'),
+            t('autoVideoHint'),
+            s.settings.autoVideoPreview,
+            (on) => api.saveSettings({'autoVideoPreview': on}),
+            leading: const RIconFrame(LucideIcons.play),
+          ),
         if (_mesh.isNative)
           _toggle(
             t('appLock'),
@@ -1690,12 +1721,7 @@ class _SettingsViewState extends State<SettingsView> {
                     : l.from.substring(0, l.from.length.clamp(0, 8)),
                 '${localeDateTime(l.ts, 'en')} · ${(l.text.length / 1024).toStringAsFixed(1)} KB',
               ),
-              _sm(
-                t('devLogCopy'),
-                () => _copy(
-                  l.text,
-                ),
-              ),
+              _sm(t('devLogCopy'), () => _copy(l.text)),
               _sm(t('devLogUsb'), () => _usbSend(l)),
               _sm(
                 t(_openId == l.id ? 'devLogClose' : 'devLogOpen'),
@@ -1817,11 +1843,13 @@ class _SettingsViewState extends State<SettingsView> {
         _about(s),
         if (s.settings.dev) ...[SectionHead(t('developer')), _developer(s)],
       ];
-      return SettingsStyle(child:RPage(
-        controller: widget.controller,
-        keepClearOfBars: true,
-        children: kids,
-      ));
+      return SettingsStyle(
+        child: RPage(
+          controller: widget.controller,
+          keepClearOfBars: true,
+          children: kids,
+        ),
+      );
     },
   );
 }

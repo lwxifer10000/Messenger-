@@ -6,29 +6,42 @@ import 'data/theme_language_prefs.dart';
 
 const Map<String, String> _en = {
   'privateAlerts': 'Hide notification details',
-  'privateAlertsHint': 'Show only “New message”. App lock always hides previews.',
+  'privateAlertsHint':
+      'Show only “New message”. App lock always hides previews.',
   'lockNow': 'Lock immediately',
   'lockNowHint': 'Lock on leaving Messenger instead of waiting 30 seconds.',
   'visibility10': 'Show my profile for 10 minutes',
-  'visibilityHint': 'Nearby people can see your name. When hidden, contacts can still reach you and the phone can announce its presence.',
+  'visibilityHint':
+      'Nearby people can see your name. When hidden, contacts can still reach you and the phone can announce its presence.',
   'nearbyOff': 'Pause local connections',
-  'nearbyOffHint': 'Stops nearby discovery, local transfers and mesh relaying, including Bluetooth, Wi-Fi and LoRa. Internet messaging remains available.',
+  'nearbyOffHint':
+      'Stops nearby discovery, local transfers and mesh relaying, including Bluetooth, Wi-Fi and LoRa. Internet messaging remains available.',
   'directMesh': 'Direct local delivery only',
-  'directMeshHint': 'No local intermediaries or mesh search. This limits offline reach. SimpleX remains available.',
+  'directMeshHint':
+      'No local intermediaries or mesh search. This limits offline reach. SimpleX remains available.',
   'relayOnly': 'Hide IP during calls',
-  'relayOnlyHint': 'Require a TLS TURN relay per contact for WebRTC calls and direct internet transfers. Set it in the contact profile. Without a working relay they will fail. The relay sees your IP.',
-  'privateMediaError': 'Cannot clean this media. You can explicitly send the original as a file, including its metadata.',
-  'originalWarning': 'Files are sent unchanged and can contain your location, device model and author. Use Gallery to remove location metadata from supported photos and videos.',
+  'relayOnlyHint':
+      'Require a TLS TURN relay per contact for WebRTC calls and direct internet transfers. Set it in the contact profile. Without a working relay they will fail. The relay sees your IP.',
+  'privateMediaError':
+      'Cannot clean this media. You can explicitly send the original as a file, including its metadata.',
+  'originalWarning':
+      'Files are sent unchanged and can contain your location, device model and author. Use Gallery to remove location metadata from supported photos and videos.',
   'privatePhotos': 'Media privacy',
-  'privatePhotosHint': 'Gallery removes GPS metadata. Original files may include it. Sensitive clipboard entries expire after 60 seconds when Android permits.',
+  'privatePhotosHint':
+      'Gallery removes GPS metadata. Original files may include it. Sensitive clipboard entries expire after 60 seconds when Android permits.',
   'askVideo': 'Ask before loading online video',
-  'askVideoHint': 'Ask before contacting YouTube or TikTok. Automatic previews pause while this is enabled.',
-  'videoNotice': 'The video platform can see your IP address, the video identifier and the time of this request.',
+  'askVideoHint':
+      'Ask before contacting YouTube or TikTok. Automatic previews pause while this is enabled.',
+  'videoNotice':
+      'The video platform can see your IP address, the video identifier and the time of this request.',
   'fullGallery': 'Show recent media',
-  'fullGalleryHint': 'Off uses only the Android picker. Manage existing access in Android settings.',
-  'directNotice': 'Direct calls can reveal your IP to the other person. Cloudflare sees it when STUN is used. For relay-only calls, cancel and configure TURN in the contact profile.',
+  'fullGalleryHint':
+      'Off uses only the Android picker. Manage existing access in Android settings.',
+  'directNotice':
+      'Direct calls can reveal your IP to the other person. Cloudflare sees it when STUN is used. For relay-only calls, cancel and configure TURN in the contact profile.',
   'privacyBusy': 'Finish the call or transfer first.',
-  'backupSeparate': 'Keep the recovery code separate from your backup. Anyone with both can restore your identity and history.',
+  'backupSeparate':
+      'Keep the recovery code separate from your backup. Anyone with both can restore your identity and history.',
   'emojiFaces': 'Smileys',
   'emojiLove': 'Hearts & gestures',
   'emojiWorld': 'Nature & places',
@@ -39,7 +52,8 @@ const Map<String, String> _en = {
   'btEstimate': 'Estimated via Bluetooth',
   'btLost': 'Signal lost for the selected person',
   'btAuto': 'Use strongest signal',
-  'btDefault': 'Automatic estimate. Compatible phones can calibrate using Wi-Fi RTT.',
+  'btDefault':
+      'Automatic estimate. Compatible phones can calibrate using Wi-Fi RTT.',
   'btAdjust': 'Adjust distance manually',
   'btAutomatic': 'Automatically calibrated with Wi-Fi RTT',
   'btStored': 'Saved locally for this contact',
@@ -47,7 +61,8 @@ const Map<String, String> _en = {
   'btStoreError': 'Could not update the saved calibration.',
   'btCalibrating': 'Calibrating…',
   'btCalibrate': 'Start measurement',
-  'btPosition': 'Select the actual distance between the phones and hold them still.',
+  'btPosition':
+      'Select the actual distance between the phones and hold them still.',
   'btSampling': 'Keep the phones {metres} m apart · {count} of {total}',
   'btUnstable': 'Unstable signal. The standard estimate is still active.',
   'btCalibrated': 'Manually calibrated',
@@ -55,7 +70,8 @@ const Map<String, String> _en = {
   'btEmpty': 'No visible Messenger users connected over Bluetooth.',
   'btReading': 'Measuring signal…',
   'btUnavailable': 'No recent signal measurement',
-  'btHint': 'The ring shows estimated range in any direction. Walls and pockets can affect the signal.',
+  'btHint':
+      'The ring shows estimated range in any direction. Walls and pockets can affect the signal.',
   'gpsBearing': 'Direction with GPS',
   'needleAhead': 'Straight ahead',
   'needleLeft': '{angle}° left',
@@ -63,7 +79,8 @@ const Map<String, String> _en = {
   'needleNorth': 'Magnetic north',
   'radioBearing': 'LoRa compass',
   'radioSample': 'Last reported position · {time}',
-  'btNorth': 'The needle points to magnetic north. Bluetooth estimates distance only.',
+  'btNorth':
+      'The needle points to magnetic north. Bluetooth estimates distance only.',
   'btPermission': 'Allow Nearby devices and turn on Bluetooth.',
   'btClose': 'Under 1 m',
   'btFar': 'Over 30 m',
@@ -71,8 +88,10 @@ const Map<String, String> _en = {
   'friendNearby': 'Radar',
   'friendStart': 'Start compass',
   'friendPointGone': 'Point unavailable',
-  'friendPickPoint': 'Choose a different point below or wait for a new one from the same person.',
-  'friendInfo': 'Select a chat to see its shared points. Your GPS stays on this device until you choose to send a point.',
+  'friendPickPoint':
+      'Choose a different point below or wait for a new one from the same person.',
+  'friendInfo':
+      'Select a chat to see its shared points. Your GPS stays on this device until you choose to send a point.',
   'friendEmpty': 'Start a chat and share a location to meet up.',
   'friendNeedPoint': 'Share a point or ask for one in chat.',
   'friendLocal': 'Local GPS · refresh every 5 s',
@@ -93,13 +112,16 @@ const Map<String, String> _en = {
   'friendError': 'Could not load the conversation.',
   'friendQueued': 'Point added to the conversation',
   'rtcTitle': 'WebRTC calls',
-  'rtcForgetHint': 'Calling this contact will be disabled. Saved TURN credentials for this contact will be deleted.',
+  'rtcForgetHint':
+      'Calling this contact will be disabled. Saved TURN credentials for this contact will be deleted.',
   'rtcForgetConfirm': 'Disable calls',
   'rtcWifiHandover': 'Switch to mobile data',
-  'rtcWifiHint': 'If Wi-Fi drops, calls can continue when both phones allow it. Data charges may apply.',
+  'rtcWifiHint':
+      'If Wi-Fi drops, calls can continue when both phones allow it. Data charges may apply.',
   'callWifiHandover': 'Switching to the internet…',
   'rtcEnabled': 'WebRTC calls enabled',
-  'rtcIntro': 'WebRTC is on by default after SimpleX pairing. Up to 720p at 60 FPS depending on camera and connection.',
+  'rtcIntro':
+      'WebRTC is on by default after SimpleX pairing. Up to 720p at 60 FPS depending on camera and connection.',
   'rtcUser': 'TURN username',
   'rtcPassword': 'TURN password',
   'rtcInvalid': 'Check the TURN host, port, username and password.',
@@ -107,36 +129,53 @@ const Map<String, String> _en = {
   'rtcStun': 'Public STUN · Cloudflare',
   'rtcExternal': 'Optional TURN relay',
   'rtcTurn': 'Use TURN only',
-  'rtcRelayHint': 'Use turns:host:port for TLS or turn:host:port for UDP and TCP without TLS. Media stays encrypted. Enter client credentials from your provider. Traffic charges may apply.',
+  'rtcRelayHint':
+      'Use turns:host:port for TLS or turn:host:port for UDP and TCP without TLS. Media stays encrypted. Enter client credentials from your provider. Traffic charges may apply.',
   'rtcCheck': 'Test TURN relay',
   'rtcChecking': 'Testing relay…',
-  'rtcVerified': 'The relay allocated an address. This test does not call your contact.',
-  'rtcUnverified': 'TURN allocation failed. Check the address, port and credentials.',
-  'rtcEngineFailed': 'WebRTC could not start. Check the app version on both devices.',
-  'rtcGatherFailed': 'WebRTC found no usable network address. Check the network connection.',
-  'rtcSdpFailed': 'WebRTC could not negotiate the session. Check both app versions.',
+  'rtcVerified':
+      'The relay allocated an address. This test does not call your contact.',
+  'rtcUnverified':
+      'TURN allocation failed. Check the address, port and credentials.',
+  'rtcEngineFailed':
+      'WebRTC could not start. Check the app version on both devices.',
+  'rtcGatherFailed':
+      'WebRTC found no usable network address. Check the network connection.',
+  'rtcSdpFailed':
+      'WebRTC could not negotiate the session. Check both app versions.',
   'rtcStunTest': 'Test STUN',
   'rtcStunBusy': 'Checking STUN…',
-  'rtcStunOk': 'STUN returned a mapped address. Some networks may still require TURN.',
-  'rtcStunHost': 'Only device addresses were found. No separate mapped address was confirmed.',
+  'rtcStunOk':
+      'STUN returned a mapped address. Some networks may still require TURN.',
+  'rtcStunHost':
+      'Only device addresses were found. No separate mapped address was confirmed.',
   'rtcStunFailed': 'STUN reported an error and WebRTC found no usable address.',
-  'rtcVideoEngine': 'The video service failed to start. Tap the camera to retry.',
-  'rtcVideoSignal': 'The video request was not confirmed. Tap the camera to retry.',
-  'rtcVideoIce': 'The devices could not establish a video path. Tap the camera to retry.',
+  'rtcVideoEngine':
+      'The video service failed to start. Tap the camera to retry.',
+  'rtcVideoSignal':
+      'The video request was not confirmed. Tap the camera to retry.',
+  'rtcVideoIce':
+      'The devices could not establish a video path. Tap the camera to retry.',
   'rtcVideoPeer': 'Video stopped on the other phone. Check its screen.',
-  'rtcSignalFailed': 'The connection details did not arrive via SimpleX. Try again.',
-  'rtcPeerFailed': 'The other phone could not connect. Check the message on its screen.',
+  'rtcSignalFailed':
+      'The connection details did not arrive via SimpleX. Try again.',
+  'rtcPeerFailed':
+      'The other phone could not connect. Check the message on its screen.',
   'rtcRetrying': 'Retrying the connection…',
   'rtcVideoRetry': 'Video stopped. Tap the camera to retry. Audio stays on.',
-  'rtcDirectHint': 'Direct calls can reveal your IP to the other person. STUN helps connect across networks and shares your public IP with Cloudflare.',
+  'rtcDirectHint':
+      'Direct calls can reveal your IP to the other person. STUN helps connect across networks and shares your public IP with Cloudflare.',
   'rtcStop': 'Disable and forget call settings',
   'rtcOff': 'Set up audio and video calls',
-  'callSetupHint': 'Check SimpleX pairing on both phones. Calls are enabled by default after pairing.',
+  'callSetupHint':
+      'Check SimpleX pairing on both phones. Calls are enabled by default after pairing.',
   'callValidating': 'Waiting for Android to confirm internet access',
   'smpRouteCount': 'SimpleX · {n} paired routes',
   'smpRelays': 'SimpleX relays',
-  'smpGuide': 'Use a Messenger invitation to pair online, or connect nearby. SimpleX carries encrypted messages over Wi-Fi or mobile data.',
-  'smpDisclosure': 'Pair online by invitation or connect nearby. SimpleX is preferred on Wi-Fi and mobile data. WebRTC calls are on by default. Direct connections may reveal your IP to this contact and to Cloudflare for STUN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+  'smpGuide':
+      'Use a Messenger invitation to pair online, or connect nearby. SimpleX carries encrypted messages over Wi-Fi or mobile data.',
+  'smpDisclosure':
+      'Pair online by invitation or connect nearby. SimpleX is preferred on Wi-Fi and mobile data. WebRTC calls are on by default. Direct connections may reveal your IP to this contact and to Cloudflare for STUN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
   'mobileFallback': 'SimpleX messaging',
   'mobileHint': 'Use SimpleX first on Wi-Fi and mobile data.',
   'mobileBusy': 'Preparing…',
@@ -148,7 +187,8 @@ const Map<String, String> _en = {
   'mobilePending': 'Waiting for relay',
   'mobileSubmitted': 'Sent to relay · awaiting device confirmation',
   'mobileReconnect': 'Reconnect to relays',
-  'mobileDisclosure': 'Pair online by invitation or connect nearby. Messenger prefers SimpleX on Wi-Fi and mobile data for paired contacts. Local routes remain available. WebRTC calls are enabled by default. Direct connections may reveal your IP to the contact and to Cloudflare for STUN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
+  'mobileDisclosure':
+      'Pair online by invitation or connect nearby. Messenger prefers SimpleX on Wi-Fi and mobile data for paired contacts. Local routes remain available. WebRTC calls are enabled by default. Direct connections may reveal your IP to the contact and to Cloudflare for STUN. Operators ({providers}) can see your IP and temporarily store encrypted messages. Data charges may apply.',
   'mobileTerms': 'Relay terms',
   'mobileOn': 'Enable',
   'mobileAgree': 'Accept terms and enable',
@@ -169,33 +209,43 @@ const Map<String, String> _en = {
   'net_retry': 'Relay unavailable · retrying',
   'netFailed': 'Could not save. Check the contact and try again.',
   'netDelivered': 'Delivered via Internet',
-  'netSettings': 'Enable SimpleX in the contact profile for internet messaging.',
+  'netSettings':
+      'Enable SimpleX in the contact profile for internet messaging.',
   'outTitle': 'Pending messages',
-  'outInfo': 'Messenger retries when your contact is reachable again. Pause stops automatic retries. Tap a conversation to open it.',
+  'outInfo':
+      'Messenger retries when your contact is reachable again. Pause stops automatic retries. Tap a conversation to open it.',
   'outPaused': 'Automatic retries paused',
   'outPause': 'Pause',
   'outResume': 'Resume',
   'outProgress': 'Delivered to {n} of {total}',
   'outEmpty': 'No pending messages.',
-  'outError': 'Could not complete the action. Check the conversation and try again.',
+  'outError':
+      'Could not complete the action. Check the conversation and try again.',
   'radioTimeout': 'Unconfirmed after 2 min',
   'channelsTitle': 'Meshtastic channels',
-  'channelsInfo': 'Only secondary channels can be edited. The primary channel and keys stay unchanged.',
+  'channelsInfo':
+      'Only secondary channels can be edited. The primary channel and keys stay unchanged.',
   'channelPrimary': 'Primary',
   'channelSecondary': 'Secondary',
-  'channelRead': 'For editing, select your radio manually over Bluetooth or USB.',
+  'channelRead':
+      'For editing, select your radio manually over Bluetooth or USB.',
   'channelName': 'Channel name',
-  'channelRule': 'Use letters, numbers, spaces, hyphens or underscores. Maximum 11 UTF-8 bytes.',
-  'channelReserved': 'Choose a different, unique name. The name admin is reserved.',
+  'channelRule':
+      'Use letters, numbers, spaces, hyphens or underscores. Maximum 11 UTF-8 bytes.',
+  'channelReserved':
+      'Choose a different, unique name. The name admin is reserved.',
   'channelStop': 'Disable MQTT uplink on this channel',
   'channelKeep': 'MQTT uplink stays active.',
   'channelReview': 'Confirm changes on the radio',
-  'channelRisk': 'Renaming changes the radio channel. Other radios need the same name and key. Saved messages on this channel will be cleared.',
+  'channelRisk':
+      'Renaming changes the radio channel. Other radios need the same name and key. Saved messages on this channel will be cleared.',
   'channelClear': 'Saved messages on this channel will be cleared.',
   'channelProgress': 'Checking the radio. Keep it connected.',
   'channelOK': 'The radio confirmed the new settings.',
-  'channelFail': 'No change was sent. Refresh the list and check the connection.',
-  'channelUnknown': 'The change could not be verified. Reconnect and check the channel before trying again.',
+  'channelFail':
+      'No change was sent. Refresh the list and check the connection.',
+  'channelUnknown':
+      'The change could not be verified. Reconnect and check the channel before trying again.',
   'picTitle': 'Photo via Meshtastic',
   'picLoad': 'Paused · channel busy',
   'picAir': 'Sending to radio',
@@ -218,18 +268,24 @@ const Map<String, String> _en = {
   'picRecover': 'Request missing parts',
   'picAskFull': 'Request original',
   'picTiming': '{n} fragments · at least {s} s. Text takes priority.',
-  'picPrivacy': 'Both stations need Messenger 0.65.5 or compatible. Radio security applies. There is no Messenger end-to-end encryption here.',
+  'picPrivacy':
+      'Both stations need Messenger 0.65.5 or compatible. Radio security applies. There is no Messenger end-to-end encryption here.',
   'picRemove': 'Delete this transfer from this phone?',
-  'picRequestInfo': 'The sender must approve sharing the original in a separate Messenger chat.',
+  'picRequestInfo':
+      'The sender must approve sharing the original in a separate Messenger chat.',
   'picFormat': 'Select a JPEG or PNG up to 20 MiB. Check the image dimensions.',
-  'picFast': 'Connect to a verified Messenger contact over LAN, Wi-Fi Direct or Wi-Fi Aware and unlock media first.',
+  'picFast':
+      'Connect to a verified Messenger contact over LAN, Wi-Fi Direct or Wi-Fi Aware and unlock media first.',
   'picWrong': 'The file differs from the original. Select the same file.',
-  'picCheckId': 'Verify who uses {id} separately. Choose a verified Messenger contact, then select the original again.',
-  'picMeta': 'Send the original ({n} B) to {name} via Messenger? It may include GPS and other metadata.',
+  'picCheckId':
+      'Verify who uses {id} separately. Choose a verified Messenger contact, then select the original again.',
+  'picMeta':
+      'Send the original ({n} B) to {name} via Messenger? It may include GPS and other metadata.',
   'picOutbox': 'Follow delivery in the Messenger chat.',
   'picArchive': 'Photos · {n}',
   'raTitle': 'Meshtastic alerts',
-  'raInfo': 'Local Android notifications while Messenger is in the background. Keep your selected radio connected and background relay enabled.',
+  'raInfo':
+      'Local Android notifications while Messenger is in the background. Keep your selected radio connected and background relay enabled.',
   'raEnabled': 'Direct message alerts',
   'raChannels': 'Include channel messages',
   'raPhotos': 'Photos and transfer requests',
@@ -238,8 +294,10 @@ const Map<String, String> _en = {
   'raEnd': 'Until',
   'raLocal': 'Local time · HH:mm',
   'raTimeError': 'Enter two different times between 00:00 and 23:59.',
-  'raPrivate': 'Only a generic alert is shown, at most once every 30 seconds. Text, photos, coordinates and node IDs stay hidden.',
-  'raBlocked': 'Android is blocking notifications. Check Messenger permissions and the Meshtastic channel.',
+  'raPrivate':
+      'Only a generic alert is shown, at most once every 30 seconds. Text, photos, coordinates and node IDs stay hidden.',
+  'raBlocked':
+      'Android is blocking notifications. Check Messenger permissions and the Meshtastic channel.',
   'raSettings': 'Android notification settings',
   'raSaved': 'Preferences saved on this phone',
   'raNew': 'Unread · {n}',
@@ -248,25 +306,31 @@ const Map<String, String> _en = {
   'raArchive': 'Browse offline history',
   'raUnread': 'Unread',
   'archiveTitle': 'Radio history',
-  'archiveInfo': 'The last 100 text messages per radio are encrypted on this phone and accessible offline. Reconfiguring a channel clears its history.',
+  'archiveInfo':
+      'The last 100 text messages per radio are encrypted on this phone and accessible offline. Reconfiguring a channel clears its history.',
   'archiveEmpty': 'No saved radio messages.',
   'archiveError': 'Radio history unavailable. Check storage and try again.',
   'archiveDelete': 'Delete radio history',
-  'archiveAsk': 'Delete all local radio messages, photos and temporary positions for {id}? This cannot be undone.',
-  'archiveBusy': 'Could not delete. Wait for radio activity to finish and try again.',
+  'archiveAsk':
+      'Delete all local radio messages, photos and temporary positions for {id}? This cannot be undone.',
+  'archiveBusy':
+      'Could not delete. Wait for radio activity to finish and try again.',
   'archiveCount': 'Saved texts · {n}',
   'archiveTo': 'To {to}',
   'radioResend': 'Resend',
-  'radioRepeat': 'Send again to {to} on {channel}? A lost acknowledgement can mean the text was already delivered. Attempt {n} of 2.',
+  'radioRepeat':
+      'Send again to {to} on {channel}? A lost acknowledgement can mean the text was already delivered. Attempt {n} of 2.',
   'radioCheck': 'Check recipient',
   'radioRecheck': 'Message or radio state changed. Check the conversation.',
   'radioPoint': 'Share a position',
-  'radioPointWarning': 'This sends a single precise Meshtastic position. Radio members or relays may store it. No Messenger end-to-end encryption.',
+  'radioPointWarning':
+      'This sends a single precise Meshtastic position. Radio members or relays may store it. No Messenger end-to-end encryption.',
   'radioPositionLive': 'Position · this session only',
   'radioNoPoint': 'Choose valid coordinates other than 0,0.',
   'radioRetries': 'Retries · {n}/2',
   'radioChat': 'Meshtastic chat',
-  'radioPrivacy': 'Separate from encrypted Messenger chats. Channel members may read broadcasts. Direct messages use radio security. The last 100 texts per radio are encrypted on this phone. Position packets are temporary.',
+  'radioPrivacy':
+      'Separate from encrypted Messenger chats. Channel members may read broadcasts. Direct messages use radio security. The last 100 texts per radio are encrypted on this phone. Position packets are temporary.',
   'radioOwn': 'Select your own radio in setup to use chat.',
   'radioChannels': 'Active channels',
   'radioDirect': 'Recent direct messages',
@@ -276,7 +340,8 @@ const Map<String, String> _en = {
   'radioTarget': 'Recipient',
   'radioEmpty': 'No messages here yet.',
   'radioUplink': 'MQTT uplink enabled. Messages may reach the internet.',
-  'radioSendFail': 'Could not queue the message. Check the connection and try again.',
+  'radioSendFail':
+      'Could not queue the message. Check the connection and try again.',
   'radioReview': 'Confirm recipient',
   'radioQueued': 'Queued',
   'radioWritten': 'Sent to radio',
@@ -291,7 +356,8 @@ const Map<String, String> _en = {
   'radioDraft': 'Clear the draft before changing recipients.',
   'radioSession': 'The radio changed. Close this panel and select it again.',
   'loraErr_usb_permission': 'USB permission required. Select the radio again.',
-  'nodeHint': 'Local radio history. A node may no longer be reachable. Tap its ID to copy it.',
+  'nodeHint':
+      'Local radio history. A node may no longer be reachable. Tap its ID to copy it.',
   'stationHops': 'Radio hop limit',
   'nodeDirectory': 'Meshtastic nodes',
   'recentTwoHours': 'Last 2 hours',
@@ -312,7 +378,8 @@ const Map<String, String> _en = {
   'draftLabel': 'Draft',
   'meshPhoto': 'Mesh thumbnail',
   'tinyFailed': 'Could not prepare thumbnail',
-  'tinyHint': '32 × 32 · 16 colours · 752 characters. Uses the available message route. Radio delivery may be slow. Older clients see encoded text.',
+  'tinyHint':
+      '32 × 32 · 16 colours · 752 characters. Uses the available message route. Radio delivery may be slow. Older clients see encoded text.',
   'mode_amoled': 'AMOLED',
   'portraits': 'Choose a character',
   'portraitHint': 'Tap a character to use it as your animated avatar.',
@@ -321,7 +388,8 @@ const Map<String, String> _en = {
   'waitingCount': 'Waiting or failed',
   'radioLinks': 'Radio links',
   'radar': 'Nearby',
-  'pointDisclaimer': 'Shared points may be old. Your GPS fix stays on this device.',
+  'pointDisclaimer':
+      'Shared points may be old. Your GPS fix stays on this device.',
   'meetingPoint': 'Meeting point',
   'noPoints': 'No shared coordinates',
   'compass': 'Compass',
@@ -343,7 +411,8 @@ const Map<String, String> _en = {
   'creator': 'Creator',
   'saveFailed': 'Could not save',
   'emptyRecent': 'No recent emoji in this session',
-  'rtcPrivacyHint': 'TURN only hides your IP from the other person. Your provider sees it. If the relay is unavailable, the call will not connect.',
+  'rtcPrivacyHint':
+      'TURN only hides your IP from the other person. Your provider sees it. If the relay is unavailable, the call will not connect.',
   'chats': 'Chats',
   'people': 'Find people',
   'settings': 'Settings',
@@ -383,7 +452,8 @@ const Map<String, String> _en = {
       'A new version of Messenger was found. Open the release page?',
   'updateNow': 'Update',
   'later': 'Later',
-  'codeFramesHint': 'Keep the other camera on the code until the scan finishes.',
+  'codeFramesHint':
+      'Keep the other camera on the code until the scan finishes.',
   'scanParts': 'Reading code… {n}',
   'notifPhoto': 'Sent a photo',
   'notifAttachment': 'Sent an attachment',
@@ -421,7 +491,8 @@ const Map<String, String> _en = {
   'callRoundTrip': 'Round trip {ms} ms',
   'callInternet': 'Internet',
   'netCalls': 'Internet calls',
-  'netCallsHint': 'WebRTC calls turn on automatically after pairing. SimpleX carries invitations.',
+  'netCallsHint':
+      'WebRTC calls turn on automatically after pairing. SimpleX carries invitations.',
   'callVoiceGaps': 'Voice packets · {reordered} recovered · {missed} missing',
   'callVideoRates': 'Video · {out} sent FPS · {in} received FPS',
   'callHdOnly': 'HD 720p profile, up to 60 FPS',
@@ -434,11 +505,15 @@ const Map<String, String> _en = {
   'callVideoChecking': 'Checking Wi-Fi for video… Tap again to cancel.',
   'callDirectConnecting': 'Connecting WebRTC… Tap again to cancel video.',
   'callDirectUnavailable': 'WebRTC unavailable. The call continues with audio.',
-  'callDirectFailed': 'Call connection failed. Try another network or a TURN relay.',
-  'callAwareUnavailable': 'Video could not connect over Wi-Fi Aware. Audio continues. Try a new call with both devices on the same Wi-Fi network.',
+  'callDirectFailed':
+      'Call connection failed. Try another network or a TURN relay.',
+  'callAwareUnavailable':
+      'Video could not connect over Wi-Fi Aware. Audio continues. Try a new call with both devices on the same Wi-Fi network.',
   'callCancelCheck': 'Cancel video check',
-  'callVideoBluetooth': 'This call uses Bluetooth. Connect both phones to the same Wi-Fi or start an internet call.',
-  'callVideoWeakWifi': 'Wi-Fi is too unstable for video. Audio continues. Tap the camera to retry.',
+  'callVideoBluetooth':
+      'This call uses Bluetooth. Connect both phones to the same Wi-Fi or start an internet call.',
+  'callVideoWeakWifi':
+      'Wi-Fi is too unstable for video. Audio continues. Tap the camera to retry.',
   'callVideoPermission': 'Allow camera access to share video.',
   'callVideoError': 'Camera unavailable. Try again.',
   'callAudioRate': 'Audio · {rate} kbps',
@@ -458,11 +533,11 @@ const Map<String, String> _en = {
   'call_unreachable': 'Could not reach the contact',
   'callLog': 'Call, {time}',
   'err_call_busy': 'You are already in a call',
-  'err_media_locked':
-      'You can send attachments after they reply',
+  'err_media_locked': 'You can send attachments after they reply',
   'err_call_no_contact':
       'Calls work with contacts you have accepted or written to',
-  'err_call_no_link': 'Connect directly or enable internet calls on both phones.',
+  'err_call_no_link':
+      'Connect directly or enable internet calls on both phones.',
   'err_call_unsupported': 'Calls are not supported on this device',
   'findPlaceholder': 'Find by exact username',
   'unknownPerson': 'Unknown user',
@@ -498,8 +573,10 @@ const Map<String, String> _en = {
       'GitHub is limiting requests from this network. Try again after {time}.',
   'err_install_permission':
       'To update, allow Messenger to install apps in Android settings.',
-  'updateInvalid': 'Update blocked. The package, version or signature could not be verified.',
-  'updateRetry': 'Update failed. Check your connection and free storage, then try again.',
+  'updateInvalid':
+      'Update blocked. The package, version or signature could not be verified.',
+  'updateRetry':
+      'Update failed. Check your connection and free storage, then try again.',
   'updateBusy': 'Another update is already in progress.',
   'updateCancelled': 'Installation cancelled. You can try again at any time.',
   'updateConfirm': 'Confirm the update in Android',
@@ -523,7 +600,8 @@ const Map<String, String> _en = {
   'myCode': 'My code',
   'scan': 'Scan',
   'pasteLink': 'Paste link',
-  'invitePasteHint': 'Paste the invitation message from your friend, including the long code. The installation link alone cannot add a contact.',
+  'invitePasteHint':
+      'Paste the invitation message from your friend, including the long code. The installation link alone cannot add a contact.',
   'shareLink': 'Share link',
   'copied': 'Link copied',
   'cameraDenied': 'Camera not available',
@@ -590,7 +668,8 @@ const Map<String, String> _en = {
   'playFailed': 'Cannot play this voice message',
   'micDenied': 'Microphone not available',
   'voiceInterrupted': 'Recording interrupted. Voice message discarded.',
-  'fileTooBig': '20 MiB limit here. For larger files, use + → File in a direct chat.',
+  'fileTooBig':
+      '20 MiB limit here. For larger files, use + → File in a direct chat.',
   'documentPick': 'File',
   'documentLabel': 'File',
   'documentSave': 'Save a copy',
@@ -598,14 +677,17 @@ const Map<String, String> _en = {
   'streamBusy': 'Another transfer is in progress',
   'streamRoute': 'Connect locally or check SimpleX and WebRTC on both phones.',
   'streamWifi': 'Files over 2 GB need a direct Wi-Fi connection.',
-  'streamDirect': 'Your contact can see your IP address. Data charges may apply.',
+  'streamDirect':
+      'Your contact can see your IP address. Data charges may apply.',
   'streamIncoming': 'Save incoming file?',
   'streamPrompt': 'Send file?',
   'photoOpenChat': 'View in chat',
   'photoSendChat': 'Send photo',
-  'photoLargeChat': 'Tap the photo icon to view a smaller copy in chat or the download arrow to save the original.',
+  'photoLargeChat':
+      'Tap the photo icon to view a smaller copy in chat or the download arrow to save the original.',
   'streamRecovery': 'Reconnecting…',
-  'streamUnconfirmed': 'Delivery unconfirmed. Check with the recipient before resending.',
+  'streamUnconfirmed':
+      'Delivery unconfirmed. Check with the recipient before resending.',
   'streamEta': 'about {time} left',
   'streamInterrupted': 'Transfer interrupted. Check the saved file.',
   'documentError': 'Could not read the file. Try another local file.',
@@ -639,7 +721,8 @@ const Map<String, String> _en = {
   'noMapApp':
       'No map app available. Copy the coordinates to use them elsewhere.',
   'copyPoint': 'Copy',
-  'chatDeleteLocal': 'Delete {n} conversations and their history from this device? This cannot be undone.',
+  'chatDeleteLocal':
+      'Delete {n} conversations and their history from this device? This cannot be undone.',
   'chatRead': 'Mark as read',
   'chatUnread': 'Mark as unread',
   'chatMute': 'Mute',
@@ -663,7 +746,8 @@ const Map<String, String> _en = {
   'outReaction': 'Reaction',
   'reactionWithdrawn': 'Remove reaction',
   'msgLocalDelete': 'Delete for me',
-  'msgDeleteHint': 'Delete the selected messages from this device? This cannot be undone.',
+  'msgDeleteHint':
+      'Delete the selected messages from this device? This cannot be undone.',
   'msgSendTo': 'Forward to {name}?',
   'msgNoTarget': 'No eligible conversations.',
   'msgForwarded': 'Forwarded',
@@ -679,7 +763,8 @@ const Map<String, String> _en = {
   'videoInputRate': 'Camera · {n} FPS',
   'videoCameraCap': 'Camera limit · {n} FPS',
   'xftpConfirm': 'Send via SimpleX XFTP?',
-  'xftpHint': 'The encrypted file stays temporarily on SimpleX servers. The recipient can download it later. Both phones need version 0.66.75 or later.',
+  'xftpHint':
+      'The encrypted file stays temporarily on SimpleX servers. The recipient can download it later. Both phones need version 0.66.75 or later.',
   'xftpSend': 'SimpleX XFTP',
   'xftpOfflineHint': 'Send up to 999 MB, even if the recipient is offline.',
   'xftpDirectHint': 'Both of you must be online.',
@@ -697,16 +782,19 @@ const Map<String, String> _en = {
   'xftpDownloading': 'Downloading…',
   'xftpPreparing': 'Preparing XFTP file…',
   'xftpLimit': 'For files over 999 MB use direct transfer.',
-  'xftpError': 'XFTP unavailable. Check your connection, storage space and file availability.',
+  'xftpError':
+      'XFTP unavailable. Check your connection, storage space and file availability.',
   'status_xftpUnknown': 'Upload unconfirmed. Tap to check again.',
   'status_xftpSending': 'Uploading to SimpleX…',
   'status_xftpSent': 'Uploaded · waiting for download',
   'status_xftpFailed': 'Upload failed. Send the file again.',
   'readReceipts': 'Read receipts',
-  'readReceiptsHint': 'Show filled checks in direct chats when both of you enable this option.',
+  'readReceiptsHint':
+      'Show filled checks in direct chats when both of you enable this option.',
   'readByPeer': 'Read',
   'autoVideoPreview': 'Automatic video previews',
-  'autoVideoHint': 'YouTube and TikTok can see your IP when loading received thumbnails.',
+  'autoVideoHint':
+      'YouTube and TikTok can see your IP when loading received thumbnails.',
   'videoCpuLimit': 'Limited by processor',
   'linkLoad': 'Load link preview',
   'linkLoading': 'Loading preview…',
@@ -721,7 +809,8 @@ const Map<String, String> _en = {
   'diagRetry': 'Check the connection',
   'diagLocal': 'Local links',
   'galleryLimit': 'Gallery accepts photos and videos up to 2 GB each.',
-  'galleryOne': 'Send one large photo or video at a time. Select the others after this transfer.',
+  'galleryOne':
+      'Send one large photo or video at a time. Select the others after this transfer.',
   'message': 'Message',
   'recordVoice': 'Record voice message',
   'status_encrypting': 'Encrypting',
@@ -733,22 +822,28 @@ const Map<String, String> _en = {
   'typing': 'Typing',
   'updateNeeded': 'Update needed',
   'inviteFriend': 'Invite a friend',
-  'inviteShareText': 'Open this invitation in Messenger or paste this message in Add contact → Paste link.',
+  'inviteShareText':
+      'Open this invitation in Messenger or paste this message in Add contact → Paste link.',
   'inviteUnused': 'Unused links · {n}',
   'inviteManage': 'Review and revoke SimpleX invitations',
   'inviteRevokeTitle': 'Revoke unused links?',
-  'inviteRevokeHint': 'This device will stop accepting all unused invitations, even while offline. Existing contacts and conversations stay unchanged.',
+  'inviteRevokeHint':
+      'This device will stop accepting all unused invitations, even while offline. Existing contacts and conversations stay unchanged.',
   'inviteRevoke': 'Revoke all',
-  'inviteHint': 'Private SimpleX link for one person. Expires in 48 hours. Verify their identity separately.',
+  'inviteHint':
+      'Private SimpleX link for one person. Expires in 48 hours. Verify their identity separately.',
   'inviteInstall': 'Share installation link',
   'inviteInstallHint': 'Android 12+ · ARM64 · No personal code',
   'joiningSimplex': 'Pairing over SimpleX…',
-  'smpJoinHint': 'Pair over SimpleX on mobile data or Wi-Fi. Only accept links from people you trust.',
+  'smpJoinHint':
+      'Pair over SimpleX on mobile data or Wi-Fi. Only accept links from people you trust.',
   'inviteLocal': 'Local invitation',
   'inviteLocalHint': 'Exchange contact details without using SimpleX.',
   'err_invite_expired': 'This link expired. Ask for a new invitation.',
-  'err_invite_used': 'This link is already in use. Check your contact or ask for a new invitation.',
-  'err_invite_network': 'Check internet access and SimpleX settings, then try again.',
+  'err_invite_used':
+      'This link is already in use. Check your contact or ask for a new invitation.',
+  'err_invite_network':
+      'Check internet access and SimpleX settings, then try again.',
   'inviteFailed': 'Could not share. Try again.',
   'viaPhones_one': 'Delivered via 1 phone',
   'viaPhones_other': 'Delivered via {n} phones',
@@ -779,7 +874,8 @@ const Map<String, String> _en = {
   'atlasManual': 'Select your radio manually to see positions.',
   'atlasNoPoint': 'No reported position',
   'atlasOld': 'Old or undated position',
-  'atlasHint': 'Positions may be approximate. Amber marks positions older than two hours or without a time. Your GPS stays on this phone.',
+  'atlasHint':
+      'Positions may be approximate. Amber marks positions older than two hours or without a time. Your GPS stays on this phone.',
   'atlasMapNote': 'Overview only. North is up. Not for street navigation.',
   'atlasCenter': 'Fit markers',
   'atlasZoomIn': 'Zoom in',
@@ -788,11 +884,13 @@ const Map<String, String> _en = {
   'atlasRadar': 'Radar & compass',
   'atlasTrail': 'Load local GeoJSON',
   'atlasTrailHide': 'Remove trail',
-  'atlasTrailError': 'Choose a valid local GeoJSON with lines or polygons, up to 2 MiB and 50,000 points.',
+  'atlasTrailError':
+      'Choose a valid local GeoJSON with lines or polygons, up to 2 MiB and 50,000 points.',
   'atlasError': 'Could not load the map.',
   'atlasRadioError': 'Cannot read the radio. Try refreshing.',
   'atlasSignal': 'Received signal',
-  'atlasSeries': 'Last {count} samples in reception order. A relayed packet may describe only the last hop.',
+  'atlasSeries':
+      'Last {count} samples in reception order. A relayed packet may describe only the last hop.',
   'atlasEmpty': 'Waiting for packets with signal readings.',
   'atlasDevice': 'Device',
   'atlasAir': 'Environment',
@@ -814,11 +912,14 @@ const Map<String, String> _en = {
   'radioPause': 'Pause for 30 minutes',
   'radioResume': 'Resume now',
   'radioPausedUntil': 'Search paused until {time}',
-  'radioPauseHint': 'The selected radio stays saved. Automatic search resumes after the pause. Restarting the service or choosing a radio ends the pause.',
+  'radioPauseHint':
+      'The selected radio stays saved. Automatic search resumes after the pause. Restarting the service or choosing a radio ends the pause.',
   'radioRestored': 'Successful reconnections',
-  'radioBluetoothHint': 'Messenger can retry sooner when Bluetooth and nearby device access are available again.',
+  'radioBluetoothHint':
+      'Messenger can retry sooner when Bluetooth and nearby device access are available again.',
   'radioHealth': 'Radio connection',
-  'radioHealthInfo': 'Local diagnostics for this session. Opening this panel does not start a scan.',
+  'radioHealthInfo':
+      'Local diagnostics for this session. Opening this panel does not start a scan.',
   'radioWaiting': 'Waiting to reconnect',
   'radioRetryAt': 'Next attempt around {time}',
   'radioTryNow': 'Retry connection now',
@@ -827,15 +928,22 @@ const Map<String, String> _en = {
   'radioDrops': 'Interruptions',
   'radioLastIssue': 'Last issue',
   'radioOnlineSince': 'Connected since',
-  'radioCool': 'Repeated failures increase the pause up to 5 minutes to save battery. Retrying the connection does not resend radio texts.',
-  'loraErr_radio_busy': 'radio in use or temporarily excluded from automatic discovery',
-  'loraErr_ble_permission': 'allow access to nearby devices in Android settings',
+  'radioCool':
+      'Repeated failures increase the pause up to 5 minutes to save battery. Retrying the connection does not resend radio texts.',
+  'loraErr_radio_busy':
+      'radio in use or temporarily excluded from automatic discovery',
+  'loraErr_ble_permission':
+      'allow access to nearby devices in Android settings',
   'loraErr_bluetooth_off': 'turn on Bluetooth and check the radio',
-  'loraErr_radio_dropped': 'connection lost. Check power and distance to the radio.',
-  'loraErr_usb_missing': 'check the USB cable and select the radio again if its address changed',
+  'loraErr_radio_dropped':
+      'connection lost. Check power and distance to the radio.',
+  'loraErr_usb_missing':
+      'check the USB cable and select the radio again if its address changed',
   'loraErr_usb_busy': 'close other apps using the USB radio',
-  'loraErr_radio_connect_failed': 'check the radio and disconnect other apps using it',
-  'loraErr_radio_scan_failed': 'discovery failed. Check your connection and permissions.',
+  'loraErr_radio_connect_failed':
+      'check the radio and disconnect other apps using it',
+  'loraErr_radio_scan_failed':
+      'discovery failed. Check your connection and permissions.',
   'loraIntro':
       'LoRa radios carry your messages for kilometres without internet or phones in between.',
   'loraAbout': 'About LoRa',
@@ -886,10 +994,14 @@ const Map<String, String> _en = {
   'dbInsecure': 'Web storage: the key is not protected by the system',
   'signal': 'Signal protocol',
   'signalInfo': 'PQXDH + Triple Ratchet · Signal',
-  'trBoth': 'SPQR observed on both the last encrypted and last authenticated incoming message since restart. Delivery is separate.',
-  'trGroup': 'SPQR observed in both directions with each other member. Only sessions on this phone are checked.',
-  'trWaiting': 'Waiting for SPQR data in both directions since restart or a session change. This does not imply a loss of encryption.',
-  'trMissing': 'SPQR data absent on a recent message. This alone does not establish a downgrade.',
+  'trBoth':
+      'SPQR observed on both the last encrypted and last authenticated incoming message since restart. Delivery is separate.',
+  'trGroup':
+      'SPQR observed in both directions with each other member. Only sessions on this phone are checked.',
+  'trWaiting':
+      'Waiting for SPQR data in both directions since restart or a session change. This does not imply a loss of encryption.',
+  'trMissing':
+      'SPQR data absent on a recent message. This alone does not establish a downgrade.',
   'updates': 'Updates',
   'currentVersion': 'Current version',
   'latestVersion': 'Latest version',
@@ -948,11 +1060,13 @@ const Map<String, String> _en = {
       'Ask for fingerprint, face or screen lock when Messenger opens, and hide it in the app switcher',
   'unlock': 'Unlock',
   'unlockReason': 'Unlock Messenger',
-  'screenLockRequired': 'Set a PIN, pattern or password in Android settings, then try again.',
+  'screenLockRequired':
+      'Set a PIN, pattern or password in Android settings, then try again.',
   'saveRecovery': 'Save in password manager',
   'pqActive': 'Post-quantum messaging',
   'pqSingle': 'One-time key used for session setup',
-  'pqGroup': 'Your session with each other member was set up with a one-time post-quantum key. This phone cannot verify sessions between other members.',
+  'pqGroup':
+      'Your session with each other member was set up with a one-time post-quantum key. This phone cannot verify sessions between other members.',
   'pqHint': 'Signal · PQXDH + SPQR',
   'pqPending': 'Session unconfirmed',
   'pqWaiting': 'Check again after exchanging a message.',
@@ -1030,29 +1144,43 @@ const Map<String, String> _en = {
 };
 const Map<String, String> _ro = {
   'privateAlerts': 'Ascunde detaliile notificărilor',
-  'privateAlertsHint': 'Afișează doar „Mesaj nou”. Blocarea aplicației ascunde mereu previzualizările.',
+  'privateAlertsHint':
+      'Afișează doar „Mesaj nou”. Blocarea aplicației ascunde mereu previzualizările.',
   'lockNow': 'Blocare imediată',
-  'lockNowHint': 'Blochează Messenger la ieșire. Dacă dezactivezi, perioada de grație este de 30 de secunde.',
+  'lockNowHint':
+      'Blochează Messenger la ieșire. Dacă dezactivezi, perioada de grație este de 30 de secunde.',
   'visibility10': 'Arată profilul timp de 10 minute',
-  'visibilityHint': 'Persoanele din apropiere pot vedea numele tău. Când ești ascuns, contactele te pot găsi și telefonul își poate anunța prezența.',
+  'visibilityHint':
+      'Persoanele din apropiere pot vedea numele tău. Când ești ascuns, contactele te pot găsi și telefonul își poate anunța prezența.',
   'nearbyOff': 'Oprește conexiunile locale',
-  'nearbyOffHint': 'Oprește descoperirea, transferurile locale și retransmiterea prin Bluetooth, Wi-Fi și LoRa. Poți continua să folosești internetul.',
+  'nearbyOffHint':
+      'Oprește descoperirea, transferurile locale și retransmiterea prin Bluetooth, Wi-Fi și LoRa. Poți continua să folosești internetul.',
   'directMesh': 'Livrare locală doar directă',
-  'directMeshHint': 'Fără intermediari locali sau căutare în rețeaua mesh. Raza de livrare offline scade. SimpleX rămâne disponibil.',
+  'directMeshHint':
+      'Fără intermediari locali sau căutare în rețeaua mesh. Raza de livrare offline scade. SimpleX rămâne disponibil.',
   'relayOnly': 'Ascunde IP-ul în apeluri',
-  'relayOnlyHint': 'Cere un releu TURN cu TLS pentru apeluri WebRTC și transferuri directe prin internet. Configurează-l în profilul fiecărui contact. Fără releu, acestea nu se conectează. Furnizorul vede IP-ul tău.',
-  'privateMediaError': 'Nu am putut elimina metadatele. Poți trimite explicit originalul ca fișier, cu metadatele sale.',
-  'originalWarning': 'Fișierele păstrează originalul și pot include locația, modelul telefonului și autorul. Folosește Galerie pentru a elimina locația din fotografiile și clipurile compatibile.',
+  'relayOnlyHint':
+      'Cere un releu TURN cu TLS pentru apeluri WebRTC și transferuri directe prin internet. Configurează-l în profilul fiecărui contact. Fără releu, acestea nu se conectează. Furnizorul vede IP-ul tău.',
+  'privateMediaError':
+      'Nu am putut elimina metadatele. Poți trimite explicit originalul ca fișier, cu metadatele sale.',
+  'originalWarning':
+      'Fișierele păstrează originalul și pot include locația, modelul telefonului și autorul. Folosește Galerie pentru a elimina locația din fotografiile și clipurile compatibile.',
   'privatePhotos': 'Confidențialitate media',
-  'privatePhotosHint': 'Galeria elimină datele GPS. Fișierele originale le pot păstra. Copiile sensibile se șterg din clipboard după 60 de secunde, când Android permite.',
+  'privatePhotosHint':
+      'Galeria elimină datele GPS. Fișierele originale le pot păstra. Copiile sensibile se șterg din clipboard după 60 de secunde, când Android permite.',
   'askVideo': 'Confirmă videoclipurile externe',
-  'askVideoHint': 'Cere acordul înainte de accesarea YouTube sau TikTok. Previzualizările automate sunt suspendate între timp.',
-  'videoNotice': 'Platforma video poate vedea IP-ul tău, identificatorul clipului și ora accesării.',
+  'askVideoHint':
+      'Cere acordul înainte de accesarea YouTube sau TikTok. Previzualizările automate sunt suspendate între timp.',
+  'videoNotice':
+      'Platforma video poate vedea IP-ul tău, identificatorul clipului și ora accesării.',
   'fullGallery': 'Arată fișierele recente',
-  'fullGalleryHint': 'Când opțiunea este oprită folosești doar selectorul Android. Poți revoca accesul existent din setările Android.',
-  'directNotice': 'Apelurile directe pot dezvălui adresa IP interlocutorului. Cloudflare o vede când folosești STUN. Pentru apeluri doar prin releu, anulează și configurează TURN în profilul contactului.',
+  'fullGalleryHint':
+      'Când opțiunea este oprită folosești doar selectorul Android. Poți revoca accesul existent din setările Android.',
+  'directNotice':
+      'Apelurile directe pot dezvălui adresa IP interlocutorului. Cloudflare o vede când folosești STUN. Pentru apeluri doar prin releu, anulează și configurează TURN în profilul contactului.',
   'privacyBusy': 'Încheie mai întâi apelul sau transferul.',
-  'backupSeparate': 'Păstrează codul de recuperare separat de copie. Cine le deține pe amândouă îți poate restaura identitatea și istoricul.',
+  'backupSeparate':
+      'Păstrează codul de recuperare separat de copie. Cine le deține pe amândouă îți poate restaura identitatea și istoricul.',
   'emojiFaces': 'Zâmbete',
   'emojiLove': 'Inimi și gesturi',
   'emojiWorld': 'Natură și locuri',
@@ -1063,7 +1191,8 @@ const Map<String, String> _ro = {
   'btEstimate': 'Estimare prin Bluetooth',
   'btLost': 'Semnal pierdut pentru persoana selectată',
   'btAuto': 'Alege semnalul cel mai puternic',
-  'btDefault': 'Estimare automată. Telefoanele compatibile pot folosi Wi-Fi RTT pentru calibrare.',
+  'btDefault':
+      'Estimare automată. Telefoanele compatibile pot folosi Wi-Fi RTT pentru calibrare.',
   'btAdjust': 'Ajustează manual distanța',
   'btAutomatic': 'Calibrare automată prin Wi-Fi RTT',
   'btStored': 'Salvată pe telefon pentru acest contact',
@@ -1079,7 +1208,8 @@ const Map<String, String> _ro = {
   'btEmpty': 'Nu sunt utilizatori Messenger vizibili conectați prin Bluetooth.',
   'btReading': 'Se măsoară semnalul…',
   'btUnavailable': 'Nu există o măsurătoare recentă',
-  'btHint': 'Cercul arată distanța estimată în orice direcție. Pereții și buzunarele pot afecta semnalul.',
+  'btHint':
+      'Cercul arată distanța estimată în orice direcție. Pereții și buzunarele pot afecta semnalul.',
   'gpsBearing': 'Direcție prin GPS',
   'needleAhead': 'Drept înainte',
   'needleLeft': '{angle}° la stânga',
@@ -1088,15 +1218,18 @@ const Map<String, String> _ro = {
   'radioBearing': 'Busolă LoRa',
   'radioSample': 'Ultima poziție raportată · {time}',
   'btNorth': 'Acul indică nordul magnetic. Bluetooth estimează doar distanța.',
-  'btPermission': 'Permite accesul la dispozitivele din apropiere și activează Bluetooth.',
+  'btPermission':
+      'Permite accesul la dispozitivele din apropiere și activează Bluetooth.',
   'btClose': 'Sub 1 m',
   'btFar': 'Peste 30 m',
   'friendList': 'Persoane',
   'friendNearby': 'Radar',
   'friendStart': 'Pornește busola',
   'friendPointGone': 'Punct indisponibil',
-  'friendPickPoint': 'Alege alt punct din listă sau așteaptă unul nou de la aceeași persoană.',
-  'friendInfo': 'Alege o conversație ca să vezi punctele partajate. Poziția ta rămâne pe telefon până alegi să trimiți un punct.',
+  'friendPickPoint':
+      'Alege alt punct din listă sau așteaptă unul nou de la aceeași persoană.',
+  'friendInfo':
+      'Alege o conversație ca să vezi punctele partajate. Poziția ta rămâne pe telefon până alegi să trimiți un punct.',
   'friendEmpty': 'Începe o conversație și trimite un punct de întâlnire.',
   'friendNeedPoint': 'Trimite un punct sau cere unul în conversație.',
   'friendLocal': 'GPS local · actualizare la 5 s',
@@ -1110,20 +1243,24 @@ const Map<String, String> _ro = {
   'friendPoint': 'Punct partajat',
   'friendPins': 'Puncte partajate',
   'friendHeading': 'Nord,NE,Est,SE,Sud,SV,Vest,NV',
-  'friendStatic': 'Punctele arată locuri salvate. Pozițiile prietenilor se actualizează când trimit un punct nou.',
+  'friendStatic':
+      'Punctele arată locuri salvate. Pozițiile prietenilor se actualizează când trimit un punct nou.',
   'friendArrow': 'Îndreaptă partea de sus a telefonului spre săgeată.',
   'friendOffline': 'Fără poziție GPS',
   'friendLoading': 'Se încarcă punctele…',
   'friendError': 'Conversația nu a putut fi încărcată.',
   'friendQueued': 'Punct adăugat în conversație',
   'rtcTitle': 'Apeluri WebRTC',
-  'rtcForgetHint': 'Apelurile cu acest contact vor fi dezactivate. Datele de acces TURN salvate pentru acest contact vor fi șterse.',
+  'rtcForgetHint':
+      'Apelurile cu acest contact vor fi dezactivate. Datele de acces TURN salvate pentru acest contact vor fi șterse.',
   'rtcForgetConfirm': 'Dezactivează apelurile',
   'rtcWifiHandover': 'Trecere pe date mobile',
-  'rtcWifiHint': 'Dacă se pierde Wi-Fi, apelul poate continua când ambele telefoane permit asta. Se pot aplica tarife de date.',
+  'rtcWifiHint':
+      'Dacă se pierde Wi-Fi, apelul poate continua când ambele telefoane permit asta. Se pot aplica tarife de date.',
   'callWifiHandover': 'Se trece la internet…',
   'rtcEnabled': 'Apeluri WebRTC activate',
-  'rtcIntro': 'WebRTC se activează după asocierea SimpleX. Până la 720p și 60 FPS, în funcție de cameră și conexiune.',
+  'rtcIntro':
+      'WebRTC se activează după asocierea SimpleX. Până la 720p și 60 FPS, în funcție de cameră și conexiune.',
   'rtcUser': 'Utilizator TURN',
   'rtcPassword': 'Parolă TURN',
   'rtcInvalid': 'Verifică gazda, portul, utilizatorul și parola TURN.',
@@ -1131,48 +1268,70 @@ const Map<String, String> _ro = {
   'rtcStun': 'STUN public · Cloudflare',
   'rtcExternal': 'Releu TURN opțional',
   'rtcTurn': 'Folosește doar TURN',
-  'rtcRelayHint': 'Folosește turns:gazdă:port pentru TLS sau turn:gazdă:port pentru UDP și TCP fără TLS. Apelul rămâne criptat. Introdu datele de acces de la furnizor. Se pot aplica tarife.',
+  'rtcRelayHint':
+      'Folosește turns:gazdă:port pentru TLS sau turn:gazdă:port pentru UDP și TCP fără TLS. Apelul rămâne criptat. Introdu datele de acces de la furnizor. Se pot aplica tarife.',
   'rtcCheck': 'Testează releul TURN',
   'rtcChecking': 'Se verifică releul…',
   'rtcVerified': 'Releul a alocat o adresă. Testul nu apelează contactul.',
-  'rtcUnverified': 'TURN nu a alocat o adresă. Verifică adresa, portul și datele de acces.',
-  'rtcEngineFailed': 'WebRTC nu a putut porni. Verifică versiunea aplicației pe ambele telefoane.',
-  'rtcGatherFailed': 'WebRTC nu a găsit nicio adresă utilizabilă. Verifică legătura la rețea.',
-  'rtcSdpFailed': 'Negocierea sesiunii WebRTC a eșuat. Verifică versiunile de pe ambele telefoane.',
+  'rtcUnverified':
+      'TURN nu a alocat o adresă. Verifică adresa, portul și datele de acces.',
+  'rtcEngineFailed':
+      'WebRTC nu a putut porni. Verifică versiunea aplicației pe ambele telefoane.',
+  'rtcGatherFailed':
+      'WebRTC nu a găsit nicio adresă utilizabilă. Verifică legătura la rețea.',
+  'rtcSdpFailed':
+      'Negocierea sesiunii WebRTC a eșuat. Verifică versiunile de pe ambele telefoane.',
   'rtcStunTest': 'Testează STUN',
   'rtcStunBusy': 'Se verifică STUN…',
-  'rtcStunOk': 'STUN a furnizat o adresă externă. Unele rețele pot necesita și TURN.',
-  'rtcStunHost': 'WebRTC a găsit doar adrese ale telefonului. Nu s-a confirmat o adresă externă separată.',
-  'rtcStunFailed': 'STUN a raportat o eroare și WebRTC nu a găsit o adresă utilizabilă.',
-  'rtcVideoEngine': 'Serviciul video nu a pornit. Atinge camera pentru a reîncerca.',
-  'rtcVideoSignal': 'Cererea video nu a fost confirmată. Atinge camera pentru a reîncerca.',
-  'rtcVideoIce': 'Telefoanele nu au stabilit legătura video. Atinge camera pentru a reîncerca.',
-  'rtcVideoPeer': 'Video s-a oprit pe celălalt telefon. Verifică mesajul de pe ecranul lui.',
-  'rtcSignalFailed': 'Schimbul de date de conectare prin SimpleX a eșuat. Reîncearcă.',
-  'rtcPeerFailed': 'Celălalt telefon nu s-a putut conecta. Verifică mesajul de pe ecranul lui.',
+  'rtcStunOk':
+      'STUN a furnizat o adresă externă. Unele rețele pot necesita și TURN.',
+  'rtcStunHost':
+      'WebRTC a găsit doar adrese ale telefonului. Nu s-a confirmat o adresă externă separată.',
+  'rtcStunFailed':
+      'STUN a raportat o eroare și WebRTC nu a găsit o adresă utilizabilă.',
+  'rtcVideoEngine':
+      'Serviciul video nu a pornit. Atinge camera pentru a reîncerca.',
+  'rtcVideoSignal':
+      'Cererea video nu a fost confirmată. Atinge camera pentru a reîncerca.',
+  'rtcVideoIce':
+      'Telefoanele nu au stabilit legătura video. Atinge camera pentru a reîncerca.',
+  'rtcVideoPeer':
+      'Video s-a oprit pe celălalt telefon. Verifică mesajul de pe ecranul lui.',
+  'rtcSignalFailed':
+      'Schimbul de date de conectare prin SimpleX a eșuat. Reîncearcă.',
+  'rtcPeerFailed':
+      'Celălalt telefon nu s-a putut conecta. Verifică mesajul de pe ecranul lui.',
   'rtcRetrying': 'Se reîncearcă legătura…',
-  'rtcVideoRetry': 'Video s-a oprit. Atinge camera pentru a reîncerca. Apelul audio continuă.',
-  'rtcDirectHint': 'În apelurile directe, contactul îți poate vedea IP-ul. STUN ajută la conectare între rețele și dezvăluie IP-ul public către Cloudflare.',
+  'rtcVideoRetry':
+      'Video s-a oprit. Atinge camera pentru a reîncerca. Apelul audio continuă.',
+  'rtcDirectHint':
+      'În apelurile directe, contactul îți poate vedea IP-ul. STUN ajută la conectare între rețele și dezvăluie IP-ul public către Cloudflare.',
   'rtcStop': 'Dezactivează și uită setările de apel',
   'rtcOff': 'Configurează apelurile audio și video',
-  'callSetupHint': 'Verificați asocierea SimpleX pe ambele telefoane. Apelurile se activează automat după asociere.',
+  'callSetupHint':
+      'Verificați asocierea SimpleX pe ambele telefoane. Apelurile se activează automat după asociere.',
   'callValidating': 'Android verifică accesul la internet',
   'smpRouteCount': 'SimpleX · {n} rute asociate',
   'smpRelays': 'Relee SimpleX',
-  'smpGuide': 'Asociați telefoanele prin invitație sau în apropiere. SimpleX transmite mesajele criptate prin Wi-Fi sau date mobile.',
-  'smpDisclosure': 'Asociere prin invitație online sau în apropiere. Messenger preferă SimpleX pe Wi-Fi și date mobile. Apelurile WebRTC sunt active implicit. Conexiunile directe pot dezvălui IP-ul tău contactului și serviciului STUN Cloudflare. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+  'smpGuide':
+      'Asociați telefoanele prin invitație sau în apropiere. SimpleX transmite mesajele criptate prin Wi-Fi sau date mobile.',
+  'smpDisclosure':
+      'Asociere prin invitație online sau în apropiere. Messenger preferă SimpleX pe Wi-Fi și date mobile. Apelurile WebRTC sunt active implicit. Conexiunile directe pot dezvălui IP-ul tău contactului și serviciului STUN Cloudflare. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
   'mobileFallback': 'Mesagerie prin SimpleX',
   'mobileHint': 'Preferă SimpleX pe Wi-Fi și date mobile.',
   'mobileBusy': 'Se pregătește…',
   'mobileRadio': 'Funcția este suspendată în modul exclusiv radio.',
-  'mobileError': 'Releu indisponibil. Oprește și reactivează opțiunea pentru a reîncerca.',
-  'mobilePairing': 'Trimite o invitație privată sau asociați telefoanele în apropiere.',
+  'mobileError':
+      'Releu indisponibil. Oprește și reactivează opțiunea pentru a reîncerca.',
+  'mobilePairing':
+      'Trimite o invitație privată sau asociați telefoanele în apropiere.',
   'mobileCount': 'Contacte asociate · {n}',
   'mobileReady': 'Asociere salvată',
   'mobilePending': 'Se așteaptă preluarea de către releu',
   'mobileSubmitted': 'Preluat de releu · se așteaptă confirmarea telefonului',
   'mobileReconnect': 'Reconectează releele',
-  'mobileDisclosure': 'Asociere prin invitație online sau în apropiere. Messenger preferă SimpleX pe Wi-Fi și date mobile pentru contactele asociate. Legăturile locale rămân disponibile. Apelurile WebRTC sunt active implicit. Conexiunile directe pot dezvălui IP-ul tău contactului și serviciului STUN Cloudflare. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
+  'mobileDisclosure':
+      'Asociere prin invitație online sau în apropiere. Messenger preferă SimpleX pe Wi-Fi și date mobile pentru contactele asociate. Legăturile locale rămân disponibile. Apelurile WebRTC sunt active implicit. Conexiunile directe pot dezvălui IP-ul tău contactului și serviciului STUN Cloudflare. Operatorii ({providers}) pot vedea adresa IP și pot stoca temporar mesaje criptate. Se pot aplica tarife de date.',
   'mobileTerms': 'Termenii releelor',
   'mobileOn': 'Activează',
   'mobileAgree': 'Accept termenii și activez',
@@ -1193,9 +1352,11 @@ const Map<String, String> _ro = {
   'net_retry': 'Releu indisponibil · se reîncearcă',
   'netFailed': 'Nu am putut salva. Verifică datele contactului și reîncearcă.',
   'netDelivered': 'Livrat prin internet',
-  'netSettings': 'Activează SimpleX în profilul contactului pentru mesaje prin internet.',
+  'netSettings':
+      'Activează SimpleX în profilul contactului pentru mesaje prin internet.',
   'outTitle': 'Mesaje în așteptare',
-  'outInfo': 'Messenger reîncearcă atunci când contactul revine în rețea. Pauza oprește retrimiterea automată. Atinge o conversație pentru a o deschide.',
+  'outInfo':
+      'Messenger reîncearcă atunci când contactul revine în rețea. Pauza oprește retrimiterea automată. Atinge o conversație pentru a o deschide.',
   'outPaused': 'Retrimitere în pauză',
   'outPause': 'Pauză',
   'outResume': 'Reia',
@@ -1204,22 +1365,28 @@ const Map<String, String> _ro = {
   'outError': 'Acțiunea a eșuat. Verifică discuția și încearcă din nou.',
   'radioTimeout': 'Neconfirmat după 2 min',
   'channelsTitle': 'Canale Meshtastic',
-  'channelsInfo': 'Poți modifica doar canalele secundare. Canalul principal și cheile rămân neschimbate.',
+  'channelsInfo':
+      'Poți modifica doar canalele secundare. Canalul principal și cheile rămân neschimbate.',
   'channelPrimary': 'Principal',
   'channelSecondary': 'Secundar',
-  'channelRead': 'Pentru editare, selectează manual stația ta prin Bluetooth sau USB.',
+  'channelRead':
+      'Pentru editare, selectează manual stația ta prin Bluetooth sau USB.',
   'channelName': 'Numele canalului',
-  'channelRule': 'Folosește litere, cifre, spații, cratimă sau linie de subliniere. Maximum 11 octeți în UTF-8.',
+  'channelRule':
+      'Folosește litere, cifre, spații, cratimă sau linie de subliniere. Maximum 11 octeți în UTF-8.',
   'channelReserved': 'Alege un nume unic. Numele admin este rezervat.',
   'channelStop': 'Oprește trimiterea prin MQTT pe acest canal',
   'channelKeep': 'Trimiterea prin MQTT rămâne activă.',
   'channelReview': 'Confirmă modificările pe stație',
-  'channelRisk': 'Redenumirea schimbă canalul radio. Celelalte stații au nevoie de același nume și aceeași cheie. Mesajele salvate pe acest canal se vor șterge.',
+  'channelRisk':
+      'Redenumirea schimbă canalul radio. Celelalte stații au nevoie de același nume și aceeași cheie. Mesajele salvate pe acest canal se vor șterge.',
   'channelClear': 'Mesajele temporare de pe acest canal se vor șterge.',
   'channelProgress': 'Verific stația. Păstrează conexiunea.',
   'channelOK': 'Stația a confirmat noile setări.',
-  'channelFail': 'Nu s-a trimis nicio modificare. Reîmprospătează lista și verifică stația.',
-  'channelUnknown': 'Modificarea nu a putut fi verificată. Reconectează stația și verifică mai întâi canalul.',
+  'channelFail':
+      'Nu s-a trimis nicio modificare. Reîmprospătează lista și verifică stația.',
+  'channelUnknown':
+      'Modificarea nu a putut fi verificată. Reconectează stația și verifică mai întâi canalul.',
   'picTitle': 'Fotografie prin Meshtastic',
   'picLoad': 'Pauză · canal ocupat',
   'picAir': 'Trimitere către stație',
@@ -1242,18 +1409,25 @@ const Map<String, String> _ro = {
   'picRecover': 'Cere ce lipsește',
   'picAskFull': 'Cere originalul',
   'picTiming': '{n} fragmente · minimum {s} s. Textele au prioritate.',
-  'picPrivacy': 'Ambele stații au nevoie de Messenger 0.65.5 sau o versiune compatibilă. Se aplică protecția radio. Aici lipsește criptarea integrală Messenger.',
+  'picPrivacy':
+      'Ambele stații au nevoie de Messenger 0.65.5 sau o versiune compatibilă. Se aplică protecția radio. Aici lipsește criptarea integrală Messenger.',
   'picRemove': 'Ștergi acest transfer de pe telefon?',
-  'picRequestInfo': 'Expeditorul trebuie să aprobe trimiterea originalului într-o conversație Messenger separată.',
-  'picFormat': 'Alege un JPEG sau PNG de cel mult 20 MiB. Verifică dimensiunile imaginii.',
-  'picFast': 'Ai nevoie de un contact Messenger verificat, conectat prin LAN, Wi-Fi Direct sau Wi-Fi Aware, cu atașamentele deblocate.',
+  'picRequestInfo':
+      'Expeditorul trebuie să aprobe trimiterea originalului într-o conversație Messenger separată.',
+  'picFormat':
+      'Alege un JPEG sau PNG de cel mult 20 MiB. Verifică dimensiunile imaginii.',
+  'picFast':
+      'Ai nevoie de un contact Messenger verificat, conectat prin LAN, Wi-Fi Direct sau Wi-Fi Aware, cu atașamentele deblocate.',
   'picWrong': 'Fișierul diferă de original. Alege același fișier.',
-  'picCheckId': 'Verifică separat cine folosește {id}. Alege un contact Messenger verificat, apoi selectează din nou originalul.',
-  'picMeta': 'Trimiți originalul ({n} B) către {name} prin Messenger? Poate conține coordonate GPS și alte metadate.',
+  'picCheckId':
+      'Verifică separat cine folosește {id}. Alege un contact Messenger verificat, apoi selectează din nou originalul.',
+  'picMeta':
+      'Trimiți originalul ({n} B) către {name} prin Messenger? Poate conține coordonate GPS și alte metadate.',
   'picOutbox': 'Urmărește livrarea în conversația Messenger.',
   'picArchive': 'Fotografii · {n}',
   'raTitle': 'Alerte Meshtastic',
-  'raInfo': 'Notificări locale Android când Messenger rulează în fundal. Păstrează stația aleasă conectată și retransmiterea în fundal activă.',
+  'raInfo':
+      'Notificări locale Android când Messenger rulează în fundal. Păstrează stația aleasă conectată și retransmiterea în fundal activă.',
   'raEnabled': 'Alerte pentru mesaje directe',
   'raChannels': 'Include mesajele de pe canale',
   'raPhotos': 'Fotografii și cereri de transfer',
@@ -1262,8 +1436,10 @@ const Map<String, String> _ro = {
   'raEnd': 'Până la',
   'raLocal': 'Ora locală · HH:mm',
   'raTimeError': 'Introdu două ore diferite între 00:00 și 23:59.',
-  'raPrivate': 'Primești cel mult o alertă la 30 de secunde. Textul, fotografiile, coordonatele și ID-urile nodurilor rămân ascunse.',
-  'raBlocked': 'Android blochează notificările. Verifică permisiunile Messenger și canalul Meshtastic.',
+  'raPrivate':
+      'Primești cel mult o alertă la 30 de secunde. Textul, fotografiile, coordonatele și ID-urile nodurilor rămân ascunse.',
+  'raBlocked':
+      'Android blochează notificările. Verifică permisiunile Messenger și canalul Meshtastic.',
   'raSettings': 'Setări de notificări Android',
   'raSaved': 'Preferințe salvate pe telefon',
   'raNew': 'Necitite · {n}',
@@ -1272,25 +1448,33 @@ const Map<String, String> _ro = {
   'raArchive': 'Deschide istoricul offline',
   'raUnread': 'Necitit',
   'archiveTitle': 'Istoric radio',
-  'archiveInfo': 'Ultimele 100 de mesaje text pentru fiecare stație se păstrează criptat pe telefon, inclusiv offline. Reconfigurarea canalului îi șterge istoricul.',
+  'archiveInfo':
+      'Ultimele 100 de mesaje text pentru fiecare stație se păstrează criptat pe telefon, inclusiv offline. Reconfigurarea canalului îi șterge istoricul.',
   'archiveEmpty': 'Nu există mesaje radio salvate.',
-  'archiveError': 'Istoric radio indisponibil. Verifică spațiul de stocare și încearcă din nou.',
+  'archiveError':
+      'Istoric radio indisponibil. Verifică spațiul de stocare și încearcă din nou.',
   'archiveDelete': 'Șterge istoricul radio',
-  'archiveAsk': 'Ștergi mesajele radio locale, fotografiile și pozițiile temporare pentru {id}? Acțiunea este definitivă.',
-  'archiveBusy': 'Ștergerea a eșuat. Așteaptă terminarea transmisiilor și încearcă din nou.',
+  'archiveAsk':
+      'Ștergi mesajele radio locale, fotografiile și pozițiile temporare pentru {id}? Acțiunea este definitivă.',
+  'archiveBusy':
+      'Ștergerea a eșuat. Așteaptă terminarea transmisiilor și încearcă din nou.',
   'archiveCount': 'Texte salvate · {n}',
   'archiveTo': 'Către {to}',
   'radioResend': 'Retrimite',
-  'radioRepeat': 'Retrimiți către {to} pe {channel}? Mesajul poate fi deja livrat dacă s-a pierdut confirmarea. Reîncercarea {n} din 2.',
+  'radioRepeat':
+      'Retrimiți către {to} pe {channel}? Mesajul poate fi deja livrat dacă s-a pierdut confirmarea. Reîncercarea {n} din 2.',
   'radioCheck': 'Verifică destinatarul',
-  'radioRecheck': 'Starea mesajului sau a stației s-a schimbat. Verifică conversația.',
+  'radioRecheck':
+      'Starea mesajului sau a stației s-a schimbat. Verifică conversația.',
   'radioPoint': 'Trimite o poziție',
-  'radioPointWarning': 'Trimiți o singură poziție precisă prin Meshtastic. Alte stații o pot salva. Nu se aplică criptarea integrală Messenger.',
+  'radioPointWarning':
+      'Trimiți o singură poziție precisă prin Meshtastic. Alte stații o pot salva. Nu se aplică criptarea integrală Messenger.',
   'radioPositionLive': 'Poziție · doar în această sesiune',
   'radioNoPoint': 'Alege coordonate valide, diferite de 0,0.',
   'radioRetries': 'Reîncercări · {n}/2',
   'radioChat': 'Chat Meshtastic',
-  'radioPrivacy': 'Separat de conversațiile criptate Messenger. Membrii canalului pot citi difuzările. Mesajele directe folosesc protecția stației. Ultimele 100 de texte per stație sunt criptate pe telefon. Pozițiile radio sunt temporare.',
+  'radioPrivacy':
+      'Separat de conversațiile criptate Messenger. Membrii canalului pot citi difuzările. Mesajele directe folosesc protecția stației. Ultimele 100 de texte per stație sunt criptate pe telefon. Pozițiile radio sunt temporare.',
   'radioOwn': 'Alege manual stația ta în configurare pentru a folosi chatul.',
   'radioChannels': 'Canale active',
   'radioDirect': 'Mesaje directe recente',
@@ -1299,8 +1483,10 @@ const Map<String, String> _ro = {
   'radioPeer': 'Alege un nod',
   'radioTarget': 'Destinatar',
   'radioEmpty': 'Niciun mesaj aici deocamdată.',
-  'radioUplink': 'Trimiterea prin MQTT este activă. Mesajele pot ajunge pe internet.',
-  'radioSendFail': 'Mesajul nu a intrat în coadă. Verifică stația și încearcă din nou.',
+  'radioUplink':
+      'Trimiterea prin MQTT este activă. Mesajele pot ajunge pe internet.',
+  'radioSendFail':
+      'Mesajul nu a intrat în coadă. Verifică stația și încearcă din nou.',
   'radioReview': 'Confirmă destinatarul',
   'radioQueued': 'În așteptare',
   'radioWritten': 'Predat stației',
@@ -1313,9 +1499,12 @@ const Map<String, String> _ro = {
   'radioNoSignal': 'Fără telemetrie',
   'radioSearch': 'Caută după nume sau ID',
   'radioDraft': 'Șterge ciorna înainte să schimbi destinatarul.',
-  'radioSession': 'Stația s-a schimbat. Închide panoul și alege din nou stația.',
-  'loraErr_usb_permission': 'Este necesar accesul USB. Selectează din nou stația.',
-  'nodeHint': 'Istoricul local al stației. Un nod poate fi deja inaccesibil. Atinge identificatorul pentru a-l copia.',
+  'radioSession':
+      'Stația s-a schimbat. Închide panoul și alege din nou stația.',
+  'loraErr_usb_permission':
+      'Este necesar accesul USB. Selectează din nou stația.',
+  'nodeHint':
+      'Istoricul local al stației. Un nod poate fi deja inaccesibil. Atinge identificatorul pentru a-l copia.',
   'stationHops': 'Limita de salturi a stației',
   'nodeDirectory': 'Noduri Meshtastic',
   'recentTwoHours': 'Ultimele 2 ore',
@@ -1336,16 +1525,19 @@ const Map<String, String> _ro = {
   'draftLabel': 'Ciornă',
   'meshPhoto': 'Miniatură mesh',
   'tinyFailed': 'Nu s-a putut pregăti miniatura',
-  'tinyHint': '32 × 32 · 16 culori · 752 de caractere. Se folosește ruta disponibilă pentru mesaje. Prin radio poate dura. Versiunile vechi afișează text codificat.',
+  'tinyHint':
+      '32 × 32 · 16 culori · 752 de caractere. Se folosește ruta disponibilă pentru mesaje. Prin radio poate dura. Versiunile vechi afișează text codificat.',
   'mode_amoled': 'AMOLED',
   'portraits': 'Alege un personaj',
   'portraitHint': 'Atinge un personaj pentru a-l folosi ca avatar animat.',
   'diagnose': 'Diagnosticare conexiuni',
-  'diagnoseHint': 'Starea locală a conexiunilor și a mesajelor din conversațiile încărcate.',
+  'diagnoseHint':
+      'Starea locală a conexiunilor și a mesajelor din conversațiile încărcate.',
   'waitingCount': 'În așteptare sau eșuate',
   'radioLinks': 'Legături radio',
   'radar': 'În apropiere',
-  'pointDisclaimer': 'Punctele partajate pot fi vechi. Poziția ta GPS rămâne pe acest dispozitiv.',
+  'pointDisclaimer':
+      'Punctele partajate pot fi vechi. Poziția ta GPS rămâne pe acest dispozitiv.',
   'meetingPoint': 'Punct de întâlnire',
   'noPoints': 'Nu există coordonate partajate',
   'compass': 'Busolă',
@@ -1367,7 +1559,8 @@ const Map<String, String> _ro = {
   'creator': 'Creator',
   'saveFailed': 'Salvarea a eșuat',
   'emptyRecent': 'Niciun emoji recent în această sesiune',
-  'rtcPrivacyHint': 'Cu „Doar TURN”, interlocutorul nu vede adresa ta IP. Furnizorul releului o vede. Dacă releul nu este disponibil, apelul nu se conectează.',
+  'rtcPrivacyHint':
+      'Cu „Doar TURN”, interlocutorul nu vede adresa ta IP. Furnizorul releului o vede. Dacă releul nu este disponibil, apelul nu se conectează.',
   'chats': 'Conversații',
   'people': 'Caută persoane',
   'settings': 'Setări',
@@ -1408,7 +1601,8 @@ const Map<String, String> _ro = {
       'Este disponibilă o nouă versiune Messenger. Deschizi pagina versiunii?',
   'updateNow': 'Actualizează',
   'later': 'Mai târziu',
-  'codeFramesHint': 'Ține camera celuilalt telefon pe cod până se încheie scanarea.',
+  'codeFramesHint':
+      'Ține camera celuilalt telefon pe cod până se încheie scanarea.',
   'scanParts': 'Se citește codul… {n}',
   'notifPhoto': 'A trimis o fotografie',
   'notifAttachment': 'A trimis un fișier',
@@ -1436,7 +1630,8 @@ const Map<String, String> _ro = {
   'callShowPeer': 'Mărește imaginea interlocutorului',
   'callShowSelf': 'Mărește imaginea mea',
   'callPip': 'Imagine în imagine',
-  'callPipError': 'Permite modul Imagine în imagine pentru Messenger în setările Android.',
+  'callPipError':
+      'Permite modul Imagine în imagine pentru Messenger în setările Android.',
   'callSpeaker': 'Difuzor',
   'callRouteError': 'Nu am putut schimba ieșirea audio.',
   'callMirror': 'Oglindește doar previzualizarea camerei frontale',
@@ -1446,24 +1641,33 @@ const Map<String, String> _ro = {
   'callRoundTrip': 'Dus-întors {ms} ms',
   'callInternet': 'Internet',
   'netCalls': 'Apeluri prin internet',
-  'netCallsHint': 'Apelurile WebRTC se activează automat după asociere. SimpleX transmite invitațiile.',
+  'netCallsHint':
+      'Apelurile WebRTC se activează automat după asociere. SimpleX transmite invitațiile.',
   'callVoiceGaps': 'Pachete audio · {reordered} recuperate · {missed} lipsă',
   'callVideoRates': 'Video · {out} FPS la trimitere · {in} FPS la recepție',
   'callHdOnly': 'Profil HD 720p, până la 60 FPS',
   'callUploadLimited': 'Trimitere lentă',
-  'callHdUnavailable': 'Camera HD 720p nu este disponibilă. Apelul continuă cu sunet.',
+  'callHdUnavailable':
+      'Camera HD 720p nu este disponibilă. Apelul continuă cu sunet.',
   'callCameraOn': 'Pornește camera',
   'callCameraOff': 'Oprește camera',
   'callCameraSwitch': 'Schimbă camera',
-  'callVideoNetwork': 'Pentru video ai nevoie de Wi-Fi stabil sau de un apel prin internet.',
-  'callVideoChecking': 'Verific conexiunea Wi-Fi pentru video… Apasă din nou pentru a anula.',
-  'callDirectConnecting': 'Se conectează WebRTC… Apasă din nou pentru a anula imaginea.',
+  'callVideoNetwork':
+      'Pentru video ai nevoie de Wi-Fi stabil sau de un apel prin internet.',
+  'callVideoChecking':
+      'Verific conexiunea Wi-Fi pentru video… Apasă din nou pentru a anula.',
+  'callDirectConnecting':
+      'Se conectează WebRTC… Apasă din nou pentru a anula imaginea.',
   'callDirectUnavailable': 'WebRTC indisponibil. Apelul continuă cu sunet.',
-  'callDirectFailed': 'Apelul nu s-a conectat. Încearcă altă rețea sau un releu TURN.',
-  'callAwareUnavailable': 'Conexiunea video prin Wi-Fi Aware a eșuat. Apelul continuă cu sunet. Pentru video, încercați un apel nou cu ambele dispozitive în aceeași rețea Wi-Fi.',
+  'callDirectFailed':
+      'Apelul nu s-a conectat. Încearcă altă rețea sau un releu TURN.',
+  'callAwareUnavailable':
+      'Conexiunea video prin Wi-Fi Aware a eșuat. Apelul continuă cu sunet. Pentru video, încercați un apel nou cu ambele dispozitive în aceeași rețea Wi-Fi.',
   'callCancelCheck': 'Anulează verificarea conexiunii video',
-  'callVideoBluetooth': 'Apelul folosește Bluetooth. Conectează ambele telefoane la același Wi-Fi sau pornește un apel prin internet.',
-  'callVideoWeakWifi': 'Conexiunea Wi-Fi este prea instabilă pentru video. Apelul audio continuă. Apasă pe cameră pentru a reîncerca.',
+  'callVideoBluetooth':
+      'Apelul folosește Bluetooth. Conectează ambele telefoane la același Wi-Fi sau pornește un apel prin internet.',
+  'callVideoWeakWifi':
+      'Conexiunea Wi-Fi este prea instabilă pentru video. Apelul audio continuă. Apasă pe cameră pentru a reîncerca.',
   'callVideoPermission': 'Permite accesul la cameră pentru a transmite video.',
   'callVideoError': 'Camera nu este disponibilă. Încearcă din nou.',
   'callAudioRate': 'Audio · {rate} kbps',
@@ -1483,11 +1687,11 @@ const Map<String, String> _ro = {
   'call_unreachable': 'Contactul nu a putut fi apelat',
   'callLog': 'Apel, {time}',
   'err_call_busy': 'Ești deja într-un apel',
-  'err_media_locked':
-      'Poți trimite atașamente după ce primești un răspuns',
+  'err_media_locked': 'Poți trimite atașamente după ce primești un răspuns',
   'err_call_no_contact':
       'Poți apela persoanele pe care le-ai acceptat sau cărora le-ai scris',
-  'err_call_no_link': 'Conectați telefoanele direct sau activați apelurile prin internet pe ambele telefoane.',
+  'err_call_no_link':
+      'Conectați telefoanele direct sau activați apelurile prin internet pe ambele telefoane.',
   'err_call_unsupported': 'Acest dispozitiv nu acceptă apeluri',
   'findPlaceholder': 'Caută după numele de utilizator exact',
   'unknownPerson': 'Utilizator necunoscut',
@@ -1524,8 +1728,10 @@ const Map<String, String> _ro = {
       'GitHub limitează cererile din această rețea. Încearcă din nou după {time}.',
   'err_install_permission':
       'Pentru actualizare, permite ca Messenger să instaleze aplicații în setările Android.',
-  'updateInvalid': 'Actualizare blocată. Pachetul, versiunea sau semnătura nu a putut fi verificată.',
-  'updateRetry': 'Actualizarea a eșuat. Verifică rețeaua și spațiul liber, apoi încearcă din nou.',
+  'updateInvalid':
+      'Actualizare blocată. Pachetul, versiunea sau semnătura nu a putut fi verificată.',
+  'updateRetry':
+      'Actualizarea a eșuat. Verifică rețeaua și spațiul liber, apoi încearcă din nou.',
   'updateBusy': 'O altă actualizare este deja în curs.',
   'updateCancelled': 'Instalare anulată. Poți încerca din nou oricând.',
   'updateConfirm': 'Confirmă actualizarea în Android',
@@ -1549,7 +1755,8 @@ const Map<String, String> _ro = {
   'myCode': 'Codul meu',
   'scan': 'Scanează',
   'pasteLink': 'Lipește linkul',
-  'invitePasteHint': 'Lipește mesajul primit de la prietenul tău, inclusiv codul lung. Linkul de instalare singur nu adaugă un contact.',
+  'invitePasteHint':
+      'Lipește mesajul primit de la prietenul tău, inclusiv codul lung. Linkul de instalare singur nu adaugă un contact.',
   'shareLink': 'Distribuie linkul',
   'copied': 'Link copiat',
   'cameraDenied': 'Cameră indisponibilă',
@@ -1616,22 +1823,27 @@ const Map<String, String> _ro = {
   'playFailed': 'Mesajul vocal nu poate fi redat',
   'micDenied': 'Microfon indisponibil',
   'voiceInterrupted': 'Înregistrare întreruptă. Mesajul vocal a fost anulat.',
-  'fileTooBig': 'Limita aici este 20 MiB. Pentru fișiere mari folosește + → Fișier într-un chat direct.',
+  'fileTooBig':
+      'Limita aici este 20 MiB. Pentru fișiere mari folosește + → Fișier într-un chat direct.',
   'documentPick': 'Fișier',
   'documentLabel': 'Fișier',
   'documentSave': 'Salvează o copie',
   'documentSaved': 'Copie salvată',
   'streamBusy': 'Ai deja un transfer în curs',
-  'streamRoute': 'Conectează-te local sau verifică SimpleX și WebRTC pe ambele telefoane.',
-  'streamWifi': 'Pentru fișiere de peste 2 GB ai nevoie de o conexiune Wi-Fi directă.',
+  'streamRoute':
+      'Conectează-te local sau verifică SimpleX și WebRTC pe ambele telefoane.',
+  'streamWifi':
+      'Pentru fișiere de peste 2 GB ai nevoie de o conexiune Wi-Fi directă.',
   'streamDirect': 'Contactul îți poate vedea adresa IP. Datele pot fi taxate.',
   'streamIncoming': 'Salvezi fișierul primit?',
   'streamPrompt': 'Trimiți fișierul?',
   'photoOpenChat': 'Vezi în chat',
   'photoSendChat': 'Trimite fotografia',
-  'photoLargeChat': 'Apasă pe imagine pentru o copie mai mică în chat sau pe săgeată pentru a salva originalul.',
+  'photoLargeChat':
+      'Apasă pe imagine pentru o copie mai mică în chat sau pe săgeată pentru a salva originalul.',
   'streamRecovery': 'Se restabilește conexiunea…',
-  'streamUnconfirmed': 'Livrare neconfirmată. Verifică la destinatar înainte de retrimitere.',
+  'streamUnconfirmed':
+      'Livrare neconfirmată. Verifică la destinatar înainte de retrimitere.',
   'streamEta': 'aprox. {time}',
   'streamInterrupted': 'Transfer întrerupt. Verifică fișierul salvat.',
   'documentError': 'Fișierul nu a putut fi citit. Încearcă alt fișier local.',
@@ -1667,7 +1879,8 @@ const Map<String, String> _ro = {
   'openMap': 'Deschide harta',
   'noMapApp': 'Nu am găsit o aplicație de hărți. Poți copia coordonatele.',
   'copyPoint': 'Copiază',
-  'chatDeleteLocal': 'Ștergi conversațiile selectate ({n}) și istoricul lor de pe acest dispozitiv? Acțiunea este definitivă.',
+  'chatDeleteLocal':
+      'Ștergi conversațiile selectate ({n}) și istoricul lor de pe acest dispozitiv? Acțiunea este definitivă.',
   'chatRead': 'Marchează ca citit',
   'chatUnread': 'Marchează ca necitit',
   'chatMute': 'Oprește notificările',
@@ -1691,7 +1904,8 @@ const Map<String, String> _ro = {
   'outReaction': 'Reacție',
   'reactionWithdrawn': 'Retragere reacție',
   'msgLocalDelete': 'Șterge pentru mine',
-  'msgDeleteHint': 'Ștergi mesajele selectate de pe acest dispozitiv? Acțiunea este definitivă.',
+  'msgDeleteHint':
+      'Ștergi mesajele selectate de pe acest dispozitiv? Acțiunea este definitivă.',
   'msgSendTo': 'Redirecționezi către {name}?',
   'msgNoTarget': 'Nu există conversații disponibile.',
   'msgForwarded': 'Mesaj redirecționat',
@@ -1707,9 +1921,11 @@ const Map<String, String> _ro = {
   'videoInputRate': 'Cameră · {n} FPS',
   'videoCameraCap': 'Limită cameră · {n} FPS',
   'xftpConfirm': 'Trimiți prin SimpleX XFTP?',
-  'xftpHint': 'Fișierul criptat rămâne temporar pe serverele SimpleX. Destinatarul îl poate descărca mai târziu. Ambele telefoane au nevoie de versiunea 0.66.75 sau mai nouă.',
+  'xftpHint':
+      'Fișierul criptat rămâne temporar pe serverele SimpleX. Destinatarul îl poate descărca mai târziu. Ambele telefoane au nevoie de versiunea 0.66.75 sau mai nouă.',
   'xftpSend': 'SimpleX XFTP',
-  'xftpOfflineHint': 'Trimite până la 999 MB chiar dacă destinatarul e offline.',
+  'xftpOfflineHint':
+      'Trimite până la 999 MB chiar dacă destinatarul e offline.',
   'xftpDirectHint': 'Amândoi trebuie să fiți online.',
   'pastePointHint': 'Preia coordonatele din clipboard.',
   'groupParticipants': 'Participanți',
@@ -1725,16 +1941,19 @@ const Map<String, String> _ro = {
   'xftpDownloading': 'Se descarcă…',
   'xftpPreparing': 'Se pregătește fișierul XFTP…',
   'xftpLimit': 'Pentru fișiere de peste 999 MB folosește transferul direct.',
-  'xftpError': 'XFTP indisponibil. Verifică rețeaua, spațiul liber și disponibilitatea fișierului.',
+  'xftpError':
+      'XFTP indisponibil. Verifică rețeaua, spațiul liber și disponibilitatea fișierului.',
   'status_xftpUnknown': 'Încărcare neconfirmată. Atinge pentru reverificare.',
   'status_xftpSending': 'Se încarcă pe SimpleX…',
   'status_xftpSent': 'Încărcat · se așteaptă descărcarea',
   'status_xftpFailed': 'Încărcare eșuată. Trimite din nou fișierul.',
   'readReceipts': 'Confirmări de citire',
-  'readReceiptsHint': 'În chatul individual, bifele pline arată citirea când amândoi activați opțiunea.',
+  'readReceiptsHint':
+      'În chatul individual, bifele pline arată citirea când amândoi activați opțiunea.',
   'readByPeer': 'Citit',
   'autoVideoPreview': 'Previzualizări video automate',
-  'autoVideoHint': 'YouTube și TikTok pot vedea IP-ul tău la încărcarea miniaturilor primite.',
+  'autoVideoHint':
+      'YouTube și TikTok pot vedea IP-ul tău la încărcarea miniaturilor primite.',
   'videoCpuLimit': 'Procesor solicitat',
   'linkLoad': 'Încarcă previzualizarea',
   'linkLoading': 'Se încarcă previzualizarea…',
@@ -1748,8 +1967,10 @@ const Map<String, String> _ro = {
   'diagSimplex': '{n} asocieri',
   'diagRetry': 'Verifică legătura',
   'diagLocal': 'Legături locale',
-  'galleryLimit': 'În Galerie poți alege poze și videoclipuri de cel mult 2 GB fiecare.',
-  'galleryOne': 'Trimite pe rând pozele și videoclipurile mari. Selectează restul după acest transfer.',
+  'galleryLimit':
+      'În Galerie poți alege poze și videoclipuri de cel mult 2 GB fiecare.',
+  'galleryOne':
+      'Trimite pe rând pozele și videoclipurile mari. Selectează restul după acest transfer.',
   'message': 'Mesaj',
   'recordVoice': 'Înregistrează un mesaj vocal',
   'status_encrypting': 'Se criptează',
@@ -1761,22 +1982,28 @@ const Map<String, String> _ro = {
   'typing': 'Scrie',
   'updateNeeded': 'Este necesară o actualizare',
   'inviteFriend': 'Invită un prieten',
-  'inviteShareText': 'Deschide invitația în Messenger sau lipește acest mesaj în Adaugă un contact → Lipește linkul.',
+  'inviteShareText':
+      'Deschide invitația în Messenger sau lipește acest mesaj în Adaugă un contact → Lipește linkul.',
   'inviteUnused': 'Linkuri nefolosite · {n}',
   'inviteManage': 'Gestionează invitațiile SimpleX',
   'inviteRevokeTitle': 'Revoci linkurile nefolosite?',
-  'inviteRevokeHint': 'Telefonul va refuza toate invitațiile nefolosite, chiar dacă acum ești offline. Contactele și conversațiile existente rămân neschimbate.',
+  'inviteRevokeHint':
+      'Telefonul va refuza toate invitațiile nefolosite, chiar dacă acum ești offline. Contactele și conversațiile existente rămân neschimbate.',
   'inviteRevoke': 'Revocă tot',
-  'inviteHint': 'Link SimpleX pentru o singură persoană, valabil 48 de ore. Trimite-l în privat și verifică identitatea separat.',
+  'inviteHint':
+      'Link SimpleX pentru o singură persoană, valabil 48 de ore. Trimite-l în privat și verifică identitatea separat.',
   'inviteInstall': 'Trimite linkul de instalare',
   'inviteInstallHint': 'Android 12+ · ARM64 · Fără codul tău personal',
   'joiningSimplex': 'Asociere prin SimpleX…',
-  'smpJoinHint': 'Asociere SimpleX prin date mobile sau Wi-Fi. Acceptă doar invitații de la persoane de încredere.',
+  'smpJoinHint':
+      'Asociere SimpleX prin date mobile sau Wi-Fi. Acceptă doar invitații de la persoane de încredere.',
   'inviteLocal': 'Invitație locală',
   'inviteLocalHint': 'Schimb de date de contact fără SimpleX.',
   'err_invite_expired': 'Linkul a expirat. Cere o invitație nouă.',
-  'err_invite_used': 'Link deja folosit. Verifică profilul contactului sau cere o invitație nouă.',
-  'err_invite_network': 'Verifică accesul la internet și setările SimpleX, apoi reîncearcă.',
+  'err_invite_used':
+      'Link deja folosit. Verifică profilul contactului sau cere o invitație nouă.',
+  'err_invite_network':
+      'Verifică accesul la internet și setările SimpleX, apoi reîncearcă.',
   'inviteFailed': 'Distribuirea a eșuat. Încearcă din nou.',
   'viaPhones_one': 'Livrat printr-un telefon',
   'viaPhones_few': 'Livrat prin {n} telefoane',
@@ -1808,8 +2035,10 @@ const Map<String, String> _ro = {
   'atlasManual': 'Selectează manual stația pentru a vedea pozițiile.',
   'atlasNoPoint': 'Fără poziție raportată',
   'atlasOld': 'Poziție veche sau fără dată',
-  'atlasHint': 'Pozițiile pot fi aproximative. Portocaliu indică poziții mai vechi de două ore sau fără dată. Poziția ta GPS rămâne pe telefon.',
-  'atlasMapNote': 'Hartă orientativă cu nordul în sus. Fără navigație stradală.',
+  'atlasHint':
+      'Pozițiile pot fi aproximative. Portocaliu indică poziții mai vechi de două ore sau fără dată. Poziția ta GPS rămâne pe telefon.',
+  'atlasMapNote':
+      'Hartă orientativă cu nordul în sus. Fără navigație stradală.',
   'atlasCenter': 'Arată toate punctele',
   'atlasZoomIn': 'Mărește',
   'atlasZoomOut': 'Micșorează',
@@ -1817,11 +2046,13 @@ const Map<String, String> _ro = {
   'atlasRadar': 'Radar și busolă',
   'atlasTrail': 'Încarcă un traseu GeoJSON',
   'atlasTrailHide': 'Elimină traseul',
-  'atlasTrailError': 'Alege un GeoJSON local valid cu linii sau poligoane, de cel mult 2 MiB și 50.000 de puncte.',
+  'atlasTrailError':
+      'Alege un GeoJSON local valid cu linii sau poligoane, de cel mult 2 MiB și 50.000 de puncte.',
   'atlasError': 'Harta nu a putut fi încărcată.',
   'atlasRadioError': 'Stația nu a putut fi citită. Încearcă reîmprospătarea.',
   'atlasSignal': 'Semnal recepționat',
-  'atlasSeries': 'Ultimele măsurători în ordinea recepției · {count}. La retransmisie, semnalul poate descrie doar ultimul salt.',
+  'atlasSeries':
+      'Ultimele măsurători în ordinea recepției · {count}. La retransmisie, semnalul poate descrie doar ultimul salt.',
   'atlasEmpty': 'În așteptarea pachetelor cu date de semnal.',
   'atlasDevice': 'Dispozitiv',
   'atlasAir': 'Mediu',
@@ -1843,28 +2074,39 @@ const Map<String, String> _ro = {
   'radioPause': 'Pauză de 30 de minute',
   'radioResume': 'Reia acum',
   'radioPausedUntil': 'Căutare oprită până la {time}',
-  'radioPauseHint': 'Stația rămâne memorată. Căutarea se reia automat după pauză. Repornirea serviciului sau selectarea unei stații încheie pauza.',
+  'radioPauseHint':
+      'Stația rămâne memorată. Căutarea se reia automat după pauză. Repornirea serviciului sau selectarea unei stații încheie pauza.',
   'radioRestored': 'Reconectări reușite',
-  'radioBluetoothHint': 'Messenger poate reîncerca mai devreme când Bluetooth este activ și accesul la dispozitivele din apropiere este permis.',
+  'radioBluetoothHint':
+      'Messenger poate reîncerca mai devreme când Bluetooth este activ și accesul la dispozitivele din apropiere este permis.',
   'radioHealth': 'Conexiunea cu stația',
-  'radioHealthInfo': 'Date locale din sesiunea curentă. Deschiderea panoului nu pornește o scanare.',
+  'radioHealthInfo':
+      'Date locale din sesiunea curentă. Deschiderea panoului nu pornește o scanare.',
   'radioWaiting': 'În așteptarea reconectării',
   'radioRetryAt': 'Următoarea încercare în jurul orei {time}',
   'radioTryNow': 'Reîncearcă acum',
-  'radioTryChanged': 'Starea s-a schimbat sau reîncercarea nu este disponibilă.',
+  'radioTryChanged':
+      'Starea s-a schimbat sau reîncercarea nu este disponibilă.',
   'radioStreak': 'Eșecuri consecutive',
   'radioDrops': 'Întreruperi',
   'radioLastIssue': 'Ultima problemă',
   'radioOnlineSince': 'Conectat din',
-  'radioCool': 'După eșecuri repetate, pauza crește până la 5 minute pentru a economisi bateria. Reconectarea nu retrimite textele din Chat Meshtastic.',
-  'loraErr_radio_busy': 'stația este ocupată sau exclusă temporar de la detectarea automată',
-  'loraErr_ble_permission': 'permite accesul la dispozitivele din apropiere în setările Android',
+  'radioCool':
+      'După eșecuri repetate, pauza crește până la 5 minute pentru a economisi bateria. Reconectarea nu retrimite textele din Chat Meshtastic.',
+  'loraErr_radio_busy':
+      'stația este ocupată sau exclusă temporar de la detectarea automată',
+  'loraErr_ble_permission':
+      'permite accesul la dispozitivele din apropiere în setările Android',
   'loraErr_bluetooth_off': 'activează Bluetooth și verifică stația',
-  'loraErr_radio_dropped': 'conexiune întreruptă. Verifică alimentarea și distanța până la stație.',
-  'loraErr_usb_missing': 'verifică cablul USB și selectează din nou stația dacă adresa s-a schimbat',
+  'loraErr_radio_dropped':
+      'conexiune întreruptă. Verifică alimentarea și distanța până la stație.',
+  'loraErr_usb_missing':
+      'verifică cablul USB și selectează din nou stația dacă adresa s-a schimbat',
   'loraErr_usb_busy': 'închide celelalte aplicații care folosesc stația USB',
-  'loraErr_radio_connect_failed': 'verifică stația și deconectează celelalte aplicații care o folosesc',
-  'loraErr_radio_scan_failed': 'căutarea a eșuat. Verifică legătura și permisiunile.',
+  'loraErr_radio_connect_failed':
+      'verifică stația și deconectează celelalte aplicații care o folosesc',
+  'loraErr_radio_scan_failed':
+      'căutarea a eșuat. Verifică legătura și permisiunile.',
   'loraIntro':
       'Stațiile LoRa transmit mesajele la kilometri distanță, fără internet sau telefoane intermediare.',
   'loraAbout': 'Despre LoRa',
@@ -1915,10 +2157,14 @@ const Map<String, String> _ro = {
   'dbInsecure': 'Stocare web: sistemul nu protejează cheia',
   'signal': 'Protocolul Signal',
   'signalInfo': 'PQXDH + Triple Ratchet · Signal',
-  'trBoth': 'Date SPQR observate la ultimul mesaj criptat și la ultimul mesaj primit și autentificat. Livrarea se confirmă separat.',
-  'trGroup': 'Date SPQR observate în ambele sensuri cu fiecare membru. Se verifică doar sesiunile acestui telefon.',
-  'trWaiting': 'Așteptăm date SPQR în ambele sensuri după repornire sau schimbarea sesiunii. Mesajele pot fi în continuare criptate.',
-  'trMissing': 'Lipsesc datele SPQR la un mesaj recent. Acest lucru nu dovedește singur pierderea protecției.',
+  'trBoth':
+      'Date SPQR observate la ultimul mesaj criptat și la ultimul mesaj primit și autentificat. Livrarea se confirmă separat.',
+  'trGroup':
+      'Date SPQR observate în ambele sensuri cu fiecare membru. Se verifică doar sesiunile acestui telefon.',
+  'trWaiting':
+      'Așteptăm date SPQR în ambele sensuri după repornire sau schimbarea sesiunii. Mesajele pot fi în continuare criptate.',
+  'trMissing':
+      'Lipsesc datele SPQR la un mesaj recent. Acest lucru nu dovedește singur pierderea protecției.',
   'updates': 'Actualizări',
   'currentVersion': 'Versiunea curentă',
   'latestVersion': 'Ultima versiune',
@@ -1978,11 +2224,13 @@ const Map<String, String> _ro = {
       'Solicită amprenta, recunoașterea facială sau deblocarea ecranului la deschiderea Messenger și ascunde aplicația în lista de aplicații recente',
   'unlock': 'Deblochează',
   'unlockReason': 'Deblochează Messenger',
-  'screenLockRequired': 'Configurează un PIN, un model sau o parolă în setările Android și încearcă din nou.',
+  'screenLockRequired':
+      'Configurează un PIN, un model sau o parolă în setările Android și încearcă din nou.',
   'saveRecovery': 'Salvează în managerul de parole',
   'pqActive': 'Mesaje cu protecție postcuantică',
   'pqSingle': 'Sesiune inițiată cu o cheie de unică folosință',
-  'pqGroup': 'Sesiunea ta cu fiecare dintre ceilalți membri a fost inițiată cu o cheie postcuantică de unică folosință. Acest telefon nu poate verifica sesiunile dintre ceilalți membri.',
+  'pqGroup':
+      'Sesiunea ta cu fiecare dintre ceilalți membri a fost inițiată cu o cheie postcuantică de unică folosință. Acest telefon nu poate verifica sesiunile dintre ceilalți membri.',
   'pqHint': 'Signal · PQXDH + SPQR',
   'pqPending': 'Sesiune neconfirmată',
   'pqWaiting': 'Verifică din nou după un schimb de mesaje.',

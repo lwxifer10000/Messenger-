@@ -14,9 +14,18 @@ Future<bool> confirmPrivacy(BuildContext context, String detail) async =>
         children: [
           RSheetTitle(t('security')),
           RSheetText(t(detail)),
-          RBtn(text: t('continue'), block: true, onTap: () => Navigator.pop(ctx, true)),
-          RBtn(text: t('cancel'), kind: RBtnKind.ghost, block: true,
-              onTap: () => Navigator.pop(ctx, false)),
+          RBtn(
+            text: t('continue'),
+            block: true,
+            onTap: () => Navigator.pop(ctx, true),
+          ),
+          RBtn(
+            text: t('cancel'),
+            kind: RBtnKind.ghost,
+            block: true,
+            onTap: () => Navigator.pop(ctx, false),
+          ),
         ],
       ),
-    ) ?? false;
+    ) ??
+    false;

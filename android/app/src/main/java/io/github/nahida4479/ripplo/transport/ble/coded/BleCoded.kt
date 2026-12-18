@@ -60,7 +60,12 @@ internal class CodedAdvertiser {
         try {
             val c = cb
             if (adv != null && c != null) adv.stopAdvertisingSet(c)
-        } catch (ignored: Exception) { }
-        cb = null
+        } catch (_: SecurityException) {
+            Diag.w("coded advertising permission revoked")
+        } catch (e: Exception) {
+            Diag.w("coded advertising stop failed: " + e.javaClass.simpleName)
+        } finally {
+            cb = null
+        }
     }
 }

@@ -137,15 +137,20 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             boostCoded = false
             stopScans()
         }
-        try { advertiser?.stopAdvertising(advCb) } catch (ignored: Exception) { }
-        codedAdv.stop(advertiser)
+        stopAdvertising()
         hits.clear()
         fails.clear()
         since.clear()
         advertiser = null
         val all = synchronized(mine) { mine.toTypedArray() }
         for (l in all) l.close()
-        try { server?.close() } catch (ignored: Exception) { }
+        try {
+            server?.close()
+        } catch (_: SecurityException) {
+            Diag.w("BLE permission revoked during cleanup")
+        } catch (e: RuntimeException) {
+            Diag.w("BLE cleanup failed: " + e.javaClass.simpleName)
+        }
         server = null
         l2cap.stop()
         synchronized(active) { active.clear(); attempts.clear() }
@@ -280,11 +285,21 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         }, 6000)
     }
 
+    private fun stopAdvertising() {
+        try {
+            advertiser?.stopAdvertising(advCb)
+        } catch (_: SecurityException) {
+            Diag.w("BLE advertising permission revoked")
+        } catch (e: RuntimeException) {
+            Diag.w("BLE stop advertising failed: " + e.javaClass.simpleName)
+        }
+        codedAdv.stop(advertiser)
+    }
+
     private fun restartAdvertising() {
         if (!running || server == null) return
         nonce = newNonce()
-        try { advertiser?.stopAdvertising(advCb) } catch (ignored: Exception) { }
-        codedAdv.stop(advertiser)
+        stopAdvertising()
         try { startAdvertise() } catch (e: Exception) { Diag.w("ble re-advertise failed $e") }
     }
 
@@ -299,7 +314,9 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
                 restartScan()
                 return@Runnable
             }
-            try { startScan() } catch (e: Exception) {
+            try { startScan() } catch (_: SecurityException) {
+                Diag.w("BLE scan permission revoked")
+            } catch (e: Exception) {
                 Diag.w("ble re-scan failed $e")
                 scanFailed(false)
             }
@@ -323,12 +340,20 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         val coded = codedScanCb
         scanCb = null
         codedScanCb = null
-        if (standard != null) try { scanner?.stopScan(standard) } catch (_: Exception) { }
-        if (coded != null) try { scanner?.stopScan(coded) } catch (_: Exception) { }
+        for (cb in listOfNotNull(standard, coded)) {
+            try {
+                scanner?.stopScan(cb)
+            } catch (_: SecurityException) {
+                Diag.w("BLE scan permission revoked")
+            } catch (e: RuntimeException) {
+                Diag.w("BLE stop scan failed: " + e.javaClass.simpleName)
+            }
+        }
         scanner = null
     }
 
     private fun openServer() {
+        if (ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) throw SecurityException("ble permissions")
         val srv = mgr!!.openGattServer(ctx, serverCb)
         server = srv
         if (srv == null) throw IllegalStateException("no gatt server")
@@ -341,10 +366,11 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         svc.addCharacteristic(rx)
         svc.addCharacteristic(tx)
         svc.addCharacteristic(psm)
-        srv.addService(svc)
+        check(srv.addService(svc)) { "GATT service registration failed" }
     }
 
     private fun startAdvertise() {
+        if (ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) throw SecurityException("ble permissions")
         lastAdvStart = SystemClock.elapsedRealtime()
         val adv = adapter!!.bluetoothLeAdvertiser
         advertiser = adv
@@ -391,6 +417,9 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         if (coded && !separateCoded) b.setLegacy(false).setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
         try {
             sc.startScan(listOf(f), b.build(), standard)
+        } catch (e: SecurityException) {
+            stopScans()
+            throw e
         } catch (e: Exception) {
             Diag.w("ble scan start failed $e")
             scanFailed(false)
@@ -404,6 +433,9 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
                 codedScanCb = extra
                 sc.startScan(listOf(f), cs, extra)
                 dedicated = true
+            } catch (e: SecurityException) {
+                stopScans()
+                throw e
             } catch (e: Exception) {
                 Diag.w("ble dedicated coded scan failed $e")
                 separateCoded = false
@@ -482,9 +514,26 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         }
     }
 
+    private fun respond(device: BluetoothDevice, request: Int, status: Int, offset: Int, data: ByteArray?): Boolean {
+        return try {
+            server?.sendResponse(device, request, status, offset, data) == true
+        } catch (_: SecurityException) {
+            Diag.w("BLE response permission revoked")
+            serverLinks[device.address]?.close()
+            false
+        }
+    }
+
     private val serverCb = object : BluetoothGattServerCallback() {
         override fun onServiceAdded(status: Int, service: BluetoothGattService?) {
-            if (status == BluetoothGatt.GATT_SUCCESS) startAdvertise()
+            if (server == null || status != BluetoothGatt.GATT_SUCCESS || service?.uuid != SERVICE) return
+            try {
+                startAdvertise()
+            } catch (_: SecurityException) {
+                Diag.w("BLE advertising permission revoked")
+            } catch (_: IllegalStateException) {
+                Diag.w("Bluetooth unavailable during service registration")
+            }
         }
 
         override fun onConnectionStateChange(device: BluetoothDevice?, status: Int, newState: Int) {
@@ -517,18 +566,26 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             device: BluetoothDevice?, requestId: Int, descriptor: BluetoothGattDescriptor?,
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?
         ) {
-            if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
-            if (CCCD != descriptor!!.uuid || value == null || value.isEmpty()) return
-            val a = device!!.address
+            device ?: return
+            if (responseNeeded && !respond(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)) return
+            if (CCCD != descriptor?.uuid || value == null || value.isEmpty()) return
+            val a = device.address
             if (value[0].toInt() != 0) {
                 Diag.i("ble server link up $a")
                 if (serverLinks.containsKey(a)) return
                 val l = ServerLink(device)
                 serverLinks[a] = l
                 mine.add(l)
-                engine.addLink(l)
-                if (Build.VERSION.SDK_INT >= 26) {
-                    try { server?.readPhy(device) } catch (ignored: Exception) { }
+                if (!engine.addLink(l)) {
+                    l.close()
+                    return
+                }
+                try {
+                    server?.readPhy(device)
+                } catch (_: SecurityException) {
+                    l.close()
+                } catch (_: RuntimeException) {
+                    Diag.w("BLE PHY unavailable")
                 }
             } else {
                 serverLinks.remove(a)?.close()
@@ -539,25 +596,26 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             device: BluetoothDevice?, requestId: Int, characteristic: BluetoothGattCharacteristic?,
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?
         ) {
-            if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, null)
-            val l = serverLinks[device!!.address]
-            if (l == null || value == null || RX != characteristic!!.uuid) return
+            device ?: return
+            if (responseNeeded && !respond(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, null)) return
+            val l = serverLinks[device.address]
+            if (l == null || value == null || RX != characteristic?.uuid) return
             val v = value.clone()
             engine.rx.execute { l.onBytes(v, 0, v.size) }
         }
 
         override fun onCharacteristicReadRequest(device: BluetoothDevice?, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic?) {
-            val srv = server ?: return
-            if (PSM != characteristic!!.uuid) {
-                srv.sendResponse(device, requestId, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, offset, null)
+            device ?: return
+            if (PSM != characteristic?.uuid) {
+                respond(device, requestId, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, offset, null)
                 return
             }
             val v = l2cap.psmBytes
-            if (offset > v.size) {
-                srv.sendResponse(device, requestId, BluetoothGatt.GATT_INVALID_OFFSET, offset, null)
+            if (offset !in 0..v.size) {
+                respond(device, requestId, BluetoothGatt.GATT_INVALID_OFFSET, offset, null)
                 return
             }
-            srv.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, v.copyOfRange(offset, v.size))
+            respond(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, v.copyOfRange(offset, v.size))
         }
 
         override fun onNotificationSent(device: BluetoothDevice?, status: Int) {
@@ -582,6 +640,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
 
         @Suppress("DEPRECATION")
         private fun notify(slice: ByteArray): Boolean {
+            if (ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return false
             val s = server ?: return false
             val c = txChar!!
             synchronized(c) {
@@ -596,7 +655,13 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         override fun closeImpl() {
             mine.remove(this)
             serverLinks.remove(device.address, this)
-            try { server?.cancelConnection(device) } catch (ignored: Exception) { }
+            try {
+                server?.cancelConnection(device)
+            } catch (_: SecurityException) {
+                Diag.w("BLE permission revoked during cleanup")
+            } catch (e: RuntimeException) {
+                Diag.w("BLE cleanup failed: " + e.javaClass.simpleName)
+            }
         }
     }
 
@@ -611,8 +676,10 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
 
         fun connect() {
             gatt = try {
-                if (Build.VERSION.SDK_INT >= 26) device.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE, phyMask)
-                else device.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE)
+                device.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE, phyMask)
+            } catch (_: SecurityException) {
+                Diag.w("BLE connect permission revoked")
+                null
             } catch (e: Exception) {
                 null
             }
@@ -658,8 +725,13 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
                 Diag.i("ble client state ${device.address} status=$status new=$newState")
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                     Diag.stage("ble", device.address, "connected", "GATT up, discovering services")
-                    if (Build.VERSION.SDK_INT >= 26) g!!.readPhy()
-                    if (!g!!.requestMtu(517)) g.discoverServices()
+                    if (g == null || !alive.get()) return close()
+                    try {
+                        g.readPhy()
+                        if (!g.requestMtu(517) && !g.discoverServices()) close()
+                    } catch (_: SecurityException) {
+                        close()
+                    }
                 } else {
                     if (!registered) Diag.stage("ble", device.address, "failed", "GATT status=$status new=$newState")
                     else Diag.stage("ble", device.address, "closed", "status=$status")
@@ -675,13 +747,18 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             override fun onMtuChanged(g: BluetoothGatt?, m: Int, status: Int) {
                 Diag.i("ble client mtu $m status=$status")
                 if (status == BluetoothGatt.GATT_SUCCESS) mtu = m
-                g!!.discoverServices()
+                try {
+                    if (!alive.get() || g?.discoverServices() != true) close()
+                } catch (_: SecurityException) {
+                    close()
+                }
             }
 
             override fun onServicesDiscovered(g: BluetoothGatt?, status: Int) {
-                val svc = if (status == BluetoothGatt.GATT_SUCCESS) g!!.getService(SERVICE) else null
+                if (g == null || !alive.get()) return close()
+                val svc = if (status == BluetoothGatt.GATT_SUCCESS) g.getService(SERVICE) else null
                 if (svc == null) {
-                    val found = if (status == BluetoothGatt.GATT_SUCCESS) g!!.services.joinToString(",") { it.uuid.toString().take(8) } else "-"
+                    val found = if (status == BluetoothGatt.GATT_SUCCESS) g.services.joinToString(",") { it.uuid.toString().take(8) } else "-"
                     Diag.i("ble no service ${device.address} status=$status services=[$found] phy=$note")
                     close()
                     return
@@ -694,8 +771,11 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
                     close()
                     return
                 }
-                g!!.setCharacteristicNotification(tx, true)
-                if (!writeDescriptor(g, d)) close()
+                try {
+                    if (!g.setCharacteristicNotification(tx, true) || !writeDescriptor(g, d)) close()
+                } catch (_: SecurityException) {
+                    close()
+                }
             }
 
             override fun onDescriptorWrite(g: BluetoothGatt?, d: BluetoothGattDescriptor?, status: Int) {
@@ -705,7 +785,12 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
                 }
                 val pc = psmChar
                 if (pc != null && Build.VERSION.SDK_INT >= 29) {
-                    if (!g!!.readCharacteristic(pc)) finish(0)
+                    if (g == null || !alive.get()) return close()
+                    try {
+                        if (!g.readCharacteristic(pc)) finish(0)
+                    } catch (_: SecurityException) {
+                        close()
+                    }
                 } else {
                     finish(0)
                 }
@@ -746,6 +831,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
 
         @Suppress("DEPRECATION")
         private fun writeDescriptor(g: BluetoothGatt, d: BluetoothGattDescriptor): Boolean {
+            if (ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return false
             if (Build.VERSION.SDK_INT >= 33) {
                 return g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
             }
@@ -755,6 +841,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
 
         @Suppress("DEPRECATION")
         private fun writeChar(v: ByteArray): Boolean {
+            if (ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return false
             val g = gatt ?: return false
             val c = rxChar!!
             if (Build.VERSION.SDK_INT >= 33) {
@@ -783,8 +870,20 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             synchronized(active) { active.remove(device.address) }
             val g = gatt
             if (g != null) {
-                try { g.disconnect() } catch (ignored: Exception) { }
-                try { g.close() } catch (ignored: Exception) { }
+                try {
+                    g.disconnect()
+                } catch (_: SecurityException) {
+                    Diag.w("BLE permission revoked during cleanup")
+                } catch (e: RuntimeException) {
+                    Diag.w("BLE cleanup failed: " + e.javaClass.simpleName)
+                }
+                try {
+                    g.close()
+                } catch (_: SecurityException) {
+                    Diag.w("BLE permission revoked during cleanup")
+                } catch (e: RuntimeException) {
+                    Diag.w("BLE cleanup failed: " + e.javaClass.simpleName)
+                }
             }
         }
     }

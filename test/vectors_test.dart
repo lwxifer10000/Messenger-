@@ -83,19 +83,25 @@ void main() {
       }
     });
 
-    test('Messenger invitations preserve the original payload without a website', () {
-      for (final e in v['webLink'] as List) {
-        final uri = shareInviteLink(e['in']);
-        expect(uri, startsWith('messenger-mesh://add/'));
-        expect(uri, isNot(contains('github')));
-        expect(uri.substring(messengerInvitePrefix.length), (e['out'] as String).split('#').last);
-      }
-      final b = v['webLinkBad'] as Map;
-      expect(
-        failureSync(() => shareInviteLink(b['in'])).code,
-        (b['out'] as Map)['error'],
-      );
-    });
+    test(
+      'Messenger invitations preserve the original payload without a website',
+      () {
+        for (final e in v['webLink'] as List) {
+          final uri = shareInviteLink(e['in']);
+          expect(uri, startsWith('messenger-mesh://add/'));
+          expect(uri, isNot(contains('github')));
+          expect(
+            uri.substring(messengerInvitePrefix.length),
+            (e['out'] as String).split('#').last,
+          );
+        }
+        final b = v['webLinkBad'] as Map;
+        expect(
+          failureSync(() => shareInviteLink(b['in'])).code,
+          (b['out'] as Map)['error'],
+        );
+      },
+    );
 
     test('parseLink', () {
       for (final e in v['parseLink'] as List) {

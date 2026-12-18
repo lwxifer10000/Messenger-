@@ -31,7 +31,14 @@ void main() {
     expect(ro['callVideoChecking'], contains('anula'));
     expect(ro['callVideoWeakWifi'], contains('Apelul audio continuă'));
     for (final table in [ro, en]) {
-      expect(table.keys.where(RegExp(r'^(sms|mms|sim[A-Z]|callChooseSim|sharePerson|status_sms)').hasMatch), isEmpty);
+      expect(
+        table.keys.where(
+          RegExp(
+            r'^(sms|mms|sim[A-Z]|callChooseSim|sharePerson|status_sms)',
+          ).hasMatch,
+        ),
+        isEmpty,
+      );
       expect(table['rtcIntro'], contains('WebRTC'));
       expect(table['callHdOnly'], contains('720p'));
       expect(table['callHdOnly'], contains('60 FPS'));

@@ -125,7 +125,8 @@ class RipploColors extends ThemeExtension<RipploColors> {
 
   // Keep the lighter blue for links. Use the same high-contrast fill for
   // primary actions, outgoing bubbles and the composer.
-  Color get action => accent == defaultAccent ? const Color(0xff315cf5) : accent;
+  Color get action =>
+      accent == defaultAccent ? const Color(0xff315cf5) : accent;
   Color get onAction => accent == defaultAccent ? kOnAccentWhite : onAccent;
   Color get actionText => light && accent == defaultAccent ? action : accent;
   Color get divider => border.withValues(alpha: .5);

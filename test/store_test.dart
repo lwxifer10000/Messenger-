@@ -9,15 +9,17 @@ import 'package:ripplo/mesh/native_mesh_bridge.dart';
 import 'package:ripplo/util/byte_encoding.dart';
 
 Uint8List h(String s) => Uint8List.fromList([
-      for (var i = 0; i < s.length; i += 2) int.parse(s.substring(i, i + 2), radix: 16),
-    ]);
+  for (var i = 0; i < s.length; i += 2)
+    int.parse(s.substring(i, i + 2), radix: 16),
+]);
 
 const codec = JSONMethodCodec();
 const channel = MethodChannel('ripplo/mesh', codec);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final key = random(32);
   final mesh = MeshBridge();
 
@@ -64,7 +66,15 @@ void main() {
       await raw.put('contacts', 'a', sealed);
       await expectLater(db.get('kv', 'b'), throwsA(anything));
       await expectLater(db.get('contacts', 'a'), throwsA(anything));
-      await expectLater(openDb('t', Vault(random(32)), mesh, raw: raw).then((d) => d.get('kv', 'a')), throwsA(anything));
+      await expectLater(
+        openDb(
+          't',
+          Vault(random(32)),
+          mesh,
+          raw: raw,
+        ).then((d) => d.get('kv', 'a')),
+        throwsA(anything),
+      );
     });
 
     test('equal timestamps keep insertion order', () async {
@@ -80,16 +90,23 @@ void main() {
       await raw.put(
         'messages',
         'abc',
-        h('5e84db527cf5c076198b1b04cc1956d803003d0dfcc20aebe658c93865f0e3695f8a32c6b6644680a184abfc'),
+        h(
+          '5e84db527cf5c076198b1b04cc1956d803003d0dfcc20aebe658c93865f0e3695f8a32c6b6644680a184abfc',
+        ),
         idx: 'c',
       );
       final db = await openDb(
         't',
-        Vault(h('2d1670408017e2eacfebfe0b7c9f90aa8336871c089373df252ad210ceeb17be')),
+        Vault(
+          h('2d1670408017e2eacfebfe0b7c9f90aa8336871c089373df252ad210ceeb17be'),
+        ),
         mesh,
         raw: raw,
       );
-      expect(await db.getBin('messages', 'abc'), h('465660986fe9df7ed93f0551d9e94e01'));
+      expect(
+        await db.getBin('messages', 'abc'),
+        h('465660986fe9df7ed93f0551d9e94e01'),
+      );
     });
   });
 
@@ -98,11 +115,21 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('ripplo-db');
       addTearDown(() => dir.delete(recursive: true));
       final f = File('${dir.path}/db.json');
-      final a = await openDb('t', Vault(key), mesh, raw: await FileRawStore.open(f));
+      final a = await openDb(
+        't',
+        Vault(key),
+        mesh,
+        raw: await FileRawStore.open(f),
+      );
       await exercise(a);
       await a.put('kv', 'keep', 1);
       await a.putMsg({'id': 'k1', 'chatId': 'z', 'ts': 1});
-      final b = await openDb('t', Vault(key), mesh, raw: await FileRawStore.open(f));
+      final b = await openDb(
+        't',
+        Vault(key),
+        mesh,
+        raw: await FileRawStore.open(f),
+      );
       expect(await b.get('kv', 'keep'), 1);
       expect((await b.msgs('z')).single['id'], 'k1');
       expect(await b.hasMsg('k1'), isTrue);
@@ -111,7 +138,8 @@ void main() {
 
   group('native store', () {
     final calls = <MethodCall>[];
-    final rows = <String, ({String store, String key, String? idx, String value})>{};
+    final rows =
+        <String, ({String store, String key, String? idx, String value})>{};
 
     setUp(() {
       calls.clear();
@@ -122,7 +150,12 @@ void main() {
         final k = '${a['store']}\u0000${a['key']}';
         switch (c.method) {
           case 'dbPut':
-            rows[k] = (store: a['store'], key: a['key'], idx: a['idx'], value: a['value']);
+            rows[k] = (
+              store: a['store'],
+              key: a['key'],
+              idx: a['idx'],
+              value: a['value'],
+            );
             return null;
           case 'dbHas':
             return {'found': rows.containsKey(k)};
@@ -136,7 +169,9 @@ void main() {
             return {
               'keys': [
                 for (final r in rows.values)
-                  if (r.store == a['store'] && (p == null || r.key.startsWith('$p/'))) r.key,
+                  if (r.store == a['store'] &&
+                      (p == null || r.key.startsWith('$p/')))
+                    r.key,
               ],
             };
           case 'dbAll':
@@ -150,7 +185,8 @@ void main() {
             return {
               'rows': [
                 for (final r in rows.values)
-                  if (r.store == a['store'] && r.idx == a['idx']) {'key': r.key, 'value': r.value},
+                  if (r.store == a['store'] && r.idx == a['idx'])
+                    {'key': r.key, 'value': r.value},
               ],
             };
         }
@@ -168,7 +204,10 @@ void main() {
       final db = await openDb('t', Vault(key), mesh);
       await db.putMsg({'id': 'm1', 'chatId': 'c1', 'ts': 1});
       await db.put('kv', 'k', 7);
-      final msg = calls.firstWhere((c) => c.method == 'dbPut' && (c.arguments as Map)['store'] == 'messages');
+      final msg = calls.firstWhere(
+        (c) =>
+            c.method == 'dbPut' && (c.arguments as Map)['store'] == 'messages',
+      );
       final m = msg.arguments as Map;
       expect(m.keys.toSet(), {'store', 'key', 'idx', 'value'});
       expect(m['key'], 'm1');
@@ -178,7 +217,15 @@ void main() {
         jsonDecode(unutf8(await Vault(key).open(sealed, utf8('messages/m1')))),
         {'id': 'm1', 'chatId': 'c1', 'ts': 1},
       );
-      final kv = calls.firstWhere((c) => c.method == 'dbPut' && (c.arguments as Map)['store'] == 'kv').arguments as Map;
+      final kv =
+          calls
+                  .firstWhere(
+                    (c) =>
+                        c.method == 'dbPut' &&
+                        (c.arguments as Map)['store'] == 'kv',
+                  )
+                  .arguments
+              as Map;
       expect(kv.containsKey('idx'), isFalse);
       calls.clear();
       await db.keysByPrefix('chunks', 'x');
@@ -187,7 +234,11 @@ void main() {
       calls.clear();
       await db.msgs('c1');
       expect(calls.single.method, 'dbByIdx');
-      expect(calls.single.arguments, {'store': 'messages', 'idx': 'c1'});
+      expect(calls.single.arguments, {
+        'store': 'messages',
+        'idx': 'c1',
+        'paged': true,
+      });
       calls.clear();
       expect(await db.hasMsg('nope'), isFalse);
       expect(calls.single.method, 'dbHas');

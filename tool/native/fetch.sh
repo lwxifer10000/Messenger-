@@ -16,14 +16,18 @@ fetch() {
    curl -fLsS --max-time 100 "$base/$path" -o "$fname"
   fi
   grep -F "  $fname" "$sums" | sha256sum --check
-  case "$fname" in *.aar) unzip -p "$fname" classes.jar > "${fname%.aar}.jar";; esac
+  case "$fname" in
+    android-prefixed-*.aar) unzip -p "$fname" libs/shadow-all.jar > "${fname%.aar}.jar" ;;
+    *.aar) unzip -p "$fname" classes.jar > "${fname%.aar}.jar" ;;
+  esac
   echo "ready $fname"
 }
 for mod in kotlin-compiler kotlin-stdlib kotlin-script-runtime kotlin-reflect; do fetch org/jetbrains/kotlin/$mod/2.3.20/$mod-2.3.20.jar; done
 fetch org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar
 fetch org/jetbrains/annotations/24.1.0/annotations-24.1.0.jar
 fetch org/signal/libsignal-client/0.108.5/libsignal-client-0.108.5.jar
-fetch com/android/tools/r8/8.13.17/r8-8.13.17.jar
+fetch io/github/webrtc-sdk/android-prefixed/150.7871.10/android-prefixed-150.7871.10.aar
+fetch com/android/tools/r8/9.3.16/r8-9.3.16.jar
 fetch androidx/biometric/biometric/1.1.0/biometric-1.1.0.aar
 fetch androidx/core/core/1.17.0/core-1.17.0.aar
 fetch androidx/fragment/fragment/1.8.9/fragment-1.8.9.aar

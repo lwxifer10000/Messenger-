@@ -1,0 +1,30 @@
+from io import BytesIO
+import struct
+import unittest
+
+from verify_signed_update import check_elf
+
+
+def library(align=16384, address=0, arch=183, kind=1):
+    header = bytearray(64)
+    header[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<H", header, 18, arch)
+    struct.pack_into("<Q", header, 32, len(header))
+    struct.pack_into("<HH", header, 54, 56, 1)
+    return header + struct.pack("<IIQQQQQQ", kind, 0, 0, address, 0, 0, 0, align)
+
+
+class ElfAlignment(unittest.TestCase):
+    def test_android_arm64(self):
+        for align in (16384, 65536):
+            check_elf(BytesIO(library(align)), "valid.so")
+
+    def test_invalid_load_or_header(self):
+        for case in (library(4096), library(32767), library(address=1), library(arch=62),
+                     library(kind=0), library()[:-1], b""):
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                check_elf(BytesIO(case), "bad.so")
+
+
+if __name__ == "__main__":
+    unittest.main()

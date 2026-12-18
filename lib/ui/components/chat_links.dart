@@ -24,8 +24,11 @@ Future<void> openChatLink(
   ChatLink link, {
   LinkReader Function() createReader = LinkReader.new,
 }) async {
-  if (link.video && api.state.settings.askVideo &&
-      (!await confirmPrivacy(context, 'videoNotice') || !context.mounted)) { return; }
+  if (link.video &&
+      api.state.settings.askVideo &&
+      (!await confirmPrivacy(context, 'videoNotice') || !context.mounted)) {
+    return;
+  }
   _cancelPendingLink?.call();
   LinkReader? reader;
   AppLifecycleListener? lifecycle;
@@ -242,7 +245,11 @@ class _LinkCardState extends State<_LinkCard> {
   Future<void> _load({bool automatic = false}) async {
     if (loading) return;
     if (widget.link.video && api.state.settings.askVideo) {
-      if (automatic || !await confirmPrivacy(context, 'videoNotice') || !mounted) return;
+      if (automatic ||
+          !await confirmPrivacy(context, 'videoNotice') ||
+          !mounted) {
+        return;
+      }
     }
     _requested = true;
     _position?.removeListener(_schedule);

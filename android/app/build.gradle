@@ -32,6 +32,9 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         ndk {
+            // Flutter populates the set before this block. Only ARM64 has
+            // the bundled SimpleX engine, including on debug builds.
+            abiFilters.clear()
             abiFilters 'arm64-v8a'
         }
     }
@@ -46,6 +49,9 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
+            // Exclude other ABIs from transitive AARs before merging and
+            // stripping. The Messenger release includes only arm64-v8a.
+            excludes += ['**/armeabi-v7a/*.so', '**/x86/*.so', '**/x86_64/*.so']
             excludes += ['**/libsignal_jni*.dylib', '**/signal_jni*.dll', '**/libsignal_jni_testing.so', '*.dylib', '*.dll', 'libsignal_jni*.dylib', 'signal_jni*.dll']
         }
     }
@@ -75,6 +81,14 @@ android {
     }
 }
 
+// Keep the release unit-test task used by tool/verify_android.sh available
+// on AGP versions that configure host tests for debug only by default.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests.get(com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE).enable = true
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
@@ -86,6 +100,11 @@ flutter {
 }
 
 dependencies {
+    constraints {
+        // Minimum fixed Android version for GHSA-xxph-c9ww-hj94. Do not
+        // introduce Guava on classpaths that do not already depend on it.
+        implementation("com.google.guava:guava:33.7.2-android")
+    }
     // Standalone WebRTC, using the prefixed build from the LiveKit Android SDK.
     implementation "io.github.webrtc-sdk:android-prefixed:150.7871.10"
     implementation "androidx.core:core-ktx:1.17.0"
@@ -94,5 +113,8 @@ dependencies {
     implementation "androidx.biometric:biometric:1.1.0"
     coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
     testImplementation "junit:junit:4.13.2"
+    // The local Android SDK stub returns null from JSONObject.put.
+    // Exercise JSON serialization on the JVM without shipping a second implementation.
+    testRuntimeOnly "org.json:json:20260719"
     testImplementation "org.signal:libsignal-client:0.108.5"
 }

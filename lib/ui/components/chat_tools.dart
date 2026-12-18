@@ -10,10 +10,14 @@ import '../../core/reactions.dart';
 
 // Also recognize single emoji typed with an Android keyboard. Keep digits,
 // multiple emoji, and words in the regular text bubble.
+const _flagOrKeycap = r'\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3';
+const _emojiBase =
+    r'(?:(?![\p{Regional_Indicator}\p{Emoji_Modifier}])\p{Emoji_Presentation}\uFE0F?|'
+    r'\p{Extended_Pictographic}\uFE0F|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))';
+const _emojiSuffix =
+    r'\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*';
 final _keyboardEmoji = RegExp(
-  r'^(?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|'
-  r'(?:(?![\p{Regional_Indicator}\p{Emoji_Modifier}])\p{Emoji_Presentation}\uFE0F?|\p{Extended_Pictographic}\uFE0F|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))'
-  r'\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)$',
+  '^(?:$_flagOrKeycap|$_emojiBase$_emojiSuffix)\$',
   unicode: true,
 );
 

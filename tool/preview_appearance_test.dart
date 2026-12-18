@@ -1,5 +1,5 @@
 // Renders the real Flutter screens with fictional data, without any network.
-import 'dart:io';
+import 'preview_output.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
@@ -81,9 +81,8 @@ void main() {
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
         final image = await view.toImage(pixelRatio: 1.5);
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
-        Directory('docs').createSync(recursive: true);
-        File(
-          'docs/messenger-0.66.77-${theme.name}.png',
+        previewOutput(
+          'messenger-0.66.77-${theme.name}.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

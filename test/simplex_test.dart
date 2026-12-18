@@ -11,7 +11,8 @@ import 'package:ripplo/util/js_compat.dart' as clock;
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/simplex/chat.dart';
 import 'package:ripplo/simplex/native.dart';
-import 'package:ripplo/util/byte_encoding.dart' show hex, random, b64url, unb64url;
+import 'package:ripplo/util/byte_encoding.dart'
+    show hex, random, b64url, unb64url;
 import 'package:crypto/crypto.dart' as digest;
 
 import 'core_msgs_test.dart' hide main;
@@ -105,14 +106,19 @@ class Mailbox implements SimplexChat {
     int after,
   ) async => (
     cursor: frames.length,
-    frames: [for (final f in frames.skip(after)) f.startsWith('M1.') ? f.substring(3) : f],
+    frames: [
+      for (final f in frames.skip(after))
+        f.startsWith('M1.') ? f.substring(3) : f,
+    ],
   );
   @override
   Future<int> send(int id, String text) async {
     if (!running || id != 3 || !RegExp(r'^(M1|J1|A1|J2|A2)\.').hasMatch(text)) {
       throw StateError('bad packet');
     }
-    if (text.startsWith('J1.') || text.startsWith('J2.')) joins.add(clock.now());
+    if (text.startsWith('J1.') || text.startsWith('J2.')) {
+      joins.add(clock.now());
+    }
     if (text.startsWith('A1.') || text.startsWith('A2.')) {
       confirmationAttempts++;
       if (confirmationAttempts <= rejectConfirmations) {
@@ -173,7 +179,8 @@ class DualMailbox extends Mailbox {
 // Native integration uses a private loopback broker exclusively.
 
 class LocalEngine extends SimplexChat {
-  LocalEngine(this.native, this.smp, {String? folder}) : super(native,filesFolder:folder);
+  LocalEngine(this.native, this.smp, {String? folder})
+    : super(native, filesFolder: folder);
   final NativeSimplex native;
   final String smp;
   String? secondary;
@@ -213,16 +220,24 @@ class LocalEngine extends SimplexChat {
       },
     ];
     final xftpPath = Platform.environment['TEST_XFTP_FILE'];
-    if(xftpPath!=null) {
-      final server=File(xftpPath).readAsStringSync().trim();
-      if(!RegExp(r'^xftp://[^@]+@127\.0\.0\.1:[0-9]+$').hasMatch(server)) {
+    if (xftpPath != null) {
+      final server = File(xftpPath).readAsStringSync().trim();
+      if (!RegExp(r'^xftp://[^@]+@127\.0\.0\.1:[0-9]+$').hasMatch(server)) {
         throw StateError('Loopback only');
       }
-      for(final group in groups) {
-        for(final x in group['xftpServers']) {x['enabled']=false;}
+      for (final group in groups) {
+        for (final x in group['xftpServers']) {
+          x['enabled'] = false;
+        }
       }
-      groups.singleWhere((g)=>g['operator']==null)['xftpServers']=[
-        {'server':server,'preset':false,'enabled':true,'roles':{},'deleted':false},
+      groups.singleWhere((g) => g['operator'] == null)['xftpServers'] = [
+        {
+          'server': server,
+          'preset': false,
+          'enabled': true,
+          'roles': {},
+          'deleted': false,
+        },
       ];
     }
     final file = Platform.environment['TEST_SMP_SECOND'];
@@ -250,13 +265,16 @@ class LocalEngine extends SimplexChat {
 
 void path(User u, String name, int gen) =>
     u.mesh.emit('networkRoute', {'kind': name, 'generation': gen});
+
 // Wire-format fixture only. Real key operations run in SignalPostQuantumTest.
 class _InviteMesh extends StableMesh implements SignalPreKeys {
   int issued = 0;
   int accepted = 0;
 
   @override
-  Future<({Uint8List card, Uint8List single})> signalInvite(Uint8List peer) async {
+  Future<({Uint8List card, Uint8List single})> signalInvite(
+    Uint8List peer,
+  ) async {
     final card = (await signalInit()).bundle;
     final single = Uint8List.fromList(card);
     ByteData.sublistView(single).setUint32(139, 0x40000000 + ++issued);
@@ -266,7 +284,10 @@ class _InviteMesh extends StableMesh implements SignalPreKeys {
   @override
   Future<String> signalAccept(Uint8List card, Uint8List single) {
     expect(single.sublist(5, 38), card.sublist(5, 38));
-    expect(ByteData.sublistView(single).getUint32(139), greaterThanOrEqualTo(0x40000000));
+    expect(
+      ByteData.sublistView(single).getUint32(139),
+      greaterThanOrEqualTo(0x40000000),
+    );
     accepted++;
     return signalAddContact(single);
   }
@@ -277,7 +298,11 @@ class _InviteMesh extends StableMesh implements SignalPreKeys {
   Future<bool> signalValidate(Uint8List card) async => true;
 }
 
-Future<User> phone(String name, SimplexChat client, {StableMesh? device}) async {
+Future<User> phone(
+  String name,
+  SimplexChat client, {
+  StableMesh? device,
+}) async {
   final mesh = device ?? StableMesh();
   final core = Core(
     mesh: mesh,
@@ -320,49 +345,66 @@ Future<(User, User)> pair(SimplexChat one, SimplexChat two) async {
   return (a, b);
 }
 
-Future<void> remotePair(SimplexChat one, SimplexChat two, {StableMesh? owner, StableMesh? guest}) async {
-  final a=await phone('Ana',one,device:owner), b=await phone('Ion',two,device:guest);
-  a.mesh.offline=b.mesh.offline=true;
-  for(final u in [a,b]) {
-    path(u,'mobile',2);
-    await waitFor(()=>u.core.internet.path.name=='mobile');
-    await u.core.mobile.enable(await u.core.mobile.policy(),invitation:true);
+Future<void> remotePair(
+  SimplexChat one,
+  SimplexChat two, {
+  StableMesh? owner,
+  StableMesh? guest,
+}) async {
+  final a = await phone('Ana', one, device: owner),
+      b = await phone('Ion', two, device: guest);
+  a.mesh.offline = b.mesh.offline = true;
+  for (final u in [a, b]) {
+    path(u, 'mobile', 2);
+    await waitFor(() => u.core.internet.path.name == 'mobile');
+    await u.core.mobile.enable(await u.core.mobile.policy(), invitation: true);
   }
-  final url=await a.core.mobile.createInvite();
-  final parsed=parseRemoteInvite(url)!;
-  expect(parsed.id,a.id);
-  expect(parsed.name,'Ana');
-  expect(url.length,lessThan(4096));
-  expect(()=>parseRemoteInvite(url.substring(0,url.length-2)),throwsA(isA<RipploError>()));
-  await expectLater(a.core.addContactFromLink(url),throwsA(isA<RipploError>()));
-  expect(b.state.contacts,isEmpty);
-  path(a,'none',3);
-  await waitFor(()=>a.core.internet.path.name=='none' && !one.running);
+  final url = await a.core.mobile.createInvite();
+  final parsed = parseRemoteInvite(url)!;
+  expect(parsed.id, a.id);
+  expect(parsed.name, 'Ana');
+  expect(url.length, lessThan(4096));
+  expect(
+    () => parseRemoteInvite(url.substring(0, url.length - 2)),
+    throwsA(isA<RipploError>()),
+  );
+  await expectLater(
+    a.core.addContactFromLink(url),
+    throwsA(isA<RipploError>()),
+  );
+  expect(b.state.contacts, isEmpty);
+  path(a, 'none', 3);
+  await waitFor(() => a.core.internet.path.name == 'none' && !one.running);
   await b.core.addContactFromLink('Messenger\n$url');
-  expect(b.core.mobile.joining(a.id),isTrue);
-  final queued=await b.core.sendText(a.id,'Scris înainte de asociere');
-  expect(queued.status,isNot('delivered'));
-  expect(a.core.contactOf(b.id),isNull);
-  path(a,'wifi',4);
-  await waitFor(()=>a.core.mobile.available(b.id) && b.core.mobile.available(a.id),24000);
-  await waitFor(()=>queued.status=='delivered',14000);
-  expect(a.state.msgs(b.id)!.where((m)=>m.text==queued.text),hasLength(1));
-  expect(a.core.mobile.pendingInvites,0);
+  expect(b.core.mobile.joining(a.id), isTrue);
+  final queued = await b.core.sendText(a.id, 'Scris înainte de asociere');
+  expect(queued.status, isNot('delivered'));
+  expect(a.core.contactOf(b.id), isNull);
+  path(a, 'wifi', 4);
+  await waitFor(
+    () => a.core.mobile.available(b.id) && b.core.mobile.available(a.id),
+    24000,
+  );
+  await waitFor(() => queued.status == 'delivered', 14000);
+  expect(a.state.msgs(b.id)!.where((m) => m.text == queued.text), hasLength(1));
+  expect(a.core.mobile.pendingInvites, 0);
   await a.core.mobile.revokeInvites();
-  for(final (u,other) in [(b,a),(a,b)]) {
-    expect(u.state.neighbors,isEmpty);
-    expect(u.core.contactOf(other.id)!.verification,'none');
-    expect(u.core.contactOf(other.id)!.card,isNotEmpty);
-    final m=await u.core.sendText(other.id,'Salut ${other.id}');
-    await waitFor(()=>m.status=='delivered',14000);
-    expect(m['deliveryRoute'],'smp');
-    final received=other.state.msgs(u.id)!.singleWhere((msg)=>msg.text=='Salut ${other.id}');
-    final reaction=await other.core.react(u.id,received.id,'👍');
-    await waitFor(()=>reaction.status=='delivered',14000);
-    final answer=u.state.msgs(other.id)!.lastWhere((msg)=>msg.text=='👍');
-    expect(answer.re?['mid'],m.id);
-    expect(answer.re?['text'],isNull);
-    expect(answer['reaction'],1);
+  for (final (u, other) in [(b, a), (a, b)]) {
+    expect(u.state.neighbors, isEmpty);
+    expect(u.core.contactOf(other.id)!.verification, 'none');
+    expect(u.core.contactOf(other.id)!.card, isNotEmpty);
+    final m = await u.core.sendText(other.id, 'Salut ${other.id}');
+    await waitFor(() => m.status == 'delivered', 14000);
+    expect(m['deliveryRoute'], 'smp');
+    final received = other.state
+        .msgs(u.id)!
+        .singleWhere((msg) => msg.text == 'Salut ${other.id}');
+    final reaction = await other.core.react(u.id, received.id, '👍');
+    await waitFor(() => reaction.status == 'delivered', 14000);
+    final answer = u.state.msgs(other.id)!.lastWhere((msg) => msg.text == '👍');
+    expect(answer.re?['mid'], m.id);
+    expect(answer.re?['text'], isNull);
+    expect(answer['reaction'], 1);
   }
 }
 
@@ -552,7 +594,12 @@ void main() {
       one.other = two;
       two.other = one;
       final a = _InviteMesh(), b = _InviteMesh();
-      await remotePair(one, two, owner: owner ? a : null, guest: guest ? b : null);
+      await remotePair(
+        one,
+        two,
+        owner: owner ? a : null,
+        guest: guest ? b : null,
+      );
       final v2 = owner && guest;
       expect(one.frames.any((x) => x.startsWith('J2.')), v2);
       expect(two.frames.any((x) => x.startsWith('A2.')), v2);
@@ -563,156 +610,195 @@ void main() {
     });
   }
 
-  test('remote invitation with no shared network, two-way SMP receipts', () async {
-    final a=Mailbox(),b=Mailbox();
-    a.other=b;
-    b.other=a;
-    await remotePair(a,b);
-  });
+  test(
+    'remote invitation with no shared network, two-way SMP receipts',
+    () async {
+      final a = Mailbox(), b = Mailbox();
+      a.other = b;
+      b.other = a;
+      await remotePair(a, b);
+    },
+  );
   Future<(User, User)> invited(Mailbox one, Mailbox two) async {
-    one.other=two;
-    two.other=one;
-    final a=await phone('Ana',one),b=await phone('Mara',two);
-    a.mesh.offline=b.mesh.offline=true;
-    for(final user in [a,b]) {
-      await user.core.mobile.enable(localPolicy,invitation:true);
-    }
-    return (a,b);
-  }
-
-  test('a J2 exchange rejects a valid older confirmation and a changed invitation key', () async {
-    final one = Mailbox()..hold = true, two = Mailbox();
     one.other = two;
     two.other = one;
-    final owner = _InviteMesh(), guest = _InviteMesh();
-    final a = await phone('Ana', one, device: owner);
-    final b = await phone('Dan', two, device: guest);
+    final a = await phone('Ana', one), b = await phone('Mara', two);
+    a.mesh.offline = b.mesh.offline = true;
     for (final user in [a, b]) {
-      user.mesh.offline = true;
       await user.core.mobile.enable(localPolicy, invitation: true);
     }
-    final url = await a.core.mobile.createInvite();
-    final ticket = parseRemoteInvite(url)!.ticket;
-    await b.core.addContactFromLink(url);
-    await waitFor(() => one.confirmationAttempts == 1);
-    final row = await a.core.db.get('kv', 'smpFallback/${a.id}/${b.id}') as Map;
-    final frame = row['reply'] as String;
-    expect(frame, startsWith('A2.'));
-    final card = a.core.me.card;
-    final challenge = Uint8List.fromList([
-      ...utf8.encode('Messenger/SMP/invite/A1/'),
-      ...unb64url(ticket),
-      ...digest.sha256.convert(card).bytes,
-    ]);
-    final older = await owner.signalProof(
-      b.core.me.ik, challenge, b.core.me.tag, a.core.me.tag,
-    );
-    two.frames.add('A1.${b64url(older)}.${b64url(card)}');
-    final parts = frame.split('.');
-    final changed = unb64url(parts.last);
-    changed[changed.length - 1] ^= 1;
-    two.frames.add('A2.${parts[1]}.${b64url(changed)}');
-    await pause(500);
-    expect(b.core.mobile.joining(a.id), isTrue);
-    expect(guest.accepted, 0);
-    two.frames.add(frame);
-    await waitFor(() => b.core.mobile.available(a.id), 5000);
-    expect(guest.accepted, 1);
-    expect(owner.issued, 1);
-    expect(checkCard(a.core.me.card).bundle, a.core.own.bundle);
-  });
+    return (a, b);
+  }
+
+  test(
+    'a J2 exchange rejects a valid older confirmation and a changed invitation key',
+    () async {
+      final one = Mailbox()..hold = true, two = Mailbox();
+      one.other = two;
+      two.other = one;
+      final owner = _InviteMesh(), guest = _InviteMesh();
+      final a = await phone('Ana', one, device: owner);
+      final b = await phone('Dan', two, device: guest);
+      for (final user in [a, b]) {
+        user.mesh.offline = true;
+        await user.core.mobile.enable(localPolicy, invitation: true);
+      }
+      final url = await a.core.mobile.createInvite();
+      final ticket = parseRemoteInvite(url)!.ticket;
+      await b.core.addContactFromLink(url);
+      await waitFor(() => one.confirmationAttempts == 1);
+      final row =
+          await a.core.db.get('kv', 'smpFallback/${a.id}/${b.id}') as Map;
+      final frame = row['reply'] as String;
+      expect(frame, startsWith('A2.'));
+      final card = a.core.me.card;
+      final challenge = Uint8List.fromList([
+        ...utf8.encode('Messenger/SMP/invite/A1/'),
+        ...unb64url(ticket),
+        ...digest.sha256.convert(card).bytes,
+      ]);
+      final older = await owner.signalProof(
+        b.core.me.ik,
+        challenge,
+        b.core.me.tag,
+        a.core.me.tag,
+      );
+      two.frames.add('A1.${b64url(older)}.${b64url(card)}');
+      final parts = frame.split('.');
+      final changed = unb64url(parts.last);
+      changed[changed.length - 1] ^= 1;
+      two.frames.add('A2.${parts[1]}.${b64url(changed)}');
+      await pause(500);
+      expect(b.core.mobile.joining(a.id), isTrue);
+      expect(guest.accepted, 0);
+      two.frames.add(frame);
+      await waitFor(() => b.core.mobile.available(a.id), 5000);
+      expect(guest.accepted, 1);
+      expect(owner.issued, 1);
+      expect(checkCard(a.core.me.card).bundle, a.core.own.bundle);
+    },
+  );
 
   test('a failed confirmation retries without a new join request', () async {
-    final one=Mailbox()..rejectConfirmations=1, two=Mailbox();
-    final (a,b)=await invited(one,two);
+    final one = Mailbox()..rejectConfirmations = 1, two = Mailbox();
+    final (a, b) = await invited(one, two);
     await b.core.addContactFromLink(await a.core.mobile.createInvite());
-    await waitFor(()=>one.confirmationAttempts==1);
-    expect(a.core.mobile.failed,isFalse);
-    expect(b.core.mobile.joining(a.id),isTrue);
-    await waitFor(()=>b.core.mobile.available(a.id),8500);
-    expect(one.confirmationAttempts,2);
-    expect(two.joins,hasLength(1),reason:two.networks.toString());
-    expect(b.core.mobile.joining(a.id),isFalse);
-    final row=await a.core.db.get('kv','smpFallback/${a.id}/${b.id}');
-    expect((row as Map)['replyPending'],isNull);
+    await waitFor(() => one.confirmationAttempts == 1);
+    expect(a.core.mobile.failed, isFalse);
+    expect(b.core.mobile.joining(a.id), isTrue);
+    await waitFor(() => b.core.mobile.available(a.id), 8500);
+    expect(one.confirmationAttempts, 2);
+    expect(two.joins, hasLength(1), reason: two.networks.toString());
+    expect(b.core.mobile.joining(a.id), isFalse);
+    final row = await a.core.db.get('kv', 'smpFallback/${a.id}/${b.id}');
+    expect((row as Map)['replyPending'], isNull);
   });
 
   test('revocation while offline rejects even a valid queued join', () async {
-    final one=Mailbox(),two=Mailbox();
-    final (a,b)=await invited(one,two);
-    final url=await a.core.mobile.createInvite();
-    expect(a.core.mobile.pendingInvites,1);
-    path(a,'none',2);
-    await waitFor(()=>!one.running);
+    final one = Mailbox(), two = Mailbox();
+    final (a, b) = await invited(one, two);
+    final url = await a.core.mobile.createInvite();
+    expect(a.core.mobile.pendingInvites, 1);
+    path(a, 'none', 2);
+    await waitFor(() => !one.running);
     await b.core.addContactFromLink(url);
-    await waitFor(()=>one.frames.isNotEmpty);
-    expect(b.core.mobile.pendingInvites,0);
+    await waitFor(() => one.frames.isNotEmpty);
+    expect(b.core.mobile.pendingInvites, 0);
     await b.core.mobile.revokeInvites();
-    expect(b.core.mobile.joining(a.id),isTrue);
-    await a.core.mobile.revokeInvites(ticket:'other');
-    expect(a.core.mobile.pendingInvites,1);
+    expect(b.core.mobile.joining(a.id), isTrue);
+    await a.core.mobile.revokeInvites(ticket: 'other');
+    expect(a.core.mobile.pendingInvites, 1);
     await a.core.mobile.revokeInvites();
-    expect(a.core.mobile.pendingInvites,0);
-    expect(await a.core.db.keysByPrefix('kv','smpFallback/${a.id}/invites'),isEmpty);
-    path(a,'wifi',3);
-    await waitFor(()=>one.running);
+    expect(a.core.mobile.pendingInvites, 0);
+    expect(
+      await a.core.db.keysByPrefix('kv', 'smpFallback/${a.id}/invites'),
+      isEmpty,
+    );
+    path(a, 'wifi', 3);
+    await waitFor(() => one.running);
     await pause(600);
-    expect(a.core.contactOf(b.id),isNull);
-    expect(one.confirmationAttempts,0);
+    expect(a.core.contactOf(b.id), isNull);
+    expect(one.confirmationAttempts, 0);
   });
 
-  test('an invitation survives restart and does not trust a forged handshake', () async {
-    final raw=MemoryRawStore(), mesh=StableMesh();
-    final a=Mailbox(),b=Mailbox();
-    a.other=b;
-    b.other=a;
-    Core start()=>Core(mesh:mesh, raw:raw, notifier:(_){},mobileFactory:()async=>a,
-      timing:{...timing,'smpPoll':120,'smpReview':400});
-    final first=start();
-    await first.init();
-    await first.createProfile('Ana');
-    final id=first.state.profile!.ripploId;
-    void online(Core c)=>path(User(mesh,c,id,c.myInviteLink()),'mobile',4);
-    online(first);
-    await first.mobile.enable(localPolicy,invitation:true);
-    final url=await first.mobile.createInvite();
-    await first.close();
-    final next=start();
-    await next.init();
-    addTearDown(next.close);
-    online(next);
-    await waitFor(()=>a.running);
-    final other=await phone('Dan',b);
-    other.mesh.offline=mesh.offline=true;
-    await other.core.mobile.enable(localPolicy,invitation:true);
-    b.hold=true;
-    await other.core.addContactFromLink(url);
-    await waitFor(()=>b.submissions.isNotEmpty);
-    final pending=await other.core.db.get('kv','smpFallback/${other.id}/invites/1') as Map;
-    final hello=pending['frame'] as String;
-    a.frames.add('J1.${'A'*43}.${hello.split('.').last}');
-    await pause(500);
-    expect(next.contactOf(other.id),isNull);
-    expect(next.mobile.available(other.id),false);
-    a.frames.add(hello);
-    await waitFor(()=>next.mobile.available(other.id) && other.core.mobile.available(id),5000);
-    expect(next.contactOf(other.id)!.verification,'none');
-    expect(await next.db.keysByPrefix('kv','smpFallback/$id/invites'),isEmpty);
-  });
+  test(
+    'an invitation survives restart and does not trust a forged handshake',
+    () async {
+      final raw = MemoryRawStore(), mesh = StableMesh();
+      final a = Mailbox(), b = Mailbox();
+      a.other = b;
+      b.other = a;
+      Core start() => Core(
+        mesh: mesh,
+        raw: raw,
+        notifier: (_) {},
+        mobileFactory: () async => a,
+        timing: {...timing, 'smpPoll': 120, 'smpReview': 400},
+      );
+      final first = start();
+      await first.init();
+      await first.createProfile('Ana');
+      final id = first.state.profile!.ripploId;
+      void online(Core c) =>
+          path(User(mesh, c, id, c.myInviteLink()), 'mobile', 4);
+      online(first);
+      await first.mobile.enable(localPolicy, invitation: true);
+      final url = await first.mobile.createInvite();
+      await first.close();
+      final next = start();
+      await next.init();
+      addTearDown(next.close);
+      online(next);
+      await waitFor(() => a.running);
+      final other = await phone('Dan', b);
+      other.mesh.offline = mesh.offline = true;
+      await other.core.mobile.enable(localPolicy, invitation: true);
+      b.hold = true;
+      await other.core.addContactFromLink(url);
+      await waitFor(() => b.submissions.isNotEmpty);
+      final pending =
+          await other.core.db.get('kv', 'smpFallback/${other.id}/invites/1')
+              as Map;
+      final hello = pending['frame'] as String;
+      a.frames.add('J1.${'A' * 43}.${hello.split('.').last}');
+      await pause(500);
+      expect(next.contactOf(other.id), isNull);
+      expect(next.mobile.available(other.id), false);
+      a.frames.add(hello);
+      await waitFor(
+        () =>
+            next.mobile.available(other.id) && other.core.mobile.available(id),
+        5000,
+      );
+      expect(next.contactOf(other.id)!.verification, 'none');
+      expect(
+        await next.db.keysByPrefix('kv', 'smpFallback/$id/invites'),
+        isEmpty,
+      );
+    },
+  );
 
   test('expired and disabled invitations cannot enroll contacts', () async {
-    final a=await phone('Ana',Mailbox()),b=await phone('Dan',Mailbox());
-    await a.core.mobile.enable(localPolicy,invitation:true);
-    final url=await a.core.mobile.createInvite();
-    await expectLater(b.core.addContactFromLink(url),throwsA(isA<RipploError>()));
-    expect(b.state.contacts,isEmpty);
-    final orig=clock.now;
+    final a = await phone('Ana', Mailbox()), b = await phone('Dan', Mailbox());
+    await a.core.mobile.enable(localPolicy, invitation: true);
+    final url = await a.core.mobile.createInvite();
+    await expectLater(
+      b.core.addContactFromLink(url),
+      throwsA(isA<RipploError>()),
+    );
+    expect(b.state.contacts, isEmpty);
+    final orig = clock.now;
     try {
-      clock.now=()=>orig()+inviteLifetime.inMilliseconds+10;
-      expect(()=>parseRemoteInvite(url),throwsA(isA<RipploError>()));
-    } finally {clock.now=orig;}
+      clock.now = () => orig() + inviteLifetime.inMilliseconds + 10;
+      expect(() => parseRemoteInvite(url), throwsA(isA<RipploError>()));
+    } finally {
+      clock.now = orig;
+    }
     await a.core.mobile.disable();
-    expect(await a.core.db.keysByPrefix('kv','smpFallback/${a.id}/invites'),isEmpty);
+    expect(
+      await a.core.db.keysByPrefix('kv', 'smpFallback/${a.id}/invites'),
+      isEmpty,
+    );
   });
 
   test('upgrade keeps SimpleX opt-ins, exclusions and route data', () async {
@@ -1119,31 +1205,39 @@ void main() {
     return (a, b);
   }
 
-  for (final saved in [true,false]) {
-    test('direct receipt requires a saved SMP message (saved=$saved)', () async {
-      final x=Mailbox(),y=Mailbox();
-      final (a,b)=await cellular(x,y);
-      x.hold=!saved;
-      y.hold=true;
-      final m=await a.core.sendText(b.id,'confirmare prin Wi-Fi');
-      await waitFor(()=>m.relaySubmitted);
-      if (saved) await waitFor(()=>y.submissions.isNotEmpty);
-      expect(m.status,isNot('delivered'));
-      a.mesh.offline=b.mesh.offline=false;
-      connect(a.mesh,b.mesh);
-      await waitFor(()=>a.state.neighbors.isNotEmpty && b.state.neighbors.isNotEmpty);
-      if (saved) {
-        await waitFor(()=>m.status=='delivered',6500);
-        expect(m['deliveryRoute'],'smp');
-        expect(b.state.msgs(a.id)!.where((e)=>e.text==m.text),hasLength(1));
-        expect(m['smpAt'],isNull);
-      } else {
-        await pause(2500);
-        expect(m.status,isNot('delivered'));
-        expect(m.relaySubmitted,isTrue);
-      }
-      expect(x.submissions,hasLength(1));
-    });
+  for (final saved in [true, false]) {
+    test(
+      'direct receipt requires a saved SMP message (saved=$saved)',
+      () async {
+        final x = Mailbox(), y = Mailbox();
+        final (a, b) = await cellular(x, y);
+        x.hold = !saved;
+        y.hold = true;
+        final m = await a.core.sendText(b.id, 'confirmare prin Wi-Fi');
+        await waitFor(() => m.relaySubmitted);
+        if (saved) await waitFor(() => y.submissions.isNotEmpty);
+        expect(m.status, isNot('delivered'));
+        a.mesh.offline = b.mesh.offline = false;
+        connect(a.mesh, b.mesh);
+        await waitFor(
+          () => a.state.neighbors.isNotEmpty && b.state.neighbors.isNotEmpty,
+        );
+        if (saved) {
+          await waitFor(() => m.status == 'delivered', 6500);
+          expect(m['deliveryRoute'], 'smp');
+          expect(
+            b.state.msgs(a.id)!.where((e) => e.text == m.text),
+            hasLength(1),
+          );
+          expect(m['smpAt'], isNull);
+        } else {
+          await pause(2500);
+          expect(m.status, isNot('delivered'));
+          expect(m.relaySubmitted, isTrue);
+        }
+        expect(x.submissions, hasLength(1));
+      },
+    );
   }
 
   test(
@@ -1170,41 +1264,49 @@ void main() {
     },
   );
 
-  test('read receipts use SMP, persist and never duplicate chat text', () async {
-    final x = Mailbox(), y = Mailbox();
-    final (a,b) = await cellular(x,y);
-    for(final who in [a,b]) {await who.core.saveSettings({'readReceipts':true});}
-    final m = await a.core.sendText(b.id, 'Salut online');
-    await waitFor(()=>m.status=='delivered');
-    expect(m['readByPeer'],isNull);
-    await waitFor(()=>b.core.chatOf(a.id)!.unread > 0);
-    b.core.markRead(a.id);
-    await waitFor(()=>m['readByPeer']==true,5000);
-    expect(m.status,'delivered');
-    await a.core.db.waitForMessage(m.id);
-    final row = await a.core.db.get('messages', m.id) as Map;
-    expect(row['readByPeer'],true);
-    expect(b.state.msgs(a.id)!.where((r)=>r.text==m.text),hasLength(1));
-    expect(await a.core.db.isQueued(m.id),isFalse);
-  });
+  test(
+    'read receipts use SMP, persist and never duplicate chat text',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      final (a, b) = await cellular(x, y);
+      for (final who in [a, b]) {
+        await who.core.saveSettings({'readReceipts': true});
+      }
+      final m = await a.core.sendText(b.id, 'Salut online');
+      await waitFor(() => m.status == 'delivered');
+      expect(m['readByPeer'], isNull);
+      await waitFor(() => b.core.chatOf(a.id)!.unread > 0);
+      b.core.markRead(a.id);
+      await waitFor(() => m['readByPeer'] == true, 5000);
+      expect(m.status, 'delivered');
+      await a.core.db.waitForMessage(m.id);
+      final row = await a.core.db.get('messages', m.id) as Map;
+      expect(row['readByPeer'], true);
+      expect(b.state.msgs(a.id)!.where((r) => r.text == m.text), hasLength(1));
+      expect(await a.core.db.isQueued(m.id), isFalse);
+    },
+  );
 
-  test('a lost SMP receipt check is retried without sending the original text again', () async {
-    final x = Mailbox(), y = Mailbox();
-    final (a, b) = await cellular(x, y);
-    a.core.timing['smpReceiptCheck'] = 450;
-    y.hold = true;
-    final m = await a.core.sendText(b.id, 'Text unic');
-    await waitFor(() => y.submissions.containsValue('sndSent'));
-    // The first acknowledgement and the first check are both lost.
-    x.hold = true;
-    await waitFor(() => x.submissions.length >= 2);
-    expect(m.status, isNot('delivered'));
-    y.hold = x.hold = false;
-    await waitFor(() => m.status == 'delivered', 4500);
-    expect(y.frames, hasLength(2));
-    expect(b.state.msgs(a.id)!.where((r) => r.text == m.text), hasLength(1));
-    expect(await a.core.db.isQueued(m.id), isFalse);
-  });
+  test(
+    'a lost SMP receipt check is retried without sending the original text again',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      final (a, b) = await cellular(x, y);
+      a.core.timing['smpReceiptCheck'] = 450;
+      y.hold = true;
+      final m = await a.core.sendText(b.id, 'Text unic');
+      await waitFor(() => y.submissions.containsValue('sndSent'));
+      // The first acknowledgement and the first check are both lost.
+      x.hold = true;
+      await waitFor(() => x.submissions.length >= 2);
+      expect(m.status, isNot('delivered'));
+      y.hold = x.hold = false;
+      await waitFor(() => m.status == 'delivered', 4500);
+      expect(y.frames, hasLength(2));
+      expect(b.state.msgs(a.id)!.where((r) => r.text == m.text), hasLength(1));
+      expect(await a.core.db.isQueued(m.id), isFalse);
+    },
+  );
 
   for (final failure in ['reject', 'stall']) {
     test('SimpleX $failure preserves the outbox until recovery', () async {
@@ -1262,31 +1364,34 @@ void main() {
     },
   );
 
-  test('a missed foreground event still confirms saved messages without opening chat', () async {
-    final x = Mailbox(), y = Mailbox();
-    final events = StreamController<void>.broadcast();
-    addTearDown(events.close);
-    y.activity = events.stream;
-    final (a, b) = await cellular(x, y);
-    await waitFor(() => events.hasListener);
-    b.core.timing['smpReview'] = 60000;
-    await pause(250);
-    final target = a.state.msgs(b.id)!.lastWhere((m) => m.from == b.id);
-    final message = await a.core.sendText(b.id, '😜');
-    final reaction = await a.core.react(b.id, target.id, '👍');
-    await waitFor(() => y.frames.length == 2);
-    // Deliberately omit the native inbox wakeup.
-    await waitFor(
-      () => message.status == 'delivered' && reaction.status == 'delivered',
-      4500,
-    );
-    expect(y.drainCount, 0);
-    expect(await b.core.db.hasMsg('${a.id}.${message.id}'), isTrue);
-    expect(await b.core.db.hasMsg('${a.id}.${reaction.id}'), isTrue);
-    expect(message['readByPeer'], isNot(true));
-    expect(y.frames, hasLength(2));
-    expect(await a.core.db.pendingMessages(), isEmpty);
-  });
+  test(
+    'a missed foreground event still confirms saved messages without opening chat',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      final events = StreamController<void>.broadcast();
+      addTearDown(events.close);
+      y.activity = events.stream;
+      final (a, b) = await cellular(x, y);
+      await waitFor(() => events.hasListener);
+      b.core.timing['smpReview'] = 60000;
+      await pause(250);
+      final target = a.state.msgs(b.id)!.lastWhere((m) => m.from == b.id);
+      final message = await a.core.sendText(b.id, '😜');
+      final reaction = await a.core.react(b.id, target.id, '👍');
+      await waitFor(() => y.frames.length == 2);
+      // Deliberately omit the native inbox wakeup.
+      await waitFor(
+        () => message.status == 'delivered' && reaction.status == 'delivered',
+        4500,
+      );
+      expect(y.drainCount, 0);
+      expect(await b.core.db.hasMsg('${a.id}.${message.id}'), isTrue);
+      expect(await b.core.db.hasMsg('${a.id}.${reaction.id}'), isTrue);
+      expect(message['readByPeer'], isNot(true));
+      expect(y.frames, hasLength(2));
+      expect(await a.core.db.pendingMessages(), isEmpty);
+    },
+  );
 
   test(
     'a short return to the foreground checks the inbox without a native event',
@@ -1367,7 +1472,10 @@ void main() {
     await waitFor(() => last.status == 'delivered');
     expect(last['deliveryRoute'], 'smp');
     expect(
-      b.state.msgs(a.id)!.where((m) => m['reaction'] != null).map((m) => m.text),
+      b.state
+          .msgs(a.id)!
+          .where((m) => m['reaction'] != null)
+          .map((m) => m.text),
       ['👍', '✖️'],
     );
     expect(await a.core.db.hasMsg(old.id), isFalse);
@@ -1408,20 +1516,34 @@ void main() {
     expect(a.core.mobile.available(b.id), false);
   });
   test('XFTP accepts only opaque file names and bounded encrypted lengths', () {
-    final token='a'*32;
-    Map item(String name,{int size=22,String protocol='xftp',String? path})=> {
-      'meta':{'itemId':5},
-      'content':{'type':'rcvMsgContent','msgContent':{'type':'file','text':'X1.caption'}},
-      'file':{'fileId':1,'fileName':name,'fileSize':size,'fileProtocol':protocol,
-        'fileStatus':{'type':'rcvInvitation'},if(path!=null)'fileSource':{'filePath':path}},
+    final token = 'a' * 32;
+    Map item(
+      String name, {
+      int size = 22,
+      String protocol = 'xftp',
+      String? path,
+    }) => {
+      'meta': {'itemId': 5},
+      'content': {
+        'type': 'rcvMsgContent',
+        'msgContent': {'type': 'file', 'text': 'X1.caption'},
+      },
+      'file': {
+        'fileId': 1,
+        'fileName': name,
+        'fileSize': size,
+        'fileProtocol': protocol,
+        'fileStatus': {'type': 'rcvInvitation'},
+        if (path != null) 'fileSource': {'filePath': path},
+      },
     };
-    expect(SxFile.parse(item('$token.mxf'))?.item,5);
-    expect(SxFile.parse(item('../$token.mxf')),isNull);
-    expect(SxFile.parse(item('$token.mxf',path:'/tmp/test')),isNull);
-    expect(SxFile.parse(item('$token.mxf',protocol:'smp')),isNull);
-    expect(SxFile.parse(item('$token.mxf',size:2000000000)),isNull);
-    expect(xftpWireSize(xftpLimit),lessThan(1000000000));
-    expect(xftpWireSize(262145),262177);
+    expect(SxFile.parse(item('$token.mxf'))?.item, 5);
+    expect(SxFile.parse(item('../$token.mxf')), isNull);
+    expect(SxFile.parse(item('$token.mxf', path: '/tmp/test')), isNull);
+    expect(SxFile.parse(item('$token.mxf', protocol: 'smp')), isNull);
+    expect(SxFile.parse(item('$token.mxf', size: 2000000000)), isNull);
+    expect(xftpWireSize(xftpLimit), lessThan(1000000000));
+    expect(xftpWireSize(262145), 262177);
   });
   final library = Platform.environment['TEST_SIMPLEX_LIB'];
   if (library != null) {
@@ -1444,85 +1566,101 @@ void main() {
         smp,
         folder: '${dir.path}/$name-files',
       );
-      final one=await make('a'),two=await make('b');
-      if(Platform.environment['TEST_REMOTE_INVITE']=='1') {
-        await remotePair(one,two);
+      final one = await make('a'), two = await make('b');
+      if (Platform.environment['TEST_REMOTE_INVITE'] == '1') {
+        await remotePair(one, two);
         return;
       }
-      if(Platform.environment['TEST_XFTP_FILE']==null) {
-        await offline(one,two);
+      if (Platform.environment['TEST_XFTP_FILE'] == null) {
+        await offline(one, two);
         return;
       }
-      final (a,b)=await pair(one,two);
+      final (a, b) = await pair(one, two);
       // Model the Android picker and compare every byte across real XFTP.
       // A JVM bridge runs the actual Kotlin cipher when supplied.
-      final cp=Platform.environment['TEST_XFTP_CLASSPATH'];
-      final size=cp==null ? 525481 : 8*1024*1024+971;
-      final data=random(cp==null?xftpWireSize(size):size);
-      var key=random(32);
-      final source=File('${dir.path}/synthetic');
-      final output=File('${dir.path}/output');
-      Future<String> runJvm(String mode,File plain,File wire) async {
-        final run=await Process.run('java',['-cp',cp!,'XftpLoopback',mode,plain.path,wire.path,'$size'],
-          environment: {'TEST_XFTP_KEY':base64Encode(key)});
-        if(run.exitCode!=0) throw StateError('File cipher failed: ${run.stderr}');
+      final cp = Platform.environment['TEST_XFTP_CLASSPATH'];
+      final size = cp == null ? 525481 : 8 * 1024 * 1024 + 971;
+      final data = random(cp == null ? xftpWireSize(size) : size);
+      var key = random(32);
+      final source = File('${dir.path}/synthetic');
+      final output = File('${dir.path}/output');
+      Future<String> runJvm(String mode, File plain, File wire) async {
+        final run = await Process.run(
+          'java',
+          ['-cp', cp!, 'XftpLoopback', mode, plain.path, wire.path, '$size'],
+          environment: {'TEST_XFTP_KEY': base64Encode(key)},
+        );
+        if (run.exitCode != 0) {
+          throw StateError('File cipher failed: ${run.stderr}');
+        }
         return (run.stdout as String).trim();
       }
-      var checks=0;
-      final bridge=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      bridge.setMockMethodCallHandler(documentChannel,(call)async {
-        if(call.method=='discardPick')return null;
-        final file=File(call.arguments['path'] as String);
-        if(call.method=='xftpSeal') {
-          if(cp==null) {
+
+      var checks = 0;
+      final bridge =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      bridge.setMockMethodCallHandler(documentChannel, (call) async {
+        if (call.method == 'discardPick') return null;
+        final file = File(call.arguments['path'] as String);
+        if (call.method == 'xftpSeal') {
+          if (cp == null) {
             await file.writeAsBytes(data);
           } else {
             await source.writeAsBytes(data);
-            key=base64Decode(await runJvm('seal',source,file));
+            key = base64Decode(await runJvm('seal', source, file));
           }
           return key;
         }
-        if(call.method=='xftpCheck'||call.method=='xftpSave'){
-          expect(call.arguments['key'],key);
-          if(cp!=null) await runJvm('open',output,file);
-          final actual=await (cp==null ? file : output).readAsBytes();
-          expect(actual.length,data.length);
-          for (var i=0;i<actual.length;i++) {
-            if(actual[i]!=data[i])fail('Wrong file at $i');
+        if (call.method == 'xftpCheck' || call.method == 'xftpSave') {
+          expect(call.arguments['key'], key);
+          if (cp != null) await runJvm('open', output, file);
+          final actual = await (cp == null ? file : output).readAsBytes();
+          expect(actual.length, data.length);
+          for (var i = 0; i < actual.length; i++) {
+            if (actual[i] != data[i]) fail('Wrong file at $i');
           }
           checks++;
           return true;
         }
         throw UnsupportedError(call.method);
       });
-      addTearDown(()=>bridge.setMockMethodCallHandler(documentChannel,null));
-      for(final (u,other) in [(a,b),(b,a)]) {
-        u.mesh.offline=true;
-        u.mesh.emit('neighbor',{'node':other.mesh.node,'up':false});
+      addTearDown(() => bridge.setMockMethodCallHandler(documentChannel, null));
+      for (final (u, other) in [(a, b), (b, a)]) {
+        u.mesh.offline = true;
+        u.mesh.emit('neighbor', {'node': other.mesh.node, 'up': false});
       }
-      path(b,'none',2);
-      await waitFor(()=>!two.running);
-      expect(a.core.xftp.available(b.id),true);
-      await a.core.xftp.send(b.id,'Dosar/Probă.dat',size,'token');
-      final sent=a.state.msgs(b.id)!.last;
-      expect(sent['deliveryRoute'],'xftp');
-      await waitFor(()=>sent.status=='xftpSent',30000);
-      expect(sent.status,isNot('delivered'));
-      path(a,'none',2);
-      await waitFor(()=>!one.running);
-      path(b,'mobile',3);
-      final received=await waitFor(()=>b.state.msgs(a.id)?.where((m)=>m['deliveryRoute']=='xftp').firstOrNull,20000);
-      expect(received.att!['name'],'Probă.dat');
-      expect(checks,0);
+      path(b, 'none', 2);
+      await waitFor(() => !two.running);
+      expect(a.core.xftp.available(b.id), true);
+      await a.core.xftp.send(b.id, 'Dosar/Probă.dat', size, 'token');
+      final sent = a.state.msgs(b.id)!.last;
+      expect(sent['deliveryRoute'], 'xftp');
+      await waitFor(() => sent.status == 'xftpSent', 30000);
+      expect(sent.status, isNot('delivered'));
+      path(a, 'none', 2);
+      await waitFor(() => !one.running);
+      path(b, 'mobile', 3);
+      final received = await waitFor(
+        () => b.state
+            .msgs(a.id)
+            ?.where((m) => m['deliveryRoute'] == 'xftp')
+            .firstOrNull,
+        20000,
+      );
+      expect(received.att!['name'], 'Probă.dat');
+      expect(checks, 0);
       await b.core.xftp.open(received);
-      await waitFor(()=>received['xfSaved']==true,20000);
-      expect(await b.core.xftp.open(received),true);
-      expect(checks,2);
-      path(a,'wifi',3);
-      await waitFor(()=>sent.status=='delivered',15000);
-      expect(b.state.msgs(a.id)!.where((m)=>m['deliveryRoute']=='xftp'),hasLength(1));
-      await b.core.removeMessage(a.id,received.id);
-      expect(File('${two.filesFolder}/${sent.id}.mxf').existsSync(),false);
+      await waitFor(() => received['xfSaved'] == true, 20000);
+      expect(await b.core.xftp.open(received), true);
+      expect(checks, 2);
+      path(a, 'wifi', 3);
+      await waitFor(() => sent.status == 'delivered', 15000);
+      expect(
+        b.state.msgs(a.id)!.where((m) => m['deliveryRoute'] == 'xftp'),
+        hasLength(1),
+      );
+      await b.core.removeMessage(a.id, received.id);
+      expect(File('${two.filesFolder}/${sent.id}.mxf').existsSync(), false);
     }, timeout: const Timeout(Duration(seconds: 90)));
   }
 }

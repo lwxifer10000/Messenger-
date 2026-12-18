@@ -804,11 +804,21 @@ class _CallOverlayState extends State<CallOverlay> {
                               label: t('callAnswer'),
                               onTap: () async {
                                 if (api.core.needsCallConsent(c.peer)) {
-                                  if (!await confirmPrivacy(context, 'directNotice') ||
-                                      !mounted || _state.call?.id != c.id) { return; }
-                                  await api.saveSettings({'directConsent': true});
+                                  if (!await confirmPrivacy(
+                                        context,
+                                        'directNotice',
+                                      ) ||
+                                      !mounted ||
+                                      _state.call?.id != c.id) {
+                                    return;
+                                  }
+                                  await api.saveSettings({
+                                    'directConsent': true,
+                                  });
                                 }
-                                if (mounted && _state.call?.id == c.id) await api.acceptCall();
+                                if (mounted && _state.call?.id == c.id) {
+                                  await api.acceptCall();
+                                }
                               },
                             ),
                           ]

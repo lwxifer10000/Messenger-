@@ -13,6 +13,13 @@ subprojects {
 }
 
 subprojects { Project p ->
+    // JNI and Opus configure their native builds independently of
+    // the app's filters. Keep all native builds on the same ABI.
+    if (p.name in ['jni', 'opus_flutter_android']) {
+        p.pluginManager.withPlugin('com.android.library') {
+            p.extensions.getByName('android').defaultConfig.ndk.abiFilters.add('arm64-v8a')
+        }
+    }
     if (!p.state.executed) {
         p.afterEvaluate {
             def ext = p.extensions.findByName('android')

@@ -50,6 +50,17 @@ class RtcOptions {
   // Older v1 records only included wifiHandover when it was on.
   // An explicit false must survive saving and reopening either mode.
   factory RtcOptions.fromStored(Map row) {
+    for (final flag in ['wifiHandover', 'stun', 'relayOnly', 'plainTurn']) {
+      if (row.containsKey(flag) && row[flag] is! bool) {
+        throw const FormatException('ICE settings');
+      }
+    }
+    // A conflicting mode must not silently enable a direct connection.
+    if ((row.containsKey('relayOnly') &&
+            row['relayOnly'] != (row['mode'] == 'turn')) ||
+        (row['mode'] == 'direct' && row['plainTurn'] == true)) {
+      throw const FormatException('ICE settings');
+    }
     final move = row.containsKey('wifiHandover')
         ? row['wifiHandover'] == true
         : defaultWifiHandover;

@@ -7,9 +7,10 @@ final _control = RegExp(r'[\x00-\x1f\x7f]');
 // in Settings, never a side effect of receiving a nearby device's packet.
 void diagLog(String m) {
   final safe = privateDiagnostic(cut(m, 0, 512).replaceAll(_control, ' '));
-  final stamp = DateTime.fromMillisecondsSinceEpoch(now(), isUtc: true)
-      .toIso8601String()
-      .substring(11, 23);
+  final stamp = DateTime.fromMillisecondsSinceEpoch(
+    now(),
+    isUtc: true,
+  ).toIso8601String().substring(11, 23);
   _lines.add('$stamp $safe');
   if (_lines.length > 400) _lines.removeAt(0);
 }
@@ -20,9 +21,27 @@ void diagClear() => _lines.clear();
 
 // Apply again when exporting logs received from older clients.
 String privateDiagnostic(String text) => text
-    .replaceAll(RegExp(r'(?:https?://|turns?:|stun:|simplex:)\S+', caseSensitive: false), '[url]')
+    .replaceAll(
+      RegExp(r'(?:https?://|turns?:|stun:|simplex:)\S+', caseSensitive: false),
+      '[url]',
+    )
     .replaceAll(RegExp(r'\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b'), '[ip]')
-    .replaceAll(RegExp(r'(?:[a-fA-F0-9]{0,4}:){2,}[a-fA-F0-9:]{0,39}(?:%\w+)?'), '[address]')
-    .replaceAll(RegExp(r'-?\d{1,3}\.\d{4,}\s*[, ]\s*-?\d{1,3}\.\d{4,}'), '[gps]')
-    .replaceAll(RegExp(r'\b(?:[a-fA-F0-9]{8,}|[A-Z0-9]{16}|[A-Za-z0-9_+/=-]{28,})\b'), '[id]')
-    .replaceAll(RegExp(r'\b(?:ssid|name|node|peer|host|user|password|token|key)\s*[=:]\s*[^\r\n]+', caseSensitive: false), '[private]');
+    .replaceAll(
+      RegExp(r'(?:[a-fA-F0-9]{0,4}:){2,}[a-fA-F0-9:]{0,39}(?:%\w+)?'),
+      '[address]',
+    )
+    .replaceAll(
+      RegExp(r'-?\d{1,3}\.\d{4,}\s*[, ]\s*-?\d{1,3}\.\d{4,}'),
+      '[gps]',
+    )
+    .replaceAll(
+      RegExp(r'\b(?:[a-fA-F0-9]{8,}|[A-Z0-9]{16}|[A-Za-z0-9_+/=-]{28,})\b'),
+      '[id]',
+    )
+    .replaceAll(
+      RegExp(
+        r'\b(?:ssid|name|node|peer|host|user|password|token|key)\s*[=:]\s*[^\r\n]+',
+        caseSensitive: false,
+      ),
+      '[private]',
+    );

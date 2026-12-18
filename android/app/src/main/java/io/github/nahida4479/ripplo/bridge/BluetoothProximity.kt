@@ -40,8 +40,6 @@ internal class BluetoothProximity(
                         stop()
                         result.success(emptyMap<String, Any>())
                     } else try {
-                        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
-                            PackageManager.PERMISSION_GRANTED) throw SecurityException()
                         val calibrate = call.argument<List<String>>("calibrate").orEmpty().filter { it in nodes }
                         result.success(sample(nodes, calibrate))
                     } catch (_: SecurityException) {
@@ -70,6 +68,9 @@ internal class BluetoothProximity(
                 probes.remove(id)
                 p.close()
             }
+        }
+        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            throw SecurityException("bluetooth permission missing")
         }
         val manager = context.getSystemService(BluetoothManager::class.java)
         if (priority != null && priority !in probes && probes.size >= 8 && manager != null &&
@@ -110,6 +111,7 @@ internal class BluetoothProximity(
         var lastSuccess = SystemClock.elapsedRealtime()
 
         fun open() {
+            if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) throw SecurityException("bluetooth permission missing")
             gatt = device.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE)
             failed = gatt == null
         }
@@ -118,6 +120,7 @@ internal class BluetoothProximity(
         fun ready() = connected && !failed && rssi != null
 
         fun poll(now: Long, calibrate: Boolean = false): Map<String, Int> {
+            if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) throw SecurityException("bluetooth permission missing")
             // One outstanding read per GATT client. Without a request ID
             // a late callback cannot be attributed to a subsequent read.
             val start = requested
@@ -146,7 +149,7 @@ internal class BluetoothProximity(
                 if (gatt !== g) return@post
                 connected = status == BluetoothGatt.GATT_SUCCESS && state == BluetoothProfile.STATE_CONNECTED
                 if (connected && visible()) {
-                    try { poll(SystemClock.elapsedRealtime()) } catch (_: RuntimeException) { failed = true }
+                    try { poll(SystemClock.elapsedRealtime()) } catch (_: RuntimeException) { failed = true; close() }
                 } else {
                     failed = true
                     close()
@@ -176,7 +179,13 @@ internal class BluetoothProximity(
             reference = null
             rssi = null
             // Release our registration only. The mesh owns the connection.
-            try { old?.close() } catch (_: RuntimeException) { }
+            try {
+                old?.close()
+            } catch (_: SecurityException) {
+                failed = true
+            } catch (_: RuntimeException) {
+                failed = true
+            }
         }
     }
 

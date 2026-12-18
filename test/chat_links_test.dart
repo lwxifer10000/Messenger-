@@ -30,20 +30,37 @@ void main() {
     // Existing playback tests exercise an explicit opt-in.
     api.state.settings['askVideo'] = false;
   });
-  testWidgets('privacy prompt blocks automatic and cancelled online previews', (tester) async {
+  testWidgets('privacy prompt blocks automatic and cancelled online previews', (
+    tester,
+  ) async {
     api.state.settings['askVideo'] = true;
     final calls = <String>[];
     final pool = VideoPreviewPool((link) async {
       calls.add('metadata');
       throw const FormatException();
     });
-    final platform = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final platform =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     const channel = MethodChannel('messenger/player');
-    platform.setMockMethodCallHandler(channel, (_) async { calls.add('player'); return true; });
+    platform.setMockMethodCallHandler(channel, (_) async {
+      calls.add('player');
+      return true;
+    });
     addTearDown(() => platform.setMockMethodCallHandler(channel, null));
-    await pumpScreen(tester, SizedBox(width: 290,
-      child: LinkedMessage('https://youtu.be/$yt', const Color(0xffffffff), autoVideo: true, pool: pool)),
-      theme: Brightness.dark, settle: false);
+    await pumpScreen(
+      tester,
+      SizedBox(
+        width: 290,
+        child: LinkedMessage(
+          'https://youtu.be/$yt',
+          const Color(0xffffffff),
+          autoVideo: true,
+          pool: pool,
+        ),
+      ),
+      theme: Brightness.dark,
+      settle: false,
+    );
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('YouTube'));
     await tester.pumpAndSettle();

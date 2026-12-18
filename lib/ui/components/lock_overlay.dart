@@ -5,7 +5,12 @@ import '../shared_widgets.dart';
 import 'app_icon.dart';
 
 class LockOverlay extends StatelessWidget {
-  const LockOverlay({super.key, this.onUnlock, this.busy = false, this.needsScreenLock = false});
+  const LockOverlay({
+    super.key,
+    this.onUnlock,
+    this.busy = false,
+    this.needsScreenLock = false,
+  });
 
   final VoidCallback? onUnlock;
   final bool busy;

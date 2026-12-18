@@ -130,6 +130,7 @@ internal object Notifier {
     }
 
     fun radio(ctx: Context) {
+        if (!allowed(ctx)) return
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
             nm.createNotificationChannel(NotificationChannel(CH_RADIO, "Meshtastic", NotificationManager.IMPORTANCE_DEFAULT))
@@ -147,7 +148,11 @@ internal object Notifier {
             .setContentIntent(tap)
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(ctx).notify(ID_RADIO, notice)
+        try {
+            NotificationManagerCompat.from(ctx).notify(ID_RADIO, notice)
+        } catch (_: SecurityException) {
+            Diag.w("radio notification permission revoked")
+        }
     }
 
     fun cancelRadio(ctx: Context) {

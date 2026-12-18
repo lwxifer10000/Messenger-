@@ -28,7 +28,34 @@ def component(name, origin, version=None, sha=None, kind="library"):
     return entry
 
 
-def inventory(apk, base=None):
+def resolved_modules(report):
+    """Read the selected versions, excluding plugin projects and constraints."""
+    text = report.read_text()
+    marker = "fullReleaseRuntimeClasspath - "
+    if marker not in text or " FAILED" in text or "BUILD SUCCESSFUL" not in text:
+        raise ValueError("Incomplete fullReleaseRuntimeClasspath report")
+    modules = {}
+    for line in text.split(marker, 1)[1].splitlines():
+        if "--- " not in line or " (c)" in line:
+            continue
+        spec = line.split("--- ", 1)[1].split(" (", 1)[0]
+        if spec.startswith("project "):
+            continue
+        requested, _, selected = spec.partition(" -> ")
+        parts = requested.split(":")
+        if selected:
+            parts = selected.split(":") if ":" in selected else parts[:2] + [selected]
+        if len(parts) != 3 or not all(re.fullmatch(r"[a-zA-Z0-9._-]+", x) for x in parts):
+            raise ValueError("Unexpected Gradle coordinate: " + spec)
+        name = ":".join(parts[:2])
+        if modules.setdefault(name, parts[2]) != parts[2]:
+            raise ValueError("Conflicting resolved versions for " + name)
+    if not modules:
+        raise ValueError("Empty Gradle graph")
+    return sorted(modules.items())
+
+
+def inventory(apk, base=None, runtime=None):
     raw = (ROOT / "pubspec.yaml").read_text()
     version = re.search(r"^version: (\S+)$", raw, re.M)[1]
     with apk.open("rb") as stream:
@@ -50,11 +77,14 @@ def inventory(apk, base=None):
         components.append(component(name, "pubspec.lock", ver, sha and sha[1]))
     gradle = (ROOT / "android/app/build.gradle").read_text()
     for scope, name, ver in re.findall(
-            r'^\s*(implementation|coreLibraryDesugaring|testImplementation) "([^":]+:[^":]+):([^"]+)"',
+            r'^\s*(implementation|coreLibraryDesugaring|testImplementation|testRuntimeOnly) "([^":]+:[^":]+):([^"]+)"',
             gradle, re.M):
         if any(char in ver for char in "+[$,("):
             raise ValueError("Dynamic version for " + name)
         components.append(component(name, "Gradle declaration " + scope, ver))
+    if runtime:
+        for name, version in resolved_modules(runtime):
+            components.append(component(name, "fullReleaseRuntimeClasspath", version))
     with ZipFile(apk) as archive:
         if len(archive.namelist()) != len(set(archive.namelist())):
             raise ValueError("Duplicate APK paths")
@@ -72,5 +102,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
     parser.add_argument("--base", type=Path, help="previous APK, when reusing binary entries")
+    parser.add_argument("--runtime", type=Path, help="Gradle fullReleaseRuntimeClasspath report")
     args = parser.parse_args()
-    print(json.dumps(inventory(args.apk, args.base), indent=2))
+    print(json.dumps(inventory(args.apk, args.base, args.runtime), indent=2))

@@ -56,7 +56,12 @@ class _Sec extends StatelessWidget implements Margined {
 }
 
 class SessionProtectionCard extends StatelessWidget implements Margined {
-  const SessionProtectionCard({super.key, required this.active, required this.onRefresh, this.single = false});
+  const SessionProtectionCard({
+    super.key,
+    required this.active,
+    required this.onRefresh,
+    this.single = false,
+  });
 
   final bool active;
   final bool single;
@@ -73,28 +78,49 @@ class SessionProtectionCard extends StatelessWidget implements Margined {
     return RCard(
       pad: true,
       children: [
-        Row(children: gapped([
-          Container(
-            padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(color: tint.withValues(alpha: .12), shape: BoxShape.circle),
-            child: Lucide(LucideIcons.lock, size: 20, color: tint),
-          ),
-          Expanded(child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(t(active ? 'pqActive' : 'pqPending'),
-                  style: rs(context, RipploText.rowLabel).copyWith(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 3),
-              Text(t(active ? 'pqHint' : 'pqWaiting'),
-                  style: rs(context, RipploText.rowHint, colors.text2)),
-              if (active && single) ...[
-                const SizedBox(height: 4),
-                Text(t('pqSingle'), style: rs(context, RipploText.rowHint, tint)),
-              ],
-            ],
-          )),
-          RIconBtn(icon: LucideIcons.refreshCw, label: t('refresh'), onTap: onRefresh),
-        ], 10)),
+        Row(
+          children: gapped([
+            Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: tint.withValues(alpha: .12),
+                shape: BoxShape.circle,
+              ),
+              child: Lucide(LucideIcons.lock, size: 20, color: tint),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    t(active ? 'pqActive' : 'pqPending'),
+                    style: rs(
+                      context,
+                      RipploText.rowLabel,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    t(active ? 'pqHint' : 'pqWaiting'),
+                    style: rs(context, RipploText.rowHint, colors.text2),
+                  ),
+                  if (active && single) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      t('pqSingle'),
+                      style: rs(context, RipploText.rowHint, tint),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            RIconBtn(
+              icon: LucideIcons.refreshCw,
+              label: t('refresh'),
+              onTap: onRefresh,
+            ),
+          ], 10),
+        ),
       ],
     );
   }
@@ -149,6 +175,7 @@ class _ContactViewState extends State<ContactView> {
       _checkSession();
     }
   }
+
   Msg? _viewing;
 
   RipploState get _state => widget.state ?? api.state;
@@ -283,12 +310,15 @@ class _ContactViewState extends State<ContactView> {
             key: ValueKey('pq-${c.id}'),
             future: _protection,
             builder: (context, result) => SessionProtectionCard(
-              active: result.connectionState == ConnectionState.done && result.data?.active == true,
+              active:
+                  result.connectionState == ConnectionState.done &&
+                  result.data?.active == true,
               single: result.data?.single == true,
               onRefresh: () => setState(_checkSession),
             ),
           ),
-        if (!widget.live && widget.offlinePreview != null) widget.offlinePreview!,
+        if (!widget.live && widget.offlinePreview != null)
+          widget.offlinePreview!,
         if (widget.live &&
             Platform.isAndroid &&
             !truthy(c.request) &&
@@ -297,7 +327,9 @@ class _ContactViewState extends State<ContactView> {
           ContactInternet(
             key: ValueKey(widget.id),
             smpCount: api.core.mobile.routeCount(c.id),
-            onRtc: api.core.rtc.supported && !_state.insecureStorage ? _rtcSettings : null,
+            onRtc: api.core.rtc.supported && !_state.insecureStorage
+                ? _rtcSettings
+                : null,
             rtcEnabled: api.core.rtc.options(c.id) != null,
             relayOnly: api.core.rtc.options(c.id)?.relayOnly ?? false,
             smpEnabled: api.core.mobile.selected(c.id),

@@ -28,7 +28,12 @@ internal class BleL2cap(
         private set
 
     fun startServer(adapter: BluetoothAdapter) {
-        val ss = adapter.listenUsingInsecureL2capChannel()
+        val ss = try {
+            adapter.listenUsingInsecureL2capChannel()
+        } catch (_: SecurityException) {
+            Diag.w("L2CAP permission revoked")
+            return
+        }
         server = ss
         val psm = ss.psm
         psmBytes = byteArrayOf((psm shr 8).toByte(), psm.toByte())

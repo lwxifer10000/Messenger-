@@ -1,14 +1,28 @@
-# Messenger 0.66.99
+# Messenger 0.66.103
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.99) · [Licență AGPLv3](LICENSE)
+[0.66.103 · Note și verificări](VERSIUNE-0.66.103.md) · [Rezultate Gradle](TEST_MATRIX.md)
+
+**Versiune publică 0.66.103 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.103) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.99/Messenger-v0.66.99-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.99.md) · [Verificări și limite](VERSIUNE-0.66.99.md#verificări)
+[APK public 0.66.103 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.103/Messenger-v0.66.103-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.103.md)
+
+## Ce se schimbă în 0.66.103
+
+Istoricul conversațiilor se încarcă în loturi de până la 128 de mesaje. Am corectat ordinea salvărilor și ștergerilor, confirmările de livrare întârziate și gestionarea permisiunilor retrase în timpul apelurilor sau al conexiunilor locale. Am actualizat Guava și am verificat pachetul semnat cu Android Build Tools.
+
+Pentru actualizare deschide **Setări → Actualizări → Verifică acum**. Păstrează o copie de siguranță criptată înainte de instalare. [Detalii și limite](VERSIUNE-0.66.103.md) · [Rezultatele testelor](TEST_MATRIX.md)
+
+## Ce se schimbă în 0.66.102
+
+Actualizează ambele telefoane pentru confirmarea criptată după salvarea mesajului pe ruta locală. Pe versiunile care nu au negociat funcția, o confirmare de transport poate preceda salvarea. Citirea rămâne separată. Pentru instalare, deschide **Setări → Actualizări → Verifică acum**.
+
+Consultați [corecțiile pentru invitații](VERSIUNE-0.66.101.md) și [cele cinci cazuri de livrare](VERSIUNE-0.66.102.md). Versiunea 0.66.103 include și corecțiile ulterioare din audit.
 
 ## Ce se schimbă în 0.66.99
 
@@ -48,7 +62,7 @@ Cu 0.66.81 sau mai nou pe ambele telefoane, Messenger poate cere și printr-o co
 
 ## Cum adaugi un prieten prin SimpleX
 
-1. Actualizați ambele telefoane la **0.66.99**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
+1. Actualizați ambele telefoane la **0.66.103**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
 2. În **Conversații**, apasă pictograma QR și alege **Codul meu → Invită un prieten**. La prima folosire, citește condițiile furnizorilor SimpleX și confirmă dacă ești de acord.
 3. Trimite **în privat** mesajul complet. Invitația este pentru o singură persoană și expiră în 48 de ore. Oricine primește linkul îl poate folosi primul.
 4. Pe celălalt telefon deschide invitația în Messenger sau copiază tot mesajul în **Adaugă un contact → Lipește linkul**. Verifică numele și identificatorul, apoi apasă **Adaugă** și confirmă folosirea SimpleX dacă apare solicitarea.
@@ -464,7 +478,7 @@ Aplicația folosește româna când telefonul este în română. Pentru celelalt
 
 Identificatorul este `org.meshchat.messenger`. Poți păstra Ripplo instalat. Cele două aplicații au date separate. Pentru a muta istoricul, creează în Ripplo o copie criptată, păstrează codul de recuperare și restaurează copia în Messenger. Restaurarea înlocuiește datele existente în Messenger. Păstrează originalul până când verifici rezultatul.
 
-Varianta Android `full` folosește Bluetooth, Wi-Fi și LoRa fără Google Play Services. Nu include transportul proprietar Nearby Connections sau actualizările Play. Fluxurile de actualizare și verificare a integrității folosesc GitHub. Linkurile web de invitație trimit în continuare la pagina Ripplo. Pentru schimbul direct de contacte poți utiliza codul QR.
+Varianta Android `full` folosește Bluetooth, Wi-Fi și LoRa fără Google Play Services. Nu include transportul proprietar Nearby Connections sau actualizările Play. Fluxurile de actualizare și verificare a integrității folosesc GitHub. Invitațiile noi folosesc schema messenger-mesh://add/. Linkul separat de instalare deschide pagina de versiuni Messenger pe GitHub. Pentru schimbul direct de contacte poți utiliza codul QR.
 
 ## Compilare din surse
 
@@ -480,6 +494,8 @@ flutter build apk --release --flavor full --target-platform android-arm64
 Pentru o distribuție proprie configurează semnarea prin variabilele din `android/app/build.gradle`. Folosește aceeași cheie privată pentru actualizările viitoare. Nu include cheia în arhiva surselor. Pentru un fork modifică depozitul de actualizări în `lib/services/app_updater.dart`, `UpdateEngine.kt` și `ReleaseSource.java`. Formatul metadatelor este descris în [ghidul versiunii 0.64.4](VERSIUNE-0.64.4.md).
 
 ## APK de test
+
+Pentru 0.66.103 am construit ambele variante ARM64 prin Gradle. Am verificat APK-ul Release semnat cu `tool/verify_signed_update.py`. [Rezultatele și limitele](VERSIUNE-0.66.103.md) descriu verificările locale ale versiunii publicate.
 
 Pentru 0.66.98 am recompilat Dart și modulul Android Java/Kotlin, am restrâns accesul camerei și am folosit bibliotecile pachetului anterior verificat. [Inventar de componente](docs/Messenger-0.66.98.cdx.json) · [Verificări și limite](AUDIT-0.66.98.md). Scriptul `bash tool/verify_android.sh` automatizează separat compilarea completă din surse într-un mediu fără date de semnare.
 

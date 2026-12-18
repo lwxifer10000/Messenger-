@@ -260,12 +260,17 @@ abstract class _Base {
     calls = Calls(
       directConfig: (peer, node) {
         final contact = contactOf(peer);
-        if (contact == null || !canCall(contact) || contact.ik == null ||
-            contact.conflict || internet.radioOnly) {
+        if (contact == null ||
+            !canCall(contact) ||
+            contact.ik == null ||
+            contact.conflict ||
+            internet.radioOnly) {
           return null;
         }
         final other = unb64(contact.ik!);
-        if (other.length != 33 || deriveIds(other).ripploId != peer) return null;
+        if (other.length != 33 || deriveIds(other).ripploId != peer) {
+          return null;
+        }
         final route = callLink(peer, node);
         if (route != null) {
           if (!isCallWifi(route.medium)) return null;
@@ -273,11 +278,10 @@ abstract class _Base {
         }
         // Do not reveal IP addresses before direct-call consent.
         final config = rtc.options(peer);
-        if (config == null || !rtc.allowed(peer) ||
-            !rtc.connected) {
+        if (config == null || !rtc.allowed(peer) || !rtc.connected) {
           return null;
         }
-        return DirectConfig(lan: false,ice:config.values);
+        return DirectConfig(lan: false, ice: config.values);
       },
       beforeMedia: (peer, id) => rtc._wait(peer, id),
       network: () => internet.path.name,
@@ -287,7 +291,9 @@ abstract class _Base {
       relayAlert: alerts is RelayCallAlerts && alerts.supportsRelayAlerts
           ? (peer, id, phase) {
               final redact =
-                  this.state.settings.privateAlerts || this.state.settings.appLock || this.state.lockedCall;
+                  this.state.settings.privateAlerts ||
+                  this.state.settings.appLock ||
+                  this.state.lockedCall;
               final name = !redact && phase == 'ringing'
                   ? contactOf(peer)?.name
                   : null;
@@ -307,8 +313,11 @@ abstract class _Base {
               medium: internet.path == InternetPath.mobile
                   ? 'mobile'
                   : 'internet',
-              kbps: meter?.fast == true ? relayFastBudget :
-                  meter?.hdReady == true ? relayHdBudget : relayVideoBudget(rtt),
+              kbps: meter?.fast == true
+                  ? relayFastBudget
+                  : meter?.hdReady == true
+                  ? relayHdBudget
+                  : relayVideoBudget(rtt),
               rttMs: rtt,
             );
           }
@@ -335,17 +344,18 @@ abstract class _Base {
       newAudio: audio.create,
       ensureMic: audio.ensureMic ?? _ensureMic,
       hasNeighbor: (id, node) =>
-          callLink(id, node) != null ||
-          rtc.active(id) ||
-          canInviteRtc(id),
+          callLink(id, node) != null || rtc.active(id) || canInviteRtc(id),
       checkVideoPath: (id, node) {
         final n = callLink(id, node);
         if (n != null && mesh.isNative && Platform.isAndroid) {
-          fire(AndroidCallCamera.checkVideoPath(
-            n.node,
-            discover: isCallBluetooth(n.medium) &&
-                this.state.call?['videoProblem'] == 'callVideoChecking',
-          ));
+          fire(
+            AndroidCallCamera.checkVideoPath(
+              n.node,
+              discover:
+                  isCallBluetooth(n.medium) &&
+                  this.state.call?['videoProblem'] == 'callVideoChecking',
+            ),
+          );
         }
       },
       sendVideo: (id, bytes, node) async {
@@ -361,7 +371,7 @@ abstract class _Base {
           return true;
         }
         final nb = callLink(id, node);
-        if(nb == null)return false;
+        if (nb == null) return false;
         fire(mesh.sendApp(nb.node, bytes));
         return true;
       },
@@ -377,7 +387,7 @@ abstract class _Base {
                   this.state.call?.id == body['id'] &&
                       this.state.call?.status != 'ended');
           final offering = body['k'] == 'offer';
-          final local = callLink(id,null);
+          final local = callLink(id, null);
           if (local != null) {
             final packet = await buildPacket(c, body);
             if (!valid()) return false;
@@ -385,9 +395,11 @@ abstract class _Base {
           }
           if (!valid()) return false;
           if (rtc.owns(id)) return await rtc._signal(id, body);
-          if (body['k'] == 'end' && this.state.call?.id == body['id'] &&
+          if (body['k'] == 'end' &&
+              this.state.call?.id == body['id'] &&
               this.state.call?['wifiHandover'] == true &&
-              rtc._allowsWifi(id) && rtc.available(id)) {
+              rtc._allowsWifi(id) &&
+              rtc.available(id)) {
             return await rtc._post(id, body);
           }
           if (offering && rtc.available(id)) return await rtc._signal(id, body);
@@ -435,52 +447,84 @@ abstract class _Base {
   late final Notifier notifier;
   bool _filePeer(String peer) {
     final c = contactOf(peer);
-    return !_delivery.closed && !internet.radioOnly && c != null &&
-        consented(c) && !c.conflict && c.ik != null &&
-        chatOf(peer)?.type == 'direct' && (c.addedVia=='incoming' || c.cardAck);
+    return !_delivery.closed &&
+        !internet.radioOnly &&
+        c != null &&
+        consented(c) &&
+        !c.conflict &&
+        c.ik != null &&
+        chatOf(peer)?.type == 'direct' &&
+        (c.addedVia == 'incoming' || c.cardAck);
   }
 
   // Transfer offers have no caption that could mention the recipient.
   void _alertOffer(String id, String label) {
     final chat = chatOf(id);
-    if (silentNow || chat == null ||
+    if (silentNow ||
+        chat == null ||
         const {'off', 'mentions'}.contains(chat['alerts'])) {
       return;
     }
     notifier((title: contactOf(id)?.name ?? '', body: t(label), chatId: id));
   }
 
-  late final documents=DirectDocuments((peer,size){
-    if (!_filePeer(peer)) return null;
-    final n=neighborOf(peer,contactOf(peer)?['node'] as String?);
-    if(n==null)return null;
-    final links=n['links'];
-    bool accepts(Object? medium) => permitsStream(max(size, inlineFileMax+1), medium);
-    if(accepts(n.medium) || (links is List && links.any((l)=>l is Map && accepts(l['medium']))))return n.node;
-    return null;
-  },(id,node,body)async{
-    final c=contactOf(id)!;
-    final envelope=await _sealFor(c,utf8(jsonEncode(body)));
-    if(_delivery.closed || !identical(contactOf(id),c))return;
-    await mesh.sendApp(node,concat([Uint8List.fromList([typingTag]),envelope]));
-  }, (id) => _alertOffer(id, 'streamIncoming'),
-     options:(peer)=> _filePeer(peer) && rtc.available(peer) ? rtc.options(peer) : null,
-     alertPhoto:(id) => _alertOffer(id, 'notifPhoto'),
-     storePhoto: _storeChatPhoto,
-     post:(peer,body)=>mobile._post(peer,body),
-     createLink:(token)=>rtcFactory?.call() ?? AndroidRtcLink.file(token),
+  late final documents = DirectDocuments(
+    (peer, size) {
+      if (!_filePeer(peer)) return null;
+      final n = neighborOf(peer, contactOf(peer)?['node'] as String?);
+      if (n == null) return null;
+      final links = n['links'];
+      bool accepts(Object? medium) =>
+          permitsStream(max(size, inlineFileMax + 1), medium);
+      if (accepts(n.medium) ||
+          (links is List &&
+              links.any((l) => l is Map && accepts(l['medium'])))) {
+        return n.node;
+      }
+      return null;
+    },
+    (id, node, body) async {
+      final c = contactOf(id)!;
+      final envelope = await _sealFor(c, utf8(jsonEncode(body)));
+      if (_delivery.closed || !identical(contactOf(id), c)) return;
+      await mesh.sendApp(
+        node,
+        concat([
+          Uint8List.fromList([typingTag]),
+          envelope,
+        ]),
+      );
+    },
+    (id) => _alertOffer(id, 'streamIncoming'),
+    options: (peer) =>
+        _filePeer(peer) && rtc.available(peer) ? rtc.options(peer) : null,
+    alertPhoto: (id) => _alertOffer(id, 'notifPhoto'),
+    storePhoto: _storeChatPhoto,
+    post: (peer, body) => mobile._post(peer, body),
+    createLink: (token) => rtcFactory?.call() ?? AndroidRtcLink.file(token),
   );
   // The transfer already authenticated every block. Save the normal image
   // record directly instead of starting a second local mesh transmission.
-  Future<bool> _storeChatPhoto(TransferOffer offer, String mime, Uint8List bytes) async {
+  Future<bool> _storeChatPhoto(
+    TransferOffer offer,
+    String mime,
+    Uint8List bytes,
+  ) async {
     final peer = offer.peer;
     final session = _delivery;
     final mid = offer.incoming ? '$peer.${offer.id}' : offer.id;
-    bool valid() => !session.closed && identical(session, _delivery) &&
-        identical(documents.current, offer) && _filePeer(peer) &&
+    bool valid() =>
+        !session.closed &&
+        identical(session, _delivery) &&
+        identical(documents.current, offer) &&
+        _filePeer(peer) &&
         !unsent.contains(mid);
-    if (!valid() || bytes.isEmpty || bytes.length > maxFile ||
-        !offer.photo || !offer.internet || await db.hasMsg(mid)) {
+    if (!valid() ||
+        bytes.isEmpty ||
+        bytes.length > maxFile ||
+        !offer.photo ||
+        !offer.internet ||
+        await db.hasMsg(mid)) {
       return false;
     }
     final aid = hex(random(16));
@@ -491,21 +535,31 @@ abstract class _Base {
       return false;
     }
     final photo = addMsg({
-      'id': mid, 'chatId': peer, 'ts': now(),
+      'id': mid,
+      'chatId': peer,
+      'ts': now(),
       'from': offer.incoming ? peer : 'me',
       'status': offer.incoming ? 'received' : 'delivered',
       'viaInternet': true,
       'deliveryRoute': 'internet',
       if (!offer.incoming) ...{
-        'total': 1, 'delivered': 1, 'undelivered': <String>[], 'progress': 1,
+        'total': 1,
+        'delivered': 1,
+        'undelivered': <String>[],
+        'progress': 1,
       },
-      'att': {'attId': aid, 'kind': 'image', 'mime': mime,
-          'size': bytes.length, 'bytes': bytes},
+      'att': {
+        'attId': aid,
+        'kind': 'image',
+        'mime': mime,
+        'size': bytes.length,
+        'bytes': bytes,
+      },
     });
     try {
       await storage.waitForMessage(mid);
     } catch (_) {
-      state.msgs(peer)?.removeWhere((m)=>m.id == mid);
+      state.msgs(peer)?.removeWhere((m) => m.id == mid);
       await storage.del('blobs', aid);
       rethrow;
     }
@@ -538,8 +592,10 @@ abstract class _Base {
     _lastPreKeyCheck = time;
     final session = _delivery;
     final updated = await mesh.signalInit();
-    if (session.closed || !identical(session, _delivery) ||
-        !equal(own.ik, updated.ik) || equal(own.bundle, updated.bundle)) {
+    if (session.closed ||
+        !identical(session, _delivery) ||
+        !equal(own.ik, updated.ik) ||
+        equal(own.bundle, updated.bundle)) {
       return;
     }
     own = updated;
@@ -554,10 +610,18 @@ abstract class _Base {
     final peer = contactOf(id);
     final ik = peer?.ik;
     final session = _delivery;
-    bool valid() => peer != null && ik != null && identical(contactOf(id), peer) &&
-        peer.ik == ik && !peer.conflict && !truthy(peer.request) &&
-        !state.devCrypto && !state.lockedCall && identical(session, _delivery) &&
-        !session.closed && !session.pendingResets.contains(id) &&
+    bool valid() =>
+        peer != null &&
+        ik != null &&
+        identical(contactOf(id), peer) &&
+        peer.ik == ik &&
+        !peer.conflict &&
+        !truthy(peer.request) &&
+        !state.devCrypto &&
+        !state.lockedCall &&
+        identical(session, _delivery) &&
+        !session.closed &&
+        !session.pendingResets.contains(id) &&
         !session.repairing.containsKey(id);
     if (!valid()) return 0;
     final flags = await (native as SignalEvidence).signalEvidence(unb64(ik!));
@@ -568,31 +632,48 @@ abstract class _Base {
     final peer = contactOf(id);
     final native = mesh;
     final session = _delivery;
-    if (native is! SignalSessionUpgrade || peer == null || peer.ik == null ||
-        peer.conflict || truthy(peer.request) || session.repairing.containsKey(id) ||
+    if (native is! SignalSessionUpgrade ||
+        peer == null ||
+        peer.ik == null ||
+        peer.conflict ||
+        truthy(peer.request) ||
+        session.repairing.containsKey(id) ||
         !await protectedSession(id)) {
       return false;
     }
     final ik = peer.ik!;
     final used = await (native as SignalSessionUpgrade).signalSingle(unb64(ik));
-    return used && identical(contactOf(id), peer) && peer.ik == ik &&
-        !peer.conflict && !truthy(peer.request) && !state.devCrypto &&
-        identical(session, _delivery) && !session.closed &&
-        !session.pendingResets.contains(id) && !session.repairing.containsKey(id);
+    return used &&
+        identical(contactOf(id), peer) &&
+        peer.ik == ik &&
+        !peer.conflict &&
+        !truthy(peer.request) &&
+        !state.devCrypto &&
+        identical(session, _delivery) &&
+        !session.closed &&
+        !session.pendingResets.contains(id) &&
+        !session.repairing.containsKey(id);
   }
 
   Future<bool> protectedSession(String id) async {
     final peer = contactOf(id);
     final native = _signalKeys;
-    if (native == null || peer?.ik == null || state.devCrypto ||
-        _delivery.closed || _delivery.pendingResets.contains(id)) {
+    if (native == null ||
+        peer?.ik == null ||
+        state.devCrypto ||
+        _delivery.closed ||
+        _delivery.pendingResets.contains(id)) {
       return false;
     }
     final ik = peer!.ik!;
     final valid = await native.signalProtected(unb64(ik));
-    return valid && identical(contactOf(id), peer) && peer.ik == ik &&
-        !_delivery.closed && !_delivery.pendingResets.contains(id);
+    return valid &&
+        identical(contactOf(id), peer) &&
+        peer.ik == ik &&
+        !_delivery.closed &&
+        !_delivery.pendingResets.contains(id);
   }
+
   List<Unsub> unsubs = [];
   Future<void> queue = Future<void>.value();
   Map<String, Map<String, Object?>> pending = {};
@@ -672,9 +753,9 @@ abstract class _Base {
           .startChunkedConversion(result);
       final input = unb64(z);
       for (var start = 0; start < input.length; start += 512) {
-        decoder.add(Uint8List.sublistView(
-          input, start, min(start + 512, input.length),
-        ));
+        decoder.add(
+          Uint8List.sublistView(input, start, min(start + 512, input.length)),
+        );
       }
       decoder.close();
       return result.buffer.toString();
@@ -701,9 +782,14 @@ abstract class _Base {
   }
 
   void enqueue(Future<void> Function() fn) {
-    queue = queue.then((_) => fn()).then<void>((_) {}, onError: (Object e) {
-      diagLog('inbox operation failed ${e.runtimeType}');
-    });
+    queue = queue
+        .then((_) => fn())
+        .then<void>(
+          (_) {},
+          onError: (Object e) {
+            diagLog('inbox operation failed ${e.runtimeType}');
+          },
+        );
   }
 
   void later(int ms, void Function() fn) {
@@ -907,12 +993,14 @@ abstract class _Base {
     final keys = await db.keysByPrefix('messages', '');
     for (var start = 0; start < keys.length; start += 32) {
       final batch = keys.getRange(start, (start + 32).clamp(0, keys.length));
-      await Future.wait(batch.map((key) async {
-        final row = await db.get('messages', key);
-        if (row is! Map || row['id'] != key || !Db.retiredCopy(row)) return;
-        final chat = row['chatId'];
-        (retired[chat is String ? chat : ''] ??= <String>{}).add(key);
-      }));
+      await Future.wait(
+        batch.map((key) async {
+          final row = await db.get('messages', key);
+          if (row is! Map || row['id'] != key || !Db.retiredCopy(row)) return;
+          final chat = row['chatId'];
+          (retired[chat is String ? chat : ''] ??= <String>{}).add(key);
+        }),
+      );
     }
     for (final entry in retired.entries) {
       // Remove references first. If interrupted, the original is still there
@@ -973,7 +1061,7 @@ abstract class _Base {
       rtcFactory ??
           (mesh.isNative && Platform.isAndroid ? AndroidRtcLink.new : null),
     );
-    internet = InternetRoutes(changed:_routesChanged);
+    internet = InternetRoutes(changed: _routesChanged);
     final vault = await createVault(mesh);
     state.insecureStorage = vault.insecure;
     state.devCrypto = mesh.devCrypto;
@@ -998,7 +1086,8 @@ abstract class _Base {
     for (final id in state.contacts.keys.toList()) {
       final peer = contactOf(id);
       if (peer == null ||
-          (!peer.containsKey('simNumber') && !peer.containsKey('smsFallback'))) {
+          (!peer.containsKey('simNumber') &&
+              !peer.containsKey('smsFallback'))) {
         continue;
       }
       peer.remove('simNumber');
@@ -1095,7 +1184,7 @@ abstract class _Base {
       if (!restored) {
         for (final id in state.contacts.keys.toList()) {
           final peer = contactOf(id);
-          if (peer!=null && peer.request=='out') _expireInvite(peer);
+          if (peer != null && peer.request == 'out') _expireInvite(peer);
           if (peer?['acceptUntil'] != null) _resumeAcceptance(peer!);
         }
       }
@@ -1118,7 +1207,10 @@ abstract class _Base {
   // vault and must not cancel the user's previous choice if that write fails.
   Future<void> _compactPendingReactions(Iterable<Msg> committed) async {
     (String, String)? key(Msg m) {
-      if (m['reaction'] is! int || m.from != 'me' || m.unsent || m.att != null) {
+      if (m['reaction'] is! int ||
+          m.from != 'me' ||
+          m.unsent ||
+          m.att != null) {
         return null;
       }
       final target = m.re?['mid'];
@@ -1189,7 +1281,12 @@ abstract class _Base {
     final native = mesh;
     final prefs = state.settings;
     if (native is MeshBridge) {
-      await native.startPrivate(me.tag, prefs.backgroundRelay, prefs.nearbyOff, prefs.directMesh);
+      await native.startPrivate(
+        me.tag,
+        prefs.backgroundRelay,
+        prefs.nearbyOff,
+        prefs.directMesh,
+      );
     } else {
       await mesh.start(me.tag);
     }
@@ -1247,25 +1344,24 @@ abstract class _Base {
     }
     fire(flushUnsends());
     logTimer?.cancel();
-    logTimer = Timer.periodic(
-      const Duration(seconds: 60),
-      (_) {
-        fire(flushPendingLogs());
-        fire(_refreshCard());
-        if (_delivery.pendingResets.isNotEmpty) {
-          fire(_retryRestoredSessions().then<void>((contacts) {
+    logTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      fire(flushPendingLogs());
+      fire(_refreshCard());
+      if (_delivery.pendingResets.isNotEmpty) {
+        fire(
+          _retryRestoredSessions().then<void>((contacts) {
             for (final peer in contacts) {
               _announceReset(peer);
             }
-          }));
+          }),
+        );
+      }
+      if (state.settings.readReceipts) {
+        for (final chat in state.chats) {
+          if (chat['pendingReads'] != null) _wakeReads(chat.id);
         }
-        if (state.settings.readReceipts) {
-          for (final chat in state.chats) {
-            if (chat['pendingReads'] != null) _wakeReads(chat.id);
-          }
-        }
-      },
-    );
+      }
+    });
     fire(flushPendingLogs());
   }
 
@@ -1279,7 +1375,7 @@ abstract class _Base {
     _inviteJobs.clear();
     _delivery.close();
     xftp._close();
-    documents.cancel(remote:true);
+    documents.cancel(remote: true);
     internet.close();
     await mobile._close();
     logTimer?.cancel();
@@ -1480,10 +1576,17 @@ abstract class _Base {
     final dest = hex(decodePacket(pkt).dest);
     for (final id in state.contacts.keys) {
       final peer = contactOf(id);
-      if (peer == null || peer.conflict || !truthy(peer.ik) ||
-          truthy(peer.request) || hex(tagOf(peer)) != dest) { continue; }
+      if (peer == null ||
+          peer.conflict ||
+          !truthy(peer.ik) ||
+          truthy(peer.request) ||
+          hex(tagOf(peer)) != dest) {
+        continue;
+      }
       final n = neighborOf(id, null);
-      if (n != null && !n.bridge && !n.lora && !bridges.contains(n.node)) return n.node;
+      if (n != null && !n.bridge && !n.lora && !bridges.contains(n.node)) {
+        return n.node;
+      }
     }
     return null;
   }
@@ -1563,10 +1666,14 @@ abstract class _Base {
     }
     // Refresh a rotated recovery card inside an authenticated message.
     // Avoid large packets on radio paths and repeated uploads on retries.
-    if (_signalKeys != null && extra['t'] == 'msg' && !internet.radioOnly &&
-        !truthy(c.request) && extra['text'] is String) {
+    if (_signalKeys != null &&
+        extra['t'] == 'msg' &&
+        !internet.radioOnly &&
+        !truthy(c.request) &&
+        extra['text'] is String) {
       final revision = ByteData.sublistView(own.bundle).getUint32(38);
-      if (revision > 1 && c['keyAck'] != revision &&
+      if (revision > 1 &&
+          c['keyAck'] != revision &&
           (extra['text'] as String).length <= 1200 &&
           (c['keySent'] != revision ||
               now() - (c['keySentAt'] as int? ?? 0) >= 86400000)) {
@@ -1577,8 +1684,15 @@ abstract class _Base {
       }
       if (c['keyStored'] case final int seen) obj = {...obj, 'kr': seen};
     }
-    if (!bare && const {'invite','accept','profile','group','msg'}.contains(extra['t'])) {
-      obj = {...obj, 'savedV1':true};
+    if (!bare &&
+        const {
+          'invite',
+          'accept',
+          'profile',
+          'group',
+          'msg',
+        }.contains(extra['t'])) {
+      obj = {...obj, 'savedV1': true};
     }
     final payload = await _sealFor(c, utf8(jsonEncode(obj)));
     return encodePacket(
@@ -1592,8 +1706,11 @@ abstract class _Base {
   // checks, including during Android's Wi-Fi to cellular handover.
   CallAccess? callAccess(String id) {
     final peer = contactOf(id);
-    if (_delivery.closed || !canCall(peer) || peer!.conflict ||
-        internet.radioOnly || internet.path == InternetPath.none) {
+    if (_delivery.closed ||
+        !canCall(peer) ||
+        peer!.conflict ||
+        internet.radioOnly ||
+        internet.path == InternetPath.none) {
       return null;
     }
     final simplex = !rtc.supported || state.insecureStorage
@@ -1609,11 +1726,15 @@ abstract class _Base {
         : mobile.failed
         ? SimplexCallStatus.failed
         : SimplexCallStatus.connecting;
-    return CallAccess(simplex, local: simplex != SimplexCallStatus.ready && calls.hasNeighbor(id,null));
+    return CallAccess(
+      simplex,
+      local: simplex != SimplexCallStatus.ready && calls.hasNeighbor(id, null),
+    );
   }
 
   bool needsCallConsent(String id) =>
-      mesh is MeshBridge && state.settings['directConsent'] != true &&
+      mesh is MeshBridge &&
+      state.settings['directConsent'] != true &&
       rtc.options(id)?.relayOnly == false;
 
   Future<void> startCall(String id) async {
@@ -1783,54 +1904,66 @@ abstract class _Base {
   Future<bool> _renewSession(Contact c) {
     final session = _delivery;
     final id = c.id;
-    return session.repairing.putIfAbsent(id, () => Future<bool>.microtask(() async {
-      bool current() => !session.closed && identical(session, _delivery) &&
-          identical(contactOf(id), c);
-      try {
-        if (!current() || !truthy(c.ik)) return false;
-        final tag = hex(tagOf(c));
-        final card = truthy(c.card) ? checkCard(unb64(c.card!)) : null;
-        if (card != null && (card.id != id || b64(card.ik) != c.ik)) {
+    return session.repairing.putIfAbsent(
+      id,
+      () => Future<bool>.microtask(() async {
+        bool current() =>
+            !session.closed &&
+            identical(session, _delivery) &&
+            identical(contactOf(id), c);
+        try {
+          if (!current() || !truthy(c.ik)) return false;
+          final tag = hex(tagOf(c));
+          final card = truthy(c.card) ? checkCard(unb64(c.card!)) : null;
+          if (card != null && (card.id != id || b64(card.ik) != c.ik)) {
+            return false;
+          }
+          await mesh.signalForget(tag);
+          if (!current()) return false;
+          if (card != null) {
+            final created = await mesh.signalAddContact(card.bundle);
+            if (!current() || created != tag) return false;
+          }
+          // A contact with no invitation card has no usable session after
+          // forget. It must establish one via a fresh authenticated message.
+          if (session.pendingResets.contains(id)) {
+            await db.del('kv', 'resetPeer/$id');
+            session.pendingResets.remove(id);
+          }
+          if (card == null || !current()) return false;
+          lastReset[id] = now();
+          return true;
+        } catch (_) {
+          // The per-contact marker stays on disk. A failure for one contact
+          // must not prevent the rest of the profile from opening.
           return false;
+        } finally {
+          session.repairing.remove(id);
         }
-        await mesh.signalForget(tag);
-        if (!current()) return false;
-        if (card != null) {
-          final created = await mesh.signalAddContact(card.bundle);
-          if (!current() || created != tag) return false;
-        }
-        // A contact with no invitation card has no usable session after
-        // forget. It must establish one via a fresh authenticated message.
-        if (session.pendingResets.contains(id)) {
-          await db.del('kv', 'resetPeer/$id');
-          session.pendingResets.remove(id);
-        }
-        if (card == null || !current()) return false;
-        lastReset[id] = now();
-        return true;
-      } catch (_) {
-        // The per-contact marker stays on disk. A failure for one contact
-        // must not prevent the rest of the profile from opening.
-        return false;
-      } finally {
-        session.repairing.remove(id);
-      }
-    }));
+      }),
+    );
   }
 
   void _announceReset(Contact c) {
-    if (_delivery.closed || !identical(contactOf(c.id), c) ||
-        truthy(c.request) || c.conflict) {
+    if (_delivery.closed ||
+        !identical(contactOf(c.id), c) ||
+        truthy(c.request) ||
+        c.conflict) {
       return;
     }
     final session = _delivery;
-    fire(buildPacket(c, {'t': 'reset'}).then<void>((packet) async {
-      if (!session.closed && identical(contactOf(c.id), c)) await transmit(packet);
-    }));
+    fire(
+      buildPacket(c, {'t': 'reset'}).then<void>((packet) async {
+        if (!session.closed && identical(contactOf(c.id), c)) {
+          await transmit(packet);
+        }
+      }),
+    );
   }
 
   Future<bool> resetSession(Contact c) async {
-    if (!truthy(c.card) || _delivery.repairing.containsKey(c.id) ||
+    if (!truthy(c.card) ||
+        _delivery.repairing.containsKey(c.id) ||
         now() - (lastReset[c.id] ?? 0) < resetGap) {
       return false;
     }
@@ -1906,8 +2039,14 @@ abstract class _Base {
       }
     }
     for (final k in const [
-      'lockNow','privateAlerts','nearbyOff','directMesh','relayOnly',
-      'askVideo','fullGallery','directConsent',
+      'lockNow',
+      'privateAlerts',
+      'nearbyOff',
+      'directMesh',
+      'relayOnly',
+      'askVideo',
+      'fullGallery',
+      'directConsent',
       'autoUpdate',
       'autoVideoPreview',
       'readReceipts',
@@ -1920,7 +2059,9 @@ abstract class _Base {
     }
     if (patch['readReceipts'] == false) {
       _delivery.readRevision++;
-      for (final timer in _delivery.readTimers.values) { timer.cancel(); }
+      for (final timer in _delivery.readTimers.values) {
+        timer.cancel();
+      }
       _delivery.readTimers.clear();
       for (final chat in state.chats.toList()) {
         if (chat['unseenIds'] != null || chat['pendingReads'] != null) {
@@ -1951,11 +2092,17 @@ abstract class _Base {
     if (patch['hidden'] is bool) {
       await mesh.setHello(b64(me.card), state.settings.hidden);
     }
-    await db.put('kv', 'settings', {...state.settings,
-      if (mesh is MeshBridge) 'hidden': true});
+    await db.put('kv', 'settings', {
+      ...state.settings,
+      if (mesh is MeshBridge) 'hidden': true,
+    });
     if (mesh is MeshBridge) {
-      if (patch.containsKey('privateAlerts')) await mesh.setSecure(state.settings.appLock);
-      if (patch.keys.any(const {'nearbyOff','directMesh','backgroundRelay'}.contains)) {
+      if (patch.containsKey('privateAlerts')) {
+        await mesh.setSecure(state.settings.appLock);
+      }
+      if (patch.keys.any(
+        const {'nearbyOff', 'directMesh', 'backgroundRelay'}.contains,
+      )) {
         await _startTransport();
       }
     }

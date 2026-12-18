@@ -25,7 +25,46 @@ GhResponse res(
   Map<String, String> headers = const {},
 ]) => GhResponse(status, headers: headers, json: () async => body);
 
+class UnreadableStorage extends BrokenStorage {
+  @override
+  String? getItem(String k) => throw StateError('unavailable');
+}
+
 void main() {
+  test('unavailable storage does not prevent update discovery', () async {
+    final get = createGithub(
+      storage: UnreadableStorage(),
+      fetchFn: (u, h) async => res(200, 'fresh'),
+    );
+    expect(await get('releases'), 'fresh');
+  });
+  test('clock rollback cannot hide an update on a manual check', () async {
+    var t = 20000000, calls = 0;
+    final get = createGithub(
+      storage: MapStorage(),
+      now: () => t,
+      fetchFn: (u, h) async => res(200, ++calls),
+    );
+    expect(await get('releases'), 1);
+    t -= 3600000;
+    expect(await get('releases', maxAge: 0), 2);
+  });
+
+  test(
+    'invalid stored rate limit cannot prevent checking for updates',
+    () async {
+      for (final value in ['Infinity', '999999999999999999']) {
+        final store = MapStorage()..setItem('gh:backoff', value);
+        final get = createGithub(
+          storage: store,
+          now: () => 10000,
+          fetchFn: (u, h) async => res(200, 'fresh'),
+        );
+        expect(await get('releases'), 'fresh');
+      }
+    },
+  );
+
   test('serves a fresh answer from the cache without asking again', () async {
     var calls = 0;
     var t = 1000;

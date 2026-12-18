@@ -346,7 +346,9 @@ abstract interface class InboxReceipts {
 abstract interface class SignalSessionUpgrade {
   Future<bool> signalSingle(Uint8List peer);
   Future<({String step, Uint8List data})?> signalUpgrade(
-    Uint8List peer, String step, Uint8List data,
+    Uint8List peer,
+    String step,
+    Uint8List data,
   );
 }
 
@@ -381,8 +383,13 @@ abstract interface class SignalEvidence {
   Future<int> signalEvidence(Uint8List peer);
 }
 
+abstract interface class PagedHistory {
+  Stream<List<(String, Uint8List)>> messagePages(String chatId);
+}
+
 class MeshBridge
     implements
+        PagedHistory,
         SignalEvidence,
         SignalPreKeys,
         SignalSessionUpgrade,
@@ -449,14 +456,25 @@ class MeshBridge
   }
 
   @override
-  Future<({Uint8List card, Uint8List single})> signalInvite(Uint8List peer) async {
+  Future<({Uint8List card, Uint8List single})> signalInvite(
+    Uint8List peer,
+  ) async {
     final r = _map(await _call('signalInvite', {'ik': b64(peer)}));
-    return (card: unb64(r['card'] as String), single: unb64(r['single'] as String));
+    return (
+      card: unb64(r['card'] as String),
+      single: unb64(r['single'] as String),
+    );
   }
 
   @override
   Future<String> signalAccept(Uint8List card, Uint8List single) async =>
-      _map(await _call('signalAccept', {'card': b64(card), 'single': b64(single)}))['tag'] as String;
+      _map(
+            await _call('signalAccept', {
+              'card': b64(card),
+              'single': b64(single),
+            }),
+          )['tag']
+          as String;
 
   @override
   Future<bool> signalProtected(Uint8List peer) async =>
@@ -472,11 +490,17 @@ class MeshBridge
 
   @override
   Future<({String step, Uint8List data})?> signalUpgrade(
-    Uint8List peer, String step, Uint8List data,
+    Uint8List peer,
+    String step,
+    Uint8List data,
   ) async {
-    final r = _map(await _call('signalUpgrade', {
-      'ik': b64(peer), 'step': step, 'data': b64(data),
-    }));
+    final r = _map(
+      await _call('signalUpgrade', {
+        'ik': b64(peer),
+        'step': step,
+        'data': b64(data),
+      }),
+    );
     if (r['step'] == null) return null;
     return (step: r['step'] as String, data: unb64(r['data'] as String));
   }
@@ -537,12 +561,23 @@ class MeshBridge
   }
 
   @override
-  Future<String> start(Uint8List selfTag) => startPrivate(selfTag, true, false, false);
+  Future<String> start(Uint8List selfTag) =>
+      startPrivate(selfTag, true, false, false);
 
-  Future<String> startPrivate(Uint8List selfTag, bool background,
-      bool nearbyOff, bool directMesh) async =>
-      _map(await _call('start', {'selfTag': b64(selfTag), 'background': background,
-        'nearbyOff': nearbyOff, 'directMesh': directMesh}))['nodeTag']
+  Future<String> startPrivate(
+    Uint8List selfTag,
+    bool background,
+    bool nearbyOff,
+    bool directMesh,
+  ) async =>
+      _map(
+            await _call('start', {
+              'selfTag': b64(selfTag),
+              'background': background,
+              'nearbyOff': nearbyOff,
+              'directMesh': directMesh,
+            }),
+          )['nodeTag']
           as String;
 
   @override
@@ -984,6 +1019,36 @@ class MeshBridge
   @override
   Future<List<(String, Uint8List)>> dbAll(String store) async =>
       _rows(_map(await _call('dbAll', {'store': store}))['rows']);
+
+  // Only resume with an opaque index token from this query. The database
+  // uses SQLite BINARY order on unpadded base64url HMACs.
+  @override
+  Stream<List<(String, Uint8List)>> messagePages(String chatId) async* {
+    String? cursor;
+    do {
+      final result = _map(
+        await _call('dbByIdx', {
+          'store': 'messages',
+          'idx': chatId,
+          'paged': true,
+          'after': ?cursor,
+        }),
+      );
+      final rows = _rows(result['rows']);
+      final next = result['next'];
+      if (next != null &&
+          (next is! String ||
+              next.length != 43 ||
+              !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(next) ||
+              rows.isEmpty ||
+              rows.length > 128 ||
+              (cursor != null && next.compareTo(cursor) <= 0))) {
+        throw const FormatException('Invalid history page');
+      }
+      yield rows;
+      cursor = next as String?;
+    } while (cursor != null);
+  }
 
   @override
   Future<List<(String, Uint8List)>> dbByIdx(String store, String idx) async =>

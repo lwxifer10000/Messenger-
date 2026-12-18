@@ -73,7 +73,7 @@ internal class LoraScan(private val ctx: Context) {
 
     fun bonded(): List<LoraFound> {
         val out = ArrayList<LoraFound>()
-        if (!permitted()) return out
+        if (!permitted() || ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return out
         try {
             val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter ?: return out
             for (d in adapter.bondedDevices) {
@@ -96,7 +96,13 @@ internal class LoraScan(private val ctx: Context) {
             synchronized(found) {
                 all.add(a)
                 if ((target == null || target == "ble:$a") && (hit || filters.isNotEmpty())) {
-                    val n = r.scanRecord?.deviceName ?: try { r.device.name } catch (e: Exception) { null }
+                    val n = r.scanRecord?.deviceName ?: try {
+                        r.device.name
+                    } catch (_: SecurityException) {
+                        scanError = "permission missing"
+                        complete.countDown()
+                        null
+                    } catch (_: RuntimeException) { null }
                     found[a] = LoraFound("ble:$a", n ?: a, "ble")
                     if (target != null) complete.countDown()
                 }
@@ -125,6 +131,10 @@ internal class LoraScan(private val ctx: Context) {
         }
         val settings = ScanSettings.Builder().setScanMode(mode).build()
         awaitSlot()
+        if (ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+            scanError = "permission missing"
+            return
+        }
         scanner.startScan(filters, settings, cb)
         try {
             complete.await(ms, TimeUnit.MILLISECONDS)

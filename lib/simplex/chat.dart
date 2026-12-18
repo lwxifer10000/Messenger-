@@ -318,9 +318,11 @@ class SimplexChat {
           text.startsWith('M1.') &&
           !text.substring(3).contains('.')) {
         out.add(text.substring(3));
-      } else if (message['type']=='text' &&
-          (text.startsWith('J1.') || text.startsWith('A1.') ||
-              text.startsWith('J2.') || text.startsWith('A2.'))) {
+      } else if (message['type'] == 'text' &&
+          (text.startsWith('J1.') ||
+              text.startsWith('A1.') ||
+              text.startsWith('J2.') ||
+              text.startsWith('A2.'))) {
         out.add(text);
       }
     }

@@ -22,6 +22,9 @@ class NativeRawStore implements RawStore {
 
   final Mesh _mesh;
 
+  PagedHistory? get pages =>
+      _mesh is PagedHistory ? _mesh as PagedHistory : null;
+
   @override
   Future<void> put(String store, String key, Uint8List value, {String? idx}) =>
       _mesh.dbPut(store, key, idx, value);
@@ -143,11 +146,15 @@ class FileRawStore extends MemoryRawStore {
               re.key: {'v': b64(re.value.value), 'i': ?re.value.idx},
           },
     });
-    return _queue = _queue.then((_) async {
+    Future<void> save() async {
       final tmp = File('${_file.path}.tmp');
       await tmp.writeAsString(snap, flush: true);
       await tmp.rename(_file.path);
-    });
+    }
+
+    // Each caller observes its own error. The next complete snapshot may
+    // succeed once space or permissions have been restored.
+    return _queue = _queue.then((_) => save(), onError: (Object _) => save());
   }
 }
 
@@ -164,13 +171,28 @@ class Db {
     String key,
     Uint8List bytes, {
     String? idx,
-  }) async {
+  }) => _record(store, key, () async {
     await _raw.put(
       store,
       key,
       await _vault.seal(bytes, _aad(store, key)),
       idx: idx,
     );
+  });
+
+  // Preserve the order of mutations before encryption starts. Distinct
+  // records can still progress independently, including outbox markers.
+  final _records = <(String, String), Future<void>>{};
+  Future<void> _record(String store, String key, Future<void> Function() task) {
+    final id = (store, key);
+    final previous = _records[id];
+    final next = previous == null
+        ? Future<void>.sync(task)
+        : previous.then((_) => task(), onError: (Object _) => task());
+    _records[id] = next;
+    return next.whenComplete(() {
+      if (identical(_records[id], next)) _records.remove(id);
+    });
   }
 
   Future<Uint8List?> getBin(String store, String key) async {
@@ -186,7 +208,8 @@ class Db {
     return b == null ? null : jsonDecode(unutf8(b));
   }
 
-  Future<void> del(String store, String key) => _raw.del(store, key);
+  Future<void> del(String store, String key) =>
+      _record(store, key, () => _raw.del(store, key));
 
   Future<bool> has(String store, String key) => _raw.has(store, key);
 
@@ -281,31 +304,59 @@ class Db {
 
   Future<List<Map<String, Object?>>> msgs(String chatId) async {
     await Future.wait(_writes.values.toList());
-    final list = await Future.wait([
-      for (final (id, v) in await _raw.byIdx(chatId))
-        _vault
-            .open(v, _aad('messages', id))
-            .then(
-              (b) => Map<String, Object?>.from(jsonDecode(unutf8(b)) as Map),
-            ),
-    ]);
+    final pages = _raw is NativeRawStore ? _raw.pages : null;
+    final list = <Map<String, Object?>>[];
+    // The old Android read sorted plaintext keys before breaking ties by time.
+    // The paged native query must traverse opaque keys instead.
+    final nativeKeys = pages == null ? null : <String>[];
+    Future<void> decrypt(List<(String, Uint8List)> encrypted) async {
+      const batch = 128;
+      for (var start = 0; start < encrypted.length; start += batch) {
+        if (start != 0) await Future<void>.delayed(Duration.zero);
+        final window = encrypted.skip(start).take(batch);
+        nativeKeys?.addAll(window.map((row) => row.$1));
+        list.addAll(
+          await Future.wait([
+            for (final (id, v) in window)
+              _vault
+                  .open(v, _aad('messages', id))
+                  .then(
+                    (b) =>
+                        Map<String, Object?>.from(jsonDecode(unutf8(b)) as Map),
+                  ),
+          ]),
+        );
+      }
+    }
+
+    if (pages == null) {
+      await decrypt(await _raw.byIdx(chatId));
+    } else {
+      await for (final page in pages.messagePages(chatId)) {
+        await decrypt(page);
+      }
+    }
     num ts(Map<String, Object?> m) => m['ts'] is num ? m['ts'] as num : 0;
     final order = [for (var i = 0; i < list.length; i++) i]
       ..sort((a, b) {
         final c = ts(list[a]).compareTo(ts(list[b]));
-        return c != 0 ? c : a.compareTo(b);
+        if (c != 0) return c;
+        return nativeKeys == null
+            ? a.compareTo(b)
+            : nativeKeys[a].compareTo(nativeKeys[b]);
       });
     return [for (final i in order) list[i]];
   }
 
   Future<void> delMsg(String id) => _ordered(id, () async {
-    await _raw.del('messages', id);
-    await _raw.del('transfers', 'send/$id');
+    await del('messages', id);
+    await del('transfers', 'send/$id');
     await del('kv', '$_prefix/$id');
   });
 
   Future<void> close() async {
     await Future.wait(_writes.values.toList());
+    await Future.wait(_records.values.toList());
     await _raw.close();
   }
 }

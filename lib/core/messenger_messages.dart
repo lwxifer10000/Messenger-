@@ -22,7 +22,9 @@ void _restoreMessagePreview(Chat chat, List<Map<String, Object?>> rows) {
   final text = last?['text'];
   chat.lastText = text is! String
       ? ''
-      : meshPixels(text) == null ? text : t('meshPhoto');
+      : meshPixels(text) == null
+      ? text
+      : t('meshPhoto');
   chat.lastKind = att is Map ? att['kind'] as String? : null;
   chat.lastTs = (last?['ts'] as num?)?.toInt() ?? 0;
 }
@@ -44,10 +46,10 @@ class _DeliveryQueue {
   final radioAttempts = <String, bool Function()>{};
   final sending = <String, Future<void>>{};
   final checks = <String, _TransferCheck>{};
-  final saved = <(String,String),Completer<bool>>{};
-  final rosters = <(String,String),Future<bool>>{};
-  final expiry = <String,Timer>{};
-  final declines = <String,Timer>{};
+  final saved = <(String, String), Completer<bool>>{};
+  final rosters = <(String, String), Future<bool>>{};
+  final expiry = <String, Timer>{};
+  final declines = <String, Timer>{};
   bool closed = false;
 
   void close() {
@@ -55,13 +57,19 @@ class _DeliveryQueue {
     for (final wait in saved.values) {
       if (!wait.isCompleted) wait.complete(false);
     }
-    for (final timer in declines.values) { timer.cancel(); }
-    for(final timer in expiry.values) { timer.cancel(); }
+    for (final timer in declines.values) {
+      timer.cancel();
+    }
+    for (final timer in expiry.values) {
+      timer.cancel();
+    }
     expiry.clear();
     declines.clear();
     saved.clear();
     rosters.clear();
-    for (final timer in readTimers.values) { timer.cancel(); }
+    for (final timer in readTimers.values) {
+      timer.cancel();
+    }
     readTimers.clear();
     radioGrace?.cancel();
     radioAttempts.clear();
@@ -179,7 +187,7 @@ mixin _Msgs on _Base {
       if (m['askRead'] == true && state.settings.readReceipts) 'askRead': true,
       'id': m.id,
       'text': m.text,
-      if (m['reaction'] is int) 'reaction':m['reaction'],
+      if (m['reaction'] is int) 'reaction': m['reaction'],
       'ts': m.ts,
       if (truthy(group)) 'g': group,
       if (re != null) 're': wireRe(re),
@@ -195,7 +203,9 @@ mixin _Msgs on _Base {
         break;
       }
     }
-    if (m == null || m.unsent || m.from == 'system' || m['reaction'] != null) return null;
+    if (m == null || m.unsent || m.from == 'system' || m['reaction'] != null) {
+      return null;
+    }
     final mine = m.from == 'me';
     final text = m.text;
     final att = m.att;
@@ -377,16 +387,23 @@ mixin _Msgs on _Base {
     }
   }
 
-  Future<Msg> react(String chatId,String target,String symbol) async {
-    final ref=localRef(chatId,target);
-    if(ref==null || !validReaction(symbol)) throw RipploError('no_message');
-    ref..remove('text')..remove('kind');
-    int seq=1;
-    for(final item in state.msgs(chatId)??const <Msg>[]) {
-      final old=item['reaction'];
-      if(old is int && old>=seq && item.from=='me' && item.re?['mid']==target) seq=old+1;
+  Future<Msg> react(String chatId, String target, String symbol) async {
+    final ref = localRef(chatId, target);
+    if (ref == null || !validReaction(symbol)) throw RipploError('no_message');
+    ref
+      ..remove('text')
+      ..remove('kind');
+    int seq = 1;
+    for (final item in state.msgs(chatId) ?? const <Msg>[]) {
+      final old = item['reaction'];
+      if (old is int &&
+          old >= seq &&
+          item.from == 'me' &&
+          item.re?['mid'] == target) {
+        seq = old + 1;
+      }
     }
-    return _queueText(chatId,symbol,ref,reaction:seq);
+    return _queueText(chatId, symbol, ref, reaction: seq);
   }
 
   @override
@@ -394,7 +411,7 @@ mixin _Msgs on _Base {
     if (text is! String || text.trim().isEmpty) throw RipploError('empty');
     if (text.length > maxText) throw RipploError('too_long');
     final re = truthy(replyTo) ? localRef(chatId, replyTo!) : null;
-    return _queueText(chatId,text,re);
+    return _queueText(chatId, text, re);
   }
 
   Future<Msg> _queueText(
@@ -409,7 +426,10 @@ mixin _Msgs on _Base {
       're': ?re,
       'reaction': ?reaction,
     });
-    await _commitOutgoing(o.m, meshPixels(text) == null ? text : t('meshPhoto'));
+    await _commitOutgoing(
+      o.m,
+      meshPixels(text) == null ? text : t('meshPhoto'),
+    );
     if (o.m.unsent || session.closed) return o.m;
     if (reaction != null && reaction > 1) {
       await _compactPendingReactions([o.m]);
@@ -454,19 +474,31 @@ mixin _Msgs on _Base {
           try {
             clean = await compressImage(file.bytes, file.type);
           } on Exception {
-            final jpeg = await channel.invokeMethod<Uint8List>('privateImage', file.bytes);
+            final jpeg = await channel.invokeMethod<Uint8List>(
+              'privateImage',
+              file.bytes,
+            );
             clean = (bytes: jpeg!, type: 'image/jpeg');
           }
-          file = (bytes: clean.bytes, type: clean.type, duration: file.duration);
+          file = (
+            bytes: clean.bytes,
+            type: clean.type,
+            duration: file.duration,
+          );
         } else {
-          final mp4 = await channel.invokeMethod<Uint8List>('privateVideo', file.bytes);
+          final mp4 = await channel.invokeMethod<Uint8List>(
+            'privateVideo',
+            file.bytes,
+          );
           file = (bytes: mp4!, type: 'video/mp4', duration: file.duration);
         }
       } catch (_) {
         throw RipploError('privateMediaError');
       }
       if (file.bytes.length > maxFile) throw RipploError('too_big');
-      if (session.closed || !identical(chat, chatOf(chatId))) throw RipploError('no_chat');
+      if (session.closed || !identical(chat, chatOf(chatId))) {
+        throw RipploError('no_chat');
+      }
     }
     final bytes = file.bytes;
     final attId = hex(random(16));
@@ -628,10 +660,7 @@ mixin _Msgs on _Base {
   }
 
   Future<void> _retryMessage(Msg m, {String? only, bool radio = false}) async {
-    if (m.unsent ||
-        m.from != 'me' ||
-        !m.waiting ||
-        _delivery.closed) {
+    if (m.unsent || m.from != 'me' || !m.waiting || _delivery.closed) {
       return;
     }
     final allowed = recipientsOf(m.chatId);
@@ -887,14 +916,20 @@ mixin _Msgs on _Base {
         if (chatId == null) return;
         final reaction = m['reaction'];
         final re = await _verifiedReply(
-          chatId, m['re'], reaction: reaction != null,
+          chatId,
+          m['re'],
+          reaction: reaction != null,
         );
-        if(reaction!=null && (reaction is! int || reaction<1 || reaction>0x7fffffff ||
-            re==null || !validReaction(text))) {
+        if (reaction != null &&
+            (reaction is! int ||
+                reaction < 1 ||
+                reaction > 0x7fffffff ||
+                re == null ||
+                !validReaction(text))) {
           return;
         }
         await receive({
-          'reaction':?reaction,
+          'reaction': ?reaction,
           'id': '$f.$id',
           'chatId': chatId,
           'from': f,
@@ -1015,7 +1050,10 @@ mixin _Msgs on _Base {
       state.msgs(chatId)?.removeWhere((item) => item.id == mid);
       rethrow;
     }
-    if (chatId == from && chatOf(chatId)==null && !msg.unsent && msg['reaction']==null) {
+    if (chatId == from &&
+        chatOf(chatId) == null &&
+        !msg.unsent &&
+        msg['reaction'] == null) {
       final peer = contactOf(from);
       if (peer != null && peer.request == null) {
         final direct = ensureChat(from, 'direct', peer.name);
@@ -1029,8 +1067,10 @@ mixin _Msgs on _Base {
       if (msg.text == clearReaction) return;
       final target = msg.re?['mid'];
       for (final other in state.msgs(chatId) ?? const <Msg>[]) {
-        if (other.from == from && other.re?['mid'] == target &&
-            other['reaction'] is int && (other['reaction'] as int) > seq) {
+        if (other.from == from &&
+            other.re?['mid'] == target &&
+            other['reaction'] is int &&
+            (other['reaction'] as int) > seq) {
           return;
         }
       }
@@ -1112,16 +1152,17 @@ mixin _Msgs on _Base {
     if (localId.startsWith('$chatId.')) {
       final owner = chatOf(chatId);
       if (owner != null) {
-        for (final field in ['unseenIds','pendingReads']) {
+        for (final field in ['unseenIds', 'pendingReads']) {
           if (owner[field] == null) continue;
-          final ids = _ids(owner, field)..remove(localId.substring(chatId.length+1));
+          final ids = _ids(owner, field)
+            ..remove(localId.substring(chatId.length + 1));
           owner.put(field, ids.isEmpty ? null : ids);
         }
       }
     }
     // Stop retries synchronously, before any history or media read.
-    final owner=chatOf(chatId);
-    if(owner?['pinnedMessage']==localId) owner!.remove('pinnedMessage');
+    final owner = chatOf(chatId);
+    if (owner?['pinnedMessage'] == localId) owner!.remove('pinnedMessage');
     final previous = state.msgs(chatId);
     final sending = state.outbox[localId];
     if (sending != null && sending.chatId == chatId) {
@@ -1135,11 +1176,22 @@ mixin _Msgs on _Base {
         : await loadMessages(chatId);
     final i = list == null ? -1 : list.indexWhere((x) => x.id == localId);
     final m = i < 0 ? (sending?.chatId == chatId ? sending : null) : list![i];
-    if (owner!=null && owner.unread>0 && i>=0 && m?.status=='received' &&
-        m?['reaction']==null) {
-      final newer = list!.skip(i+1).where((row)=>row.status=='received' &&
-          row['reaction']==null && !row.unsent).take(owner.unread).length;
-      if (newer<owner.unread) owner.unread=owner.unread-1;
+    if (owner != null &&
+        owner.unread > 0 &&
+        i >= 0 &&
+        m?.status == 'received' &&
+        m?['reaction'] == null) {
+      final newer = list!
+          .skip(i + 1)
+          .where(
+            (row) =>
+                row.status == 'received' &&
+                row['reaction'] == null &&
+                !row.unsent,
+          )
+          .take(owner.unread)
+          .length;
+      if (newer < owner.unread) owner.unread = owner.unread - 1;
     }
     if (m != null) m['unsent'] = true;
     if (i >= 0) list!.removeAt(i);
@@ -1156,8 +1208,8 @@ mixin _Msgs on _Base {
     }
     for (final x in (list ?? const <Msg>[]).toList()) {
       final re = x.re;
-      if (x['reaction']!=null && re?['mid']==localId) {
-        x.unsent=true;
+      if (x['reaction'] != null && re?['mid'] == localId) {
+        x.unsent = true;
         state.outbox.remove(x.id);
         list!.remove(x);
         await db.delMsg(x.id);
@@ -1202,9 +1254,7 @@ mixin _Msgs on _Base {
           };
           TxResult r = txFail;
           try {
-            if (_direct(rid) ||
-                _hasRadio ||
-                !mobile.available(rid)) {
+            if (_direct(rid) || _hasRadio || !mobile.available(rid)) {
               final packet = await buildPacket(c, body);
               if (!to.contains(rid) || _delivery.closed) continue;
               r = await transmit(packet);
@@ -1391,7 +1441,7 @@ mixin _Msgs on _Base {
     chat['pendingRoster'] = [...ids];
     chat['rosterPacket'] = body;
     await persistChat(chat);
-    await Future.wait([for (final id in ids) _sendRoster(chat,id)]);
+    await Future.wait([for (final id in ids) _sendRoster(chat, id)]);
     return chat;
   }
 
