@@ -25,6 +25,8 @@ import android.os.HandlerThread
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.platform.Diag
 import io.github.nahida4479.ripplo.transport.StreamLink
+import io.github.nahida4479.ripplo.transport.acceptPeers
+import io.github.nahida4479.ripplo.transport.handoff
 import io.github.nahida4479.ripplo.transport.Transport
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -67,15 +69,14 @@ internal class WifiAwareTransport(ctx: Context, engine: MeshEngine) : Transport(
         val h = Handler(ht.looper)
         handler = h
 
-        val ss = ServerSocket()
-        ss.reuseAddress = true
-        ss.bind(InetSocketAddress(PORT))
+        val ss = ServerSocket().handoff { socket ->
+            socket.reuseAddress = true
+            socket.bind(InetSocketAddress(PORT))
+            socket
+        }
         server = ss
         Thread({
-            try {
-                while (!ss.isClosed) open(ss.accept(), false)
-            } catch (ignored: Exception) {
-            }
+            acceptPeers({ !ss.isClosed }, ss::accept, ::log) { open(it, false) }
         }, "ripplo-aware-accept").apply {
             isDaemon = true
             start()
@@ -197,8 +198,10 @@ internal class WifiAwareTransport(ctx: Context, engine: MeshEngine) : Transport(
                 log("network ready port=$port")
                 Thread({
                     try {
-                        open(network.socketFactory.createSocket(addr, port), true)
-                    } catch (ignored: Exception) {
+                        network.socketFactory.createSocket(addr, port).handoff { open(it, true) }
+                    } catch (e: Exception) {
+                        log("connect failed: ${e.javaClass.simpleName}")
+                        release(key)
                     }
                 }, "ripplo-aware-connect").apply {
                     isDaemon = true

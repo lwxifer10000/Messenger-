@@ -6,6 +6,8 @@ import android.net.nsd.NsdServiceInfo
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.platform.Diag
 import io.github.nahida4479.ripplo.transport.StreamLink
+import io.github.nahida4479.ripplo.transport.acceptPeers
+import io.github.nahida4479.ripplo.transport.handoff
 import io.github.nahida4479.ripplo.transport.Transport
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -42,10 +44,7 @@ internal class LanTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         val ss = ServerSocket(0)
         server = ss
         Thread({
-            try {
-                while (!ss.isClosed) open(ss.accept(), false)
-            } catch (ignored: Exception) {
-            }
+            acceptPeers({ !ss.isClosed }, ss::accept, ::log) { open(it, false) }
         }, "ripplo-lan-accept").apply {
             isDaemon = true
             start()
@@ -223,10 +222,11 @@ internal class LanTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         }
         Thread({
             try {
-                val s = Socket()
                 if (force) Diag.stage("lan", p.tag, "connecting", key)
-                s.connect(InetSocketAddress(p.host, p.port), 5000)
-                open(s, true)
+                Socket().handoff { s ->
+                    s.connect(InetSocketAddress(p.host, p.port), 5000)
+                    open(s, true)
+                }
                 if (force) Diag.stage("lan", p.tag, "linked", "link ready $key")
                 p.fails = 0
             } catch (e: Exception) {

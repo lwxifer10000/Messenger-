@@ -84,7 +84,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     @Volatile private var forceNode: String? = null
     @Volatile private var boostCoded = false
     private val active = HashSet<String>()
-    private val l2cap = BleL2cap(engine, { running }, active, addrNode, phyNotes, inboundSock)
+    private val l2cap = BleL2cap(engine, active, addrNode, phyNotes, inboundSock)
     private val mine: MutableSet<Link> = Collections.synchronizedSet(HashSet<Link>())
     private val main = Handler(Looper.getMainLooper())
 

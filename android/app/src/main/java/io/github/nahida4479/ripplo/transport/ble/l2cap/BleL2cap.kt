@@ -7,19 +7,19 @@ import android.bluetooth.BluetoothSocket
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.platform.Diag
 import io.github.nahida4479.ripplo.transport.StreamLink
-import java.io.IOException
+import io.github.nahida4479.ripplo.transport.acceptPeers
+import io.github.nahida4479.ripplo.transport.handoff
 import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Consumer
 
 internal class BleL2cap(
     private val engine: MeshEngine,
-    private val isRunning: () -> Boolean,
     private val lock: Any,
     private val addrNode: ConcurrentHashMap<String, String>,
     private val phyNotes: ConcurrentHashMap<String, String>,
     private val inboundSock: ConcurrentHashMap<String, StreamLink>
 ) {
-    private var server: BluetoothServerSocket? = null
+    @Volatile private var server: BluetoothServerSocket? = null
     private val activeDials = HashSet<String>()
 
     @Volatile
@@ -37,12 +37,8 @@ internal class BleL2cap(
         val psm = ss.psm
         psmBytes = byteArrayOf((psm shr 8).toByte(), psm.toByte())
         Thread({
-            try {
-                while (isRunning() || server === ss) {
-                    val s = ss.accept()
-                    openSocket(s, false)
-                }
-            } catch (ignored: IOException) {
+            acceptPeers({ server === ss }, { ss.accept() }, { Diag.w("l2cap $it") }) {
+                openSocket(it, false)
             }
         }, "ripplo-l2cap-accept").apply {
             isDaemon = true
@@ -51,8 +47,13 @@ internal class BleL2cap(
     }
 
     fun stop() {
-        try { server?.close() } catch (ignored: Exception) { }
+        val old = server
         server = null
+        try {
+            old?.close()
+        } catch (e: Exception) {
+            Diag.w("l2cap close failed: ${e.javaClass.simpleName}")
+        }
         synchronized(lock) { activeDials.clear() }
         psmBytes = byteArrayOf(0, 0)
     }
@@ -62,12 +63,13 @@ internal class BleL2cap(
         synchronized(lock) { if (!activeDials.add(addr)) return }
         Thread({
             try {
-                val s = dev.createInsecureL2capChannel(psm)
-                s.connect()
-                val sl = openSocket(s, true)
+                val sl = dev.createInsecureL2capChannel(psm).handoff { s ->
+                    s.connect()
+                    openSocket(s, true)
+                }
                 if (!note.isNullOrEmpty()) sl.note = note
             } catch (e: Exception) {
-                Diag.i("l2cap connect failed $addr $e")
+                Diag.i("l2cap connect failed: ${e.javaClass.simpleName}")
             }
             synchronized(lock) { activeDials.remove(addr) }
         }, "ripplo-l2cap-connect").apply {

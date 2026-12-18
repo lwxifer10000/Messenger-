@@ -23,6 +23,8 @@ import androidx.core.content.ContextCompat
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.platform.Diag
 import io.github.nahida4479.ripplo.transport.StreamLink
+import io.github.nahida4479.ripplo.transport.acceptPeers
+import io.github.nahida4479.ripplo.transport.handoff
 import io.github.nahida4479.ripplo.transport.Transport
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -321,9 +323,10 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
                     for (attempt in 0 until 8) {
                         if (!running) break
                         try {
-                            val s = Socket()
-                            s.connect(InetSocketAddress(go, PORT), 4000)
-                            open(s, true)
+                            Socket().handoff { s ->
+                                s.connect(InetSocketAddress(go, PORT), 4000)
+                                open(s, true)
+                            }
                             break
                         } catch (e: Exception) {
                             Thread.sleep(1500)
@@ -343,20 +346,20 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
     private fun startServer() {
         if (server?.isClosed == false) return
         try {
-            val ss = ServerSocket()
-            ss.reuseAddress = true
-            ss.bind(InetSocketAddress(PORT))
+            val ss = ServerSocket().handoff { socket ->
+                socket.reuseAddress = true
+                socket.bind(InetSocketAddress(PORT))
+                socket
+            }
             server = ss
             Thread({
-                try {
-                    while (!ss.isClosed) open(ss.accept(), false)
-                } catch (ignored: Exception) {
-                }
+                acceptPeers({ !ss.isClosed }, ss::accept, ::log) { open(it, false) }
             }, "ripplo-p2p-accept").apply {
                 isDaemon = true
                 start()
             }
-        } catch (ignored: Exception) {
+        } catch (e: Exception) {
+            log("listen failed: ${e.javaClass.simpleName}")
         }
     }
 
