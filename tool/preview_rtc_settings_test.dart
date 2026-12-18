@@ -71,6 +71,7 @@ void main() {
     'atlasTitle',
     'appearance',
     'invite',
+    'revoke',
     'paste',
     'profile',
   ]) {
@@ -79,7 +80,7 @@ void main() {
         'chatMenu' => 'chats-list',
         'actions' => 'chat-messages',
         'webrtc' => 'contact-verified',
-        'invite' || 'paste' => 'addcontact-code',
+        'invite' || 'revoke' || 'paste' => 'addcontact-code',
         _ => 'settings-network',
       });
       setLocale('ro');
@@ -119,11 +120,15 @@ void main() {
             ),
           ],
         ),
-        'invite' || 'paste' => Stack(
+        'invite' || 'revoke' || 'paste' => Stack(
           fit: StackFit.expand,
           children: [
             chatsScreen(sc),
-            AddContactSheet(state: state, inviteLink: () => fixtureMyLink),
+            AddContactSheet(
+              state: state,
+              inviteLink: () => fixtureMyLink,
+              pending: (count: () => 2, revoke: () async {}),
+            ),
           ],
         ),
         _ => settingsScreen(
@@ -148,7 +153,7 @@ void main() {
       if (page == 'chatMenu') {
         await tester.longPress(find.text(state.chats[1].name).first);
         await tester.pumpAndSettle();
-        expect(find.text(t('chatFolder')), findsOneWidget);
+        expect(find.text(t('chatArchive')), findsOneWidget);
       }
       if (page == 'actions') {
         final m = state
@@ -164,6 +169,14 @@ void main() {
         await tester.longPress(message);
         await tester.pumpAndSettle();
         expect(find.text(t('msgReply')), findsOneWidget);
+      }
+      if (page == 'revoke') {
+        final manage = find.text(t('inviteManage'));
+        await tester.ensureVisible(manage);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(manage);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text(t('inviteRevokeTitle')), findsOneWidget);
       }
       if (page == 'paste') {
         await tester.tap(find.text(t('pasteLink')));
@@ -218,7 +231,7 @@ void main() {
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.80-$page.png',
+          'docs/messenger-0.66.81-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

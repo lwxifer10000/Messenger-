@@ -668,7 +668,11 @@ mixin _Msgs on _Base {
       if (!reachable()) return;
       if (!radio && !_direct(id) && !_canRelay(m)) continue;
       if (!await db.isQueued(m.id)) continue;
-      if (!radio && mobile.pending(m, id) && !_direct(id)) continue;
+      if (!radio && mobile.pending(m, id)) {
+        if (!_direct(id)) continue;
+        mobile._probeLocal(id, m);
+        if (!mobile.offline) continue;
+      }
       while (q.sending.containsKey(m.id)) {
         await q.sending[m.id];
       }

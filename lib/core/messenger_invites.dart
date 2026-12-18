@@ -8,6 +8,22 @@ extension _RemotePairing on MobileFallback {
   bool _joining(String id) => _invites.values.any((v) => v['peer'] == id);
   String _hashJoin(String frame) => b64url(c.sha256.convert(utf8(frame)).bytes);
 
+  Iterable<int> get _unusedInvites => _invites.keys.where((conn) {
+    final row = _invites[conn]!;
+    return row['peer'] == null &&
+        !_accepting.contains(conn) &&
+        row['expires'] > now();
+  });
+
+  // Drop the local authorization, even while offline. A late SimpleX packet
+  // cannot install a route without this ticket. Existing routes are separate.
+  Future<void> _revokeInvites(String? ticket) async {
+    final unused = _unusedInvites
+        .where((conn) => ticket == null || _invites[conn]!['ticket'] == ticket)
+        .toList();
+    await Future.wait(unused.map(_discardInvite));
+  }
+
   Future<void> _recordInvite(int conn, Map<String, dynamic> row) async {
     await _core.db.put('kv', '$_inviteRoot/$conn', row);
     if (!enabled || _closed) {
@@ -15,12 +31,14 @@ extension _RemotePairing on MobileFallback {
       throw RipploError('invite_network');
     }
     _invites[conn] = row;
+    _core.state.touch();
     _lastSync = 0;
   }
 
   Future<void> _discardInvite(int conn) async {
     final removed = _invites.remove(conn);
-    if (removed?['peer'] != null) _core.state.touch();
+    if (removed != null) _core.state.touch();
+    _joinDelay.remove(conn);
     _retryJoin.remove(conn);
     await _core.db.del('kv', '$_inviteRoot/$conn');
   }
@@ -229,9 +247,11 @@ extension _RemotePairing on MobileFallback {
           if (!active() || !_busy.add(card.id)) {
             throw StateError('pairing busy');
           }
+          _accepting.add(conn);
           try {
-            await _completeInvite(engine, peer, row, card, frame, active);
+            await _completeInvite(peer, row, card, frame, active);
           } finally {
+            _accepting.remove(conn);
             _busy.remove(card.id);
           }
           break;
@@ -246,8 +266,14 @@ extension _RemotePairing on MobileFallback {
             active() &&
             _known(row['peer']) &&
             (_retryJoin[conn] ?? 0) <= now()) {
-          _retryJoin[conn] = now() + 10000;
-          await engine.send(peer.id, row['frame']);
+          // SMP queues an accepted request while the inviter is away.
+          // Back off duplicates, but allow a quicker retry on reconnect.
+          final delay = _joinDelay[conn] ?? 10000;
+          _retryJoin[conn] = now() + delay;
+          _joinDelay[conn] = (delay * 3).clamp(10000, 900000);
+          await engine
+              .send(peer.id, row['frame'])
+              .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
         }
       } catch (_) {
         // A temporary failure on one invitation must not block other chats.
@@ -256,8 +282,25 @@ extension _RemotePairing on MobileFallback {
     }
   }
 
-  Future<void> _completeInvite(
+  Future<void> _sendConfirmation(
     SimplexChat engine,
+    SxContact peer,
+    Map row,
+  ) async {
+    if (row['until'] <= now()) return;
+    try {
+      await engine
+          .send(peer.id, row['reply'] as String)
+          .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
+      row.remove('replyPending');
+      row['confirmedAt'] = now();
+      _retryReply.remove(peer.connection);
+    } on Exception {
+      _retryReply[peer.connection] = now() + 5000;
+    }
+  }
+
+  Future<void> _completeInvite(
     SxContact peer,
     Map row,
     ParsedCard card,
@@ -293,15 +336,15 @@ extension _RemotePairing on MobileFallback {
         'reply': reply,
         'until': row['expires'],
         'requestHash': _hashJoin(frame),
-        'confirmedAt': now(),
+        'replyPending': true,
       },
     });
-    if (!active() || !_known(id)) return;
+    if (!active() || !_known(id)) {
+      _loaded.remove(id);
+      return;
+    }
     _slots[id] = conn;
     _loaded.add(id);
     await _discardInvite(conn);
-    if (reply != null && _allowed && _known(id)) {
-      await engine.send(peer.id, reply);
-    }
   }
 }

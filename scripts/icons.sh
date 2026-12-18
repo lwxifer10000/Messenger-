@@ -2,7 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 RES=android/app/src/main/res
-render() { rsvg-convert -w "$2" -h "$2" "$1" -o "$3"; }
+render() {
+  if command -v rsvg-convert >/dev/null; then
+    rsvg-convert -w "$2" -h "$2" "$1" -o "$3"
+  else
+    inkscape "$1" --export-width="$2" --export-height="$2" --export-filename="$3"
+  fi
+}
+
+render public/icon.svg 512 public/icon_android.png
 
 for spec in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
   IFS=: read -r d s a <<<"$spec"

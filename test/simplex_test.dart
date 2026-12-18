@@ -32,6 +32,9 @@ class Mailbox implements SimplexChat {
   final networks = <String>[];
   final submissions = <int, String>{};
   bool failUpload = false;
+  final joins = <int>[];
+  int rejectConfirmations = 0;
+  int confirmationAttempts = 0;
   bool stalled = false, reject = false, hold = false, slow = false;
   int reconnects = 0;
   int stopDelay = 0;
@@ -105,6 +108,13 @@ class Mailbox implements SimplexChat {
   Future<int> send(int id, String text) async {
     if (!running || id != 3 || !RegExp(r'^(M1|J1|A1)\.').hasMatch(text)) {
       throw StateError('bad packet');
+    }
+    if (text.startsWith('J1.')) joins.add(clock.now());
+    if (text.startsWith('A1.')) {
+      confirmationAttempts++;
+      if (confirmationAttempts <= rejectConfirmations) {
+        throw const SxException('sxRequestFailed');
+      }
     }
     if (slow) await pause(1200);
     if (reject) throw const SxException('sxRequestFailed');
@@ -265,8 +275,19 @@ Future<void> remotePair(SimplexChat one, SimplexChat two) async {
   expect(()=>parseRemoteInvite(url.substring(0,url.length-2)),throwsA(isA<RipploError>()));
   await expectLater(a.core.addContactFromLink(url),throwsA(isA<RipploError>()));
   expect(b.state.contacts,isEmpty);
-  await b.core.addContactFromLink('Messenger\\n$url');
+  path(a,'none',3);
+  await waitFor(()=>a.core.internet.path.name=='none' && !one.running);
+  await b.core.addContactFromLink('Messenger\n$url');
+  expect(b.core.mobile.joining(a.id),isTrue);
+  final queued=await b.core.sendText(a.id,'Scris înainte de asociere');
+  expect(queued.status,isNot('delivered'));
+  expect(a.core.contactOf(b.id),isNull);
+  path(a,'wifi',4);
   await waitFor(()=>a.core.mobile.available(b.id) && b.core.mobile.available(a.id),24000);
+  await waitFor(()=>queued.status=='delivered',14000);
+  expect(a.state.msgs(b.id)!.where((m)=>m.text==queued.text),hasLength(1));
+  expect(a.core.mobile.pendingInvites,0);
+  await a.core.mobile.revokeInvites();
   for(final (u,other) in [(b,a),(a,b)]) {
     expect(u.state.neighbors,isEmpty);
     expect(u.core.contactOf(other.id)!.verification,'none');
@@ -470,6 +491,56 @@ void main() {
     b.other=a;
     await remotePair(a,b);
   });
+  Future<(User, User)> invited(Mailbox one, Mailbox two) async {
+    one.other=two;
+    two.other=one;
+    final a=await phone('Ana',one),b=await phone('Mara',two);
+    a.mesh.offline=b.mesh.offline=true;
+    for(final user in [a,b]) {
+      await user.core.mobile.enable(localPolicy,invitation:true);
+    }
+    return (a,b);
+  }
+
+  test('a failed confirmation retries without a new join request', () async {
+    final one=Mailbox()..rejectConfirmations=1, two=Mailbox();
+    final (a,b)=await invited(one,two);
+    await b.core.addContactFromLink(await a.core.mobile.createInvite());
+    await waitFor(()=>one.confirmationAttempts==1);
+    expect(a.core.mobile.failed,isFalse);
+    expect(b.core.mobile.joining(a.id),isTrue);
+    await waitFor(()=>b.core.mobile.available(a.id),8500);
+    expect(one.confirmationAttempts,2);
+    expect(two.joins,hasLength(1),reason:two.networks.toString());
+    expect(b.core.mobile.joining(a.id),isFalse);
+    final row=await a.core.db.get('kv','smpFallback/${a.id}/${b.id}');
+    expect((row as Map)['replyPending'],isNull);
+  });
+
+  test('revocation while offline rejects even a valid queued join', () async {
+    final one=Mailbox(),two=Mailbox();
+    final (a,b)=await invited(one,two);
+    final url=await a.core.mobile.createInvite();
+    expect(a.core.mobile.pendingInvites,1);
+    path(a,'none',2);
+    await waitFor(()=>!one.running);
+    await b.core.addContactFromLink(url);
+    await waitFor(()=>one.frames.isNotEmpty);
+    expect(b.core.mobile.pendingInvites,0);
+    await b.core.mobile.revokeInvites();
+    expect(b.core.mobile.joining(a.id),isTrue);
+    await a.core.mobile.revokeInvites(ticket:'other');
+    expect(a.core.mobile.pendingInvites,1);
+    await a.core.mobile.revokeInvites();
+    expect(a.core.mobile.pendingInvites,0);
+    expect(await a.core.db.keysByPrefix('kv','smpFallback/${a.id}/invites'),isEmpty);
+    path(a,'wifi',3);
+    await waitFor(()=>one.running);
+    await pause(600);
+    expect(a.core.contactOf(b.id),isNull);
+    expect(one.confirmationAttempts,0);
+  });
+
   test('an invitation survives restart and does not trust a forged handshake', () async {
     final raw=MemoryRawStore(), mesh=StableMesh();
     final a=Mailbox(),b=Mailbox();
@@ -926,6 +997,33 @@ void main() {
           b.core.mobile.available(a.id),
     );
     return (a, b);
+  }
+
+  for (final saved in [true,false]) {
+    test('direct receipt requires a saved SMP message (saved=$saved)', () async {
+      final x=Mailbox(),y=Mailbox();
+      final (a,b)=await cellular(x,y);
+      x.hold=!saved;
+      y.hold=true;
+      final m=await a.core.sendText(b.id,'confirmare prin Wi-Fi');
+      await waitFor(()=>m.relaySubmitted);
+      if (saved) await waitFor(()=>y.submissions.isNotEmpty);
+      expect(m.status,isNot('delivered'));
+      a.mesh.offline=b.mesh.offline=false;
+      connect(a.mesh,b.mesh);
+      await waitFor(()=>a.state.neighbors.isNotEmpty && b.state.neighbors.isNotEmpty);
+      if (saved) {
+        await waitFor(()=>m.status=='delivered',6500);
+        expect(m['deliveryRoute'],'smp');
+        expect(b.state.msgs(a.id)!.where((e)=>e.text==m.text),hasLength(1));
+        expect(m['smpAt'],isNull);
+      } else {
+        await pause(2500);
+        expect(m.status,isNot('delivered'));
+        expect(m.relaySubmitted,isTrue);
+      }
+      expect(x.submissions,hasLength(1));
+    });
   }
 
   test(

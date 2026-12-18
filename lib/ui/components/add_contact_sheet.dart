@@ -29,6 +29,7 @@ class AddContactSheet extends StatefulWidget {
     this.state,
     this.onOpenContact,
     this.inviteLink,
+    this.pending,
     this.scanner = _defaultScanner,
   });
 
@@ -36,6 +37,7 @@ class AddContactSheet extends StatefulWidget {
   final ValueChanged<String>? onOpenContact;
   final String Function()? inviteLink;
   final ScannerBuilder scanner;
+  final ({int Function() count, Future<void> Function() revoke})? pending;
 
   @override
   State<AddContactSheet> createState() => _AddContactSheetState();
@@ -104,6 +106,7 @@ class _AddContactSheetState extends State<AddContactSheet> {
     _timer?.cancel();
     _timer = null;
     _busy = false;
+    _confirmRevoke = false;
     _progress = '';
     _assembler = createAssembler();
     if (ui.add == null || _tab != 'code') return;
@@ -172,6 +175,26 @@ class _AddContactSheetState extends State<AddContactSheet> {
   }
 
   bool _sharing = false;
+  bool _confirmRevoke = false;
+  int get _unused =>
+      widget.pending?.count() ??
+      (widget.state == null ? api.core.mobile.pendingInvites : 0);
+
+  Future<void> _revoke() async {
+    if (_sharing || !_confirmRevoke) return;
+    setState(() {
+      _confirmRevoke = false;
+      _sharing = true;
+    });
+    try {
+      await (widget.pending?.revoke() ?? api.core.mobile.revokeInvites());
+    } catch (_) {
+      if (mounted) toast(t('msgActionError'));
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
   Future<bool> _ensureRelay() async {
     final relay = api.core.mobile;
     if (!relay.supported ||
@@ -200,8 +223,14 @@ class _AddContactSheetState extends State<AddContactSheet> {
             '${t('inviteShareText')}\n${shareInviteLink(widget.inviteLink?.call() ?? api.myInviteLink())}';
       } else {
         if (!await _ensureRelay()) return;
-        final url = await api.core.mobile.createInvite();
-        if (!mounted || !identical(_seen, ui.add)) return;
+        final relay = api.core.mobile;
+        final url = await relay.createInvite();
+        if (!mounted || !identical(_seen, ui.add)) {
+          await relay.revokeInvites(ticket: parseRemoteInvite(url)!.ticket);
+          return;
+        }
+        // Once Android displays the share sheet, a dismissal can also
+        // mean the user copied the link. Keep it until explicit revocation.
         text = '${t('inviteShareText')}\n$url';
       }
       final result = await SharePlus.instance.share(
@@ -229,6 +258,38 @@ class _AddContactSheetState extends State<AddContactSheet> {
   Widget _codeTab(BuildContext context) {
     final c = context.rc;
     final profile = _state.profile;
+    final unused = _verify ? 0 : _unused;
+    if (_confirmRevoke && unused > 0) {
+      return Column(
+        children: [
+          RCard(
+            children: [
+              REntry(
+                LucideIcons.shieldAlert,
+                t('inviteRevokeTitle'),
+                subtitle: RHint(t('inviteRevokeHint')),
+                iconColor: c.warn,
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          RSheetActions(
+            children: [
+              RBtn(
+                kind: RBtnKind.ghost,
+                text: t('cancel'),
+                onTap: () => setState(() => _confirmRevoke = false),
+              ),
+              RBtn(
+                kind: RBtnKind.danger,
+                text: t('inviteRevoke'),
+                onTap: _revoke,
+              ),
+            ],
+          ),
+        ],
+      );
+    }
     return Column(
       children: [
         RCard(
@@ -318,6 +379,16 @@ class _AddContactSheetState extends State<AddContactSheet> {
         const SizedBox(height: 10),
         RCard(
           children: [
+            if (unused > 0)
+              REntry(
+                LucideIcons.shieldCheck,
+                t('inviteUnused', {'n': unused}),
+                subtitle: RHint(t('inviteManage')),
+                opens: true,
+                onTap: _sharing
+                    ? null
+                    : () => setState(() => _confirmRevoke = true),
+              ),
             REntry(
               LucideIcons.users,
               t('inviteLocal'),

@@ -3,15 +3,18 @@ part of 'conversation_view.dart';
 extension _MessageActions on ChatViewState {
   // A reaction is a durable reply. Collapse changes by original author and
   // sequence, regardless of which relay delivered the update first.
+  bool _isReaction(Msg m) => m['reaction'] is int && m.re?['mid'] is String;
+
   List<Msg> _visibleMessages() {
     _reactions.clear();
     final list = <Msg>[];
     for (final m in msgs) {
-      final target = m.re?['mid'], seq = m['reaction'];
-      if (seq is! int || target is! String || m.waiting) {
+      if (!_isReaction(m)) {
         list.add(m);
         continue;
       }
+      final target = m.re!['mid'] as String;
+      final seq = m['reaction'] as int;
       final group = _reactions.putIfAbsent(target, () => {});
       final old = group[m.from]?['reaction'];
       if (old is! int || old < seq) group[m.from] = m;
@@ -109,7 +112,9 @@ extension _MessageActions on ChatViewState {
         counts.update(entry.text!, (n) => n + 1, ifAbsent: () => 1);
       }
     }
-    if (counts.isEmpty) return const SizedBox.shrink();
+    final own = items['me'];
+    final pending = own != null && own.waiting;
+    if (counts.isEmpty && !pending) return const SizedBox.shrink();
     return GestureDetector(
       onTap: () => _showActions(m),
       child: Container(
@@ -124,11 +129,49 @@ extension _MessageActions on ChatViewState {
           ),
           borderRadius: BorderRadius.circular(15),
         ),
-        child: Text(
-          counts.entries
-              .map((e) => e.value == 1 ? e.key : '${e.key} ${e.value}')
-              .join('  '),
-          style: rs(context, RipploText.rowHint),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (counts.isNotEmpty)
+              Flexible(
+                child: Text(
+                  counts.entries
+                      .map((e) => e.value == 1 ? e.key : '${e.key} ${e.value}')
+                      .join('  '),
+                  style: rs(context, RipploText.rowHint),
+                ),
+              ),
+            if (pending) ...[
+              if (counts.isNotEmpty) const SizedBox(width: 6),
+              if (own.awaitingRelay)
+                Semantics(
+                  label: statusLabel(own),
+                  child: Lucide(
+                    LucideIcons.historyClock,
+                    size: 16,
+                    color: c.text2,
+                  ),
+                )
+              else
+                Pressable(
+                  label: '${statusLabel(own)} · ${t('retry')}',
+                  onTap: () {
+                    if (widget.live) fire(api.retry(own.id));
+                  },
+                  builder: (context, pressed) => Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 6,
+                      horizontal: 4,
+                    ),
+                    child: Lucide(
+                      LucideIcons.refreshCw,
+                      size: 18,
+                      color: c.actionText,
+                    ),
+                  ),
+                ),
+            ],
+          ],
         ),
       ),
     );

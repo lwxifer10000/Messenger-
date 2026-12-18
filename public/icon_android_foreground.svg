@@ -1,1 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b8cff"/><stop offset="1" stop-color="#14b8a6"/></linearGradient></defs><g transform="translate(512 494) scale(.62) translate(-512 -494)"><path d="M512 232c-170 0-300 112-300 262 0 78 36 148 96 196l-26 110 128-62c32 9 66 14 102 14 170 0 300-112 300-258S682 232 512 232z" fill="#fff"/><circle cx="512" cy="494" r="42" fill="url(#g)"/><circle cx="512" cy="494" r="108" fill="none" stroke="url(#g)" stroke-width="36" opacity=".85"/><circle cx="512" cy="494" r="178" fill="none" stroke="url(#g)" stroke-width="36" opacity=".55"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="432" height="432">
+  <defs>
+    <linearGradient id="porcelain" x1=".26" y1=".1" x2=".76" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".53" stop-color="#f8fcff"/>
+      <stop offset="1" stop-color="#d5faff"/>
+    </linearGradient>
+    <linearGradient id="pulse" gradientUnits="userSpaceOnUse" x1="42" y1="41" x2="66" y2="64">
+      <stop stop-color="#3644da"/>
+      <stop offset=".48" stop-color="#1176e7"/>
+      <stop offset="1" stop-color="#00b6c1"/>
+    </linearGradient>
+    <linearGradient id="beacon" x1="0" y1="0" x2=".75" y2="1">
+      <stop stop-color="#16e7ba"/>
+      <stop offset="1" stop-color="#00b1c9"/>
+    </linearGradient>
+    <filter id="depth" x="-.4" y="-.4" width="1.8" height="1.8">
+      <feGaussianBlur stdDeviation="2.1"/>
+    </filter>
+    <path id="bubble" d="M54 28.5C69.8 28.5 81 38.85 81 52S69.8 75.5 54 75.5C50.6 75.5 47.4 75 44.6 74.1C41.3 76.55 36.9 78.1 32.2 78.5C30.93 78.6 30.29 77.3 31.03 76.27C33.1 73.4 34.18 70.7 34.4 67.8C29.7 63.55 27 58.2 27 52C27 38.85 38.2 28.5 54 28.5Z"/>
+  </defs>
+  <g xmlns:xlink="http://www.w3.org/1999/xlink">
+    <use xlink:href="#bubble" transform="translate(0 2.4)" fill="#062779" opacity=".39" filter="url(#depth)"/>
+    <use xlink:href="#bubble" transform="translate(0 .75)" fill="#a2e3ff"/>
+    <use xlink:href="#bubble" fill="url(#porcelain)"/>
+  </g>
+  <path d="M55.2 37.2A14.9 14.9 0 1 0 68.8 50.8" stroke="url(#pulse)" stroke-width="4.65" stroke-linecap="round" fill="none"/>
+  <circle cx="54" cy="52" r="7.5" fill="url(#pulse)"/>
+  <circle cx="64.55" cy="41.45" r="4.1" fill="url(#beacon)"/>
+</svg>

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/ui/components/add_contact_sheet.dart';
+import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/views/contact_profile_view.dart';
 
 import '../support/fixtures.dart';
@@ -13,6 +14,52 @@ void main() {
     await setUpGoldens();
     await loadMonoFont();
   });
+  testWidgets('unused invitations require explicit revocation', (tester) async {
+    final s = scene('addcontact-code');
+    int pending = 2;
+    await pumpScreen(
+      tester,
+      Stack(
+        fit: StackFit.expand,
+        children: [
+          chatsScreen(s),
+          AddContactSheet(
+            state: s.state,
+            inviteLink: () => fixtureMyLink,
+            pending: (
+              count: () => pending,
+              revoke: () async {
+                pending = 0;
+              },
+            ),
+          ),
+        ],
+      ),
+      theme: Brightness.dark,
+      scene: s,
+    );
+    Future<void> tap(String label) async {
+      final control = find.descendant(
+        of: find.byType(AddContactSheet),
+        matching: find.text(t(label)),
+      );
+      await tester.ensureVisible(control);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(control);
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+
+    await tap('inviteManage');
+    await tap('cancel');
+    expect(pending, 2);
+    await tap('inviteManage');
+    await tap('inviteRevoke');
+    expect(pending, 0);
+    expect(find.text(t('inviteManage')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final name in const [
     'addcontact-code',
     'addcontact-scan',

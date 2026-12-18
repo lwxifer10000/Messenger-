@@ -336,7 +336,7 @@ class ChatViewState extends State<ChatView> {
     final results = query.isEmpty ? const <Msg>[] : msgs.reversed
         .where(
           (m) =>
-              !m.unsent &&
+              !m.unsent && !_isReaction(m) &&
               m.text != null &&
               meshPixels(m.text) == null &&
               m.text!.toLowerCase().contains(query),
@@ -388,6 +388,9 @@ class ChatViewState extends State<ChatView> {
   }
 
   void showTool(String? value) {
+    if (!const {'message','reactionPicker','messageInfo','deleteMessage','forward'}.contains(value)) {
+      _actionMessage = null;
+    }
     if (value == 'search') query = '';
     if (value == 'shared') sharedLimit = 30;
     if (value != 'xftpConfirm') _cancelXftp();
@@ -1276,9 +1279,10 @@ class ChatViewState extends State<ChatView> {
   void jump(Object? mid) {
     final cx = keys['$mid']?.currentContext;
     if (cx == null) {
-      final index = msgs.indexWhere((m) => m.id == mid);
-      if (index >= 0 && index < msgs.length - historyLimit) {
-        setState(() => historyLimit = msgs.length - index);
+      final visible = msgs.where((m) => !_isReaction(m)).toList();
+      final index = visible.indexWhere((m) => m.id == mid);
+      if (index >= 0 && index < visible.length - historyLimit) {
+        setState(() => historyLimit = visible.length - index);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) jump(mid);
         });

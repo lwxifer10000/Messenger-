@@ -923,6 +923,13 @@ abstract class _Base {
       await persistContact(peer);
     }
     state.chats = [for (final (_, v) in await db.all('chats')) v];
+    // Remove only the obsolete per-chat label, preserving archive and pin state.
+    for (final chat in state.chats) {
+      if (chat.containsKey('folder')) {
+        chat.remove('folder');
+        await persistChat(chat);
+      }
+    }
     await _retireCarrierCopies();
     state.chats.sort((a, b) => b.lastTs.compareTo(a.lastTs));
     // Independent reads can overlap Android channel round trips and vault

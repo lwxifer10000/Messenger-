@@ -62,6 +62,19 @@ mixin _Contacts on _Base {
       if (!fromLora && contactOf(f)?.ik == b64(r.ik)) await _acceptReads(f, m!['ids']);
       return;
     }
+    if (m?['t']=='smpLocalCheck' || m?['t']=='smpLocalSaved') {
+      final mid=m!['id'];
+      if (fromLora || internet.radioOnly || !_msgWireId(mid) ||
+          contactOf(f)?.ik!=b64(r.ik) || !mobile._known(f)) {
+        return;
+      }
+      if (m['t']=='smpLocalCheck') {
+        fire(mobile._localReceipt(f,mid as String,check:false));
+      } else {
+        await mobile._acceptLocalReceipt(f,mid as String);
+      }
+      return;
+    }
     if (m?['t'] == 'smpRoute') {
       final peer=contactOf(f);
       if (mobile.enabled && peer?.ik==b64(r.ik)) fire(mobile._pair(f,m!));

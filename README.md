@@ -1,16 +1,34 @@
-# Messenger 0.66.80
+# Messenger 0.66.81
+
+<img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.80) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.81) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.80/Messenger-v0.66.80-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.80.md) · [Verificări și limite](AUDIT-0.66.80.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.81/Messenger-v0.66.81-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.81.md) · [Verificări și limite](AUDIT-0.66.81.md)
+
+## Ce se schimbă în 0.66.81
+
+- Meniul conversațiilor rămâne cu șase acțiuni. Am eliminat folderele și filtrele lor. Conversațiile își păstrează istoricul, fixarea și starea de arhivare.
+- Noua pictogramă Android păstrează bula albă pe fundal albastru-turcoaz. În **Setări → Aspect** găsești 20 de accente distincte și selectorul personalizat. Dacă nuanța ta a ieșit din paletă, rămâne salvată drept culoare personalizată.
+- Reacțiile trimise offline rămân lângă mesajul inițial. La retragerea unei reacții, simbolul de ștergere nu mai apare într-o bulă de mesaj.
+- În **Adaugă un contact → Codul meu → Linkuri nefolosite**, poți revoca toate invitațiile SimpleX nefolosite. Revocarea se aplică local, inclusiv offline. Linkurile deja trimise rămân vizibile la destinatari, dar acest telefon va refuza cererile noi care le folosesc. Asocierile deja acceptate rămân active.
+- Dacă trimiți primul mesaj înainte să se termine asocierea, Messenger îl păstrează în coadă. La revenirea conexiunii reia automat confirmarea. Dacă invitația expiră sau e revocată, asocierea nu se poate încheia prin acel link.
+
+## Ce înseamnă o singură bifă
+
+„Preluat de releu · se așteaptă livrarea” înseamnă că SimpleX a primit mesajul criptat. Telefonul destinatarului poate fi offline sau confirmarea se poate întoarce cu întârziere. Denumirea rețelei de sus indică legătura disponibilă acum. Pentru contactele asociate, Messenger încearcă mai întâi SimpleX.
+
+Cu 0.66.81 pe ambele telefoane, Messenger poate cere și printr-o conexiune locală directă confirmarea unui mesaj text acceptat de releu. Cererea criptată conține identificatorul mesajului. Destinatarul confirmă numai după ce verifică mesajul salvat. Nu trebuie să deschidă conversația. Dacă unul dintre telefoane are o versiune veche, confirmările prin SimpleX funcționează în continuare.
+
+[Pictogramă](public/icon_android.png) · [Revocare](docs/messenger-0.66.81-revoke.png) · [Meniu conversații](docs/messenger-0.66.81-chatMenu.png) · [Paletă](docs/messenger-0.66.81-appearance.png)
 
 ## Cum adaugi un prieten prin SimpleX
 
-1. Actualizați ambele telefoane la **0.66.80**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
+1. Actualizați ambele telefoane la **0.66.81**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
 2. În **Conversații**, apasă pictograma QR și alege **Codul meu → Invită un prieten**. La prima folosire, citește condițiile furnizorilor SimpleX și confirmă dacă ești de acord.
 3. Trimite **în privat** mesajul complet. Invitația este pentru o singură persoană și expiră în 48 de ore. Oricine primește linkul îl poate folosi primul.
 4. Pe celălalt telefon deschide invitația în Messenger sau copiază tot mesajul în **Adaugă un contact → Lipește linkul**. Verifică numele și identificatorul, apoi apasă **Adaugă** și confirmă folosirea SimpleX dacă apare solicitarea.
@@ -22,15 +40,15 @@ Generează o invitație nouă pentru fiecare persoană. Codurile din versiunile 
 
 - **Pe un mesaj** poți reacționa rapid, alege alte emoji, răspunde, copia text, redirecționa, selecta mai multe mesaje, consulta detaliile, fixa sau șterge. Apasă din nou aceeași reacție pentru a o retrage. Fixarea este locală. Clienții mai vechi pot afișa reacțiile ca răspunsuri cu emoji.
 - **Șterge pentru mine** elimină mesajul de pe dispozitiv. Pentru propriile mesaje există separat opțiunea **Retrage**. Redirecționarea este disponibilă pentru text și atașamentele mici stocate în conversație. Transferurile externe sau fișierele indisponibile nu pot fi redirecționate direct.
-- **Pe o conversație** poți marca drept citit sau necitit, fixa, opri notificările, selecta mai multe conversații, organiza în dosare, arhiva sau șterge. Un marcaj manual de necitit nu anulează confirmările deja trimise. Dosarele și conversațiile fixate se păstrează pe acest dispozitiv.
+- **Pe o conversație** poți marca drept citit sau necitit, fixa, opri notificările, selecta mai multe conversații, arhiva sau șterge. Un marcaj manual de necitit nu anulează confirmările deja trimise. Dosarele și conversațiile fixate se păstrează pe acest dispozitiv.
 
 ## Aspect și setări
 
 Sunt disponibile **20 de culori de accent** și un selector personalizat. Dimensiunea textului urmează Android. Pictogramele, chenarele și comenzile din setări au fost actualizate, inclusiv istoricul radio, starea conexiunii, alertele Meshtastic și harta offline. Lista dispozitivelor conectate se găsește în **Setări → Rețea → Diagnosticare conexiuni**.
 
-[Invitație](docs/messenger-0.66.80-invite.png) · [Lipește linkul](docs/messenger-0.66.80-paste.png) · [Mesaj](docs/messenger-0.66.80-actions.png) · [Conversații](docs/messenger-0.66.80-chatMenu.png) · [Culori](docs/messenger-0.66.80-appearance.png) · [Rețea](docs/messenger-0.66.80-network.png)
+[Invitație](docs/messenger-0.66.81-invite.png) · [Lipește linkul](docs/messenger-0.66.81-paste.png) · [Mesaj](docs/messenger-0.66.81-actions.png) · [Conversații](docs/messenger-0.66.81-chatMenu.png) · [Culori](docs/messenger-0.66.81-appearance.png) · [Rețea](docs/messenger-0.66.81-network.png)
 
-[Conexiune radio](docs/messenger-0.66.80-radioHealth.png) · [Alerte](docs/messenger-0.66.80-raTitle.png) · [Istoric](docs/messenger-0.66.80-archiveTitle.png) · [Hartă](docs/messenger-0.66.80-atlasTitle.png)
+[Conexiune radio](docs/messenger-0.66.81-radioHealth.png) · [Alerte](docs/messenger-0.66.81-raTitle.png) · [Istoric](docs/messenger-0.66.81-archiveTitle.png) · [Hartă](docs/messenger-0.66.81-atlasTitle.png)
 
 Capturile sunt randări ale interfeței Flutter în română, cu profiluri fictive.
 
@@ -137,7 +155,7 @@ Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează r
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.80.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.81.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -443,7 +461,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pachetul 0.66.80 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetul 0.66.81 combină codul Flutter compilat local pentru ARM64 și pictogramele noi și codul Android neschimbat din 0.66.80, cu bibliotecile native și celelalte resurse din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

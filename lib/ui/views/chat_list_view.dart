@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import '../../crypto/contact_card_codec.dart' show cleanName;
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
@@ -79,18 +78,8 @@ class _ChatsViewState extends State<ChatsView> {
   String _q = '';
   bool _archive = false;
   final _selection = <String>{};
-  String? _folder;
   String? _focusedChat;
   bool get _live => widget.state == null || identical(_state, api.state);
-
-  List<String> get _folders =>
-      _state.chats
-          .map((c) => c['folder'])
-          .whereType<String>()
-          .where((text) => text.isNotEmpty)
-          .toSet()
-          .toList()
-        ..sort();
 
   void _select(Chat c) => setState(() {
     if (!_selection.remove(c.id)) _selection.add(c.id);
@@ -119,7 +108,6 @@ class _ChatsViewState extends State<ChatsView> {
     } catch (_) {
       toast(t('msgActionError'));
     }
-    if (mounted && !_folders.contains(_folder)) setState(() => _folder = null);
   }
 
   void _delete(List<Chat> chats) {
@@ -148,61 +136,8 @@ class _ChatsViewState extends State<ChatsView> {
         } catch (_) {
           toast(t('msgActionError'));
         }
-        if (mounted && !_folders.contains(_folder)) {
-          setState(() => _folder = null);
-        }
       },
     );
-  }
-
-  Future<void> _chooseFolder(List<Chat> chats) async {
-    String draft = '';
-    final name = await showGeneralDialog<String>(
-      context: context,
-      transitionDuration: Duration.zero,
-      pageBuilder: (ctx, _, _) => StatefulBuilder(
-        builder: (ctx, edit) => RSheet(
-          label: t('chatFolder'),
-          onDismiss: () => Navigator.pop(ctx),
-          children: [
-            RActionHeader(
-              t('chatFolder'),
-              () => Navigator.pop(ctx),
-              t('cancel'),
-            ),
-            if (_folders.isNotEmpty)
-              RCard(
-                children: [
-                  for (final folder in _folders)
-                    REntry(
-                      LucideIcons.folder,
-                      folder,
-                      onTap: () => Navigator.pop(ctx, folder),
-                    ),
-                  if (chats.any((c) => c['folder'] != null))
-                    REntry(
-                      LucideIcons.x,
-                      t('chatFolderRemove'),
-                      onTap: () => Navigator.pop(ctx, ''),
-                    ),
-                ],
-              ),
-            RField(
-              label: t('chatFolderName'),
-              hint: t('chatFolderName'),
-              maxLength: 40,
-              onChanged: (v) => edit(() => draft = cleanName(v)),
-            ),
-            const SizedBox(height: 10),
-            RBtn(
-              text: t('add'),
-              onTap: draft.isEmpty ? null : () => Navigator.pop(ctx, draft),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (name != null) await _apply(chats, 'folder', name.isEmpty ? null : name);
   }
 
   Future<void> _menu(Chat c, Offset position) async {
@@ -221,7 +156,6 @@ class _ChatsViewState extends State<ChatsView> {
       (LucideIcons.pushPin, pinned ? 'msgUnpin' : 'msgPin', 'pin'),
       (LucideIcons.quietMoon, muted ? 'chatUnmute' : 'chatMute', 'mute'),
       (LucideIcons.selected, 'msgSelect', 'select'),
-      (LucideIcons.folder, 'chatFolder', 'folder'),
       (
         LucideIcons.archiveBox,
         archived ? 'restoreChat' : 'chatArchive',
@@ -342,8 +276,6 @@ class _ChatsViewState extends State<ChatsView> {
         await _apply([c], 'alerts', muted ? null : 'off');
       case 'select':
         _select(c);
-      case 'folder':
-        await _chooseFolder([c]);
       case 'archive':
         await _apply([c], 'archived', archived ? null : true);
       case 'delete':
@@ -364,11 +296,6 @@ class _ChatsViewState extends State<ChatsView> {
         ),
         Expanded(child: RLabel('${chosen.length}')),
         RIconBtn(
-          icon: LucideIcons.folder,
-          label: t('chatFolder'),
-          onTap: () => _chooseFolder(chosen),
-        ),
-        RIconBtn(
           icon: LucideIcons.archiveBox,
           label: t(_archive ? 'restoreChat' : 'chatArchive'),
           onTap: () => _apply(chosen, 'archived', _archive ? null : true),
@@ -382,24 +309,6 @@ class _ChatsViewState extends State<ChatsView> {
     );
   }
 
-  Widget _filterBar() => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: Row(
-      children: [
-        for (final folder in [null, ..._folders])
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: RBtn(
-              kind: _folder == folder ? RBtnKind.primary : RBtnKind.ghost,
-              sm: true,
-              text: folder ?? t('chatAll'),
-              onTap: () => setState(() => _folder = folder),
-            ),
-          ),
-      ],
-    ),
-  );
-
   RipploState get _state => widget.state ?? api.state;
 
   void _add() => (widget.onAddContact ?? () => ui.add = const AddRequest())();
@@ -410,14 +319,11 @@ class _ChatsViewState extends State<ChatsView> {
     builder: (context, _) {
       final s = _state;
       final q = _q.toLowerCase();
-      final folders = _folders;
-      final folder = folders.contains(_folder) ? _folder : null;
       final list = [
         for (final pinned in [true, false])
           for (final c in s.chats)
             if ((c['pinned'] == true) == pinned &&
                 (c['archived'] == true) == _archive &&
-                (folder == null || c['folder'] == folder) &&
                 c.name.toLowerCase().contains(q))
               c,
       ];
@@ -436,7 +342,7 @@ class _ChatsViewState extends State<ChatsView> {
           (mq.padding.bottom + kPageBottomReserve);
       final split = list.any((c) => c['pinned'] == true);
       return PopScope(
-        canPop: _selection.isEmpty && !_archive && folder == null,
+        canPop: _selection.isEmpty && !_archive,
         onPopInvokedWithResult: (popped, _) {
           if (popped) return;
           setState(() {
@@ -444,8 +350,6 @@ class _ChatsViewState extends State<ChatsView> {
               _selection.clear();
             } else if (_archive) {
               _archive = false;
-            } else {
-              _folder = null;
             }
           });
         },
@@ -485,12 +389,7 @@ class _ChatsViewState extends State<ChatsView> {
                 label: t('search'),
                 onChanged: (v) => setState(() => _q = v),
               ),
-            if (folders.isNotEmpty && _selection.isEmpty) _filterBar(),
-            if (!_archive &&
-                folder == null &&
-                _selection.isEmpty &&
-                q.isEmpty &&
-                queued > 0)
+            if (!_archive && _selection.isEmpty && q.isEmpty && queued > 0)
               RListRow(
                 onTap: () => showGeneralDialog<void>(
                   context: context,
@@ -509,7 +408,6 @@ class _ChatsViewState extends State<ChatsView> {
               ),
             if (!_archive &&
                 _selection.isEmpty &&
-                folder == null &&
                 q.isEmpty &&
                 widget.radioShortcut != null)
               widget.radioShortcut!,
@@ -520,13 +418,9 @@ class _ChatsViewState extends State<ChatsView> {
                 kind: RBtnKind.ghost,
                 onTap: () => setState(() {
                   _archive = !_archive;
-                  _folder = null;
                 }),
               ),
-            if (requests.isNotEmpty &&
-                !_archive &&
-                folder == null &&
-                _selection.isEmpty)
+            if (requests.isNotEmpty && !_archive && _selection.isEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 14),
                 child: RBlock(

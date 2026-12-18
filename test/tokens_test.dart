@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/data/theme_language_prefs.dart';
@@ -5,7 +6,42 @@ import 'package:ripplo/ui/theme.dart';
 import 'package:ripplo/ui/design_tokens.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// OKLab distance detects near-duplicate swatches even when their hex codes differ.
+List<double> lab(Color c) {
+  double lin(double v) =>
+      v <= .04045 ? v / 12.92 : math.pow((v + .055) / 1.055, 2.4).toDouble();
+  final r = lin(c.r), g = lin(c.g), b = lin(c.b);
+  double root(double x) => math.pow(x, 1 / 3).toDouble();
+  final l = root(.41222147 * r + .536332536 * g + .051445993 * b);
+  final m = root(.211903498 * r + .680699545 * g + .107396957 * b);
+  final s = root(.088302462 * r + .281718838 * g + .629978701 * b);
+  return [
+    .210454255 * l + .793617785 * m - .004072047 * s,
+    1.977998495 * l - 2.428592205 * m + .45059371 * s,
+    .025904037 * l + .782771766 * m - .808675766 * s,
+  ];
+}
+
 void main() {
+  test('all preset accents remain visually distinct', () {
+    expect(kAccents, hasLength(20));
+    for (final (i, hex) in kAccents.indexed) {
+      final a = lab(hexColor(hex));
+      for (final other in kAccents.take(i)) {
+        final b = lab(hexColor(other));
+        final d2 = List.generate(
+          3,
+          (n) => math.pow(a[n] - b[n], 2),
+        ).reduce((x, y) => x + y);
+        expect(
+          math.sqrt(d2),
+          greaterThanOrEqualTo(.1),
+          reason: '$hex / $other',
+        );
+      }
+    }
+  });
+
   test('dark and light hex values match the spec', () {
     final d = RipploColors.resolve(light: false);
     expect(d.bg, hexColor('#1b1c20'));

@@ -13,6 +13,9 @@ class MobileFallback {
   final _ready = <String, int>{};
   final _invites = <int, Map<String, dynamic>>{};
   final _retryJoin = <int,int>{};
+  final _joinDelay = <int,int>{};
+  final _retryReply = <int,int>{};
+  final _accepting = <int>{};
   final _busy = <String>{};
   final _lastProbe = <String, int>{};
   final _readyReply = <String, int>{};
@@ -64,6 +67,7 @@ class MobileFallback {
         if(entry.value['peer']==id) await _discardInvite(entry.key);
       }
       _core.rtc._cancel(id);
+      _localChecks.removeWhere((k, _) => k.$1 == id);
       _askedReceipt.removeWhere((k, _) => k.$1 == id);
       await _dropReceipts(id);
     }
@@ -115,6 +119,7 @@ class MobileFallback {
   final _primaryHosts = <String, Set<String>>{};
   List<String>? _hosts;
   int _lastReview = 0;
+  final _localChecks = <(String,String), ({int tries,int next})>{};
   final _askedReceipt = <(String, String), ({int tries, int next})>{};
   final _checking = <(String, String)>{};
   int _lastInbox = 0;
@@ -278,6 +283,8 @@ class MobileFallback {
   bool get enabled => _enabled;
   bool get supported => _open != null;
   Future<String> createInvite() => _createInvite();
+  int get pendingInvites => _unusedInvites.length;
+  Future<void> revokeInvites({String? ticket}) => _revokeInvites(ticket);
   bool joining(String id) => enabled && _joining(id);
   int get count => _ready.keys.where(selected).length;
   bool get _allowed =>
@@ -421,6 +428,8 @@ class MobileFallback {
     }
     await _dropReceipts();
     _askedReceipt.clear();
+    _localChecks.clear();
+    _retryReply.clear();
     _ready.clear();
     _lastProbe.clear();
     _readyReply.clear();
@@ -462,6 +471,8 @@ class MobileFallback {
     for(final entry in _invites.entries.toList()) {
       if(entry.value['peer']==id) await _discardInvite(entry.key);
     }
+    _localChecks.removeWhere((k, _) => k.$1 == id);
+    _retryReply.remove(_slots[id]);
     _slots.remove(id);
     _spares.remove(id);
     _lanes.remove(id);
@@ -492,6 +503,10 @@ class MobileFallback {
   void _network() {
     if (!enabled || _closed) return;
     _epoch++;
+    // A real handover can shorten a long backoff. Several consecutive
+    // Android network callbacks must not immediately resend the same proof.
+    final resumeBy = now() + 10000;
+    _retryJoin.updateAll((_, next) => next > resumeBy ? resumeBy : next);
     for (final r in _receipts.values) {
       r.next = 0;
     }
@@ -577,9 +592,14 @@ class MobileFallback {
           sweep || time < _lastProbeScan || time - _lastProbeScan >= 2000;
       final review =
           time - _lastReview >= 1000 && _core.state.outbox.isNotEmpty;
-      if (_core.state.outbox.isEmpty) _askedReceipt.clear();
+      if (_core.state.outbox.isEmpty) {
+        _askedReceipt.clear();
+        _localChecks.clear();
+      }
       if (review) {
         _lastReview = time;
+        _localChecks.removeWhere((k, _) =>
+            _core.state.outbox[k.$2]?.undelivered?.contains(k.$1) != true);
         _askedReceipt.removeWhere((k, _) =>
             _core.state.outbox[k.$2]?.undelivered?.contains(k.$1) != true);
       }
@@ -623,7 +643,7 @@ class MobileFallback {
           _background &&
           _receiver != null &&
           (time < _lastInbox || time - _lastInbox >= 4000);
-      if (!current() || !(changed || sweep || review || checkInbox || (probe && _invites.isNotEmpty))) return;
+      if (!current() || !(changed || sweep || review || checkInbox || (probe && (_invites.isNotEmpty || _retryReply.isNotEmpty)))) return;
       _lastInbox = time;
       if (sweep) _lastSync = time;
       final peers = await engine.contacts();
@@ -662,14 +682,18 @@ class MobileFallback {
           final row = await _core.db.get('kv', key);
           if (row is! Map || row['conn'] != slot) continue;
           final last = (row['cursor'] as int?) ?? 0;
-          if (!fresh &&
+          final expired = row['reply'] != null && row['until'] <= now();
+          if (expired) _retryReply.remove(slot);
+          final due = row['replyPending'] == true && (_retryReply[slot] ?? 0) <= now();
+          final unchanged = !fresh &&
               row['latest'] == peer.latest &&
               last >= peer.latest &&
-              row['offer'] == null) {
-            continue;
-          }
-          final page = await engine.packets(peer.id, last);
-          if (!available(id)) break;
+              row['offer'] == null;
+          if (unchanged && !due && !expired) continue;
+          final page = unchanged
+              ? (cursor: last, frames: const <String>[])
+              : await engine.packets(peer.id, last);
+          if (!current() || !available(id)) break;
           for (final packet in page.frames) {
             if (!available(id)) break;
             try {
@@ -679,8 +703,7 @@ class MobileFallback {
                 // authenticated peer for the original, identical request.
                 if (row['reply'] is String && row['requestHash']==_hashJoin(packet) &&
                     (row['until'] as int)>now() && (row['confirmedAt']??0)+5000<=now()) {
-                  await engine.send(peer.id,row['reply'] as String);
-                  row['confirmedAt']=now();
+                  row['replyPending'] = true;
                 }
                 continue;
               }
@@ -709,9 +732,16 @@ class MobileFallback {
               continue;
             }
           }
-          if (available(id) &&
+          // A confirmation can fail before reaching SMP. Commit the pending
+          // flag with the cursor, and retry even on a completely idle inbox.
+          final pending = row['replyPending'] == true;
+          if (pending && !expired && current() && available(id) &&
+              _slots[id] == slot && (_retryReply[slot] ?? 0) <= now()) {
+            await _sendConfirmation(engine, peer, row);
+          }
+          if (current() && available(id) &&
               _slots[id] == entry.value &&
-              (last != page.cursor ||
+              (pending || expired || last != page.cursor ||
                   row['latest'] != peer.latest ||
                   row['offer'] != null)) {
             await _core.db.put('kv', key, {
@@ -850,6 +880,9 @@ class MobileFallback {
       if (!available(id)) break;
       final at = _value(m, 'smpAt', id);
       final item = _value(m, 'smpItems', id);
+      if (item == 0 && at != null && time - at >= 1500) {
+        _probeLocal(id,m);
+      }
       // An uploaded check can itself be lost. Retry only the request for
       // confirmation, with increasing delays and a bounded number in flight.
       if (at != null && item == 0 && time - at < 3600000 &&
@@ -908,6 +941,52 @@ class MobileFallback {
       }
     }
     return retry;
+  }
+
+  // An SMP upload can outlive a network change. Query the paired device
+  // over the current direct link without sending the message a second time.
+  void _probeLocal(String id, Msg m) {
+    if (_closed || !_known(id) || !_core._direct(id) ||
+        _value(m,'smpItems',id)!=0 || !_core._canRelay(m) ||
+        m.unsent || m.retryPaused || m['manualRetryOnly']==true ||
+        !(m.undelivered?.contains(id) ?? false)) {
+      return;
+    }
+    final key = (id,m.id);
+    final old = _localChecks[key];
+    final time = now();
+    if ((old==null && _localChecks.length>=512) ||
+        (old!=null && (old.tries>=3 || time<old.next))) {
+      return;
+    }
+    final tries = old?.tries ?? 0;
+    _localChecks[key]=(tries:tries+1,next:time+(5000 << tries));
+    fire(_localReceipt(id,m.id,check:true));
+  }
+
+  Future<void> _localReceipt(String id,String mid,{required bool check}) async {
+    final peer = _core.contactOf(id);
+    final link = _core._localLink(id);
+    if (_closed || peer==null || link==null || !_known(id)) return;
+    bool valid() => !_closed && _known(id) && identical(peer,_core.contactOf(id)) &&
+        _core._localLink(id)?.node==link.node;
+    if (!check && !await _core._hasSavedText(id,mid)) return;
+    if (!valid()) return;
+    final packet=await _core.buildPacket(peer,{
+      't':check?'smpLocalCheck':'smpLocalSaved','id':mid,
+    },true);
+    if (!valid()) return;
+    // A transport ACK says nothing about the database on the other phone.
+    await _core.transmit(packet,_core.tm('localAck'),link.node);
+  }
+
+  Future<void> _acceptLocalReceipt(String id,String mid) async {
+    final msg = _core.state.outbox[mid];
+    if (msg==null || !_known(id) || !_localChecks.containsKey((id,mid)) ||
+        _value(msg,'smpItems',id)!=0) {
+      return;
+    }
+    await _delivered(id,mid);
   }
 
   void _checkReceipt(String id, Msg m, int time) {
@@ -1123,6 +1202,7 @@ class MobileFallback {
     if (via != null && sentAt != null) _confirmed(id, via, sentAt);
     m.undelivered = m.undelivered!.where((x) => x != id).toList();
     m.delivered = m.total - m.undelivered!.length;
+    _localChecks.remove((id, mid));
     _askedReceipt.remove((id, mid));
     m['deliveryRoute'] = 'smp';
     m['viaInternet'] = true;

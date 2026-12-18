@@ -5,6 +5,18 @@ extension _Internet on _Base {
       m.att == null && m.text != null && meshPixels(m.text!) == null;
   bool _reachable(String id) => _direct(id) || mobile.available(id);
 
+  Future<bool> _hasSavedText(String id, String mid) async {
+    final local = '$id.$mid';
+    await db.waitForMessage(local);
+    final row = await db.get('messages', local);
+    return !unsent.contains(local) &&
+        row is Map &&
+        row['from'] == id &&
+        row['status'] == 'received' &&
+        row['att'] == null &&
+        row['text'] is String;
+  }
+
   Future<bool> _relayInput(
     String id,
     Uint8List payload,
@@ -70,16 +82,7 @@ extension _Internet on _Base {
       }
       if (body['t'] == 'smpReceiptCheck') {
         final mid = body['id'] as String;
-        final local = '$id.$mid';
-        await db.waitForMessage(local);
-        final row = await db.get('messages', local);
-        if (enabled() &&
-            !unsent.contains(local) &&
-            row is Map &&
-            row['from'] == id &&
-            row['status'] == 'received' &&
-            row['att'] == null &&
-            row['text'] is String) {
+        if (await _hasSavedText(id, mid) && enabled()) {
           await mobile._ack(id, mid, lane);
           accepted = true;
         }

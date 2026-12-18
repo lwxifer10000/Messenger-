@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/ui/views/conversation_view.dart';
 import 'package:ripplo/ui/views/chat_list_view.dart';
 import 'support/fixtures.dart';
@@ -8,53 +9,105 @@ import 'support/pump_screen.dart';
 
 void main() {
   setUpAll(setUpGoldens);
-  testWidgets('chat menu manages reminders, pins, mute, folders and archive', (
+  testWidgets(
+    'chat menu manages reminders, pins, mute and archive without folders',
+    (tester) async {
+      final sc = scene('chats-list');
+      final chat = sc.state.chats.first;
+      chat.unread = 0;
+      chat['folder'] = 'Călătorii';
+      chat['alerts'] = 'mentions';
+      await pumpScreen(
+        tester,
+        ChatsView(state: sc.state),
+        theme: Brightness.dark,
+        scene: sc,
+      );
+      Future<void> tap(String key) async {
+        final item = find.text(t(key)).last;
+        await tester.ensureVisible(item);
+        await tester.tap(item);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> menu(String key) async {
+        await tester.longPress(find.text(chat.name).first);
+        await tester.pumpAndSettle();
+        expect(find.text('Călătorii'), findsNothing);
+        expect(find.text('Add to folder'), findsNothing);
+        await tap(key);
+      }
+
+      await menu('chatUnread');
+      expect(chat['manualUnread'], true);
+      expect(chat.unread, 0);
+      await menu('chatRead');
+      expect(chat['manualUnread'], isNull);
+      await menu('msgPin');
+      expect(chat['pinned'], true);
+      await menu('chatMute');
+      expect(chat['alerts'], 'off');
+      await menu('chatUnmute');
+      expect(chat['alerts'], 'mentions');
+      await menu('msgSelect');
+      expect(find.text('Add to folder'), findsNothing);
+      await tester.tap(find.bySemanticsLabel(t('cancel')).first);
+      await tester.pumpAndSettle();
+      await menu('chatArchive');
+      expect(chat['archived'], true);
+      await tap('archivedChats');
+      await menu('restoreChat');
+      expect(chat['archived'], isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('queued reactions replace older ones without an extra bubble', (
     tester,
   ) async {
-    final sc = scene('chats-list');
-    final chat = sc.state.chats.first;
-    chat.unread = 0;
-    chat['alerts'] = 'mentions';
+    final sc = scene('chat-messages');
+    final msgs = sc.state.msgs(sc.id!)!;
+    final original = msgs.lastWhere(
+      (m) => m.text != null && m.from != 'system' && !m.unsent,
+    );
+    Msg react(int n, String symbol, String status) => Msg(
+      sc.state.map({
+        'id': 'reaction-$n',
+        'from': 'me',
+        'chatId': sc.id!,
+        'ts': original.ts + 1000 + n,
+        'text': symbol,
+        're': {'mid': original.id},
+        'status': status,
+        'reaction': n,
+      }),
+    );
+    msgs.add(react(2, '🦄', 'out_of_range'));
+    msgs.add(react(1, '🥳', 'delivered'));
+    final key = GlobalKey<ChatViewState>();
     await pumpScreen(
       tester,
-      ChatsView(state: sc.state),
+      ChatView(key: key, id: sc.id!, state: sc.state, live: false),
       theme: Brightness.dark,
       scene: sc,
     );
-    Future<void> tap(String key) async {
-      final item = find.text(t(key)).last;
-      await tester.ensureVisible(item);
-      await tester.tap(item);
-      await tester.pumpAndSettle();
-    }
-
-    Future<void> menu(String key) async {
-      await tester.longPress(find.text(chat.name).first);
-      await tester.pumpAndSettle();
-      await tap(key);
-    }
-
-    await menu('chatUnread');
-    expect(chat['manualUnread'], true);
-    expect(chat.unread, 0);
-    await menu('chatRead');
-    expect(chat['manualUnread'], isNull);
-    await menu('msgPin');
-    expect(chat['pinned'], true);
-    await menu('chatMute');
-    expect(chat['alerts'], 'off');
-    await menu('chatUnmute');
-    expect(chat['alerts'], 'mentions');
-    await menu('chatFolder');
-    await tester.enterText(find.byType(TextField).last, 'Călătorii');
-    await tester.pump();
-    await tap('add');
-    expect(chat['folder'], 'Călătorii');
-    await menu('chatArchive');
-    expect(chat['archived'], true);
-    await tap('archivedChats');
-    await menu('restoreChat');
-    expect(chat['archived'], isNull);
+    await tester.pumpAndSettle();
+    expect(key.currentState!.keys.containsKey('reaction-2'), isFalse);
+    expect(find.text('🦄'), findsOneWidget);
+    expect(find.text('🥳'), findsNothing);
+    msgs.add(react(3, '✖️', 'failed'));
+    await tester.pumpAndSettle();
+    expect(find.text('🦄'), findsNothing);
+    expect(find.text('✖️'), findsNothing);
+    expect(
+      find.bySemanticsLabel('${t('status_failed')} · ${t('retry')}'),
+      findsOneWidget,
+    );
+    msgs.last.status = 'delivered';
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel('${t('status_failed')} · ${t('retry')}'),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
   for (final theme in Brightness.values) {
