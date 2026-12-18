@@ -1477,13 +1477,18 @@ mixin _Msgs on _Base {
   }
 
   @override
-  void markRead(String chatId) {
+  void markRead(
+    String chatId, {
+    Set<String>? visibleIds,
+    bool clearUnread = true,
+  }) {
     final chat = chatOf(chatId);
-    if (chat != null && chat.unread != 0) {
-      _chatVisible(chat);
-      chat.unread = 0;
-      fire(persistChat(chat));
-    }
+    if (chat == null) return;
+    final clear = clearUnread && chat.unread != 0;
+    if (!clear && visibleIds == null) return;
+    final changed = _chatVisible(chat, visibleIds);
+    if (clear) chat.unread = 0;
+    if (clear || changed) fire(persistChat(chat));
   }
 
   @override

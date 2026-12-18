@@ -69,6 +69,47 @@ void main() {
     addTearDown(() => api.core.dbOrNull = null);
   });
 
+  testWidgets('only messages in the viewport produce read receipts', (
+    tester,
+  ) async {
+    const id = 'anaView';
+    final chat = api.core.ensureChat(id, 'direct', 'Ana')..unread = 100;
+    api.state.contacts[id] = {'id': id, 'ik': 'test'};
+    api.state.settings['readReceipts'] = true;
+    addTearDown(() {
+      api.state.contacts.remove(id);
+      api.state.settings['readReceipts'] = false;
+    });
+    chat['unseenIds'] = [for (var i = 0; i < 100; i++) 'p$i'];
+    for (var i = 0; i < 100; i++) {
+      await api.core.db.putMsg({
+        'chatId': id,
+        'from': id,
+        'status': 'received',
+        'askRead': true,
+        'id': '$id.p$i',
+        'ts': 1700000000000 + i,
+        'text': 'message $i',
+      });
+    }
+    await pumpScreen(tester, const ChatView(id: id), theme: Brightness.dark);
+    await tester.pumpAndSettle();
+    final screen = tester.state<ChatViewState>(find.byType(ChatView));
+    expect(chat['pendingReads'], contains('p99'));
+    expect(chat['pendingReads'], isNot(contains('p20')));
+    expect(chat['unseenIds'], containsAll(['p0', 'p20']));
+    screen.scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(chat['pendingReads'], contains('p20'));
+    expect(chat['unseenIds'], contains('p0'));
+    screen.jump('$id.p0');
+    await tester.pumpAndSettle();
+    expect(chat['pendingReads'], contains('p0'));
+    expect(chat['unseenIds'], isNot(contains('p0')));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets(
     'paged chat jumps both ways and shows arrivals after a bulk read',
     (tester) async {

@@ -2154,7 +2154,11 @@ abstract class _Base {
   Future<void> flushUnsends();
   Future<void> unsendMessage(String chatId, String localId);
   Future<ObsList<Msg>> loadMessages(String chatId);
-  void markRead(String chatId);
+  void markRead(
+    String chatId, {
+    Set<String>? visibleIds,
+    bool clearUnread = true,
+  });
   Future<Chat> createGroup(
     String name,
     List<String> memberIds, {

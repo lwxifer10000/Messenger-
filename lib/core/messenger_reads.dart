@@ -39,28 +39,34 @@ extension _Reads on _Base {
     chat['unseenIds'] = ids.skip(max(0, ids.length - _window)).toList();
   }
 
-  void _chatVisible(Chat chat) {
+  bool _chatVisible(Chat chat, Set<String>? visibleIds) {
     final ids = _ids(chat, 'unseenIds');
-    chat.remove('unseenIds');
-    if (ids.isEmpty || !_readsAllowed(chat.id)) return;
+    if (ids.isEmpty) return false;
+    if (!_readsAllowed(chat.id)) {
+      chat.remove('unseenIds');
+      return true;
+    }
     final visible = {
       for (final m in state.msgs(chat.id) ?? const <Msg>[])
-        if (m.from == chat.id &&
+        if ((visibleIds == null || visibleIds.contains(m.id)) &&
+            m.from == chat.id &&
             m.status == 'received' &&
             !m.unsent &&
             m['askRead'] == true)
           m.id,
     };
-    final pending = {
-      ..._ids(chat, 'pendingReads'),
-      for (final id in ids)
-        if (visible.contains('${chat.id}.$id')) id,
-    };
-    if (pending.isEmpty) return;
+    // A history page can hold extra pinned rows or reply targets. Keep
+    // unseen IDs for future pages, even after clearing the local badge.
+    final seen = ids.where((id) => visible.contains('${chat.id}.$id')).toSet();
+    if (seen.isEmpty) return false;
+    final left = ids.where((id) => !seen.contains(id)).toList();
+    chat.put('unseenIds', left.isEmpty ? null : left);
+    final pending = {..._ids(chat, 'pendingReads'), ...seen};
     chat['pendingReads'] = pending
         .skip(max(0, pending.length - _window))
         .toList();
     _wakeReads(chat.id);
+    return true;
   }
 
   void _wakeReads(String peer) {

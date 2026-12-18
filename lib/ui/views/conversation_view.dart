@@ -786,13 +786,14 @@ class ChatViewState extends State<ChatView> {
       if (mounted && viewer != null) setState(() => viewer = null);
     }
     if (mounted &&
-        ((chat?.unread ?? 0) > 0 || api.core.documents.current?.peer == id)) {
+        ((chat?.unread ?? 0) > 0 ||
+            chat?['unseenIds'] != null ||
+            api.core.documents.current?.peer == id)) {
       setState(() {});
     }
   }
 
   bool get _canRead =>
-      _window?.later != true &&
       Notifications.foreground() &&
       widget.lock?.locked != true &&
       !st.lockedCall &&
@@ -801,21 +802,40 @@ class ChatViewState extends State<ChatView> {
       viewer == null &&
       tool == null;
 
+  bool _readScheduled = false;
+
   void _readAfterFrame(BuildContext context) {
     // Listen for the top route changing even while this chat stays mounted.
     if (ModalRoute.isCurrentOf(context) == false ||
         !_historyReady ||
         !_canRead ||
-        (chat?.unread ?? 0) == 0) {
+        _readScheduled ||
+        ((chat?.unread ?? 0) == 0 && chat?['unseenIds'] == null)) {
       return;
     }
+    _readScheduled = true;
     final unread = chat!.unread;
+    final page = _window;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          _canRead &&
-          ModalRoute.isCurrentOf(context) != false &&
-          chat?.unread == unread) {
-        api.markRead(id);
+      _readScheduled = false;
+      if (!mounted ||
+          !_canRead ||
+          _window != page ||
+          _pageBusy ||
+          ModalRoute.isCurrentOf(context) == false ||
+          chat?.unread != unread ||
+          !scroll.hasClients ||
+          scroll.position.isScrollingNotifier.value)
+        return;
+      final atEnd = page?.later != true && scroll.position.extentAfter < 2;
+      final visible = <String>{};
+      if (chat?['unseenIds'] != null) {
+        for (final entry in _viewportRows()) {
+          visible.add(entry.id);
+        }
+      }
+      if (atEnd || visible.isNotEmpty) {
+        api.markRead(id, visibleIds: visible, clearUnread: atEnd);
       }
     });
   }
@@ -905,19 +925,25 @@ class ChatViewState extends State<ChatView> {
         scroll.position.isScrollingNotifier.value) {
       return;
     }
+    _reading = null;
+    for (final entry in _viewportRows()) {
+      if (_reading == null || entry.top < _reading!.top) {
+        _reading = (key: entry.key, top: entry.top);
+      }
+    }
+  }
+
+  Iterable<({String id, GlobalKey key, double top})> _viewportRows() sync* {
     final body = _historyBody.currentContext?.findRenderObject();
     if (body is! RenderBox || !body.attached || !body.hasSize) return;
-    _reading = null;
     final height = scroll.position.viewportDimension;
-    for (final key in keys.values) {
-      final box = key.currentContext?.findRenderObject();
+    for (final entry in keys.entries) {
+      final box = entry.value.currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       final top =
           box.localToGlobal(Offset.zero, ancestor: body).dy - scroll.offset;
-      if (top < height &&
-          top + box.size.height > 0 &&
-          (_reading == null || top < _reading!.top)) {
-        _reading = (key: key, top: top);
+      if (top < height && top + box.size.height > 0) {
+        yield (id: entry.key, key: entry.value, top: top);
       }
     }
   }
@@ -929,6 +955,7 @@ class ChatViewState extends State<ChatView> {
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0) return false;
     if (n is ScrollStartNotification) _reading = null;
+    if (widget.live && n is ScrollEndNotification) _readAfterFrame(context);
     if (n is ScrollUpdateNotification || n is ScrollEndNotification) {
       pinned = n.metrics.extentAfter < 2;
     }
