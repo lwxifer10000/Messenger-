@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/ui/views/contact_profile_view.dart' show SessionProtectionCard;
 import 'package:ripplo/ui/components/contact_internet.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import 'support/pump_screen.dart';
@@ -12,6 +13,24 @@ void main() {
     locale.value = 'ro';
     smpChanges.clear();
   });
+  testWidgets('contact shows post-quantum messaging only for a confirmed session', (tester) async {
+    var checks = 0;
+    for (final active in [false, true]) {
+      await pumpScreen(
+        tester,
+        Column(children: [
+          SessionProtectionCard(active: active, onRefresh: () => checks++),
+        ]),
+        theme: Brightness.dark,
+      );
+      expect(find.text(t(active ? 'pqActive' : 'pqPending')), findsOneWidget);
+      expect(find.text(t('pqHint')), active ? findsOneWidget : findsNothing);
+      await tester.tap(find.byType(RIconBtn));
+      await tester.pump();
+    }
+    expect(checks, 2);
+  });
+
   Future<void> panel(
     WidgetTester tester, {
     bool active = false,

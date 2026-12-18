@@ -519,6 +519,41 @@ abstract class _Base {
   Db get db => dbOrNull!;
   late Me me;
   late Own own;
+  int _lastPreKeyCheck = 0;
+
+  SignalPreKeys? get _signalKeys {
+    final native = mesh;
+    return native is SignalPreKeys ? native as SignalPreKeys : null;
+  }
+
+  // Runs only on the local device, even when no network is available.
+  Future<void> _refreshCard() async {
+    if (_signalKeys == null) return;
+    final time = now();
+    if (time >= _lastPreKeyCheck && time - _lastPreKeyCheck < 21600000) return;
+    _lastPreKeyCheck = time;
+    final session = _delivery;
+    final updated = await mesh.signalInit();
+    if (session.closed || !identical(session, _delivery) ||
+        !equal(own.ik, updated.ik) || equal(own.bundle, updated.bundle)) {
+      return;
+    }
+    own = updated;
+    loadMe(me.name, me.avatar);
+  }
+
+  Future<bool> protectedSession(String id) async {
+    final peer = contactOf(id);
+    final native = _signalKeys;
+    if (native == null || peer?.ik == null || state.devCrypto ||
+        _delivery.closed || _delivery.pendingResets.contains(id)) {
+      return false;
+    }
+    final ik = peer!.ik!;
+    final valid = await native.signalProtected(unb64(ik));
+    return valid && identical(contactOf(id), peer) && peer.ik == ik &&
+        !_delivery.closed && !_delivery.pendingResets.contains(id);
+  }
   List<Unsub> unsubs = [];
   Future<void> queue = Future<void>.value();
   Map<String, Map<String, Object?>> pending = {};
@@ -895,6 +930,7 @@ abstract class _Base {
     state.insecureStorage = vault.insecure;
     state.devCrypto = mesh.devCrypto;
     own = await mesh.signalInit();
+    _lastPreKeyCheck = now();
     dbOrNull = await openDb(dbName, vault, mesh, raw: raw);
     if (!vault.insecure) bluetoothReferences = BluetoothReferences(db);
     final settings = await db.get('kv', 'settings');
@@ -1137,6 +1173,7 @@ abstract class _Base {
       const Duration(seconds: 60),
       (_) {
         fire(flushPendingLogs());
+        fire(_refreshCard());
         if (_delivery.pendingResets.isNotEmpty) {
           fire(_retryRestoredSessions().then<void>((contacts) {
             for (final peer in contacts) {
@@ -1416,6 +1453,22 @@ abstract class _Base {
         c['vfSent'] = c['verification'];
         fire(persistContact(c));
       }
+    }
+    // Refresh a rotated recovery card inside an authenticated message.
+    // Avoid large packets on radio paths and repeated uploads on retries.
+    if (_signalKeys != null && extra['t'] == 'msg' && !internet.radioOnly &&
+        !truthy(c.request) && extra['text'] is String) {
+      final revision = ByteData.sublistView(own.bundle).getUint32(38);
+      if (revision > 1 && c['keyAck'] != revision &&
+          (extra['text'] as String).length <= 1200 &&
+          (c['keySent'] != revision ||
+              now() - (c['keySentAt'] as int? ?? 0) >= 86400000)) {
+        obj = {...obj, 'c': b64(me.card)};
+        c['keySent'] = revision;
+        c['keySentAt'] = now();
+        fire(persistContact(c));
+      }
+      if (c['keyStored'] case final int seen) obj = {...obj, 'kr': seen};
     }
     final payload = await _sealFor(c, utf8(jsonEncode(obj)));
     return encodePacket(

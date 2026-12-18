@@ -36,6 +36,21 @@ void main() {
 
   Map<String, dynamic> args() => Map<String, dynamic>.from(calls.single.arguments as Map);
 
+  test('Signal invitation and session methods keep the two key bundles distinct', () async {
+    final second = Uint8List.fromList([7, 8]);
+    respond((c) => {'card': enc, 'single': b64(second)});
+    final pair = await bridge.signalInvite(bytes);
+    expect(pair.card, bytes);
+    expect(pair.single, second);
+    expect(calls.last.method, 'signalInvite');
+    respond((c) => {'tag': 'peer'});
+    expect(await bridge.signalAccept(bytes, second), 'peer');
+    expect(calls.last.arguments, {'card': enc, 'single': b64(second)});
+    respond((c) => {'ok': c.method == 'signalValidate'});
+    expect(await bridge.signalProtected(bytes), isFalse);
+    expect(await bridge.signalValidate(bytes), isTrue);
+  });
+
   test('flags', () {
     expect(bridge.isNative, isTrue);
     expect(bridge.devCrypto, isFalse);

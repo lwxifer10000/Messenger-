@@ -4,6 +4,11 @@ part of 'messenger_core.dart';
 // the shared invitation is needed for the proof, never the invitation itself.
 // This state is encrypted by the vault and excluded from backup with SMP state.
 extension _RemotePairing on MobileFallback {
+  SignalPreKeys? get _preKeys {
+    final native = _core.mesh;
+    return native is SignalPreKeys ? native as SignalPreKeys : null;
+  }
+
   String get _inviteRoot => '$_setting/invites';
   bool _joining(String id) => _invites.values.any((v) => v['peer'] == id);
   String _hashJoin(String frame) => b64url(c.sha256.convert(utf8(frame)).bytes);
@@ -77,10 +82,15 @@ extension _RemotePairing on MobileFallback {
   Future<String> _createInvite() async {
     final engine = await _inviteEngine();
     final pending = await engine.invite();
-    final url = encodeRemoteInvite(checkCard(_core.me.card), pending.link);
+    final url = encodeRemoteInvite(
+      checkCard(_core.me.card),
+      pending.link,
+      singleUse: _preKeys != null,
+    );
     final offer = parseRemoteInvite(url)!;
     await _recordInvite(pending.connection, {
       'ticket': offer.ticket,
+      'singleUse': offer.singleUse,
       'expires': offer.expires,
     });
     return url;
@@ -112,7 +122,11 @@ extension _RemotePairing on MobileFallback {
   }
 
   Future<String> _proof(String type, String ticket, Uint8List other) async {
-    final card = _core.me.card;
+    var card = _core.me.card;
+    if (type == 'J2' || type == 'A2') {
+      final keys = await _preKeys!.signalInvite(other);
+      card = concat([encodeCard(_core.me.name, keys.card), keys.single]);
+    }
     final mac = await _mac(type, ticket, other, card, sending: true);
     return '$type.${b64url(mac)}.${b64url(card)}';
   }
@@ -149,7 +163,12 @@ extension _RemotePairing on MobileFallback {
       final row = await _core.db.get('kv', _key(id));
       if (row != null || _joining(id)) throw RipploError('invite_used');
       final engine = await _inviteEngine();
-      final frame = await _proof('J1', offer.ticket, offer.ik);
+      final singleUse = offer.singleUse && _preKeys != null;
+      final frame = await _proof(
+        singleUse ? 'J2' : 'J1',
+        offer.ticket,
+        offer.ik,
+      );
       if (!_eligible(id, offer.ik) || offline) {
         throw RipploError('invite_network');
       }
@@ -165,6 +184,7 @@ extension _RemotePairing on MobileFallback {
         'peer': id,
         'ik': b64(offer.ik),
         'frame': frame,
+        'singleUse': singleUse,
       });
       // Do not open a route or install a Signal session before confirmation.
       return existing ??
@@ -215,17 +235,36 @@ extension _RemotePairing on MobileFallback {
         if (!active()) continue;
         for (final frame in page.frames) {
           if (!active()) break;
-          final type = joining ? 'A1' : 'J1';
+          // A J2 request only accepts an authenticated A2. Old readers
+          // can still place a J1 request on a new single-use connection.
+          final enhanced = joining
+              ? row['singleUse'] == true
+              : frame.startsWith('J2.');
+          if (enhanced && (row['singleUse'] != true || _preKeys == null)) {
+            continue;
+          }
+          final type = joining
+              ? (enhanced ? 'A2' : 'A1')
+              : (enhanced ? 'J2' : 'J1');
           if (!frame.startsWith('$type.')) continue;
           final parts = frame.split('.');
           if (parts.length != 3 ||
               parts[1].length != 43 ||
-              parts[2].length > 2600) {
+              parts[2].length > (enhanced ? 5000 : 2600)) {
             continue;
           }
           ParsedCard card;
+          Uint8List? single;
           try {
-            card = checkCard(unb64url(parts[2]));
+            final payload = unb64url(parts[2]);
+            if (enhanced) {
+              final offset = payload.length - _core.own.bundle.length;
+              if (offset <= 0) continue;
+              card = checkCard(payload.sublist(0, offset));
+              single = payload.sublist(offset);
+            } else {
+              card = checkCard(payload);
+            }
             if (joining &&
                 (row['ik'] != b64(card.ik) || row['peer'] != card.id)) {
               continue;
@@ -235,7 +274,7 @@ extension _RemotePairing on MobileFallback {
               type,
               row['ticket'],
               card.ik,
-              card.card,
+              payload,
               sending: false,
             );
             if (!equal(expected, unb64url(parts[1]))) continue;
@@ -249,7 +288,7 @@ extension _RemotePairing on MobileFallback {
           }
           _accepting.add(conn);
           try {
-            await _completeInvite(peer, row, card, frame, active);
+            await _completeInvite(peer, row, card, single, frame, active);
           } finally {
             _accepting.remove(conn);
             _busy.remove(card.id);
@@ -304,6 +343,7 @@ extension _RemotePairing on MobileFallback {
     SxContact peer,
     Map row,
     ParsedCard card,
+    Uint8List? single,
     String frame,
     bool Function() active,
   ) async {
@@ -315,20 +355,36 @@ extension _RemotePairing on MobileFallback {
       await _discardInvite(conn);
       return;
     }
-    final reply = row['peer'] == null
-        ? await _proof('A1', row['ticket'], card.ik)
-        : null;
-    if (!active()) return;
     final existing = _core.contactOf(id);
-    if (existing != null && !truthy(existing.card)) {
+    if (single != null && !truthy(existing?.card)) {
+      if (await _preKeys!.signalAccept(card.bundle, single) != hex(card.tag)) {
+        return;
+      }
+    } else if (existing != null && !truthy(existing.card)) {
       if (await _core.mesh.signalAddContact(card.bundle) != hex(card.tag)) {
         return;
       }
     }
+    if (!active()) return;
+    final reply = row['peer'] == null
+        ? await _proof(single == null ? 'A1' : 'A2', row['ticket'], card.ik)
+        : null;
     if (!active() || !_eligible(id, card.ik)) return;
     await _enroll(id);
     if (!active()) return;
-    await _core.learnCard(card, 'link');
+    if (single != null && _core.contactOf(id) == null) {
+      // Only the reusable, signed card can be saved, forwarded to group
+      // members or used for recovery. Never reinstall the one-time session.
+      await _core.addContact(
+        id: id,
+        name: card.name,
+        ik: b64(card.ik),
+        card: b64(card.card),
+        addedVia: 'link',
+      );
+    } else {
+      await _core.learnCard(card, 'link');
+    }
     if (!active() || !_known(id)) return;
     await _core.db.put('kv', key, {
       'conn': conn,

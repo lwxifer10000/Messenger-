@@ -922,6 +922,10 @@ const Map<String, String> _en = {
   'unlockReason': 'Unlock Messenger',
   'screenLockRequired': 'Set a PIN, pattern or password in Android settings, then try again.',
   'saveRecovery': 'Save in password manager',
+  'pqActive': 'Post-quantum messaging',
+  'pqHint': 'Signal · PQXDH + SPQR',
+  'pqPending': 'Session unconfirmed',
+  'pqWaiting': 'Check again after exchanging a message.',
   'locked': 'Messenger is locked',
   'undecryptable':
       'Couldn\'t decrypt a message from {name} — ask them to resend',
@@ -1918,6 +1922,10 @@ const Map<String, String> _ro = {
   'unlockReason': 'Deblochează Messenger',
   'screenLockRequired': 'Configurează un PIN, un model sau o parolă în setările Android și încearcă din nou.',
   'saveRecovery': 'Salvează în managerul de parole',
+  'pqActive': 'Mesaje cu protecție postcuantică',
+  'pqHint': 'Signal · PQXDH + SPQR',
+  'pqPending': 'Sesiune neconfirmată',
+  'pqWaiting': 'Verifică din nou după un schimb de mesaje.',
   'locked': 'Messenger este blocat',
   'undecryptable':
       'Un mesaj de la {name} nu a putut fi decriptat. Cere retrimiterea lui.',

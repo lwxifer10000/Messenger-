@@ -23,7 +23,7 @@ internal object RestorePolicy {
             require(pub.verifySignature(check, pair.privateKey.calculateSignature(check)))
             val sp = SignedPreKeyRecord(records.getValue("spk:1"))
             val pq = KyberPreKeyRecord(records.getValue("kyber:1"))
-            require(sp.id == 1 && pq.id == 1)
+            require(sp.id in 1 until io.github.nahida4479.ripplo.crypto.SignalPreKeys.SINGLE && pq.id == sp.id)
             require(pub.verifySignature(sp.keyPair.publicKey.serialize(), sp.signature))
             require(pub.verifySignature(pq.keyPair.publicKey.serialize(), pq.signature))
             return Ids.ripploId(MessageDigest.getInstance("SHA-256").digest(pub.serialize()).copyOf(16))

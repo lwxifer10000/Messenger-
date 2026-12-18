@@ -162,16 +162,29 @@ typedef RemoteInvite = ({
   Uint8List ik,
   int expires,
   String ticket,
+  bool singleUse,
   String link,
 });
 
-String encodeRemoteInvite(ParsedCard owner, String link) {
+// The marker is part of the invitation digest. Older readers treat all
+// 32 bytes as opaque. The remaining 26 bytes are independently random.
+const _singleUseMark = [0x4d, 0x53, 0x50, 0x51, 0x02, 0x01];
+
+String encodeRemoteInvite(
+  ParsedCard owner,
+  String link, {
+  bool singleUse = false,
+}) {
   final name = utf8(owner.name);
   final payload = concat([
     (ByteData(4)..setUint32(0, (now() + inviteLifetime.inMilliseconds) ~/ 1000))
         .buffer
         .asUint8List(),
-    random(32),
+    if (singleUse) ...[
+      _singleUseMark,
+      random(32 - _singleUseMark.length),
+    ] else
+      random(32),
     owner.ik,
     [name.length],
     name,
@@ -227,6 +240,10 @@ RemoteInvite? parseRemoteInvite(String text) {
       name: name,
       expires: expires,
       ticket: b64url(digest),
+      singleUse: equal(
+        raw.sublist(4, 4 + _singleUseMark.length),
+        Uint8List.fromList(_singleUseMark),
+      ),
       link: link,
     );
   } on FormatException {

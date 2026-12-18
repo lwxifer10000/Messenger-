@@ -55,6 +55,46 @@ class _Sec extends StatelessWidget implements Margined {
   Widget build(BuildContext context) => _Up(2, RSection(text));
 }
 
+class SessionProtectionCard extends StatelessWidget implements Margined {
+  const SessionProtectionCard({super.key, required this.active, required this.onRefresh});
+
+  final bool active;
+  final VoidCallback onRefresh;
+  @override
+  double get marginTop => 8;
+  @override
+  double get marginBottom => kCardMarginBottom;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.rc;
+    final tint = active ? colors.ok : colors.text2;
+    return RCard(
+      pad: true,
+      children: [
+        Row(children: gapped([
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(color: tint.withValues(alpha: .12), shape: BoxShape.circle),
+            child: Lucide(LucideIcons.lock, size: 20, color: tint),
+          ),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(t(active ? 'pqActive' : 'pqPending'),
+                  style: rs(context, RipploText.rowLabel).copyWith(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 3),
+              Text(t(active ? 'pqHint' : 'pqWaiting'),
+                  style: rs(context, RipploText.rowHint, colors.text2)),
+            ],
+          )),
+          RIconBtn(icon: LucideIcons.refreshCw, label: t('refresh'), onTap: onRefresh),
+        ], 10)),
+      ],
+    );
+  }
+}
+
 class ContactView extends StatefulWidget {
   const ContactView({
     super.key,
@@ -82,6 +122,23 @@ class ContactView extends StatefulWidget {
 class _ContactViewState extends State<ContactView> {
   String _digits = '';
   bool _loading = false;
+  Future<bool>? _protection;
+
+  void _checkSession() {
+    if (widget.live && Platform.isAndroid && !_state.devCrypto) {
+      _protection = api.core.protectedSession(widget.id).catchError((_) => false);
+    }
+  }
+
+  @override
+  void didUpdateWidget(ContactView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id) {
+      _digits = '';
+      _protection = null;
+      _checkSession();
+    }
+  }
   Msg? _viewing;
 
   RipploState get _state => widget.state ?? api.state;
@@ -90,6 +147,7 @@ class _ContactViewState extends State<ContactView> {
   void initState() {
     super.initState();
     if (widget.live) fire(api.loadMessages(widget.id));
+    _checkSession();
   }
 
   void _ensureDigits(bool show) {
@@ -210,6 +268,15 @@ class _ContactViewState extends State<ContactView> {
           tint: tint,
           hint: hint,
         ),
+        if (_protection != null && !truthy(c.request))
+          FutureBuilder<bool>(
+            key: ValueKey('pq-${c.id}'),
+            future: _protection,
+            builder: (context, result) => SessionProtectionCard(
+              active: result.connectionState == ConnectionState.done && result.data == true,
+              onRefresh: () => setState(_checkSession),
+            ),
+          ),
         if (!widget.live && widget.offlinePreview != null) widget.offlinePreview!,
         if (widget.live &&
             Platform.isAndroid &&

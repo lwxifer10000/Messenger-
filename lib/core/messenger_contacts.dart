@@ -122,11 +122,34 @@ mixin _Contacts on _Base {
       await persistContact(c);
     }
     final mc = m?['c'];
-    if (mc is String && !truthy(c.card)) {
+    final native = _signalKeys;
+    if (native != null && m?['kr'] is int && m?['kr'] == c['keySent'] &&
+        c['keyAck'] != m?['kr']) {
+      c['keyAck'] = m!['kr'];
+      fire(persistContact(c));
+    }
+    if (mc is String && mc.length <= 2600 && mc != c.card) {
       try {
         final v = checkCard(unb64(mc));
-        if (v.id == f) await learnCard(v, 'incoming');
-      } catch (_) {}
+        if (v.id == f && c.ik == b64(v.ik)) {
+          if (!truthy(c.card)) {
+            if (native == null || await native.signalValidate(v.bundle)) {
+              await learnCard(v, 'incoming');
+            }
+          } else if (native != null && !fromLora) {
+            final old = checkCard(unb64(c.card!));
+            final revision = ByteData.sublistView(v.bundle).getUint32(38);
+            if (revision > ByteData.sublistView(old.bundle).getUint32(38) &&
+                await native.signalValidate(v.bundle) && identical(contactOf(f), c)) {
+              c.card = mc;
+              c['keyStored'] = revision;
+              await persistContact(c);
+            }
+          }
+        }
+      } catch (_) {
+        // A bad optional card must not replace the pinned key or hide the text.
+      }
     }
     if (mc is String && truthy(c.card) && c.cardAck && !truthy(c.request)) {
       c.avSent = null;

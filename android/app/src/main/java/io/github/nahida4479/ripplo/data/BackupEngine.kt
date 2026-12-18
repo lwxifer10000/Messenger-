@@ -100,7 +100,7 @@ internal class BackupEngine(ctx: Context) {
         BackupFormat.Writer(out, BackupFormat.header(ITERATIONS, s.salt), s.key).use { w ->
             w.record(1, meta.toByteArray(StandardCharsets.UTF_8))
             w.record(2, dbKey)
-            val identity = RestorePolicy.identityFields.associateWith { checkNotNull(signal.get(it)) }
+            val identity = io.github.nahida4479.ripplo.crypto.SignalPreKeys.backup(signal)
             RestorePolicy.identity(identity)
             for ((name, v) in identity) {
                 val k = name.toByteArray(StandardCharsets.UTF_8)

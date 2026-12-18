@@ -38,7 +38,12 @@ import org.signal.libsignal.protocol.state.SessionStore
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
 import org.signal.libsignal.protocol.state.SignedPreKeyStore
 
-class SignalCore(private val storage: Storage) {
+class SignalCore @JvmOverloads constructor(
+    private val storage: Storage,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val keys = SignalPreKeys(storage, clock)
+    private var opening: ByteArray? = null
     interface Storage {
         fun get(key: String): ByteArray?
         fun put(key: String, value: ByteArray)
@@ -68,7 +73,7 @@ class SignalCore(private val storage: Storage) {
         if (raw == null) {
             val ikp = IdentityKeyPair.generate()
             val priv = ikp.privateKey
-            val now = System.currentTimeMillis()
+            val now = clock()
             val spk = ECKeyPair.generate()
             val spr = SignedPreKeyRecord(1, now, spk, priv.calculateSignature(spk.publicKey.serialize()))
             val kem = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
@@ -89,8 +94,18 @@ class SignalCore(private val storage: Storage) {
     @Throws(Exception::class)
     fun init(): ByteArray {
         ensure()
-        val spr = SignedPreKeyRecord(storage.get("spk:1"))
-        val kpr = KyberPreKeyRecord(storage.get("kyber:1"))
+        val pair = keys.current(identity)
+        return bundle(pair.ec, pair.pq)
+    }
+
+    @Synchronized
+    fun inviteBundle(peer: ByteArray): ByteArray {
+        ensure()
+        val pair = keys.current(identity)
+        return bundle(pair.ec, keys.issue(identity, IdentityKey(peer).serialize()))
+    }
+
+    private fun bundle(spr: SignedPreKeyRecord, kpr: KyberPreKeyRecord): ByteArray {
         val b = ByteBuffer.allocate(BUNDLE_LEN)
         b.put(2.toByte()).putInt(registrationId).put(identity.publicKey.serialize())
         b.putInt(spr.id).put(spr.keyPair.publicKey.serialize()).put(spr.signature)
@@ -108,7 +123,41 @@ class SignalCore(private val storage: Storage) {
 
     @Synchronized
     @Throws(Exception::class)
-    fun addContact(bundle: ByteArray?): ByteArray {
+    fun addContact(bundle: ByteArray?): ByteArray = install(bundle, false)
+
+    @Synchronized
+    fun acceptInvite(card: ByteArray, single: ByteArray): ByteArray {
+        validateCard(card)
+        // The two signed bundles must share the registration, identity
+        // and signed EC key. Only the invitation's Kyber key differs.
+        require(single.size == BUNDLE_LEN && card.copyOfRange(0, 139).contentEquals(single.copyOfRange(0, 139))) { BAD_BUNDLE }
+        return install(single, true)
+    }
+
+    @Synchronized
+    fun validateCard(card: ByteArray): Boolean {
+        require(card.size == BUNDLE_LEN && card[0].toInt() == 2) { BAD_BUNDLE }
+        val view = ByteBuffer.wrap(card)
+        val signing = IdentityKey(card.copyOfRange(5, 38)).publicKey
+        val id = view.getInt(38)
+        require(id in 1 until SignalPreKeys.SINGLE && view.getInt(139) == id &&
+            signing.verifySignature(card.copyOfRange(42, 75), card.copyOfRange(75, 139)) &&
+            signing.verifySignature(card.copyOfRange(143, 1712), card.copyOfRange(1712, BUNDLE_LEN))) { BAD_BUNDLE }
+        return true
+    }
+
+    @Synchronized
+    fun sessionProtected(peer: ByteArray): Boolean {
+        ensure()
+        val address = addr(tagOf(peer))
+        if (store.getIdentity(address)?.serialize()?.contentEquals(peer) != true) return false
+        val session = store.loadSession(address)
+        return session.hasSenderChain(java.time.Instant.now()) &&
+            session.sessionVersion >= 4 &&
+            session.remoteIdentityKey?.serialize()?.contentEquals(peer) == true
+    }
+
+    private fun install(bundle: ByteArray?, single: Boolean): ByteArray {
         ensure()
         try {
             if (bundle == null || bundle.size != BUNDLE_LEN || bundle[0] != 2.toByte()) throw IllegalArgumentException()
@@ -123,6 +172,8 @@ class SignalCore(private val storage: Storage) {
             val spkSig = ByteArray(64)
             b.get(spkSig)
             val kId = b.getInt()
+            require(spkId in 1 until SignalPreKeys.SINGLE)
+            require(if (single) kId >= SignalPreKeys.SINGLE else kId == spkId)
             val kRaw = ByteArray(KYBER_PUB_LEN)
             b.get(kRaw)
             val kSig = ByteArray(64)
@@ -191,7 +242,12 @@ class SignalCore(private val storage: Storage) {
                     val pm = PreKeySignalMessage(body)
                     val senderIk = pm.identityKey.serialize()
                     if (!tagOf(senderIk).contentEquals(tag)) throw IllegalArgumentException(BAD_MESSAGE)
-                    senderIk to sc.decrypt(pm)
+                    opening = senderIk
+                    try {
+                        senderIk to sc.decrypt(pm)
+                    } finally {
+                        opening = null
+                    }
                 }
                 CiphertextMessage.WHISPER_TYPE -> {
                     val decrypted = sc.decrypt(SignalMessage(body))
@@ -257,7 +313,11 @@ class SignalCore(private val storage: Storage) {
 
         override fun getLocalRegistrationId(): Int = registrationId
 
-        private fun tagMatches(a: SignalProtocolAddress, ik: IdentityKey) = hex(tagOf(ik.serialize())) == a.name
+        private fun tagMatches(a: SignalProtocolAddress, ik: IdentityKey): Boolean {
+            val encoded = ik.serialize()
+            return hex(tagOf(encoded)) == a.name &&
+                storage.get("ident:" + a.name)?.contentEquals(encoded) != false
+        }
 
         override fun saveIdentity(a: SignalProtocolAddress, ik: IdentityKey): IdentityChange {
             if (!tagMatches(a, ik)) return IdentityChange.NEW_OR_UNCHANGED
@@ -318,53 +378,25 @@ class SignalCore(private val storage: Storage) {
 
         override fun removePreKey(id: Int) {}
 
-        override fun loadSignedPreKey(id: Int): SignedPreKeyRecord {
-            val raw = (if (id == 1) storage.get("spk:1") else null) ?: throw InvalidKeyIdException("unknown signed prekey")
-            try {
-                return SignedPreKeyRecord(raw)
-            } catch (e: Exception) {
-                throw InvalidKeyIdException(e)
-            }
+        override fun loadSignedPreKey(id: Int) = keys.lookup(id)?.ec
+            ?: throw InvalidKeyIdException("unknown signed prekey")
+        override fun loadSignedPreKeys() = listOf(keys.current(identity).ec)
+        override fun containsSignedPreKey(id: Int) = keys.lookup(id) != null
+        override fun storeSignedPreKey(id: Int, r: SignedPreKeyRecord) = error("managed signed key")
+        override fun removeSignedPreKey(id: Int) = error("managed signed key")
+
+        override fun loadKyberPreKey(id: Int): KyberPreKeyRecord =
+            if (id >= SignalPreKeys.SINGLE) keys.single(id, opening)
+            else keys.lookup(id)?.pq ?: throw InvalidKeyIdException("unknown kyber prekey")
+        override fun loadKyberPreKeys() = listOf(keys.current(identity).pq)
+        override fun containsKyberPreKey(id: Int) = try {
+            loadKyberPreKey(id)
+            true
+        } catch (_: InvalidKeyIdException) { false }
+        override fun storeKyberPreKey(id: Int, r: KyberPreKeyRecord) = error("managed Kyber key")
+        override fun markKyberPreKeyUsed(kyberId: Int, signedId: Int, baseKey: ECPublicKey) {
+            keys.consume(kyberId)
         }
-
-        override fun loadSignedPreKeys(): List<SignedPreKeyRecord> =
-            try {
-                listOf(loadSignedPreKey(1))
-            } catch (e: InvalidKeyIdException) {
-                emptyList()
-            }
-
-        override fun storeSignedPreKey(id: Int, r: SignedPreKeyRecord) {
-            if (id == 1) storage.put("spk:1", r.serialize())
-        }
-
-        override fun containsSignedPreKey(id: Int) = id == 1 && storage.get("spk:1") != null
-
-        override fun removeSignedPreKey(id: Int) {}
-
-        override fun loadKyberPreKey(id: Int): KyberPreKeyRecord {
-            val raw = (if (id == 1) storage.get("kyber:1") else null) ?: throw InvalidKeyIdException("unknown kyber prekey")
-            try {
-                return KyberPreKeyRecord(raw)
-            } catch (e: Exception) {
-                throw InvalidKeyIdException(e)
-            }
-        }
-
-        override fun loadKyberPreKeys(): List<KyberPreKeyRecord> =
-            try {
-                listOf(loadKyberPreKey(1))
-            } catch (e: InvalidKeyIdException) {
-                emptyList()
-            }
-
-        override fun storeKyberPreKey(id: Int, r: KyberPreKeyRecord) {
-            if (id == 1) storage.put("kyber:1", r.serialize())
-        }
-
-        override fun containsKyberPreKey(id: Int) = id == 1 && storage.get("kyber:1") != null
-
-        override fun markKyberPreKeyUsed(kyberId: Int, signedId: Int, baseKey: ECPublicKey) {}
     }
 
     companion object {

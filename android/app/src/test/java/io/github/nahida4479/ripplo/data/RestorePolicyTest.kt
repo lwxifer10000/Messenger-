@@ -1,6 +1,7 @@
 package io.github.nahida4479.ripplo.data
 
 import io.github.nahida4479.ripplo.crypto.SignalCore
+import io.github.nahida4479.ripplo.crypto.SignalPreKeys
 import io.github.nahida4479.ripplo.mesh.Ids
 import java.io.File
 import java.nio.file.Files
@@ -34,6 +35,26 @@ class RestorePolicyTest {
         assertThrows(IllegalArgumentException::class.java) { restored.seal(tag, byteArrayOf(2)) }
         restored.addContact(card)
         assertArrayEquals(byteArrayOf(3), bob.open(restored.seal(tag, byteArrayOf(3))).plaintext)
+    }
+
+    @Test fun rotatedCardRestoresWithoutOldKeysOrPendingInvitations() {
+        val store = Store()
+        var clock = System.currentTimeMillis()
+        val core = SignalCore(store) { clock }
+        val original = core.init()
+        val peer = SignalCore(Store())
+        core.inviteBundle(peer.identityKey())
+        val before = RestorePolicy.identity(SignalPreKeys.backup(store))
+        clock += SignalPreKeys.PERIOD
+        val current = core.init()
+        val export = SignalPreKeys.backup(store)
+        assertFalse(current.contentEquals(original))
+        assertEquals(before, RestorePolicy.identity(export))
+        assertEquals(RestorePolicy.identityFields.toSet(), export.keys)
+        val restored = SignalCore(Store(export.toMutableMap())) { clock }
+        assertArrayEquals(current, restored.init())
+        val tag = peer.addContact(current)
+        assertArrayEquals(byteArrayOf(5), restored.open(peer.seal(tag, byteArrayOf(5))).plaintext)
     }
 
     @Test fun missingOrMixedIdentitiesAreRejected() {

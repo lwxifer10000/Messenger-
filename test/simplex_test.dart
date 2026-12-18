@@ -1,6 +1,8 @@
 import 'dart:async' show StreamController;
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:ripplo/mesh/native_mesh_bridge.dart' show SignalPreKeys;
 import 'package:ripplo/core/direct_document.dart' show documentChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
@@ -9,7 +11,8 @@ import 'package:ripplo/util/js_compat.dart' as clock;
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/simplex/chat.dart';
 import 'package:ripplo/simplex/native.dart';
-import 'package:ripplo/util/byte_encoding.dart' show hex, random;
+import 'package:ripplo/util/byte_encoding.dart' show hex, random, b64url, unb64url;
+import 'package:crypto/crypto.dart' as digest;
 
 import 'core_msgs_test.dart' hide main;
 import 'internet_routes_test.dart' show StableMesh;
@@ -106,11 +109,11 @@ class Mailbox implements SimplexChat {
   );
   @override
   Future<int> send(int id, String text) async {
-    if (!running || id != 3 || !RegExp(r'^(M1|J1|A1)\.').hasMatch(text)) {
+    if (!running || id != 3 || !RegExp(r'^(M1|J1|A1|J2|A2)\.').hasMatch(text)) {
       throw StateError('bad packet');
     }
-    if (text.startsWith('J1.')) joins.add(clock.now());
-    if (text.startsWith('A1.')) {
+    if (text.startsWith('J1.') || text.startsWith('J2.')) joins.add(clock.now());
+    if (text.startsWith('A1.') || text.startsWith('A2.')) {
       confirmationAttempts++;
       if (confirmationAttempts <= rejectConfirmations) {
         throw const SxException('sxRequestFailed');
@@ -247,8 +250,35 @@ class LocalEngine extends SimplexChat {
 
 void path(User u, String name, int gen) =>
     u.mesh.emit('networkRoute', {'kind': name, 'generation': gen});
-Future<User> phone(String name, SimplexChat client) async {
-  final mesh = StableMesh();
+// Wire-format fixture only. Real key operations run in SignalPostQuantumTest.
+class _InviteMesh extends StableMesh implements SignalPreKeys {
+  int issued = 0;
+  int accepted = 0;
+
+  @override
+  Future<({Uint8List card, Uint8List single})> signalInvite(Uint8List peer) async {
+    final card = (await signalInit()).bundle;
+    final single = Uint8List.fromList(card);
+    ByteData.sublistView(single).setUint32(139, 0x40000000 + ++issued);
+    return (card: card, single: single);
+  }
+
+  @override
+  Future<String> signalAccept(Uint8List card, Uint8List single) {
+    expect(single.sublist(5, 38), card.sublist(5, 38));
+    expect(ByteData.sublistView(single).getUint32(139), greaterThanOrEqualTo(0x40000000));
+    accepted++;
+    return signalAddContact(single);
+  }
+
+  @override
+  Future<bool> signalProtected(Uint8List peer) async => false;
+  @override
+  Future<bool> signalValidate(Uint8List card) async => true;
+}
+
+Future<User> phone(String name, SimplexChat client, {StableMesh? device}) async {
+  final mesh = device ?? StableMesh();
   final core = Core(
     mesh: mesh,
     raw: MemoryRawStore(),
@@ -290,8 +320,8 @@ Future<(User, User)> pair(SimplexChat one, SimplexChat two) async {
   return (a, b);
 }
 
-Future<void> remotePair(SimplexChat one, SimplexChat two) async {
-  final a=await phone('Ana',one), b=await phone('Ion',two);
+Future<void> remotePair(SimplexChat one, SimplexChat two, {StableMesh? owner, StableMesh? guest}) async {
+  final a=await phone('Ana',one,device:owner), b=await phone('Ion',two,device:guest);
   a.mesh.offline=b.mesh.offline=true;
   for(final u in [a,b]) {
     path(u,'mobile',2);
@@ -516,6 +546,23 @@ void main() {
     client = SimplexChat(local);
   });
 
+  for (final (owner, guest) in [(true, true), (true, false), (false, true)]) {
+    test('remote invitation prekeys owner=$owner guest=$guest', () async {
+      final one = Mailbox(), two = Mailbox();
+      one.other = two;
+      two.other = one;
+      final a = _InviteMesh(), b = _InviteMesh();
+      await remotePair(one, two, owner: owner ? a : null, guest: guest ? b : null);
+      final v2 = owner && guest;
+      expect(one.frames.any((x) => x.startsWith('J2.')), v2);
+      expect(two.frames.any((x) => x.startsWith('A2.')), v2);
+      for (final mesh in [a, b]) {
+        expect(mesh.issued, v2 ? 1 : 0);
+        expect(mesh.accepted, v2 ? 1 : 0);
+      }
+    });
+  }
+
   test('remote invitation with no shared network, two-way SMP receipts', () async {
     final a=Mailbox(),b=Mailbox();
     a.other=b;
@@ -532,6 +579,48 @@ void main() {
     }
     return (a,b);
   }
+
+  test('a J2 exchange rejects a valid older confirmation and a changed invitation key', () async {
+    final one = Mailbox()..hold = true, two = Mailbox();
+    one.other = two;
+    two.other = one;
+    final owner = _InviteMesh(), guest = _InviteMesh();
+    final a = await phone('Ana', one, device: owner);
+    final b = await phone('Dan', two, device: guest);
+    for (final user in [a, b]) {
+      user.mesh.offline = true;
+      await user.core.mobile.enable(localPolicy, invitation: true);
+    }
+    final url = await a.core.mobile.createInvite();
+    final ticket = parseRemoteInvite(url)!.ticket;
+    await b.core.addContactFromLink(url);
+    await waitFor(() => one.confirmationAttempts == 1);
+    final row = await a.core.db.get('kv', 'smpFallback/${a.id}/${b.id}') as Map;
+    final frame = row['reply'] as String;
+    expect(frame, startsWith('A2.'));
+    final card = a.core.me.card;
+    final challenge = Uint8List.fromList([
+      ...utf8.encode('Messenger/SMP/invite/A1/'),
+      ...unb64url(ticket),
+      ...digest.sha256.convert(card).bytes,
+    ]);
+    final older = await owner.signalProof(
+      b.core.me.ik, challenge, b.core.me.tag, a.core.me.tag,
+    );
+    two.frames.add('A1.${b64url(older)}.${b64url(card)}');
+    final parts = frame.split('.');
+    final changed = unb64url(parts.last);
+    changed[changed.length - 1] ^= 1;
+    two.frames.add('A2.${parts[1]}.${b64url(changed)}');
+    await pause(500);
+    expect(b.core.mobile.joining(a.id), isTrue);
+    expect(guest.accepted, 0);
+    two.frames.add(frame);
+    await waitFor(() => b.core.mobile.available(a.id), 5000);
+    expect(guest.accepted, 1);
+    expect(owner.issued, 1);
+    expect(checkCard(a.core.me.card).bundle, a.core.own.bundle);
+  });
 
   test('a failed confirmation retries without a new join request', () async {
     final one=Mailbox()..rejectConfirmations=1, two=Mailbox();

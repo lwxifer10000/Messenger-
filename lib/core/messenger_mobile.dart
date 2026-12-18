@@ -705,8 +705,8 @@ class MobileFallback {
           for (final packet in page.frames) {
             if (!available(id)) break;
             try {
-              if (packet.startsWith('A1.')) continue;
-              if (packet.startsWith('J1.')) {
+              if (packet.startsWith('A1.') || packet.startsWith('A2.')) continue;
+              if (packet.startsWith('J1.') || packet.startsWith('J2.')) {
                 // A lost confirmation can be replayed only to the same
                 // authenticated peer for the original, identical request.
                 if (row['reply'] is String && row['requestHash']==_hashJoin(packet) &&

@@ -196,6 +196,10 @@ class RipploMeshPlugin :
         "backupCreate" to ::backupCreate,
         "backupRestore" to ::backupRestore,
         "signalInit" to ::signalInit,
+        "signalInvite" to ::signalInvite,
+        "signalAccept" to ::signalAccept,
+        "signalProtected" to ::signalProtected,
+        "signalValidate" to ::signalValidate,
         "signalAddContact" to ::signalAddContact,
         "signalSeal" to ::signalSeal,
         "signalOpen" to ::signalOpen,
@@ -1219,6 +1223,22 @@ class RipploMeshPlugin :
             r.put("ik", enc(c.identityKey()))
             r
         }
+    }
+
+    private fun signalInvite(call: Call) = signal(call) { core ->
+        JSONObject().put("card", enc(core.init())).put("single", enc(core.inviteBundle(arg(call, "ik"))))
+    }
+
+    private fun signalAccept(call: Call) = signal(call) { core ->
+        JSONObject().put("tag", SignalCore.hex(core.acceptInvite(arg(call, "card"), arg(call, "single"))))
+    }
+
+    private fun signalProtected(call: Call) = signal(call) { core ->
+        JSONObject().put("ok", core.sessionProtected(arg(call, "ik")))
+    }
+
+    private fun signalValidate(call: Call) = signal(call) { core ->
+        JSONObject().put("ok", core.validateCard(arg(call, "card")))
     }
 
     private fun signalAddContact(call: Call) {
