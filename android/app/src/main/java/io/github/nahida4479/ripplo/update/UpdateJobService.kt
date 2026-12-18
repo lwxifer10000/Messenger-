@@ -6,7 +6,6 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
-import android.os.Build
 
 class UpdateJobService : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
@@ -34,7 +33,7 @@ class UpdateJobService : JobService() {
                 .setPeriodic(PERIOD)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
                 .setPersisted(true)
-            if (Build.VERSION.SDK_INT >= 26) b.setRequiresBatteryNotLow(true)
+            b.setRequiresBatteryNotLow(true)
             js.schedule(b.build())
         }
 

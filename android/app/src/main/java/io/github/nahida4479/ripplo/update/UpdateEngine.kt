@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
-import android.content.pm.Signature
 import android.os.Build
 import io.github.nahida4479.ripplo.bridge.Call
 import io.github.nahida4479.ripplo.bridge.RipploMeshPlugin
@@ -49,7 +48,7 @@ internal object UpdateEngine {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("auto", true)
 
     fun canInstall(ctx: Context): Boolean =
-        Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
+        ctx.packageManager.canRequestPackageInstalls()
 
     fun installedVersion(ctx: Context): String? =
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
@@ -72,13 +71,14 @@ internal object UpdateEngine {
     @Suppress("DEPRECATION")
     fun installedBuild(ctx: Context): Long {
         val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-        return if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
+        return pi.longVersionCode
     }
 
     private fun fetch(url: String): String? {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = 30000
+        c.instanceFollowRedirects = false
         c.setRequestProperty("User-Agent", "Messenger-Android-Updater")
         c.setRequestProperty("Accept", "application/vnd.github+json")
         try {
@@ -157,8 +157,8 @@ internal object UpdateEngine {
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             if (name == a.optString("name")) {
-                apkUrl = a.optString("browser_download_url", null)
-                digest = a.optString("digest", null)
+                apkUrl = a.opt("browser_download_url") as? String
+                digest = a.opt("digest") as? String
             }
         }
         apkUrl = ReleaseSource.resolve(tag, apkUrl, notes, suffix)
@@ -183,8 +183,9 @@ internal object UpdateEngine {
         val apk = File(ctx.cacheDir, "update.apk")
         try {
             ReleaseSource.validate(url)
+            if (sha == null || !sha.matches(SHA256)) throw IllegalArgumentException("invalid_update")
             download(url, apk, sha, progress)
-            verifyCerts(ctx, apk)
+            verifyCerts(ctx, apk, url!!)
             if (call == null && RipploMeshPlugin.foreground) throw Exception("foreground")
             install(ctx, apk, call)
         } finally {
@@ -192,13 +193,37 @@ internal object UpdateEngine {
         }
     }
 
+    private fun openApk(url: String): HttpURLConnection {
+        var next = URL(url)
+        for (hop in 0..3) {
+            val c = next.openConnection() as HttpURLConnection
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.instanceFollowRedirects = false
+            var accepted = false
+            try {
+                when (c.responseCode) {
+                    200 -> {
+                        accepted = true
+                        return c
+                    }
+                    301, 302, 303, 307, 308 -> {
+                        val target = c.getHeaderField("Location") ?: throw Exception("download failed")
+                        next = URL(next, target)
+                        ReleaseSource.checkRedirect(next)
+                    }
+                    else -> throw Exception("download failed")
+                }
+            } finally {
+                if (!accepted) c.disconnect()
+            }
+        }
+        throw Exception("download failed")
+    }
+
     private fun download(url: String?, out: File, sha: String?, progress: Progress?) {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 15000
-        c.readTimeout = 30000
-        c.instanceFollowRedirects = true
+        val c = openApk(requireNotNull(url))
         try {
-            if (c.responseCode != 200 || c.url.protocol != "https") throw Exception("download failed")
             val total = c.contentLengthLong
             if (total > MAX_APK) throw Exception("too large")
             val md = MessageDigest.getInstance("SHA-256")
@@ -232,31 +257,28 @@ internal object UpdateEngine {
 
     @Suppress("DEPRECATION")
     private fun certs(pi: PackageInfo): Set<String> {
-        val sigs: Array<Signature>? = if (Build.VERSION.SDK_INT >= 28) {
-            (pi.signingInfo ?: throw Exception("no signature")).apkContentsSigners
-        } else {
-            pi.signatures
-        }
+        val sigs = (pi.signingInfo ?: throw Exception("no signature")).apkContentsSigners
         if (sigs == null || sigs.isEmpty()) throw Exception("no signature")
         return sigs.mapTo(HashSet()) { SignalCore.hex(MessageDigest.getInstance("SHA-256").digest(it.toByteArray())) }
     }
 
     @Suppress("DEPRECATION")
-    private fun verifyCerts(ctx: Context, apk: File) {
+    private fun verifyCerts(ctx: Context, apk: File, url: String) {
         val pm = ctx.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
         val archive = pm.getPackageArchiveInfo(apk.absolutePath, flags)
         if (archive == null || ctx.packageName != archive.packageName) throw Exception("wrong package")
         val installed = pm.getPackageInfo(ctx.packageName, flags)
         if (certs(archive) != certs(installed)) throw Exception("signature mismatch")
         if (archive.longVersionCode <= installed.longVersionCode) throw Exception("old_update")
+        ReleaseSource.checkVersion(url, isDev(ctx), archive.versionName, archive.longVersionCode)
     }
 
     private fun install(ctx: Context, apk: File, call: Call?) {
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
-        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(
+        params.setRequireUserAction(
             if (call == null) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
             else PackageInstaller.SessionParams.USER_ACTION_REQUIRED
         )
@@ -273,7 +295,7 @@ internal object UpdateEngine {
                 }
                 if (call != null) RipploMeshPlugin.installCall = call
                 val i = Intent(ctx, InstallReceiver::class.java).setAction(ACTION_INSTALL)
-                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
                 val pending = PendingIntent.getBroadcast(ctx, id, i, flags)
                 session.commit(pending.intentSender)
             }

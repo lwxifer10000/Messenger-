@@ -34,6 +34,26 @@ public final class ReleaseSource {
         return notes.contains("](" + link + ")") ? link : null;
     }
 
+    /** The APK must also be the exact release that the user selected. */
+    public static void checkVersion(String url, boolean dev, String name, long build) {
+        validate(url);
+        Matcher file = FILE.matcher(url);
+        if (!file.find() || !file.group(1).equals(dev ? "dev-" + build : "v" + name))
+            throw new IllegalArgumentException("invalid_update");
+    }
+
+    /** Inspect every destination before making the next request. */
+    public static void checkRedirect(java.net.URL next) {
+        String host = next.getHost();
+        if (!"https".equals(next.getProtocol()) || next.getUserInfo() != null
+                || (next.getPort() != -1 && next.getPort() != 443)
+                || !("release-assets.githubusercontent.com".equals(host)
+                    || "objects.githubusercontent.com".equals(host)
+                    || "github-releases.githubusercontent.com".equals(host)
+                    || "raw.githubusercontent.com".equals(host)))
+            throw new IllegalArgumentException("invalid_update");
+    }
+
     public static void validate(String url) {
         if (url != null) {
             Matcher match = FILE.matcher(url);
