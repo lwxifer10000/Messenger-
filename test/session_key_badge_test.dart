@@ -266,8 +266,9 @@ void main() {
         );
         expect(tester.getSize(box).width, closeTo(90.4, .01));
         expect(tester.getSize(box).height, 25);
-        if (variant != 'recovered')
+        if (variant != 'recovered') {
           await expectGolden(tester, 'security', variant, theme);
+        }
       }
     });
   }
@@ -348,6 +349,90 @@ void main() {
       await flush(tester);
       for (final f in all) {
         expect(f, findsNothing);
+      }
+    },
+  );
+
+  testWidgets(
+    'a different chat never inherits a green capsule, even on a late event',
+    (tester) async {
+      final live = _Live();
+      mesh = live;
+      prepareList();
+      final bob = sc.state.contact(kBobId)!;
+      final carol = sc.state.contact(kCarolId)!;
+      bob.verification = 'manual';
+      carol.verification = 'none';
+      live.flags[bob.ik!] = 51;
+      Future<void> open(String id) async {
+        await pumpScreen(
+          tester,
+          ChatView(
+            key: ValueKey(id),
+            id: id,
+            state: sc.state,
+            callCore: core,
+            live: false,
+          ),
+          theme: Brightness.dark,
+          scene: sc,
+        );
+        await flush(tester);
+      }
+
+      await open(kBobId);
+      expect(badge, findsOneWidget);
+      expect(icon(LucideIcons.check), findsOneWidget);
+      expect(icon(LucideIcons.shieldCheck), findsOneWidget);
+      await open(kCarolId);
+      live.changed(core.nodeOf(kBobId));
+      await flush(tester);
+      expect(badge, findsNothing);
+      expect(icon(LucideIcons.circleQuestion), findsOneWidget);
+      expect(icon(LucideIcons.shieldQuestion), findsOneWidget);
+      live.flags[carol.ik!] = 35;
+      live.changed(core.nodeOf(kCarolId));
+      await flush(tester);
+      expect(icon(LucideIcons.shieldCheck), findsOneWidget);
+      expect(icon(LucideIcons.circleQuestion), findsOneWidget);
+      expect(badge, findsNothing);
+      await open(kBobId);
+      expect(badge, findsOneWidget);
+      expect(icon(LucideIcons.check), findsOneWidget);
+      expect(icon(LucideIcons.shieldCheck), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'every pair of SPQR observations is independent of one-time key evidence',
+    (tester) async {
+      final live = _Live();
+      mesh = live;
+      await chat(tester);
+      final ik = sc.state.contact(sc.id!)!.ik!;
+      for (final sent in [0, 1, 4]) {
+        for (final received in [0, 2, 8]) {
+          for (final single in [false, true]) {
+            live.flags[ik] = 32 | sent | received | (single ? 16 : 0);
+            live.changed();
+            await flush(tester);
+            final shield = sent == 4 || received == 8
+                ? LucideIcons.shieldAlert
+                : sent == 1 && received == 2
+                ? LucideIcons.shieldCheck
+                : LucideIcons.shieldQuestion;
+            expect(icon(shield), findsOneWidget);
+            expect(badge, single ? findsOneWidget : findsNothing);
+            expect(icon(LucideIcons.check), findsOneWidget);
+          }
+        }
+      }
+      for (final invalid in [-1, 0, 3, 16, 19, 31, 64, 115]) {
+        live.flags[ik] = invalid;
+        live.changed();
+        await flush(tester);
+        expect(badge, findsNothing);
+        expect(icon(LucideIcons.shieldQuestion), findsOneWidget);
       }
     },
   );
