@@ -26,6 +26,7 @@ import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
 import '../components/composer_panel.dart';
 import '../components/message_receipt.dart';
+import '../components/session_key_badge.dart';
 import '../components/contact_internet.dart' show routeName;
 import '../components/chat_document.dart';
 import '../components/chat_links.dart';
@@ -546,7 +547,7 @@ class ChatViewState extends State<ChatView> {
     lastTypers = typers.length;
     _toBottom();
     if (widget.live) {
-      widget.lock?.addListener(_refreshVisibility);
+      widget.lock?.addListener(_lockChanged);
       ui.addListener(_refreshVisibility);
       _lifecycle = AppLifecycleListener(
         onResume: _refreshVisibility,
@@ -566,6 +567,12 @@ class ChatViewState extends State<ChatView> {
     if (!mounted) return;
     setState(() => _historyReady = true);
     _toBottom();
+  }
+
+  void _lockChanged() {
+    _refreshVisibility();
+    // Remount the session indicator on unlock even without unread messages.
+    if (mounted) setState(() {});
   }
 
   void _refreshVisibility() {
@@ -738,7 +745,7 @@ class ChatViewState extends State<ChatView> {
     for (final item in staged) { item.release(); }
     _holdTimer?.cancel();
     _lifecycle?.dispose();
-    widget.lock?.removeListener(_refreshVisibility);
+    widget.lock?.removeListener(_lockChanged);
     ui.removeListener(_refreshVisibility);
     st.removeListener(_onState);
     locale.removeListener(_onState);
@@ -1801,6 +1808,11 @@ class ChatViewState extends State<ChatView> {
   }
 
   Widget _header(BuildContext context, RipploColors c) {
+    final peer = contact;
+    final showSession = !isGroup &&
+        (widget.callCore != null || (widget.live && Platform.isAndroid)) &&
+        !st.devCrypto && !st.lockedCall && widget.lock?.locked != true &&
+        peer != null && peer.ik != null && !peer.conflict && !js.truthy(peer.request);
     final who = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: isGroup
@@ -1828,11 +1840,24 @@ class ChatViewState extends State<ChatView> {
                 children: [
                   _u(
                     1,
-                    Text(
-                      name,
-                      style: rs(context, RipploText.titleMedium),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            name,
+                            style: rs(context, RipploText.titleMedium),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (showSession)
+                          SessionKeyBadge(
+                            key: ValueKey((id, peer.ik)),
+                            core: _callCore,
+                            peer: id,
+                          ),
+                      ],
                     ),
                   ),
                   Row(

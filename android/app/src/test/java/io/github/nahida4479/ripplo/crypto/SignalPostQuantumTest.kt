@@ -158,6 +158,36 @@ class SignalPostQuantumTest {
         assertTrue(!b.core.usedSingle(ai))
     }
 
+    @Test fun localIndicatorTracksBothEndsAndResetWithoutDependingOnUi() {
+        val (a, b) = established()
+        val ai = a.core.identityKey()
+        val bi = b.core.identityKey()
+        val eventsA = mutableListOf<String>()
+        val eventsB = mutableListOf<String>()
+        a.core.onSessionChanged = { eventsA.add(it) }
+        b.core.onSessionChanged = { eventsB.add(it) }
+        val request = a.core.upgrade(bi, "hint", ByteArray(0))!!
+        val offer = b.core.upgrade(ai, request.first, request.second)!!
+        assertTrue(eventsA.isEmpty() && eventsB.isEmpty())
+        a.core.upgrade(bi, offer.first, offer.second)
+        assertEquals(listOf(SignalCore.hex(b.tag)), eventsA)
+        assertTrue(a.core.usedSingle(bi))
+        assertTrue(!b.core.usedSingle(ai) && eventsB.isEmpty())
+        b.core.open(a.core.seal(b.tag, byteArrayOf(1)))
+        assertTrue(b.core.usedSingle(ai))
+        a.core.open(b.core.seal(a.tag, byteArrayOf(2)))
+        b.core.open(a.core.seal(b.tag, byteArrayOf(3)))
+        assertEquals(listOf(SignalCore.hex(a.tag)), eventsB)
+        a.core.forget(b.tag)
+        assertEquals(2, eventsA.size)
+        assertTrue(!a.core.usedSingle(bi))
+        a.core.onSessionChanged = { error("View already closed") }
+        a.core.addContact(b.bundle)
+        b.core.open(a.core.seal(b.tag, byteArrayOf(4)))
+        assertEquals(2, eventsB.size)
+        assertTrue(!b.core.usedSingle(ai))
+    }
+
     @Test fun invitationKeyIsBoundConsumedAndNeverReused() {
         val a = Peer()
         val b = Peer()

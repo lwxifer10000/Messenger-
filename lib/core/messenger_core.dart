@@ -546,14 +546,18 @@ abstract class _Base {
   Future<bool> singleUsed(String id) async {
     final peer = contactOf(id);
     final native = mesh;
-    if (native is! SignalSessionUpgrade || peer?.ik == null ||
+    final session = _delivery;
+    if (native is! SignalSessionUpgrade || peer == null || peer.ik == null ||
+        peer.conflict || truthy(peer.request) || session.repairing.containsKey(id) ||
         !await protectedSession(id)) {
       return false;
     }
-    final ik = peer!.ik!;
+    final ik = peer.ik!;
     final used = await (native as SignalSessionUpgrade).signalSingle(unb64(ik));
     return used && identical(contactOf(id), peer) && peer.ik == ik &&
-        !_delivery.closed && !_delivery.pendingResets.contains(id);
+        !peer.conflict && !truthy(peer.request) && !state.devCrypto &&
+        identical(session, _delivery) && !session.closed &&
+        !session.pendingResets.contains(id) && !session.repairing.containsKey(id);
   }
 
   Future<bool> protectedSession(String id) async {

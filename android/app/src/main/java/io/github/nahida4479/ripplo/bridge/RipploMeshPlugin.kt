@@ -215,6 +215,9 @@ class RipploMeshPlugin :
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
         live = this
+        Shared.onSessionChanged = { tag ->
+            emit("signalSessionChanged", JSONObject().put("tag", tag))
+        }
         routeWatch = DefaultRouteWatch(context) { generation, kind, validated ->
             emit("networkRoute", JSONObject().put("generation", generation)
                 .put("kind", kind).put("validated", validated))
@@ -274,6 +277,7 @@ class RipploMeshPlugin :
         if (live !== this) return
         clearRelayOffer()
         live = null
+        Shared.onSessionChanged = null
         Diag.sink = null
         Ringer.stop()
         engine.setJsAttached(false)

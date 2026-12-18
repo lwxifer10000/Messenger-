@@ -43,6 +43,14 @@ class SignalCore @JvmOverloads constructor(
     private val storage: Storage,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    // Notify only on session transitions. The UI must still query the pinned
+    // session before showing anything. No key material or message is emitted.
+    internal var onSessionChanged: ((String) -> Unit)? = null
+
+    private fun sessionChanged(tag: ByteArray) {
+        runCatching { onSessionChanged?.invoke(hex(tag)) }
+    }
+
     private val keys = SignalPreKeys(storage, clock)
     private var opening: ByteArray? = null
     private var openedWith: Int? = null
@@ -170,6 +178,7 @@ class SignalCore @JvmOverloads constructor(
             if (single) storage.put(name, byteArrayOf(1))
             else if (storage.get(name) != null) storage.delete(name)
         }
+        sessionChanged(tag)
     }
 
     @Synchronized
@@ -401,6 +410,7 @@ class SignalCore @JvmOverloads constructor(
         storage.delete("session:$h")
         storage.delete("ident:$h")
         storage.delete(upgradeKey(tag))
+        sessionChanged(tag)
     }
 
     private inner class Store : IdentityKeyStore, SessionStore, PreKeyStore, SignedPreKeyStore, KyberPreKeyStore {

@@ -23,6 +23,7 @@ internal object Shared {
     private const val KEY_ALIAS = "ripplo_db_wrap"
     private var signalStoreInstance: SignalFileStore? = null
     private var signalCoreInstance: SignalCore? = null
+    @Volatile internal var onSessionChanged: ((String?) -> Unit)? = null
     private var nativeStoreInstance: NativeStore? = null
     private var cachedKey: ByteArray? = null
     private var restoreChecked = false
@@ -157,6 +158,7 @@ internal object Shared {
         val existing = signalCoreInstance
         if (existing != null) return existing
         val core = SignalCore(signalStore(ctx))
+        core.onSessionChanged = { tag -> onSessionChanged?.invoke(tag) }
         signalCoreInstance = core
         return core
     }
@@ -183,6 +185,7 @@ internal object Shared {
         cachedKey = null
         signalStoreInstance = null
         signalCoreInstance = null
+        runCatching { onSessionChanged?.invoke(null) }
     }
 
     @JvmStatic
