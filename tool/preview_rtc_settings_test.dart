@@ -1,12 +1,19 @@
 // Renders the real Flutter screens with fictional data, without any network.
 import 'package:ripplo/mesh/meshtastic.dart';
 import 'dart:io';
-import 'package:flutter/services.dart' show FontLoader, ByteData;
+import 'package:flutter/services.dart' show FontLoader, ByteData, MethodChannel;
+import 'package:ripplo/core/app_state.dart' show Msg;
+import 'package:ripplo/ui/components/portraits.dart';
+import 'package:ripplo/ui/components/app_icon.dart';
+import 'package:ripplo/ui/components/lock_overlay.dart';
+import 'package:ripplo/ui/components/share_sheet.dart';
+import 'package:ripplo/ui/ui_request_state.dart';
+import '../test/views/people_view_golden_test.dart' show peopleScreen;
 import 'dart:math' show Random;
 import '../test/crypto_test.dart' show makeLink;
 import 'package:ripplo/crypto/contact_card_codec.dart'
     show checkCard, encodeRemoteInvite;
-import 'dart:ui' as ui;
+import 'dart:ui' as graphics;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary, OffsetLayer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -61,6 +68,15 @@ void main() {
     }
   });
   for (final page in [
+    'lock',
+    'lockPrompt',
+    'lockEnglish',
+    'people',
+    'radar',
+    'compass',
+    'emoji',
+    'characters',
+    'tiktok',
     'webrtc',
     'network',
     'actions',
@@ -77,13 +93,19 @@ void main() {
   ]) {
     testWidgets('Romanian Messenger $page', (tester) async {
       final sc = scene(switch (page) {
+        'people' ||
+        'radar' ||
+        'compass' ||
+        'tiktok' ||
         'chatMenu' => 'chats-list',
+        'characters' => 'settings-top',
+        'emoji' => 'chat-messages',
         'actions' => 'chat-messages',
         'webrtc' => 'contact-verified',
         'invite' || 'revoke' || 'paste' => 'addcontact-code',
         _ => 'settings-network',
       });
-      setLocale('ro');
+      setLocale(page == 'lockEnglish' ? 'en' : 'ro');
       final state = sc.state
         ..devCrypto = false
         ..insecureStorage = false;
@@ -97,9 +119,61 @@ void main() {
         state.chats.first['pinned'] = true;
         state.chats[1].unread = 0;
       }
+      final nearby = ['people', 'radar', 'compass'].contains(page);
+      if (nearby || page == 'tiktok' || page == 'emoji') {
+        state.profile?.avatar = await tester.runAsync(
+          () => const Portrait(27).avatar(),
+        );
+        for (final (id, name, portrait) in [
+          (kBobId, 'Mara', 24),
+          (kCarolId, 'Alex', 7),
+        ]) {
+          if (state.contact(id) == null) continue;
+          state.contact(id)!.name = name;
+          state.contact(id)!.avatar = await tester.runAsync(
+            () => Portrait(portrait).avatar(),
+          );
+          state.chats.firstWhere((c) => c.id == id).name = name;
+        }
+      }
+      if (nearby) {
+        final group = state.chats.firstWhere((c) => c.type == 'group')
+          ..name = 'Prietenii mei';
+        state.chats.remove(group);
+        state.chats.insert(0, group);
+        var time = DateTime(2026, 12, 18, 14, 30).millisecondsSinceEpoch;
+        state.messages[group.id] = state.list<Msg>([
+          for (final (id, geo) in [
+            (kBobId, '44.00076,26.00106'),
+            (kCarolId, '44.00045,25.99849'),
+            ('me', '43.99930,26.00055'),
+          ])
+            {
+              'chatId': group.id,
+              'id': 'p$id',
+              'from': id,
+              'ts': time -= 60000,
+              'text': 'geo:$geo',
+            },
+        ]);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('messenger/chat_location'),
+          (call) async => call.method == 'current' ? [44, 26, 6] : true,
+        );
+      }
       final screen = switch (page) {
+        'lock' => LockOverlay(onUnlock: () {}),
+        'lockPrompt' || 'lockEnglish' => const LockOverlay(busy: true),
+        'radar' || 'compass' || 'people' => peopleScreen(sc),
+        'tiktok' => Stack(
+          fit: StackFit.expand,
+          children: [
+            chatsScreen(sc),
+            ShareSheet(state: state),
+          ],
+        ),
         'chatMenu' => chatsScreen(sc),
-        'actions' => ChatView(
+        'actions' || 'emoji' => ChatView(
           key: chatKey,
           id: sc.id!,
           state: state,
@@ -146,10 +220,39 @@ void main() {
         theme: Brightness.dark,
         scene: sc,
         amoled: true,
-        accent: '#ea6a5f',
+        accent: '#12b8a8',
+        gradient: '#0a4f55',
         wrap: (child) => RepaintBoundary(key: key, child: child),
       );
       await tester.pumpAndSettle();
+      if (page == 'radar' || page == 'compass') {
+        await tester.tap(find.text(page == 'radar' ? 'Radar' : t('compass')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(t('friendStart')));
+        await tester.pumpAndSettle();
+      }
+      if (page.startsWith('lock')) {
+        final ctx = tester.element(find.byType(AppIcon));
+        await tester.runAsync(
+          () => precacheImage(const AssetImage(AppIcon.asset), ctx),
+        );
+        await tester.pumpAndSettle();
+      }
+      if (page == 'emoji') {
+        chatKey.currentState!.showTool('emoji');
+        await tester.pumpAndSettle();
+      }
+      if (page == 'tiktok') {
+        ui.share = const ShareRequest(
+          kind: 'text',
+          text: 'https://vm.tiktok.com/ABC123456/',
+        );
+        await tester.pumpAndSettle();
+      }
+      if (page == 'characters') {
+        await tester.tap(find.text(t('portraits')));
+        await tester.pumpAndSettle();
+      }
       if (page == 'chatMenu') {
         await tester.longPress(find.text(state.chats[1].name).first);
         await tester.pumpAndSettle();
@@ -218,7 +321,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.takeException(), isNull);
       await tester.runAsync(() async {
-        final image = detail || page == 'chatMenu'
+        final image = detail || page == 'chatMenu' || page == 'characters'
             ? await (tester.binding.renderViews.first.debugLayer!
                       as OffsetLayer)
                   .toImage(
@@ -228,10 +331,12 @@ void main() {
             : await (key.currentContext!.findRenderObject()!
                       as RenderRepaintBoundary)
                   .toImage(pixelRatio: 1.5);
-        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        final data = await image.toByteData(
+          format: graphics.ImageByteFormat.png,
+        );
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.81-$page.png',
+          'docs/messenger-0.66.82-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

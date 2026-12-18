@@ -408,13 +408,31 @@ class RipploMeshPlugin :
 
     private fun readShare(intent: Intent?) {
         if (intent == null || intent.action != Intent.ACTION_SEND) return
-        val type = intent.type
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-        @Suppress("DEPRECATION")
-        val stream: Uri? = if (Build.VERSION.SDK_INT >= 33) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        } else {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        val type = intent.type?.substringBefore(';')?.lowercase()
+        // The sharesheet may deliver styled text, ClipData or a URL. Never
+        // dereference a URI to obtain text or import HTML formatting.
+        val text: String?
+        val stream: Uri?
+        try {
+            val item = intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+            @Suppress("DEPRECATION")
+            val extra: Uri? = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            val asText = type?.startsWith("text/") == true
+            val url = (item?.uri ?: extra ?: intent.data)?.takeIf {
+                asText && (it.scheme == "https" || it.scheme == "http") && !it.host.isNullOrBlank()
+            }
+            text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }
+                ?: item?.text?.toString()?.takeIf { asText && it.isNotBlank() }
+                ?: url?.toString()
+                ?: intent.getStringExtra(Intent.EXTRA_HTML_TEXT)?.takeIf { type == "text/html" }
+                    ?.let { android.text.Html.fromHtml(it, android.text.Html.FROM_HTML_MODE_COMPACT).toString() }
+            stream = if (asText) null else extra ?: item?.uri
+        } catch (_: RuntimeException) {
+            return
         }
         intent.action = Intent.ACTION_MAIN
         shareExec.execute {

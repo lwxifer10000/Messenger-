@@ -3,8 +3,18 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/services/app_lock.dart';
+import 'package:ripplo/translations.dart' show locale;
 
 import 'sec_mesh.dart';
+
+class _ReasonMesh extends SecMesh {
+  final reasons = <String>[];
+  @override
+  Future<bool> authenticate(String reason) async {
+    reasons.add(reason);
+    return false;
+  }
+}
 
 class _DeferredAuthentication extends SecMesh {
   final answer = Completer<bool>();
@@ -35,7 +45,28 @@ void main() {
 
   tearDown(() => lock.dispose());
 
-  testWidgets('a hidden profile locks even before the next resume', (tester) async {
+  test('prompt title uses Messenger language for every unlock', () async {
+    final initial = locale.value;
+    final capture = _ReasonMesh();
+    final localLock = AppLock(
+      mesh: capture,
+      state: state,
+      saveSettings: (_) async {},
+    );
+    addTearDown(() {
+      locale.value = initial;
+      localLock.dispose();
+    });
+    locale.value = 'ro';
+    await localLock.unlock();
+    locale.value = 'en';
+    await localLock.unlock();
+    expect(capture.reasons, ['Deblochează Messenger', 'Unlock Messenger']);
+  });
+
+  testWidgets('a hidden profile locks even before the next resume', (
+    tester,
+  ) async {
     state.settings.appLock = true;
     lock.away();
     await tester.pump(const Duration(seconds: 29));

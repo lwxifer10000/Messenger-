@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../util/avatar_image_processing.dart';
 import '../util/byte_encoding.dart';
 import 'lucide_icons.dart';
+import 'components/portraits.dart';
 import 'design_tokens.dart';
 
 export '../util/avatar_image_processing.dart' show isAvatar, maxAvatar;
@@ -69,7 +70,12 @@ class _AvatarState extends State<Avatar> {
     ).toColor();
     const white = Color(0xFFFFFFFF);
     final Widget inner;
-    if (_bytes != null && !widget.group) {
+    final character = _bytes == null || widget.group
+        ? null
+        : Portrait.character(_bytes!);
+    if (character != null) {
+      inner = CharacterAvatar(character, size: size);
+    } else if (_bytes != null && !widget.group) {
       inner = ClipOval(
         child: Image.memory(
           _bytes!,

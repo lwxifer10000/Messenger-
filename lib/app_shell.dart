@@ -283,7 +283,13 @@ Widget _view(RipploApp a, String location, Key key) {
     case '/radio':
       return RadioArrivalView(bridge.mesh, router.back, key: key);
     case '/people':
-      return PeopleView(key: key, state: state, live: a.live);
+      return PeopleView(
+        key: key,
+        state: state,
+        live: a.live,
+        lock: a.lock,
+        openChat: router.chat,
+      );
     case '/settings':
       return SettingsView(
         key: key,

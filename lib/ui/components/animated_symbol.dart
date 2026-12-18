@@ -154,6 +154,10 @@ class _Expression extends CustomPainter {
   final double p;
   static const drawn = {
     '😀',
+    '🤔',
+    '🥳',
+    '🤗',
+    '🙃',
     '😄',
     '😂',
     '🤣',
@@ -305,6 +309,7 @@ class _Expression extends CustomPainter {
           ? -.22 + wave * .08
           : .09 * wave,
     );
+    if (s == '🙃') c.rotate(math.pi + wave * .24);
     final squash = (laughing ? .09 : .055) * beat;
     c.scale(1 + squash, 1 - squash);
     const ball = Rect.fromLTWH(-40, -40, 80, 80);
@@ -358,6 +363,8 @@ class _Expression extends CustomPainter {
         oval(x, -8, 19, 21, ink);
         sparkle(x, -8, 9 + beat);
       } else if (laughing ||
+          s == '🤗' ||
+          s == '🥳' ||
           s == '😊' ||
           s == '🥰' ||
           s == '😭' ||
@@ -385,7 +392,34 @@ class _Expression extends CustomPainter {
         oval(dx - 1, dy - 3, 4 * r, 5 * r, white);
       }
     }
-    if (shocked) {
+    if (s == '🤔') {
+      curve(-24, -17, -17, -25, -7, -19 - 4 * lift, width: 3);
+      curve(7, -15, 16, -14, 22, -18, width: 3);
+      curve(-10, 14, 2, 10, 12, 11 + 3 * wave);
+      c.save();
+      c.translate(-7 + 3 * wave, 27 - 3 * lift);
+      c.rotate(-.25);
+      oval(0, 3, 33, 19, const Color(0xffed9825));
+      curve(-14, -3, -5, -3, 19, -3, width: 10, color: const Color(0xffffd551));
+      curve(-9, 5, -12, 1, -17, -10, width: 9, color: const Color(0xffffd551));
+      c.restore();
+    } else if (s == '🥳') {
+      c.drawPath(
+        Path()
+          ..moveTo(-39, -17)
+          ..lineTo(-33, -48)
+          ..lineTo(-10, -31)
+          ..close(),
+        fill(red),
+      );
+      curve(-36, -32, -29, -35, -24, -39, width: 5, color: blue);
+      sparkle(-32, -46, 6);
+      oval(0, 13, 9, 10, ink);
+      curve(3, 14, 20, 20, 34 + 7 * wave, 14, width: 7, color: red);
+      curve(22, 16, 24, 17, 26, 17, width: 7, color: blue);
+      sparkle(33, -24, 8 + beat);
+      sparkle(44, 4, 5 + wave);
+    } else if (shocked) {
       oval(0, 16, 15, 16 + 10 * lift, ink);
       for (final side in [-1.0, 1.0]) {
         oval(side * 29, 21 - 8 * lift, 15, 29, const Color(0xffffe095));
@@ -437,6 +471,27 @@ class _Expression extends CustomPainter {
       oval(0, 28 + 3 * beat, 28, 15, red);
       c.restore();
       if (s == '😋') oval(6, 23 + 3 * beat, 16, 16, red);
+    }
+    if (s == '🤗') {
+      for (final side in [-1.0, 1.0]) {
+        c.save();
+        c.translate(side * (24 - 6 * lift), 24 - 4 * lift);
+        c.rotate(side * (-.4 - .2 * beat));
+        oval(0, 0, 23, 20, const Color(0xffffb331));
+        for (var i = -1; i <= 1; i++) {
+          curve(
+            i * 5.0,
+            1,
+            i * 5.0,
+            -5,
+            7.0 * i,
+            -12.0 + i.abs() * 2,
+            width: 5,
+            color: const Color(0xffffde71),
+          );
+        }
+        c.restore();
+      }
     }
     if (s == '🥰') {
       heart(-30, -27, 10 + beat, -.3);

@@ -17,7 +17,7 @@ const assert=require('node:assert/strict');
    const url=new URL(route.request().url());
    if(url.host==='org.meshchat.messenger')return route.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync(process.argv[2]+'/'+kind+'.html','utf8')});
    if(url.pathname==='/iframe_api')return route.fulfill({contentType:'text/javascript',body:`
-     let mockMuted=false;
+     let mockMuted=true, mockGain=17;
      window.YT={Player:class {
        constructor(id,{events}){
         this.events=events;
@@ -25,10 +25,11 @@ const assert=require('node:assert/strict');
         events.onPlaybackQualityChange({data:'hd1080'});
        }
        getCurrentTime(){return 74} getDuration(){return 221} isMuted(){return mockMuted}
-       playVideo(){this.events.onStateChange({data:1})}
+       setVolume(v){mockGain=v;console.log('fixture gain '+v)}
+       playVideo(){console.log('fixture play '+mockGain+' '+mockMuted);this.events.onStateChange({data:1})}
        pauseVideo(){this.events.onStateChange({data:2})}
        mute(){mockMuted=true}
-       unMute(){mockMuted=false}
+       unMute(){mockMuted=false;console.log('fixture unMute')}
        seekTo(t){console.log('fixture seekTo')}
      }};
      window.onYouTubeIframeAPIReady();
@@ -56,7 +57,7 @@ const assert=require('node:assert/strict');
  const box=await page.locator('#clip').boundingBox();
  assert.ok(box.height>200 && box.width>200,JSON.stringify(box));
  assert.ok(box.height+box.y<=(await page.locator('footer').boundingBox()).y+1);
- if(!yt)assert.deepEqual(log.slice(0,2),['fixture unMute','fixture play']);
+ assert.deepEqual(log,yt?['fixture gain 100','fixture unMute','fixture play 100 false']:['fixture unMute','fixture play']);
  await page.screenshot({path:'docs/player-0.66.68-'+kind+'.png'});
  await page.click('#play');
  await page.waitForSelector('#play[aria-label="Redă"]',{timeout:2100});
@@ -65,11 +66,19 @@ const assert=require('node:assert/strict');
  await page.click('#seek');
  await page.waitForTimeout(180);
  assert(log.includes('fixture seekTo'));
- if(!yt){
- await page.frames()[1].evaluate(()=>reply('onStateChange',0));
- await page.waitForSelector('#play[aria-label="Pauză"]',{timeout:2100});
- assert.equal(log.at(-1),'fixture play');
+ // A loop, resume or a repeated ready event must not override manual mute.
+ if(yt){
+ await page.click('#play');
+ }else{
+ await page.frames()[1].evaluate(()=>{reply('onPlayerReady');reply('onStateChange',0)});
  }
+ await page.waitForSelector('#play[aria-label="Pauză"]',{timeout:2100});
+ assert.equal(log.at(-1),yt?'fixture play 100 true':'fixture play');
+ assert.equal(log.filter(s=>s==='fixture unMute').length,1);
+ assert.equal(await page.locator('#sound').getAttribute('aria-label'),'Pornește sunetul');
+ await page.click('#sound');
+ await page.waitForSelector('#sound[aria-label="Oprește sunetul"]',{timeout:2100});
+ assert.equal(log.filter(s=>s==='fixture unMute').length,2);
  assert.deepEqual(errors,[]);
  console.log(kind,box,log);
  await page.close();

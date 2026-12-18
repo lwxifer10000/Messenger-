@@ -12,8 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 865);
-    expect(ro.length, 867);
+    expect(en.length, 895);
+    expect(ro.length, 897);
     expect(en['voiceInterrupted'], contains('Voice message discarded'));
     expect(ro['voiceInterrupted'], contains('Mesajul vocal a fost anulat'));
     expect(ro['callUploadLimited'], 'Trimitere lentă');

@@ -1,0 +1,263 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:material_ui/material_ui.dart';
+import 'package:ripplo/core/app_state.dart';
+import 'package:ripplo/navigation_stack.dart';
+import 'package:ripplo/translations.dart';
+import 'package:ripplo/ui/components/animated_symbol.dart';
+import 'package:ripplo/ui/components/chat_tools.dart';
+import 'package:ripplo/ui/components/friend_dial.dart';
+import 'package:ripplo/ui/components/portraits.dart';
+import 'package:ripplo/ui/shared_widgets.dart';
+import 'package:ripplo/ui/views/find_friend_view.dart';
+import 'package:ripplo/util/byte_encoding.dart' show unb64;
+import 'package:ripplo/ui/components/share_sheet.dart';
+import 'package:ripplo/ui/ui_request_state.dart';
+import 'package:ripplo/services/incoming_share_check.dart';
+import 'package:ripplo/mesh/dev/desktop_loopback_mesh.dart';
+import 'support/fixtures.dart';
+import 'support/pump_screen.dart';
+import 'views/people_view_golden_test.dart' show peopleScreen;
+
+class _ShareMesh extends DevMesh {
+  _ShareMesh() : super.memory(DevHub());
+  @override
+  Future<Map<String, Object?>?> takeShare() async => {
+    'kind': 'text',
+    'text': 'Privește https://vm.tiktok.com/ABC123456/',
+  };
+}
+
+void main() {
+  testWidgets('Android share offers TikTok locally and cancel sends nothing', (
+    tester,
+  ) async {
+    final sc = scene('chats-list');
+    final before = sc.state.msgs(kBobId)!.length;
+    await pumpScreen(
+      tester,
+      ShareSheet(state: sc.state),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await checkShare(_ShareMesh(), ui);
+    await tester.pumpAndSettle();
+    expect(find.text('TikTok'), findsOneWidget);
+    expect(find.text('Bob'), findsOneWidget);
+    await tester.tap(find.text(t('cancel')));
+    await tester.pumpAndSettle();
+    expect(ui.share, isNull);
+    expect(sc.state.msgs(kBobId)!.length, before);
+  });
+
+  setUpAll(setUpGoldens);
+  testWidgets('greeting moves briefly, then settles on the original pose', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Center(child: CharacterAvatar(0, size: 64))),
+    );
+    // Advance the delayed greeting and give the ticker a frame at t=0.
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 16));
+    double phase() =>
+        (tester
+                    .widget<CustomPaint>(
+                      find.descendant(
+                        of: find.byType(CharacterAvatar),
+                        matching: find.byType(CustomPaint),
+                      ),
+                    )
+                    .painter!
+                as Portrait)
+            .phase;
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(phase(), inExclusiveRange(0.0, 1.0));
+    await tester.pump(const Duration(seconds: 1));
+    expect(phase(), 1);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+  const channel = MethodChannel('messenger/chat_location');
+
+  test('latest coordinate per member stays in its own chat', () {
+    final sc = scene('chat-messages');
+    final state = sc.state;
+    final chat = state.chats.firstWhere((c) => c.id == kBobId);
+    final list = state.msgs(kBobId)!..clear();
+    void add(
+      String from,
+      int ts,
+      String text, {
+      String? chatId,
+      bool unsent = false,
+    }) {
+      list.add(
+        Msg(
+          state.map({
+            'id': 'm$ts',
+            'chatId': chatId ?? chat.id,
+            'from': from,
+            'ts': ts,
+            'text': text,
+            'unsent': unsent,
+          }),
+        ),
+      );
+    }
+
+    add(kBobId, 2, 'geo:46,22');
+    add(kBobId, 1, 'geo:45,21');
+    add(kBobId, 3, 'geo:47,25', unsent: true);
+    add(kCarolId, 4, 'geo:44,23');
+    add(kBobId, 5, 'geo:44,27', chatId: kCarolId);
+    add('me', 6, 'geo:44,26');
+    add(kBobId, 7, 'geo:92,0');
+    add(kBobId, 8, 'geo:0,1');
+    list.last['att'] = {'kind': 'image'};
+    final points = sharedPins(state, chat);
+    expect(points.map((p) => p.time), [6, 2]);
+    expect(points.last.point.lat, 46);
+    expect(RipploRouter.order, ['/', '/people', '/settings']);
+  });
+
+  testWidgets(
+    'radar never shares, GPS starts on tap and stops when leaving People',
+    (tester) async {
+      final sc = scene('chat-messages');
+      final list = sc.state.msgs(kBobId)!;
+      final count = list.length;
+      final msg = list.first;
+      msg['from'] = kBobId;
+      msg.remove('att');
+      msg.text = 'geo:44.001,26';
+      final calls = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (c) async {
+        calls.add(c.method);
+        if (c.method == 'current') return [44, 26, 4];
+        return true;
+      });
+      await pumpScreen(
+        tester,
+        peopleScreen(sc),
+        theme: Brightness.dark,
+        scene: sc,
+      );
+      expect(find.byType(TextField), findsNothing);
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      await tester.tap(find.text(t('friendStart')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(t('friendDistance', {'distance': '111 m'})),
+        findsOneWidget,
+      );
+      expect(find.text(t('northFixed')), findsOneWidget);
+      expect(calls, ['current', 'startCompass']);
+      await tester.tap(find.text(t('compass')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FriendDial>(find.byType(FriendDial)).radar, isFalse);
+      await tester.pump(const Duration(seconds: 31));
+      expect(calls, ['current', 'startCompass', 'current']);
+      await tester.tap(find.text(t('friendList')));
+      await tester.pumpAndSettle();
+      expect(calls.last, 'stopCompass');
+      await tester.pump(const Duration(seconds: 33));
+      expect(calls.length, 4);
+      expect(list.length, count);
+    },
+  );
+
+  testWidgets(
+    'denied permission and delayed GPS cannot resurrect hidden sensor',
+    (tester) async {
+      final sc = scene('chat-messages');
+      final calls = <String>[];
+      final pending = Completer<List<int>>();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        c,
+      ) async {
+        calls.add(c.method);
+        if (calls.length == 1) throw PlatformException(code: 'permission');
+        if (c.method == 'current') return pending.future;
+        return null;
+      });
+      await pumpScreen(
+        tester,
+        peopleScreen(sc),
+        theme: Brightness.light,
+        scene: sc,
+      );
+      await tester.tap(find.text(t('compass')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('friendStart')));
+      await tester.pumpAndSettle();
+      expect(find.text(t('gpsPermission')), findsOneWidget);
+      await tester.tap(find.text(t('retry')));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      pending.complete([44, 26, 3]);
+      await tester.pump();
+      expect(calls.where((call) => call == 'startCompass'), isEmpty);
+      expect(calls.last, 'cancel');
+    },
+  );
+
+  testWidgets(
+    'emoji picker swipes, inserts at selection and remembers recent',
+    (tester) async {
+      final controller = TextEditingController(text: 'Hi XX!');
+      addTearDown(controller.dispose);
+      controller.selection = const TextSelection(
+        baseOffset: 3,
+        extentOffset: 5,
+      );
+      int closed = 0;
+      await pumpScreen(
+        tester,
+        EmojiSheet(controller, () => closed++),
+        theme: Brightness.dark,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(t('emojiFaces')), findsOneWidget);
+      await tester.fling(
+        find.byType(EmojiMotion).first,
+        const Offset(-180, 0),
+        900,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(t('emojiLove')), findsOneWidget);
+      await tester.tap(find.byType(EmojiMotion).first);
+      await tester.pump();
+      expect(controller.text, 'Hi ❤️!');
+      expect(closed, 1);
+      await tester.tap(find.bySemanticsLabel(t('emojiRecent')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EmojiMotion), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'portraits use bounded IDs, retain JPEG fallback, respect reduced motion',
+    (tester) async {
+      final photo = await tester.runAsync(() => const Portrait(26).avatar());
+      expect(isAvatar(photo), isTrue);
+      final bytes = unb64(photo!);
+      expect(img.decodeJpg(bytes)?.width, 160);
+      expect(Portrait.character(bytes), 26);
+      expect(Portrait.character([...bytes]..[12] = 48), isNull);
+      expect(Portrait.character([...bytes]..[3] = 0xe0), isNull);
+      await pumpScreen(
+        tester,
+        Center(child: Avatar(photo: photo)),
+        theme: Brightness.dark,
+      );
+      expect(find.byType(CharacterAvatar), findsOneWidget);
+      expect(tester.hasRunningAnimations, isFalse);
+    },
+  );
+}

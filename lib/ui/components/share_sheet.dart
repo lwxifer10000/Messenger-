@@ -6,6 +6,7 @@ import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../crypto/contact_card_codec.dart' show RipploError;
 import '../../translations.dart';
+import '../../services/chat_links.dart';
 import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 
@@ -59,8 +60,19 @@ class ShareSheet extends StatelessWidget {
       if (s == null) return const SizedBox.shrink();
       final chats = [
         for (final c in _state.chats)
-          if (c.type == 'group' || _state.contact(c.id)?.request == null) c,
+          if (c.type == 'group'
+              ? c['announcements'] != true ||
+                    c['owner'] == _state.profile?.ripploId
+              : (_state.contact(c.id)?.request == null &&
+                    _state.contact(c.id)?.conflict == false))
+            c,
       ];
+      // Classify locally. Receiving a link must not contact the video site.
+      final video = s.kind == 'text'
+          ? ChatLink.scan(
+              s.text ?? '',
+            ).where((m) => m.link.video).firstOrNull?.link
+          : null;
       final preview = s.kind == 'text'
           ? (s.text ?? '').substring(
               0,
@@ -78,7 +90,39 @@ class ShareSheet extends StatelessWidget {
         onDismiss: _close,
         label: t('shareTo'),
         children: [
-          RSheetTitle(t('shareTo')),
+          if (video == null)
+            RSheetTitle(t('shareTo'))
+          else ...[
+            RActionHeader(t('shareTo'), _close, t('close')),
+            RCard(
+              marginBottom: 8,
+              children: [
+                RRow(
+                  children: [
+                    const RIconFrame(LucideIcons.play),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          RLabel(video.title),
+                          Text(
+                            video.uri.toString(),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: rs(
+                              context,
+                              RipploText.sub,
+                              context.rc.text2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
           if (s.kind == 'image' && s.path != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -95,17 +139,18 @@ class ShareSheet extends StatelessWidget {
                 ),
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              preview,
-              style: rs(
-                context,
-                RipploText.rowHint,
-                context.rc.text2,
-              ).copyWith(height: 18.2 / 13),
+          if (video == null || s.text?.trim() != video.uri.toString())
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                video == null ? preview : s.text ?? '',
+                style: rs(
+                  context,
+                  RipploText.rowHint,
+                  context.rc.text2,
+                ).copyWith(height: 18.2 / 13),
+              ),
             ),
-          ),
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: mq.size.height * .5),
             child: SingleChildScrollView(

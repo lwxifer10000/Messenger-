@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../components/backup_card.dart';
+import '../components/app_icon.dart' show AppIcon;
 import '../components/connection_diagnostics.dart';
 import '../components/relay_consent.dart';
 import '../components/portraits.dart';
@@ -549,11 +550,11 @@ class _SettingsViewState extends State<SettingsView> {
     String hint,
     bool value,
     ValueChanged<bool> on, {
-    required LucideData icon,
+    required Widget leading,
   }) => RRow(
     onTap:()=>on(!value),
     children: [
-      RIconFrame(icon),
+      leading,
       _twoLine(context, label, hint),
       RSwitch(value: value, onChanged: on, label: label),
     ],
@@ -647,10 +648,7 @@ class _SettingsViewState extends State<SettingsView> {
         RRow(
           onTap: _portraits,
           children: [
-            const CustomPaint(
-              size: Size.square(kIconFrameSize),
-              painter: Portrait(3),
-            ),
+            const CharacterAvatar(3, size: kIconFrameSize),
             Expanded(child: _lbl(t('portraits'))),
             Lucide(LucideIcons.chevronRight, size: 18, color: c.text2),
           ],
@@ -660,7 +658,7 @@ class _SettingsViewState extends State<SettingsView> {
           t('discoverableHint'),
           !s.settings.hidden,
           (_) => api.saveSettings({'hidden': !s.settings.hidden}),
-          icon: LucideIcons.users,
+          leading: const RIconFrame(LucideIcons.users),
         ),
         RRow(
           onTap: widget.onMyCode ?? () => ui.add = const AddRequest(),
@@ -801,10 +799,7 @@ class _SettingsViewState extends State<SettingsView> {
                     toast(t('err_bad_avatar'));
                   }
                 },
-                builder: (_, _) => CustomPaint(
-                  size: const Size.square(52),
-                  painter: Portrait(i),
-                ),
+                builder: (_, _) => CharacterAvatar(i, size: 56, gallery: true),
               ),
           ],
         ),
@@ -1215,7 +1210,7 @@ class _SettingsViewState extends State<SettingsView> {
                 : t('mobileCount', {'n': relay.count}),
             relay.enabled,
             _changeMobile,
-            icon: LucideIcons.messageCircle,
+            leading: const RIconFrame(LucideIcons.messageCircle),
           )
         else if (widget.offlinePreview != null && !identical(s, api.state))
           _toggle(
@@ -1223,7 +1218,7 @@ class _SettingsViewState extends State<SettingsView> {
             t('mobileCount', {'n': widget.offlinePreview!}),
             true,
             (_) {},
-            icon: LucideIcons.messageCircle,
+            leading: const RIconFrame(LucideIcons.messageCircle),
           )
         else if (Platform.isAndroid && !s.devCrypto)
           _hintRow(t('netSettings')),
@@ -1234,7 +1229,7 @@ class _SettingsViewState extends State<SettingsView> {
           (_) => api.saveSettings({
             'backgroundRelay': !s.settings.backgroundRelay,
           }),
-          icon: LucideIcons.refreshCw,
+          leading: const RIconFrame(LucideIcons.refreshCw),
         ),
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
       ],
@@ -1345,14 +1340,14 @@ class _SettingsViewState extends State<SettingsView> {
           t('readReceiptsHint'),
           s.settings.readReceipts,
           (on) => api.saveSettings({'readReceipts': on}),
-          icon: LucideIcons.checkCheck,
+          leading: const RIconFrame(LucideIcons.checkCheck),
         ),
         _toggle(
           t('autoVideoPreview'),
           t('autoVideoHint'),
           s.settings.autoVideoPreview,
           (on) => api.saveSettings({'autoVideoPreview': on}),
-          icon: LucideIcons.play,
+          leading: const RIconFrame(LucideIcons.play),
         ),
         if (_mesh.isNative)
           _toggle(
@@ -1360,7 +1355,7 @@ class _SettingsViewState extends State<SettingsView> {
             t('appLockHint'),
             s.settings.appLock,
             (v) => widget.onSetAppLock?.call(v),
-            icon: LucideIcons.keyRound,
+            leading: const AppIcon(size: kIconFrameSize),
           ),
       ],
     );

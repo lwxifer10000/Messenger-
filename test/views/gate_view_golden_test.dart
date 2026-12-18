@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/ui/views/permissions_gate_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:ripplo/ui/components/app_icon.dart';
 import '../support/fixtures.dart';
 import '../support/pump_screen.dart';
 
@@ -21,6 +22,11 @@ void main() {
           scene: s,
         );
         await tester.pump(const Duration(milliseconds: 100));
+        final ctx = tester.element(find.byType(AppIcon));
+        await tester.runAsync(
+          () => precacheImage(const AssetImage(AppIcon.asset), ctx),
+        );
+        await tester.pumpAndSettle();
         await expectGolden(tester, s.screen, s.variant, theme);
       });
     }

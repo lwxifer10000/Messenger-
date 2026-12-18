@@ -32,53 +32,151 @@ class EmojiSheet extends StatefulWidget {
   State<EmojiSheet> createState() => _EmojiSheetState();
 }
 
+// Small monochrome category glyphs stay legible even with a custom accent.
+// dart format off
+const _categories = [
+  ('emojiFaces', LucideData('Smile', [6,12,12,9.5,9.5,6,9,10,.4,.4,6,15,10,.4,.4,0,8,14,3,12,19,16,14])),
+  ('emojiLove', LucideData('Heart', [0,12,21,1,4,13,2,-2,6,7,0,12,7,2,17,0,26,6,20,13,5])),
+  ('emojiWorld', LucideData('World', [6,12,12,9.5,9.5,6,12,12,4,9.5,0,3,12,1,21,12])),
+  ('emojiMoods', LucideData('Wink', [6,12,12,9.5,9.5,6,9,10,.4,.4,0,14,10,3,15.5,8,17,10,0,8,15,3,13,18,16,13])),
+  ('emojiParty', LucideData('Music', [6,6,18,3,3,6,17,16,3,3,0,9,18,1,9,6,1,20,3,1,20,16])),
+  ('emojiFood', LucideData('Apple', [0,12,8,2,1,-1,1,24,10,21,3,12,20,14,21,2,23,24,23,-1,12,8,0,12,7,3,12,3,16,2])),
+  ('emojiRecent', LucideIcons.historyClock),
+];
+// dart format on
+
 class _EmojiSheetState extends State<EmojiSheet> {
   int index = 0;
+
+  void _pick(String symbol) {
+    final old = widget.controller.value;
+    insertChatText(widget.controller, symbol);
+    if (widget.controller.value == old) return;
+    _recent.remove(symbol);
+    _recent.insert(0, symbol);
+    if (_recent.length > 24) _recent.removeLast();
+    widget.close();
+  }
+
   @override
-  Widget build(BuildContext context) => RSheet(
-    label: 'Emoji',
-    onDismiss: widget.close,
-    children: [
-      const RSheetTitle('Emoji'),
-      RSeg<int>(
-        options: const [
-          (0, '😀'),
-          (1, '❤️'),
-          (2, '🌍'),
-          (3, '😜'),
-          (4, '🎵'),
-          (5, '🍉'),
-          (6, '🕓'),
-        ],
-        value: index,
-        onChanged: (v) => setState(() => index = v),
-      ),
-      if (index == emojiSets.length && _recent.isEmpty)
-        RSheetText(t('emptyRecent')),
-      Wrap(
-        alignment: WrapAlignment.center,
-        children: [
-          for (final symbol
-              in index == emojiSets.length ? _recent : emojiSets[index])
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                insertChatText(widget.controller, symbol);
-                _recent.remove(symbol);
-                _recent.insert(0, symbol);
-                if (_recent.length > 24) _recent.removeLast();
-                widget.close();
-              },
-              child: SizedBox.square(
-                dimension: 48,
-                child: Center(child: EmojiMotion(symbol, picker: true)),
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final symbols = index == emojiSets.length ? _recent : emojiSets[index];
+    return RSheet(
+      label: 'Emoji',
+      onDismiss: widget.close,
+      children: [
+        RActionHeader(
+          'Emoji',
+          widget.close,
+          t('close'),
+          leading: RIconFrame(_categories.first.$2),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: c.outline,
+          ),
+          padding: const EdgeInsets.all(4),
+          child: Row(
+            children: [
+              for (var i = 0; i < _categories.length; i++)
+                Expanded(
+                  child: Semantics(
+                    label: t(_categories[i].$1),
+                    button: true,
+                    selected: i == index,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => index = i),
+                      child: AnimatedContainer(
+                        duration: motion(context, kMotion),
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: i == index
+                              ? c.action
+                              : c.action.withValues(alpha: 0),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Lucide(
+                          _categories[i].$2,
+                          size: 23,
+                          strokeWidth: 1.8,
+                          color: i == index ? c.onAction : c.text2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                t(_categories[index].$1),
+                style: rs(context, RipploText.titleSmall),
               ),
             ),
-        ],
-      ),
-      RBtn(text: t('close'), kind: RBtnKind.ghost, onTap: widget.close),
-    ],
-  );
+            Text(
+              '${symbols.length}',
+              style: rs(context, RipploText.sub, c.text2),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragEnd: (e) {
+            final v = e.primaryVelocity ?? 0;
+            if (v.abs() < 150) return;
+            final next = index + (v < 0 ? 1 : -1);
+            if (next >= 0 && next < _categories.length) {
+              setState(() => index = next);
+            }
+          },
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final columns = box.maxWidth >= 432
+                  ? 8
+                  : (box.maxWidth / 48).floor().clamp(1, 6);
+              final cell = box.maxWidth / columns;
+              return Container(
+                constraints: BoxConstraints(
+                  minHeight: (24 / columns).ceil() * 52.0,
+                ),
+                child: symbols.isEmpty
+                    ? Center(child: RSheetText(t('emptyRecent')))
+                    : Wrap(
+                        children: [
+                          for (final symbol in symbols)
+                            Semantics(
+                              button: true,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => _pick(symbol),
+                                child: SizedBox(
+                                  width: cell,
+                                  height: 52,
+                                  child: Center(
+                                    child: EmojiMotion(symbol, picker: true),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class AnimatedSymbol extends StatelessWidget {

@@ -6,6 +6,8 @@ import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../crypto/contact_card_codec.dart';
 import '../../translations.dart';
+import '../../services/app_lock.dart';
+import 'find_friend_view.dart';
 import '../../mesh/native_mesh_bridge.dart';
 import '../ui_request_state.dart';
 import '../shared_widgets.dart';
@@ -127,58 +129,16 @@ class _LinkChip extends StatelessWidget {
   }
 }
 
-class _FindField extends StatelessWidget {
-  const _FindField({
-    required this.controller,
-    required this.hint,
-    required this.enabled,
-    required this.onSubmitted,
-  });
-
-  final TextEditingController controller;
-  final String hint;
-  final bool enabled;
-  final VoidCallback onSubmitted;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.rc;
-    final style = rs(context, RipploText.body).copyWith(letterSpacing: 0);
-    return Container(
-      constraints: const BoxConstraints(minHeight: kFieldMin),
-      padding: const EdgeInsets.symmetric(horizontal: kFieldPadX),
-      alignment: Alignment.centerLeft,
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: c.outline,
-        borderRadius: BorderRadius.circular(kRadiusField),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: TextField(
-          controller: controller,
-          enabled: enabled,
-          maxLength: 40,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => onSubmitted(),
-          style: style,
-          cursorColor: c.text,
-          decoration: InputDecoration(
-            isCollapsed: true,
-            border: InputBorder.none,
-            contentPadding: const EdgeInsets.only(bottom: 3.5),
-            counterText: '',
-            hintText: hint,
-            hintStyle: style.copyWith(color: const Color(0xFF757575)),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class PeopleView extends StatefulWidget {
-  const PeopleView({super.key, this.state, this.live = true});
+  const PeopleView({
+    super.key,
+    this.state,
+    this.live = true,
+    this.lock,
+    this.openChat,
+  });
+  final AppLock? lock;
+  final ValueChanged<String>? openChat;
 
   final RipploState? state;
   final bool live;
@@ -188,7 +148,13 @@ class PeopleView extends StatefulWidget {
 }
 
 class _PeopleViewState extends State<PeopleView> {
-  final _q = TextEditingController();
+  int _mode = 0;
+
+  void _switch(int mode) {
+    setState(() => _mode = mode);
+    _syncPolling();
+  }
+
   Timer? _timer;
 
   RipploState get _state => widget.state ?? api.state;
@@ -219,6 +185,7 @@ class _PeopleViewState extends State<PeopleView> {
   void _syncPolling() {
     final state = WidgetsBinding.instance.lifecycleState;
     if (!widget.live ||
+        _mode != 0 ||
         !_current ||
         (state != null && state != AppLifecycleState.resumed)) {
       _timer?.cancel();
@@ -233,7 +200,6 @@ class _PeopleViewState extends State<PeopleView> {
   void dispose() {
     _timer?.cancel();
     _lifecycle.dispose();
-    _q.dispose();
     super.dispose();
   }
 
@@ -319,17 +285,6 @@ class _PeopleViewState extends State<PeopleView> {
     }
   }
 
-  void _find() {
-    final s = _state;
-    if (s.peopleRefreshing || _q.text.trim().isEmpty) return;
-    api.searchPeople(_q.text);
-  }
-
-  void _clear() {
-    _q.text = '';
-    api.searchPeople('');
-  }
-
   Widget _action(
     BuildContext context,
     String id, {
@@ -369,14 +324,53 @@ class _PeopleViewState extends State<PeopleView> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_state, locale, _q]),
+    listenable: Listenable.merge([_state, locale]),
     builder: (context, _) {
       final s = _state;
       final c = context.rc;
       final refreshing = s.peopleRefreshing;
-      final query = s.peopleQuery.isNotEmpty;
       final last = s.peopleRefreshedAt != 0 ? _clock(s.peopleRefreshedAt) : '–';
-      final canFind = !refreshing && _q.text.trim().isNotEmpty;
+      final modes = _Gap(
+        bottom: 12,
+        child: RSeg<int>(
+          options: [
+            (0, t('friendList')),
+            (1, t('friendNearby')),
+            (2, t('compass')),
+          ],
+          value: _mode,
+          onChanged: _switch,
+        ),
+      );
+      if (_mode != 0) {
+        return RPage(
+          key: const ValueKey('friend'),
+          keepClearOfBars: true,
+          children: [
+            RHdr(
+              children: [
+                Expanded(
+                  child: Text(t('people'), style: rs(context, RipploText.h1)),
+                ),
+                RIconBtn(
+                  icon: LucideIcons.users,
+                  label: t('friendList'),
+                  onTap: () => _switch(0),
+                ),
+              ],
+            ),
+            modes,
+            FindFriendView(
+              state: s,
+              live: widget.live,
+              lock: widget.lock,
+              openChat: widget.openChat,
+              radar: _mode == 1,
+              showCompass: () => _switch(2),
+            ),
+          ],
+        );
+      }
       return RPage(
         children: [
           RHdr(
@@ -405,68 +399,18 @@ class _PeopleViewState extends State<PeopleView> {
               ),
             ],
           ),
-          _Gap(
-            bottom: 4,
-            child: Row(
-              children: gapped([
-                Expanded(
-                  child: _FindField(
-                    controller: _q,
-                    hint: t('findPlaceholder'),
-                    enabled: !refreshing,
-                    onSubmitted: _find,
-                  ),
-                ),
-                if (query)
-                  RIconBtn(
-                    icon: LucideIcons.x,
-                    size: 20,
-                    stroke: 2,
-                    label: t('close'),
-                    onTap: _clear,
-                  ),
-                RIconBtn(
-                  icon: LucideIcons.search,
-                  label: t('find'),
-                  onTap: canFind ? _find : null,
-                ),
-              ], 4),
-            ),
-          ),
-          _Gap(
-            bottom: 8,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: _Up(
-                1,
-                Text(
-                  t('findHint'),
-                  style: rs(context, RipploText.sub, c.text2),
-                ),
-              ),
-            ),
-          ),
-          _Gap(top: 16, bottom: 8, child: _Up(2.5, RSection(t('nearby')))),
+          modes,
+          _Gap(top: 4, bottom: 8, child: _Up(2.5, RSection(t('nearby')))),
           RCard(
             children: [
               if (s.neighbors.isEmpty) _Up(1, REmpty(t('nobodyNearby'))),
               for (final n in s.neighbors) _nearbyRow(context, s, n),
             ],
           ),
-          _Gap(
-            top: 16,
-            bottom: 8,
-            child: _Up(2.5, RSection(query ? t('searchResults') : t('inMesh'))),
-          ),
+          _Gap(top: 16, bottom: 8, child: _Up(2.5, RSection(t('inMesh')))),
           RCard(
             children: [
-              if (s.people.isEmpty)
-                _Up(
-                  1,
-                  REmpty(
-                    query && !refreshing ? t('noResults') : t('nobodyInMesh'),
-                  ),
-                ),
+              if (s.people.isEmpty) _Up(1, REmpty(t('nobodyInMesh'))),
               for (final p in s.people) _personRow(context, s, p),
             ],
           ),

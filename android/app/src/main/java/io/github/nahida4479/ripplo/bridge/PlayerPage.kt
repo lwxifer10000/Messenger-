@@ -72,7 +72,11 @@ if(yt){
  window.onYouTubeIframeAPIReady=function(){
   new YT.Player('clip',{events:{
    onReady:e=>{
-    player=e.target;player.playVideo();
+    player=e.target;
+    // Unity gain inside the iframe. Android applies the device level once.
+    player.setVolume(100);
+    player.unMute();
+    player.playVideo();
     setInterval(()=>{progress(player.getCurrentTime(),player.getDuration());volume(player.isMuted())},400);
    },
    onStateChange:e=>state(e.data===1 || e.data===3),

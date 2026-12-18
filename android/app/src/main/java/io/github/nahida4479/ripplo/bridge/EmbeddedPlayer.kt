@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
+import android.media.AudioManager
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -19,7 +20,7 @@ import io.flutter.plugin.common.MethodChannel
 internal object VideoProvider {
     fun embed(provider: String, id: String): String? = when {
         provider == "youtube" && Regex("[a-zA-Z0-9_-]{11}").matches(id) ->
-            "https://www.youtube-nocookie.com/embed/$id?playsinline=1&rel=0&autoplay=1&controls=0&enablejsapi=1&hl=ro&cc_lang_pref=ro&cc_load_policy=1&iv_load_policy=3"
+            "https://www.youtube-nocookie.com/embed/$id?playsinline=1&rel=0&autoplay=0&controls=0&enablejsapi=1&hl=ro&cc_lang_pref=ro&cc_load_policy=1&iv_load_policy=3"
         provider == "tiktok" && Regex("[0-9]{10,24}").matches(id) ->
             "https://www.tiktok.com/player/v1/$id?autoplay=1&controls=0&loop=1&force_muted=0&rel=0&music_info=0&description=0&closed_caption=0"
         else -> null
@@ -105,6 +106,9 @@ internal class EmbeddedPlayer : FlutterPlugin, ActivityAware {
     private fun show(a: Activity, provider: String, id: String, url: String, close: String, page: String, ro: Boolean) {
         val youtube = provider == "youtube"
         val modal = MovieDialog(a, if (youtube) "YouTube" else "TikTok", close)
+        // Scope the hardware keys to media while this player is open. Android
+        // handles the current output device, including a muted media stream.
+        modal.setVolumeControlStream(AudioManager.STREAM_MUSIC)
         val web = WebView(a)
         val progress = ProgressBar(a)
         val site = if (youtube) "https://m.youtube.com/watch?v=$id" else "https://www.tiktok.com/@_/video/$id"

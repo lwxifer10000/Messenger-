@@ -1,0 +1,566 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/app_instances.dart' as api;
+import '../../core/app_state.dart';
+import '../../services/app_lock.dart';
+import '../../translations.dart';
+import '../components/chat_tools.dart' show groupMemberName;
+import '../components/friend_dial.dart';
+import '../components/location_sheet.dart';
+import '../components/radar.dart' show direction;
+import '../shared_widgets.dart';
+import '../ui_request_state.dart';
+
+typedef SharedPin = ({String from, String name, ChatPoint point, int time});
+
+/// One latest explicit geo message per participant, scoped to the chosen
+/// conversation. Never infer a bearing from Bluetooth or network quality.
+List<SharedPin> sharedPins(RipploState state, Chat chat) {
+  final entries = <String, SharedPin>{};
+  for (final m in state.msgs(chat.id) ?? const <Msg>[]) {
+    final from = m.from;
+    if (m.unsent ||
+        m.att != null ||
+        m.chatId != chat.id ||
+        from == 'system' ||
+        m['reaction'] != null ||
+        m.status == 'failed' ||
+        (from != 'me' &&
+            (chat.type == 'group'
+                ? chat.members?.contains(from) != true
+                : from != chat.id))) {
+      continue;
+    }
+    final point = ChatPoint.parse(m.text);
+    if (point == null || (entries[from]?.time ?? 0) > m.ts) continue;
+    final name = from == 'me'
+        ? t('meetingPoint')
+        : chat.type == 'group'
+        ? groupMemberName(state, chat, from)
+        : state.contact(from)?.name ?? chat.name;
+    entries[from] = (from: from, name: name, point: point, time: m.ts);
+  }
+  return entries.values.toList()..sort((a, b) => b.time.compareTo(a.time));
+}
+
+String _distance(double meters) => meters < 1000
+    ? '${meters.round()} m'
+    : '${(meters / 1000).toStringAsFixed(2)} km';
+
+String _date(int ms) {
+  if (ms <= 0 || ms > 8640000000000000) return '—';
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  String two(int i) => i.toString().padLeft(2, '0');
+  return '${two(d.day)}.${two(d.month)}.${d.year} · ${two(d.hour)}:${two(d.minute)}';
+}
+
+class FindFriendView extends StatefulWidget {
+  const FindFriendView({
+    super.key,
+    required this.state,
+    required this.live,
+    required this.radar,
+    required this.showCompass,
+    this.openChat,
+    this.lock,
+  });
+  final RipploState state;
+  final bool live, radar;
+  final VoidCallback showCompass;
+  final ValueChanged<String>? openChat;
+  final AppLock? lock;
+
+  @override
+  State<FindFriendView> createState() => _FindFriendViewState();
+}
+
+class _FindFriendViewState extends State<FindFriendView>
+    with WidgetsBindingObserver {
+  static const _channel = MethodChannel('messenger/chat_location');
+  final _heading = ValueNotifier<double?>(null);
+  String? _chatId, _selected, _error;
+  ChatPoint? _origin;
+  bool _waiting = false,
+      _loading = false,
+      _loadFailed = false,
+      _current = false;
+  int _session = 0, _load = 0;
+  Timer? _timer;
+  RipploState get state => widget.state;
+  bool get _enabled =>
+      _current && widget.lock?.locked != true && state.call == null;
+
+  List<Chat> get _chats => [
+    for (final chat in state.chats)
+      if (chat['archived'] != true &&
+          (chat.type == 'group' ||
+              (chat.type == 'direct' && _accepted(chat.id))))
+        chat,
+  ];
+  bool _accepted(String id) {
+    final contact = state.contact(id);
+    return contact != null && contact.request == null && !contact.conflict;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.lock?.addListener(_checkVisibility);
+    final first = _chats.firstOrNull;
+    if (first != null) _choose(first);
+  }
+
+  void _choose(Chat chat) {
+    _chatId = chat.id;
+    _selected = null;
+    _loadFailed = false;
+    _loading = widget.live;
+    if (widget.live) unawaited(_read(chat.id, ++_load));
+  }
+
+  Future<void> _read(String id, int token) async {
+    var failed = false;
+    try {
+      await api.loadMessages(id);
+    } catch (_) {
+      failed = true;
+    }
+    if (!mounted || token != _load) return;
+    setState(() {
+      _loading = false;
+      _loadFailed = failed;
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _current = ModalRoute.isCurrentOf(context) != false;
+    if (!_enabled) _stop();
+  }
+
+  @override
+  void didUpdateWidget(FindFriendView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_enabled) _stop();
+  }
+
+  void _checkVisibility() {
+    if (mounted && !_enabled) setState(_stop);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Android briefly becomes inactive while asking for location permission.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      setState(_stop);
+    }
+  }
+
+  Future<void> _invoke(String method, [Map<String, double>? args]) async {
+    try {
+      await _channel.invokeMethod<Object?>(method, args);
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  void _stop() {
+    if (_waiting || _origin != null) {
+      _session++;
+      _timer?.cancel();
+      if (_waiting) unawaited(_invoke('cancel'));
+      if (_origin != null) {
+        _channel.setMethodCallHandler(null);
+        unawaited(_invoke('stopCompass'));
+      }
+      _origin = null;
+      _heading.value = null;
+      _waiting = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.lock?.removeListener(_checkVisibility);
+    _stop();
+    _heading.dispose();
+    super.dispose();
+  }
+
+  Future<void> _locate() async {
+    if (_waiting || !_enabled) return;
+    final token = ++_session;
+    setState(() {
+      _waiting = true;
+      _error = null;
+    });
+    ChatPoint? point;
+    var error = 'gpsUnavailable';
+    try {
+      final result = await _channel.invokeListMethod<num?>('current');
+      if (result != null &&
+          result.length == 3 &&
+          result[0] != null &&
+          result[1] != null) {
+        point = ChatPoint.checked(
+          result[0]!.toDouble(),
+          result[1]!.toDouble(),
+          result[2]?.toDouble(),
+        );
+      }
+    } on PlatformException catch (e) {
+      error = switch (e.code) {
+        'permission' => 'gpsPermission',
+        'disabled' => 'gpsDisabled',
+        'timeout' => 'gpsTimeout',
+        _ => 'gpsUnavailable',
+      };
+    } on MissingPluginException {
+      error = 'gpsUnavailable';
+    }
+    if (!mounted || token != _session || !_enabled) return;
+    if (point == null) {
+      setState(() {
+        _stop();
+        _error = error;
+      });
+      return;
+    }
+    final start = _origin == null;
+    setState(() {
+      _origin = point;
+      _waiting = false;
+    });
+    if (start) {
+      _channel.setMethodCallHandler((call) async {
+        if (!mounted ||
+            !_enabled ||
+            _origin == null ||
+            call.method != 'heading') {
+          return;
+        }
+        final n = call.arguments;
+        final h = n is num && n.isFinite ? n.toDouble() % 360 : null;
+        final changed = (_heading.value == null) != (h == null);
+        _heading.value = h;
+        if (changed) setState(() {});
+      });
+      unawaited(_invoke('startCompass', {'lat': point.lat, 'lon': point.lon}));
+    }
+    _timer?.cancel();
+    _timer = Timer(const Duration(seconds: 30), _locate);
+  }
+
+  String _name(Chat chat) => chat.name.isNotEmpty
+      ? chat.name
+      : state.contact(chat.id)?.name ?? t('groupMember');
+  String? _photo(String id) =>
+      id == 'me' ? state.profile?.avatar : state.contact(id)?.avatar;
+  bool _canPost(Chat chat) =>
+      chat.type != 'group' ||
+      chat['announcements'] != true ||
+      chat['owner'] == state.profile?.ripploId;
+
+  Future<void> _share(Chat chat) async {
+    if (!_enabled || !_canPost(chat)) return;
+    final name = _name(chat);
+    final members = chat.members?.toList();
+    ui.hideTabs = true;
+    ChatPoint? point;
+    try {
+      point = await showGeneralDialog<ChatPoint>(
+        context: context,
+        barrierDismissible: false,
+        barrierColor: const Color(0x00000000),
+        transitionDuration: Duration.zero,
+        pageBuilder: (ctx, _, _) => AttachmentSheet(
+          recipient: name,
+          locationOnly: true,
+          pickMedia: () {},
+          dismiss: () => Navigator.pop(ctx),
+          sendPoint: (p) => Navigator.pop(ctx, p),
+        ),
+      );
+    } finally {
+      ui.hideTabs = false;
+    }
+    if (!mounted || point == null || !widget.live) return;
+    if (widget.lock?.locked == true ||
+        !_chats.contains(chat) ||
+        !_canPost(chat) ||
+        name != _name(chat) ||
+        !listEquals(members, chat.members)) {
+      toast(t('status_failed'));
+      return;
+    }
+    try {
+      await api.sendText(chat.id, point.message);
+      if (mounted) {
+        setState(() => _selected = 'me');
+        toast(t('friendQueued'));
+      }
+    } catch (_) {
+      if (mounted) toast(t('status_failed'));
+    }
+  }
+
+  Widget _chip(Chat chat) {
+    final c = context.rc;
+    final on = chat.id == _chatId;
+    final name = _name(chat);
+    return Semantics(
+      selected: on,
+      button: true,
+      child: GestureDetector(
+        onTap: () => setState(() => _choose(chat)),
+        child: Container(
+          margin: const EdgeInsets.only(right: 8),
+          padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
+          decoration: BoxDecoration(
+            color: on ? c.action : c.surface,
+            borderRadius: BorderRadius.circular(26),
+            border: c.outline,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Avatar(
+                name: name,
+                group: chat.type == 'group',
+                photo: _photo(chat.id),
+                size: 32,
+              ),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 145),
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: rs(
+                    context,
+                    RipploText.labelLarge,
+                    on ? c.onAction : c.text,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final chats = _chats;
+    final chat = chats.where((ch) => ch.id == _chatId).firstOrNull;
+    final pins = chat == null ? <SharedPin>[] : sharedPins(state, chat);
+    final target =
+        pins.where((p) => p.from == _selected).firstOrNull ?? pins.firstOrNull;
+    final origin = _origin;
+    final accuracy = math.max(1.0, origin?.accuracy?.toDouble() ?? 1);
+    final fix = origin == null || target == null
+        ? null
+        : direction(origin, target.point);
+    final marks = <DialPin>[
+      if (origin != null)
+        for (final p in pins)
+          (
+            id: p.from,
+            label: p.name,
+            avatar: _photo(p.from),
+            bearing: direction(origin, p.point),
+          ),
+    ];
+    final scale = marks.fold<double>(
+      100,
+      (r, p) => math.max(r, p.bearing.meters),
+    );
+    final title = fix == null
+        ? (target?.name ?? t('meetingPoint'))
+        : fix.meters <= accuracy
+        ? t('friendRange')
+        : t('friendDistance', {'distance': _distance(fix.meters)});
+    final bearing = fix != null && fix.meters > accuracy
+        ? "${t('friendHeading').split(',')[(fix.degrees / 45).round() % 8]} · ${fix.degrees.round() % 360}°"
+        : '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (chats.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [for (final ch in chats) _chip(ch)]),
+          ),
+        const SizedBox(height: 12),
+        if (origin != null || _waiting)
+          Container(
+            decoration: BoxDecoration(
+              color: c.action.withValues(alpha: .11),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            padding: const EdgeInsets.only(left: 12, right: 4),
+            child: Row(
+              children: [
+                Lucide(locationPin, color: c.actionText, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    t(origin == null ? 'gpsWaiting' : 'friendLocal'),
+                    style: rs(context, RipploText.bodySmall),
+                  ),
+                ),
+                RIconBtn(
+                  icon: LucideIcons.x,
+                  size: 20,
+                  label: t('friendStop'),
+                  onTap: () => setState(_stop),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 14),
+        FriendDial(
+          radar: widget.radar,
+          heading: _heading,
+          pins: marks,
+          selected: target?.from,
+          uncertainty: accuracy,
+          me: state.profile?.name ?? '',
+          myPhoto: state.profile?.avatar,
+          onPin: (id) {
+            setState(() => _selected = id);
+            widget.showCompass();
+          },
+        ),
+        const SizedBox(height: 16),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: rs(
+            context,
+            RipploText.headlineMedium,
+          ).copyWith(fontWeight: FontWeight.w600),
+        ),
+        if (fix != null)
+          Text(
+            [
+              target!.name,
+              if (bearing.isNotEmpty) bearing,
+              if (widget.radar) "${t('radius')} ${_distance(scale)}",
+            ].join(' · '),
+            textAlign: TextAlign.center,
+            style: rs(context, RipploText.bodyMedium),
+          ),
+        const SizedBox(height: 5),
+        Text(
+          t(
+            _error ??
+                (_loading
+                    ? 'friendLoading'
+                    : _loadFailed
+                    ? 'friendError'
+                    : chats.isEmpty
+                    ? 'friendEmpty'
+                    : chat == null
+                    ? 'friendInfo'
+                    : pins.isEmpty
+                    ? 'friendNeedPoint'
+                    : origin == null
+                    ? 'friendInfo'
+                    : _heading.value == null
+                    ? 'northFixed'
+                    : 'holdFlat'),
+          ),
+          textAlign: TextAlign.center,
+          style: rs(context, RipploText.sub, _error != null ? c.warn : c.text2),
+        ),
+        if (origin?.accuracy != null)
+          Text(
+            t('gpsAccuracy', {'meters': origin!.accuracy!}),
+            textAlign: TextAlign.center,
+            style: rs(context, RipploText.sub, c.text2),
+          ),
+        const SizedBox(height: 10),
+        if (origin == null && !_waiting)
+          RBtn(
+            text: t(_error == null ? 'friendStart' : 'retry'),
+            icon: locationPin,
+            onTap: _locate,
+          ),
+        if (chat != null) ...[
+          const SizedBox(height: 8),
+          RCard(
+            marginBottom: 8,
+            children: [
+              for (final p in pins)
+                RRow(
+                  onTap: () {
+                    setState(() => _selected = p.from);
+                    widget.showCompass();
+                  },
+                  children: [
+                    Avatar(name: p.name, photo: _photo(p.from), size: 38),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          RLabel(p.name),
+                          RHint(t('friendPin', {'time': _date(p.time)})),
+                        ],
+                      ),
+                    ),
+                    if (target == p)
+                      Lucide(LucideIcons.check, color: c.actionText, size: 20),
+                    RIconBtn(
+                      icon: LucideIcons.foldedMap,
+                      label: t('openMap'),
+                      size: 22,
+                      onTap: p.point.open,
+                    ),
+                  ],
+                ),
+              if (_canPost(chat))
+                REntry(
+                  locationPin,
+                  t(
+                    pins.any((p) => p.from == 'me')
+                        ? 'friendChange'
+                        : 'friendSet',
+                  ),
+                  opens: true,
+                  onTap: () => _share(chat),
+                ),
+              if (widget.openChat != null)
+                REntry(
+                  LucideIcons.messageCircle,
+                  t('friendChat'),
+                  opens: true,
+                  onTap: () => widget.openChat!(chat.id),
+                ),
+            ],
+          ),
+          if (pins.isNotEmpty)
+            Text(
+              t('friendStatic'),
+              style: rs(context, RipploText.sub, c.text2),
+            ),
+        ],
+      ],
+    );
+  }
+}
