@@ -1,17 +1,13 @@
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
-import '../../core/messenger_core.dart' show Core;
-import '../../services/app_lock.dart';
 import '../../translations.dart';
 import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../components/outbox_sheet.dart';
-import '../components/session_key_badge.dart';
 import '../../util/js_compat.dart' as js;
 
 String formatChatTime(int ts) {
@@ -60,8 +56,6 @@ class ChatsView extends StatefulWidget {
   const ChatsView({
     super.key,
     this.state,
-    this.lock,
-    this.sessionCore,
     this.radioShortcut,
     this.onOpenSettings,
     this.onOpenChat,
@@ -70,8 +64,6 @@ class ChatsView extends StatefulWidget {
   });
 
   final RipploState? state;
-  final AppLock? lock;
-  final Core? sessionCore;
   final Widget? radioShortcut;
   final VoidCallback? onOpenSettings;
   final ValueChanged<String>? onOpenChat;
@@ -88,12 +80,6 @@ class _ChatsViewState extends State<ChatsView> {
   final _selection = <String>{};
   String? _focusedChat;
   bool get _live => widget.state == null || identical(_state, api.state);
-
-  Core? get _sessionCore {
-    if (widget.lock?.locked == true) return null;
-    return widget.sessionCore ??
-        (_live && Platform.isAndroid ? api.core : null);
-  }
 
   @override
   void dispose() {
@@ -335,7 +321,7 @@ class _ChatsViewState extends State<ChatsView> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_state, locale, widget.lock]),
+    listenable: Listenable.merge([_state, locale]),
     builder: (context, _) {
       final s = _state;
       final q = _search.text.toLowerCase();
@@ -453,7 +439,7 @@ class _ChatsViewState extends State<ChatsView> {
                     for (final c in requests)
                       RListRow(
                         children: [
-                          Avatar(name: c.name, photo: c.avatar, shield: true),
+                          Avatar(name: c.name, photo: c.avatar),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -529,7 +515,6 @@ class _ChatsViewState extends State<ChatsView> {
 
   Widget _row(BuildContext context, RipploState s, Chat c) {
     final contact = s.contact(c.id);
-    final shield = c.type == 'direct' && contact?.verification == 'none';
     final kind = c.lastKind;
     final prev = c['draft'] is String
         ? [Text('${t("draftLabel")} · ${c["draft"]}')]
@@ -574,18 +559,12 @@ class _ChatsViewState extends State<ChatsView> {
                 name: c.name,
                 photo: contact?.avatar,
                 group: c.type == 'group',
-                shield: shield,
               ),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SessionKeyBadge.beside(
-                    RListName(c.name),
-                    id: c.id,
-                    chat: c,
-                    core: _sessionCore,
-                  ),
+                  RListName(c.name),
                   if (prev != null) RListPrev(children: prev),
                 ],
               ),

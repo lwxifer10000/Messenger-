@@ -2240,32 +2240,16 @@ class ChatViewState extends State<ChatView> {
   }
 
   Widget _sessionTitle(Widget title) {
-    final enabled =
-        widget.lock?.locked != true &&
-        (widget.callCore != null || (widget.live && Platform.isAndroid));
-    final peer = contact;
-    if (!isGroup &&
-        widget.lock?.locked != true &&
-        !st.lockedCall &&
-        peer != null &&
-        peer.identityVerified) {
-      title = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(child: title),
-          SessionKeyBadge.symbol(
-            context,
-            LucideIcons.check,
-            "${t('identityConfirmed')}\n${t('method_${peer.verification}')}",
-          ),
-        ],
-      );
+    if (widget.lock?.locked == true || st.lockedCall || st.devCrypto) {
+      return title;
     }
+    final enabled =
+        widget.callCore != null || (widget.live && Platform.isAndroid);
     return SessionKeyBadge.beside(
       title,
-      header: true,
       id: id,
       chat: chat,
+      contact: contact,
       core: enabled ? _callCore : null,
     );
   }

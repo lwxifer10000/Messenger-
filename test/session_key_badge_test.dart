@@ -7,7 +7,6 @@ import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/crypto/contact_card_codec.dart' show deriveIds;
 import 'package:ripplo/mesh/native_mesh_bridge.dart';
 import 'package:ripplo/core/app_state.dart' show Chat;
-import 'package:ripplo/services/app_lock.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/util/byte_encoding.dart' show b64;
 import 'package:ripplo/ui/views/chat_list_view.dart';
@@ -58,9 +57,34 @@ void main() {
   late Core core;
   late Scene sc;
   String? opened;
-  final badge = find.byWidgetPredicate(
-    (w) => w is Lucide && w.icon == LucideIcons.keyRound,
+  Finder icon(LucideData data) => find.byWidgetPredicate(
+    (w) => w is Lucide && w.icon == data && w.size == 17,
   );
+  final keyIcon = icon(LucideIcons.keyRound);
+  final badge = find.byWidgetPredicate(
+    (w) =>
+        w is Lucide &&
+        w.icon == LucideIcons.keyRound &&
+        (w.color == RipploColors.darkOk || w.color == RipploColors.lightOk),
+  );
+  void expectCleanList() {
+    expect(find.byType(SessionKeyBadge), findsNothing);
+    for (final icon in [
+      LucideIcons.keyRound,
+      LucideIcons.check,
+      LucideIcons.circleQuestion,
+      LucideIcons.shieldAlert,
+      LucideIcons.shieldQuestion,
+      LucideIcons.shieldCheck,
+    ]) {
+      expect(
+        find.byWidgetPredicate((w) => w is Lucide && w.icon == icon),
+        findsNothing,
+      );
+    }
+    expect(mesh.queries, 0);
+    expect(mesh.handlers['signalSessionChanged'] ?? [], isEmpty);
+  }
 
   setUp(() {
     nodes.clear();
@@ -129,25 +153,124 @@ void main() {
 
   Future<void> showList(
     WidgetTester tester, {
-    AppLock? lock,
     Brightness theme = Brightness.dark,
   }) async {
     await pumpScreen(
       tester,
-      ChatsView(
-        state: sc.state,
-        sessionCore: core,
-        lock: lock,
-        onOpenChat: (id) => opened = id,
-      ),
+      ChatsView(state: sc.state, onOpenChat: (id) => opened = id),
       theme: theme,
       scene: sc,
     );
     await flush(tester);
   }
 
-  Finder keyFor(String id) =>
-      find.descendant(of: find.byKey(ValueKey(id)), matching: badge);
+  for (final theme in [Brightness.dark, Brightness.light]) {
+    testWidgets('capsule colors, frame and live transitions on ${theme.name}', (
+      tester,
+    ) async {
+      final light = theme == Brightness.light;
+      final live = _Live();
+      mesh = live;
+      await chat(tester, light: light, name: 'Vivian');
+      final peer = sc.state.contact(sc.id!)!;
+      final ok = light ? RipploColors.lightOk : RipploColors.darkOk;
+      final warn = light ? RipploColors.lightWarn : RipploColors.darkWarn;
+      final danger = light ? RipploColors.lightDanger : RipploColors.darkDanger;
+      final muted = light ? const Color(0xff727985) : const Color(0xffa3abb6);
+      const tick = LucideIcons.check, question = LucideIcons.circleQuestion;
+      const waiting = LucideIcons.shieldQuestion,
+          confirmed = LucideIcons.shieldCheck;
+      // Use one open chat throughout, including conflict and recovery.
+      for (final (
+            variant,
+            method,
+            flags,
+            identity,
+            a,
+            shield,
+            b,
+            keyColor,
+            frame,
+          )
+          in [
+            (
+              'waiting',
+              'none',
+              32,
+              question,
+              warn,
+              waiting,
+              muted,
+              muted,
+              warn,
+            ),
+            ('identity', 'none', 51, question, warn, confirmed, ok, ok, warn),
+            (
+              'missing',
+              'qr',
+              57,
+              tick,
+              ok,
+              LucideIcons.shieldAlert,
+              warn,
+              ok,
+              warn,
+            ),
+            ('single', 'qr', 35, tick, ok, confirmed, ok, muted, muted),
+            ('active', 'qr', 51, tick, ok, confirmed, ok, ok, ok),
+            (
+              'conflict',
+              'qr',
+              51,
+              LucideIcons.circleAlert,
+              danger,
+              waiting,
+              muted,
+              muted,
+              danger,
+            ),
+            ('recovered', 'qr', 51, tick, ok, confirmed, ok, ok, ok),
+          ]) {
+        peer.verification = method;
+        peer.conflict = variant == 'conflict';
+        live.flags[peer.ik!] = flags;
+        live.changed();
+        await flush(tester);
+        await flush(tester);
+        for (final (symbol, expected) in [
+          (icon(identity), a),
+          (icon(shield), b),
+          (keyIcon, keyColor),
+        ]) {
+          expect(
+            tester.widget<Lucide>(symbol).color,
+            expected,
+            reason: variant,
+          );
+        }
+        final box = find.ancestor(
+          of: keyIcon,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is DecoratedBox &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).border?.top.width == .75,
+          ),
+        );
+        final style =
+            tester.widget<DecoratedBox>(box).decoration as BoxDecoration;
+        expect(
+          style.border!.top.color.withValues(alpha: 1),
+          frame,
+          reason: variant,
+        );
+        expect(tester.getSize(box).width, closeTo(90.4, .01));
+        expect(tester.getSize(box).height, 25);
+        if (variant != 'recovered')
+          await expectGolden(tester, 'security', variant, theme);
+      }
+    });
+  }
 
   testWidgets(
     'header badges are independent, ordered, accessible and fail closed',
@@ -157,9 +280,6 @@ void main() {
       await chat(tester, name: 'Mara Alexandra Dumitrescu');
       final peer = sc.state.contact(sc.id!)!;
       final id = peer.ik!;
-      Finder icon(LucideData data) => find.byWidgetPredicate(
-        (w) => w is Lucide && w.icon == data && w.size == 20,
-      );
       final tick = icon(LucideIcons.check);
       final shield = icon(LucideIcons.shieldCheck);
       expect(find.textContaining(t('verified')), findsNothing);
@@ -194,6 +314,10 @@ void main() {
       tester.view.physicalSize = const Size(640, 1360);
       await flush(tester);
       expect(tester.takeException(), isNull);
+      expect(
+        tester.getBottomLeft(find.text(peer.name)).dy,
+        lessThanOrEqualTo(tester.getTopLeft(tick).dy),
+      );
       locale.value = 'en';
       for (final value in ['none', 'unknown', '']) {
         peer.verification = value;
@@ -216,6 +340,9 @@ void main() {
       for (final f in all) {
         expect(f, findsNothing);
       }
+      expect(icon(LucideIcons.circleAlert), findsOneWidget);
+      expect(icon(LucideIcons.shieldQuestion), findsOneWidget);
+      expect(find.byTooltip(t('conflictWarning')), findsOneWidget);
       peer.conflict = false;
       peer.request = 'incoming';
       await flush(tester);
@@ -235,7 +362,7 @@ void main() {
         final ids = group ? [kCarolId, kBobId] : [sc.id!];
         expect(
           find.byTooltip("Triple Ratchet\n${t('trWaiting')}"),
-          findsNothing,
+          findsOneWidget,
         );
         for (final id in ids) {
           final ik = sc.state.contact(id)!.ik!;
@@ -244,7 +371,7 @@ void main() {
           await flush(tester);
           expect(
             find.byTooltip("Triple Ratchet\n${t('trWaiting')}"),
-            findsNothing,
+            findsOneWidget,
           );
           live.flags[ik] = 35;
           live.changed(core.nodeOf(id));
@@ -253,19 +380,28 @@ void main() {
         final hint = group ? 'trGroup' : 'trBoth';
         expect(find.byTooltip('Triple Ratchet\n${t(hint)}'), findsOneWidget);
         expect(badge, findsNothing);
+        expect(keyIcon, findsOneWidget);
+        expect(
+          find.byTooltip(t(group ? 'pqGroupPending' : 'pqSinglePending')),
+          findsOneWidget,
+        );
+        if (group) {
+          expect(icon(LucideIcons.check), findsNothing);
+          expect(icon(LucideIcons.circleQuestion), findsNothing);
+        }
         live.flags[sc.state.contact(ids.first)!.ik!] = 41;
         live.changed();
         await flush(tester);
         expect(
           find.byTooltip("Triple Ratchet\n${t('trMissing')}"),
-          findsNothing,
+          findsOneWidget,
         );
         live.flags.clear();
         live.changed();
         await flush(tester);
         expect(
           find.byTooltip("Triple Ratchet\n${t('trWaiting')}"),
-          findsNothing,
+          findsOneWidget,
         );
       },
     );
@@ -478,15 +614,15 @@ void main() {
   );
 
   testWidgets(
-    'overlapping groups share local checks but never share a group verdict',
+    'a pinned group and a second group with shared members need no list checks',
     (tester) async {
       prepareList();
       final state = sc.state;
-      const second = 'second';
+      state.chats.firstWhere((c) => c.id == kGroupId).put('pinned', true);
       state.chats.add(
         Chat(
           state.map({
-            'id': second,
+            'id': 'second',
             'name': 'Friends',
             'type': 'group',
             'members': [kBobId],
@@ -494,33 +630,24 @@ void main() {
         ),
       );
       await showList(tester);
-      expect(mesh.queries, 2);
-      expect(keyFor(kGroupId), findsNothing);
-      expect(keyFor(second), findsOneWidget);
+      expect(find.text('Friends'), findsOneWidget);
+      expectCleanList();
       mesh.confirmed.add(state.contact(kCarolId)!.ik!);
       mesh.changed(core.nodeOf(kCarolId));
       await flush(tester);
-      expect(mesh.queries, 3);
-      expect(keyFor(kGroupId), findsOneWidget);
-      expect(keyFor(second), findsOneWidget);
-      mesh.confirmed.clear();
-      mesh.changed(core.nodeOf(kBobId));
-      await flush(tester);
-      expect(mesh.queries, 4);
-      expect(keyFor(kGroupId), findsNothing);
-      expect(keyFor(second), findsNothing);
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(mesh.handlers['signalSessionChanged'], isEmpty);
+      expectCleanList();
+      await tester.tap(find.text('Friends'));
+      expect(opened, 'second');
     },
   );
 
   testWidgets(
     'all nineteen other members are required even if only the group is visible',
     (tester) async {
-      prepareList();
+      await chat(tester, group: true, light: true);
       final state = sc.state;
-      state.chats.removeWhere((c) => c.id != kGroupId);
-      final group = state.chats.single;
+      final group = state.chats.firstWhere((c) => c.id == kGroupId);
+      final before = mesh.queries;
       final ids = <String>[];
       for (var i = 0; i < maxGroup - 1; i++) {
         ids.add(addContact(i));
@@ -530,15 +657,15 @@ void main() {
       group.name = 'Drumeții cu colegii de la facultate și prietenii lor';
       group.put('pinned', true);
       group.put('announcements', true);
-      await showList(tester, theme: Brightness.light);
-      expect(mesh.queries, maxGroup - 1);
+      await flush(tester);
+      expect(mesh.queries, before + maxGroup - 1);
       expect(badge, findsNothing);
       mesh.confirmed.add(state.contact(ids.last)!.ik!);
       mesh.changed(core.nodeOf(ids.last));
       tester.view.physicalSize = const Size(640, 1400);
       await flush(tester);
-      expect(mesh.queries, maxGroup);
-      expect(keyFor(kGroupId), findsOneWidget);
+      expect(mesh.queries, before + maxGroup);
+      expect(badge, findsOneWidget);
       expect(
         tester.getTopRight(find.text(group.name)).dx,
         lessThan(tester.getTopLeft(badge).dx),
@@ -578,50 +705,34 @@ void main() {
     tester.view.physicalSize = const Size(640, 1400);
     await flush(tester);
     expect(badge, findsOneWidget);
-    expect(
-      tester.getTopRight(find.text(name)).dx,
-      lessThan(tester.getTopLeft(badge).dx),
-    );
+    final title = tester.getRect(find.text(name));
+    expect(title.overlaps(tester.getRect(badge)), isFalse);
+    expect(title.width, greaterThan(60));
+    expect(tester.getRect(badge).right, lessThan(320));
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'list keeps the key on its own direct row and reacts without opening the chat',
+    'direct rows keep previews and unread counts without security icons',
     (tester) async {
       prepareList();
       await showList(tester);
-      final state = sc.state;
-      expect(mesh.queries, 2);
-      expect(badge, findsOneWidget);
-      expect(keyFor(kBobId), findsOneWidget);
-      expect(keyFor(kGroupId), findsNothing);
-      expect(keyFor(kCarolId), findsNothing);
-      final first = state.chats.firstWhere((c) => c.id == kBobId);
-      first.unread = 12;
-      first.lastText = 'Updated';
+      expectCleanList();
+      final row = sc.state.chats.firstWhere((c) => c.id == kBobId);
+      row.unread = 12;
+      row.lastText = 'Updated';
+      mesh.active = true;
+      mesh.changed();
       await flush(tester);
-      expect(mesh.queries, 2);
-      mesh.confirmed.add(state.contact(kCarolId)!.ik!);
-      mesh.changed(core.nodeOf(kCarolId));
-      await flush(tester);
-      expect(mesh.queries, 3);
-      expect(badge, findsNWidgets(3));
-      expect(keyFor(kGroupId), findsOneWidget);
-      mesh.confirmed.remove(state.contact(kBobId)!.ik!);
-      mesh.changed(core.nodeOf(kBobId));
-      await flush(tester);
-      expect(mesh.queries, 4);
-      expect(badge, findsOneWidget);
-      expect(keyFor(kCarolId), findsOneWidget);
-      expect(opened, isNull);
-      await tester.tap(keyFor(kCarolId));
-      expect(opened, kCarolId);
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(mesh.handlers['signalSessionChanged'], isEmpty);
+      expect(find.text('Updated'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget);
+      expectCleanList();
+      await tester.tap(find.byKey(const ValueKey(kBobId)));
+      expect(opened, kBobId);
     },
   );
 
-  testWidgets('pinned, filtered and archived rows never inherit another key', (
+  testWidgets('pinned, filtered and archived rows never show badges', (
     tester,
   ) async {
     prepareList();
@@ -630,67 +741,53 @@ void main() {
     await showList(tester);
     carol.put('pinned', true);
     await flush(tester);
-    expect(keyFor(kBobId), findsOneWidget);
-    expect(keyFor(kCarolId), findsNothing);
+    expect(find.text(t('chatsPinned').toUpperCase()), findsOneWidget);
+    expectCleanList();
     await tester.enterText(find.byType(EditableText), carol.name);
     await tester.pumpAndSettle();
-    expect(badge, findsNothing);
+    expect(find.byKey(const ValueKey(kBobId)), findsNothing);
+    expectCleanList();
     await tester.enterText(find.byType(EditableText), '');
     await tester.pumpAndSettle();
-    expect(keyFor(kBobId), findsOneWidget);
     bob.put('pinned', true);
     await flush(tester);
-    expect(keyFor(kBobId), findsOneWidget);
+    expectCleanList();
     bob.put('archived', true);
     await flush(tester);
-    expect(badge, findsNothing);
+    expect(find.byKey(const ValueKey(kBobId)), findsNothing);
     await tester.tap(find.text(t('archivedChats')));
     await tester.pumpAndSettle();
-    expect(keyFor(kBobId), findsOneWidget);
-    expect(keyFor(kCarolId), findsNothing);
+    expect(find.byKey(const ValueKey(kBobId)), findsOneWidget);
+    expectCleanList();
   });
 
   testWidgets(
-    'list hides the key during lock, conflict, requests and replacement of identity',
+    'list stays clean on lock, conflict, requests and replacement of identity',
     (tester) async {
       prepareList();
       final state = sc.state;
-      final lock = AppLock(
-        mesh: mesh,
-        state: state,
-        saveSettings: (_) async {},
-      );
-      addTearDown(lock.dispose);
       final bob = state.contact(kBobId)!;
-      await showList(tester, lock: lock);
-      expect(badge, findsOneWidget);
-      final reload = Completer<void>();
-      final done = lock.restoreProfile(() => reload.future);
+      await showList(tester);
+      state.lockedCall = true;
       await flush(tester);
-      expect(badge, findsNothing);
-      expect(mesh.handlers['signalSessionChanged'], isEmpty);
-      reload.complete();
-      await done;
-      await flush(tester);
-      expect(keyFor(kBobId), findsOneWidget);
+      expectCleanList();
+      state.lockedCall = false;
       bob.conflict = true;
       await flush(tester);
-      expect(badge, findsNothing);
+      expectCleanList();
       bob.conflict = false;
       bob.request = 'out';
       await flush(tester);
-      expect(badge, findsNothing);
+      expectCleanList();
       bob.request = null;
-      await flush(tester);
-      expect(keyFor(kBobId), findsOneWidget);
       bob.put('ik', state.contact(kCarolId)!.ik);
       await flush(tester);
-      expect(badge, findsNothing);
+      expectCleanList();
     },
   );
 
   testWidgets(
-    'long list mounts checks near the viewport and keeps the key clear of unread counts',
+    'long list leaves room for unread counts and never mounts session checks',
     (tester) async {
       prepareList();
       final state = sc.state;
@@ -706,20 +803,14 @@ void main() {
       await showList(tester, theme: Brightness.light);
       tester.view.physicalSize = const Size(640, 1400);
       await flush(tester);
-      expect(mesh.queries, lessThan(30));
-      expect(keyFor(kBobId), findsOneWidget);
+      expectCleanList();
       expect(
         tester.getTopRight(find.text(first.name)).dx,
-        lessThan(tester.getTopLeft(badge).dx),
-      );
-      expect(
-        tester.getTopRight(badge).dx,
         lessThan(tester.getTopLeft(find.text('123')).dx),
       );
       await tester.drag(find.byType(ListView), const Offset(0, -1800));
       await tester.pumpAndSettle();
-      expect(badge, findsNothing);
-      expect(mesh.handlers['signalSessionChanged']!.length, lessThan(30));
+      expectCleanList();
 
       // The field can be disposed while the list is scrolled. The visible
       // query and the active filter must still agree when it comes back.
@@ -735,7 +826,7 @@ void main() {
           .position;
       scroll.jumpTo(0);
       await tester.pumpAndSettle();
-      expect(keyFor(kBobId), findsOneWidget);
+      expectCleanList();
       await tester.enterText(find.byType(EditableText), 'Person');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();

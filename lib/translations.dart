@@ -1100,6 +1100,10 @@ const Map<String, String> _en = {
       'Set a PIN, pattern or password in Android settings, then try again.',
   'saveRecovery': 'Save in password manager',
   'pqActive': 'Post-quantum messaging',
+  'pqSinglePending':
+      'Use of a one-time post-quantum key is unconfirmed for this session.',
+  'pqGroupPending':
+      'Use of a one-time post-quantum key is unconfirmed for one or more of your sessions with group members.',
   'pqSingle': 'One-time key used for session setup',
   'pqGroup':
       'Your session with each other member was set up with a one-time post-quantum key. This phone cannot verify sessions between other members.',
@@ -2301,6 +2305,10 @@ const Map<String, String> _ro = {
       'Configurează un PIN, un model sau o parolă în setările Android și încearcă din nou.',
   'saveRecovery': 'Salvează în managerul de parole',
   'pqActive': 'Mesaje cu protecție postcuantică',
+  'pqSinglePending':
+      'Folosirea unei chei postcuantice de unică folosință nu este confirmată pentru această sesiune.',
+  'pqGroupPending':
+      'Folosirea unei chei postcuantice de unică folosință nu este confirmată pentru toate sesiunile tale cu membrii grupului.',
   'pqSingle': 'Sesiune inițiată cu o cheie de unică folosință',
   'pqGroup':
       'Sesiunea ta cu fiecare dintre ceilalți membri a fost inițiată cu o cheie postcuantică de unică folosință. Acest telefon nu poate verifica sesiunile dintre ceilalți membri.',

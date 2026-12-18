@@ -18,51 +18,78 @@ class SessionKeyBadge extends StatefulWidget {
   const SessionKeyBadge._({
     required super.key,
     required this.core,
-    required this.group,
-    required this.header,
+    required this.contact,
     required List<_Member> members,
   }) : _members = members;
 
   final Core core;
-  final bool group;
-  final bool header;
+  final Contact? contact;
   final List<_Member> _members;
-
-  static Widget symbol(
-    BuildContext context,
-    LucideData icon,
-    String label, {
-    Color? color,
-  }) => Tooltip(
-    message: label,
-    child: Padding(
-      padding: const EdgeInsetsDirectional.only(start: 4),
-      child: Lucide(
-        icon,
-        size: 20,
-        strokeWidth: 2,
-        color: color ?? context.rc.ok,
-      ),
-    ),
-  );
 
   static Widget beside(
     Widget name, {
     required String id,
     required Chat? chat,
+    required Contact? contact,
     required Core? core,
-    bool header = false,
   }) {
-    if (core == null || core.state.devCrypto || core.state.lockedCall) {
+    final group = chat?.type == 'group';
+    if (!group &&
+        (contact == null ||
+            js.truthy(contact.request) ||
+            (chat != null && chat.type != 'direct'))) {
       return name;
     }
+    if (core != null && (core.state.devCrypto || core.state.lockedCall)) {
+      return name;
+    }
+    final peer = group ? null : contact;
+    final members = core == null || peer?.conflict == true
+        ? null
+        : _participants(core, id, chat);
+    // Never use a partial roster or a previous session after an identity change.
+    final indicator = members == null || core == null
+        ? _SecurityCapsule(contact: peer)
+        : SessionKeyBadge._(
+            key: ValueKey(('session', id)),
+            core: core,
+            contact: peer,
+            members: members,
+          );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Give a long or enlarged name its own line on very narrow screens.
+        final room = constraints.maxWidth - _SecurityCapsule.width(group);
+        if (room < 8 + MediaQuery.textScalerOf(context).scale(40)) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              name,
+              const SizedBox(height: 2),
+              FittedBox(fit: BoxFit.scaleDown, child: indicator),
+            ],
+          );
+        }
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: name),
+            const SizedBox(width: 8),
+            indicator,
+          ],
+        );
+      },
+    );
+  }
+
+  static List<_Member>? _participants(Core core, String id, Chat? chat) {
     final group = chat?.type == 'group';
-    if (!group && chat != null && chat.type != 'direct') return name;
     final self = core.state.profile?.ripploId;
-    if (group && (self == null || self.isEmpty)) return name;
+    if (group && (self == null || self.isEmpty)) return null;
     // Never filter an incomplete roster down to its known contacts.
     final ids = group ? chat!['members'] : [id];
-    if (ids is! List || ids.isEmpty || ids.length >= maxGroup) return name;
+    if (ids is! List || ids.isEmpty || ids.length >= maxGroup) return null;
     final members = <_Member>[];
     final seen = <String>{};
     for (final other in ids) {
@@ -70,7 +97,7 @@ class SessionKeyBadge extends StatefulWidget {
           other.isEmpty ||
           other == self ||
           !seen.add(other)) {
-        return name;
+        return null;
       }
       final peer = core.contactOf(other);
       final ik = peer?.ik;
@@ -78,31 +105,18 @@ class SessionKeyBadge extends StatefulWidget {
           ik == null ||
           peer.conflict ||
           js.truthy(peer.request)) {
-        return name;
+        return null;
       }
       members.add((id: other, ik: ik, contact: peer));
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(child: name),
-        SessionKeyBadge._(
-          key: ValueKey(('session', id)),
-          core: core,
-          group: group,
-          header: header,
-          members: members,
-        ),
-      ],
-    );
+    return members;
   }
 
   @override
   State<SessionKeyBadge> createState() => _SessionKeyBadgeState();
 }
 
-/// Share one native check across mounted rows for the same identity. There is
-/// no persistent cache. The last row to leave disposes the subscription.
+/// The chat header and group sheet share live checks until both unmount.
 class _SessionCheck extends ValueNotifier<int> {
   static final _live = Expando<Map<_Member, _SessionCheck>>();
 
@@ -220,44 +234,135 @@ class _SessionKeyBadgeState extends State<SessionKeyBadge> {
 
   @override
   Widget build(BuildContext context) {
-    if (_checks.isEmpty) return const SizedBox.shrink();
+    return _SecurityCapsule(
+      contact: widget.contact,
+      single: _checks.isNotEmpty && _checks.every((c) => (c.value & 16) != 0),
+      both: _checks.isNotEmpty && _checks.every((c) => (c.value & 47) == 35),
+      missing: _checks.any((c) => (c.value & 12) != 0),
+    );
+  }
+}
 
-    final single = _checks.every((c) => (c.value & 16) != 0);
-    final live = _checks.any((c) => (c.value & 32) != 0);
-    final both = _checks.every((c) => (c.value & 47) == 35);
-    final missing = _checks.any((c) => (c.value & 12) != 0);
+class _SecurityCapsule extends StatelessWidget {
+  const _SecurityCapsule({
+    required this.contact,
+    this.single = false,
+    this.both = false,
+    this.missing = false,
+  });
+
+  // Only a one-to-one chat has a single identity to verify.
+  final Contact? contact;
+  final bool single, both, missing;
+
+  static const _size = 17.0, _padding = 8.0, _gap = 5.5, _divider = .7;
+  static double width(bool group) {
+    final count = group ? 2 : 3;
+    return 2 * _padding + count * _size + (count - 1) * (2 * _gap + _divider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final muted = dark ? const Color(0xffa3abb6) : const Color(0xff727985);
+    final peer = contact;
+    final group = peer == null;
+    final conflict = peer?.conflict == true;
+    final unverified = peer != null && !peer.identityVerified;
+    final frame = conflict
+        ? c.danger
+        : missing || unverified
+        ? c.warn
+        : both && single
+        ? c.ok
+        : muted;
     final hint = missing
         ? 'trMissing'
         : !both
         ? 'trWaiting'
-        : widget.group
+        : group
         ? 'trGroup'
         : 'trBoth';
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (both || (live && !widget.header))
-          SessionKeyBadge.symbol(
-            context,
-            missing
-                ? LucideIcons.shieldAlert
-                : both
-                ? LucideIcons.shieldCheck
-                : LucideIcons.shieldQuestion,
-            'Triple Ratchet\n${t(hint)}',
-            color: missing
-                ? context.rc.warn
-                : both
-                ? context.rc.ok
-                : context.rc.text2,
+    final symbols = <(LucideData, Color, String)>[
+      if (peer != null)
+        if (conflict)
+          (LucideIcons.circleAlert, c.danger, t('conflictWarning'))
+        else if (unverified)
+          (LucideIcons.circleQuestion, c.warn, t('unverifiedWarning'))
+        else
+          (
+            LucideIcons.check,
+            c.ok,
+            "${t('identityConfirmed')}\n${t('method_${peer.verification}')}",
           ),
-        if (single)
-          SessionKeyBadge.symbol(
-            context,
-            LucideIcons.keyRound,
-            "${t('pqActive')}\n${t(widget.group ? 'pqGroup' : 'pqSingle')}",
+      (
+        missing
+            ? LucideIcons.shieldAlert
+            : both
+            ? LucideIcons.shieldCheck
+            : LucideIcons.shieldQuestion,
+        missing
+            ? c.warn
+            : both
+            ? c.ok
+            : muted,
+        'Triple Ratchet\n${t(hint)}',
+      ),
+      (
+        LucideIcons.keyRound,
+        single ? c.ok : muted,
+        single
+            ? "${t('pqActive')}\n${t(group ? 'pqGroup' : 'pqSingle')}"
+            : t(group ? 'pqGroupPending' : 'pqSinglePending'),
+      ),
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            frame.withValues(alpha: dark ? .13 : .10),
+            frame.withValues(alpha: dark ? .065 : .045),
+          ],
+        ),
+        border: Border.all(
+          color: frame.withValues(
+            alpha: frame == c.ok ? (dark ? .36 : .29) : (dark ? .39 : .35),
           ),
-      ],
+          width: .75,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: _padding, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (i, (icon, color, label)) in symbols.indexed) ...[
+              if (i > 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: _gap),
+                  child: Container(
+                    height: 11,
+                    width: _divider,
+                    color: frame.withValues(alpha: .28),
+                  ),
+                ),
+              Tooltip(
+                message: label,
+                child: Lucide(
+                  icon,
+                  color: color,
+                  size: _size,
+                  strokeWidth: icon == LucideIcons.check ? 2.45 : 2.1,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

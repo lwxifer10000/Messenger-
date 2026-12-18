@@ -310,7 +310,6 @@ Widget _view(RipploApp a, String location, Key key) {
     default:
       return ChatsView(
         key: key,
-        lock: a.lock,
         state: state,
         radioShortcut: a.live && bridge.mesh is bridge.MeshBridge
             ? RadioShortcut(bridge.mesh, () => router.push('/radio'))

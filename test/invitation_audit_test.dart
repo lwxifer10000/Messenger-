@@ -172,7 +172,7 @@ void main() {
     final (a, b) = (await tester.runAsync(pending))!;
     await pumpScreen(
       tester,
-      ChatsView(state: a.state, sessionCore: a.core, onOpenChat: (_) {}),
+      ChatsView(state: a.state, onOpenChat: (_) {}),
       theme: Brightness.dark,
     );
     await tester.runAsync(() async {
