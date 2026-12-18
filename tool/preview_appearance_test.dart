@@ -5,12 +5,13 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/app_state.dart';
-import 'package:ripplo/translations.dart' show setLocale, t;
+import 'package:ripplo/translations.dart' show setLocale;
 import 'package:ripplo/ui/views/conversation_view.dart';
 import '../test/support/pump_screen.dart';
 import '../test/support/fixtures.dart';
 import '../test/support/fonts.dart' show loadRadioTestFont;
-import '../test/views/settings_view_golden_test.dart' show settingsScreen;
+import '../test/views/settings_view_golden_test.dart'
+    show settingsScreen, openSettingsPanel;
 
 void main() {
   setUpAll(setUpGoldens);
@@ -65,14 +66,7 @@ void main() {
         wrap: (child) => RepaintBoundary(key: key, child: child),
       );
       if (!dark) {
-        final heading = find.text(t('network').toUpperCase());
-        expect(heading, findsOneWidget);
-        controller.jumpTo(
-          (tester.getTopLeft(heading).dy - 50).clamp(
-            0,
-            controller.position.maxScrollExtent,
-          ),
-        );
+        await openSettingsPanel(tester, 'network');
       }
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.takeException(), isNull);

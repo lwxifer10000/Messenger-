@@ -217,6 +217,7 @@ class RPage extends StatelessWidget {
     this.full = false,
     this.lazy = false,
     this.keepClearOfBars = false,
+    this.fixedHeader,
     this.controller,
   });
 
@@ -224,6 +225,7 @@ class RPage extends StatelessWidget {
   final bool full;
   final bool lazy;
   final bool keepClearOfBars;
+  final Widget? fixedHeader;
   final ScrollController? controller;
 
   // Fade only the edge strips, without compositing the whole scrolling list.
@@ -304,7 +306,22 @@ class RPage extends StatelessWidget {
                 top: pad.top,
                 bottom: pad.bottom + bottom,
               ),
-              child: body,
+              child: fixedHeader == null
+                  ? body
+                  : Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            6,
+                            8,
+                            kPagePadX,
+                            2,
+                          ),
+                          child: fixedHeader,
+                        ),
+                        Expanded(child: body),
+                      ],
+                    ),
             )
           else
             body,

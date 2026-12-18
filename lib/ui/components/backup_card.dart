@@ -25,7 +25,14 @@ String localeDateTime(int ms, [String? loc]) {
 }
 
 class BackupCard extends StatefulWidget implements Margined {
-  const BackupCard({super.key, this.mesh, this.backupMeta, this.onRestored});
+  const BackupCard({
+    super.key,
+    this.mesh,
+    this.backupMeta,
+    this.onRestored,
+    this.showTitle = true,
+  });
+  final bool showTitle;
 
   final VoidCallback? onRestored;
   final bridge.Mesh? mesh;
@@ -693,7 +700,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     listenable: locale,
     builder: (context, _) => RBlock(
       children: [
-        SectionHead(t('backup')),
+        if (widget.showTitle) SectionHead(t('backup')),
         RCard(
           pad: true,
           children: [

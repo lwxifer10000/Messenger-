@@ -11,7 +11,7 @@ import 'package:ripplo/ui/components/radio_layout.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import '../support/fixtures.dart';
 import '../support/pump_screen.dart';
-import 'settings_view_golden_test.dart' show settingsScreen;
+import 'settings_view_golden_test.dart' show settingsScreen, openSettingsPanel;
 
 class _Station extends MeshBridge {
   _Station(this.status);
@@ -86,11 +86,11 @@ Future<_Station> _show(
   );
   tester.view.physicalSize = Size(width * 2, 1830);
   await tester.pumpAndSettle();
-  final top = tester.getTopLeft(find.text('LORA')).dy;
-  controller.jumpTo(
-    (top - (status.state == 'connected' ? 106 : 164)).roundToDouble(),
-  );
+  await openSettingsPanel(tester, 'network');
+  _link(tester, 'diagnose');
+  await tester.tap(find.byKey(const ValueKey('settings.back')));
   await tester.pumpAndSettle();
+  await openSettingsPanel(tester, 'radio');
   return radio;
 }
 
@@ -129,7 +129,6 @@ void main() {
           status: online ? _connected : LoraStatus.off,
         );
         for (final key in [
-          'diagnose',
           ..._tools,
           if (online) ...['radioChat', 'channelsTitle', 'nodeDirectory'],
         ]) {

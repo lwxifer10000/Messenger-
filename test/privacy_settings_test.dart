@@ -1,9 +1,45 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/core/diagnostic_log.dart';
+import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/data/app_database.dart';
+import 'delivery_audit_test.dart' show Stable;
 import 'core_msgs_test.dart' as fixture;
 
 void main() {
+  test(
+    'reorganized preferences survive closing and reopening the core',
+    () async {
+      final reader = Core(
+        mesh: Stable(),
+        raw: MemoryRawStore(),
+        notifier: (_) {},
+      );
+      await reader.init();
+      await reader.createProfile('Reopen');
+      addTearDown(reader.close);
+      const patch = {
+        'privateAlerts': false,
+        'nearbyOff': true,
+        'directMesh': true,
+        'relayOnly': true,
+        'askVideo': false,
+        'fullGallery': true,
+        'autoUpdate': false,
+        'autoVideoPreview': true,
+        'readReceipts': false,
+        'backgroundRelay': false,
+        'lockNow': true,
+        'appLock': true,
+      };
+      await reader.saveSettings(patch);
+      await reader.close();
+      await reader.init();
+      for (final item in patch.entries) {
+        expect(reader.state.settings[item.key], item.value, reason: item.key);
+      }
+    },
+  );
   test('notification, preview and gallery defaults are private', () {
     final s = RipploState().settings;
     expect(s.privateAlerts, isTrue);

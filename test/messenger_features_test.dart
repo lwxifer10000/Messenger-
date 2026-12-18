@@ -15,7 +15,8 @@ import 'package:ripplo/util/mesh_thumbnail.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'support/fixtures.dart';
-import 'views/settings_view_golden_test.dart' show settingsScreen;
+import 'views/settings_view_golden_test.dart'
+    show settingsScreen, openSettingsPanel;
 import 'support/pump_screen.dart';
 
 void main() {
@@ -233,6 +234,7 @@ void main() {
       theme: Brightness.dark,
       scene: sc,
     );
+    await openSettingsPanel(tester, 'profile');
     await tester.tap(find.text(t('portraits')));
     await tester.pumpAndSettle();
     expect(find.text(t('portraitHint')), findsOneWidget);

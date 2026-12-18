@@ -6,7 +6,7 @@ import 'package:ripplo/ui/views/settings_view.dart';
 
 import '../support/fixtures.dart';
 import '../support/pump_screen.dart';
-import 'settings_view_golden_test.dart' show FakeMesh;
+import 'settings_view_golden_test.dart' show FakeMesh, openSettingsPanel;
 
 void main() {
   setUpAll(setUpGoldens);
@@ -37,6 +37,7 @@ void main() {
       );
       tester.view.physicalSize = Size(w * 2, 1830);
       await tester.pump(const Duration(milliseconds: 100));
+      await openSettingsPanel(tester, 'about');
       await tester.scrollUntilVisible(
         find.text(t('install')),
         200,

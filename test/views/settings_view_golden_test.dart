@@ -80,6 +80,16 @@ Widget settingsScreen(
   ],
 );
 
+Future<void> openSettingsPanel(WidgetTester tester, String panel) async {
+  final entry = find.byKey(ValueKey('settings.$panel'));
+  expect(entry, findsOneWidget);
+  await tester.ensureVisible(entry);
+  await tester.pumpAndSettle();
+  await tester.tap(entry);
+  await tester.pumpAndSettle();
+  expect(find.byKey(const ValueKey('settings.back')), findsOneWidget);
+}
+
 Future<void> loadMonoFont() async {
   final f = [
     File('/usr/share/fonts/TTF/DejaVuSansMono.ttf'),
@@ -118,20 +128,20 @@ void main() {
           scene: s,
         );
         await tester.pump(const Duration(milliseconds: 100));
-        final section = s.extras['section'] as String?;
-        if (section != null) {
-          final heading = find
-              .ancestor(
-                of: find.text(section.toUpperCase()),
-                matching: find.byType(Padding),
-              )
-              .first;
-          final top = tester.getTopLeft(heading).dy;
-          final want = (controller.offset + top - 60).roundToDouble();
-          controller.jumpTo(
-            want.clamp(0.0, controller.position.maxScrollExtent),
-          );
-          await tester.pump();
+        final panel = const {
+          'settings-appearance': 'appearance',
+          'settings-network': 'network',
+          'settings-security': 'privacy',
+          'settings-updates': 'about',
+          'settings-about': 'about',
+          'settings-dev': 'developer',
+        }[name];
+        if (panel != null) {
+          await openSettingsPanel(tester, panel);
+          if (name == 'settings-about') {
+            await tester.ensureVisible(find.text('AGPL-3.0'));
+            await tester.pumpAndSettle();
+          }
         }
         await expectGolden(tester, s.screen, s.variant, theme);
       });

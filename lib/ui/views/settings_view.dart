@@ -106,6 +106,23 @@ Color _stageColor(RipploColors c, String? s) => switch (s) {
   _ => c.text2,
 };
 
+enum _Panel {
+  profile('profile', LucideIcons.pencil),
+  privacy('security', LucideIcons.shieldCheck),
+  chats('setChats', LucideIcons.messageCircle),
+  appearance('appearance', LucideIcons.quietMoon),
+  network('network', LucideIcons.wifi),
+  radio('setRadio', LucideIcons.radioTower),
+  power('power_title', LucideIcons.batteryCharging),
+  backup('setBackup', LucideIcons.historyClock),
+  about('setAbout', LucideIcons.download),
+  developer('developer', LucideIcons.channelSliders);
+
+  const _Panel(this.title, this.icon);
+  final String title;
+  final LucideData icon;
+}
+
 class SettingsView extends StatefulWidget {
   const SettingsView({
     super.key,
@@ -183,13 +200,16 @@ class _SettingsViewState extends State<SettingsView> {
     });
     unawaited(
       _powerService.read().then((m) {
-        if (mounted) setState(() => _power = m);
+        if (mounted && !_powerSaving && !_powerChanged) {
+          setState(() => _power = m);
+        }
       }),
     );
-    if (_state.settings.dev) _loadDev();
+
     if (_loraShown) {
       _offLora = _mesh.on('lora', (e) {
         if (!mounted) return;
+        _radioRevision++;
         final n = bridge.LoraStatus.fromJson(e);
         final was = _lora;
         setState(() => _lora = n);
@@ -201,11 +221,7 @@ class _SettingsViewState extends State<SettingsView> {
           toast(t('loraFailed', {'err': radioIssue(n.error)}));
         }
       });
-      unawaited(
-        _mesh.loraStatus().then((v) {
-          if (mounted) setState(() => _lora = v);
-        }),
-      );
+      unawaited(_readRadio());
     }
   }
 
@@ -215,6 +231,7 @@ class _SettingsViewState extends State<SettingsView> {
     _offLora?.call();
     _logTimer?.cancel();
     _devTimer?.cancel();
+    _homeScroll.dispose();
     _draftCtl.dispose();
     super.dispose();
   }
@@ -655,16 +672,8 @@ class _SettingsViewState extends State<SettingsView> {
           !s.settings.hidden,
           (on) => s.settings.nearbyOff
               ? toast(t('nearbyOff'))
-              : api.saveSettings({'hidden': !on}),
+              : _saveOption('hidden', !on),
           leading: const RIconFrame(LucideIcons.users),
-        ),
-        RRow(
-          onTap: widget.onMyCode ?? () => ui.add = const AddRequest(),
-          children: [
-            RIconFrame(LucideIcons.qrCode),
-            Expanded(child: _lbl(t('myCode'))),
-            Lucide(LucideIcons.chevronRight, size: 18, color: c.text2),
-          ],
         ),
       ],
     );
@@ -1044,24 +1053,7 @@ class _SettingsViewState extends State<SettingsView> {
             if (on) _Chip(t('loraConnected'), kind: RChipKind.ok),
           ],
         ),
-        _loraAutoRow(l, (v) {
-          setState(
-            () => _lora = bridge.LoraStatus(
-              state: l.state,
-              radioName: l.radioName,
-              selected: l.selected,
-              health: l.health,
-              error: l.error,
-              link: l.link,
-              own: l.own,
-              auto: v,
-              hopLimit: l.hopLimit,
-              nearby: l.nearby,
-              surveyAt: l.surveyAt,
-            ),
-          );
-          unawaited(_mesh.loraAuto(v));
-        }),
+        _loraAutoRow(l, _autoRadio),
         if (_mesh case final bridge.MeshBridge station)
           _radioTools([
             if (on) ...[
@@ -1228,9 +1220,7 @@ class _SettingsViewState extends State<SettingsView> {
           t('backgroundRelay'),
           t('relayHint'),
           s.settings.backgroundRelay,
-          (_) => api.saveSettings({
-            'backgroundRelay': !s.settings.backgroundRelay,
-          }),
+          (on) => _saveOption('backgroundRelay', on),
           leading: const RIconFrame(LucideIcons.refreshCw),
         ),
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
@@ -1245,10 +1235,7 @@ class _SettingsViewState extends State<SettingsView> {
         for (final m in PowerMode.values)
           RRow(
             color: _power == m ? c.actionText : null,
-            onTap: () {
-              setState(() => _power = m);
-              unawaited(_powerService.write(m));
-            },
+            onTap: _powerSaving ? null : () => _selectPower(m),
             children: [
               RIconFrame(switch (m) {
                 PowerMode.always => LucideIcons.batteryCharging,
@@ -1289,12 +1276,17 @@ class _SettingsViewState extends State<SettingsView> {
       toast(t('privacyBusy'));
       return;
     }
+    await _saveOption(key, on);
+  }, leading: RIconFrame(icon));
+
+  Future<void> _saveOption(String key, bool on) async {
     try {
       await api.saveSettings({key: on});
-    } catch (_) {
-      toast(t('saveFailed'));
+    } catch (error) {
+      diagLog('setting write failed ${error.runtimeType}');
+      if (mounted) toast(t('saveFailed'));
     }
-  }, leading: RIconFrame(icon));
+  }
 
   Widget _security(RipploState s) {
     final c = context.rc;
@@ -1355,26 +1347,24 @@ class _SettingsViewState extends State<SettingsView> {
             _twoLine(context, t('signal'), t('signalInfo')),
           ],
         ),
-        _privacyOption(
-          s,
-          'privateAlerts',
-          LucideIcons.bell,
-          s.settings.privateAlerts,
+      ],
+    );
+  }
+
+  List<Widget> _chats(RipploState s) => [
+    RCard(
+      children: [
+        _toggle(
+          t('readReceipts'),
+          t('readReceiptsHint'),
+          s.settings.readReceipts,
+          (on) => _saveOption('readReceipts', on),
+          leading: const RIconFrame(LucideIcons.checkCheck),
         ),
-        _privacyOption(
-          s,
-          'relayOnly',
-          LucideIcons.shieldCheck,
-          s.settings.relayOnly,
-        ),
-        _privacyOption(s, 'nearbyOff', LucideIcons.wifi, s.settings.nearbyOff),
-        if (!s.settings.nearbyOff)
-          _privacyOption(
-            s,
-            'directMesh',
-            LucideIcons.radioTower,
-            s.settings.directMesh,
-          ),
+      ],
+    ),
+    RCard(
+      children: [
         RRow(
           children: [
             const RIconFrame(LucideIcons.lock),
@@ -1388,34 +1378,17 @@ class _SettingsViewState extends State<SettingsView> {
           s.settings.fullGallery,
         ),
         _privacyOption(s, 'askVideo', LucideIcons.play, s.settings.askVideo),
-        _toggle(
-          t('readReceipts'),
-          t('readReceiptsHint'),
-          s.settings.readReceipts,
-          (on) => api.saveSettings({'readReceipts': on}),
-          leading: const RIconFrame(LucideIcons.checkCheck),
-        ),
         if (!s.settings.askVideo)
           _toggle(
             t('autoVideoPreview'),
             t('autoVideoHint'),
             s.settings.autoVideoPreview,
-            (on) => api.saveSettings({'autoVideoPreview': on}),
+            (on) => _saveOption('autoVideoPreview', on),
             leading: const RIconFrame(LucideIcons.play),
           ),
-        if (_mesh.isNative)
-          _toggle(
-            t('appLock'),
-            t('appLockHint'),
-            s.settings.appLock,
-            (v) => widget.onSetAppLock?.call(v),
-            leading: const AppIcon(size: kIconFrameSize),
-          ),
-        if (_mesh.isNative && s.settings.appLock)
-          _privacyOption(s, 'lockNow', LucideIcons.lock, s.settings.lockNow),
       ],
-    );
-  }
+    ),
+  ];
 
   Widget _updates(RipploState s) {
     final u = s.update;
@@ -1442,7 +1415,7 @@ class _SettingsViewState extends State<SettingsView> {
             tooltip: t('holdToSendLogs'),
             child: RRow(
               children: [
-                RIconFrame(LucideIcons.settings),
+                RIconFrame(LucideIcons.info),
                 Expanded(child: _lbl(t('currentVersion'))),
                 _val(u.current.isEmpty ? '–' : u.current),
               ],
@@ -1502,13 +1475,14 @@ class _SettingsViewState extends State<SettingsView> {
           _toggle2(
             t('autoUpdate'),
             s.settings.autoUpdate,
-            (_) => api.saveSettings({'autoUpdate': !s.settings.autoUpdate}),
+            (on) => _saveOption('autoUpdate', on),
           ),
       ],
     );
   }
 
   Widget _toggle2(String label, bool value, ValueChanged<bool> on) => RRow(
+    onTap: () => on(!value),
     children: [
       RIconFrame(LucideIcons.refreshCw),
       Expanded(child: _lbl(label)),
@@ -1805,49 +1779,453 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_state, locale, widget.theme]),
-    builder: (context, _) {
-      final s = _state;
-      final kids = <Widget>[
-        RHdr(
+  _Panel? _panel;
+  final _homeScroll = ScrollController();
+  bool _powerChanged = false;
+  bool _powerSaving = false;
+  bool _autoSaving = false;
+  int _radioRevision = 0;
+
+  void _visit(_Panel? panel) {
+    if (_panel == panel) return;
+    FocusScope.of(context).unfocus();
+    _devTimer?.cancel();
+    _devTaps = 0;
+    setState(() {
+      _panel = panel;
+      _draft = null;
+      _draftCtl.clear();
+    });
+    if (panel == _Panel.developer) unawaited(_loadDev());
+  }
+
+  Future<void> _selectPower(PowerMode next) async {
+    if (_powerSaving || next == _power) return;
+    setState(() => _powerSaving = true);
+    try {
+      await _powerService.write(next);
+      if (mounted) {
+        setState(() {
+          _powerChanged = true;
+          _power = next;
+        });
+      }
+    } catch (error) {
+      diagLog('power setting failed ${error.runtimeType}');
+      if (mounted) toast(t('saveFailed'));
+    } finally {
+      if (mounted) setState(() => _powerSaving = false);
+    }
+  }
+
+  Future<void> _autoRadio(bool enabled) async {
+    if (_autoSaving) return;
+    setState(() => _autoSaving = true);
+    try {
+      await _mesh.loraAuto(enabled);
+      if (mounted) await _readRadio();
+    } catch (error) {
+      diagLog('radio discovery setting failed ${error.runtimeType}');
+      if (mounted) toast(t('saveFailed'));
+    } finally {
+      if (mounted) setState(() => _autoSaving = false);
+    }
+  }
+
+  Future<void> _readRadio() async {
+    final revision = ++_radioRevision;
+    try {
+      final status = await _mesh.loraStatus();
+      if (mounted && revision == _radioRevision) setState(() => _lora = status);
+    } catch (error) {
+      diagLog('radio status failed ${error.runtimeType}');
+      if (mounted && revision == _radioRevision) toast(t('radioHealth'));
+    }
+  }
+
+  Widget _account(RipploState s) {
+    final c = context.rc;
+    final p = s.profile;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          colors: [
+            Color.alphaBlend(c.accent.withValues(alpha: .14), c.surface),
+            c.surface,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        border: Border.all(color: c.accent.withValues(alpha: .18), width: .8),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Pressable(
+              key: const ValueKey('settings.profile'),
+              label: t('setProfile'),
+              onTap: () => _visit(_Panel.profile),
+              builder: (_, pressed) => ColoredBox(
+                color: c.accent.withValues(alpha: pressed ? .12 : 0),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
+                  child: Row(
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Avatar(name: p?.name, photo: p?.avatar, size: 56),
+                          Positioned(
+                            bottom: -2,
+                            right: -2,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: c.action,
+                                border: Border.all(color: c.surface, width: 2),
+                              ),
+                              child: Lucide(
+                                LucideIcons.pencil,
+                                size: 12,
+                                color: c.onAction,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 13),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p == null || p.name.isEmpty
+                                  ? t('profile')
+                                  : p.name,
+                              style: rs(
+                                context,
+                                RipploText.titleMedium,
+                              ).copyWith(fontWeight: FontWeight.w600),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              t('setEditHint'),
+                              style: rs(context, RipploText.rowHint, c.text2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 10),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: c.accent.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: RIconBtn(
+                icon: LucideIcons.qrCode,
+                label: t('myCode'),
+                color: c.actionText,
+                onTap: widget.onMyCode ?? () => ui.add = const AddRequest(),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _menuItem(
+    _Panel panel,
+    String hint, {
+    bool first = false,
+    bool highlight = false,
+  }) {
+    final c = context.rc;
+    return Pressable(
+      key: ValueKey('settings.${panel.name}'),
+      onTap: () => _visit(panel),
+      builder: (_, pressed) => AnimatedContainer(
+        duration: motion(context, const Duration(milliseconds: 130)),
+        color: c.accent.withValues(alpha: pressed ? .1 : 0),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
           children: [
+            RIconFrame(panel.icon),
+            const SizedBox(width: 13),
             Expanded(
-              child: Transform.translate(
-                offset: const Offset(0, -.5),
-                child: Text(t('settings'), style: rs(context, RipploText.h1)),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 62),
+                decoration: first
+                    ? null
+                    : BoxDecoration(
+                        border: Border(
+                          top: BorderSide(color: c.divider, width: .6),
+                        ),
+                      ),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t(panel.title),
+                            style: rs(context, RipploText.rowLabel),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            hint,
+                            style: rs(
+                              context,
+                              RipploText.rowHint,
+                              highlight ? c.actionText : c.text2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (highlight)
+                      Container(
+                        width: 8,
+                        height: 8,
+                        margin: const EdgeInsetsDirectional.only(end: 5),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: c.accent,
+                        ),
+                      ),
+                    Lucide(
+                      LucideIcons.chevronRight,
+                      size: 18,
+                      color: c.text2.withValues(alpha: .78),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
         ),
-        SectionHead(t('profile')),
-        _profile(s),
-        SectionHead(t('appearance')),
-        _appearance(),
-        SectionHead(t('network')),
-        _network(s),
-        if (_loraShown) ...[SectionHead(t('loraTitle')), _loraCard()],
-        SectionHead(t('power_title')),
-        _powerCard(),
-        SectionHead(t('security')),
-        _security(s),
-        BackupCard(
-          mesh: widget.mesh,
-          backupMeta: widget.backupMeta,
-          onRestored: widget.onRestored,
+      ),
+    );
+  }
+
+  List<Widget> _home(RipploState s) {
+    final update = s.update.available && !s.fromPlay;
+    return [
+      RHdr(
+        children: [
+          Expanded(
+            child: Text(
+              t('settings'),
+              style: rs(
+                context,
+                RipploText.h1,
+              ).copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+      _account(s),
+      SectionHead(t('setPersonal')),
+      RCard(
+        children: [
+          _menuItem(_Panel.privacy, t('setPrivacyHint'), first: true),
+          _menuItem(_Panel.chats, t('setChatsHint')),
+          _menuItem(_Panel.appearance, t('setLookHint')),
+        ],
+      ),
+      SectionHead(t('setConnection')),
+      RCard(
+        children: [
+          _menuItem(_Panel.network, t('setNetworkHint'), first: true),
+          if (_loraShown) _menuItem(_Panel.radio, t('setRadioHint')),
+          if (_android && _mesh.isNative)
+            _menuItem(_Panel.power, t(_power.titleKey)),
+        ],
+      ),
+      SectionHead(t('setSystem')),
+      RCard(
+        children: [
+          _menuItem(_Panel.backup, t('setBackupHint'), first: true),
+          _menuItem(
+            _Panel.about,
+            update ? t('setNew') : 'Messenger ${s.update.current}'.trim(),
+            highlight: update,
+          ),
+          if (s.settings.dev) _menuItem(_Panel.developer, t('setDevHint')),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _detail(_Panel panel, RipploState s) => switch (panel) {
+    _Panel.profile => [_profile(s)],
+    _Panel.appearance => [_appearance()],
+    _Panel.privacy => [
+      if (_mesh.isNative) ...[
+        SectionHead(t('setDevice')),
+        RCard(
+          children: [
+            _toggle(
+              t('appLock'),
+              t('appLockHint'),
+              s.settings.appLock,
+              (v) => widget.onSetAppLock?.call(v),
+              leading: const AppIcon(size: kIconFrameSize),
+            ),
+            if (s.settings.appLock)
+              _privacyOption(
+                s,
+                'lockNow',
+                LucideIcons.lock,
+                s.settings.lockNow,
+              ),
+          ],
         ),
-        SectionHead(t('updates')),
-        _updates(s),
-        SectionHead(t('about')),
-        _about(s),
-        if (s.settings.dev) ...[SectionHead(t('developer')), _developer(s)],
-      ];
-      return SettingsStyle(
-        child: RPage(
-          controller: widget.controller,
-          keepClearOfBars: true,
-          children: kids,
+      ],
+      SectionHead(t('setAlerts')),
+      RCard(
+        children: [
+          _privacyOption(
+            s,
+            'privateAlerts',
+            LucideIcons.bell,
+            s.settings.privateAlerts,
+          ),
+        ],
+      ),
+      SectionHead(t('setCalls')),
+      RCard(
+        children: [
+          _privacyOption(
+            s,
+            'relayOnly',
+            LucideIcons.phone,
+            s.settings.relayOnly,
+          ),
+        ],
+      ),
+      SectionHead(t('setDetails')),
+      _security(s),
+    ],
+    _Panel.chats => _chats(s),
+    _Panel.network => [
+      _network(s),
+      SectionHead(t('setLocal')),
+      RCard(
+        children: [
+          _privacyOption(
+            s,
+            'nearbyOff',
+            LucideIcons.wifi,
+            s.settings.nearbyOff,
+          ),
+          if (!s.settings.nearbyOff)
+            _privacyOption(
+              s,
+              'directMesh',
+              LucideIcons.radioTower,
+              s.settings.directMesh,
+            ),
+        ],
+      ),
+    ],
+    _Panel.radio => [_loraCard()],
+    _Panel.power => [_powerCard()],
+    _Panel.backup => [
+      BackupCard(
+        mesh: widget.mesh,
+        backupMeta: widget.backupMeta,
+        onRestored: widget.onRestored,
+        showTitle: false,
+      ),
+    ],
+    _Panel.about => [
+      SectionHead(t('updates')),
+      _updates(s),
+      SectionHead(t('about')),
+      _about(s),
+    ],
+    _Panel.developer => [if (s.settings.dev) _developer(s)],
+  };
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([_state, locale, widget.theme, ui]),
+    builder: (context, _) {
+      final panel = _panel;
+      final home = panel == null;
+      // The app guard can dismiss the sheet before our callback is invoked.
+      final covered = ui.hasSheet;
+      final page = RPage(
+        key: PageStorageKey(panel?.name ?? 'settings-home'),
+        controller: home ? widget.controller ?? _homeScroll : null,
+        keepClearOfBars: true,
+        fixedHeader: panel == null
+            ? null
+            : Row(
+                children: [
+                  RIconBtn(
+                    key: const ValueKey('settings.back'),
+                    icon: LucideIcons.chevronLeft,
+                    label: t('back'),
+                    onTap: () => _visit(null),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      t(panel.title),
+                      style: rs(
+                        context,
+                        RipploText.titleLarge,
+                      ).copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+        children: panel == null ? _home(_state) : _detail(panel, _state),
+      );
+      return PopScope(
+        canPop: home,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !home && !covered && !ui.hasSheet) _visit(null);
+        },
+        child: SettingsStyle(
+          child: GestureDetector(
+            onHorizontalDragEnd: home
+                ? null
+                : (d) {
+                    if (!ui.hasSheet && (d.primaryVelocity ?? 0) > 400) {
+                      _visit(null);
+                    }
+                  },
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey(panel),
+              duration: motion(context, const Duration(milliseconds: 190)),
+              curve: Curves.easeOutCubic,
+              tween: Tween(begin: 0, end: 1),
+              child: page,
+              builder: (_, v, child) => Transform.translate(
+                offset: Offset((home ? -10 : 14) * (1 - v), 0),
+                child: Opacity(opacity: .65 + .35 * v, child: child),
+              ),
+            ),
+          ),
         ),
       );
     },

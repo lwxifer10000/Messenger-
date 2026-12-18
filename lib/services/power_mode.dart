@@ -36,10 +36,6 @@ class PowerModeService {
   }
 
   Future<void> write(PowerMode mode) async {
-    try {
-      await _ch.invokeMethod<Object?>('setPowerMode', {'mode': mode.id});
-    } catch (_) {
-      return;
-    }
+    await _ch.invokeMethod<Object?>('setPowerMode', {'mode': mode.id});
   }
 }

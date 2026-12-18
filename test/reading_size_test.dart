@@ -13,7 +13,8 @@ import 'package:ripplo/services/app_updater.dart';
 import 'crypto_test.dart' show makeLink;
 import 'support/pump_screen.dart';
 import 'support/fixtures.dart';
-import 'views/settings_view_golden_test.dart' show settingsScreen;
+import 'views/settings_view_golden_test.dart'
+    show settingsScreen, openSettingsPanel;
 
 void main() {
   setUpAll(setUpGoldens);
@@ -56,6 +57,7 @@ void main() {
       tester.view.physicalSize = const Size(640, 1360);
       await tester.pumpAndSettle();
       expect(find.text('140%'), findsNothing);
+      await openSettingsPanel(tester, 'network');
       double top(String key) => tester.getTopLeft(find.text(t(key)).first).dy;
       expect(top('mobileFallback'), lessThan(top('backgroundRelay')));
       expect(top('backgroundRelay'), lessThan(top('diagnose')));

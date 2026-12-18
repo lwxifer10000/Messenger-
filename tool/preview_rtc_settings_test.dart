@@ -39,7 +39,8 @@ import '../test/support/pump_screen.dart';
 import '../test/support/fixtures.dart';
 import '../test/support/fonts.dart' show loadRadioTestFont;
 import '../test/views/chats_view_golden_test.dart' show chatsScreen;
-import '../test/views/settings_view_golden_test.dart' show settingsScreen;
+import '../test/views/settings_view_golden_test.dart'
+    show settingsScreen, openSettingsPanel;
 
 class _Station extends MeshBridge {
   @override
@@ -589,6 +590,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       if (page == 'characters') {
+        await openSettingsPanel(tester, 'profile');
         await tester.tap(find.text(t('portraits')));
         await tester.pumpAndSettle();
       }
@@ -702,15 +704,7 @@ void main() {
         'atlasTitle',
       ].contains(page);
       if (detail || page == 'network' || page == 'appearance') {
-        controller.jumpTo(
-          tester
-                  .getTopLeft(
-                    find.text(t(detail ? 'network' : page).toUpperCase()),
-                  )
-                  .dy -
-              44,
-        );
-        await tester.pumpAndSettle();
+        await openSettingsPanel(tester, detail ? 'radio' : page);
       }
       if (detail) {
         await tester.ensureVisible(find.text(t(page)));
