@@ -343,7 +343,13 @@ abstract interface class InboxReceipts {
   Future<void> confirmInbox(String receipt);
 }
 
-/// Restricts the first hop to a known neighbor, the local mesh, or the radio.
+abstract interface class SignalSessionUpgrade {
+  Future<bool> signalSingle(Uint8List peer);
+  Future<({String step, Uint8List data})?> signalUpgrade(
+    Uint8List peer, String step, Uint8List data,
+  );
+}
+
 abstract interface class SignalPreKeys {
   Future<({Uint8List card, Uint8List single})> signalInvite(Uint8List peer);
   Future<String> signalAccept(Uint8List card, Uint8List single);
@@ -356,6 +362,7 @@ abstract interface class RecoveryPrivacy {
   Future<void> copyRecovery(String code);
 }
 
+/// Restricts the first hop to a known neighbor, the local mesh, or the radio.
 abstract interface class RoutedMesh {
   Future<int> sendVia(Uint8List packet, String via);
 }
@@ -373,6 +380,7 @@ abstract interface class RelayCallAlerts {
 class MeshBridge
     implements
         SignalPreKeys,
+        SignalSessionUpgrade,
         RecoveryPrivacy,
         RelayCallAlerts,
         RoutedMesh,
@@ -448,6 +456,21 @@ class MeshBridge
   @override
   Future<bool> signalProtected(Uint8List peer) async =>
       _map(await _call('signalProtected', {'ik': b64(peer)}))['ok'] == true;
+
+  @override
+  Future<bool> signalSingle(Uint8List peer) async =>
+      _map(await _call('signalSingle', {'ik': b64(peer)}))['ok'] == true;
+
+  @override
+  Future<({String step, Uint8List data})?> signalUpgrade(
+    Uint8List peer, String step, Uint8List data,
+  ) async {
+    final r = _map(await _call('signalUpgrade', {
+      'ik': b64(peer), 'step': step, 'data': b64(data),
+    }));
+    if (r['step'] == null) return null;
+    return (step: r['step'] as String, data: unb64(r['data'] as String));
+  }
 
   @override
   Future<bool> signalValidate(Uint8List card) async =>

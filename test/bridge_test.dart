@@ -51,6 +51,19 @@ void main() {
     expect(await bridge.signalValidate(bytes), isTrue);
   });
 
+  test('session upgrade passes only authenticated peer and binary control', () async {
+    respond((c) => {'step': 'request', 'data': enc});
+    final reply = await bridge.signalUpgrade(bytes, 'hint', Uint8List(0));
+    expect(calls.single.method, 'signalUpgrade');
+    expect(args(), {'ik': enc, 'step': 'hint', 'data': ''});
+    expect(reply?.data, bytes);
+    expect(reply?.step, 'request');
+    respond((c) => <String, Object?>{});
+    expect(await bridge.signalUpgrade(bytes, 'offer', bytes), isNull);
+    respond((c) => {'ok': c.method == 'signalSingle'});
+    expect(await bridge.signalSingle(bytes), isTrue);
+  });
+
   test('flags', () {
     expect(bridge.isNative, isTrue);
     expect(bridge.devCrypto, isFalse);

@@ -199,6 +199,8 @@ class RipploMeshPlugin :
         "signalInvite" to ::signalInvite,
         "signalAccept" to ::signalAccept,
         "signalProtected" to ::signalProtected,
+        "signalUpgrade" to ::signalUpgrade,
+        "signalSingle" to ::signalSingle,
         "signalValidate" to ::signalValidate,
         "signalAddContact" to ::signalAddContact,
         "signalSeal" to ::signalSeal,
@@ -1202,7 +1204,7 @@ class RipploMeshPlugin :
                 call.resolve(op.run(Shared.signal(context)))
             } catch (e: Exception) {
                 val code = when (val m = e.message) {
-                    SignalCore.BAD_BUNDLE, SignalCore.NO_SESSION, SignalCore.UNTRUSTED -> m
+                    SignalCore.BAD_BUNDLE, SignalCore.NO_SESSION, SignalCore.UNTRUSTED, SignalCore.DUPLICATE -> m
                     else -> SignalCore.BAD_MESSAGE
                 }
                 if (e is SignalCore.Failed) {
@@ -1235,6 +1237,16 @@ class RipploMeshPlugin :
 
     private fun signalProtected(call: Call) = signal(call) { core ->
         JSONObject().put("ok", core.sessionProtected(arg(call, "ik")))
+    }
+
+    private fun signalSingle(call: Call) = signal(call) { core ->
+        JSONObject().put("ok", core.usedSingle(arg(call, "ik")))
+    }
+
+    private fun signalUpgrade(call: Call) = signal(call) { core ->
+        val response = core.upgrade(arg(call, "ik"), call.getString("step") ?: "", arg(call, "data"))
+        if (response == null) JSONObject()
+        else JSONObject().put("step", response.first).put("data", enc(response.second))
     }
 
     private fun signalValidate(call: Call) = signal(call) { core ->

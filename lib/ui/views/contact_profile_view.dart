@@ -56,9 +56,10 @@ class _Sec extends StatelessWidget implements Margined {
 }
 
 class SessionProtectionCard extends StatelessWidget implements Margined {
-  const SessionProtectionCard({super.key, required this.active, required this.onRefresh});
+  const SessionProtectionCard({super.key, required this.active, required this.onRefresh, this.single = false});
 
   final bool active;
+  final bool single;
   final VoidCallback onRefresh;
   @override
   double get marginTop => 8;
@@ -86,6 +87,10 @@ class SessionProtectionCard extends StatelessWidget implements Margined {
               const SizedBox(height: 3),
               Text(t(active ? 'pqHint' : 'pqWaiting'),
                   style: rs(context, RipploText.rowHint, colors.text2)),
+              if (active && single) ...[
+                const SizedBox(height: 4),
+                Text(t('pqSingle'), style: rs(context, RipploText.rowHint, tint)),
+              ],
             ],
           )),
           RIconBtn(icon: LucideIcons.refreshCw, label: t('refresh'), onTap: onRefresh),
@@ -122,11 +127,16 @@ class ContactView extends StatefulWidget {
 class _ContactViewState extends State<ContactView> {
   String _digits = '';
   bool _loading = false;
-  Future<bool>? _protection;
+  Future<({bool active, bool single})>? _protection;
+
+  Future<({bool active, bool single})> _sessionStatus(String id) async {
+    final active = await api.core.protectedSession(id);
+    return (active: active, single: active && await api.core.singleUsed(id));
+  }
 
   void _checkSession() {
     if (widget.live && Platform.isAndroid && !_state.devCrypto) {
-      _protection = api.core.protectedSession(widget.id).catchError((_) => false);
+      _protection = _sessionStatus(widget.id);
     }
   }
 
@@ -269,11 +279,12 @@ class _ContactViewState extends State<ContactView> {
           hint: hint,
         ),
         if (_protection != null && !truthy(c.request))
-          FutureBuilder<bool>(
+          FutureBuilder<({bool active, bool single})>(
             key: ValueKey('pq-${c.id}'),
             future: _protection,
             builder: (context, result) => SessionProtectionCard(
-              active: result.connectionState == ConnectionState.done && result.data == true,
+              active: result.connectionState == ConnectionState.done && result.data?.active == true,
+              single: result.data?.single == true,
               onRefresh: () => setState(_checkSession),
             ),
           ),

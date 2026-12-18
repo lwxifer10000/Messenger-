@@ -19,12 +19,13 @@ void main() {
       await pumpScreen(
         tester,
         Column(children: [
-          SessionProtectionCard(active: active, onRefresh: () => checks++),
+          SessionProtectionCard(active: active, single: true, onRefresh: () => checks++),
         ]),
         theme: Brightness.dark,
       );
       expect(find.text(t(active ? 'pqActive' : 'pqPending')), findsOneWidget);
       expect(find.text(t('pqHint')), active ? findsOneWidget : findsNothing);
+      expect(find.text(t('pqSingle')), active ? findsOneWidget : findsNothing);
       await tester.tap(find.byType(RIconBtn));
       await tester.pump();
     }

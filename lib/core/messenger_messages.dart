@@ -33,6 +33,7 @@ class _DeliveryQueue {
   final active = <String>{};
   final pendingResets = <String>{};
   final repairing = <String, Future<bool>>{};
+  final upgradeAttempts = <(String, String), int>{};
   final readTimers = <String, Timer>{};
   final reading = <String>{};
   int readRevision = 0;

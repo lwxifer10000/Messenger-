@@ -54,6 +54,11 @@ extension _Internet on _Base {
         }
         return;
       }
+      if (body['t'] == 'pqUpgrade1') {
+        _upgradeInput(id, body);
+        accepted = true;
+        return;
+      }
       if (body['t'] == 'readV1') {
         await _acceptReads(id, body['ids']);
         accepted = true;

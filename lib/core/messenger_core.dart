@@ -36,6 +36,7 @@ import 'reactions.dart';
 
 part 'messenger_messages.dart';
 part 'messenger_reads.dart';
+part 'messenger_session_upgrade.dart';
 part 'messenger_xftp.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
@@ -540,6 +541,19 @@ abstract class _Base {
     }
     own = updated;
     loadMe(me.name, me.avatar);
+  }
+
+  Future<bool> singleUsed(String id) async {
+    final peer = contactOf(id);
+    final native = mesh;
+    if (native is! SignalSessionUpgrade || peer?.ik == null ||
+        !await protectedSession(id)) {
+      return false;
+    }
+    final ik = peer!.ik!;
+    final used = await (native as SignalSessionUpgrade).signalSingle(unb64(ik));
+    return used && identical(contactOf(id), peer) && peer.ik == ik &&
+        !_delivery.closed && !_delivery.pendingResets.contains(id);
   }
 
   Future<bool> protectedSession(String id) async {
@@ -1453,6 +1467,10 @@ abstract class _Base {
         c['vfSent'] = c['verification'];
         fire(persistContact(c));
       }
+    }
+    // A small encrypted capability only. Never delay sending for a key exchange.
+    if (extra['t'] == 'msg' && _canUpgrade(c)) {
+      obj = {...obj, 'pq1': true};
     }
     // Refresh a rotated recovery card inside an authenticated message.
     // Avoid large packets on radio paths and repeated uploads on retries.

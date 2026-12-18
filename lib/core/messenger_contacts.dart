@@ -60,6 +60,10 @@ mixin _Contacts on _Base {
     if (pinned != null && !equal(unb64(pinned), r.ik)) return;
     final msg = jsonDecode(unutf8(r.plaintext));
     final m = msg is Map ? Map<String, Object?>.from(msg) : null;
+    if (m?['t'] == 'pqUpgrade1') {
+      if (!fromLora && pinned != null) _upgradeInput(f, m!);
+      return;
+    }
     if (m?['t'] == 'readV1') {
       if (!fromLora && contactOf(f)?.ik == b64(r.ik)) await _acceptReads(f, m!['ids']);
       return;
@@ -198,6 +202,10 @@ mixin _Contacts on _Base {
       }
     }
     await onAppMessage(f, msg);
+    if (!fromLora && pinned != null && m?['t'] == 'msg' && m?['pq1'] == true &&
+        _msgWireId(m?['id']) && m?['text'] is String && routeChat(f, m!) != null) {
+      fire(_upgrade(c, 'hint', Uint8List(0)));
+    }
   }
 
   @override

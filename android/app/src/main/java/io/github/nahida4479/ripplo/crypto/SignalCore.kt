@@ -7,6 +7,7 @@ import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import org.signal.libsignal.protocol.DuplicateMessageException
 import org.signal.libsignal.protocol.IdentityKey
 import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.InvalidKeyIdException
@@ -44,6 +45,7 @@ class SignalCore @JvmOverloads constructor(
 ) {
     private val keys = SignalPreKeys(storage, clock)
     private var opening: ByteArray? = null
+    private var openedWith: Int? = null
     interface Storage {
         fun get(key: String): ByteArray?
         fun put(key: String, value: ByteArray)
@@ -157,6 +159,91 @@ class SignalCore @JvmOverloads constructor(
             session.remoteIdentityKey?.serialize()?.contentEquals(peer) == true
     }
 
+    // Private to this installation. Backups and contact cards never include the
+    // pending challenge, a pending offer, or evidence of an earlier exchange.
+    private fun upgradeKey(tag: ByteArray) = "pq-upgrade:" + hex(tag)
+
+    private fun recordExchange(tag: ByteArray, single: Boolean) {
+        // This is bookkeeping, never a reason to discard a decrypted message.
+        runCatching {
+            val name = upgradeKey(tag)
+            if (single) storage.put(name, byteArrayOf(1))
+            else if (storage.get(name) != null) storage.delete(name)
+        }
+    }
+
+    @Synchronized
+    fun usedSingle(peer: ByteArray): Boolean =
+        sessionProtected(peer) && storage.get(upgradeKey(tagOf(peer)))?.contentEquals(byteArrayOf(1)) == true
+
+    /**
+     * Called only for a capability or control authenticated by an existing
+     * session. Select exactly one initiator, even for simultaneous messages.
+     * Only public data leaves this class. SessionBuilder keeps previous
+     * receiver chains for out-of-order delivery. Never forget a working peer.
+     */
+    @Synchronized
+    fun upgrade(peer: ByteArray, step: String, data: ByteArray): Pair<String, ByteArray>? {
+        if (peer.size != 33 || !sessionProtected(peer)) return null
+        val tag = tagOf(peer)
+        val initiator = hex(myTag) < hex(tag)
+        val key = upgradeKey(tag)
+        val state = storage.get(key)
+        val empty = ByteArray(0)
+        if (state?.contentEquals(byteArrayOf(1)) == true) {
+            return if (!initiator && step == "finish" && data.isEmpty()) "ok" to empty else null
+        }
+        val now = clock()
+        val age = if (state != null && state.size >= 24) now - ByteBuffer.wrap(state).long else -1L
+        val recent = age in 0 until 48L * 3600000
+        fun save(bytes: ByteArray) {
+            storage.put(key, ByteBuffer.allocate(8 + bytes.size).putLong(now).put(bytes).array())
+        }
+        when (step) {
+            "hint", "ready" -> {
+                if (data.isNotEmpty()) return null
+                if (!initiator) return if (step == "hint") "ready" to empty else null
+                if (recent && state?.size == 24) return "request" to state.copyOfRange(8, 24)
+                val challenge = ByteArray(16).also { RNG.nextBytes(it) }
+                save(challenge)
+                return "request" to challenge
+            }
+            "request" -> {
+                if (initiator || data.size != 16) return null
+                if (recent && state?.size == 24 + BUNDLE_LEN) {
+                    if (state.copyOfRange(8, 24).contentEquals(data)) {
+                        return "offer" to state.copyOfRange(8, state.size)
+                    }
+                    // Bound issuance per identity even for a misbehaving contact.
+                    if (age < 86400000L) return null
+                }
+                val offer = data + inviteBundle(peer)
+                save(offer)
+                return "offer" to offer
+            }
+            "offer" -> {
+                if (!initiator || !recent || state?.size != 24 || data.size != 16 + BUNDLE_LEN ||
+                    !state.copyOfRange(8, 24).contentEquals(data.copyOfRange(0, 16))) return null
+                val single = data.copyOfRange(16, data.size)
+                if (!peer.contentEquals(single.copyOfRange(5, 38))) return null
+                // Verify both signatures through libsignal before committing.
+                // Consume the challenge before installing, including on a crash.
+                val sessionKey = "session:" + hex(tag)
+                val before = storage.get(sessionKey)
+                storage.delete(key)
+                try {
+                    install(single, true)
+                } catch (failure: IllegalArgumentException) {
+                    // A rejected signature must not consume the valid challenge.
+                    if (before != null && before.contentEquals(storage.get(sessionKey))) storage.put(key, state)
+                    throw failure
+                }
+                return "finish" to empty
+            }
+            else -> return null
+        }
+    }
+
     private fun install(bundle: ByteArray?, single: Boolean): ByteArray {
         ensure()
         try {
@@ -185,6 +272,7 @@ class SignalCore @JvmOverloads constructor(
                 ECPublicKey(spkRaw), spkSig, IdentityKey(ikRaw), kId, KEMPublicKey(kRaw), kSig
             )
             SessionBuilder(store, store, store, store, addr(tag), localAddress).process(pb)
+            recordExchange(tag, single)
             return tag
         } catch (e: Exception) {
             throw IllegalArgumentException(BAD_BUNDLE)
@@ -244,8 +332,11 @@ class SignalCore @JvmOverloads constructor(
                     if (!tagOf(senderIk).contentEquals(tag)) throw IllegalArgumentException(BAD_MESSAGE)
                     opening = senderIk
                     try {
-                        senderIk to sc.decrypt(pm)
+                        val plaintext = sc.decrypt(pm)
+                        openedWith?.let { recordExchange(tag, it >= SignalPreKeys.SINGLE) }
+                        senderIk to plaintext
                     } finally {
+                        openedWith = null
                         opening = null
                     }
                 }
@@ -258,6 +349,9 @@ class SignalCore @JvmOverloads constructor(
             }
         } catch (e: IllegalArgumentException) {
             throw Failed(e.message, tag)
+        } catch (e: DuplicateMessageException) {
+            // A retransmission must never trigger the Dart session repair path.
+            throw Failed(DUPLICATE, tag)
         } catch (e: NoSessionException) {
             throw Failed(NO_SESSION, tag)
         } catch (e: UntrustedIdentityException) {
@@ -306,6 +400,7 @@ class SignalCore @JvmOverloads constructor(
         val h = hex(tag)
         storage.delete("session:$h")
         storage.delete("ident:$h")
+        storage.delete(upgradeKey(tag))
     }
 
     private inner class Store : IdentityKeyStore, SessionStore, PreKeyStore, SignedPreKeyStore, KyberPreKeyStore {
@@ -396,10 +491,12 @@ class SignalCore @JvmOverloads constructor(
         override fun storeKyberPreKey(id: Int, r: KyberPreKeyRecord) = error("managed Kyber key")
         override fun markKyberPreKeyUsed(kyberId: Int, signedId: Int, baseKey: ECPublicKey) {
             keys.consume(kyberId)
+            openedWith = kyberId
         }
     }
 
     companion object {
+        const val DUPLICATE = "duplicate_message"
         const val BAD_BUNDLE = "bad_bundle"
         const val NO_SESSION = "no_session"
         const val BAD_MESSAGE = "bad_message"

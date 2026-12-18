@@ -54,6 +54,110 @@ class SignalPostQuantumTest {
         } catch (_: IllegalArgumentException) {}
     }
 
+    private fun established(): Pair<Peer, Peer> {
+        val (a, b) = listOf(Peer(), Peer()).sortedBy { SignalCore.hex(it.tag) }
+        a.core.addContact(b.bundle)
+        b.core.open(a.core.seal(b.tag, byteArrayOf(1)))
+        a.core.open(b.core.seal(a.tag, byteArrayOf(2)))
+        assertTrue(!a.core.usedSingle(b.core.identityKey()))
+        assertTrue(!b.core.usedSingle(a.core.identityKey()))
+        return a to b
+    }
+
+    @Test fun upgradeResumesAfterRestartAndOldTrafficCannotRollItBack() {
+        val (a, b) = established()
+        val ai = a.core.identityKey()
+        val bi = b.core.identityKey()
+        val code = a.core.safetyNumber(bi)
+        val lateA = a.core.seal(b.tag, byteArrayOf(3))
+        val lateB = b.core.seal(a.tag, byteArrayOf(4))
+        val empty = ByteArray(0)
+        val request = a.core.upgrade(bi, "hint", empty)!!
+        assertEquals("request", request.first)
+        assertEquals("ready", b.core.upgrade(ai, "hint", empty)!!.first)
+        assertTrue(b.core.upgrade(ai, "ready", empty) == null)
+        val offer = b.core.upgrade(ai, request.first, request.second)!!
+        assertEquals("offer", offer.first)
+        a.core = SignalCore(a)
+        b.core = SignalCore(b)
+        assertArrayEquals(request.second, a.core.upgrade(bi, "ready", empty)!!.second)
+        assertArrayEquals(offer.second, b.core.upgrade(ai, "request", request.second)!!.second)
+        assertTrue(b.core.upgrade(ai, "request", ByteArray(16)) == null)
+        assertEquals(1, b.records.keys.count { it.startsWith("otk:") && it != "otk:index" })
+        val previous = Peer()
+        previous.records.clear()
+        previous.records.putAll(b.records)
+        previous.core = SignalCore(previous)
+        assertEquals("finish", a.core.upgrade(bi, "offer", offer.second)!!.first)
+        assertTrue(a.core.upgrade(bi, "offer", offer.second) == null)
+        assertTrue(a.core.usedSingle(bi))
+        assertTrue(!b.core.usedSingle(ai))
+        // Drop the initial finish packet. The next prekey message must suffice.
+        val lost = a.core.seal(b.tag, byteArrayOf(5))
+        b.core.open(a.core.seal(b.tag, byteArrayOf(6)))
+        assertTrue(b.core.usedSingle(ai))
+        assertTrue(b.records.keys.none { it.startsWith("otk:") && it != "otk:index" })
+        assertEquals("ok", b.core.upgrade(ai, "finish", empty)!!.first)
+        a.core.open(b.core.seal(a.tag, byteArrayOf(7)))
+        assertArrayEquals(byteArrayOf(5), b.core.open(lost).plaintext)
+        assertArrayEquals(byteArrayOf(3), b.core.open(lateA).plaintext)
+        assertArrayEquals(byteArrayOf(4), a.core.open(lateB).plaintext)
+        a.core = SignalCore(a)
+        b.core = SignalCore(b)
+        assertTrue(a.core.usedSingle(bi) && b.core.usedSingle(ai))
+        assertEquals(code, a.core.safetyNumber(bi))
+        assertTrue(a.core.upgrade(bi, "hint", empty) == null)
+        assertTrue(b.core.upgrade(ai, "request", request.second) == null)
+        val next = a.core.seal(b.tag, byteArrayOf(8))
+        rejected { previous.core.open(next) }
+        assertArrayEquals(byteArrayOf(8), b.core.open(next).plaintext)
+        try {
+            b.core.open(next)
+            fail("Replay accepted")
+        } catch (e: SignalCore.Failed) {
+            assertEquals(SignalCore.DUPLICATE, e.message)
+        }
+        assertTrue(b.core.usedSingle(ai))
+        a.core.forget(b.tag)
+        assertTrue(!a.core.usedSingle(bi))
+        assertTrue(a.core.upgrade(bi, "offer", offer.second) == null)
+    }
+
+    @Test fun staleSwappedOrInvalidUpgradeLeavesConversationIntact() {
+        val (a, b) = established()
+        val ai = a.core.identityKey()
+        val bi = b.core.identityKey()
+        val empty = ByteArray(0)
+        val other = Peer()
+        assertTrue(a.core.upgrade(other.core.identityKey(), "hint", empty) == null)
+        val request = a.core.upgrade(bi, "hint", empty)!!.second
+        val offer = b.core.upgrade(ai, "request", request)!!.second
+        assertTrue(a.core.upgrade(bi, "offer", offer.clone().also { it[0]++ }) == null)
+        assertTrue(a.core.upgrade(bi, "offer", request + other.core.inviteBundle(ai)) == null)
+        assertTrue(a.core.upgrade(bi, "offer", empty) == null)
+        a.timestamp += 48L * 3600000
+        assertTrue(a.core.upgrade(bi, "offer", offer) == null)
+        val fresh = a.core.upgrade(bi, "hint", empty)!!.second
+        assertTrue(!fresh.contentEquals(request))
+        rejected { a.core.upgrade(bi, "offer", fresh + b.bundle) }
+        val again = a.core.upgrade(bi, "hint", empty)!!.second
+        val tampered = again + b.core.inviteBundle(ai)
+        tampered[tampered.lastIndex]++
+        rejected { a.core.upgrade(bi, "offer", tampered) }
+        assertTrue(!a.core.usedSingle(bi))
+        assertArrayEquals(byteArrayOf(9), b.core.open(a.core.seal(b.tag, byteArrayOf(9))).plaintext)
+        assertArrayEquals(byteArrayOf(10), a.core.open(b.core.seal(a.tag, byteArrayOf(10))).plaintext)
+        assertTrue(SignalPreKeys.backup(b).keys.none { it.startsWith("pq-upgrade:") })
+        assertEquals("finish", a.core.upgrade(bi, "offer", again + b.core.inviteBundle(ai))!!.first)
+        b.core.open(a.core.seal(b.tag, byteArrayOf(11)))
+        assertTrue(b.core.usedSingle(ai))
+        // Recovery with a reusable card must invalidate any old indication.
+        a.core.forget(b.tag)
+        a.core.addContact(b.bundle)
+        b.core.open(a.core.seal(b.tag, byteArrayOf(12)))
+        assertTrue(!b.core.usedSingle(ai))
+    }
+
     @Test fun invitationKeyIsBoundConsumedAndNeverReused() {
         val a = Peer()
         val b = Peer()
