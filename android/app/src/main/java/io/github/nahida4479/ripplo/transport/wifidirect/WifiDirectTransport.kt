@@ -104,7 +104,7 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
     private fun logEnvironment() {
         val loc = try {
             val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
-            if (Build.VERSION.SDK_INT >= 28) lm.isLocationEnabled else true
+            lm.isLocationEnabled
         } catch (e: Exception) {
             true
         }
@@ -425,7 +425,7 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
         }
         server = null
         try {
-            if (Build.VERSION.SDK_INT >= 27) channel?.close()
+            channel?.close()
         } catch (ignored: Exception) {
         }
         channel = null

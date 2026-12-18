@@ -111,20 +111,18 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
 
     override fun startImpl() {
         if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) throw UnsupportedOperationException("no ble")
-        if (Build.VERSION.SDK_INT >= 31) {
-            if (!has(Manifest.permission.BLUETOOTH_SCAN) || !has(Manifest.permission.BLUETOOTH_ADVERTISE) ||
-                !has(Manifest.permission.BLUETOOTH_CONNECT)
-            ) throw SecurityException("ble permissions")
-        } else if (!has(Manifest.permission.ACCESS_FINE_LOCATION)) {
-            throw SecurityException("location")
-        }
+        if (!has(Manifest.permission.BLUETOOTH_SCAN) || !has(Manifest.permission.BLUETOOTH_ADVERTISE) ||
+            !has(Manifest.permission.BLUETOOTH_CONNECT)
+        ) throw SecurityException("ble permissions")
         val m = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager?
         mgr = m
         val a = m?.adapter
         adapter = a
         if (a == null || !a.isEnabled) throw IllegalStateException("bluetooth off")
-        if (Build.VERSION.SDK_INT >= 29) {
-            try { l2cap.startServer(a) } catch (ignored: Exception) { }
+        try { l2cap.startServer(a) } catch (e: SecurityException) {
+            throw e
+        } catch (_: Exception) {
+            // GATT remains available on controllers without an L2CAP server.
         }
         openServer()
         startScan()
@@ -412,7 +410,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         val f = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
         val boost = boostCoded
         val mode = if (boost) ScanSettings.SCAN_MODE_LOW_LATENCY else if (low) ScanSettings.SCAN_MODE_LOW_POWER else ScanSettings.SCAN_MODE_BALANCED
-        val coded = Build.VERSION.SDK_INT >= 26 && codedOn()
+        val coded = codedOn()
         val b = ScanSettings.Builder().setScanMode(mode)
         if (coded && !separateCoded) b.setLegacy(false).setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
         try {
@@ -477,8 +475,8 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
             if (!running || !current() || result == null) return
             val d = result.device
             val a = d.address
-            val phy = if (Build.VERSION.SDK_INT >= 26) result.primaryPhy else BluetoothDevice.PHY_LE_1M
-            val coded = Build.VERSION.SDK_INT >= 26 && phy == BluetoothDevice.PHY_LE_CODED
+            val phy = result.primaryPhy
+            val coded = phy == BluetoothDevice.PHY_LE_CODED
             val now = SystemClock.elapsedRealtime()
             scanPlan.hit(now)
             val key = a + (if (coded) "/c" else "/1")
@@ -708,7 +706,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
                 return
             }
             Diag.stage("ble", device.address, "linked", "psm=$psm")
-            if (psm > 0 && Build.VERSION.SDK_INT >= 29) l2cap.connect(device, psm, note)
+            if (psm > 0) l2cap.connect(device, psm, note)
         }
 
         private fun psmRead(v: ByteArray?, status: Int) {
@@ -784,7 +782,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
                     return
                 }
                 val pc = psmChar
-                if (pc != null && Build.VERSION.SDK_INT >= 29) {
+                if (pc != null) {
                     if (g == null || !alive.get()) return close()
                     try {
                         if (!g.readCharacteristic(pc)) finish(0)

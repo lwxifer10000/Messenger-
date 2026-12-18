@@ -674,7 +674,7 @@ class RipploMeshPlugin :
     private fun endLockedCall(call: Call) {
         val a = activity
         a?.runOnUiThread {
-            if (Build.VERSION.SDK_INT >= 27) a.setShowWhenLocked(false)
+            a.setShowWhenLocked(false)
             a.finishAndRemoveTask()
         }
         call.resolve()
@@ -829,9 +829,7 @@ class RipploMeshPlugin :
     private fun radioAlerts(call: Call) {
         if (call.getBoolean("settings",false)) {
             val host = activity ?: return call.reject("activity")
-            val intent = if (Build.VERSION.SDK_INT >= 26)
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName)
-            else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:" + context.packageName))
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName)
             try { host.startActivity(intent); call.resolve() }
             catch (_: RuntimeException) { call.reject("settings") }
             return
@@ -1015,11 +1013,11 @@ class RipploMeshPlugin :
                 val a = bm?.adapter
                 append("ble ").append(pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE))
                     .append(" bt-on ").append(a != null && a.isEnabled)
-                if (a != null && Build.VERSION.SDK_INT >= 26) {
+                if (a != null) {
                     append(" coded ").append(a.isLeCodedPhySupported).append(" ext-adv ").append(a.isLeExtendedAdvertisingSupported)
                         .append(" 2m ").append(a.isLe2MPhySupported).append(" periodic ").append(a.isLePeriodicAdvertisingSupported)
                 }
-                append(" l2cap ").append(Build.VERSION.SDK_INT >= 29).append('\n')
+                append(" l2cap true").append('\n')
             } catch (e: RuntimeException) {
                 append("ble info error ").append(e).append('\n')
             }
@@ -1031,12 +1029,10 @@ class RipploMeshPlugin :
                 append("battery-optimization-ignored ").append(pw.isIgnoringBatteryOptimizations(c.packageName))
                     .append(" power-save ").append(pw.isPowerSaveMode)
                     .append(" idle ").append(pw.isDeviceIdleMode)
-                if (Build.VERSION.SDK_INT >= 28) {
-                    val am = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                    append(" bg-restricted ").append(am.isBackgroundRestricted)
-                    val us = c.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager?
-                    if (us != null) append(" standby-bucket ").append(us.appStandbyBucket)
-                }
+                val am = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                append(" bg-restricted ").append(am.isBackgroundRestricted)
+                val us = c.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager?
+                if (us != null) append(" standby-bucket ").append(us.appStandbyBucket)
                 append('\n')
             } catch (e: RuntimeException) {
                 append("power info error ").append(e).append('\n')
@@ -1053,7 +1049,7 @@ class RipploMeshPlugin :
         try {
             val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager?
             val a = bm?.adapter
-            if (a != null && Build.VERSION.SDK_INT >= 26) {
+            if (a != null) {
                 coded = a.isLeCodedPhySupported
                 ext = a.isLeExtendedAdvertisingSupported
             }
@@ -1069,7 +1065,6 @@ class RipploMeshPlugin :
         val r = JSONObject()
         // Do not export Android descriptions, traces, PID, or peer data.
         val exit = runCatching {
-            if (android.os.Build.VERSION.SDK_INT < 30) return@runCatching null
             context.getSystemService(android.app.ActivityManager::class.java)
                 ?.getHistoricalProcessExitReasons(null, 0, 8)
                 ?.firstOrNull { it.processName == context.packageName }
@@ -1184,8 +1179,7 @@ class RipploMeshPlugin :
     private fun fromPlay(call: Call) {
         val pm = context.packageManager
         val installer = try {
-            if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(context.packageName).installingPackageName
-            else @Suppress("DEPRECATION") pm.getInstallerPackageName(context.packageName)
+            pm.getInstallSourceInfo(context.packageName).installingPackageName
         } catch (e: Exception) {
             null
         }
@@ -1877,12 +1871,8 @@ class RipploMeshPlugin :
     }
 
     private fun states(): JSONObject {
-        val bt = if (Build.VERSION.SDK_INT >= 31) {
-            granted(Manifest.permission.BLUETOOTH_SCAN) && granted(Manifest.permission.BLUETOOTH_ADVERTISE) &&
-                granted(Manifest.permission.BLUETOOTH_CONNECT)
-        } else {
-            granted(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
+        val bt = granted(Manifest.permission.BLUETOOTH_SCAN) &&
+            granted(Manifest.permission.BLUETOOTH_ADVERTISE) && granted(Manifest.permission.BLUETOOTH_CONNECT)
         val wifi = if (Build.VERSION.SDK_INT >= 33) {
             granted(Manifest.permission.NEARBY_WIFI_DEVICES)
         } else {
@@ -1917,11 +1907,6 @@ class RipploMeshPlugin :
             Manifest.permission.BLUETOOTH_ADVERTISE,
             Manifest.permission.BLUETOOTH_CONNECT,
         )
-        "bluetoothLegacy" -> arrayOf(
-            Manifest.permission.BLUETOOTH,
-            Manifest.permission.BLUETOOTH_ADMIN,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-        )
         "wifi" -> if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         "wifiLegacy" -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         "notifications" -> if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
@@ -1934,7 +1919,7 @@ class RipploMeshPlugin :
         val aliases = ArrayList<String>()
         val ed = context.getSharedPreferences("ripplo_perm", Context.MODE_PRIVATE).edit()
         if (s.getString("bluetooth") != "granted") {
-            aliases.add(if (Build.VERSION.SDK_INT >= 31) "bluetooth" else "bluetoothLegacy")
+            aliases.add("bluetooth")
             ed.putBoolean("bluetooth", true)
         }
         if (s.getString("wifi") != "granted") {

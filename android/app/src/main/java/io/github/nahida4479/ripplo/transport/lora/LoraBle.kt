@@ -9,7 +9,6 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import io.github.nahida4479.ripplo.platform.Diag
 import java.io.IOException
 import java.util.UUID
@@ -25,8 +24,7 @@ internal object LoraBle {
     private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     fun connect(ctx: Context, address: String, listener: LoraRadioListener): LoraRadio {
-        if (Build.VERSION.SDK_INT >= 31 &&
-            ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        if (ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
         ) throw IOException("bluetooth permission missing")
         val c = Client(ctx, address, listener)
         try {

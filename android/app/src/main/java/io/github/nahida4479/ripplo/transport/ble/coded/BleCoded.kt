@@ -7,14 +7,13 @@ import android.bluetooth.le.AdvertisingSet
 import android.bluetooth.le.AdvertisingSetCallback
 import android.bluetooth.le.AdvertisingSetParameters
 import android.bluetooth.le.BluetoothLeAdvertiser
-import android.os.Build
 import io.github.nahida4479.ripplo.platform.Diag
 
 internal object BleCoded {
     fun mask(coded: Boolean): Int =
-        if (Build.VERSION.SDK_INT >= 26) (if (coded) BluetoothDevice.PHY_LE_CODED_MASK else BluetoothDevice.PHY_LE_1M_MASK) else 0
+        if (coded) BluetoothDevice.PHY_LE_CODED_MASK else BluetoothDevice.PHY_LE_1M_MASK
 
-    fun isCoded(phy: Int): Boolean = Build.VERSION.SDK_INT >= 26 && phy == BluetoothDevice.PHY_LE_CODED
+    fun isCoded(phy: Int): Boolean = phy == BluetoothDevice.PHY_LE_CODED
 
     fun phyNote(rxPhy: Int): String =
         "phy " + when (rxPhy) {
@@ -24,7 +23,7 @@ internal object BleCoded {
         }
 
     fun supported(adapter: BluetoothAdapter?): Boolean =
-        Build.VERSION.SDK_INT >= 26 && adapter != null && adapter.isLeCodedPhySupported && adapter.isLeExtendedAdvertisingSupported
+        adapter != null && adapter.isLeCodedPhySupported && adapter.isLeExtendedAdvertisingSupported
 }
 
 internal class CodedAdvertiser {

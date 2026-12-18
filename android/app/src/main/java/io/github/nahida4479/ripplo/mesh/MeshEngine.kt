@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.wifi.WifiManager
-import android.os.Build
 import android.os.PowerManager
 import io.github.nahida4479.ripplo.data.Inbox
 import io.github.nahida4479.ripplo.platform.Diag
@@ -151,7 +150,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         }
         power.start()
         holdLocks(true)
-        if (Build.VERSION.SDK_INT >= 29) transports.add(WifiAwareTransport(ctx, this))
+        transports.add(WifiAwareTransport(ctx, this))
         transports.add(BleTransport(ctx, this))
         transports.add(LanTransport(ctx, this))
         transports.add(LoraTransport(ctx, this))

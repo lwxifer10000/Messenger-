@@ -12,7 +12,6 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
-import android.os.Build
 import android.os.Process
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -54,7 +53,6 @@ internal class CallAudio(
     private val queue = LinkedBlockingQueue<ByteArray>()
     private val queuedBytes = AtomicInteger()
     private var savedMode = AudioManager.MODE_NORMAL
-    private var savedSpeaker = false
     private var routed = false
     private var selectedSpeaker = false
     private var playoutLimit = VoicePlayout.MAX_FRAMES
@@ -183,16 +181,11 @@ internal class CallAudio(
         }
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         savedMode = am.mode
-        savedSpeaker = am.isSpeakerphoneOn
         am.mode = AudioManager.MODE_IN_COMMUNICATION
         routed = true
         runCatching {
-            if (Build.VERSION.SDK_INT >= 31) {
-                val device = am.communicationDevice
-                if (device == null || device.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) speaker(am, true)
-            } else if (!am.isWiredHeadsetOn && !am.isBluetoothScoOn && !am.isBluetoothA2dpOn) {
-                speaker(am, true)
-            }
+            val device = am.communicationDevice
+            if (device == null || device.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) speaker(am, true)
         }
         restartedOutput = false
         startTrack()
@@ -207,10 +200,6 @@ internal class CallAudio(
 
     @Suppress("DEPRECATION")
     private fun speaker(am: AudioManager, on: Boolean?): Boolean {
-        if (Build.VERSION.SDK_INT < 31) {
-            if (on != null) am.isSpeakerphoneOn = on
-            return am.isSpeakerphoneOn
-        }
         if (on != null) {
             val available = am.availableCommunicationDevices
             val wanted = if (on) {
@@ -258,7 +247,7 @@ internal class CallAudio(
             )
             .setBufferSizeInBytes(maxOf(min, VoicePlayout.BUFFER_FRAMES * 2))
             .apply {
-                if (Build.VERSION.SDK_INT >= 26) setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             }
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
@@ -266,10 +255,8 @@ internal class CallAudio(
             t.release()
             throw IllegalStateException("audio_failed")
         }
-        val threshold = if (Build.VERSION.SDK_INT >= 31) {
-            runCatching { t.setStartThresholdInFrames(VoicePlayout().primeFrames) }
-                .getOrDefault(t.bufferSizeInFrames)
-        } else t.bufferSizeInFrames
+        val threshold = runCatching { t.setStartThresholdInFrames(VoicePlayout().primeFrames) }
+            .getOrDefault(t.bufferSizeInFrames)
         playoutLimit = VoicePlayout.limit(threshold)
         queue.clear()
         queuedBytes.set(0)
@@ -484,11 +471,12 @@ internal class CallAudio(
             routed = false
             try {
                 val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                if (Build.VERSION.SDK_INT >= 31) {
+                try {
                     if (selectedSpeaker) am.clearCommunicationDevice()
+                } finally {
                     selectedSpeaker = false
-                } else am.isSpeakerphoneOn = savedSpeaker
-                am.mode = savedMode
+                    am.mode = savedMode
+                }
             } catch (ignored: RuntimeException) {
             }
         }

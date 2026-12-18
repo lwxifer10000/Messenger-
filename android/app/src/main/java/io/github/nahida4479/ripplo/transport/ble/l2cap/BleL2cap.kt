@@ -4,7 +4,6 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
-import android.os.Build
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.platform.Diag
 import io.github.nahida4479.ripplo.transport.StreamLink
@@ -79,7 +78,7 @@ internal class BleL2cap(
 
     private fun openSocket(s: BluetoothSocket, outbound: Boolean): StreamLink {
         val l = StreamLink(engine, "l2cap", outbound, s.inputStream, s.outputStream, s)
-        val mtu = if (Build.VERSION.SDK_INT >= 23) s.maxTransmitPacketSize else 0
+        val mtu = s.maxTransmitPacketSize
         l.chunk = if (mtu > 0) mtu else 672
         val raddr = s.remoteDevice.address
         if (outbound) {

@@ -12,7 +12,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import android.os.Build
 import android.os.ParcelUuid
 import io.github.nahida4479.ripplo.platform.Diag
 import java.net.Inet4Address
@@ -52,11 +51,8 @@ internal class LoraScan(private val ctx: Context) {
 
     private fun has(p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
-    fun permitted(): Boolean = if (Build.VERSION.SDK_INT >= 31) {
+    fun permitted(): Boolean =
         has(Manifest.permission.BLUETOOTH_SCAN) && has(Manifest.permission.BLUETOOTH_CONNECT)
-    } else {
-        has(Manifest.permission.ACCESS_FINE_LOCATION)
-    }
 
     @Volatile var seenBle = 0
         private set

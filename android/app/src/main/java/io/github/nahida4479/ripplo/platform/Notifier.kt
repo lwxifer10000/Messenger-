@@ -55,7 +55,6 @@ internal object Notifier {
             .setColor(ACCENT)
 
     fun createChannels(ctx: Context) {
-        if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(NotificationManager::class.java)!!
         nm.createNotificationChannel(
             NotificationChannel(CH_RELAY, ctx.getString(R.string.channel_relay), NotificationManager.IMPORTANCE_MIN).apply {
@@ -124,17 +123,14 @@ internal object Notifier {
 
     fun radioEnabled(ctx: Context): Boolean {
         if (!allowed(ctx) || !NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return false
-        if (Build.VERSION.SDK_INT < 26) return true
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         return nm.getNotificationChannel(CH_RADIO)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     fun radio(ctx: Context) {
         if (!allowed(ctx)) return
-        if (Build.VERSION.SDK_INT >= 26) {
-            val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-            nm.createNotificationChannel(NotificationChannel(CH_RADIO, "Meshtastic", NotificationManager.IMPORTANCE_DEFAULT))
-        }
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel(CH_RADIO, "Meshtastic", NotificationManager.IMPORTANCE_DEFAULT))
         val intent = Intent(ctx, MainActivity::class.java)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(EXTRA_RADIO,true)
@@ -224,7 +220,7 @@ internal object Notifier {
         val (peerId, callId, title) = offer
         createChannels(ctx)
         val manager = ctx.getSystemService(NotificationManager::class.java) ?: return false
-        if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(CH_CALLS)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        if (manager.getNotificationChannel(CH_CALLS)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val screen = Intent(ctx, CallActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             .putExtra(CallActivity.EXTRA_TITLE, if (offer.relay) ctx.getString(R.string.app_name) else title)
             .putExtra(CallActivity.EXTRA_UNTIL, offer.until).putExtra(CallActivity.EXTRA_CALL, callId)

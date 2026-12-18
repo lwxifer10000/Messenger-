@@ -54,7 +54,7 @@ internal class WifiAwareTransport(ctx: Context, engine: MeshEngine) : Transport(
 
     @SuppressLint("MissingPermission")
     override fun startImpl() {
-        if (Build.VERSION.SDK_INT < 29 || !ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)) throw UnsupportedOperationException("no aware")
+        if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)) throw UnsupportedOperationException("no aware")
         val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
         if (!has(perm)) throw SecurityException("wifi permission")
         val manager = ctx.getSystemService(Context.WIFI_AWARE_SERVICE) as WifiAwareManager?
