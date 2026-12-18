@@ -177,14 +177,18 @@ class SignalPostQuantumTest {
         assertTrue(b.core.usedSingle(ai))
         a.core.open(b.core.seal(a.tag, byteArrayOf(2)))
         b.core.open(a.core.seal(b.tag, byteArrayOf(3)))
-        assertEquals(listOf(SignalCore.hex(a.tag)), eventsB)
+        assertEquals(51, a.core.signalEvidence(bi))
+        assertEquals(51, b.core.signalEvidence(ai))
+        assertEquals(List(3) { SignalCore.hex(a.tag) }, eventsB)
         a.core.forget(b.tag)
-        assertEquals(2, eventsA.size)
+        assertEquals(4, eventsA.size)
+        assertEquals(0, a.core.signalEvidence(bi))
         assertTrue(!a.core.usedSingle(bi))
         a.core.onSessionChanged = { error("View already closed") }
         a.core.addContact(b.bundle)
         b.core.open(a.core.seal(b.tag, byteArrayOf(4)))
-        assertEquals(2, eventsB.size)
+        assertEquals(5, eventsB.size)
+        assertEquals(34, b.core.signalEvidence(ai))
         assertTrue(!b.core.usedSingle(ai))
     }
 
@@ -304,6 +308,29 @@ class SignalPostQuantumTest {
         }
         val next = a.core.seal(b.tag, byteArrayOf(5))
         assertArrayEquals(byteArrayOf(5), b.core.open(next).plaintext)
+    }
+
+    @Test fun liveEvidenceNeedsBothDirectionsAndRejectsTamper() {
+        val a = Peer()
+        val b = Peer()
+        val ai = a.core.identityKey()
+        val bi = b.core.identityKey()
+        a.core.addContact(b.bundle)
+        assertEquals(32, a.core.signalEvidence(bi))
+        val msg = a.core.seal(b.tag, byteArrayOf(1))
+        assertEquals(33, a.core.signalEvidence(bi))
+        b.core.open(msg)
+        assertEquals(34, b.core.signalEvidence(ai))
+        val response = b.core.seal(a.tag, byteArrayOf(2))
+        val broken = response.clone().also { it[it.lastIndex] = (it.last() + 1).toByte() }
+        rejected { a.core.open(broken) }
+        assertEquals(33, a.core.signalEvidence(bi))
+        a.core.open(response)
+        assertEquals(35, a.core.signalEvidence(bi))
+        assertEquals(35, b.core.signalEvidence(ai))
+        assertEquals(0, a.core.signalEvidence(Peer().core.identityKey()))
+        a.core = SignalCore(a)
+        assertEquals(32, a.core.signalEvidence(bi))
     }
 
     @Test

@@ -171,7 +171,42 @@ class SignalCore @JvmOverloads constructor(
     // pending challenge, a pending offer, or evidence of an earlier exchange.
     private fun upgradeKey(tag: ByteArray) = "pq-upgrade:" + hex(tag)
 
+    // Process-local evidence for the last successful operation in each direction.
+    // 1/2 = SPQR present when sealing/opening, 4/8 = absent. No transcript.
+    private val observed = mutableMapOf<String, Int>()
+
+    @Synchronized
+    fun signalEvidence(peer: ByteArray): Int {
+        if (!sessionProtected(peer)) return 0
+        val tag = tagOf(peer)
+        val single = storage.get(upgradeKey(tag))?.contentEquals(byteArrayOf(1)) == true
+        return 32 or (if (single) 16 else 0) or (observed[hex(tag)] ?: 0)
+    }
+
+    private fun observe(tag: ByteArray, outbound: Boolean, msg: CiphertextMessage) {
+        val key = hex(tag)
+        val old = observed[key] ?: 0
+        val present = runCatching {
+            when (msg) {
+                is SignalMessage -> msg.pqRatchet.isNotEmpty()
+                is PreKeySignalMessage -> msg.whisperMessage.pqRatchet.isNotEmpty()
+                else -> null
+            }
+        }.getOrNull()
+        val bit = if (outbound) 1 else 2
+        val next = (old and (bit * 5).inv()) or when (present) {
+            true -> bit
+            false -> bit * 4
+            null -> 0
+        }
+        if (next != old) {
+            observed[key] = next
+            sessionChanged(tag)
+        }
+    }
+
     private fun recordExchange(tag: ByteArray, single: Boolean) {
+        observed.remove(hex(tag))
         // This is bookkeeping, never a reason to discard a decrypted message.
         runCatching {
             val name = upgradeKey(tag)
@@ -309,7 +344,7 @@ class SignalCore @JvmOverloads constructor(
         RNG.nextBytes(nonce)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-        return concat(byteArrayOf(1), eph.publicKey.publicKeyBytes, nonce, c.doFinal(inner))
+        return concat(byteArrayOf(1), eph.publicKey.publicKeyBytes, nonce, c.doFinal(inner)).also { observe(tag, true, msg) }
     }
 
     @Synchronized
@@ -343,6 +378,7 @@ class SignalCore @JvmOverloads constructor(
                     try {
                         val plaintext = sc.decrypt(pm)
                         openedWith?.let { recordExchange(tag, it >= SignalPreKeys.SINGLE) }
+                        observe(tag, false, pm)
                         senderIk to plaintext
                     } finally {
                         openedWith = null
@@ -350,8 +386,10 @@ class SignalCore @JvmOverloads constructor(
                     }
                 }
                 CiphertextMessage.WHISPER_TYPE -> {
-                    val decrypted = sc.decrypt(SignalMessage(body))
+                    val message = SignalMessage(body)
+                    val decrypted = sc.decrypt(message)
                     val known = store.getIdentity(remote) ?: throw IllegalArgumentException(NO_SESSION)
+                    observe(tag, false, message)
                     known.serialize() to decrypted
                 }
                 else -> throw IllegalArgumentException(BAD_MESSAGE)
@@ -407,6 +445,7 @@ class SignalCore @JvmOverloads constructor(
         ensure()
         if (tag == null || tag.size != 16) throw IllegalArgumentException(BAD_MESSAGE)
         val h = hex(tag)
+        observed.remove(h)
         storage.delete("session:$h")
         storage.delete("ident:$h")
         storage.delete(upgradeKey(tag))

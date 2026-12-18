@@ -201,6 +201,7 @@ class RipploMeshPlugin :
         "signalAccept" to ::signalAccept,
         "signalProtected" to ::signalProtected,
         "signalUpgrade" to ::signalUpgrade,
+        "signalEvidence" to ::signalEvidence,
         "signalSingle" to ::signalSingle,
         "signalValidate" to ::signalValidate,
         "signalAddContact" to ::signalAddContact,
@@ -1243,6 +1244,10 @@ class RipploMeshPlugin :
 
     private fun signalProtected(call: Call) = signal(call) { core ->
         JSONObject().put("ok", core.sessionProtected(arg(call, "ik")))
+    }
+
+    private fun signalEvidence(call: Call) = signal(call) { core ->
+        JSONObject().put("flags", core.signalEvidence(arg(call, "ik")))
     }
 
     private fun signalSingle(call: Call) = signal(call) { core ->

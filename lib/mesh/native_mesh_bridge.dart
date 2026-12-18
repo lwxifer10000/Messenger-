@@ -377,8 +377,13 @@ abstract interface class RelayCallAlerts {
   );
 }
 
+abstract interface class SignalEvidence {
+  Future<int> signalEvidence(Uint8List peer);
+}
+
 class MeshBridge
     implements
+        SignalEvidence,
         SignalPreKeys,
         SignalSessionUpgrade,
         RecoveryPrivacy,
@@ -456,6 +461,10 @@ class MeshBridge
   @override
   Future<bool> signalProtected(Uint8List peer) async =>
       _map(await _call('signalProtected', {'ik': b64(peer)}))['ok'] == true;
+
+  @override
+  Future<int> signalEvidence(Uint8List peer) async =>
+      _map(await _call('signalEvidence', {'ik': b64(peer)}))['flags'] as int;
 
   @override
   Future<bool> signalSingle(Uint8List peer) async =>

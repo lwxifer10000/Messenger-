@@ -1,16 +1,20 @@
-# Messenger 0.66.98
+# Messenger 0.66.99
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.98) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.99) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.98/Messenger-v0.66.98-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.98.md) · [Verificări și limite](AUDIT-0.66.98.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.99/Messenger-v0.66.99-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.99.md) · [Verificări și limite](VERSIUNE-0.66.99.md#verificări)
 
-## Ce se schimbă în 0.66.98
+## Ce se schimbă în 0.66.99
+
+[Scutul Triple Ratchet](VERSIUNE-0.66.99.md) indică datele SPQR observate local în ambele sensuri cu fiecare contact. Ține apăsat pe scut pentru explicații. Cheia verde continuă să indice separat folosirea unei prechei postcuantice de unică folosință.
+
+## Ce s-a schimbat în 0.66.98
 
 - **Fotografii și clipuri.** Galeria elimină locația și alte metadate din formatele compatibile. Dacă procesarea eșuează, trimiterea se oprește. Opțiunea Fișier permite trimiterea originalului după avertisment.
 - **Notificări și vizibilitate.** Mesajele sunt mascate implicit. Profilul rămâne ascuns până când îl faci vizibil timp de 10 minute. Poți opri separat conexiunile locale.
@@ -44,7 +48,7 @@ Cu 0.66.81 sau mai nou pe ambele telefoane, Messenger poate cere și printr-o co
 
 ## Cum adaugi un prieten prin SimpleX
 
-1. Actualizați ambele telefoane la **0.66.98**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
+1. Actualizați ambele telefoane la **0.66.99**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
 2. În **Conversații**, apasă pictograma QR și alege **Codul meu → Invită un prieten**. La prima folosire, citește condițiile furnizorilor SimpleX și confirmă dacă ești de acord.
 3. Trimite **în privat** mesajul complet. Invitația este pentru o singură persoană și expiră în 48 de ore. Oricine primește linkul îl poate folosi primul.
 4. Pe celălalt telefon deschide invitația în Messenger sau copiază tot mesajul în **Adaugă un contact → Lipește linkul**. Verifică numele și identificatorul, apoi apasă **Adaugă** și confirmă folosirea SimpleX dacă apare solicitarea.

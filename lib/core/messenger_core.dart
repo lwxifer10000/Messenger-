@@ -545,6 +545,24 @@ abstract class _Base {
     loadMe(me.name, me.avatar);
   }
 
+  // Atomic native snapshot. Bit 5 indicates a valid session, bit 4 the
+  // one-time key, lower bits the most recent sent/received SPQR evidence.
+  Future<int> liveEvidence(String id) async {
+    final native = mesh;
+    if (native is! SignalEvidence) return await singleUsed(id) ? 16 : 0;
+    final peer = contactOf(id);
+    final ik = peer?.ik;
+    final session = _delivery;
+    bool valid() => peer != null && ik != null && identical(contactOf(id), peer) &&
+        peer.ik == ik && !peer.conflict && !truthy(peer.request) &&
+        !state.devCrypto && !state.lockedCall && identical(session, _delivery) &&
+        !session.closed && !session.pendingResets.contains(id) &&
+        !session.repairing.containsKey(id);
+    if (!valid()) return 0;
+    final flags = await (native as SignalEvidence).signalEvidence(unb64(ik!));
+    return valid() && flags >= 32 && flags <= 63 ? flags : 0;
+  }
+
   Future<bool> singleUsed(String id) async {
     final peer = contactOf(id);
     final native = mesh;

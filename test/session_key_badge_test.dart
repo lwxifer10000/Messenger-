@@ -46,6 +46,12 @@ class _Sessions extends FakeMesh
   void changed([String? tag]) => emit('signalSessionChanged', {'tag': ?tag});
 }
 
+class _Live extends _Sessions implements SignalEvidence {
+  final flags = <String, int>{};
+  @override
+  Future<int> signalEvidence(Uint8List peer) async => flags[b64(peer)] ?? 32;
+}
+
 void main() {
   setUpAll(setUpGoldens);
   late _Sessions mesh;
@@ -142,6 +148,52 @@ void main() {
 
   Finder keyFor(String id) =>
       find.descendant(of: find.byKey(ValueKey(id)), matching: badge);
+
+  for (final group in [false, true]) {
+    testWidgets(
+      'live SPQR requires every peer and both directions group=$group',
+      (tester) async {
+        final live = _Live();
+        mesh = live;
+        await chat(tester, group: group);
+        final ids = group ? [kCarolId, kBobId] : [sc.id!];
+        expect(
+          find.byTooltip("Triple Ratchet\n${t('trWaiting')}"),
+          findsOneWidget,
+        );
+        for (final id in ids) {
+          final ik = sc.state.contact(id)!.ik!;
+          live.flags[ik] = 33;
+          live.changed(core.nodeOf(id));
+          await flush(tester);
+          expect(
+            find.byTooltip("Triple Ratchet\n${t('trWaiting')}"),
+            findsOneWidget,
+          );
+          live.flags[ik] = 35;
+          live.changed(core.nodeOf(id));
+          await flush(tester);
+        }
+        final hint = group ? 'trGroup' : 'trBoth';
+        expect(find.byTooltip('Triple Ratchet\n${t(hint)}'), findsOneWidget);
+        expect(badge, findsNothing);
+        live.flags[sc.state.contact(ids.first)!.ik!] = 41;
+        live.changed();
+        await flush(tester);
+        expect(
+          find.byTooltip("Triple Ratchet\n${t('trMissing')}"),
+          findsOneWidget,
+        );
+        live.flags.clear();
+        live.changed();
+        await flush(tester);
+        expect(
+          find.byTooltip("Triple Ratchet\n${t('trWaiting')}"),
+          findsOneWidget,
+        );
+      },
+    );
+  }
 
   testWidgets(
     'one-time key appears live, is separate from identity and links to the profile',

@@ -81,7 +81,7 @@ class SessionKeyBadge extends StatefulWidget {
 
 /// Share one native check across mounted rows for the same identity. There is
 /// no persistent cache. The last row to leave disposes the subscription.
-class _SessionCheck extends ValueNotifier<bool> {
+class _SessionCheck extends ValueNotifier<int> {
   static final _live = Expando<Map<_Member, _SessionCheck>>();
 
   static _SessionCheck watch(Core core, _Member peer, VoidCallback changed) {
@@ -98,7 +98,7 @@ class _SessionCheck extends ValueNotifier<bool> {
   int _revision = 0;
   bool _hidden = false;
 
-  _SessionCheck(this.core, this.peer) : super(false) {
+  _SessionCheck(this.core, this.peer) : super(0) {
     final String tag;
     try {
       final key = unb64(peer.ik);
@@ -130,15 +130,15 @@ class _SessionCheck extends ValueNotifier<bool> {
 
   Future<void> _refresh() async {
     final revision = ++_revision;
-    value = false;
+    value = 0;
     if (_hidden) return;
     try {
-      final confirmed = await core.singleUsed(peer.id);
+      final confirmed = await core.liveEvidence(peer.id);
       if (revision == _revision &&
-          confirmed &&
+          confirmed != 0 &&
           identical(core.contactOf(peer.id), peer.contact) &&
           peer.contact.ik == peer.ik) {
-        value = true;
+        value = confirmed;
       }
     } catch (_) {
       // A locked, missing or unreadable session cannot show a positive badge.
@@ -198,27 +198,63 @@ class _SessionKeyBadgeState extends State<SessionKeyBadge> {
 
   @override
   Widget build(BuildContext context) {
-    if (_checks.isEmpty || !_checks.every((check) => check.value)) {
-      return const SizedBox.shrink();
-    }
+    if (_checks.isEmpty) return const SizedBox.shrink();
     final green = context.rc.ok;
-    return Tooltip(
-      message: "${t('pqActive')}\n${t(widget.group ? 'pqGroup' : 'pqSingle')}",
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 6),
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: green, shape: BoxShape.circle),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: Lucide(
-              LucideIcons.keyRound,
-              color: onAccentFor(green),
-              size: 14,
-              strokeWidth: 2.4,
+    final single = _checks.every((c) => (c.value & 16) != 0);
+    final live = _checks.any((c) => (c.value & 32) != 0);
+    final both = _checks.every((c) => (c.value & 47) == 35);
+    final missing = _checks.any((c) => (c.value & 12) != 0);
+    final hint = missing
+        ? 'trMissing'
+        : !both
+        ? 'trWaiting'
+        : widget.group
+        ? 'trGroup'
+        : 'trBoth';
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (live)
+          Tooltip(
+            message: 'Triple Ratchet\n${t(hint)}',
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 5),
+              child: Lucide(
+                missing
+                    ? LucideIcons.shieldAlert
+                    : both
+                    ? LucideIcons.shieldCheck
+                    : LucideIcons.shieldQuestion,
+                color: missing
+                    ? context.rc.warn
+                    : both
+                    ? green
+                    : context.rc.text2,
+                size: 20,
+              ),
             ),
           ),
-        ),
-      ),
+        if (single)
+          Tooltip(
+            message:
+                "${t('pqActive')}\n${t(widget.group ? 'pqGroup' : 'pqSingle')}",
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 6),
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: green, shape: BoxShape.circle),
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Lucide(
+                    LucideIcons.keyRound,
+                    color: onAccentFor(green),
+                    size: 14,
+                    strokeWidth: 2.4,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

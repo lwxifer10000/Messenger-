@@ -1,0 +1,2961 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "name": "org.meshchat.messenger",
+      "type": "application",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK"
+        },
+        {
+          "name": "messenger:base-sha256",
+          "value": "941798aeeff0a03d785487fb9e86f2c8226cd1a1cf5503d026267793e71dd7b8"
+        }
+      ],
+      "version": "0.66.99+6699",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9872d9847b67cb81191f605410bd1059d775c884d06464f66d889a71cdcf33ea"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "name": "app_links",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "7.2.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "08ba88bf19d9edea33130cb71c8ced2cb982b4e00b82efef4a434d1357bc69c3"
+        }
+      ]
+    },
+    {
+      "name": "app_links_linux",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.0.5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "734aa57a2f65d1b35c3643384ccfbe668730157a08479bfa488e10a9da847853"
+        }
+      ]
+    },
+    {
+      "name": "app_links_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.0.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7546f09a6e93f4a2df2fe2bd40a5c6c64310ac461b036d82b43033be7a59f809"
+        }
+      ]
+    },
+    {
+      "name": "app_links_web",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.0.5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "382d32c6f486f15b1d7f5d6a37a70a481a4fc08382eef419d373169921a3e765"
+        }
+      ]
+    },
+    {
+      "name": "archive",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "4.7.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2fda90592c0afd219c5e285618a98da835cd10df38372666093d25dfe457a2d0"
+        }
+      ]
+    },
+    {
+      "name": "args",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.7.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d0481093c50b1da8910eb0bb301626d4d8eb7284aa739614d2b394ee09e3ea04"
+        }
+      ]
+    },
+    {
+      "name": "async",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.13.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e2eb0491ba5ddb6177742d2da23904574082139b07c1e33b8503b9f46f3e1a37"
+        }
+      ]
+    },
+    {
+      "name": "audio_session",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.2.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f9e7711a0e24ca8b40f5d7ac374c3c6e55016f3157912badd18199cdbbca5c4d"
+        }
+      ]
+    },
+    {
+      "name": "boolean_selector",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.1.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8aab1771e1243a5063b8b0ff68042d67334e3feab9e95b9490f9a6ebf73b42ea"
+        }
+      ]
+    },
+    {
+      "name": "camera",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.12.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4a0863bc142f6fbfdca19161205574fd8a8f00d4753b48d214c4dfbdcc534c51"
+        }
+      ]
+    },
+    {
+      "name": "camera_android_camerax",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.7.6+2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "daefacb4c2c575426772a83ac312b93e2c49c003224962cddab904426dc04dbc"
+        }
+      ]
+    },
+    {
+      "name": "camera_avfoundation",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.11.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "971f7b4938ae761797dd667c078af92f1b6a1bb7760774c0cbcf9c9d4a14bdf1"
+        }
+      ]
+    },
+    {
+      "name": "camera_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.15.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c22b8403d7925c6cc6a37fc0cf01f645c1400bdfb0e765f81373a3ac080d93e3"
+        }
+      ]
+    },
+    {
+      "name": "camera_web",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.3.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "54183db5a296cf29478dd150d7685b761f9e8eeb4a11114bcbc2792adea7cb3b"
+        }
+      ]
+    },
+    {
+      "name": "characters",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.4.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "faf38497bda5ead2a8c7615f4f7939df04333478bf32e4173fcb06d428b5716b"
+        }
+      ]
+    },
+    {
+      "name": "charcode",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fb0f1107cac15a5ea6ef0a6ef71a807b9e4267c713bb93e00e92d737cc8dbd8a"
+        }
+      ]
+    },
+    {
+      "name": "cli_util",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.6.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "da2a2b22f919995eb427edab07725e2be0b1281ef26770f6ce3a213355565262"
+        }
+      ]
+    },
+    {
+      "name": "clock",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.1.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e51d50bca3217c9a9fa2b41a30e4a38971133f5f9ec7a3d57bae095007f1d28e"
+        }
+      ]
+    },
+    {
+      "name": "code_assets",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1ef22a0be3af9370bd9481ac76db114db92bfe75d5ca2b2d7bc911764478a4d9"
+        }
+      ]
+    },
+    {
+      "name": "collection",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.19.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2f5709ae4d3d59dd8f7cd309b4e023046b57d8a6c82130785d2b0e5868084e76"
+        }
+      ]
+    },
+    {
+      "name": "cross_file",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.3.5+5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f141ea4f277af142a0356955707f6556f37b03947d39d55585981a06ca437bd6"
+        }
+      ]
+    },
+    {
+      "name": "crypto",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.0.8",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e3626ae6270383c9e3a549f34c9e4cd26c09ae6a9adaab2bf4737a00340efdc4"
+        }
+      ]
+    },
+    {
+      "name": "cryptography",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.9.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3eda3029d34ec9095a27a198ac9785630fe525c0eb6a49f3d575272f8e792ef0"
+        }
+      ]
+    },
+    {
+      "name": "csslib",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.0.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "09bad715f418841f976c77db72d5398dc1253c21fb9c0c7f0b0b985860b2d58e"
+        }
+      ]
+    },
+    {
+      "name": "cupertino_ui",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.1.7",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c3eaf7f5bdfee36deb0b14a4cbf7602f1b6b8d8b8576b81f38fc08c25881c94c"
+        }
+      ]
+    },
+    {
+      "name": "fake_async",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.3.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5368f224a74523e8d2e7399ea1638b37aecfca824a3cc4dfdf77bf1fa905ac44"
+        }
+      ]
+    },
+    {
+      "name": "ffi",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6d7fd89431262d8f3125e81b50d3847a091d846eafcd4fdb88dd06f36d705a45"
+        }
+      ]
+    },
+    {
+      "name": "ffi_leak_tracker",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.1.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4093d4ef9ca06ffe2786e73bfb25e22aa92112b9bb4ec941f11e3e6b61489a97"
+        }
+      ]
+    },
+    {
+      "name": "file",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "7.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a3b4f84adafef897088c160faf7dfffb7696046cb13ae90b508c2cbc95d3b8d4"
+        }
+      ]
+    },
+    {
+      "name": "file_selector_linux",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.9.4+1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "da76400e7872ce7637ffdce12749ec24169c25f6195c28372208e65a24bcd2ab"
+        }
+      ]
+    },
+    {
+      "name": "file_selector_macos",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.9.5+2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d785431f1910aac8a50e5c492cae912320158030a88703c67b9ef7f1f96fd7ba"
+        }
+      ]
+    },
+    {
+      "name": "file_selector_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.7.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "35e0bd61ebcdb91a3505813b055b09b79dfdc7d0aee9c09a7ba59ae4bb13dc85"
+        }
+      ]
+    },
+    {
+      "name": "file_selector_windows",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.9.3+6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fbefc5fb92c6d3cbe8d284a2cd971b593bb07d2cd6da8557b81a862250b4acec"
+        }
+      ]
+    },
+    {
+      "name": "fixnum",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.1.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b6dc7065e46c974bc7c5f143080a6764ec7a4be6da1285ececdc37be96de53be"
+        }
+      ]
+    },
+    {
+      "name": "flutter",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.0.0"
+    },
+    {
+      "name": "flutter_lints",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "6.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3105dc8492f6183fb076ccf1f351ac3d60564bff92e20bfc4af9cc1651f4e7e1"
+        }
+      ]
+    },
+    {
+      "name": "flutter_localizations",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.0.0"
+    },
+    {
+      "name": "flutter_plugin_android_lifecycle",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.0.35",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3854fe5e3bff0b113c658f260b90c95dea17c92db0f2addeac2e343dd9969785"
+        }
+      ]
+    },
+    {
+      "name": "flutter_svg",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4565a66f0a968f2e1ab4197854686990258aadab9572eb80a7655053a01dc302"
+        }
+      ]
+    },
+    {
+      "name": "flutter_test",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.0.0"
+    },
+    {
+      "name": "flutter_web_plugins",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.0.0"
+    },
+    {
+      "name": "flutter_zxing",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "4.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "db89d6374c5c194c8e3f4c6877979eb63cb5cfa83de1601ae90d5fb2b24b769f"
+        }
+      ]
+    },
+    {
+      "name": "glob",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "218aeb56050c714f62a3182775320dfa04602b55074873e24e31bbd39bda96fb"
+        }
+      ]
+    },
+    {
+      "name": "hooks",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "eaac480a35ec0814146c2c48d96aaa829e0e44a7662c88ae84c9edf4bc35651f"
+        }
+      ]
+    },
+    {
+      "name": "html",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.15.7",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "43b67b8f43321ab066817dfac5619596c98bb1b61624e77203bb4351785f9699"
+        }
+      ]
+    },
+    {
+      "name": "http",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.6.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "87721a4a50b19c7f1d49001e51409bddc46303966ce89a65af4f4e6004896412"
+        }
+      ]
+    },
+    {
+      "name": "http_parser",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "4.1.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "178d74305e7866013777bab2c3d8726205dc5a4dd935297175b19a23a2e66571"
+        }
+      ]
+    },
+    {
+      "name": "image",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "4.13.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bc13f61f0f5cb77936e78ae5dae3800f442718dac5d2bc4654f03c239230ed0c"
+        }
+      ]
+    },
+    {
+      "name": "image_picker",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.2.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e71b1bd9e40124041128d60fc3034c7b1598e1bba4e570bba0c70301c817013a"
+        }
+      ]
+    },
+    {
+      "name": "image_picker_android",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.8.13+25",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8a7823d5d3e884f7780829d85d92110d072bdcd9ed48e2be158d2abe91a912d4"
+        }
+      ]
+    },
+    {
+      "name": "image_picker_for_web",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.1.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "66257a3191ab360d23a55c8241c91a6e329d31e94efa7be9cf7a212e65850214"
+        }
+      ]
+    },
+    {
+      "name": "image_picker_ios",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.8.13+16",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a4aeafbe049ad99882059f186862de6fd5296c708c5805277f6f684165268af1"
+        }
+      ]
+    },
+    {
+      "name": "image_picker_linux",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.2.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1f81c5f2046b9ab724f85523e4af65be1d47b038160a8c8deed909762c308ed4"
+        }
+      ]
+    },
+    {
+      "name": "image_picker_macos",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.2.2+1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "86f0f15a309de7e1a552c12df9ce5b59fe927e71385329355aec4776c6a8ec91"
+        }
+      ]
+    },
+    {
+      "name": "image_picker_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.11.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2dee4b4e3be429db71472c9c559c981498070a61af1ba82e0e4986fc5dadc042"
+        }
+      ]
+    },
+    {
+      "name": "image_picker_windows",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.2.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d248c86554a72b5495a31c56f060cf73a41c7ff541689327b1a7dbccc33adfae"
+        }
+      ]
+    },
+    {
+      "name": "intl",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.20.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1ca20c894b1717686a2319b8548763d812bc0aabdac580420a44c5178c57a867"
+        }
+      ]
+    },
+    {
+      "name": "jni",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.2.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "19764f78f6b9e0d40f6395b04649d1046eb57f5ccf05afce50cc63e5a82777b0"
+        }
+      ]
+    },
+    {
+      "name": "jni_flutter",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "586594ad345b403bda8a794b0b8a9e34298238b86c2a7d7f15160b092fe9ef3d"
+        }
+      ]
+    },
+    {
+      "name": "jni_util",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1ba86da04a5f2bf18fde2edb235587e70c5b0fc5bd4ba955f46b00942c3fc35f"
+        }
+      ]
+    },
+    {
+      "name": "js",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.6.7",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f2c445dce49627136094980615a031419f7f3eb393237e4ecd97ac15dea343f3"
+        }
+      ]
+    },
+    {
+      "name": "just_audio",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.10.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e60aa97b233ddea025e13dfac59195207f528fa5e9e4a4a49a8c0766701e5fe6"
+        }
+      ]
+    },
+    {
+      "name": "just_audio_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "4.6.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2532c8d6702528824445921c5ff10548b518b13f808c2e34c2fd54793b999a6a"
+        }
+      ]
+    },
+    {
+      "name": "just_audio_web",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.4.16",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6ba8a2a7e87d57d32f0f7b42856ade3d6a9fbe0f1a11fabae0a4f00bb73f0663"
+        }
+      ]
+    },
+    {
+      "name": "leak_tracker",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "11.0.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "33e2e26bdd85a0112ec15400c8cbffea70d0f9c3407491f672a2fad47915e2de"
+        }
+      ]
+    },
+    {
+      "name": "leak_tracker_flutter_testing",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.0.10",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1dbc140bb5a23c75ea9c4811222756104fbcd1a27173f0c34ca01e16bea473c1"
+        }
+      ]
+    },
+    {
+      "name": "leak_tracker_testing",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.0.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8d5a2d49f4a66b49744b23b018848400d23e54caf9463f4eb20df3eb8acb2eb1"
+        }
+      ]
+    },
+    {
+      "name": "lints",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "6.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "12f842a479589fea194fe5c5a3095abc7be0c1f2ddfa9a0e76aed1dbd26a87df"
+        }
+      ]
+    },
+    {
+      "name": "listen",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "47501a08016a43fcad79252439d723f50f14f88fa7bfd8a177e0a417e5c9e1f2"
+        }
+      ]
+    },
+    {
+      "name": "logging",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.3.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c8245ada5f1717ed44271ed1c26b8ce85ca3228fd2ffdb75468ab01979309d61"
+        }
+      ]
+    },
+    {
+      "name": "matcher",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.12.20",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "31bd099b47c10cd1aeb55146a2d46ce0277630ecef3f7dae54ad7873f36696cd"
+        }
+      ]
+    },
+    {
+      "name": "material_color_utilities",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.13.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9c337007e82b1889149c82ed242ed1cb24a66044e30979c44912381e9be4c48b"
+        }
+      ]
+    },
+    {
+      "name": "material_ui",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.11.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a6b19012df437a356cbc01f8ea22a105e07194c47c9a6009da0032a0ce35c4ab"
+        }
+      ]
+    },
+    {
+      "name": "meta",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.19.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "307249ce4ff29d58a18e97f6345f539382eb9c9c29ecda628900f31de0443dd9"
+        }
+      ]
+    },
+    {
+      "name": "mime",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bd47de35f07e27267e69c8c8b22edf9473bfee170a60d60fcc93730c5144b7f6"
+        }
+      ]
+    },
+    {
+      "name": "native_toolchain_c",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.19.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "120b6fc66acd8a5ddeaeb1e59b78836bb3ec9919bd9d9dfb1e2401985710c2c0"
+        }
+      ]
+    },
+    {
+      "name": "objective_c",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "9.6.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c965d264fd4b0b4dd402dce9d049b70656bf98d3ca108b9bc55d2544ceadbe5e"
+        }
+      ]
+    },
+    {
+      "name": "opus_dart",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e8ab4774409997af33cbfdfe91a186854ed6458b2fec66b0e52f4434b1af2f7c"
+        }
+      ]
+    },
+    {
+      "name": "opus_flutter_android",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9e5b71f5d959e1ee3b5faf7e1e893aabe7955d3a234c83f02462d801a5218497"
+        }
+      ]
+    },
+    {
+      "name": "opus_flutter_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "41180b74f1dacc131270d49815fd4eb46bd7cc5ad57aac84eab748d08de59138"
+        }
+      ]
+    },
+    {
+      "name": "package_config",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ffcf4cf3d6c0b74ac43708d9f56625506e8a68aa935abe9d267a7330f320eb5d"
+        }
+      ]
+    },
+    {
+      "name": "package_info_plus",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "10.2.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "73ef2cd5c11a7548f9b7f6fc2a4f6113de2e64aa2a70de63feede95548822908"
+        }
+      ]
+    },
+    {
+      "name": "package_info_plus_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "4.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "db762cb2f4f25ee60fb6359773861b0f199e00b90d237bd85a76a1e806b46ef4"
+        }
+      ]
+    },
+    {
+      "name": "path",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.9.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "75cca69d1490965be98c73ceaea117e8a04dd21217b37b292c9ddbec0d955bc5"
+        }
+      ]
+    },
+    {
+      "name": "path_parsing",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "883402936929eac138ee0a45da5b0f2c80f89913e6dc3bf77eb65b84b409c6ca"
+        }
+      ]
+    },
+    {
+      "name": "path_provider",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.1.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a7f4874f987173da295a61c181b8ee71dab59b332a486b391babf26a1b884825"
+        }
+      ]
+    },
+    {
+      "name": "path_provider_android",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.3.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "69cbd515a62b94d32a7944f086b2f82b4ac40a1d45bebfc00813a430ab2dabcd"
+        }
+      ]
+    },
+    {
+      "name": "path_provider_foundation",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.6.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2a376b7d6392d80cd3705782d2caa734ca4727776db0b6ec36ef3f1855197699"
+        }
+      ]
+    },
+    {
+      "name": "path_provider_linux",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.2.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "58c2005f147315b11e9b4a7bc889cd5203e250cba8e3f012dae259b4972b5c16"
+        }
+      ]
+    },
+    {
+      "name": "path_provider_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.1.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "484838772624c3a4b94f1e44a3e19897fee738f2d5c4ce448443b0417f7c9dda"
+        }
+      ]
+    },
+    {
+      "name": "path_provider_windows",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.3.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bd6f00dbd873bfb70d0761682da2b3a2c2fccc2b9e84c495821639601d81afe7"
+        }
+      ]
+    },
+    {
+      "name": "petitparser",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "7.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2f1564aadb14215e478563b5406cb80729d022158c01dc50c96013c2f7eb4790"
+        }
+      ]
+    },
+    {
+      "name": "platform",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a36d119c13416516a7b5913fbe8af8531e11633d784c550b2125f76c758524ec"
+        }
+      ]
+    },
+    {
+      "name": "plugin_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.1.8",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4820fbfdb9478b1ebae27888254d445073732dae3d6ea81f0b7e06d5dedc3f02"
+        }
+      ]
+    },
+    {
+      "name": "posix",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "6.5.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "613646d076944f3acc125830af935b48d4b8a57a388691547bbfd25b434f4d63"
+        }
+      ]
+    },
+    {
+      "name": "process",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "5.0.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4242ba3508d37e01808bdf71ad1d5bb93a8d671bf2e7450e6b1b353fb0808891"
+        }
+      ]
+    },
+    {
+      "name": "pub_semver",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.2.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "261236774e8b1d69cfc6b9eabbc96c40f25e7a2d6b171f3385d4f65d5734fb24"
+        }
+      ]
+    },
+    {
+      "name": "qr",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "4.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f9461594b257c2ec882159fb8100db28408f6aacdba5b21f109708bce2e482b6"
+        }
+      ]
+    },
+    {
+      "name": "record",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "7.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3bbb68002de8bb2fc7178b6c955254fa882e2fe4c33fa98db4b98dd662d8a1d6"
+        }
+      ]
+    },
+    {
+      "name": "record_android",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.3.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "68c8cb40628a460b2a8bdf746697bd798a71cca7b03b8dac20e752d50425900f"
+        }
+      ]
+    },
+    {
+      "name": "record_darwin",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6ff6477febaa928ae3a294014f1254c766aaf6bb8f288f02cbe7cda1b9e9be87"
+        }
+      ]
+    },
+    {
+      "name": "record_linux",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a2c1680b908c899e8198ad46e553adbfba4d66fe41c1314705cf3afb888f8033"
+        }
+      ]
+    },
+    {
+      "name": "record_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "970b2a2c4ac4dc666adca8a41fefc3c4b0c62ef1dfc3c46ba5400def7155ac1a"
+        }
+      ]
+    },
+    {
+      "name": "record_use",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.1.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1cb8564af8d43b464294411db9217f5ec04891c6f22ee2c32d73ae05e88a6bd2"
+        }
+      ]
+    },
+    {
+      "name": "record_web",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "15852c45e3ac621090d919373faa5400ddffaf28403525359041132526a02b1d"
+        }
+      ]
+    },
+    {
+      "name": "record_windows",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c708162ff3195e4b8898242410b66233a5081699f519226c4afe985d1eb877e0"
+        }
+      ]
+    },
+    {
+      "name": "rxdart",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.28.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5c3004a4a8dbb94bd4bf5412a4def4acdaa12e12f269737a5751369e12d1a962"
+        }
+      ]
+    },
+    {
+      "name": "share_plus",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "13.3.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "db40767f130189d53f3ae8a6393c217ff4a492da1baff718a9873679c0c00224"
+        }
+      ]
+    },
+    {
+      "name": "share_plus_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "7.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "365ef7379fc22507256adda3385152942ffce08935452bc972c2e52a0bebae41"
+        }
+      ]
+    },
+    {
+      "name": "shared_preferences",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.5.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1e85e0dccf5b4a016077fea7dfbb4a7cb39c759ac1596fcf60c06deadb7da91f"
+        }
+      ]
+    },
+    {
+      "name": "shared_preferences_android",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.5.5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "137dedccacb394b8f470d6c9b435ffc3d33faaa6ce2949c4f54a61007d64396d"
+        }
+      ]
+    },
+    {
+      "name": "shared_preferences_foundation",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.6.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "89435cb71ecb1ad1bf29ef73a381f871a06f433d4182b7e2ba7243b02b2c544b"
+        }
+      ]
+    },
+    {
+      "name": "shared_preferences_linux",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.4.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "580abfd40f415611503cae30adf626e6656dfb2f0cee8f465ece7b6defb40f2f"
+        }
+      ]
+    },
+    {
+      "name": "shared_preferences_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.4.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "649dc798a33931919ea356c4305c2d1f81619ea6e92244070b520187b5140ef9"
+        }
+      ]
+    },
+    {
+      "name": "shared_preferences_web",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.4.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c49bd060261c9a3f0ff445892695d6212ff603ef3115edbb448509d407600019"
+        }
+      ]
+    },
+    {
+      "name": "shared_preferences_windows",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.4.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "94ef0f72b2d71bc3e700e025db3710911bd51a71cefb65cc609dd0d9a982e3c1"
+        }
+      ]
+    },
+    {
+      "name": "sky_engine",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.0.0"
+    },
+    {
+      "name": "source_span",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.10.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "56a02f1f4cd1a2d96303c0144c93bd6d909eea6bee6bf5a0e0b685edbd4c47ab"
+        }
+      ]
+    },
+    {
+      "name": "stack_trace",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.12.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "277654b3034d17ac6f9f1cb5595db011b1d5d41e8806866db28e0abaa101c490"
+        }
+      ]
+    },
+    {
+      "name": "stream_channel",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.1.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "969e04c80b8bcdf826f8f16579c7b14d780458bd97f56d107d3950fdbeef059d"
+        }
+      ]
+    },
+    {
+      "name": "stream_transform",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.1.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a00e5f18bffc764f923e7dec1038527f7fe7a1791361a7117f0358193f13d53a"
+        }
+      ]
+    },
+    {
+      "name": "string_scanner",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.4.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "921cd31725b72fe181906c6a94d987c78e3b98c2e205b397ea399d4054872b43"
+        }
+      ]
+    },
+    {
+      "name": "synchronized",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.6.1+1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a77637ebe1460f3b48cac89a790d2eb634f0a8593cab0d3f340c6db174ba9b94"
+        }
+      ]
+    },
+    {
+      "name": "term_glyph",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.2.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7f554798625ea768a7518313e58f83891c7f5024f88e46e7182a4558850a4b8e"
+        }
+      ]
+    },
+    {
+      "name": "test_api",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.7.14",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0a10344e901e5b2e63819567951cb6a06673ed6b84f40462188ff5a0c41f371f"
+        }
+      ]
+    },
+    {
+      "name": "typed_data",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f9049c039ebfeb4cf7a7104a675823cd72dba8297f264b6637062516699fa006"
+        }
+      ]
+    },
+    {
+      "name": "unorm_dart",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.3.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b4f4d2aff27d65a5fc37f400d4c09e55d7535359315acbe3b895a9add4de3a23"
+        }
+      ]
+    },
+    {
+      "name": "url_launcher",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "6.3.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e8cc955c97e06df9879140a1fe301f3d493f01b7c62dec7f46834be31d7e9fda"
+        }
+      ]
+    },
+    {
+      "name": "url_launcher_android",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "6.3.35",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b8073b1e5173d63afe1a18985a75896d72f759d3bc1817eb1ae8d26e8527cceb"
+        }
+      ]
+    },
+    {
+      "name": "url_launcher_ios",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "6.4.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8faa1aab294f1ab4040b43660c887b0418d5fa4f0cffef76a484e6aa1092eb4a"
+        }
+      ]
+    },
+    {
+      "name": "url_launcher_linux",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.2.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "10f86fef4c2c43563fa6c211ff9cf757adf4d3ab762c56bd430664a947d70cd0"
+        }
+      ]
+    },
+    {
+      "name": "url_launcher_macos",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.2.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5e835a3b869c2d70325349c81c5a45c28e20791265b67b2669da6b08c5cd5201"
+        }
+      ]
+    },
+    {
+      "name": "url_launcher_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.3.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "552f8a1e663569be95a8190206a38187b531910283c3e982193e4f2733f01029"
+        }
+      ]
+    },
+    {
+      "name": "url_launcher_web",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.4.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "85c81589622fbc87c1c683aaea164d3604a7777495a79d91e39ffcdec39ddb34"
+        }
+      ]
+    },
+    {
+      "name": "url_launcher_windows",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.1.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6c5ad3f22cd4c38e089b81963b3cd7bb83b111b2df5dce008bb066162f42e429"
+        }
+      ]
+    },
+    {
+      "name": "uuid",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "4.6.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9b129329f58692f6e6578329498a8fe9fbe98f090beb764ffbb8ee2eadd01dcd"
+        }
+      ]
+    },
+    {
+      "name": "vector_graphics",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.3.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "06081e4f2d8f17c306aa58989520694b463ad411bc7c7b93e76afa3e41ca17ac"
+        }
+      ]
+    },
+    {
+      "name": "vector_graphics_codec",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "023f3afd1b08d040406e7ccc324f5173c04762a59e374f29d04cef00a4940742"
+        }
+      ]
+    },
+    {
+      "name": "vector_graphics_compiler",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.3.7",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4a3f1ed88eb49c0ce9de15832256a3681eb4ce03350375ba588b5918ea3ed60a"
+        }
+      ]
+    },
+    {
+      "name": "vector_math",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.4.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fa49e1674cb84acb900141714e6c6e1f9ae099827c24d141430ff6819db4e1bc"
+        }
+      ]
+    },
+    {
+      "name": "video_player",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.14.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "07ae1e03f2d4c8e2e9a75ee678f90acbc4506d4458a9c628512d119a1eee5754"
+        }
+      ]
+    },
+    {
+      "name": "video_player_android",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.13.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dbae03b7d74b30f2265f0d0c97849b26d2763811bbe6440b93ccd2281041c03a"
+        }
+      ]
+    },
+    {
+      "name": "video_player_avfoundation",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.12.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5af728d811c218fdc100b7e89bcda789fe34d36d53a968912011bc2d7df14b46"
+        }
+      ]
+    },
+    {
+      "name": "video_player_platform_interface",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "6.9.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "92c0fbabe20c788e71fd10d26cea998d0d253282e65d145aed0818731cf593ce"
+        }
+      ]
+    },
+    {
+      "name": "video_player_web",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "2.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9f3c00be2ef9b76a95d94ac5119fb843dca6f2c69e6c9968f6f2b6c9e7afbdeb"
+        }
+      ]
+    },
+    {
+      "name": "vm_service",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "15.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "89b11d62e1040ee681af3b4f1c97a803ecbf010c6e8b9c5896ee5b08c3bf7b78"
+        }
+      ]
+    },
+    {
+      "name": "web",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.1.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e119e82ac4795c7925103b7cf3768191f33941b99e7ccffbd6c645201d9f606b"
+        }
+      ]
+    },
+    {
+      "name": "web_ffi",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.7.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "48ef8037f7bc051d11b88d0f2903e02bec21092c51833d37c3361c36e3edc4f7"
+        }
+      ]
+    },
+    {
+      "name": "win32",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "6.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a0b93865d5644f11cf6a8c3f6db909f1ec168958b5805f6cc684adea957cd63d"
+        }
+      ]
+    },
+    {
+      "name": "xdg_directories",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "1.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7a3f37b05d989967cdddcbb571f1ea834867ae2faa29725fd085180e0883aa15"
+        }
+      ]
+    },
+    {
+      "name": "xml",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "7.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "67f0aff7be013d107995e9b75bf4e7f2c3ef2dfdb2c8e68024bba0a7fd5756a4"
+        }
+      ]
+    },
+    {
+      "name": "yaml",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "3.1.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f67cdd8e07d3c6329146aaef1ba043542b3134c12489f553ca9a7435d1068aea"
+        }
+      ]
+    },
+    {
+      "name": "zxing2",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "pubspec.lock"
+        }
+      ],
+      "version": "0.2.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2677c49a3b9ca9457cb1d294fd4bd5041cac6aab8cdb07b216ba4e98945c684f"
+        }
+      ]
+    },
+    {
+      "name": "io.github.webrtc-sdk:android-prefixed",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "Gradle declaration implementation"
+        }
+      ],
+      "version": "150.7871.10"
+    },
+    {
+      "name": "androidx.core:core-ktx",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "Gradle declaration implementation"
+        }
+      ],
+      "version": "1.17.0"
+    },
+    {
+      "name": "androidx.appcompat:appcompat",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "Gradle declaration implementation"
+        }
+      ],
+      "version": "1.7.1"
+    },
+    {
+      "name": "org.signal:libsignal-android",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "Gradle declaration implementation"
+        }
+      ],
+      "version": "0.108.5"
+    },
+    {
+      "name": "androidx.biometric:biometric",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "Gradle declaration implementation"
+        }
+      ],
+      "version": "1.1.0"
+    },
+    {
+      "name": "com.android.tools:desugar_jdk_libs",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "Gradle declaration coreLibraryDesugaring"
+        }
+      ],
+      "version": "2.1.5"
+    },
+    {
+      "name": "junit:junit",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "Gradle declaration testImplementation"
+        }
+      ],
+      "version": "4.13.2"
+    },
+    {
+      "name": "org.signal:libsignal-client",
+      "type": "library",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "Gradle declaration testImplementation"
+        }
+      ],
+      "version": "0.108.5"
+    },
+    {
+      "name": "classes.dex",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "601187cd2916d732ec54da8943f124bb3ec372fa371cc5e3a9dee262467911c9"
+        }
+      ]
+    },
+    {
+      "name": "classes2.dex",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "800bdb050a7bff21dc0832edd98f3d03f1df0d57902ac6896b7b16c8fd6f36c2"
+        }
+      ]
+    },
+    {
+      "name": "classes3.dex",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9f2a7a1c9b9ff3afe0a2c7e38e3f042d29b20cd8d5e87f966ac49a01e1a31b2e"
+        }
+      ]
+    },
+    {
+      "name": "classes4.dex",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7f791fbaf31d5dace3ac5ed55340d3cbbfa82fc0602b8007ec79f9e890e37945"
+        }
+      ]
+    },
+    {
+      "name": "classes5.dex",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e15f20fd62fe0fc4be3dc9e119ba24e6b705e9118d845e55ae34fcb490d75e3c"
+        }
+      ]
+    },
+    {
+      "name": "classes6.dex",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "05d16681a04abc0b0bb7d0b6bd49d050d05f3beecb249bb8f798a4954383d15b"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/libapp.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4e9ef8760f77af978c47cf9c5a5c0976bad0e0dc098defb9063e24be766e65ec"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/libdartjni.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "adf1b9ae325b4bea24f130476646626d607be8be7e32897722db25ef8f43ac9a"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/libdatastore_shared_counter.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "178f89a2c6c9234ddf980dd4cd1f3616186a46b2b932aafa6707abd04c5fd76a"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/libflutter.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f84eed4d7f44fd61f23228c6c65ee69ca23e882e83233f9537978595a85794dd"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/libfzx.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "73e1460167d9f02e5b02f5742a6220e3eb3ff5dfd1dcc9c2eb66fd701bbad7d2"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/libimage_processing_util_jni.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0292b063fafccf734472cbb59588e756c2dbca907c72021ba6fbf126385508a2"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/liblkjingle_peerconnection_so.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2bd85451ed6ef800ed05483c35bc24c1241388101abe98b0655cc76af0e59d80"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/libopus.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2048f38d94f916d140db505368c359cbc458986505c27d111685b4180d822b59"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/libsignal_jni.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "edc5ef3ee2b2e9f8c39c971e8edb8b7df0240e106eac09eb626ea577c4571b58"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/libsimplex.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "785fcbe7a2c895f02433c2dc0f46ff95092d01e75794f8c8a9e39f5759322a44"
+        }
+      ]
+    },
+    {
+      "name": "lib/arm64-v8a/libsurface_util_jni.so",
+      "type": "file",
+      "properties": [
+        {
+          "name": "messenger:source",
+          "value": "APK entry"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a5c9d1928ea92ec7a94dff8cf666e7739cd734198b9f0ae1d4e28ea3c86516ba"
+        }
+      ]
+    }
+  ]
+}
