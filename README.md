@@ -1,16 +1,24 @@
-# Messenger 0.66.105
+# Messenger 0.66.106
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.105 · Note și verificări](VERSIUNE-0.66.105.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.106 · Note și verificări](VERSIUNE-0.66.106.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.105 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.105) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.106 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.106) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.105 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.105/Messenger-v0.66.105-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.105.md)
+[APK public 0.66.106 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.106/Messenger-v0.66.106-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.106.md)
+
+## Ce se schimbă în 0.66.106
+
+Setările au acum un card pentru profil și trei secțiuni, **Personal**, **Conexiuni** și **Sistem**. [Ghidul setărilor](docs/SETARI-0.66.106.md) arată unde găsești comenzile existente.
+
+În conversații, bifa verde confirmă verificarea locală a identității. Scutul verde indică dovezi Triple Ratchet în ambele sensuri, iar cheia verde indică folosirea unei prechei postcuantice de unică folosință. Fiecare simbol se afișează separat. Ține apăsat pe simbol pentru explicație sau deschide detaliile contactului.
+
+În 0.66.105, apasă **Setări → Actualizări → Verifică acum**. Din 0.66.106, opțiunea se află în **Setări → Sistem → Actualizări și informații**. Confirmă instalarea în Android fără a dezinstala Messenger.
 
 ## Ce se schimbă în 0.66.105
 
@@ -74,7 +82,7 @@ Cu 0.66.81 sau mai nou pe ambele telefoane, Messenger poate cere și printr-o co
 
 ## Cum adaugi un prieten prin SimpleX
 
-1. Actualizați ambele telefoane la **0.66.105**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
+1. Actualizați ambele telefoane la **0.66.106**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
 2. În **Conversații**, apasă pictograma QR și alege **Codul meu → Invită un prieten**. La prima folosire, citește condițiile furnizorilor SimpleX și confirmă dacă ești de acord.
 3. Trimite **în privat** mesajul complet. Invitația este pentru o singură persoană și expiră în 48 de ore. Oricine primește linkul îl poate folosi primul.
 4. Pe celălalt telefon deschide invitația în Messenger sau copiază tot mesajul în **Adaugă un contact → Lipește linkul**. Verifică numele și identificatorul, apoi apasă **Adaugă** și confirmă folosirea SimpleX dacă apare solicitarea.
@@ -90,7 +98,7 @@ Generează o invitație nouă pentru fiecare persoană. Codurile din versiunile 
 
 ## Aspect și setări
 
-Sunt disponibile **20 de culori de accent** și un selector personalizat. Dimensiunea textului urmează Android. Pictogramele, chenarele și comenzile din setări au fost actualizate, inclusiv istoricul radio, starea conexiunii, alertele Meshtastic și harta offline. Lista dispozitivelor conectate se găsește în **Setări → Rețea → Diagnosticare conexiuni**.
+Sunt disponibile **20 de culori de accent** și un selector personalizat. Dimensiunea textului urmează Android. Pictogramele, chenarele și comenzile din setări au fost actualizate, inclusiv istoricul radio, starea conexiunii, alertele Meshtastic și harta offline. Lista dispozitivelor conectate se găsește în **Setări → Conexiuni → Rețea → Diagnosticare conexiuni**.
 
 [Invitație](docs/messenger-0.66.91-invite.png) · [Lipește linkul](docs/messenger-0.66.91-paste.png) · [Mesaj](docs/messenger-0.66.91-actions.png) · [Conversații](docs/messenger-0.66.91-chatMenu.png) · [Culori](docs/messenger-0.66.91-appearance.png) · [Rețea](docs/messenger-0.66.91-network.png)
 
@@ -116,7 +124,7 @@ Pentru XFTP, alege un fișier de până la 999 MB. **Transfer direct** păstreaz
 
 ## Confirmări de citire
 
-Activează **Setări → Securitate → Confirmări de citire** pe ambele telefoane. Opțiunea este oprită inițial. Două bife conturate arată livrarea. Două bife pline arată că destinatarul a deschis conversația și aplicația lui a confirmat citirea. Confirmările se aplică mesajelor noi din conversațiile individuale compatibile, prin SimpleX, Wi-Fi local și Bluetooth.
+Activează **Setări → Personal → Conversații și media → Confirmări de citire** pe ambele telefoane. Opțiunea este oprită inițial. Două bife conturate arată livrarea. Două bife pline arată că destinatarul a deschis conversația și aplicația lui a confirmat citirea. Confirmările se aplică mesajelor noi din conversațiile individuale compatibile, prin SimpleX, Wi-Fi local și Bluetooth.
 
 ## Remedieri după audit
 
@@ -161,7 +169,7 @@ Capturi de test cu date simulate. Vezi și [bara](test/goldens/messenger-compose
 
 ## Actualizări și confirmări de livrare
 
-Deschide **Setări → Actualizări → Verifică acum**. Alege **Actualizează** în mesajul afișat sau **Instalează** în setări. La prima instalare din aplicație, Android îți poate cere să permiți instalarea din Messenger. Confirmă actualizarea în fereastra Android. Dacă pornești din 0.66.68, după acordarea permisiunii poate fi necesar să revii și să apeși încă o dată **Instalează**.
+Deschide **Setări → Sistem → Actualizări și informații → Verifică acum**. Alege **Actualizează** în mesajul afișat sau **Instalează** în setări. La prima instalare din aplicație, Android îți poate cere să permiți instalarea din Messenger. Confirmă actualizarea în fereastra Android. Dacă pornești din 0.66.68, după acordarea permisiunii poate fi necesar să revii și să apeși încă o dată **Instalează**.
 
 În conversații, cercul punctat arată că trimiterea este în curs sau că mesajul așteaptă o conexiune. O bifă încercuită indică preluarea pentru livrare sau o livrare parțială în grup. Două bife apar după confirmarea livrării. Două bife pline indică citirea confirmată într-un chat individual.
 
@@ -172,7 +180,7 @@ Formele vectoriale pentru trimitere, preluare și livrare provin din [Signal And
 ## Videoclipuri și apeluri
 
 - Messenger solicită 60 FPS la 720p când camera permite acest ritm în modul Android normal. Fluxul se poate adapta la 45 sau 30 FPS. Atinge indicatorul din apel pentru ritmul camerei, limita de captură și detalii despre flux.
-- Clipurile atașate au miniaturi locale. Pentru linkuri YouTube și TikTok, furnizorii externi pot vedea IP-ul la încărcare. Poți activa miniaturile externe în **Setări → Securitate → Previzualizări video automate**.
+- Clipurile atașate au miniaturi locale. Pentru linkuri YouTube și TikTok, furnizorii externi pot vedea IP-ul la încărcare. Poți activa miniaturile externe în **Setări → Personal → Conversații și media → Previzualizări video automate**.
 - Atinge clipul ca să îl pornești în Messenger. TikTok primește comanda de pornire cu sunet și repetare. Pentru YouTube, aplicația solicită interfața și subtitrările în română. Calitatea este gestionată de YouTube.
 - În conversațiile individuale, **+ → Galerie** acceptă clipuri de până la 2 GB. Pentru transferurile mari, miniatura apare după ce destinatarul a acceptat și salvat clipul.
 
@@ -486,7 +494,7 @@ Pe Android, **Deschide harta** transmite punctul către aplicația aleasă pentr
 
 ## Utilizare pe Android
 
-Aplicația folosește româna când telefonul este în română. Pentru celelalte limbi pornește în engleză. Poți alege manual **Settings → Language → Română**. Notificările Android folosesc limba sistemului.
+Aplicația folosește româna când telefonul este în română. Pentru celelalte limbi pornește în engleză. Poți alege manual **Settings → Personal → Appearance → Română**. Notificările Android folosesc limba sistemului.
 
 Identificatorul este `org.meshchat.messenger`. Poți păstra Ripplo instalat. Cele două aplicații au date separate. Pentru a muta istoricul, creează în Ripplo o copie criptată, păstrează codul de recuperare și restaurează copia în Messenger. Restaurarea înlocuiește datele existente în Messenger. Păstrează originalul până când verifici rezultatul.
 
@@ -507,7 +515,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pentru 0.66.105 am construit ambele variante ARM64 prin Gradle. Am verificat APK-ul Release semnat cu `tool/verify_signed_update.py`. [Rezultatele și limitele](VERSIUNE-0.66.105.md) descriu verificările locale ale versiunii publicate.
+Versiunea 0.66.106 este pentru Android ARM64. Am verificat APK-ul semnat față de 0.66.105 cu `tool/verify_signed_update.py`. [Notele versiunii](VERSIUNE-0.66.106.md) includ rezultatele și limitele testării. [Workflow-ul Android](.github/workflows/android-arm64.yml) compilează fără cheia de semnare și rulează testele JVM pe ramurile de compilare. Semnarea și publicarea se fac separat.
 
 Pentru 0.66.98 am recompilat Dart și modulul Android Java/Kotlin, am restrâns accesul camerei și am folosit bibliotecile pachetului anterior verificat. [Inventar de componente](docs/Messenger-0.66.98.cdx.json) · [Verificări și limite](AUDIT-0.66.98.md). Scriptul `bash tool/verify_android.sh` automatizează separat compilarea completă din surse într-un mediu fără date de semnare.
 
