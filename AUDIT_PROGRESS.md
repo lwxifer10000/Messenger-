@@ -1,3 +1,7 @@
+# 0.66.104 · în lucru
+
+Bază v0.66.103 (6d2705d), ramura audit-066104. 92 teste Flutter inițiale trecute. Fără dispozitive ADB.
+
 # Jurnal de verificare înainte de publicare
 
 Acest jurnal acoperă testele locale. Pentru pachetul public și instrucțiunile de actualizare, vezi [0.66.103](VERSIUNE-0.66.103.md).

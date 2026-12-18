@@ -1,3 +1,7 @@
+# 0.66.104 · în lucru
+
+Bază v0.66.103 (6d2705d), ramura audit-066104. 92 teste Flutter inițiale trecute. Fără dispozitive ADB.
+
 # Securitate · verificări defensive și limite
 
 Revizuire orientată după categoriile OWASP MASVS și practicile MASTG. Acoperirea este selectivă. Nu constituie certificare, test de penetrare sau dovadă a securității tuturor versiunilor.

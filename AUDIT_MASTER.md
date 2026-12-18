@@ -1,3 +1,7 @@
+# 0.66.104 · în lucru
+
+Bază v0.66.103 (6d2705d), ramura audit-066104. 92 teste Flutter inițiale trecute. Fără dispozitive ADB.
+
 # Messenger · Audit local 0.66.103
 
 ## Rezultatul curent · 0.66.103+6703

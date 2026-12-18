@@ -1,3 +1,7 @@
+# 0.66.104 · în lucru
+
+Bază v0.66.103 (6d2705d), ramura audit-066104. 92 teste Flutter inițiale trecute. Fără dispozitive ADB.
+
 # Constatări
 
 **Stare la 0.66.103**. ENV-01 este rezolvat pentru compilarea ambelor variante. PERF-01 are acum și paginare pe Android. SEC-01 rămâne deschis pentru producție. Primele fișe descriu baza 0.66.102. Rezultatele noi urmează după constatarea inițială ENV-01.

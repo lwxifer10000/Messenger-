@@ -1,3 +1,7 @@
+# 0.66.104 · în lucru
+
+Bază v0.66.103 (6d2705d), ramura audit-066104. 92 teste Flutter inițiale trecute. Fără dispozitive ADB.
+
 # Matrice de verificare
 
 ## 0.66.103+6703 · rezultate curente
