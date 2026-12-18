@@ -147,6 +147,7 @@ internal object Opener {
             var body = if (type == "msg") {
                 val text: String? = msg.optString("text", null)
                 if (text == null || text.length > MAX_TEXT) return NONE
+                if (MessageAlerts.withdrawal(msg.has("reaction"), text)) return NONE
                 cut(text)
             } else {
                 if (contact == null || stranger) return NONE

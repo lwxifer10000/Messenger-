@@ -296,6 +296,62 @@ void main() {
       expect(await codeOf(a.core.sendAttachment(b.id, file(Uint8List(5), 'video/mp4'), 'gif')), 'bad_kind');
     });
 
+    for (final groupChat in [false,true]) {
+      test('reaction changes and removal preserve the chat preview, group=$groupChat', () async {
+        final a = await user('Alice'), b = await user('Bob');
+        final c = groupChat ? await user('Carol') : null;
+        for(final u in [a, b, ?c]) { addTearDown(u.core.close); }
+        await a.core.addContactFromLink(b.link);
+        String? g;
+        if(c!=null) {
+          await a.core.addContactFromLink(c.link);
+          g=(await a.core.createGroup('Reactions',[b.id,c.id])).id;
+          await waitFor(()=>b.core.chatOf(g!)!=null && c.core.chatOf(g)!=null);
+        } else {
+          await unlock(a,b);
+        }
+        final sender=g??b.id, recipient=g??a.id;
+        final m=await a.core.sendText(sender,'Visible text');
+        await waitFor(()=>m.status=='delivered');
+        final original=b.state.msgs(recipient)!.lastWhere((msg)=>msg.text=='Visible text');
+        a.core.markRead(sender);
+        final chat=a.core.chatOf(sender)!;
+        final before=chat.lastTs;
+        for(final (index,symbol) in ['👍','😂','✖️'].indexed) {
+          final sent=await b.core.react(recipient,original.id,symbol);
+          await waitFor(()=>sent.status=='delivered');
+          final received=a.state.msgs(sender)!.lastWhere((msg)=>msg['reaction']==index+1);
+          expect(received.text,symbol);
+          expect(received.re?['mid'],m.id);
+          expect(received.re?['text'],isNull);
+          expect(chat.lastText,'Visible text');
+          expect(chat.lastTs,before);
+          expect(chat.unread,0);
+          expect(b.core.chatOf(recipient)!.lastText,'Visible text');
+          if(c!=null) {
+            final third=c.state.msgs(recipient)!.lastWhere((msg)=>msg['reaction']==index+1);
+            expect(third.re?['mid'],'${a.id}.${m.id}');
+            expect(c.core.chatOf(recipient)!.lastText,'Visible text');
+          }
+          expect(await codeOf(a.core.react(sender,received.id,'❤️')),'no_message');
+        }
+        final lastReaction = a.state.msgs(sender)!.last;
+        chat.lastText='✖️';
+        chat.lastTs=lastReaction.ts;
+        a.core.loaded.remove(sender);
+        await a.core.loadMessages(sender);
+        expect(chat.lastText,'Visible text');
+        expect(chat.lastTs,before);
+        final text=await b.core.sendText(recipient,'✖️');
+        await waitFor(()=>text.status=='delivered');
+        expect(chat.lastText,'✖️');
+        expect(chat.unread,1);
+        a.core.loaded.remove(sender);
+        await a.core.loadMessages(sender);
+        expect(chat.lastText,'✖️');
+      });
+    }
+
     test('group fan-out tracks delivered/total', () async {
       final a = await user('Alice'), b = await user('Bob'), c = await user('Carol');
       await a.core.addContactFromLink(b.link);

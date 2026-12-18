@@ -39,6 +39,22 @@ void main() {
     }
   });
 
+  testWidgets('pending removal has a label while a literal cross stays text', (
+    tester,
+  ) async {
+    s.outbox['item0']!
+      ..text = '✖️'
+      ..['reaction'] = 2;
+    s.outbox['item1']!.text = '✖️';
+    await pumpScreen(
+      tester,
+      OutboxSheet(state: s, time: (_) => '14:25'),
+      theme: Brightness.dark,
+    );
+    expect(find.text(t('reactionWithdrawn')), findsOneWidget);
+    expect(find.text('✖️'), findsOneWidget);
+  });
+
   testWidgets('outbox shortcut opens a private summary and links to chat', (
     tester,
   ) async {

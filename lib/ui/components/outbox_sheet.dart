@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
+import '../../core/reactions.dart' show clearReaction;
 import '../../translations.dart';
 import '../shared_widgets.dart';
 import 'location_sheet.dart' show ChatPoint;
@@ -44,6 +45,9 @@ class _OutboxSheetState extends State<OutboxSheet> {
     'voice' => t('voiceMessage'),
     'video' => t('videoMessage'),
     'image' => t('photoMessage'),
+    _ when m['reaction'] != null && m.text == clearReaction => t(
+      'reactionWithdrawn',
+    ),
     _ when m.text?.startsWith('m32:') == true => t('meshPhoto'),
     _ when ChatPoint.parse(m.text) != null => t('location'),
     _ => m.text ?? '',

@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MessageAlertsTest {
+    @Test fun suppressOnlyReactionWithdrawals() {
+        assertTrue(MessageAlerts.withdrawal(true, "✖️"))
+        assertFalse(MessageAlerts.withdrawal(false, "✖️"))
+        assertFalse(MessageAlerts.withdrawal(true, "❌"))
+        assertFalse(MessageAlerts.withdrawal(true, "👍"))
+    }
+
     @Test fun mutedEvenOnBroadcast() {
         assertFalse(MessageAlerts.allowed("off", "@all") { error("profile") })
         assertTrue(MessageAlerts.allowed("all", "") { error("profile") })

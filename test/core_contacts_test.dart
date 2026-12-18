@@ -699,6 +699,30 @@ void main() {
       expect(seen[0].body, 'plain');
     });
 
+    test('withdrawn and reordered reactions never notify like ordinary text', () async {
+      final seen = <Notice>[];
+      final a = await user('Ana'), b = await user('Dan',notifier:seen.add);
+      addTearDown(a.core.close);
+      addTearDown(b.core.close);
+      await b.core.addContactFromLink(a.link);
+      final original = await b.core.sendText(a.id,'Hi');
+      await waitFor(()=>original.status=='delivered');
+      seen.clear();
+      Future<void> incoming(int seq,String text) => b.core.receive({
+        'id':'${a.id}.r$seq','chatId':a.id,'from':a.id,'text':text,
+        'reaction':seq,'re':{'mid':original.id}
+      },text);
+      await incoming(1,'👍');
+      expect(seen.single.body,'👍');
+      seen.clear();
+      await incoming(3,'✖️');
+      await incoming(2,'😂');
+      expect(seen,isEmpty);
+      expect(b.core.chatOf(a.id)!.lastText,'Hi');
+      await incoming(4,'❤️');
+      expect(seen.single.body,'❤️');
+    });
+
     test('shows an invitation silently', () async {
       final a = await user('Alice');
       final seen = <Notice>[];

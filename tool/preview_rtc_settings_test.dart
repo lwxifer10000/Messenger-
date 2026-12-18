@@ -84,6 +84,7 @@ void main() {
     'bluetoothAutomatic',
     'symbols',
     'groupEmoji',
+    'groupReactions',
     'emojiMenu',
     'reactionMenu',
     'lock',
@@ -127,7 +128,7 @@ void main() {
         'chatMenu' => 'chats-list',
         'characters' => 'settings-top',
         'symbols' || 'emojiMenu' || 'reactionMenu' => 'chat-messages',
-        'groupEmoji' => 'chat-group',
+        'groupEmoji' || 'groupReactions' => 'chat-group',
         'emoji' => 'chat-messages',
         'actions' => 'chat-messages',
         'webrtc' => 'contact-verified',
@@ -152,9 +153,35 @@ void main() {
       if (page == 'symbols' || page == 'emojiMenu' || page == 'reactionMenu') {
         symbolScene(sc);
       }
-      if (page == 'groupEmoji') {
+      if (page == 'groupReactions' || page == 'groupEmoji') {
         groupSymbols(sc);
         state.chats.firstWhere((c) => c.id == sc.id).name = 'Prietenii mei';
+        if (page == 'groupReactions') {
+          final msgs = state.msgs(sc.id!)!;
+          msgs.first.text = 'Cine vine la plimbare?';
+          msgs.last.text = 'Ne vedem în parc la 17:30!';
+          for (final (i, who, symbol) in [
+            (0, 'me', '👍'),
+            (0, kCarolId, '👍'),
+            (1, kBobId, '❤️'),
+            (1, kCarolId, '🥳'),
+          ]) {
+            msgs.add(
+              Msg(
+                state.map({
+                  'id': '$who-$i',
+                  'from': who,
+                  'chatId': sc.id,
+                  'ts': sc.nowMs,
+                  'status': who == 'me' ? 'delivered' : 'received',
+                  'text': symbol,
+                  're': {'mid': 'symbol-$i'},
+                  'reaction': 1,
+                }),
+              ),
+            );
+          }
+        }
       }
       final nearby =
           bluetooth || ['people', 'radar', 'compass', 'gpsLost'].contains(page);
@@ -281,6 +308,7 @@ void main() {
         'chatMenu' => chatsScreen(sc),
         'symbols' ||
         'groupEmoji' ||
+        'groupReactions' ||
         'emojiMenu' ||
         'reactionMenu' ||
         'actions' ||
@@ -555,7 +583,7 @@ void main() {
         );
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.87-$page.png',
+          'docs/messenger-0.66.88-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

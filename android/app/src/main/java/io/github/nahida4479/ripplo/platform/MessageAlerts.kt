@@ -13,6 +13,11 @@ internal object MessageAlerts {
         Privacy(locked = true, hidden = true)
     }
 
+    // The marker is ordinary text unless accompanied by a reaction sequence.
+    // Keep withdrawals in the encrypted inbox but never alert for them.
+    fun withdrawal(reaction: Boolean, text: String): Boolean =
+        reaction && text == "✖️"
+
     fun allowed(mode: String, text: String, profileName: () -> String): Boolean {
         if (mode == "off") return false
         if (mode != "mentions") return true

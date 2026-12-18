@@ -847,11 +847,7 @@ abstract class _Base {
       }
       final chat = chatOf(entry.key);
       if (chat != null) {
-        final last = remaining.lastOrNull;
-        final att = last?['att'];
-        chat.lastText = last?['text'] as String? ?? '';
-        chat.lastKind = att is Map ? att['kind'] as String? : null;
-        chat.lastTs = (last?['ts'] as num?)?.toInt() ?? 0;
+        _restoreMessagePreview(chat, remaining);
         await persistChat(chat);
       }
       for (final id in entry.value) {

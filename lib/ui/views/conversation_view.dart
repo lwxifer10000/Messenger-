@@ -241,7 +241,7 @@ class SwipeDrag {
   final double x;
   final double y;
   bool locked = false;
-  Timer? press;
+
 }
 
 class ChatViewState extends State<ChatView> {
@@ -443,6 +443,7 @@ class ChatViewState extends State<ChatView> {
 
   SwipeDrag? drag;
   bool swiped = false;
+  Timer? _flashTimer, _swipeReset;
   String? offsetId;
   double offsetX = 0;
   bool offsetRest = true;
@@ -668,7 +669,8 @@ class ChatViewState extends State<ChatView> {
     text.dispose();
     focus.dispose();
     scroll.dispose();
-    drag?.press?.cancel();
+    _flashTimer?.cancel();
+    _swipeReset?.cancel();
     if (recorder != null) fire(_finishRecording(true));
     _audioRevision++;
     final a = audio;
@@ -1205,23 +1207,18 @@ class ChatViewState extends State<ChatView> {
     if (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryButton) {
       return;
     }
+    _swipeReset?.cancel();
     swiped = false;
-    final d = SwipeDrag(m, e.position.dx, e.position.dy);
-    drag = d;
-    final box = keys[m.id]?.currentContext?.findRenderObject();
-    final onBubble =
-        box is RenderBox &&
-        box.paintBounds.contains(box.globalToLocal(e.position));
-    if (onBubble && !rec && _selected.isEmpty) {
-      d.press = Timer(const Duration(milliseconds: 550), () {
-        if (identical(drag, d) && !d.locked) {
-          swiped = true;
-          drag = null;
-          HapticFeedback.mediumImpact();
-          _showActions(m);
-        }
-      });
-    }
+    drag = SwipeDrag(m, e.position.dx, e.position.dy);
+  }
+
+  // Compete in Flutter's gesture arena with the quote, link and media taps.
+  // A raw pointer timer would open the menu but leave the child's tap active.
+  void _longPressMessage(Msg m) {
+    if (drag?.locked == true || rec || _selected.isNotEmpty) return;
+    drag = null;
+    HapticFeedback.mediumImpact();
+    _showActions(m);
   }
 
   void onMove(PointerMoveEvent e) {
@@ -1229,7 +1226,6 @@ class ChatViewState extends State<ChatView> {
     if (d == null) return;
     final dx = e.position.dx - d.x;
     final dy = e.position.dy - d.y;
-    if (dx.abs() > 8 || dy.abs() > 8) d.press?.cancel();
     if (!d.locked) {
       if (dy.abs() > 12 && dy.abs() > dx.abs()) {
         drag = null;
@@ -1248,11 +1244,10 @@ class ChatViewState extends State<ChatView> {
   void endDrag(bool commit) {
     final d = drag;
     if (d == null) return;
-    d.press?.cancel();
     final hit = d.locked && commit && offsetX.abs() >= _swipe;
     if (d.locked) {
       swiped = true;
-      Timer(const Duration(milliseconds: 80), () => swiped = false);
+      _swipeReset = Timer(const Duration(milliseconds: 80), () => swiped = false);
     }
     if (hit) {
       HapticFeedback.lightImpact();
@@ -1301,7 +1296,8 @@ class ChatViewState extends State<ChatView> {
       flashSeq++;
     });
     final seq = flashSeq;
-    Timer(const Duration(milliseconds: 1200), () {
+    _flashTimer?.cancel();
+    _flashTimer = Timer(const Duration(milliseconds: 1200), () {
       if (mounted && flashSeq == seq) setState(() => flashId = null);
     });
   }
@@ -2288,13 +2284,21 @@ class ChatViewState extends State<ChatView> {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Column(
+            GestureDetector(
               key: key,
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: out
-                  ? CrossAxisAlignment.end
-                  : CrossAxisAlignment.start,
-              children: [moving,if (_reactions[m.id] case final reactions?) _reactionBar(m,reactions,c), ?below],
+              behavior: HitTestBehavior.opaque,
+              onLongPress: () => _longPressMessage(m),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: out
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
+                children: [
+                  moving,
+                  if (_reactions[m.id] case final reactions?) _reactionBar(m, reactions, c),
+                  ?below,
+                ],
+              ),
             ),
             if (swipeHere)
               Positioned(

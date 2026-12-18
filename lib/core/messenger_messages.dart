@@ -12,6 +12,21 @@ num _msgNum(num v) =>
     ? v.toInt()
     : v;
 
+// Reactions are changes to existing messages, including when rebuilding a
+// preview after deletion or opening a history written by an older version.
+void _restoreMessagePreview(Chat chat, List<Map<String, Object?>> rows) {
+  final last = rows.reversed
+      .where((row) => row['reaction'] == null && row['unsent'] != true)
+      .firstOrNull;
+  final att = last?['att'];
+  final text = last?['text'];
+  chat.lastText = text is! String
+      ? ''
+      : meshPixels(text) == null ? text : t('meshPhoto');
+  chat.lastKind = att is Map ? att['kind'] as String? : null;
+  chat.lastTs = (last?['ts'] as num?)?.toInt() ?? 0;
+}
+
 // One worker per reachable contact. Group messages additionally share an
 // in-flight future so two workers never mutate the same recipient list at once.
 class _DeliveryQueue {
@@ -77,7 +92,7 @@ mixin _Msgs on _Base {
       'undelivered': [...recips],
       'delivered': 0,
       'total': recips.length,
-      if (_readsAllowed(chatId)) 'askRead': true,
+      if (extra['reaction'] == null && _readsAllowed(chatId)) 'askRead': true,
       ...extra,
     });
     return (m: m, recips: recips);
@@ -166,7 +181,7 @@ mixin _Msgs on _Base {
         break;
       }
     }
-    if (m == null || m.from == 'system') return null;
+    if (m == null || m.unsent || m.from == 'system' || m['reaction'] != null) return null;
     final mine = m.from == 'me';
     final text = m.text;
     final att = m.att;
@@ -302,7 +317,9 @@ mixin _Msgs on _Base {
       }
       rethrow;
     }
-    if (m.unsent || session.closed) return;
+    // Reactions travel through the durable queue, but are metadata on a
+    // bubble. Keep the last actual message (including literal emoji) intact.
+    if (m.unsent || session.closed || m['reaction'] != null) return;
     final chat = chatOf(m.chatId);
     if (chat != null && chat.lastTs <= m.ts) {
       touchChat(m.chatId, preview, m.ts, 0, kind);
@@ -784,8 +801,9 @@ mixin _Msgs on _Base {
             re==null || !validReaction(text))) {
           return;
         }
-        if(reaction!=null) {
-          re!..remove('text')..remove('kind');
+        if (reaction != null) {
+          if (unsent.contains(re!['mid'])) return;
+          re..remove('text')..remove('kind');
         }
         await receive({
           'reaction':?reaction,
@@ -901,15 +919,29 @@ mixin _Msgs on _Base {
       state.msgs(chatId)?.removeWhere((item) => item.id == mid);
       rethrow;
     }
-    _awaitVisibility(msg);
-    clearTyping(chatId, from);
-    touchChat(
-      chatId,
-      preview,
-      msg.ts,
-      1,
-      att is Map ? att['kind'] as String? : null,
-    );
+    if (msg['reaction'] case final int seq) {
+      // A withdrawal or late duplicate must not ring, create unread messages,
+      // or expose the protocol marker in a notification. Keep it in history
+      // so an older delivery cannot resurrect a removed reaction.
+      if (msg.text == clearReaction) return;
+      final target = msg.re?['mid'];
+      for (final other in state.msgs(chatId) ?? const <Msg>[]) {
+        if (other.from == from && other.re?['mid'] == target &&
+            other['reaction'] is int && (other['reaction'] as int) > seq) {
+          return;
+        }
+      }
+    } else {
+      _awaitVisibility(msg);
+      clearTyping(chatId, from);
+      touchChat(
+        chatId,
+        preview,
+        msg.ts,
+        1,
+        att is Map ? att['kind'] as String? : null,
+      );
+    }
     final chat = chatOf(chatId);
     final mode = chat?['alerts'];
     final body = (msg.text ?? '').toLowerCase();
@@ -1034,15 +1066,7 @@ mixin _Msgs on _Base {
     if (chat != null) {
       final List<Map<String, Object?>> remaining =
           state.msgs(chatId) ?? await db.msgs(chatId);
-      final last = remaining.isEmpty ? null : remaining.last;
-      final lastAtt = last?['att'];
-      chat.lastText = truthy(last?['text']) ? last!['text'] as String : '';
-      chat.lastKind = lastAtt is Map && truthy(lastAtt['kind'])
-          ? lastAtt['kind'] as String
-          : null;
-      chat.lastTs = truthy(last?['ts'])
-          ? (last!['ts'] as num).toInt()
-          : chat.lastTs;
+      _restoreMessagePreview(chat, remaining);
       await persistChat(chat);
     }
   }
@@ -1195,8 +1219,21 @@ mixin _Msgs on _Base {
       for (final m in state.msgs(chatId) ?? const <Msg>[])
         if (!m.unsent && !savedIds.contains(m.id)) m,
     ]);
-    xftp._resume(state.msgs(chatId)!);
-    return state.msgs(chatId)!;
+    final history = state.msgs(chatId)!;
+    final last = history.lastOrNull;
+    if (chat != null &&
+        last != null &&
+        last['reaction'] is int &&
+        last.ts == chat.lastTs &&
+        last.text == chat.lastText) {
+      // Only repair a preview proven to belong to that stored reaction.
+      // An ordinary text message can contain the very same emoji.
+      _restoreMessagePreview(chat, history);
+      state.chats.sort((a, b) => b.lastTs.compareTo(a.lastTs));
+      fire(persistChat(chat));
+    }
+    xftp._resume(history);
+    return history;
   }
 
   @override

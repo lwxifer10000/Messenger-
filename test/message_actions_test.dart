@@ -108,11 +108,101 @@ void main() {
     final draft = state.text.text;
     await tester.tap(find.byType(EmojiMotion).first);
     await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 1250));
+    expect(
+      state.flashSeq,
+      0,
+      reason: 'Opening reactions must not also tap the quoted message',
+    );
     expect(state.text.text, draft);
     expect(find.byType(EmojiSheet), findsNothing);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('a normal tap follows a quote, a long press opens only actions', (
+    tester,
+  ) async {
+    final sc = scene('chat-messages');
+    final key = GlobalKey<ChatViewState>();
+    await pumpScreen(
+      tester,
+      ChatView(key: key, id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await tester.pumpAndSettle();
+    final state = key.currentState!;
+    final reply = state.msgs.lastWhere(
+      (m) => m.re?['mid'] != null && m.re?['text'] != null && m.from == 'me',
+    );
+    final quote = find.byKey(state.keys[reply.id]!);
+    await tester.ensureVisible(quote);
+    await tester.pumpAndSettle();
+    await tester.longPress(quote);
+    await tester.pumpAndSettle();
+    expect(state.flashSeq, 0);
+    expect(find.text(t('msgReply')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(quote);
+    await tester.pump();
+    expect(state.flashId, reply.re?['mid']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('group counts follow each author despite delayed reactions', (
+    tester,
+  ) async {
+    final sc = scene('chat-group');
+    final msgs = sc.state.msgs(sc.id!)!;
+    final original = msgs.lastWhere(
+      (m) => m.text != null && !m.unsent && m.from != 'system',
+    );
+    void react(String from, int seq, String symbol) {
+      msgs.add(
+        Msg(
+          sc.state.map({
+            'id': '$from-$seq',
+            'from': from,
+            'chatId': sc.id,
+            'ts': sc.nowMs + seq,
+            'status': 'received',
+            'text': symbol,
+            're': {'mid': original.id},
+            'reaction': seq,
+          }),
+        ),
+      );
+    }
+
+    react(kBobId, 1, '😂');
+    react(kCarolId, 1, '😂');
+    final key = GlobalKey<ChatViewState>();
+    await pumpScreen(
+      tester,
+      ChatView(key: key, id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await tester.pumpAndSettle();
+    final bubble = find.byKey(key.currentState!.keys[original.id]!);
+    final faces = find.descendant(
+      of: bubble,
+      matching: find.byWidgetPredicate((w) => w is EmojiMotion && w.picker),
+    );
+    final two = find.descendant(of: bubble, matching: find.text('2'));
+    expect(two, findsOneWidget);
+    expect(faces, findsOneWidget);
+    react(kBobId, 3, '✖️');
+    react(kBobId, 2, '👍');
+    await tester.pumpAndSettle();
+    expect(two, findsNothing);
+    expect(faces, findsOneWidget);
+    expect(tester.widget<EmojiMotion>(faces).symbol, '😂');
+    react(kCarolId, 2, '✖️');
+    await tester.pumpAndSettle();
+    expect(faces, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('queued reactions replace older ones without an extra bubble', (
     tester,
   ) async {
