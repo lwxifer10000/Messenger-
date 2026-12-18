@@ -85,6 +85,8 @@ void main() {
     'bluetoothAutomatic',
     'symbols',
     'groupEmoji',
+    'relayWaiting',
+    'relayConfirmed',
     'groupReactions',
     'reactionDetails',
     'pendingReactions',
@@ -133,7 +135,7 @@ void main() {
         'characters' => 'settings-top',
         'symbols' || 'emojiMenu' || 'reactionMenu' => 'chat-messages',
         'groupEmoji' || 'groupReactions' || 'reactionDetails' => 'chat-group',
-        'emoji' => 'chat-messages',
+        'relayWaiting' || 'relayConfirmed' || 'emoji' => 'chat-messages',
         'actions' => 'chat-messages',
         'webrtc' => 'contact-verified',
         'invite' || 'revoke' || 'paste' => 'addcontact-code',
@@ -176,6 +178,52 @@ void main() {
             }),
           );
           state.outbox[m.id] = m;
+        }
+      }
+      final receipt = page == 'relayWaiting' || page == 'relayConfirmed';
+      if (receipt) {
+        final id = sc.id!;
+        final waiting = page == 'relayWaiting';
+        state.contact(id)!.name = 'Mara';
+        state.contact(id)!.avatar = await tester.runAsync(
+          () => const Portrait(24).avatar(),
+        );
+        state.chats.firstWhere((c) => c.id == id).name = 'Mara';
+        state.messages[id] = state.list<Msg>([
+          {
+            'id': 'hello',
+            'chatId': id,
+            'from': id,
+            'ts': sc.nowMs - 120000,
+            'status': 'received',
+            'text': 'Am găsit bilete pentru concert!',
+          },
+          for (final (mid, text) in [('like', '❤️'), ('reply', '🥳')])
+            {
+              'id': mid,
+              'chatId': id,
+              'from': 'me',
+              'ts': sc.nowMs - (mid == 'like' ? 60000 : 30000),
+              'status': waiting ? 'out_of_range' : 'delivered',
+              'total': 1,
+              'delivered': waiting ? 0 : 1,
+              'text': text,
+              if (mid == 'like') ...{
+                'reaction': 1,
+                're': {'mid': 'hello'},
+              },
+              if (waiting) ...{
+                'undelivered': [id],
+                'smpAt': {id: sc.nowMs - 29000},
+                'smpItems': {id: 0},
+              } else
+                'deliveryRoute': 'smp',
+            },
+        ]);
+        if (waiting) {
+          for (final m in state.msgs(id)!.skip(1)) {
+            state.outbox[m.id] = m;
+          }
         }
       }
       final bluetooth = page.startsWith('bluetooth');
@@ -363,6 +411,8 @@ void main() {
         'emojiMenu' ||
         'reactionMenu' ||
         'actions' ||
+        'relayWaiting' ||
+        'relayConfirmed' ||
         'emoji' => ChatView(
           key: chatKey,
           id: sc.id!,
@@ -546,6 +596,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(t('chatArchive')), findsOneWidget);
       }
+      if (receipt) {
+        expect(
+          find.text(t('mobileSubmitted')),
+          page == 'relayWaiting' ? findsOneWidget : findsNothing,
+        );
+        expect(find.text(t('readByPeer')), findsNothing);
+      }
       if (page == 'reactionDetails') {
         final bar = find.byKey(const ValueKey('reactions-symbol-1'));
         final frames = Platform.environment['MESSENGER_REACTION_FRAMES'];
@@ -677,7 +734,7 @@ void main() {
         );
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.90-$page.png',
+          'docs/messenger-0.66.91-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

@@ -197,6 +197,8 @@ void main() {
     for (final item in find.byType(MessageReceipt).evaluate()) {
       expect(item.size, const Size(20, 12));
     }
+    expect(receipts.elementAt(2).label, t('mobileSubmitted'));
+    expect(find.text(t('mobileSubmitted')), findsOneWidget);
     expect(receipts.last.label, t('status_sending'));
     expect(receipts.first.label, t('status_delivered'));
     expect(find.text(t('status_delivered')), findsNothing);

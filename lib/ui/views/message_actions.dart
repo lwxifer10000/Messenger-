@@ -160,11 +160,16 @@ extension _MessageActions on ChatViewState {
                               symbol,
                               counts[symbol]!,
                               symbol == own?.text,
+                              Object.hashAllUnordered(
+                                items.values
+                                    .where((v) => v.text == symbol)
+                                    .map((v) => v.id),
+                              ),
                               pressed,
                               c,
                             ),
                           if (extra > 0)
-                            _reactionPill(null, extra, false, pressed, c),
+                            _reactionPill(null, extra, false, 0, pressed, c),
                         ],
                       ),
                     ),
@@ -208,18 +213,19 @@ extension _MessageActions on ChatViewState {
     );
   }
 
-  // A new count or a change to my own selection replays just this emoji.
+  // A new participant can replace another in one frame without changing the count.
   // Stable keys keep unrelated updates and delayed packets from restarting it.
   Widget _reactionPill(
     String? symbol,
     int n,
     bool mine,
+    int revision,
     bool pressed,
     RipploColors c,
   ) {
     final ink = mine ? c.actionText : c.text;
     return TweenAnimationBuilder<double>(
-      key: ValueKey((symbol, n, mine)),
+      key: ValueKey((symbol, n, mine, revision)),
       tween: Tween(begin: .72, end: 1.0),
       duration: motion(context, const Duration(milliseconds: 320)),
       curve: Curves.easeOutBack,
@@ -256,6 +262,80 @@ extension _MessageActions on ChatViewState {
                 style: rs(context, RipploText.labelMedium, ink),
               ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _reactionOriginal(Msg message, Color tint) {
+    final c = context.rc;
+    final text = message.text;
+    final label = message.att != null
+        ? kindLabel(message.att!.kind)
+        : ChatPoint.parse(text) != null
+        ? t('location')
+        : meshPixels(text) != null
+        ? t('meshPhoto')
+        : snippet(message);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Pressable(
+        key: const ValueKey('reaction-original'),
+        radius: 16,
+        label: t('reactionShowOriginal'),
+        onTap: () {
+          _closeActions();
+          if (!message.unsent) jump(message.id);
+        },
+        builder: (_, pressed) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: pressed ? c.surface2 : c.surface,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            children: [
+              Container(
+                height: 38,
+                width: 3,
+                decoration: BoxDecoration(
+                  color: tint,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: RListName(authorOf(message), color: tint),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          timeLabel(message.ts),
+                          style: rs(context, RipploText.sub, c.text2),
+                        ),
+                      ],
+                    ),
+                    if (isPaletteEmoji(label))
+                      reactionIcon(label, 30)
+                    else
+                      Text(
+                        label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: rs(context, RipploText.bodySmall, c.text2),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Lucide(LucideIcons.chevronRight, color: c.text2, size: 18),
+            ],
+          ),
         ),
       ),
     );
@@ -354,6 +434,11 @@ extension _MessageActions on ChatViewState {
       onDismiss: _closeActions,
       children: [
         RActionHeader(t('msgReactions'), _closeActions, t('close')),
+        _reactionOriginal(
+          m,
+          colors[m.from == 'me' ? st.profile?.ripploId : m.from] ??
+              c.actionText,
+        ),
         if (entries.isEmpty)
           RSheetText(t('reactionEmpty'))
         else ...[

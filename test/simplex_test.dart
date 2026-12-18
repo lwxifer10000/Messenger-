@@ -137,7 +137,38 @@ class Mailbox implements SimplexChat {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+// Two independent authenticated conversations. The first can lose the
+// return path even when its uploads appear successful to the relay.
+class DualMailbox extends Mailbox {
+  final spare = <String>[];
+  @override
+  Future<List<SxContact>> contacts() async => [
+    ...await super.contacts(),
+    if (linked)
+      (id: 4, connection: 2, latest: spare.length, name: '', unread: 0),
+  ];
+  @override
+  Future<({int cursor, List<String> frames})> packets(int id, int after) async {
+    if (id == 3) return super.packets(id, after);
+    return (
+      cursor: spare.length,
+      frames: [for (final f in spare.skip(after)) f.substring(3)],
+    );
+  }
+
+  @override
+  Future<int> send(int id, String text) async {
+    if (id != 4) return super.send(id, text);
+    if (!running || !text.startsWith('M1.')) throw StateError('bad packet');
+    final item = submissions.length + 1;
+    submissions[item] = 'sndSent';
+    (other as DualMailbox).spare.add(text);
+    return item;
+  }
+}
+
 // Native integration uses a private loopback broker exclusively.
+
 class LocalEngine extends SimplexChat {
   LocalEngine(this.native, this.smp, {String? folder}) : super(native,filesFolder:folder);
   final NativeSimplex native;
@@ -1106,6 +1137,110 @@ void main() {
       );
     });
   }
+
+  test(
+    'an alternate SMP route returns only the confirmation for a saved reaction',
+    () async {
+      final x = DualMailbox(), y = DualMailbox();
+      x.other = y;
+      y.other = x;
+      final a = await phone('Ana', x), b = await phone('Ion', y);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      a.mesh.offline = b.mesh.offline = true;
+      x.linked = y.linked = true;
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        final key = 'smpFallback/${u.id}/${peer.id}';
+        await u.core.db.put('kv', key, {'conn': 1});
+        await u.core.db.put('kv', '$key/spares', {'other.local': 2});
+        await u.core.db.put('kv', '$key/2', {'conn': 2});
+        await u.core.mobile.enable(await u.core.mobile.policy());
+        await waitFor(() => u.core.mobile.routeCount(peer.id) == 2);
+      }
+      y.hold = true;
+      a.core.timing['smpReceiptCheck'] = 250;
+      final target = a.state.msgs(b.id)!.lastWhere((m) => m.from == b.id);
+      final old = await a.core.react(b.id, target.id, '😂');
+      await waitFor(() => old.status == 'delivered', 5000);
+      expect(y.frames, hasLength(1));
+      expect(y.spare, hasLength(1));
+      expect(x.spare, hasLength(1));
+      expect(
+        b.state.msgs(a.id)!.where((m) => m['reaction'] != null),
+        hasLength(1),
+      );
+      expect(await a.core.db.pendingMessages(), isEmpty);
+    },
+  );
+
+  test('a missed foreground event still confirms saved messages without opening chat', () async {
+    final x = Mailbox(), y = Mailbox();
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    y.activity = events.stream;
+    final (a, b) = await cellular(x, y);
+    await waitFor(() => events.hasListener);
+    b.core.timing['smpReview'] = 60000;
+    await pause(250);
+    final target = a.state.msgs(b.id)!.lastWhere((m) => m.from == b.id);
+    final message = await a.core.sendText(b.id, '😜');
+    final reaction = await a.core.react(b.id, target.id, '👍');
+    await waitFor(() => y.frames.length == 2);
+    // Deliberately omit the native inbox wakeup.
+    await waitFor(
+      () => message.status == 'delivered' && reaction.status == 'delivered',
+      4500,
+    );
+    expect(y.drainCount, 0);
+    expect(await b.core.db.hasMsg('${a.id}.${message.id}'), isTrue);
+    expect(await b.core.db.hasMsg('${a.id}.${reaction.id}'), isTrue);
+    expect(message['readByPeer'], isNot(true));
+    expect(y.frames, hasLength(2));
+    expect(await a.core.db.pendingMessages(), isEmpty);
+  });
+
+  test(
+    'a short return to the foreground checks the inbox without a native event',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      final events = StreamController<void>.broadcast();
+      addTearDown(events.close);
+      y.activity = events.stream;
+      final (a, b) = await cellular(x, y);
+      b.core.timing['smpReview'] = 60000;
+      b.mesh.emit('relayVisibility', {'background': true});
+      await pause(250);
+      final message = await a.core.sendText(b.id, 'în aplicație');
+      await waitFor(() => y.frames.isNotEmpty);
+      b.mesh.emit('relayVisibility', {'background': false, 'awayMs': 1000});
+      await waitFor(() => message.status == 'delivered', 900);
+      expect(message['readByPeer'], isNot(true));
+      expect(await b.core.db.hasMsg('${a.id}.${message.id}'), isTrue);
+    },
+  );
+
+  test(
+    'a handover recovers a receipt after three lost checks with no text replay',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      final (a, b) = await cellular(x, y);
+      a.core.timing['smpReceiptCheck'] = 120;
+      y.hold = true;
+      final sent = await a.core.sendText(b.id, 'verificare după reconectare');
+      await waitFor(() => y.submissions.length >= 4, 8500);
+      expect(sent.relaySubmitted, isTrue);
+      expect(sent.status, isNot('delivered'));
+      y.hold = false;
+      path(a, 'wifi', 3);
+      await waitFor(() => sent.status == 'delivered', 4000);
+      expect(
+        b.state.msgs(a.id)!.where((row) => row.text == sent.text),
+        hasLength(1),
+      );
+      expect(await a.core.db.isQueued(sent.id), isFalse);
+      expect(sent['readByPeer'], isNot(true));
+    },
+  );
 
   test('SMP retries only the final reaction after a failed upload', () async {
     final x = Mailbox(), y = Mailbox();

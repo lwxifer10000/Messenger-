@@ -244,6 +244,41 @@ class SwipeDrag {
 
 }
 
+// Preserve the position of a visible message when reaction rows higher up
+// change height. Correct the offset during layout, before painting a frame.
+class _HistoryPhysics extends ScrollPhysics {
+  const _HistoryPhysics(this.readingOffset, {super.parent});
+  final double? Function() readingOffset;
+
+  @override
+  _HistoryPhysics applyTo(ScrollPhysics? ancestor) =>
+      _HistoryPhysics(readingOffset, parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    if (!isScrolling &&
+        velocity == 0 &&
+        oldPosition.viewportDimension == newPosition.viewportDimension &&
+        !newPosition.outOfRange) {
+      final offset = readingOffset();
+      if (offset != null) {
+        return offset.clamp(newPosition.minScrollExtent, newPosition.maxScrollExtent).toDouble();
+      }
+    }
+    return super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
+    );
+  }
+}
+
 class ChatViewState extends State<ChatView> {
   late final RipploState st = widget.state ?? api.state;
   final TextEditingController text = TextEditingController();
@@ -506,6 +541,7 @@ class ChatViewState extends State<ChatView> {
     st.addListener(_onState);
     locale.addListener(_onState);
     _lastMessage = _latestMessageId;
+    _lastRow = msgs.lastOrNull?.id;
     lastTypers = typers.length;
     _toBottom();
     if (widget.live) {
@@ -610,15 +646,50 @@ class ChatViewState extends State<ChatView> {
     }
     final latest = _latestMessageId;
     final k = typers.length;
+    final tail = msgs.lastOrNull?.id;
     if (latest != _lastMessage) {
+      _reading = null;
       _lastMessage = latest;
       _toBottom();
+    } else if (tail != _lastRow) {
+      _rememberReadingPosition();
     }
+    _lastRow = tail;
     if (k != lastTypers) {
-      if (k > lastTypers) _toBottom();
+      if (pinned && k > lastTypers) _toBottom();
       lastTypers = k;
     }
     setState(() {});
+  }
+
+  final _historyBody = GlobalKey();
+  ({GlobalKey key, double top})? _reading;
+  String? _lastRow;
+
+  double? _readingOffset() {
+    final anchor = _reading;
+    if (pinned || anchor == null) return null;
+    final body = _historyBody.currentContext?.findRenderObject();
+    final box = anchor.key.currentContext?.findRenderObject();
+    if (body is! RenderBox || box is! RenderBox || !box.attached) return null;
+    return box.localToGlobal(Offset.zero, ancestor: body).dy - anchor.top;
+  }
+
+  void _rememberReadingPosition() {
+    if (pinned || !scroll.hasClients || scroll.position.isScrollingNotifier.value) return;
+    final body = _historyBody.currentContext?.findRenderObject();
+    if (body is! RenderBox || !body.attached || !body.hasSize) return;
+    _reading = null;
+    final height = scroll.position.viewportDimension;
+    for (final key in keys.values) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      final top = box.localToGlobal(Offset.zero, ancestor: body).dy - scroll.offset;
+      if (top < height && top + box.size.height > 0 &&
+          (_reading == null || top < _reading!.top)) {
+        _reading = (key: key, top: top);
+      }
+    }
   }
 
   bool pinned = true;
@@ -626,6 +697,8 @@ class ChatViewState extends State<ChatView> {
   double lastExtent = 0;
 
   bool _onScroll(ScrollNotification n) {
+    if (n.depth != 0) return false;
+    if (n is ScrollStartNotification) _reading = null;
     if (n is ScrollUpdateNotification || n is ScrollEndNotification) {
       pinned = n.metrics.extentAfter < 2;
     }
@@ -633,7 +706,9 @@ class ChatViewState extends State<ChatView> {
   }
 
   bool _onMetrics(ScrollMetricsNotification n) {
+    if (n.depth != 0) return false;
     final m = n.metrics;
+    if (lastViewport != m.viewportDimension) _reading = null;
     if (pinned &&
         m.viewportDimension == lastViewport &&
         m.maxScrollExtent > lastExtent + .5) {
@@ -1293,7 +1368,7 @@ class ChatViewState extends State<ChatView> {
     Scrollable.ensureVisible(
       cx,
       alignment: .5,
-      duration: const Duration(milliseconds: 300),
+      duration: motion(context, const Duration(milliseconds: 300)),
       curve: Curves.ease,
     );
     setState(() {
@@ -2069,7 +2144,9 @@ class ChatViewState extends State<ChatView> {
                 onTap: () { focus.unfocus(); _closePanel(); },
                 child: SingleChildScrollView(
                   controller: scroll,
+                  physics: _HistoryPhysics(_readingOffset),
                   child: Padding(
+                    key: _historyBody,
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,

@@ -12,8 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 935);
-    expect(ro.length, 937);
+    expect(en.length, 936);
+    expect(ro.length, 938);
     expect(en['outReaction'], 'Reaction');
     expect(ro['outReaction'], 'Reacție');
     expect(en['btNorth'], contains('magnetic north'));

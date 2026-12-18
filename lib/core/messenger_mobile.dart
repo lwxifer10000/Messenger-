@@ -375,6 +375,9 @@ class MobileFallback {
     if (!enabled) return;
     _watch();
     if (background) return;
+    // Even a short absence can swallow the native activity event. Queue an
+    // inbox pass, including if sync is currently awaiting a native command.
+    _notified = true;
     final away = event['awayMs'];
     if (away is int && away >= 15000) {
       _network();
@@ -510,6 +513,13 @@ class MobileFallback {
     for (final r in _receipts.values) {
       r.next = 0;
     }
+    // A validated new route can recover a lost confirmation. Keep the
+    // attempt budget intact even during a burst of connectivity callbacks.
+    final resumeChecks = now() + min<int>(1500, _core.tm('smpReceiptCheck'));
+    _askedReceipt.updateAll((_, r) => (
+      tries: r.tries,
+      next: min(r.next, resumeChecks),
+    ));
     _latency.clear();
     _samples.clear();
     _lastSync = 0;
@@ -577,7 +587,7 @@ class MobileFallback {
       }
       if (!current()) return;
       _listen(engine);
-      final changed = _receiver == null ? await engine.changed() : _notified;
+      final changed = (_receiver == null && await engine.changed()) || _notified;
       _notified = false;
       if (!current() || offline) return;
       _flushReceipts();
@@ -603,7 +613,11 @@ class MobileFallback {
         _askedReceipt.removeWhere((k, _) =>
             _core.state.outbox[k.$2]?.undelivered?.contains(k.$1) != true);
       }
-      if (!probe && !changed && !review) return;
+      // Poll the local encrypted inbox if a native activity signal was lost.
+      // This is independent of route maintenance and sends no presence ping.
+      final checkInbox = _receiver != null &&
+          (time < _lastInbox || time - _lastInbox >= (_background ? 4000 : 2000));
+      if (!probe && !changed && !review && !checkInbox) return;
       if (probe) _lastProbeScan = time;
       for (final id
           in probe ? _core.state.contacts.keys.toList() : const <String>[]) {
@@ -637,12 +651,6 @@ class MobileFallback {
           );
         }
       }
-      // A missed isolate notification must not defer an unread message
-      // until the next foreground event or the full route maintenance sweep.
-      final checkInbox =
-          _background &&
-          _receiver != null &&
-          (time < _lastInbox || time - _lastInbox >= 4000);
       if (!current() || !(changed || sweep || review || checkInbox || (probe && (_invites.isNotEmpty || _retryReply.isNotEmpty)))) return;
       _lastInbox = time;
       if (sweep) _lastSync = time;
@@ -998,8 +1006,9 @@ class MobileFallback {
         _value(m, 'smpItems', id) == 0 &&
         !m.unsent &&
         !m.retryPaused &&
+        m['manualRetryOnly'] != true &&
         (m.undelivered?.contains(id) ?? false);
-    if (tries >= 3 ||
+    if (tries >= 5 ||
         (old == null && _askedReceipt.length >= 512) ||
         (old != null && time < old.next) ||
         _checking.length >= 4 ||
@@ -1007,12 +1016,23 @@ class MobileFallback {
         !_checking.add(key)) {
       return;
     }
-    _askedReceipt[key] = (
-      tries: tries + 1,
-      next: time + (_core.tm('smpReceiptCheck') << (tries + 1)),
-    );
-    fire(_post(id, {'t': 'smpReceiptCheck', 'id': m.id}, needed: needed)
-        .whenComplete(() => _checking.remove(key)));
+    // Three prompt checks followed by two sparse checks. The check carries
+    // only the original id, never a second copy of the message or reaction.
+    final delay = switch (tries) {
+      0 || 1 => _core.tm('smpReceiptCheck') << (tries + 1),
+      2 => 120000,
+      _ => 600000,
+    };
+    _askedReceipt[key] = (tries: tries + 1, next: time + delay);
+    final original = _value(m, 'smpVia', id);
+    final alternate = _routes(id)
+        .where((lane) => lane != original && _healthy(lane))
+        .firstOrNull;
+    final via = tries.isEven && alternate != null
+        ? alternate
+        : original != null && _healthy(original) ? original : null;
+    fire(_post(id, {'t': 'smpReceiptCheck', 'id': m.id},
+        lane: via, needed: needed).whenComplete(() => _checking.remove(key)));
   }
 
   Future<void> _post(
@@ -1142,6 +1162,7 @@ class MobileFallback {
         await _post(
           id,
           {'t': 'smpReceipt', 'id': mid},
+          needed: current,
           lane: r.lane,
           submitted: (via, item) {
             r.lane = via;

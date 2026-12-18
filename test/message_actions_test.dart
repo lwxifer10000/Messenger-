@@ -36,6 +36,147 @@ void main() {
         );
   }
 
+  for (final animate in [true, false]) {
+    testWidgets(
+      'reading position survives reactions above the viewport (animate=$animate)',
+      (tester) async {
+        final sc = scene('chat-group');
+        final original = target(sc);
+        final key = GlobalKey<ChatViewState>();
+        final rows = sc.state.msgs(sc.id!)!;
+        for (var i = 0; i < 42; i++) {
+          rows.add(
+            Msg(
+              sc.state.map({
+                ...original,
+                'id': 'reading-$i',
+                'text': 'Line $i',
+              }),
+            ),
+          );
+        }
+        await pumpScreen(
+          tester,
+          ChatView(key: key, id: sc.id!, state: sc.state, live: false),
+          theme: Brightness.dark,
+          scene: sc,
+        );
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: !animate);
+        await tester.pumpAndSettle();
+        final scroll = key.currentState!.scroll;
+        final reading = find.byKey(key.currentState!.keys['reading-18']!);
+        await Scrollable.ensureVisible(tester.element(reading), alignment: .35);
+        await tester.pumpAndSettle();
+        expect(scroll.position.extentAfter, greaterThan(150));
+        expect(
+          tester
+              .getBottomLeft(find.byKey(key.currentState!.keys[original.id]!))
+              .dy,
+          lessThan(0),
+        );
+        final start = tester.getTopLeft(reading).dy;
+        Future<void> check() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(tester.getTopLeft(reading).dy, closeTo(start, .5));
+          await tester.pump(const Duration(milliseconds: 90));
+          expect(tester.getTopLeft(reading).dy, closeTo(start, .5));
+          await tester.pumpAndSettle();
+          expect(tester.getTopLeft(reading).dy, closeTo(start, .5));
+        }
+
+        react(sc, original, kBobId, 1, '😂');
+        await check();
+        react(sc, original, kBobId, 2, '✖️');
+        await check();
+        react(
+          sc,
+          rows.firstWhere((m) => m.id == 'reading-39'),
+          kCarolId,
+          1,
+          '❤️',
+        );
+        await check();
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        react(sc, original, kBobId, 3, '🥳');
+        await tester.pumpAndSettle();
+        expect(scroll.position.extentAfter, lessThan(1));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'a new group member joining the same emoji replays only the changed symbol',
+    (tester) async {
+      final sc = scene('chat-group');
+      final original = target(sc);
+      react(sc, original, kBobId, 1, '😂');
+      react(sc, original, 'me', 1, '👍');
+      await pumpScreen(
+        tester,
+        ChatView(id: sc.id!, state: sc.state, live: false),
+        theme: Brightness.dark,
+        scene: sc,
+      );
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: false);
+      await tester.pumpAndSettle();
+      final bar = find.byKey(ValueKey('reactions-${original.id}'));
+      Finder motionOf(String symbol) => find.descendant(
+        of: bar,
+        matching: find.byWidgetPredicate(
+          (w) => w is EmojiMotion && w.symbol == symbol,
+        ),
+      );
+      final unchanged = tester.state(motionOf('👍'));
+      final laugh = tester.state(motionOf('😂'));
+      // Two changes arrive before the next frame, keeping the count at one.
+      react(sc, original, kBobId, 2, '✖️');
+      react(sc, original, kCarolId, 1, '😂');
+      await tester.pumpAndSettle();
+      expect(tester.state(motionOf('👍')), same(unchanged));
+      expect(tester.state(motionOf('😂')), isNot(same(laugh)));
+    },
+  );
+
+  testWidgets(
+    'reaction preview hides raw locations and jumps to the original',
+    (tester) async {
+      final sc = scene('chat-messages');
+      final original = target(sc);
+      original.text = 'geo:45.123,25.456';
+      final key = GlobalKey<ChatViewState>();
+      react(sc, original, 'me', 1, '👍');
+      await pumpScreen(
+        tester,
+        ChatView(key: key, id: sc.id!, state: sc.state, live: false),
+        theme: Brightness.dark,
+        scene: sc,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('reactions-${original.id}')));
+      await tester.pumpAndSettle();
+      final quote = find.byKey(const ValueKey('reaction-original'));
+      expect(
+        find.descendant(of: quote, matching: find.text(t('location'))),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: quote, matching: find.textContaining('45.123')),
+        findsNothing,
+      );
+      await tester.tap(quote);
+      await tester.pump();
+      expect(key.currentState!.flashId, original.id);
+      expect(find.byType(RSheet), findsNothing);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('only a changed reaction replays and motion stops', (
     tester,
   ) async {

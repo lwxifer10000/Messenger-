@@ -1,39 +1,39 @@
-# Messenger 0.66.90
+# Messenger 0.66.91
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.90) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.91) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.90/Messenger-v0.66.90-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.90.md) · [Verificări și limite](AUDIT-0.66.90.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.91/Messenger-v0.66.91-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.91.md) · [Verificări și limite](AUDIT-0.66.91.md)
 
-## Ce se schimbă în 0.66.90
+## Ce se schimbă în 0.66.91
 
-- **Reacții animate în chat și în grupuri** — Dacă încă o persoană alege același emoji, animația lui pornește din nou și numărul se actualizează. Celelalte reacții își păstrează starea. Messenger respectă opțiunea Android de dezactivare a animațiilor.
-- **Cine a reacționat** — Atinge reacțiile de sub un mesaj pentru a vedea lista persoanelor. Când există mai multe emojiuri, poți filtra lista atingând unul dintre ele. Alege „Toate” pentru a reveni la lista completă.
-- **Reacția ta** — Culoarea de accent evidențiază alegerea ta. Atinge rândul tău ca să o retragi sau apasă „Schimbă reacția” pentru a deschide galeria. Poți folosi în continuare o apăsare lungă pe mesaj.
-- **Grupuri aglomerate** — Sub mesaj apar până la patru emojiuri diferite, inclusiv al tău. Indicatorul „+” arată câte persoane au ales alte emojiuri. O reacție nouă nu te mai duce la sfârșitul conversației când citești mesaje mai vechi.
+- **Mesaje și reacții prin SimpleX.** Dacă Android ratează semnalul pentru un mesaj nou, Messenger verifică periodic și mesajele locale în așteptare. Verificarea se reia imediat și la revenirea în aplicație. Telefonul poate confirma mesajul după salvare, fără deschiderea conversației.
+- **O singură bifă.** Dacă întârzie confirmarea, aplicația cere din nou doar confirmarea. Poate folosi și o altă rută SimpleX deja asociată. Când schimbi rețeaua, aplicația devansează următoarea încercare disponibilă. O bifă lângă mesaj și un ceas lângă o reacție indică în acest caz că se așteaptă răspunsul telefonului. Două bife conturate arată livrarea.
+- **Reacții în chat și grupuri.** Când citești mai sus în conversație, apariția unei reacții deasupra ecranului păstrează poziția mesajului vizibil. Dacă se schimbă cine a reacționat, animația emojiului se reia chiar dacă numărul de reacții a rămas același.
+- **Înapoi la mesaj.** Atinge reacțiile, apoi previzualizarea de sus pentru a reveni la mesaj. Locațiile apar în previzualizare cu eticheta „Locație”, fără coordonate.
 
-[Demonstrație animată](docs/messenger-0.66.90-reactions.gif) · [Grup](docs/messenger-0.66.90-groupReactions.png) · [Cine a reacționat](docs/messenger-0.66.90-reactionDetails.png) · [Meniu rapid](docs/messenger-0.66.90-emojiMenu.png) · [Galerie](docs/messenger-0.66.90-reactionMenu.png)
+[În așteptare](docs/messenger-0.66.91-relayWaiting.png) · [Livrat](docs/messenger-0.66.91-relayConfirmed.png) · [Demonstrație animată](docs/messenger-0.66.91-reactions.gif) · [Reacții în grup](docs/messenger-0.66.91-reactionDetails.png)
 
-[Blocare RO](docs/messenger-0.66.90-lockPrompt.png) · [Blocare EN](docs/messenger-0.66.90-lockEnglish.png) · [Deblocare](docs/messenger-0.66.90-lock.png) · [Persoane](docs/messenger-0.66.90-people.png) · [Radar](docs/messenger-0.66.90-radar.png) · [Busolă](docs/messenger-0.66.90-compass.png) · [Emoji](docs/messenger-0.66.90-emoji.png) · [Personaje](docs/messenger-0.66.90-characters.png) · [Distribuire](docs/messenger-0.66.90-tiktok.png)
+[Blocare RO](docs/messenger-0.66.91-lockPrompt.png) · [Blocare EN](docs/messenger-0.66.91-lockEnglish.png) · [Deblocare](docs/messenger-0.66.91-lock.png) · [Persoane](docs/messenger-0.66.91-people.png) · [Radar](docs/messenger-0.66.91-radar.png) · [Busolă](docs/messenger-0.66.91-compass.png) · [Emoji](docs/messenger-0.66.91-emoji.png) · [Personaje](docs/messenger-0.66.91-characters.png) · [Distribuire](docs/messenger-0.66.91-tiktok.png)
 
 Imaginile sunt randări ale interfeței Flutter cu date de test și valori simulate pentru GPS, busolă, Bluetooth și LoRa.
 
 ## Ce înseamnă o singură bifă
 
-„Preluat de releu · se așteaptă livrarea” înseamnă că SimpleX a primit mesajul criptat. Telefonul destinatarului poate fi offline sau confirmarea se poate întoarce cu întârziere. Denumirea rețelei de sus indică legătura disponibilă acum. Pentru contactele asociate, Messenger încearcă mai întâi SimpleX.
+„Preluat de releu · se așteaptă confirmarea telefonului” înseamnă că SimpleX a primit mesajul criptat. Chiar dacă telefonul este pornit, Messenger poate să nu fie conectat sau confirmarea poate întârzia. Dacă Android a oprit complet Messenger, redeschide aplicația ca să reia conexiunea. Nu e nevoie să deschizi conversația. Denumirea rețelei de sus indică legătura disponibilă acum. Pentru contactele asociate, Messenger încearcă mai întâi SimpleX.
 
 Cu 0.66.81 sau mai nou pe ambele telefoane, Messenger poate cere și printr-o conexiune locală directă confirmarea unui mesaj text acceptat de releu. Cererea criptată conține identificatorul mesajului. Destinatarul confirmă numai după ce verifică mesajul salvat. Nu trebuie să deschidă conversația. Dacă unul dintre telefoane are o versiune veche, confirmările prin SimpleX funcționează în continuare.
 
-[Pictogramă](public/icon_android.png) · [Revocare](docs/messenger-0.66.90-revoke.png) · [Meniu conversații](docs/messenger-0.66.90-chatMenu.png) · [Paletă](docs/messenger-0.66.90-appearance.png)
+[Pictogramă](public/icon_android.png) · [Revocare](docs/messenger-0.66.91-revoke.png) · [Meniu conversații](docs/messenger-0.66.91-chatMenu.png) · [Paletă](docs/messenger-0.66.91-appearance.png)
 
 ## Cum adaugi un prieten prin SimpleX
 
-1. Actualizați ambele telefoane la **0.66.90**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
+1. Actualizați ambele telefoane la **0.66.91**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
 2. În **Conversații**, apasă pictograma QR și alege **Codul meu → Invită un prieten**. La prima folosire, citește condițiile furnizorilor SimpleX și confirmă dacă ești de acord.
 3. Trimite **în privat** mesajul complet. Invitația este pentru o singură persoană și expiră în 48 de ore. Oricine primește linkul îl poate folosi primul.
 4. Pe celălalt telefon deschide invitația în Messenger sau copiază tot mesajul în **Adaugă un contact → Lipește linkul**. Verifică numele și identificatorul, apoi apasă **Adaugă** și confirmă folosirea SimpleX dacă apare solicitarea.
@@ -45,15 +45,15 @@ Generează o invitație nouă pentru fiecare persoană. Codurile din versiunile 
 
 - **Pe un mesaj** poți reacționa rapid, alege alte emoji, răspunde, copia text, redirecționa, selecta mai multe mesaje, consulta detaliile, fixa sau șterge. Apasă din nou aceeași reacție pentru a o retrage. Fixarea este locală. Clienții mai vechi pot afișa reacțiile ca răspunsuri cu emoji.
 - **Șterge pentru mine** elimină mesajul de pe dispozitiv. Pentru propriile mesaje există separat opțiunea **Retrage**. Redirecționarea este disponibilă pentru text și atașamentele mici stocate în conversație. Transferurile externe sau fișierele indisponibile nu pot fi redirecționate direct.
-- **Pe o conversație** poți marca drept citit sau necitit, fixa, opri notificările, selecta mai multe conversații, arhiva sau șterge. Un marcaj manual de necitit nu anulează confirmările deja trimise. Dosarele și conversațiile fixate se păstrează pe acest dispozitiv.
+- **Pe o conversație** poți marca drept citit sau necitit, fixa, opri notificările, selecta mai multe conversații, arhiva sau șterge. Un marcaj manual de necitit nu anulează confirmările deja trimise. Conversațiile fixate se păstrează pe acest dispozitiv.
 
 ## Aspect și setări
 
 Sunt disponibile **20 de culori de accent** și un selector personalizat. Dimensiunea textului urmează Android. Pictogramele, chenarele și comenzile din setări au fost actualizate, inclusiv istoricul radio, starea conexiunii, alertele Meshtastic și harta offline. Lista dispozitivelor conectate se găsește în **Setări → Rețea → Diagnosticare conexiuni**.
 
-[Invitație](docs/messenger-0.66.90-invite.png) · [Lipește linkul](docs/messenger-0.66.90-paste.png) · [Mesaj](docs/messenger-0.66.90-actions.png) · [Conversații](docs/messenger-0.66.90-chatMenu.png) · [Culori](docs/messenger-0.66.90-appearance.png) · [Rețea](docs/messenger-0.66.90-network.png)
+[Invitație](docs/messenger-0.66.91-invite.png) · [Lipește linkul](docs/messenger-0.66.91-paste.png) · [Mesaj](docs/messenger-0.66.91-actions.png) · [Conversații](docs/messenger-0.66.91-chatMenu.png) · [Culori](docs/messenger-0.66.91-appearance.png) · [Rețea](docs/messenger-0.66.91-network.png)
 
-[Conexiune radio](docs/messenger-0.66.90-radioHealth.png) · [Alerte](docs/messenger-0.66.90-raTitle.png) · [Istoric](docs/messenger-0.66.90-archiveTitle.png) · [Hartă](docs/messenger-0.66.90-atlasTitle.png)
+[Conexiune radio](docs/messenger-0.66.91-radioHealth.png) · [Alerte](docs/messenger-0.66.91-raTitle.png) · [Istoric](docs/messenger-0.66.91-archiveTitle.png) · [Hartă](docs/messenger-0.66.91-atlasTitle.png)
 
 Capturile sunt randări ale interfeței Flutter în română, cu profiluri fictive.
 
@@ -160,7 +160,7 @@ Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează r
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.90.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.91.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -466,7 +466,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pentru 0.66.90 am recompilat codul Flutter pentru ARM64 și modulul Android Java/Kotlin. Pachetul păstrează resursele versiunii 0.66.89 și bibliotecile de bază din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pentru 0.66.91 am recompilat codul Flutter pentru ARM64 și modulul Android Java/Kotlin. Pachetul păstrează resursele versiunii 0.66.90 și bibliotecile de bază din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 
