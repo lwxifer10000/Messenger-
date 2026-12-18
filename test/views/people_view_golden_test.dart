@@ -1,16 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/data/bluetooth_references.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import 'package:ripplo/ui/views/nearby_people_view.dart';
 
 import '../support/fixtures.dart';
 import '../support/pump_screen.dart';
 
-Widget peopleScreen(Scene s) => Stack(
+Widget peopleScreen(Scene s, {BluetoothReferences? references}) => Stack(
   fit: StackFit.expand,
   children: [
-    PeopleView(state: s.state, live: false),
+    PeopleView(state: s.state, live: false, references: references),
     RTabBar(
       current: 'people',
       onSelect: (_) {},
@@ -20,11 +21,7 @@ Widget peopleScreen(Scene s) => Stack(
           icon: LucideIcons.messageCircle,
           label: t('chats'),
         ),
-        RTabItem(
-          path: 'people',
-          icon: LucideIcons.users,
-          label: t('people'),
-        ),
+        RTabItem(path: 'people', icon: LucideIcons.users, label: t('people')),
         RTabItem(
           path: 'settings',
           icon: LucideIcons.settings,

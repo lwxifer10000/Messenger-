@@ -502,7 +502,13 @@ class _RadioChatState extends State<RadioChat> {
     }
     try {
       await panel<void>(
-        (ctx) => ChatRadar(list, state, initial, () => Navigator.pop(ctx)),
+        (ctx) => ChatRadar(
+          list,
+          state,
+          initial,
+          () => Navigator.pop(ctx),
+          radio: true,
+        ),
       );
     } finally {
       state.dispose();

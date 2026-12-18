@@ -8,6 +8,7 @@ import 'package:ripplo/mesh/native_mesh_bridge.dart';
 import 'package:ripplo/ui/components/offline_atlas.dart';
 import 'package:ripplo/ui/components/radio_atlas.dart';
 import 'package:ripplo/ui/components/radar.dart';
+import 'package:ripplo/ui/components/friend_dial.dart';
 import 'package:ripplo/translations.dart';
 import 'support/pump_screen.dart';
 
@@ -15,6 +16,7 @@ final now = DateTime(2026, 1, 14, 15, 20).millisecondsSinceEpoch;
 
 class Station implements Mesh, AtlasRadio {
   bool enabled = true, offline = false;
+  String? position = 'geo:45.646,25.603';
   void Function(Map<String, Object?>)? event;
   @override
   Unsub on(String name, void Function(Map<String, Object?>) cb) {
@@ -41,7 +43,7 @@ class Station implements Mesh, AtlasRadio {
             },
             '123': {
               'name': 'Ioana',
-              'geo': 'geo:45.646,25.603',
+              'geo': position,
               'fixAt': now - 90000,
               'altitude': 634,
               'battery': 76,
@@ -307,6 +309,61 @@ void main() {
     expect(find.textContaining('km · '), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'LoRa needle tracks a moving station and drops a missing position',
+    (tester) async {
+      final radio = Station();
+      await open(tester, radio);
+      await tester.tap(find.text(t('atlasFix')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('atlasRadar')));
+      await tester.pumpAndSettle();
+      FriendDial dial() => tester.widget<FriendDial>(find.byType(FriendDial));
+      expect(dial().selected, radioId(123));
+      expect(
+        dial().pins.firstWhere((p) => p.id == radioId(123)).bearing.degrees,
+        inInclusiveRange(10, 45),
+      );
+      radio.position = 'geo:45.56,25.56';
+      radio.event!({'state': 'connected'});
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(
+        dial().pins.firstWhere((p) => p.id == radioId(123)).bearing.degrees,
+        closeTo(90, 1),
+      );
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'messenger/chat_location',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('heading', 60.0),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(t('needleRight', {'angle': 30})), findsOneWidget);
+      radio.position = null;
+      radio.event!({'state': 'connected'});
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(dial().pins, isEmpty);
+      expect(
+        find.descendant(
+          of: find.byType(ChatRadar),
+          matching: find.text(t('atlasNoPoint')),
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c == 'current'), hasLength(2));
+      radio.event!({'state': 'off'});
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatRadar), findsNothing);
+      expect(calls.last, 'stopCompass');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('GPS button supplies compass locally without a second fix', (
     tester,

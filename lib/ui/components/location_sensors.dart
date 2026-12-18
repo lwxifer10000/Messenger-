@@ -127,6 +127,7 @@ class LocalCompass extends ValueNotifier<double?> {
   LocalCompass() : super(null);
   static LocalCompass? _owner;
   Timer? _expiry;
+  bool get active => _owner == this;
 
   void start([ChatPoint? point]) {
     _expiry?.cancel();

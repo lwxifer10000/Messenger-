@@ -31,6 +31,8 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
   OfflineAtlas? atlas;
   LocalTrails? trails;
   ChatPoint? origin;
+  int _originAt = 0;
+  ValueNotifier<RadioSnapshot>? _feed;
   AtlasCamera camera = AtlasCamera.fit([]);
   Timer? cooldown;
   bool pending = false, loading = true, failed = false, refreshing = false;
@@ -142,7 +144,11 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
     try {
       final data = await device.radioAtlas();
       if (!mounted || token != revision) return;
-      if (data?.session != radio?.session) _clearRadio();
+      if (data?.session != radio?.session || data?.enabled != true) {
+        _clearRadio();
+      } else if (data != null) {
+        _feed?.value = data;
+      }
       setState(() {
         failed = false;
         loading = false;
@@ -187,6 +193,7 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
     final reason = fix.error;
     setState(() {
       origin = result;
+      _originAt = js.now();
       locating = false;
       if (result == null) {
         error = reason;
@@ -239,37 +246,44 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
     if (snapshot == null || target == null || !snapshot.enabled) return;
     final state = RipploState();
     final initial = radioId(target);
-    final list = <Msg>[];
-    for (final n in snapshot.nodes.values) {
-      if (point(n) == null) continue;
-      list.add(
-        Msg(
-          state.map({
-            'id': radioId(n.id),
-            'from': n.label,
-            'ts': n.fixAt,
-            'text': n.geo,
-          }),
-        ),
-      );
-    }
+    final feed = _feed = ValueNotifier(snapshot);
+    List<Msg> positions(RadioSnapshot current) => [
+      for (final n in current.nodes.values)
+        if (ChatPoint.parse(n.geo) != null)
+          Msg(
+            state.map({
+              'id': radioId(n.id),
+              'from': n.label,
+              'ts': n.fixAt,
+              'text': n.geo,
+            }),
+          ),
+    ];
+    final age = js.now() - _originAt;
+    final start = age >= 0 && age < 15000 ? origin : null;
     try {
       await showGeneralDialog<void>(
         context: context,
         transitionDuration: Duration.zero,
         pageBuilder: (ctx, _, _) {
           compass = ctx;
-          return ChatRadar(
-            list,
-            state,
-            initial,
-            () => Navigator.pop(ctx),
-            initialOrigin: origin,
+          return ValueListenableBuilder<RadioSnapshot>(
+            valueListenable: feed,
+            builder: (_, current, _) => ChatRadar(
+              positions(current),
+              state,
+              initial,
+              () => Navigator.pop(ctx),
+              radio: true,
+              initialOrigin: start,
+            ),
           );
         },
       );
     } finally {
       compass = null;
+      _feed = null;
+      feed.dispose();
       state.dispose();
     }
   }
@@ -581,7 +595,7 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
                                   onTap: locating ? null : _gps,
                                 ),
                               ),
-                              if (n != null && point(n) != null) ...[
+                              if (n != null && radio?.enabled == true) ...[
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: RBtn(

@@ -1,13 +1,19 @@
 // Reactions use the ordinary durable, authenticated message queue. Pre-0.66.80
 // clients see an emoji reply. The reference omits quoted message content.
-const quickReactions = ['❤️', '👍', '👎', '😂', '😮', '😢'];
 const clearReaction = '✖️';
-bool validReaction(String symbol) => _allowed.contains(symbol);
-final _allowed = {
-  ...quickReactions,
-  clearReaction,
-  ...emojiSets.expand((row) => row),
-};
+final _palette = emojiSets.expand((row) => row).toSet();
+bool isPaletteEmoji(String? value) => _palette.contains(value);
+// The removal marker is a protocol value, never a choice in the UI.
+bool validReaction(String symbol) =>
+    symbol == clearReaction || isPaletteEmoji(symbol);
+final quickReactions = const [
+  '❤️',
+  '👍',
+  '👎',
+  '😂',
+  '😮',
+  '😢',
+].where(isPaletteEmoji).toList(growable: false);
 
 const emojiSets = [
   [

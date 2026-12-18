@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart' as c;
 import '../crypto/attachment_encryption.dart';
 import '../crypto/call_frame_encryption.dart';
 import '../data/app_database.dart';
+import '../data/bluetooth_references.dart';
 import '../crypto/contact_card_codec.dart';
 import '../crypto/database_vault.dart';
 import '../translations.dart';
@@ -516,6 +517,7 @@ abstract class _Base {
   late final Calls calls;
 
   Db? dbOrNull;
+  BluetoothReferences? bluetoothReferences;
   Db get db => dbOrNull!;
   late Me me;
   late Own own;
@@ -900,6 +902,7 @@ abstract class _Base {
     state.devCrypto = mesh.devCrypto;
     own = await mesh.signalInit();
     dbOrNull = await openDb(dbName, vault, mesh, raw: raw);
+    if (!vault.insecure) bluetoothReferences = BluetoothReferences(db);
     final settings = await db.get('kv', 'settings');
     if (settings is Map) {
       for (final e in settings.entries) {
@@ -1672,6 +1675,7 @@ abstract class _Base {
     final c = contactOf(id);
     state.contacts.remove(id);
     await db.del('contacts', id);
+    await bluetoothReferences?.forget(id);
     if (c != null && c.ik != null) {
       try {
         await mesh.signalForget(hex(tagOf(c)));

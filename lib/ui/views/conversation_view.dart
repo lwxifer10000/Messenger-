@@ -41,7 +41,8 @@ import '../../util/js_compat.dart' as js;
 import '../../util/coded_link_check.dart';
 import '../../util/image_compression.dart';
 
-import '../../core/reactions.dart' show quickReactions,clearReaction;
+import '../../core/reactions.dart' show quickReactions,clearReaction,isPaletteEmoji;
+import '../components/animated_symbol.dart';
 part 'message_actions.dart';
 
 const TextLeadingDistribution _even = TextLeadingDistribution.even;

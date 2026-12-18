@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
+import '../../data/bluetooth_references.dart';
 import '../../crypto/contact_card_codec.dart';
 import '../../translations.dart';
 import '../../services/app_lock.dart';
@@ -135,9 +136,11 @@ class PeopleView extends StatefulWidget {
     this.state,
     this.live = true,
     this.lock,
+    this.references,
     this.openChat,
   });
   final AppLock? lock;
+  final BluetoothReferences? references;
   final ValueChanged<String>? openChat;
 
   final RipploState? state;
@@ -362,6 +365,9 @@ class _PeopleViewState extends State<PeopleView> {
             modes,
             FindFriendView(
               state: s,
+              references: widget.live
+                  ? api.core.bluetoothReferences
+                  : widget.references,
               live: widget.live,
               lock: widget.lock,
               openChat: widget.openChat,

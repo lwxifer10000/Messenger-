@@ -88,7 +88,11 @@ class _EmojiMotionState extends State<EmojiMotion>
                           softWrap: false,
                           maxLines: 1,
                           textScaler: TextScaler.noScaling,
-                          style: TextStyle(fontSize: size * .68, height: 1.04),
+                          style: TextStyle(
+                            fontSize: size * .68,
+                            height: 1.04,
+                            fontFamilyFallback: const ['Noto Color Emoji'],
+                          ),
                         ),
                       ),
                     ),
@@ -104,8 +108,6 @@ class _EmojiMotionState extends State<EmojiMotion>
                   '🙌',
                   '✌️',
                   '🤞',
-                  '👍',
-                  '👎',
                   '💪',
                   '👌',
                 }.contains(s);
@@ -119,7 +121,6 @@ class _EmojiMotionState extends State<EmojiMotion>
                   '🥳',
                   '🌞',
                   '👏',
-                  '👍',
                 }.contains(s);
                 final jump = math.sin(p * math.pi);
                 final bounce = jump * jump;
@@ -158,6 +159,9 @@ class _Expression extends CustomPainter {
   final String s;
   final double p;
   static const drawn = {
+    '👍',
+    '👎',
+    '😮',
     '😀',
     '🤔',
     '🥳',
@@ -268,6 +272,61 @@ class _Expression extends CustomPainter {
       c.restore();
     }
 
+    if (s == '👍' || s == '👎') {
+      // Draw the same thumb, reversed around its centre for disapproval.
+      c.translate(50, 50);
+      if (s == '👎') c.rotate(math.pi);
+      c.translate(0, -4 * lift);
+      c.rotate(-.16 * wave);
+      c.translate(-50, -50);
+      final hand = Path()
+        ..moveTo(23, 45)
+        ..cubicTo(32, 45, 37, 37, 43, 29)
+        ..cubicTo(48, 23, 47, 11, 51, 10)
+        ..cubicTo(61, 7, 67, 19, 59, 38)
+        ..lineTo(79, 38)
+        ..cubicTo(92, 38, 92, 49, 85, 52)
+        ..cubicTo(92, 55, 90, 63, 83, 65)
+        ..cubicTo(89, 69, 86, 76, 80, 77)
+        ..cubicTo(84, 83, 80, 89, 72, 89)
+        ..lineTo(50, 89)
+        ..cubicTo(36, 89, 34, 84, 23, 84)
+        ..close();
+      c.drawPath(
+        hand,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xfffff590), Color(0xffffd239), Color(0xffff9a17)],
+          ).createShader(const Rect.fromLTWH(25, 15, 62, 70)),
+      );
+      for (final (x, y) in [(85.0, 52.0), (83.0, 65.0), (80.0, 77.0)]) {
+        curve(
+          x,
+          y,
+          x - 6,
+          y + 1,
+          x - 16,
+          y,
+          width: 3,
+          color: const Color(0xbbd57513),
+        );
+      }
+      curve(59, 38, 57, 45, 51, 50, width: 3, color: const Color(0x99db7e09));
+      curve(51, 16, 51, 27, 45, 32, width: 4, color: const Color(0xffffed8c));
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(10, 44, 17, 42),
+          const Radius.circular(6),
+        ),
+        fill(const Color(0xffffb925)),
+      );
+      curve(25, 48, 25, 66, 25, 82, width: 3, color: const Color(0xffed8b10));
+      if (s == '👍') sparkle(77, 20, lift * 9);
+      c.restore();
+      return;
+    }
     if (!drawn.contains(s) || s == '❤️' || s == '💕') {
       if (s == '❤️') heart(50, 53, 33 + 7 * lift, wave * .12);
       if (s == '💕') {
@@ -424,6 +483,12 @@ class _Expression extends CustomPainter {
       curve(22, 16, 24, 17, 26, 17, width: 7, color: blue);
       sparkle(33, -24, 8 + beat);
       sparkle(44, 4, 5 + wave);
+    } else if (s == '😮') {
+      oval(0, 15, 15 + lift * 3, 16 + lift * 8, ink);
+      oval(0, 20 + lift * 3, 9, 4, const Color(0xffbd5450));
+      for (final x in [-15.0, 15.0]) {
+        curve(x - 6, -20, x, -25 - 4 * lift, x + 6, -20, width: 3);
+      }
     } else if (shocked) {
       oval(0, 16, 15, 16 + 10 * lift, ink);
       for (final side in [-1.0, 1.0]) {

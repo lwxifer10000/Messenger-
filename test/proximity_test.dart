@@ -264,12 +264,16 @@ void main() {
       expect(find.text(t('btCalibrate')), findsNothing);
       await tester.tap(find.text(t('friendDistance', {'distance': '10 m'})));
       await tester.pumpAndSettle();
+      final adjust = find.text(t('btAdjust'));
+      await tester.ensureVisible(adjust);
+      await tester.tap(adjust);
+      await tester.pumpAndSettle();
       final btn = find.text(t('btCalibrate'));
       await tester.ensureVisible(btn);
       await tester.tap(btn);
       await tester.pumpAndSettle();
       expect(
-        find.text(t('btSampling', {'count': 0, 'total': 5})),
+        find.text(t('btSampling', {'count': 0, 'total': 5, 'metres': 2})),
         findsOneWidget,
       );
       expect(find.text(t('btCalibrating')), findsOneWidget);
@@ -285,7 +289,7 @@ void main() {
       );
       await tester.tap(find.text(t('friendDistance', {'distance': '10 m'})));
       await tester.pumpAndSettle();
-      expect(btn, findsOneWidget);
+      expect(adjust, findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -498,6 +502,77 @@ void main() {
     },
   );
 
+  for (final shared in [true, false]) {
+    testWidgets(
+      'Bluetooth GPS shortcut uses only that contact’s point · shared $shared',
+      (tester) async {
+        final sc = scene('chat-messages');
+        nearbyScene(sc);
+        sc.state.messages[kBobId] = sc.state.list<Msg>([
+          if (shared)
+            {
+              'id': 'peer',
+              'chatId': kBobId,
+              'from': kBobId,
+              'ts': sc.nowMs - 1000,
+              'text': 'geo:44.001,26',
+            },
+          {
+            'id': 'myPin',
+            'chatId': kBobId,
+            'from': 'me',
+            'ts': sc.nowMs,
+            'text': 'geo:43,25',
+          },
+        ]);
+        final calls = <String>[];
+        final platform = tester.binding.defaultBinaryMessenger;
+        platform.setMockMethodCallHandler(gps, (c) async {
+          calls.add(c.method);
+          if (c.method == 'current') return [44, 26, 5];
+          return true;
+        });
+        platform.setMockMethodCallHandler(
+          proximity,
+          (c) async => c.method != 'sample'
+              ? null
+              : {
+                  'one': {'rssi': -81, 'age': 150},
+                },
+        );
+        await pumpScreen(
+          tester,
+          peopleScreen(sc),
+          scene: sc,
+          theme: Brightness.dark,
+        );
+        await tester.tap(find.text('Radar'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.text(t('friendDistance', {'distance': '10 m'})).last,
+        );
+        await tester.pumpAndSettle();
+        expect(calls, isNot(contains('current')));
+        final button = find.text(t('gpsBearing'));
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        final dial = tester.widget<FriendDial>(find.byType(FriendDial));
+        expect(dial.selected, shared ? kBobId : null);
+        expect(calls.where((c) => c == 'current'), hasLength(shared ? 1 : 0));
+        if (shared) {
+          expect(
+            dial.pins.firstWhere((p) => p.id == kBobId).bearing.meters,
+            closeTo(111, 1),
+          );
+        } else {
+          expect(find.text(t('friendNeedPoint')), findsOneWidget);
+        }
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets(
     'Bluetooth selection follows the person after signal loss and a node change',
     (tester) async {
@@ -694,8 +769,15 @@ void main() {
       await tester.longPress(faces.last);
       await tester.pumpAndSettle();
       expect(find.text(t('msgReply')), findsOneWidget);
-      expect(faces, findsNWidgets(3));
-      expect(tester.getSize(faces.last), const Size.square(52));
+      final bubbles = find.byWidgetPredicate(
+        (w) => w is EmojiMotion && !w.picker,
+      );
+      expect(bubbles, findsNWidgets(3));
+      expect(tester.getSize(bubbles.last), const Size.square(52));
+      expect(
+        find.byWidgetPredicate((w) => w is EmojiMotion && w.picker),
+        findsNWidgets(6),
+      );
       expect(tester.takeException(), isNull);
     },
   );

@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
+import '../../util/js_compat.dart' as js;
+import 'radio_metrics.dart' show radioDate;
 import 'friend_dial.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
@@ -32,6 +35,7 @@ class ChatRadar extends StatefulWidget {
     this.initial,
     this.close, {
     this.initialOrigin,
+    this.radio = false,
     super.key,
   });
   final List<Msg> messages;
@@ -39,6 +43,7 @@ class ChatRadar extends StatefulWidget {
   final String initial;
   final VoidCallback close;
   final ChatPoint? initialOrigin;
+  final bool radio;
   @override
   State<ChatRadar> createState() => _ChatRadarState();
 }
@@ -47,7 +52,28 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
   final _gps = GpsRequest();
   final _heading = LocalCompass();
   ChatPoint? origin;
-  bool waiting = false;
+  Timer? _refresh, _expire;
+  void _cancelTimers() {
+    _refresh?.cancel();
+    _expire?.cancel();
+  }
+
+  // Refresh only an explicitly requested local fix while the radio dial
+  // is open. Do not retain a stale bearing if the next fix takes too long.
+  void _follow() {
+    _cancelTimers();
+    if (!widget.radio || origin == null) return;
+    _refresh = Timer(const Duration(seconds: 5), () => _fix(refresh: true));
+    _expire = Timer(const Duration(seconds: 15), () {
+      setState(() {
+        origin = null;
+        waiting = true;
+      });
+      _heading.start();
+    });
+  }
+
+  bool waiting = false, _reading = false;
   String? error;
   String? selected;
   @override
@@ -56,7 +82,8 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     selected = widget.initial;
     origin = widget.initialOrigin;
-    if (origin != null) _heading.start(origin);
+    if (origin != null || widget.radio) _heading.start(origin);
+    _follow();
   }
 
   @override
@@ -64,41 +91,55 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      _cancelTimers();
       _gps.cancel();
+      _reading = false;
       _heading.stop();
       setState(() {
         waiting = false;
         origin = null;
       });
+    } else if (state == AppLifecycleState.resumed &&
+        widget.radio &&
+        !_heading.active) {
+      _heading.start();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _cancelTimers();
     _gps.cancel();
     _heading.dispose();
     super.dispose();
   }
 
-  Future<void> _fix() async {
-    if (waiting) return;
-    setState(() {
-      waiting = true;
-      error = null;
-    });
+  Future<void> _fix({bool refresh = false}) async {
+    if (_reading) return;
+    _reading = true;
+    _refresh?.cancel();
+    if (!refresh) {
+      setState(() {
+        waiting = true;
+        error = null;
+      });
+    }
     final fix = await _gps.read();
     if (!mounted || fix == null) return;
+    _reading = false;
+    final hadFix = origin != null;
     setState(() {
       waiting = false;
       origin = fix.point;
       error = origin == null ? fix.error : null;
     });
-    if (origin == null) {
+    if (origin == null && !widget.radio) {
       _heading.stop();
-    } else {
+    } else if (!hadFix || origin == null || !refresh) {
       _heading.start(origin);
     }
+    _follow();
   }
 
   @override
@@ -132,21 +173,56 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
     final radius = distances.fold<double>(100, math.max);
     final c = context.rc;
     final uncertainty = math.max(1.0, from?.accuracy?.toDouble() ?? 1);
+    final title = t(widget.radio ? 'radioBearing' : 'radar');
+    final age = js.now() - (target?.msg.ts ?? 0);
+    final stale =
+        target != null && (target.msg.ts <= 0 || age < 0 || age > 7200000);
     return RSheet(
-      label: t('radar'),
+      label: title,
       onDismiss: widget.close,
       children: [
-        RSheetTitle(t('radar')),
+        RSheetTitle(title),
         RSheetText(t('pointDisclaimer')),
-        if (entries.isEmpty) RSheetText(t('noPoints')),
+        if (widget.radio && target != null) ...[
+          Text(
+            t('radioSample', {'time': radioDate(target.msg.ts)}),
+            style: rs(context, RipploText.sub, stale ? c.warn : c.text2),
+          ),
+          if (stale)
+            Text(t('atlasOld'), style: rs(context, RipploText.sub, c.warn)),
+        ],
+        if (widget.radio &&
+            selected != null &&
+            (from == null || target == null)) ...[
+          if (target == null) RSheetText(t('atlasNoPoint')),
+          FriendDial(
+            radar: false,
+            compact: true,
+            magnetic: from == null,
+            heading: _heading,
+            pins: const [],
+            selected: null,
+            uncertainty: uncertainty,
+            me: '',
+            myPhoto: null,
+            onPin: (_) {},
+          ),
+          if (from == null) TurnHint(_heading, null),
+          ValueListenableBuilder<double?>(
+            valueListenable: _heading,
+            builder: (_, v, _) =>
+                RSheetText(t(v == null ? 'northFixed' : 'holdFlat')),
+          ),
+        ],
+        if (entries.isEmpty && !widget.radio) RSheetText(t('noPoints')),
         if (entries.isNotEmpty) ...[
           RSeg<bool>(
             options: [(false, 'Radar'), (true, t('compass'))],
-            value: target != null,
+            value: selected != null,
             onChanged: (v) =>
                 setState(() => selected = v ? entries.first.msg.id : null),
           ),
-          if (from != null) ...[
+          if (from != null && (selected == null || target != null)) ...[
             FriendDial(
               radar: fix == null,
               compact: true,
@@ -174,6 +250,8 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
                 style: rs(context, RipploText.rowLabel, c.accent),
               ),
             ),
+            if (fix != null && fix.meters > uncertainty)
+              TurnHint(_heading, fix.degrees),
             if (fix != null)
               ValueListenableBuilder<double?>(
                 valueListenable: _heading,
@@ -203,11 +281,7 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
                     children: [
                       RListName(e.name),
                       Text(
-                        e.msg.ts <= 0
-                            ? t('unknownTime')
-                            : DateTime.fromMillisecondsSinceEpoch(
-                                e.msg.ts,
-                              ).toLocal().toString().substring(0, 16),
+                        radioDate(e.msg.ts),
                         style: rs(context, RipploText.sub, c.text2),
                       ),
                     ],

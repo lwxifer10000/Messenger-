@@ -12,7 +12,36 @@ Offset _polar(double degrees, double radius) =>
 
 /// Unwrap north so 359° to 1° travels two degrees.
 double nextHeading(double current, double target) =>
-    current + (target - current + 540) % 360 - 180;
+    current + relativeTurn(current, target);
+
+double relativeTurn(double heading, double bearing) =>
+    (bearing - heading + 180) % 360 - 180;
+
+/// Show a turn only for a trusted heading and a resolvable destination.
+/// A Bluetooth or radio signal alone cannot determine a bearing.
+class TurnHint extends StatelessWidget {
+  const TurnHint(this.heading, this.bearing, {super.key});
+  final ValueNotifier<double?> heading;
+  final double? bearing;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double?>(
+    valueListenable: heading,
+    builder: (context, h, _) {
+      if (h == null) return const SizedBox.shrink();
+      final turn = bearing == null ? null : relativeTurn(h, bearing!).round();
+      final label = turn == null
+          ? '${h.round() % 360}° · ${t("needleNorth")}'
+          : turn.abs() <= 5
+          ? t('needleAhead')
+          : t(turn < 0 ? 'needleLeft' : 'needleRight', {'angle': turn.abs()});
+      return Text(
+        label,
+        textAlign: TextAlign.center,
+        style: rs(context, RipploText.rowLabel, context.rc.actionText),
+      );
+    },
+  );
+}
 
 /// Distances in radar mode share one scale. In compass mode the selected
 /// avatar sits on the rim, regardless of distance.
@@ -154,9 +183,8 @@ class _FriendDialState extends State<FriendDial>
                                   c,
                                   north,
                                   radar,
-                                  widget.magnetic && heading != null
-                                      ? 0
-                                      : arrow,
+                                  heading != null,
+                                  widget.magnetic ? null : arrow,
                                   ring,
                                   _sweep,
                                   locale.value == 'ro',
@@ -237,6 +265,7 @@ class _Face extends CustomPainter {
     this.c,
     this.heading,
     this.radar,
+    this.oriented,
     this.bearing,
     this.ring,
     this.sweep,
@@ -244,7 +273,7 @@ class _Face extends CustomPainter {
   ) : super(repaint: sweep);
   final RipploColors c;
   final double heading, ring;
-  final bool radar, ro;
+  final bool radar, ro, oriented;
   final double? bearing;
   final Animation<double> sweep;
   @override
@@ -341,27 +370,55 @@ class _Face extends CustomPainter {
       }
     }
     if (radar) return;
-    if (bearing != null) {
-      canvas.save();
-      canvas.rotate((bearing! - heading) * math.pi / 180);
-      final diamond = Path()
-        ..moveTo(0, -r * .61)
-        ..lineTo(r * .125, 0)
-        ..lineTo(-r * .125, 0)
-        ..close();
-      canvas.drawShadow(diamond, const Color(0x70000000), 5, false);
-      canvas.drawPath(diamond, Paint()..color = c.action);
-      canvas.drawPath(
-        Path()
-          ..moveTo(0, 0)
-          ..lineTo(r * .125, 0)
-          ..lineTo(0, -r * .61)
-          ..close(),
-        Paint()..color = const Color(0x24000000),
-      );
-      canvas.rotate(math.pi);
-      canvas.drawPath(diamond, Paint()..color = c.text2.withValues(alpha: .44));
-      canvas.restore();
+    // The white index stays fixed to the top of the handset. The red
+    // needle follows north, independently of the selected destination.
+    canvas.drawPath(
+      Path()
+        ..moveTo(-.04 * r, -.99 * r)
+        ..lineTo(.04 * r, -.99 * r)
+        ..lineTo(0, -.92 * r)
+        ..close(),
+      Paint()..color = c.text,
+    );
+    if (oriented) {
+      void needle(
+        double degrees,
+        double length,
+        double width,
+        Color color, {
+        bool tail = false,
+      }) {
+        canvas.save();
+        canvas.rotate(relativeTurn(heading, degrees) * math.pi / 180);
+        final diamond = Path()
+          ..moveTo(0, -r * length)
+          ..lineTo(r * width, 0)
+          ..lineTo(-r * width, 0)
+          ..close();
+        canvas.drawShadow(diamond, const Color(0x70000000), 4, false);
+        canvas.drawPath(diamond, Paint()..color = color);
+        canvas.drawPath(
+          Path()
+            ..moveTo(0, 0)
+            ..lineTo(r * width, 0)
+            ..lineTo(0, -r * length)
+            ..close(),
+          Paint()..color = const Color(0x30000000),
+        );
+        if (tail) {
+          canvas.rotate(math.pi);
+          canvas.drawPath(
+            diamond,
+            Paint()..color = c.text2.withValues(alpha: .52),
+          );
+        }
+        canvas.restore();
+      }
+
+      needle(0, .70, bearing == null ? .105 : .048, c.danger, tail: true);
+      if (bearing != null) {
+        needle(bearing!, .55, .108, c.action);
+      }
     }
     canvas.drawCircle(
       Offset.zero,
@@ -379,6 +436,7 @@ class _Face extends CustomPainter {
   bool shouldRepaint(_Face old) =>
       c != old.c ||
       heading != old.heading ||
+      oriented != old.oriented ||
       bearing != old.bearing ||
       ring != old.ring ||
       radar != old.radar ||

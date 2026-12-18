@@ -838,6 +838,12 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         return out
     }
 
+    @Synchronized
+    fun rangingPeer(node: String): android.net.wifi.aware.PeerHandle? {
+        if (!running || !hasLink(node, "wifi-aware")) return null
+        return transports.filterIsInstance<WifiAwareTransport>().firstOrNull()?.rangingPeer(node)
+    }
+
     fun bluetoothPeers(visible: Set<String>): Map<String, android.bluetooth.BluetoothDevice> {
         val links = synchronized(lock) {
             visible.mapNotNull { node ->

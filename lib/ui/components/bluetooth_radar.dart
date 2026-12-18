@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_state.dart';
+import '../../data/bluetooth_references.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
 import 'friend_dial.dart';
@@ -39,8 +40,28 @@ Map<String, NearbyPeer> visibleBluetoothPeers(RipploState state) {
   return peers;
 }
 
-/// Indoor log-distance estimate. A calibration belongs to one active
-/// peer and lasts only until that peer's measurements are cleared.
+/// A signed contact card and a saved contact must agree before we use
+/// Wi-Fi RTT or remember a reference. Unpaired peers are session-only.
+ReferenceKey? referenceKey(RipploState state, String node, String id) {
+  final profile = state.profile?.ripploId;
+  final contact = state.contact(id);
+  if (state.insecureStorage ||
+      profile == null ||
+      profile.isEmpty ||
+      contact == null ||
+      contact.request != null ||
+      contact.conflict ||
+      contact.ik == null ||
+      contact.ik!.isEmpty) {
+    return null;
+  }
+  final card = state.neighbors
+      .where((n) => n.node == node)
+      .firstOrNull?['card'];
+  if (card is! Map || card['id'] != id || card['ik'] != contact.ik) return null;
+  return (profile: profile, peer: id, addedAt: contact.addedAt);
+}
+
 class SignalRange {
   SignalRange({this.onExpire, int Function()? nowMs})
     : _now = nowMs ?? _elapsed;
@@ -53,7 +74,42 @@ class SignalRange {
   Timer? _expiry;
   final _samples = <({int db, int time})>[];
   final _calibration = <int>[];
-  int? _lastSample, _started, _reference;
+  int? _lastSample, _started;
+  final _anchors = <({int power, int time})>[];
+  SignalReference? _reference;
+  SignalReference? get reference => _reference;
+  bool get automatic => _reference?.automatic ?? false;
+  bool get needsReference => !calibrated && !calibrating && !_unstable;
+  int _distance = 1;
+  int get distance => _distance;
+
+  void restore(SignalReference ref) {
+    if (!needsReference || ref.dbm < -90 || ref.dbm > -25) return;
+    _anchors.clear();
+    _reference = ref;
+  }
+
+  // Rearrange the log-distance model using a measured *independent*
+  // distance. Stable RSSI on its own cannot establish the one-metre power.
+  static int _power(int db, double metres) =>
+      (db + 22 * math.log(metres) / math.ln10).round();
+
+  void _assist(int db, int time, int mm) {
+    if (!needsReference || mm < 1500 || mm > 15000) return;
+    final power = _power(db, mm / 1000);
+    if (power < -90 || power > -25) return;
+    _anchors.removeWhere((a) => time - a.time > 30000);
+    // The native client pairs at most one RTT burst to each distinct RSSI serial.
+    _anchors.add((power: power, time: time));
+    if (_anchors.length < 3) return;
+    final sorted = _anchors.map((a) => a.power).toList()..sort();
+    if (sorted.last - sorted.first <= 5) {
+      restore((dbm: sorted[1], automatic: true));
+    } else {
+      _anchors.removeAt(0);
+    }
+  }
+
   bool _unstable = false;
   bool get unstable => _unstable;
   bool get calibrating => _started != null;
@@ -81,17 +137,20 @@ class SignalRange {
     final db = level;
     return db == null || calibrating
         ? null
-        : math.pow(10, ((_reference ?? -59) - db) / 22).toDouble();
+        : math.pow(10, ((_reference?.dbm ?? -59) - db) / 22).toDouble();
   }
 
-  void beginCalibration() {
-    if (level == null) return;
+  void beginCalibration([int metres = 1]) {
+    if (level == null || !const [1, 2, 3, 5].contains(metres)) return;
     resetCalibration();
+    _distance = metres;
     _started = _now();
   }
 
   void resetCalibration() {
-    _started = _reference = null;
+    _started = null;
+    _reference = null;
+    _anchors.clear();
     _unstable = false;
     _calibration.clear();
   }
@@ -106,13 +165,14 @@ class SignalRange {
     // Tolerate one outlier. Do not fit a distance model to a moving
     // pair of devices, a very faint signal or an implausibly strong one.
     final stable = _calibration.where((v) => (v - median).abs() <= 4).length;
-    _unstable = stable < 4 || median < -90 || median > -25;
-    if (!_unstable) _reference = median;
+    final power = _power(median, _distance.toDouble());
+    _unstable = stable < 4 || power < -90 || power > -25;
+    if (!_unstable) _reference = (dbm: power, automatic: false);
     _started = null;
     _calibration.clear();
   }
 
-  void add(Object? sample, {int transitMs = 0}) {
+  void add(Object? sample, {int transitMs = 0, bool allowRtt = false}) {
     if (sample is! Map || sample['age'] is! int || sample['rssi'] is! int) {
       clear();
       return;
@@ -130,6 +190,12 @@ class SignalRange {
     _samples.removeWhere((s) => now - s.time >= _maxAge);
     _samples.add((db: db, time: now - age));
     if (_samples.length > 5) _samples.removeAt(0);
+    if (allowRtt &&
+        serial is int &&
+        sample['distanceMm'] is int &&
+        age <= 2300) {
+      _assist(db, now - age, sample['distanceMm'] as int);
+    }
     _collect(db, now - age);
     if (onExpire != null) {
       _expiry?.cancel();
@@ -156,6 +222,11 @@ class SignalRange {
   }
 }
 
+class _ReferenceSlot {
+  SignalReference? value;
+  bool loading = false, saved = false, error = false, reset = false;
+}
+
 class BluetoothRadar extends StatefulWidget {
   const BluetoothRadar({
     super.key,
@@ -163,10 +234,14 @@ class BluetoothRadar extends StatefulWidget {
     required this.radar,
     required this.active,
     required this.showCompass,
+    this.directions,
+    this.references,
   });
   final RipploState state;
+  final BluetoothReferences? references;
   final bool radar, active;
   final VoidCallback showCompass;
+  final Widget? Function(String id)? directions;
   @override
   State<BluetoothRadar> createState() => _BluetoothRadarState();
 }
@@ -177,6 +252,9 @@ class _BluetoothRadarState extends State<BluetoothRadar>
   final _heading = LocalCompass();
   final _ranges = <String, SignalRange>{};
   final _identities = <String, String>{};
+  final _keys = <String, ReferenceKey>{};
+  final _slots = <ReferenceKey, _ReferenceSlot>{};
+  int? _manualDistance;
   Timer? _timer;
   // Node IDs can change on reconnect. An explicit selection belongs to
   // a person; never silently replace them with a different nearby user.
@@ -248,6 +326,9 @@ class _BluetoothRadarState extends State<BluetoothRadar>
     }
     _ranges.clear();
     _identities.clear();
+    _keys.clear();
+    _slots.clear();
+    _manualDistance = null;
   }
 
   void _stopSampling() {
@@ -264,6 +345,54 @@ class _BluetoothRadarState extends State<BluetoothRadar>
     super.dispose();
   }
 
+  Future<void> _load(ReferenceKey key, _ReferenceSlot slot) async {
+    final store = widget.references;
+    if (store == null) return;
+    slot.loading = true;
+    try {
+      final ref = await store.load(key);
+      if (!mounted || _slots[key] != slot || slot.reset || slot.value != null) {
+        return;
+      }
+      slot.value = ref;
+      slot.saved = ref != null;
+      if (ref != null) {
+        for (final e in _keys.entries) {
+          if (e.value == key) _ranges[e.key]?.restore(ref);
+        }
+      }
+    } catch (_) {
+      slot.error = true;
+    } finally {
+      slot.loading = false;
+      if (mounted && _slots[key] == slot) setState(() {});
+    }
+  }
+
+  Future<void> _save(
+    ReferenceKey key,
+    _ReferenceSlot slot,
+    SignalReference? ref,
+  ) async {
+    slot.value = ref;
+    slot.saved = false;
+    slot.error = false;
+    slot.reset = ref == null;
+    final store = widget.references;
+    if (store == null) return;
+    try {
+      if (ref == null) {
+        await store.forget(key.peer);
+      } else {
+        await store.save(key, ref);
+      }
+      if (slot.value == ref) slot.saved = ref != null;
+    } catch (_) {
+      if (slot.value == ref) slot.error = true;
+    }
+    if (mounted && _slots[key] == slot) setState(() {});
+  }
+
   Future<void> _poll(int token) async {
     final peers = visibleBluetoothPeers(widget.state);
     Map<Object?, Object?> data = const {};
@@ -277,6 +406,24 @@ class _BluetoothRadarState extends State<BluetoothRadar>
       _timer = Timer(const Duration(milliseconds: 1800), () => _poll(token));
       return;
     }
+    final keys = <String, ReferenceKey>{
+      for (final e in peers.entries)
+        e.key: ?referenceKey(widget.state, e.key, e.value.id),
+    };
+    _slots.removeWhere((key, _) => !keys.containsValue(key));
+    for (final key in keys.values) {
+      if (_slots.containsKey(key)) continue;
+      final slot = _slots[key] = _ReferenceSlot();
+      unawaited(_load(key, slot));
+    }
+    final assist = [
+      for (final e in keys.entries)
+        if (!_slots[e.value]!.loading &&
+            !_slots[e.value]!.reset &&
+            _slots[e.value]!.value == null &&
+            (_ranges[e.key]?.needsReference ?? true))
+          e.key,
+    ];
     _requested = true;
     // Own the timeout so leaving this page also cancels the retry.
     _timer = Timer(const Duration(seconds: 3), () {
@@ -293,6 +440,7 @@ class _BluetoothRadarState extends State<BluetoothRadar>
     try {
       data =
           await _channel.invokeMapMethod<Object?, Object?>('sample', {
+            if (assist.isNotEmpty) 'calibrate': assist,
             'nodes': [
               for (final e in peers.entries)
                 if (e.value.id == _selectedId) e.key,
@@ -315,15 +463,19 @@ class _BluetoothRadarState extends State<BluetoothRadar>
       bool eligible(String node) =>
           data.containsKey(node) &&
           peers.containsKey(node) &&
-          peers[node]!.id == current[node]?.id;
+          peers[node]!.id == current[node]?.id &&
+          keys[node] == referenceKey(widget.state, node, peers[node]!.id);
       _ranges.removeWhere((node, range) {
-        if (eligible(node) && _identities[node] == peers[node]!.id) {
+        if (eligible(node) &&
+            _identities[node] == peers[node]!.id &&
+            _keys[node] == keys[node]) {
           return false;
         }
         range.clear();
         return true;
       });
       _identities.clear();
+      _keys.clear();
       for (final entry in peers.entries) {
         if (!eligible(entry.key)) continue;
         _identities[entry.key] = entry.value.id;
@@ -332,7 +484,26 @@ class _BluetoothRadarState extends State<BluetoothRadar>
             if (mounted && widget.active) setState(() {});
           },
         );
-        range.add(data[entry.key], transitMs: elapsed.elapsedMilliseconds);
+        final key = keys[entry.key];
+        if (key != null) _keys[entry.key] = key;
+        final slot = _slots[key];
+        if (slot?.value case final ref?) range.restore(ref);
+        final previous = range.reference;
+        range.add(
+          data[entry.key],
+          transitMs: elapsed.elapsedMilliseconds,
+          allowRtt:
+              assist.contains(entry.key) &&
+              slot?.reset == false &&
+              !(entry.value.id == _selectedId && _manualDistance != null),
+        );
+        final reference = range.reference;
+        if (reference != null &&
+            previous != reference &&
+            slot != null &&
+            key != null) {
+          unawaited(_save(key, slot, reference));
+        }
       }
     });
     // Allow the native client at least one second between RSSI requests.
@@ -344,13 +515,31 @@ class _BluetoothRadarState extends State<BluetoothRadar>
     for (final range in _ranges.values) {
       if (range.calibrating) range.resetCalibration();
     }
-    setState(() => _selectedId = id);
+    setState(() {
+      _selectedId = id;
+      _manualDistance = null;
+    });
   }
 
-  Widget _calibration(SignalRange range) {
+  Widget _calibration(SignalRange range, ReferenceKey? key) {
     final c = context.rc;
+    final slot = _slots[key];
     final active = range.calibrating;
     final done = range.calibrated;
+    final setting = _manualDistance != null && !active && !done;
+    final text = active
+        ? t('btSampling', {
+            'count': range.progress,
+            'total': SignalRange.calibrationSize,
+            'metres': range.distance,
+          })
+        : done
+        ? t(range.automatic ? 'btAutomatic' : 'btCalibrated')
+        : setting
+        ? t('btPosition')
+        : range.unstable
+        ? t('btUnstable')
+        : t('btDefault');
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
       decoration: BoxDecoration(
@@ -361,18 +550,7 @@ class _BluetoothRadarState extends State<BluetoothRadar>
       child: Column(
         children: [
           Text(
-            active
-                ? t('btSampling', {
-                    'count': range.progress,
-                    'total': SignalRange.calibrationSize,
-                  })
-                : t(
-                    done
-                        ? 'btCalibrated'
-                        : range.unstable
-                        ? 'btUnstable'
-                        : 'btPosition',
-                  ),
+            text,
             textAlign: TextAlign.center,
             style: rs(
               context,
@@ -380,7 +558,27 @@ class _BluetoothRadarState extends State<BluetoothRadar>
               range.unstable ? c.warn : c.text,
             ),
           ),
+          if (slot?.error == true || done)
+            Text(
+              t(
+                slot?.error == true
+                    ? 'btStoreError'
+                    : slot?.saved == true
+                    ? 'btStored'
+                    : 'btSession',
+              ),
+              textAlign: TextAlign.center,
+              style: rs(context, RipploText.sub, c.text2),
+            ),
           const SizedBox(height: 6),
+          if (setting) ...[
+            RSeg<int>(
+              options: const [(1, '1 m'), (2, '2 m'), (3, '3 m'), (5, '5 m')],
+              value: _manualDistance!,
+              onChanged: (v) => setState(() => _manualDistance = v),
+            ),
+            const SizedBox(height: 6),
+          ],
           if (active) ...[
             Row(
               children: [
@@ -401,18 +599,39 @@ class _BluetoothRadarState extends State<BluetoothRadar>
           ],
           RBtn(
             sm: true,
-            kind: active || done ? RBtnKind.ghost : RBtnKind.primary,
+            kind: setting ? RBtnKind.primary : RBtnKind.ghost,
             text: t(
               active
                   ? 'cancel'
                   : done
                   ? 'btReset'
-                  : 'btCalibrate',
+                  : setting
+                  ? 'btCalibrate'
+                  : 'btAdjust',
             ),
-            onTap: () => setState(
-              active || done ? range.resetCalibration : range.beginCalibration,
-            ),
+            onTap: slot?.loading == true
+                ? null
+                : () => setState(() {
+                    if (done || active) {
+                      range.resetCalibration();
+                      if (done && key != null && slot != null) {
+                        unawaited(_save(key, slot, null));
+                      }
+                    } else if (setting) {
+                      range.beginCalibration(_manualDistance!);
+                      _manualDistance = null;
+                    } else {
+                      _manualDistance = 2;
+                    }
+                  }),
           ),
+          if (setting)
+            RBtn(
+              sm: true,
+              kind: RBtnKind.ghost,
+              text: t('cancel'),
+              onTap: () => setState(() => _manualDistance = null),
+            ),
         ],
       ),
     );
@@ -521,9 +740,11 @@ class _BluetoothRadarState extends State<BluetoothRadar>
               style: rs(context, RipploText.sub, c.text2),
             ),
           ),
+        if (selected && _manualDistance == null && range?.calibrating != true)
+          ?widget.directions?.call(_selectedId!),
         if (selected && range != null && range.level != null) ...[
           const SizedBox(height: 10),
-          _calibration(range),
+          _calibration(range, _keys[node]),
         ],
         if (nodes.isNotEmpty) ...[
           const SizedBox(height: 16),

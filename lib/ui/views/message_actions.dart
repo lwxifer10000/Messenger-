@@ -105,10 +105,17 @@ extension _MessageActions on ChatViewState {
     ),
   );
 
+  // Scale the same animated artwork as the composer. The outer button
+  // owns the gesture, including deselecting a previous reaction.
+  Widget _reactionIcon(String symbol, double size) => SizedBox.square(
+    dimension: size,
+    child: FittedBox(child: EmojiMotion(symbol, picker: true)),
+  );
+
   Widget _reactionBar(Msg m, Map<String, Msg> items, RipploColors c) {
     final counts = <String, int>{};
     for (final entry in items.values) {
-      if (entry.text != null && entry.text != clearReaction) {
+      if (isPaletteEmoji(entry.text)) {
         counts.update(entry.text!, (n) => n + 1, ifAbsent: () => 1);
       }
     }
@@ -134,11 +141,25 @@ extension _MessageActions on ChatViewState {
           children: [
             if (counts.isNotEmpty)
               Flexible(
-                child: Text(
-                  counts.entries
-                      .map((e) => e.value == 1 ? e.key : '${e.key} ${e.value}')
-                      .join('  '),
-                  style: rs(context, RipploText.rowHint),
+                child: Wrap(
+                  spacing: 4,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final e in counts.entries)
+                      Row(
+                        key: ValueKey(e.key),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _reactionIcon(e.key, 24),
+                          if (e.value > 1)
+                            Text(
+                              '${e.value}',
+                              style: rs(context, RipploText.rowHint),
+                            ),
+                        ],
+                      ),
+                  ],
                 ),
               ),
             if (pending) ...[
@@ -488,6 +509,7 @@ extension _MessageActions on ChatViewState {
                             for (final symbol in [...quickReactions, '…'])
                               Expanded(
                                 child: Pressable(
+                                  selected: symbol == emoji,
                                   label: symbol == '…'
                                       ? t('msgReactions')
                                       : symbol,
@@ -505,21 +527,16 @@ extension _MessageActions on ChatViewState {
                                           ? c.surface2
                                           : null,
                                     ),
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        symbol,
-                                        style: rs(
-                                          context,
-                                          const TextStyle(
-                                            fontFamilyFallback: [
-                                              'Noto Color Emoji',
-                                            ],
-                                            fontSize: 26,
-                                            height: 1.2,
-                                          ),
-                                        ),
-                                      ),
+                                    child: ExcludeSemantics(
+                                      child: symbol == '…'
+                                          ? Text(
+                                              '•••',
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                color: c.text2,
+                                              ),
+                                            )
+                                          : _reactionIcon(symbol, 38),
                                     ),
                                   ),
                                 ),
@@ -629,19 +646,20 @@ extension _MessageActions on ChatViewState {
 
   Widget _detailSheet() {
     final m = _actionMessage!;
+    if (tool == 'reactionPicker') {
+      return EmojiSheet.reactions(
+        (symbol) => fire(_react(m, symbol)),
+        _closeActions,
+        selected: _reactions[m.id]?['me']?.text,
+      );
+    }
     final groups =
         _reactions[m.id]?.values
-            .where((v) => v.text != clearReaction)
+            .where((v) => isPaletteEmoji(v.text))
             .toList() ??
         [];
     final info = tool == 'messageInfo';
-    final title = t(
-      info
-          ? 'msgInfo'
-          : tool == 'reactionPicker'
-          ? 'msgReactions'
-          : 'delete',
-    );
+    final title = t(info ? 'msgInfo' : 'delete');
     return RSheet(
       label: title,
       onDismiss: _closeActions,
@@ -673,43 +691,13 @@ extension _MessageActions on ChatViewState {
                 for (final v in groups)
                   RRow(
                     children: [
-                      Text(v.text!),
+                      _reactionIcon(v.text!, 32),
                       Expanded(child: RLabel(authorOf(v))),
                     ],
                   ),
               ],
             ),
-        ] else if (tool == 'reactionPicker')
-          Wrap(
-            alignment: WrapAlignment.center,
-            children: [
-              for (final symbol in {
-                ...quickReactions,
-                ...emojiSets.expand((row) => row),
-              }..remove(clearReaction))
-                Pressable(
-                  label: symbol,
-                  onTap: () => fire(_react(m, symbol)),
-                  builder: (_, pressed) => Container(
-                    color: pressed ? context.rc.surface2 : null,
-                    width: 48,
-                    height: 48,
-                    alignment: Alignment.center,
-                    child: Text(
-                      symbol,
-                      style: rs(
-                        context,
-                        const TextStyle(
-                          fontSize: 26,
-                          fontFamilyFallback: ['Noto Color Emoji'],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          )
-        else
+        ] else
           RCard(
             children: [
               REntry(

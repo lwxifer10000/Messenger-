@@ -403,7 +403,8 @@ void main() {
         return null;
       });
       await tap(tester, t('radar'));
-      expect(calls, isEmpty);
+      expect(calls, ['startCompass']);
+      expect(find.text(t('radioBearing')), findsOneWidget);
       await tap(tester, t('localFix'));
       expect(find.text('111 m'), findsOneWidget);
       expect(radio.points, isEmpty);
@@ -417,7 +418,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ChatRadar), findsNothing);
       expect(find.byType(RadioChat), findsOneWidget);
-      expect(calls, ['current', 'startCompass', 'stopCompass']);
+      expect(calls, ['startCompass', 'current', 'startCompass', 'stopCompass']);
     },
   );
 

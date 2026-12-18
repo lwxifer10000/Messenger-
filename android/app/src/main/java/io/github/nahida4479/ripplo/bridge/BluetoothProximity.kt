@@ -26,6 +26,7 @@ internal class BluetoothProximity(
     private val channel = MethodChannel(messenger, "messenger/proximity")
     private val main = Handler(Looper.getMainLooper())
     private val probes = mutableMapOf<String, Probe>()
+    private val ranging = PeerRanging(context, engine)
     private var sequence = 0
     private val expire = Runnable { stop() }
 
@@ -41,7 +42,8 @@ internal class BluetoothProximity(
                     } else try {
                         if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
                             PackageManager.PERMISSION_GRANTED) throw SecurityException()
-                        result.success(sample(nodes))
+                        val calibrate = call.argument<List<String>>("calibrate").orEmpty().filter { it in nodes }
+                        result.success(sample(nodes, calibrate))
                     } catch (_: SecurityException) {
                         stop()
                         result.error("permission", null, null)
@@ -55,7 +57,7 @@ internal class BluetoothProximity(
         }
     }
 
-    private fun sample(nodes: Set<String>): Map<String, Map<String, Int>> {
+    private fun sample(nodes: Set<String>, calibrate: List<String>): Map<String, Map<String, Int>> {
         main.removeCallbacks(expire)
         main.postDelayed(expire, 5500)
         val now = SystemClock.elapsedRealtime()
@@ -74,7 +76,7 @@ internal class BluetoothProximity(
             manager.getConnectionState(peers.getValue(priority), BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED) {
             peers.keys.lastOrNull { it in probes }?.let { probes.remove(it)?.close() }
         }
-        return peers.mapValues { (id, device) ->
+        val samples = peers.mapValues { (id, device) ->
             // Android only exposes readRemoteRssi on a GATT client. Attach
             // a read-only client to the existing LE connection, independently
             // of chat writes, even when Messenger acts as the GATT server.
@@ -84,8 +86,18 @@ internal class BluetoothProximity(
                 probes[id] = p
                 p.open()
             }
-            probes[id]?.poll(now) ?: emptyMap()
+            probes[id]?.poll(now, id in calibrate) ?: emptyMap()
         }
+        val eligible = calibrate.mapNotNull { id ->
+            probes[id]?.takeIf { it.ready() && peers[id] == it.device }?.let { id to it }
+        }.toMap()
+        ranging.sample(eligible.keys.toList()) { id, distance ->
+            val probe = eligible[id]
+            if (probe != null && probes[id] === probe && visible() && probe.ready()) {
+                probe.reference = distance
+            }
+        }
+        return samples
     }
 
     private inner class Probe(val device: BluetoothDevice) : BluetoothGattCallback() {
@@ -102,7 +114,10 @@ internal class BluetoothProximity(
             failed = gatt == null
         }
 
-        fun poll(now: Long): Map<String, Int> {
+        var reference: PeerDistance? = null
+        fun ready() = connected && !failed && rssi != null
+
+        fun poll(now: Long, calibrate: Boolean = false): Map<String, Int> {
             // One outstanding read per GATT client. Without a request ID
             // a late callback cannot be attributed to a subsequent read.
             val start = requested
@@ -117,7 +132,13 @@ internal class BluetoothProximity(
             val level = rssi ?: return emptyMap()
             val age = now - lastSuccess
             if (age !in 0L..4800L) return emptyMap()
-            return mapOf("rssi" to level, "age" to age.toInt(), "sample" to serial)
+            val result = mutableMapOf("rssi" to level, "age" to age.toInt(), "sample" to serial)
+            val distance = reference
+            reference = null
+            if (calibrate && distance != null && distance.matches(lastSuccess, now)) {
+                result["distanceMm"] = distance.mm
+            }
+            return result
         }
 
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
@@ -152,6 +173,7 @@ internal class BluetoothProximity(
             gatt = null
             connected = false
             requested = null
+            reference = null
             rssi = null
             // Release our registration only. The mesh owns the connection.
             try { old?.close() } catch (_: RuntimeException) { }
@@ -159,6 +181,7 @@ internal class BluetoothProximity(
     }
 
     fun stop() {
+        ranging.stop()
         main.removeCallbacks(expire)
         probes.values.forEach { it.close() }
         probes.clear()

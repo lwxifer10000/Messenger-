@@ -8,7 +8,6 @@ import '../shared_widgets.dart';
 export '../../core/reactions.dart' show emojiSets;
 import '../../core/reactions.dart';
 
-final _symbols = emojiSets.expand((list) => list).toSet();
 // Also recognize single emoji typed with an Android keyboard. Keep digits,
 // multiple emoji, and words in the regular text bubble.
 final _keyboardEmoji = RegExp(
@@ -21,7 +20,7 @@ final _keyboardEmoji = RegExp(
 bool isChatEmoji(String? value) =>
     value != null &&
     value.length <= 32 &&
-    (_symbols.contains(value) || _keyboardEmoji.hasMatch(value));
+    (isPaletteEmoji(value) || _keyboardEmoji.hasMatch(value));
 final _recent = <String>[];
 
 void insertChatText(TextEditingController controller, String value) {
@@ -37,8 +36,20 @@ void insertChatText(TextEditingController controller, String value) {
 }
 
 class EmojiSheet extends StatefulWidget {
-  const EmojiSheet(this.controller, this.close, {super.key});
-  final TextEditingController controller;
+  const EmojiSheet(TextEditingController input, this.close, {super.key})
+    : controller = input,
+      onReaction = null,
+      selected = null;
+  const EmojiSheet.reactions(
+    ValueChanged<String> pick,
+    this.close, {
+    this.selected,
+    super.key,
+  }) : controller = null,
+       onReaction = pick;
+  final TextEditingController? controller;
+  final ValueChanged<String>? onReaction;
+  final String? selected;
   final VoidCallback close;
   @override
   State<EmojiSheet> createState() => _EmojiSheetState();
@@ -61,25 +72,33 @@ class _EmojiSheetState extends State<EmojiSheet> {
   int index = 0;
 
   void _pick(String symbol) {
-    final old = widget.controller.value;
-    insertChatText(widget.controller, symbol);
-    if (widget.controller.value == old) return;
+    if (!isPaletteEmoji(symbol)) return;
+    if (widget.controller case final input?) {
+      final old = input.value;
+      insertChatText(input, symbol);
+      if (input.value == old) return;
+    }
     _recent.remove(symbol);
     _recent.insert(0, symbol);
     if (_recent.length > 24) _recent.removeLast();
-    widget.close();
+    if (widget.onReaction case final react?) {
+      react(symbol);
+    } else {
+      widget.close();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
     final symbols = index == emojiSets.length ? _recent : emojiSets[index];
+    final title = widget.onReaction == null ? 'Emoji' : t('msgReactions');
     return RSheet(
-      label: 'Emoji',
+      label: title,
       onDismiss: widget.close,
       children: [
         RActionHeader(
-          'Emoji',
+          title,
           widget.close,
           t('close'),
           leading: RIconFrame(_categories.first.$2),
@@ -168,6 +187,9 @@ class _EmojiSheetState extends State<EmojiSheet> {
                           for (final symbol in symbols)
                             Semantics(
                               button: true,
+                              selected: widget.onReaction == null
+                                  ? null
+                                  : symbol == widget.selected,
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onTap: () => _pick(symbol),
@@ -175,7 +197,15 @@ class _EmojiSheetState extends State<EmojiSheet> {
                                   width: cell,
                                   height: 52,
                                   child: Center(
-                                    child: EmojiMotion(symbol, picker: true),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: widget.selected == symbol
+                                            ? c.action.withValues(alpha: .35)
+                                            : null,
+                                      ),
+                                      child: EmojiMotion(symbol, picker: true),
+                                    ),
                                   ),
                                 ),
                               ),

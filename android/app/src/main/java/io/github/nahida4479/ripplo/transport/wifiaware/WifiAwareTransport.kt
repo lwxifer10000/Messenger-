@@ -48,6 +48,10 @@ internal class WifiAwareTransport(ctx: Context, engine: MeshEngine) : Transport(
 
     override fun name(): String = "wifi-aware"
 
+    // Reuse a discovery handle from Messenger. No additional discovery or
+    // publication is started for distance measurement.
+    fun rangingPeer(node: String): PeerHandle? = if (running) handles[node] else null
+
     @SuppressLint("MissingPermission")
     override fun startImpl() {
         if (Build.VERSION.SDK_INT < 29 || !ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)) throw UnsupportedOperationException("no aware")
@@ -126,6 +130,12 @@ internal class WifiAwareTransport(ctx: Context, engine: MeshEngine) : Transport(
                     attempts[tag] = now
                 }
                 initiate(peer)
+            }
+
+            override fun onServiceLost(peerHandle: PeerHandle, reason: Int) {
+                for ((node, current) in handles) {
+                    if (current == peerHandle) handles.remove(node, current)
+                }
             }
 
             override fun onMessageSendSucceeded(id: Int) {

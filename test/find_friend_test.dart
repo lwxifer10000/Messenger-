@@ -80,6 +80,13 @@ void main() {
     expect(phase(), 1);
     expect(tester.hasRunningAnimations, isFalse);
   });
+  test('needle follows the shortest turn, including across north', () {
+    expect(relativeTurn(359, 1), 2);
+    expect(relativeTurn(1, 359), -2);
+    expect(relativeTurn(90, 0), -90);
+    expect(relativeTurn(270, 0), 90);
+    expect(relativeTurn(725, 5), 0);
+  });
   const channel = MethodChannel('messenger/chat_location');
 
   test('latest coordinate per member stays in its own chat', () {
@@ -219,7 +226,11 @@ void main() {
         c,
       ) async {
         calls.add(c.method);
-        if (calls.length == 1) throw PlatformException(code: 'permission');
+        if (c.method == 'startCompass') expect(c.arguments, isNull);
+        if (c.method == 'current' &&
+            calls.where((c) => c == 'current').length == 1) {
+          throw PlatformException(code: 'permission');
+        }
         if (c.method == 'current') return pending.future;
         return null;
       });
@@ -239,8 +250,9 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       pending.complete([44, 26, 3]);
       await tester.pump();
-      expect(calls.where((call) => call == 'startCompass'), isEmpty);
-      expect(calls.last, 'cancel');
+      expect(calls.where((call) => call == 'startCompass'), hasLength(2));
+      expect(calls, contains('cancel'));
+      expect(calls.last, 'stopCompass');
     },
   );
 

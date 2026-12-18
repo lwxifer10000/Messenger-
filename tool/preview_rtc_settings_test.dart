@@ -1,10 +1,15 @@
 // Renders the real Flutter screens with fictional data, without any network.
 import 'package:ripplo/mesh/meshtastic.dart';
+import 'package:ripplo/crypto/database_vault.dart';
+import 'package:ripplo/data/app_database.dart';
+import 'package:ripplo/data/bluetooth_references.dart';
 import 'dart:io';
 import 'package:flutter/services.dart'
     show FontLoader, ByteData, MethodChannel, StandardMethodCodec, MethodCall;
 import 'package:ripplo/core/app_state.dart' show Msg;
 import 'package:ripplo/ui/components/portraits.dart';
+import 'package:ripplo/ui/components/radar.dart';
+import 'package:ripplo/ui/components/location_sensors.dart';
 import 'package:ripplo/ui/components/app_icon.dart';
 import 'package:ripplo/ui/components/lock_overlay.dart';
 import 'package:ripplo/ui/components/share_sheet.dart';
@@ -76,15 +81,18 @@ void main() {
     'bluetoothCompass',
     'bluetoothCalibrate',
     'bluetoothCalibrated',
+    'bluetoothAutomatic',
     'symbols',
     'groupEmoji',
     'emojiMenu',
+    'reactionMenu',
     'lock',
     'lockPrompt',
     'lockEnglish',
     'people',
     'radar',
     'compass',
+    'loraCompass',
     'gpsLost',
     'emoji',
     'characters',
@@ -105,6 +113,7 @@ void main() {
   ]) {
     testWidgets('Romanian Messenger $page', (tester) async {
       final sc = scene(switch (page) {
+        'bluetoothAutomatic' ||
         'bluetoothCalibrated' ||
         'bluetoothCalibrate' ||
         'bluetoothCompass' ||
@@ -117,7 +126,7 @@ void main() {
         'tiktok' ||
         'chatMenu' => 'chats-list',
         'characters' => 'settings-top',
-        'symbols' || 'emojiMenu' => 'chat-messages',
+        'symbols' || 'emojiMenu' || 'reactionMenu' => 'chat-messages',
         'groupEmoji' => 'chat-group',
         'emoji' => 'chat-messages',
         'actions' => 'chat-messages',
@@ -140,7 +149,9 @@ void main() {
         state.chats[1].unread = 0;
       }
       final bluetooth = page.startsWith('bluetooth');
-      if (page == 'symbols' || page == 'emojiMenu') symbolScene(sc);
+      if (page == 'symbols' || page == 'emojiMenu' || page == 'reactionMenu') {
+        symbolScene(sc);
+      }
       if (page == 'groupEmoji') {
         groupSymbols(sc);
         state.chats.firstWhere((c) => c.id == sc.id).name = 'Prietenii mei';
@@ -166,12 +177,23 @@ void main() {
       if (nearby) {
         if (bluetooth) {
           nearbyScene(sc);
+          var serial = 0;
+          final auto = page == 'bluetoothAutomatic';
+          if (auto || page.startsWith('bluetoothCalibrat')) {
+            state.contact(kCarolId)!['ik'] = 'fixture';
+            state.neighbors[1]['card'] = {'id': kCarolId, 'ik': 'fixture'};
+          }
           tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
             proximity,
             (call) async => call.method == 'sample'
                 ? {
                     'one': {'rssi': -72, 'age': 850},
-                    'two': {'rssi': -83, 'age': 560},
+                    'two': {
+                      'rssi': -83,
+                      'age': 560,
+                      if (auto) 'sample': ++serial,
+                      if (auto) 'distanceMm': 4200,
+                    },
                   }
                 : null,
           );
@@ -200,18 +222,55 @@ void main() {
           (call) async => call.method == 'current' ? [44, 26, 6] : true,
         );
       }
+      if (page == 'loraCompass') {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('messenger/chat_location'),
+          (call) async => true,
+        );
+      }
       final screen = switch (page) {
+        'loraCompass' => ChatRadar(
+          [
+            Msg(
+              state.map({
+                'id': 'node-1',
+                'from': 'Cabana · !0000007b',
+                'ts': sc.nowMs - 90000,
+                'text': 'geo:44.006,26.008',
+              }),
+            ),
+            Msg(
+              state.map({
+                'id': 'node-2',
+                'from': 'Mara · !0000007d',
+                'ts': sc.nowMs - 146000,
+                'text': 'geo:44.001,26.002',
+              }),
+            ),
+          ],
+          state,
+          'node-1',
+          () {},
+          radio: true,
+          initialOrigin: ChatPoint.checked(44, 26, 6),
+        ),
         'lock' => LockOverlay(onUnlock: () {}),
         'lockPrompt' || 'lockEnglish' => const LockOverlay(busy: true),
         'bluetoothLost' ||
         'bluetoothRadar' ||
+        'bluetoothAutomatic' ||
         'bluetoothCalibrated' ||
         'bluetoothCalibrate' ||
         'bluetoothCompass' ||
         'radar' ||
         'gpsLost' ||
         'compass' ||
-        'people' => peopleScreen(sc),
+        'people' => peopleScreen(
+          sc,
+          references: BluetoothReferences(
+            Db(MemoryRawStore(), Vault(List.filled(32, 4))),
+          ),
+        ),
         'tiktok' => Stack(
           fit: StackFit.expand,
           children: [
@@ -220,8 +279,17 @@ void main() {
           ],
         ),
         'chatMenu' => chatsScreen(sc),
-        'symbols' || 'groupEmoji' || 'emojiMenu' || 'actions' || 'emoji' =>
-          ChatView(key: chatKey, id: sc.id!, state: state, live: false),
+        'symbols' ||
+        'groupEmoji' ||
+        'emojiMenu' ||
+        'reactionMenu' ||
+        'actions' ||
+        'emoji' => ChatView(
+          key: chatKey,
+          id: sc.id!,
+          state: state,
+          live: false,
+        ),
         'webrtc' => Stack(
           fit: StackFit.expand,
           children: [
@@ -274,11 +342,24 @@ void main() {
         );
         await tester.pumpAndSettle();
         if (page == 'bluetoothCompass' ||
+            page == 'bluetoothAutomatic' ||
             page.startsWith('bluetoothCalibrat')) {
           await tester.tap(find.text('Alex').last);
           await tester.pumpAndSettle();
           expect(find.text(t('btAuto')), findsOneWidget);
+          if (page == 'bluetoothAutomatic') {
+            for (var i = 0; i < 3; i++) {
+              await tester.pump(const Duration(milliseconds: 1200));
+            }
+            await tester.pumpAndSettle();
+            expect(find.text(t('btAutomatic')), findsOneWidget);
+            expect(find.text(t('btStored')), findsOneWidget);
+          }
           if (page.startsWith('bluetoothCalibrat')) {
+            final adjust = find.text(t('btAdjust'));
+            await tester.ensureVisible(adjust);
+            await tester.tap(adjust);
+            await tester.pumpAndSettle();
             final button = find.text(t('btCalibrate'));
             await tester.ensureVisible(button);
             await tester.tap(button);
@@ -349,6 +430,16 @@ void main() {
           expect(find.text(t('friendPointGone')), findsOneWidget);
         }
       }
+      if (page == 'loraCompass') {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'messenger/chat_location',
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('heading', 328.0),
+          ),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
       if (page.startsWith('lock')) {
         final ctx = tester.element(find.byType(AppIcon));
         await tester.runAsync(
@@ -376,10 +467,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(t('chatArchive')), findsOneWidget);
       }
-      if (page == 'emojiMenu') {
+      if (page == 'emojiMenu' || page == 'reactionMenu') {
         await tester.longPress(
           find.byKey(chatKey.currentState!.keys['symbol-1']!),
         );
+        await tester.pumpAndSettle();
+      }
+      if (page == 'reactionMenu') {
+        await tester.tap(find.bySemanticsLabel(t('msgReactions')).first);
         await tester.pumpAndSettle();
       }
       if (page == 'actions') {
@@ -460,7 +555,7 @@ void main() {
         );
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.86-$page.png',
+          'docs/messenger-0.66.87-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

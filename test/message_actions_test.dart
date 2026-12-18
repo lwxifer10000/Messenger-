@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/core/reactions.dart';
+import 'package:ripplo/ui/components/animated_symbol.dart';
+import 'package:ripplo/ui/components/chat_tools.dart' show EmojiSheet;
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/ui/views/conversation_view.dart';
 import 'package:ripplo/ui/views/chat_list_view.dart';
@@ -61,6 +64,55 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('quick and expanded reactions use only animated chat emoji', (
+    tester,
+  ) async {
+    final sc = scene('chat-messages');
+    final key = GlobalKey<ChatViewState>();
+    await pumpScreen(
+      tester,
+      ChatView(key: key, id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await tester.pumpAndSettle();
+    final state = key.currentState!;
+    final m = state.msgs.lastWhere(
+      (m) => m.from == 'me' && m.text != null && m.att == null,
+    );
+    final target = find.byKey(state.keys[m.id]!);
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.longPress(target);
+    await tester.pumpAndSettle();
+    List<String> icons() => tester
+        .widgetList<EmojiMotion>(find.byType(EmojiMotion))
+        .where((e) => e.picker)
+        .map((e) => e.symbol)
+        .toList();
+    expect(icons(), quickReactions);
+    expect(
+      quickReactions,
+      everyElement(isIn(emojiSets.expand((list) => list))),
+    );
+    expect(validReaction('🛟'), isFalse);
+    expect(validReaction(clearReaction), isTrue);
+    expect(isPaletteEmoji(clearReaction), isFalse);
+    await tester.tap(find.bySemanticsLabel(t('msgReactions')).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(EmojiSheet), findsOneWidget);
+    expect(icons(), emojiSets.first);
+    await tester.tap(find.bySemanticsLabel(t('emojiLove')).first);
+    await tester.pumpAndSettle();
+    expect(icons(), emojiSets[1]);
+    final draft = state.text.text;
+    await tester.tap(find.byType(EmojiMotion).first);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 1250));
+    expect(state.text.text, draft);
+    expect(find.byType(EmojiSheet), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('queued reactions replace older ones without an extra bubble', (
     tester,
   ) async {
@@ -92,6 +144,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(key.currentState!.keys.containsKey('reaction-2'), isFalse);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is EmojiMotion && w.symbol == '🦄' && w.picker,
+      ),
+      findsOneWidget,
+    );
     expect(find.text('🦄'), findsOneWidget);
     expect(find.text('🥳'), findsNothing);
     msgs.add(react(3, '✖️', 'failed'));

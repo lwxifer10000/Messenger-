@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
+import '../../data/bluetooth_references.dart';
 import '../../services/app_lock.dart';
 import '../../translations.dart';
 import '../components/chat_tools.dart' show groupMemberName;
@@ -68,12 +69,14 @@ class FindFriendView extends StatefulWidget {
     required this.showCompass,
     this.openChat,
     this.lock,
+    this.references,
   });
   final RipploState state;
   final bool live, radar;
   final VoidCallback showCompass;
   final ValueChanged<String>? openChat;
   final AppLock? lock;
+  final BluetoothReferences? references;
 
   @override
   State<FindFriendView> createState() => _FindFriendViewState();
@@ -122,6 +125,18 @@ class _FindFriendViewState extends State<FindFriendView>
     _heading.addListener(_headingChanged);
   }
 
+  void _syncNorth() {
+    if (!_enabled) {
+      _stop();
+    } else if (_origin == null && !_bluetooth) {
+      if (widget.radar || _chatId == null) {
+        _heading.stop();
+      } else if (!_heading.active) {
+        _heading.start();
+      }
+    }
+  }
+
   void _headingChanged() {
     final available = _heading.value != null;
     if (_hasHeading != available && mounted && _origin != null) {
@@ -142,6 +157,51 @@ class _FindFriendViewState extends State<FindFriendView>
     _selected = (from: pin.from, time: pin.time);
   }
 
+  SharedPin? _defaultPin(Chat? chat, List<SharedPin> pins) {
+    if (chat?.type == 'direct') {
+      final peer = pins.where((p) => p.from == chat!.id).firstOrNull;
+      if (peer != null) return peer;
+    }
+    return pins.firstOrNull;
+  }
+
+  // Open the accepted contact's own last shared position. Never substitute
+  // a newer point sent by me or a different conversation.
+  Future<void> _navigate(Chat chat) async {
+    if (!_enabled || !_bluetooth) return;
+    final token = ++_load;
+    final session = _session;
+    setState(() {
+      _bluetooth = false;
+      _chatId = chat.id;
+      _selected = (from: chat.id, time: 0);
+      _error = null;
+      _loadFailed = false;
+      _loading = widget.live;
+    });
+    widget.showCompass();
+    if (widget.live) await _read(chat.id, token);
+    if (!mounted ||
+        !_enabled ||
+        _bluetooth ||
+        token != _load ||
+        session != _session ||
+        _loadFailed ||
+        _chatId != chat.id ||
+        _selected?.from != chat.id ||
+        !_accepted(chat.id)) {
+      return;
+    }
+    final pin = sharedPins(
+      state,
+      chat,
+    ).where((p) => p.from == chat.id).firstOrNull;
+    if (pin != null) {
+      _select(pin);
+      await _locate();
+    }
+  }
+
   void _choose(Chat chat) {
     if (chat.id == _chatId && !_loadFailed) return;
     _error = null;
@@ -151,6 +211,7 @@ class _FindFriendViewState extends State<FindFriendView>
     _loadFailed = false;
     _loading = widget.live;
     if (widget.live) unawaited(_read(chat.id, ++_load));
+    _syncNorth();
   }
 
   Future<void> _read(String id, int token) async {
@@ -171,7 +232,7 @@ class _FindFriendViewState extends State<FindFriendView>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _current = ModalRoute.isCurrentOf(context) != false;
-    if (!_enabled) _stop();
+    _syncNorth();
   }
 
   @override
@@ -197,14 +258,12 @@ class _FindFriendViewState extends State<FindFriendView>
         }
       }
     }
-    if (!_enabled) _stop();
+    _syncNorth();
   }
 
   void _checkVisibility() {
     if (mounted) {
-      setState(() {
-        if (!_enabled) _stop();
-      });
+      setState(_syncNorth);
     }
   }
 
@@ -219,12 +278,15 @@ class _FindFriendViewState extends State<FindFriendView>
         _stop();
       });
     } else if (state == AppLifecycleState.resumed && !_visible) {
-      setState(() => _visible = true);
+      setState(() {
+        _visible = true;
+        _syncNorth();
+      });
     }
   }
 
   void _stop() {
-    if (_waiting || _origin != null) {
+    if (_waiting || _origin != null || _heading.active) {
       _session++;
       _timer?.cancel();
       _expiry?.cancel();
@@ -251,7 +313,7 @@ class _FindFriendViewState extends State<FindFriendView>
     if (_selected == null) {
       final chat = _chats.where((c) => c.id == _chatId).firstOrNull;
       if (chat == null) return;
-      final pin = sharedPins(state, chat).firstOrNull;
+      final pin = _defaultPin(chat, sharedPins(state, chat));
       if (pin != null) _select(pin);
     }
     final token = ++_session;
@@ -267,6 +329,7 @@ class _FindFriendViewState extends State<FindFriendView>
       setState(() {
         _stop();
         _error = error;
+        _syncNorth();
       });
       return;
     }
@@ -286,6 +349,7 @@ class _FindFriendViewState extends State<FindFriendView>
         _origin = null;
         _hasHeading = false;
         _heading.stop();
+        _syncNorth();
       });
     });
   }
@@ -407,12 +471,16 @@ class _FindFriendViewState extends State<FindFriendView>
     final pins = chat == null ? <SharedPin>[] : sharedPins(state, chat);
     final choice = _selected;
     final target = choice == null
-        ? pins.firstOrNull
+        ? _defaultPin(chat, pins)
         : pins
               .where((p) => p.from == choice.from && p.time >= choice.time)
               .firstOrNull;
     final missing =
-        choice != null && chat != null && target == null && !_loading;
+        choice != null &&
+        choice.time > 0 &&
+        chat != null &&
+        target == null &&
+        !_loading;
     final origin = _origin;
     final accuracy = math.max(1.0, origin?.accuracy?.toDouble() ?? 1);
     final fix = origin == null || target == null
@@ -494,10 +562,25 @@ class _FindFriendViewState extends State<FindFriendView>
         if (_bluetooth)
           BluetoothRadar(
             key: ValueKey(state.profile?.ripploId),
+            references: widget.references,
             state: state,
             radar: widget.radar,
             active: _enabled,
             showCompass: widget.showCompass,
+            directions: (id) {
+              final direct = chats
+                  .where((c) => c.type == 'direct' && c.id == id)
+                  .firstOrNull;
+              if (direct == null) return null;
+              return Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: RBtn(
+                  text: t('gpsBearing'),
+                  icon: locationPin,
+                  onTap: () => _navigate(direct),
+                ),
+              );
+            },
           )
         else ...[
           if (origin != null || _waiting)
@@ -560,6 +643,16 @@ class _FindFriendViewState extends State<FindFriendView>
               textAlign: TextAlign.center,
               style: rs(context, RipploText.bodyMedium),
             ),
+          if (!widget.radar) ...[
+            if (origin == null || (fix != null && fix.meters > accuracy))
+              TurnHint(_heading, fix?.degrees),
+            if (target != null)
+              Text(
+                t('friendPin', {'time': _date(target.time)}),
+                textAlign: TextAlign.center,
+                style: rs(context, RipploText.sub, c.text2),
+              ),
+          ],
           const SizedBox(height: 5),
           Text(
             t(
@@ -572,7 +665,7 @@ class _FindFriendViewState extends State<FindFriendView>
                       ? 'friendEmpty'
                       : chat == null
                       ? 'friendInfo'
-                      : pins.isEmpty
+                      : pins.isEmpty || (choice?.time == 0 && target == null)
                       ? 'friendNeedPoint'
                       : missing
                       ? 'friendPickPoint'
