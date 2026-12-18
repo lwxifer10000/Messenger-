@@ -1,16 +1,24 @@
-# Messenger 0.66.106
+# Messenger 0.66.107
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.106 · Note și verificări](VERSIUNE-0.66.106.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.107 · Note și verificări](VERSIUNE-0.66.107.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.106 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.106) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.107 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.107) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.106 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.106/Messenger-v0.66.106-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.106.md)
+[APK public 0.66.107 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.107/Messenger-v0.66.107-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.107.md)
+
+## Ce se schimbă în 0.66.107
+
+Am grupat bifa de identitate, scutul Triple Ratchet și cheia postcuantică într-un chenar lângă numele contactului. Ține apăsat pe fiecare simbol pentru explicație. În grupuri, scutul și cheia descriu sesiunile telefonului tău cu membrii grupului. [Vezi toate stările și culorile](VERSIUNE-0.66.107.md).
+
+Lista de conversații, inclusiv secțiunile Fixate și Arhivate, nu mai afișează indicatorii de securitate. Confirmările de livrare și citire din mesaje rămân neschimbate.
+
+Din 0.66.106, intră la **Setări → Sistem → Actualizări și informații → Verifică acum**. Confirmă instalarea în Android fără a dezinstala Messenger.
 
 ## Ce se schimbă în 0.66.106
 

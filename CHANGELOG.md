@@ -1,5 +1,11 @@
 # Istoric Messenger
 
+## 0.66.107 · Android ARM64 · 6707
+
+- Antetul fiecărui chat individual acceptat grupează cele trei simboluri. Verdele indică o confirmare locală, griul o dovadă încă indisponibilă, iar portocaliul o identitate neverificată sau absența datelor SPQR dintr-un mesaj observat. Roșul indică un conflict de identitate.
+- În grupuri, scutul și cheia devin verzi independent, fiecare doar dacă toate sesiunile locale cu membrii îndeplinesc condiția respectivă.
+- Lista de conversații nu mai afișează aceste simboluri pe avatar sau lângă nume și nu mai solicită verificări de sesiune. Bifele de livrare și citire rămân neschimbate.
+
 ## 0.66.106 · Android ARM64 · 6706
 
 - Setările au un profil cu acces direct la codul QR și trei secțiuni. [Inventarul complet](docs/SETARI-0.66.106.md) arată unde se află fiecare comandă.
