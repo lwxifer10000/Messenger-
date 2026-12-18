@@ -548,16 +548,18 @@ extension _MessageActions on ChatViewState {
                           horizontal: 13,
                           vertical: 9,
                         ),
-                        child: Text(
-                          snippet(m),
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                          style: rs(
-                            context,
-                            RipploText.chatBody,
-                            mine ? c.onAction : c.text,
-                          ),
-                        ),
+                        child: m.att == null && isChatEmoji(m.text)
+                            ? IgnorePointer(child: AnimatedSymbol(m.text!))
+                            : Text(
+                                snippet(m),
+                                maxLines: 4,
+                                overflow: TextOverflow.ellipsis,
+                                style: rs(
+                                  context,
+                                  RipploText.chatBody,
+                                  mine ? c.onAction : c.text,
+                                ),
+                              ),
                       ),
                     ),
                     const SizedBox(height: 12),

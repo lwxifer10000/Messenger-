@@ -6,6 +6,7 @@ import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/animated_symbol.dart';
 import 'package:ripplo/ui/components/bluetooth_radar.dart';
+import 'package:ripplo/ui/components/chat_tools.dart';
 import 'package:ripplo/ui/components/friend_dial.dart';
 import 'package:ripplo/ui/components/location_sensors.dart';
 import 'package:ripplo/ui/components/message_receipt.dart';
@@ -51,6 +52,13 @@ void symbolScene(Scene sc) {
         'read': i,
       },
   ]);
+}
+
+void groupSymbols(Scene sc) {
+  symbolScene(sc);
+  final s = sc.state;
+  s.contact(kBobId)!.name = 'Mara Alexandra Ionescu';
+  s.msgs(sc.id!)!.first['from'] = kBobId;
 }
 
 void main() {
@@ -127,6 +135,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.hasRunningAnimations, isFalse);
     }
+  });
+
+  testWidgets('stale signal expires even if the next poll stalls', (
+    tester,
+  ) async {
+    var expired = 0;
+    final range = SignalRange(onExpire: () => expired++);
+    range.add({'age': 4100, 'rssi': -59, 'sample': 47});
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(range.meters, 1);
+    range.add({'age': 4700, 'rssi': -59, 'sample': 47});
+    await tester.pump(const Duration(milliseconds: 101));
+    expect(expired, 1);
+    expect(range.level, isNull);
+    range.add({'age': 100, 'rssi': -81, 'sample': 48});
+    expect(range.meters, 10);
+    range.clear();
+    await tester.pump(const Duration(seconds: 5));
+    expect(expired, 1);
   });
 
   test('shortest rotation and bearing across the international date line', () {
@@ -226,6 +253,128 @@ void main() {
       expect(calls, hasLength(count));
       expect(calls, containsAll(['stopCompass', 'stop']));
       expect(calls, isNot(contains('current')));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Bluetooth selection follows the person after signal loss and a node change',
+    (tester) async {
+      final sc = scene('chats-list');
+      nearbyScene(sc);
+      final platform = tester.binding.defaultBinaryMessenger;
+      platform.setMockMethodCallHandler(gps, (_) async => true);
+      var signals = {'one': -59, 'two': -81};
+      platform.setMockMethodCallHandler(proximity, (call) async {
+        if (call.method != 'sample') return null;
+        return {
+          for (final e in signals.entries) e.key: {'rssi': e.value, 'age': 250},
+        };
+      });
+      await pumpScreen(
+        tester,
+        peopleScreen(sc),
+        scene: sc,
+        theme: Brightness.dark,
+      );
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('friendDistance', {'distance': '10 m'})));
+      await tester.pumpAndSettle();
+      double? distance() =>
+          tester.widget<FriendDial>(find.byType(FriendDial)).proximity;
+      expect(distance(), 10);
+      final peer = sc.state.neighbors[1];
+      peer.medium = 'lan';
+      signals = {'one': -59};
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(distance(), isNull);
+      expect(find.text(t('btLost')), findsOneWidget);
+      expect(find.textContaining('dBm'), findsNothing);
+      peer['node'] = 'three';
+      peer['links'] = [
+        {'medium': 'lan'},
+        {'medium': 'ble'},
+      ];
+      signals = {'one': -59, 'three': -70};
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(distance(), closeTo(3.162, 0.01));
+      expect(find.textContaining('-70 dBm'), findsOneWidget);
+      expect(find.text(t('btLost')), findsNothing);
+      signals = {'one': -59};
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(distance(), isNull);
+      await tester.tap(find.text(t('btAuto')));
+      await tester.pumpAndSettle();
+      expect(distance(), 1);
+      expect(find.text(t('btLost')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  test('single emoji from a keyboard are kept apart from ordinary text', () {
+    for (final s in ['🫶🏽', '🇷🇴', '👨‍👩‍👧‍👦', '1️⃣', '😎', '🥲', '❤️']) {
+      expect(isChatEmoji(s), isTrue, reason: s);
+    }
+    for (final s in [
+      '1',
+      '#',
+      '*',
+      'A',
+      '👋Salut',
+      '👍👍',
+      '',
+      '1️',
+      '©',
+      '⌚a',
+    ]) {
+      expect(isChatEmoji(s), isFalse, reason: s);
+    }
+    expect(isChatEmoji(null), isFalse);
+  });
+
+  testWidgets(
+    'group author, large emoji and times fit a narrow screen and action menu',
+    (tester) async {
+      final sc = scene('chat-group');
+      setLocale('ro');
+      groupSymbols(sc);
+      await pumpScreen(
+        tester,
+        ChatView(id: sc.id!, state: sc.state, live: false),
+        scene: sc,
+        theme: Brightness.dark,
+      );
+      tester.view.physicalSize = const Size(640, 1680);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final faces = find.byType(EmojiMotion);
+      final messages = sc.state.msgs(sc.id!)!;
+      expect(faces, findsNWidgets(2));
+      final author = tester.getRect(find.byType(GroupAuthor));
+      expect(author.bottom, lessThanOrEqualTo(tester.getRect(faces.first).top));
+      for (final (i, m) in messages.indexed) {
+        final face = tester.getRect(faces.at(i));
+        expect(tester.getSize(faces.at(i)), const Size.square(52));
+        expect(
+          tester.getRect(find.text(timeLabel(m.ts))).top,
+          greaterThan(face.bottom),
+        );
+      }
+      final face = tester.getRect(faces.last);
+      expect(
+        tester.getRect(find.byType(MessageReceipt)).top,
+        greaterThan(face.bottom),
+      );
+      await tester.longPress(faces.last);
+      await tester.pumpAndSettle();
+      expect(find.text(t('msgReply')), findsOneWidget);
+      expect(faces, findsNWidgets(3));
+      expect(tester.getSize(faces.last), const Size.square(52));
       expect(tester.takeException(), isNull);
     },
   );

@@ -79,9 +79,14 @@ class _EmojiMotionState extends State<EmojiMotion>
               child: drawn
                   ? null
                   : ExcludeSemantics(
-                      child: Center(
+                      // Older fonts may render one joined emoji as multiple
+                      // glyphs. Keep every glyph inside the square canvas.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
                         child: Text(
                           s,
+                          softWrap: false,
+                          maxLines: 1,
                           textScaler: TextScaler.noScaling,
                           style: TextStyle(fontSize: size * .68, height: 1.04),
                         ),

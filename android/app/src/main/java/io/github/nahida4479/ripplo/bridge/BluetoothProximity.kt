@@ -60,6 +60,9 @@ internal class BluetoothProximity(
         main.postDelayed(expire, 5500)
         val now = SystemClock.elapsedRealtime()
         val peers = engine.bluetoothPeers(nodes)
+        // The UI requests the selected peer first. Keep a slot for them
+        // even when a group already has eight active measurement clients.
+        val priority = peers.keys.firstOrNull()
         for ((id, p) in probes.toMap()) {
             if (peers[id] != p.device || p.failed || now - p.lastSuccess > 12000) {
                 probes.remove(id)
@@ -67,6 +70,10 @@ internal class BluetoothProximity(
             }
         }
         val manager = context.getSystemService(BluetoothManager::class.java)
+        if (priority != null && priority !in probes && probes.size >= 8 && manager != null &&
+            manager.getConnectionState(peers.getValue(priority), BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED) {
+            peers.keys.lastOrNull { it in probes }?.let { probes.remove(it)?.close() }
+        }
         return peers.mapValues { (id, device) ->
             // Android only exposes readRemoteRssi on a GATT client. Attach
             // a read-only client to the existing LE connection, independently

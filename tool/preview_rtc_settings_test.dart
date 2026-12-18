@@ -9,7 +9,8 @@ import 'package:ripplo/ui/components/app_icon.dart';
 import 'package:ripplo/ui/components/lock_overlay.dart';
 import 'package:ripplo/ui/components/share_sheet.dart';
 import 'package:ripplo/ui/ui_request_state.dart';
-import '../test/proximity_test.dart' show proximity, nearbyScene, symbolScene;
+import '../test/proximity_test.dart'
+    show proximity, nearbyScene, symbolScene, groupSymbols;
 import '../test/views/people_view_golden_test.dart' show peopleScreen;
 import 'dart:math' show Random;
 import '../test/crypto_test.dart' show makeLink;
@@ -71,8 +72,11 @@ void main() {
   });
   for (final page in [
     'bluetoothRadar',
+    'bluetoothLost',
     'bluetoothCompass',
     'symbols',
+    'groupEmoji',
+    'emojiMenu',
     'lock',
     'lockPrompt',
     'lockEnglish',
@@ -99,6 +103,7 @@ void main() {
     testWidgets('Romanian Messenger $page', (tester) async {
       final sc = scene(switch (page) {
         'bluetoothCompass' ||
+        'bluetoothLost' ||
         'bluetoothRadar' ||
         'people' ||
         'radar' ||
@@ -106,7 +111,8 @@ void main() {
         'tiktok' ||
         'chatMenu' => 'chats-list',
         'characters' => 'settings-top',
-        'symbols' => 'chat-messages',
+        'symbols' || 'emojiMenu' => 'chat-messages',
+        'groupEmoji' => 'chat-group',
         'emoji' => 'chat-messages',
         'actions' => 'chat-messages',
         'webrtc' => 'contact-verified',
@@ -128,7 +134,11 @@ void main() {
         state.chats[1].unread = 0;
       }
       final bluetooth = page.startsWith('bluetooth');
-      if (page == 'symbols') symbolScene(sc);
+      if (page == 'symbols' || page == 'emojiMenu') symbolScene(sc);
+      if (page == 'groupEmoji') {
+        groupSymbols(sc);
+        state.chats.firstWhere((c) => c.id == sc.id).name = 'Prietenii mei';
+      }
       final nearby = bluetooth || ['people', 'radar', 'compass'].contains(page);
       if (nearby || page == 'tiktok' || page == 'emoji') {
         state.profile?.avatar = await tester.runAsync(
@@ -186,6 +196,7 @@ void main() {
       final screen = switch (page) {
         'lock' => LockOverlay(onUnlock: () {}),
         'lockPrompt' || 'lockEnglish' => const LockOverlay(busy: true),
+        'bluetoothLost' ||
         'bluetoothRadar' ||
         'bluetoothCompass' ||
         'radar' ||
@@ -199,12 +210,8 @@ void main() {
           ],
         ),
         'chatMenu' => chatsScreen(sc),
-        'symbols' || 'actions' || 'emoji' => ChatView(
-          key: chatKey,
-          id: sc.id!,
-          state: state,
-          live: false,
-        ),
+        'symbols' || 'groupEmoji' || 'emojiMenu' || 'actions' || 'emoji' =>
+          ChatView(key: chatKey, id: sc.id!, state: state, live: false),
         'webrtc' => Stack(
           fit: StackFit.expand,
           children: [
@@ -253,9 +260,24 @@ void main() {
       await tester.pumpAndSettle();
       if (bluetooth) {
         await tester.tap(
-          find.text(page == 'bluetoothRadar' ? 'Radar' : t('compass')),
+          find.text(page == 'bluetoothCompass' ? t('compass') : 'Radar'),
         );
         await tester.pumpAndSettle();
+        if (page == 'bluetoothLost') {
+          await tester.tap(find.text('Alex').last);
+          await tester.pumpAndSettle();
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            proximity,
+            (call) async => call.method == 'sample'
+                ? {
+                    'one': {'rssi': -72, 'age': 850},
+                  }
+                : null,
+          );
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pumpAndSettle();
+          expect(find.text(t('btLost')), findsOneWidget);
+        }
         await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           'messenger/chat_location',
           const StandardMethodCodec().encodeMethodCall(
@@ -297,6 +319,12 @@ void main() {
         await tester.longPress(find.text(state.chats[1].name).first);
         await tester.pumpAndSettle();
         expect(find.text(t('chatArchive')), findsOneWidget);
+      }
+      if (page == 'emojiMenu') {
+        await tester.longPress(
+          find.byKey(chatKey.currentState!.keys['symbol-1']!),
+        );
+        await tester.pumpAndSettle();
       }
       if (page == 'actions') {
         final m = state
@@ -376,7 +404,7 @@ void main() {
         );
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.83-$page.png',
+          'docs/messenger-0.66.84-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

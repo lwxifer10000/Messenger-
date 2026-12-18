@@ -9,7 +9,19 @@ export '../../core/reactions.dart' show emojiSets;
 import '../../core/reactions.dart';
 
 final _symbols = emojiSets.expand((list) => list).toSet();
-bool isChatEmoji(String? value) => _symbols.contains(value);
+// Also recognize single emoji typed with an Android keyboard. Keep digits,
+// multiple emoji, and words in the regular text bubble.
+final _keyboardEmoji = RegExp(
+  r'^(?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|'
+  r'(?:(?![\p{Regional_Indicator}\p{Emoji_Modifier}])\p{Emoji_Presentation}\uFE0F?|\p{Extended_Pictographic}\uFE0F|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))'
+  r'\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)$',
+  unicode: true,
+);
+
+bool isChatEmoji(String? value) =>
+    value != null &&
+    value.length <= 32 &&
+    (_symbols.contains(value) || _keyboardEmoji.hasMatch(value));
 final _recent = <String>[];
 
 void insertChatText(TextEditingController controller, String value) {

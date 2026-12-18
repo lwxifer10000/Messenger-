@@ -42,6 +42,10 @@ Map<String, NearbyPeer> visibleBluetoothPeers(RipploState state) {
 /// Approximate indoor log-distance model. Phones do not provide calibrated
 /// one-metre power, so display broad limits and whole metres only.
 class SignalRange {
+  SignalRange({this.onExpire});
+  final VoidCallback? onExpire;
+  static const _maxAge = 4800;
+  Timer? _expiry;
   final _samples = <int>[];
   int? _lastSample;
   int? get level {
@@ -58,17 +62,29 @@ class SignalRange {
     if (sample is Map && sample['age'] is int && sample['rssi'] is int) {
       final age = sample['age'] as int;
       final rssi = sample['rssi'] as int;
-      if (age >= 0 && age <= 4800 && rssi >= -125 && rssi < 0) {
+      if (age >= 0 && age <= _maxAge && rssi >= -125 && rssi < 0) {
         // Do not count the same reading repeatedly after a missed callback.
         final serial = sample['sample'];
         if (serial is! int || serial != _lastSample) {
           _lastSample = serial is int ? serial : null;
+          if (onExpire != null) {
+            _expiry?.cancel();
+            _expiry = Timer(Duration(milliseconds: _maxAge - age), () {
+              _samples.clear();
+              onExpire!();
+            });
+          }
           _samples.add(rssi);
           if (_samples.length > 5) _samples.removeAt(0);
         }
         return;
       }
     }
+    clear();
+  }
+
+  void clear() {
+    _expiry?.cancel();
     _lastSample = null;
     _samples.clear();
   }
@@ -103,7 +119,9 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
   final _ranges = <String, SignalRange>{};
   final _identities = <String, String>{};
   Timer? _timer;
-  String? _selected, _error;
+  // Node IDs can change on reconnect. An explicit selection belongs to
+  // a person; never silently replace them with a different nearby user.
+  String? _selectedId, _error;
   int _revision = 0, _polls = 0;
 
   @override
@@ -133,11 +151,14 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
     _revision++;
     _timer?.cancel();
     _heading.stop();
+    for (final range in _ranges.values) {
+      range.clear();
+    }
     _ranges.clear();
     _identities.clear();
     _polls = 0;
     _error = null;
-    _selected = null;
+    _selectedId = null;
     unawaited(_channel.invokeMethod<void>('stop').catchError((Object _) {}));
   }
 
@@ -156,7 +177,12 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
       data =
           await _channel
               .invokeMapMethod<Object?, Object?>('sample', {
-                'nodes': peers.keys.toList(),
+                'nodes': [
+                  for (final e in peers.entries)
+                    if (e.value.id == _selectedId) e.key,
+                  for (final e in peers.entries)
+                    if (e.value.id != _selectedId) e.key,
+                ],
               })
               .timeout(const Duration(seconds: 3)) ??
           const {};
@@ -171,15 +197,28 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
     setState(() {
       _error = error;
       _polls++;
-      _ranges.removeWhere(
-        (node, _) =>
-            !data.containsKey(node) || _identities[node] != peers[node]?.id,
-      );
+      final current = visibleBluetoothPeers(widget.state);
+      bool eligible(String node) =>
+          data.containsKey(node) &&
+          peers.containsKey(node) &&
+          peers[node]!.id == current[node]?.id;
+      _ranges.removeWhere((node, range) {
+        if (eligible(node) && _identities[node] == peers[node]!.id) {
+          return false;
+        }
+        range.clear();
+        return true;
+      });
       _identities.clear();
       for (final entry in peers.entries) {
-        if (!data.containsKey(entry.key)) continue;
+        if (!eligible(entry.key)) continue;
         _identities[entry.key] = entry.value.id;
-        (_ranges[entry.key] ??= SignalRange()).add(data[entry.key]);
+        final range = _ranges[entry.key] ??= SignalRange(
+          onExpire: () {
+            if (mounted && widget.active) setState(() {});
+          },
+        );
+        range.add(data[entry.key]);
       }
     });
     _timer = Timer(const Duration(milliseconds: 1800), () => _poll(token));
@@ -201,12 +240,17 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
               _ranges[a]!.level ?? -130,
             ),
           );
-    final node = nodes.contains(_selected) ? _selected : nodes.firstOrNull;
+    final node = _selectedId == null
+        ? nodes.firstOrNull
+        : nodes.where((n) => peers[n]!.id == _selectedId).firstOrNull;
     final who = peers[node];
     final range = _ranges[node];
+    final lost = _selectedId != null && range?.level == null && _error == null;
     final missing =
         _error ??
-        (_polls < 3 && peers.isNotEmpty
+        (lost
+            ? 'btLost'
+            : _polls < 3 && peers.isNotEmpty
             ? 'btReading'
             : who == null
             ? 'btEmpty'
@@ -249,6 +293,17 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
             textAlign: TextAlign.center,
             style: rs(context, RipploText.bodyMedium),
           ),
+        if (lost) ...[
+          const SizedBox(height: 8),
+          Center(
+            child: RBtn(
+              kind: RBtnKind.ghost,
+              sm: true,
+              text: t('btAuto'),
+              onTap: () => setState(() => _selectedId = null),
+            ),
+          ),
+        ],
         const SizedBox(height: 6),
         if (widget.radar)
           Text(
@@ -276,7 +331,7 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
               for (final id in nodes)
                 RRow(
                   onTap: () {
-                    setState(() => _selected = id);
+                    setState(() => _selectedId = peers[id]!.id);
                     if (widget.radar) widget.showCompass();
                   },
                   children: [
