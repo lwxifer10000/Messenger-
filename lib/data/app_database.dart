@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min, max;
 import 'dart:typed_data';
 
 import '../mesh/native_mesh_bridge.dart';
 import '../util/byte_encoding.dart';
 import '../crypto/database_vault.dart';
+
+part 'history_cursor.dart';
 
 abstract interface class RawStore {
   Future<void> put(String store, String key, Uint8List value, {String? idx});
@@ -262,6 +265,12 @@ class Db {
     return _ordered(id, () async {
       if (pending) await put('kv', '$_prefix/$id', true);
       await putBin('messages', id, bytes, idx: m['chatId'] as String?);
+      if (_readers.isNotEmpty) {
+        final saved = jsonDecode(unutf8(bytes)) as HistoryRow;
+        for (final notify in _readers) {
+          notify(id, saved);
+        }
+      }
       if (!pending && m['from'] == 'me') await del('kv', '$_prefix/$id');
     });
   }
@@ -302,54 +311,92 @@ class Db {
     return rows;
   }
 
-  Future<List<Map<String, Object?>>> msgs(String chatId) async {
+  final _readers = <void Function(String, HistoryRow?)>{};
+  PagedHistory? get _nativePages => _raw is NativeRawStore ? _raw.pages : null;
+
+  Future<HistoryCursor> history(
+    String chatId, {
+    bool Function()? current,
+  }) async {
+    final cursor = HistoryCursor._(this, chatId);
+    await cursor._start(current);
+    return cursor;
+  }
+
+  HistoryRow _checked(Object? value, String chatId, String id) {
+    if (value is! HistoryRow ||
+        value['chatId'] != chatId ||
+        value['id'] != id) {
+      throw const FormatException('invalid history record');
+    }
+    return value;
+  }
+
+  Stream<List<HistoryRow>> _pages(String chatId) async* {
     await Future.wait(_writes.values.toList());
-    final pages = _raw is NativeRawStore ? _raw.pages : null;
-    final list = <Map<String, Object?>>[];
-    // The old Android read sorted plaintext keys before breaking ties by time.
-    // The paged native query must traverse opaque keys instead.
-    final nativeKeys = pages == null ? null : <String>[];
-    Future<void> decrypt(List<(String, Uint8List)> encrypted) async {
-      const batch = 128;
-      for (var start = 0; start < encrypted.length; start += batch) {
+    final source =
+        _nativePages?.messagePages(chatId) ??
+        Stream.fromFuture(_raw.byIdx(chatId));
+    await for (final encrypted in source) {
+      for (var start = 0; start < encrypted.length; start += 128) {
         if (start != 0) await Future<void>.delayed(Duration.zero);
-        final window = encrypted.skip(start).take(batch);
-        nativeKeys?.addAll(window.map((row) => row.$1));
-        list.addAll(
-          await Future.wait([
-            for (final (id, v) in window)
-              _vault
-                  .open(v, _aad('messages', id))
-                  .then(
-                    (b) =>
-                        Map<String, Object?>.from(jsonDecode(unutf8(b)) as Map),
-                  ),
-          ]),
-        );
+        yield await Future.wait([
+          for (final (id, v) in encrypted.skip(start).take(128))
+            _vault
+                .open(v, _aad('messages', id))
+                .then((b) => _checked(jsonDecode(unutf8(b)), chatId, id)),
+        ]);
       }
+    }
+  }
+
+  // Full reads are still needed by operations such as reply redaction.
+  // Reconcile local commits that raced the opaque native page cursor.
+  Future<List<HistoryRow>> msgs(String chatId) async {
+    final rows = <String, HistoryRow>{};
+    final changes = <String, HistoryRow?>{};
+    void update(String id, HistoryRow? row) {
+      changes[id] = row?['chatId'] == chatId ? row : null;
     }
 
-    if (pages == null) {
-      await decrypt(await _raw.byIdx(chatId));
-    } else {
-      await for (final page in pages.messagePages(chatId)) {
-        await decrypt(page);
+    _readers.add(update);
+    try {
+      await for (final page in _pages(chatId)) {
+        for (final row in page) {
+          final id = row['id'] as String;
+          rows[id] = row;
+        }
+      }
+    } finally {
+      _readers.remove(update);
+    }
+    for (final entry in changes.entries) {
+      final row = entry.value;
+      if (row == null) {
+        rows.remove(entry.key);
+      } else {
+        rows[entry.key] = row;
       }
     }
-    num ts(Map<String, Object?> m) => m['ts'] is num ? m['ts'] as num : 0;
+    final list = rows.values.toList();
+    num ts(HistoryRow m) => m['ts'] is num ? m['ts'] as num : 0;
+    final native = _nativePages != null;
     final order = [for (var i = 0; i < list.length; i++) i]
       ..sort((a, b) {
         final c = ts(list[a]).compareTo(ts(list[b]));
         if (c != 0) return c;
-        return nativeKeys == null
-            ? a.compareTo(b)
-            : nativeKeys[a].compareTo(nativeKeys[b]);
+        return native
+            ? (list[a]['id'] as String).compareTo(list[b]['id'] as String)
+            : a.compareTo(b);
       });
     return [for (final i in order) list[i]];
   }
 
   Future<void> delMsg(String id) => _ordered(id, () async {
     await del('messages', id);
+    for (final notify in _readers) {
+      notify(id, null);
+    }
     await del('transfers', 'send/$id');
     await del('kv', '$_prefix/$id');
   });

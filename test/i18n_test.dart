@@ -12,8 +12,14 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 972);
-    expect(ro.length, 974);
+    expect(en.length, 975);
+    expect(ro.length, 977);
+    expect(ro['newerMessages'], 'Arată mesajele mai noi');
+    expect(ro['latestMessages'], 'Mergi la ultimele mesaje');
+    expect(ro['historyFailed'], 'Nu am putut încărca mesajele');
+    expect(en['newerMessages'], 'Show newer messages');
+    expect(en['latestMessages'], 'Jump to latest');
+    expect(en['historyFailed'], 'Could not load messages');
     expect(en['pqGroup'], contains('each other member'));
     expect(en['pqGroup'], contains('cannot verify sessions'));
     expect(ro['pqGroup'], contains('fiecare dintre ceilalți membri'));

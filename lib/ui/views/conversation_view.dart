@@ -24,6 +24,7 @@ import '../../services/app_lock.dart';
 import '../../services/local_notifications.dart';
 import '../../translations.dart';
 import '../../data/attachment_file_cache.dart';
+import '../../data/app_database.dart' show HistoryCursor, HistorySlice;
 import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
 import '../components/composer_panel.dart';
@@ -352,10 +353,72 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
+  Timer? _searchTimer;
+  int _searchVersion = 0;
+  List<Msg> _results = const [];
+
+  // Merge live updates with bounded matches from the encrypted history.
+  List<Msg> get _catalog {
+    if (_results.isEmpty) return msgs;
+    final byId = <String, Msg>{
+      for (final m in _results)
+        if (_cursor?.contains(m.id) == true) m.id: m,
+      for (final m in msgs) m.id: m,
+    };
+    return byId.values.toList()..sort((a, b) => a.ts.compareTo(b.ts));
+  }
+
+  void _scanTool() {
+    _searchTimer?.cancel();
+    _results = const [];
+    final ticket = ++_searchVersion;
+    final cursor = _cursor;
+    final shared = tool == 'shared', radar = tool?.startsWith('radar:') == true;
+    if (cursor == null ||
+        (!shared && !radar && (tool != 'search' || query.isEmpty))) {
+      return;
+    }
+    bool current() => mounted && ticket == _searchVersion && !cursor.closed;
+    _searchTimer = Timer(
+      Duration(milliseconds: shared || radar ? 0 : 240),
+      () async {
+        try {
+          final rows = await cursor.matches(
+            (r) {
+              if (r['unsent'] == true || r['reaction'] != null) return false;
+              final text = r['text'] as String?;
+              if (radar) {
+                return r['att'] == null && ChatPoint.parse(text) != null;
+              }
+              if (shared) {
+                return r['from'] != 'system' &&
+                    (r['att'] != null || ChatLink.scan(text ?? '').isNotEmpty);
+              }
+              return text != null &&
+                  meshPixels(text) == null &&
+                  text.toLowerCase().contains(query);
+            },
+            radar
+                ? cursor.length
+                : shared
+                ? sharedLimit + 1
+                : 40,
+            current: current,
+          );
+          if (current()) {
+            setState(() => _results = [for (final r in rows) Msg(st.map(r))]);
+          }
+        } catch (_) {
+          if (current()) toast(t('historyFailed'));
+        }
+      },
+    );
+  }
+
   int sharedLimit = 30;
 
   Widget _sharedSheet() {
-    final items = msgs.reversed
+    final items = _catalog.reversed
         .where(
           (m) =>
               m.from != 'system' &&
@@ -399,7 +462,10 @@ class ChatViewState extends State<ChatView> {
           RBtn(
             text: t('olderMessages'),
             kind: RBtnKind.ghost,
-            onTap: () => setState(() => sharedLimit += 30),
+            onTap: () => setState(() {
+              sharedLimit += 30;
+              _scanTool();
+            }),
           ),
       ],
     );
@@ -408,7 +474,7 @@ class ChatViewState extends State<ChatView> {
   Widget _searchSheet() {
     final results = query.isEmpty
         ? const <Msg>[]
-        : msgs.reversed
+        : _catalog.reversed
               .where(
                 (m) =>
                     !m.unsent &&
@@ -428,7 +494,10 @@ class ChatViewState extends State<ChatView> {
           search: true,
           hint: t('search'),
           label: t('search'),
-          onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+          onChanged: (v) => setState(() {
+            query = v.trim().toLowerCase();
+            _scanTool();
+          }),
         ),
         if (chat != null && query.isEmpty) ChatActions(chat!, _option),
         if (query.isNotEmpty) ...[
@@ -481,6 +550,7 @@ class ChatViewState extends State<ChatView> {
     setState(() {
       choosingAttachment = false;
       tool = value;
+      _scanTool();
       if (value != 'callRoutes') {
         callReason = null;
       }
@@ -607,12 +677,94 @@ class ChatViewState extends State<ChatView> {
   AppLifecycleListener? _lifecycle;
   bool _historyReady = false;
 
-  Future<void> _open() async {
-    await api.loadMessages(id);
-    if (!mounted) return;
-    setState(() => _historyReady = true);
-    _toBottom();
+  late final _storage = api.core.db;
+  HistoryCursor? _cursor;
+  HistorySlice? _window;
+  bool _pageBusy = false;
+  bool _pageError = false;
+  int _revision = 0;
+
+  Future<void> _open({String? before, String? after, String? around}) async {
+    final rev = ++_revision;
+    bool current() => mounted && rev == _revision;
+    _pageBusy = true;
+    try {
+      final cursor = _cursor ?? await _storage.history(id, current: current);
+      if (!current()) {
+        if (!identical(cursor, _cursor)) cursor.close();
+        return;
+      }
+      _cursor = cursor;
+      final page = await api.core.showHistory(
+        cursor,
+        before: before,
+        after: after,
+        around: around,
+        current: current,
+        keep: {
+          ..._selected,
+          ?replyTo?.id,
+          ?viewer?.id,
+          ?_voice?.id,
+          ?_actionMessage?.id,
+        },
+      );
+      if (!current() || page == null) return;
+      // Do not retain a second, non-observable copy of plaintext rows.
+      page.rows.clear();
+      setState(() {
+        _window = page;
+        if (!_historyReady && tool != null) _scanTool();
+        _historyReady = true;
+        _pageError = false;
+        _reading = null;
+        pinned = before == null && after == null && around == null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!current() || !scroll.hasClients) return;
+        if (around != null && page.ids.contains(around)) {
+          jump(around);
+        } else if (after != null) {
+          scroll.jumpTo(0);
+        } else {
+          _jump();
+        }
+      });
+    } catch (e) {
+      if (current()) {
+        setState(() => _pageError = true);
+        if (_historyReady) toast(t('historyFailed'));
+      }
+    } finally {
+      if (current()) _pageBusy = false;
+    }
   }
+
+  List<Msg> _renderWindow(List<Msg> visible) {
+    final page = _window;
+    if (page == null) return visible;
+    final rows = visible
+        .where(
+          (m) =>
+              page.ids.contains(m.id) ||
+              (!page.later && _cursor!.arrivedSince(m.id, page.through)),
+        )
+        .toList();
+    // Compact bursts of new traffic outside the paint phase.
+    if (rows.length > HistoryCursor.size + 32 &&
+        !_pageBusy &&
+        !_compacting &&
+        pinned) {
+      _compacting = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _compacting = false;
+        if (mounted && !_pageBusy && pinned && _window == page) fire(_open());
+      });
+    }
+    return rows;
+  }
+
+  bool _compacting = false;
 
   void _lockChanged() {
     _refreshVisibility();
@@ -640,6 +792,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   bool get _canRead =>
+      _window?.later != true &&
       Notifications.foreground() &&
       widget.lock?.locked != true &&
       !st.lockedCall &&
@@ -709,9 +862,19 @@ class ChatViewState extends State<ChatView> {
     final k = typers.length;
     final tail = msgs.lastOrNull?.id;
     if (latest != _lastMessage) {
-      _reading = null;
       _lastMessage = latest;
-      _toBottom();
+      final page = _window;
+      if (!_pageBusy &&
+          page != null &&
+          page.later &&
+          latest != null &&
+          _cursor!.arrivedSince(latest, page.through) &&
+          msgs.any((m) => m.id == latest && m.from == 'me')) {
+        fire(_open());
+      } else if (!_pageBusy && _window?.later != true) {
+        _reading = null;
+        _toBottom();
+      }
     } else if (tail != _lastRow) {
       _rememberReadingPosition();
     }
@@ -810,6 +973,16 @@ class ChatViewState extends State<ChatView> {
     ui.removeListener(_refreshVisibility);
     st.removeListener(_onState);
     locale.removeListener(_onState);
+    _revision++;
+    _searchTimer?.cancel();
+    final cursor = _cursor;
+    if (cursor != null) {
+      if (identical(api.core.dbOrNull, _storage)) {
+        api.core.releaseHistory(cursor);
+      } else {
+        cursor.close();
+      }
+    }
     if (_draftSave?.isActive == true) {
       _draftSave!.cancel();
       _saveDraft();
@@ -1513,6 +1686,13 @@ class ChatViewState extends State<ChatView> {
   void jump(Object? mid) {
     final cx = keys['$mid']?.currentContext;
     if (cx == null) {
+      if (_window != null &&
+          mid is String &&
+          !_window!.ids.contains(mid) &&
+          _cursor!.contains(mid)) {
+        fire(_open(around: mid));
+        return;
+      }
       final visible = msgs.where((m) => !_isReaction(m)).toList();
       final index = visible.indexWhere((m) => m.id == mid);
       if (index >= 0 && index < visible.length - historyLimit) {
@@ -1835,7 +2015,7 @@ class ChatViewState extends State<ChatView> {
     final shortPanel =
         choosingAttachment && MediaQuery.sizeOf(context).height < 500;
     // Build the message list and any open reaction sheet from one snapshot.
-    final visible = _visibleMessages();
+    final visible = _renderWindow(_visibleMessages());
     final page = RPage(
       full: true,
       children: [
@@ -1894,7 +2074,7 @@ class ChatViewState extends State<ChatView> {
               close: () => setState(() => viewer = null),
             ),
           if (tool?.startsWith('radar:') == true)
-            ChatRadar(msgs, st, tool!.substring(6), () => showTool(null)),
+            ChatRadar(_catalog, st, tool!.substring(6), () => showTool(null)),
           if (_xfPending case final pick? when tool == 'xftpConfirm')
             RSheet(
               label: t('xftpConfirm'),
@@ -2338,7 +2518,32 @@ class ChatViewState extends State<ChatView> {
               ], c)
             : const <String, Color>{};
         final items = <Widget>[_lockLine(context, c)];
-        final start = math.max(0, list.length - historyLimit);
+        final page = _window;
+        final start = page == null
+            ? math.max(0, list.length - historyLimit)
+            : 0;
+        final shown = list.skip(start).map((m) => m.id).toSet();
+        keys.removeWhere((id, _) => !shown.contains(id));
+        if (_pageError) {
+          items.add(
+            RBtn(
+              text: "${t('historyFailed')} · ${t('retry')}",
+              kind: RBtnKind.ghost,
+              onTap: () => fire(_open()),
+            ),
+          );
+        }
+        if (page != null && page.earlier) {
+          items.add(
+            RBtn(
+              text: t('olderMessages'),
+              kind: RBtnKind.ghost,
+              onTap: () {
+                if (!_pageBusy) fire(_open(before: page.ids.firstOrNull));
+              },
+            ),
+          );
+        }
         if (start > 0) {
           items.add(
             RBtn(
@@ -2398,6 +2603,24 @@ class ChatViewState extends State<ChatView> {
               ),
             );
           }
+        }
+        if (page != null && page.later) {
+          items.add(
+            RBtn(
+              text: t('newerMessages'),
+              kind: RBtnKind.ghost,
+              onTap: () {
+                if (!_pageBusy) fire(_open(after: page.ids.lastOrNull));
+              },
+            ),
+          );
+          items.add(
+            RBtn(
+              text: t('latestMessages'),
+              kind: RBtnKind.ghost,
+              onTap: () => fire(_open()),
+            ),
+          );
         }
         if (typers.isNotEmpty) items.add(_typing(context, c));
         return OverflowBox(

@@ -1308,6 +1308,102 @@ mixin _Msgs on _Base {
     fire(flushUnsends());
   }
 
+  Future<void> _recentImages(List<Map<String, Object?>> rows) async {
+    // Prefetch only small recent images. Large media stays encrypted on disk
+    // until the user actually opens it.
+    var budget = 4 * 1024 * 1024;
+    for (final r in rows.reversed.take(50)) {
+      final att = r['att'];
+      if (att is! Map || att['kind'] != 'image' || att['attId'] is! String) {
+        continue;
+      }
+      final size = att['size'];
+      if (size is! int || size <= 0 || size > budget) continue;
+      final bytes = await db.getBin('blobs', att['attId'] as String);
+      if (bytes != null) {
+        att['bytes'] = bytes;
+        budget -= bytes.length;
+      }
+    }
+  }
+
+  // Only the conversation screen uses a moving window. Bulk operations
+  // (notably redacting replies) explicitly request the complete history.
+  bool _keepLive(Msg m) =>
+      state.outbox.containsKey(m.id) ||
+      m.status == 'xftpSending' ||
+      m.status == 'xftpUnknown' ||
+      m['xfDownloading'] == true ||
+      m.status == 'sending' ||
+      m.status == 'encrypting';
+
+  Future<HistorySlice?> showHistory(
+    HistoryCursor cursor, {
+    String? before,
+    String? after,
+    String? around,
+    required bool Function() current,
+    Set<String> keep = const {},
+  }) async {
+    final id = cursor.chatId;
+    final owner = chatOf(id);
+    final memory = {for (final m in state.msgs(id) ?? const <Msg>[]) m.id: m};
+    final slice = await cursor.read(
+      before: before,
+      after: after,
+      around: around,
+      include: {
+        ...keep,
+        if (owner?['pinnedMessage'] case final String mid) mid,
+      },
+    );
+    if (current() && !cursor.closed) await _recentImages(slice.rows);
+    if (!current() || cursor.closed || !identical(owner, chatOf(id))) {
+      return null;
+    }
+    final live = {for (final m in state.msgs(id) ?? const <Msg>[]) m.id: m};
+    final window = <String, Object?>{};
+    for (final row in slice.rows) {
+      final mid = row['id'] as String;
+      if (unsent.contains(mid) ||
+          memory[mid]?.unsent == true ||
+          live[mid]?.unsent == true ||
+          !cursor.contains(mid)) {
+        continue;
+      }
+      window[mid] = live[mid] ?? row;
+    }
+    for (final m in live.values) {
+      // Never discard arrivals during a read or a transfer holding a live reference.
+      if (m.unsent || unsent.contains(m.id) || window.containsKey(m.id)) {
+        continue;
+      }
+      final arrived = cursor.arrivedSince(m.id, slice.through);
+      if (arrived || _keepLive(m) || keep.contains(m.id)) {
+        window[m.id] = m;
+      }
+    }
+    loaded.remove(id);
+    state.messages[id] = state.list<Msg>(window.values);
+    xftp._resume(state.msgs(id)!);
+    return slice;
+  }
+
+  void releaseHistory(HistoryCursor cursor) {
+    final id = cursor.chatId;
+    final rows = state.msgs(id);
+    final cold = <String>{
+      for (final m in rows ?? const <Msg>[])
+        if (cursor.contains(m.id) && !_keepLive(m)) m.id,
+    };
+    cursor.close();
+    if (rows == null || cold.isEmpty) return;
+    loaded.remove(id);
+    state.messages[id] = state.list<Msg>(
+      rows.where((m) => !cold.contains(m.id)),
+    );
+  }
+
   final _opening = <String, Future<ObsList<Msg>>>{};
   final _mediaReads = <String, Future<Uint8List?>>{};
 
@@ -1343,22 +1439,7 @@ mixin _Msgs on _Base {
       for (final m in state.msgs(chatId) ?? const <Msg>[]) m.id: m,
     };
     final rows = await db.msgs(chatId);
-    // Prefetch only small recent images. Large media stays encrypted on disk
-    // until the user actually opens it.
-    var budget = 4 * 1024 * 1024;
-    for (final r in rows.reversed.take(50)) {
-      final att = r['att'];
-      if (att is! Map || att['kind'] != 'image' || att['attId'] is! String) {
-        continue;
-      }
-      final size = att['size'];
-      if (size is! int || size <= 0 || size > budget) continue;
-      final bytes = await db.getBin('blobs', att['attId'] as String);
-      if (bytes != null) {
-        att['bytes'] = bytes;
-        budget -= bytes.length;
-      }
-    }
+    await _recentImages(rows);
     if (chat != null && !identical(chat, chatOf(chatId))) {
       return state.list<Msg>();
     }

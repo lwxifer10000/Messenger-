@@ -976,8 +976,9 @@ class MobileFallback {
         if (!available(id) ||
             m.unsent ||
             _value(m, 'smpItems', id) != item ||
-            !(m.undelivered?.contains(id) ?? false))
+            !(m.undelivered?.contains(id) ?? false)) {
           continue;
+        }
       }
       if (item == 0 && at != null && time - at >= 1500) {
         _probeLocal(id, m);

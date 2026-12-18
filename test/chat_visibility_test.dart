@@ -70,6 +70,54 @@ void main() {
   });
 
   testWidgets(
+    'paged chat jumps both ways and shows arrivals after a bulk read',
+    (tester) async {
+      const id = 'paged';
+      api.core.ensureChat(id, 'direct', 'Ana');
+      Map<String, Object?> row(int i) => {
+        'chatId': id,
+        'from': id,
+        'status': 'received',
+        'id': 'p$i',
+        'ts': 1700000000000 + i,
+        'text': 'message $i',
+      };
+      for (var i = 0; i < 170; i++) {
+        await api.core.db.putMsg(row(i));
+      }
+      await pumpScreen(tester, const ChatView(id: id), theme: Brightness.dark);
+      await tester.pumpAndSettle();
+      final screen = tester.state<ChatViewState>(find.byType(ChatView));
+      expect(screen.keys.length, HistoryCursor.size);
+      expect(screen.keys, contains('p169'));
+      screen.jump('p2');
+      await tester.pumpAndSettle();
+      expect(screen.keys, contains('p2'));
+      expect(screen.keys.length, HistoryCursor.size);
+      screen.jump('p169');
+      await tester.pumpAndSettle();
+      expect(screen.keys, contains('p169'));
+      final reading = api.core.loadMessages(id);
+      await tester.pumpAndSettle();
+      final bulk = await reading;
+      expect(bulk.length, 170);
+      api.core.addMsg(row(170));
+      await tester.pumpAndSettle();
+      expect(screen.keys, contains('p170'));
+      expect(screen.keys.length, lessThanOrEqualTo(HistoryCursor.size + 1));
+      expect(screen.keys, isNot(contains('p2')));
+      screen.jump('p2');
+      await tester.pumpAndSettle();
+      api.core.addMsg({...row(171), 'from': 'me', 'status': 'sent'});
+      await tester.pumpAndSettle();
+      expect(screen.keys, contains('p171'));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(api.state.msgs(id), isEmpty);
+    },
+  );
+
+  testWidgets(
     'inactive chat receives a notice and stays unread until resumed',
     (tester) async {
       final chat = api.core.ensureChat('a', 'direct', 'Ana');
