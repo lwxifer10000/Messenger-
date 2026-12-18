@@ -1,20 +1,22 @@
-# Messenger 0.66.104 · candidat local
-
-[Notele versiunii de test](VERSIUNE-0.66.104.md) · [Audit](AUDIT_MASTER.md) · [Matricea probelor](TEST_MATRIX.md)
-
-Linkurile de descărcare de mai jos se referă la versiunea publică 0.66.103.
+# Messenger 0.66.104
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.103 · Note și verificări](VERSIUNE-0.66.103.md) · [Rezultate Gradle](TEST_MATRIX.md)
+[0.66.104 · Note și verificări](VERSIUNE-0.66.104.md) · [Rezultate Gradle](TEST_MATRIX.md) · [Audit](AUDIT_MASTER.md)
 
-**Versiune publică 0.66.103 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.103) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.104 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.104) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.103 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.103/Messenger-v0.66.103-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.103.md)
+[APK public 0.66.104 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.104/Messenger-v0.66.104-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.104.md)
+
+## Ce se schimbă în 0.66.104
+
+Chatul încarcă pagini de 80 de mesaje și permite căutarea în întregul istoric. Am corectat așteptarea confirmărilor SimpleX după schimbarea ceasului și reluarea apelurilor când prima cerere de reconectare se pierde. Aplicația verifică noua copie de siguranță înainte de a o retrage pe cea anterioară.
+
+În Messenger, deschide **Setări → Actualizări → Verifică acum** și confirmă instalarea în Android. Păstrează o copie de siguranță criptată înainte de instalare. Dacă vii de la o versiune anterioară 0.66.77, salvează separat ciornele și copiile SMS/MMS private din Messenger, deoarece migrarea le elimină.
 
 ## Ce se schimbă în 0.66.103
 
@@ -66,7 +68,7 @@ Cu 0.66.81 sau mai nou pe ambele telefoane, Messenger poate cere și printr-o co
 
 ## Cum adaugi un prieten prin SimpleX
 
-1. Actualizați ambele telefoane la **0.66.103**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
+1. Actualizați ambele telefoane la **0.66.104**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
 2. În **Conversații**, apasă pictograma QR și alege **Codul meu → Invită un prieten**. La prima folosire, citește condițiile furnizorilor SimpleX și confirmă dacă ești de acord.
 3. Trimite **în privat** mesajul complet. Invitația este pentru o singură persoană și expiră în 48 de ore. Oricine primește linkul îl poate folosi primul.
 4. Pe celălalt telefon deschide invitația în Messenger sau copiază tot mesajul în **Adaugă un contact → Lipește linkul**. Verifică numele și identificatorul, apoi apasă **Adaugă** și confirmă folosirea SimpleX dacă apare solicitarea.
@@ -499,7 +501,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pentru 0.66.103 am construit ambele variante ARM64 prin Gradle. Am verificat APK-ul Release semnat cu `tool/verify_signed_update.py`. [Rezultatele și limitele](VERSIUNE-0.66.103.md) descriu verificările locale ale versiunii publicate.
+Pentru 0.66.104 am construit ambele variante ARM64 prin Gradle. Am verificat APK-ul Release semnat cu `tool/verify_signed_update.py`. [Rezultatele și limitele](VERSIUNE-0.66.104.md) descriu verificările locale ale versiunii publicate.
 
 Pentru 0.66.98 am recompilat Dart și modulul Android Java/Kotlin, am restrâns accesul camerei și am folosit bibliotecile pachetului anterior verificat. [Inventar de componente](docs/Messenger-0.66.98.cdx.json) · [Verificări și limite](AUDIT-0.66.98.md). Scriptul `bash tool/verify_android.sh` automatizează separat compilarea completă din surse într-un mediu fără date de semnare.
 

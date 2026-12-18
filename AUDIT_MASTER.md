@@ -1,6 +1,6 @@
 # Messenger 0.66.104 · audit local
 
-Versiunea 6704 pornește de la v0.66.103, commit 6d2705d. Pe ramura locală audit-066104 am lucrat la cele opt obiective. APK-ul Release ARM64 este semnat local. Versiunea publică și canalul de actualizări au rămas neschimbate.
+Versiunea 6704 pornește de la v0.66.103, commit 6d2705d. Pe ramura locală audit-066104 am lucrat la cele opt obiective. APK-ul Release ARM64 este semnat local. Publicarea pe GitHub și distribuirea prin actualizator au fost autorizate separat, după audit. [Notele versiunii](VERSIUNE-0.66.104.md) includ linkurile de descărcare.
 
 | Obiectiv | Modificare | Verificare și limită |
 |---|---|---|

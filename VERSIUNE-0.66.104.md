@@ -1,6 +1,10 @@
 # Messenger 0.66.104 · build 6704
 
-**Candidat local de test pentru Android 12+ ARM64.** Versiunea a fost compilată din surse cu Gradle. Publicarea pe GitHub și actualizarea canalului public sunt etape separate.
+**Versiune de test pentru Android 12+ ARM64.** Compilată din surse cu Gradle.
+
+[Descarcă APK-ul semnat](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.104/Messenger-v0.66.104-arm64-v8a.apk) · [Surse](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.104/Messenger-0.66.104-surse.zip) · [SHA-256](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.104/SHA256SUMS-0.66.104.txt)
+
+În Messenger, deschide **Setări → Actualizări → Verifică acum** și confirmă instalarea în Android. Păstrează o copie de siguranță criptată înainte de instalare. Dacă vii de la o versiune anterioară 0.66.77, salvează separat ciornele și copiile SMS/MMS private din Messenger, deoarece migrarea le elimină.
 
 ## Ce se schimbă
 
