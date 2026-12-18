@@ -825,8 +825,9 @@ class ChatViewState extends State<ChatView> {
           ModalRoute.isCurrentOf(context) == false ||
           chat?.unread != unread ||
           !scroll.hasClients ||
-          scroll.position.isScrollingNotifier.value)
+          scroll.position.isScrollingNotifier.value) {
         return;
+      }
       final atEnd = page?.later != true && scroll.position.extentAfter < 2;
       final visible = <String>{};
       if (chat?['unseenIds'] != null) {

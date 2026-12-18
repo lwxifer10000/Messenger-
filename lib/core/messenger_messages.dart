@@ -1343,8 +1343,9 @@ mixin _Msgs on _Base {
         media is! Map ||
         media['kind'] != 'image' ||
         att.attId == null ||
-        media['attId'] != att.attId)
+        media['attId'] != att.attId) {
       return;
+    }
     if (media['bytes'] case final Uint8List bytes) att.bytes ??= bytes;
   }
 
