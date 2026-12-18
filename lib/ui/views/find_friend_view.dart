@@ -84,7 +84,8 @@ class _FindFriendViewState extends State<FindFriendView>
   final _gps = GpsRequest();
   final _heading = LocalCompass();
   bool _bluetooth = false, _hasHeading = false, _visible = true;
-  String? _chatId, _selected, _error;
+  String? _chatId, _error;
+  ({String from, int time})? _selected;
   ChatPoint? _origin;
   bool _waiting = false,
       _loading = false,
@@ -132,11 +133,18 @@ class _FindFriendViewState extends State<FindFriendView>
     _stop();
     _load++;
     _chatId = null;
+    _selected = null;
     _error = null;
     _bluetooth = true;
   }
 
+  void _select(SharedPin pin) {
+    _selected = (from: pin.from, time: pin.time);
+  }
+
   void _choose(Chat chat) {
+    if (chat.id == _chatId && !_loadFailed) return;
+    _error = null;
     _bluetooth = false;
     _chatId = chat.id;
     _selected = null;
@@ -169,6 +177,26 @@ class _FindFriendViewState extends State<FindFriendView>
   @override
   void didUpdateWidget(FindFriendView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.lock != widget.lock) {
+      oldWidget.lock?.removeListener(_checkVisibility);
+      widget.lock?.addListener(_checkVisibility);
+    }
+    if (!_bluetooth && _chatId != null) {
+      final chat = _chats.where((c) => c.id == _chatId).firstOrNull;
+      if (chat == null) {
+        _stop();
+        _load++;
+        _loading = _loadFailed = false;
+        _chatId = _error = null;
+        _selected = null;
+      } else if (_selected case final choice?) {
+        // After a newer pin is displayed, never silently go backwards if
+        // the member retracts it. An explicit tap can still select an old pin.
+        for (final p in sharedPins(state, chat)) {
+          if (p.from == choice.from && p.time > choice.time) _select(p);
+        }
+      }
+    }
     if (!_enabled) _stop();
   }
 
@@ -218,7 +246,13 @@ class _FindFriendViewState extends State<FindFriendView>
   }
 
   Future<void> _locate() async {
-    if (_waiting || !_enabled) return;
+    if (_waiting || !_enabled || _bluetooth || _chatId == null) return;
+    if (_selected == null) {
+      final chat = _chats.where((c) => c.id == _chatId).firstOrNull;
+      if (chat == null) return;
+      final pin = sharedPins(state, chat).firstOrNull;
+      if (pin != null) _select(pin);
+    }
     final token = ++_session;
     setState(() {
       _waiting = true;
@@ -279,7 +313,10 @@ class _FindFriendViewState extends State<FindFriendView>
       ui.hideTabs = false;
     }
     if (!mounted || point == null || !widget.live) return;
-    if (widget.lock?.locked == true ||
+    if (!_visible ||
+        state.call != null ||
+        _chatId != chat.id ||
+        widget.lock?.locked == true ||
         !_chats.contains(chat) ||
         !_canPost(chat) ||
         name != _name(chat) ||
@@ -290,7 +327,13 @@ class _FindFriendViewState extends State<FindFriendView>
     try {
       await api.sendText(chat.id, point.message);
       if (mounted) {
-        setState(() => _selected = 'me');
+        if (_chatId == chat.id) {
+          final own = sharedPins(
+            state,
+            chat,
+          ).where((p) => p.from == 'me').firstOrNull;
+          if (own != null) setState(() => _select(own));
+        }
         toast(t('friendQueued'));
       }
     } catch (_) {
@@ -351,8 +394,14 @@ class _FindFriendViewState extends State<FindFriendView>
     final chats = _chats;
     final chat = chats.where((ch) => ch.id == _chatId).firstOrNull;
     final pins = chat == null ? <SharedPin>[] : sharedPins(state, chat);
-    final target =
-        pins.where((p) => p.from == _selected).firstOrNull ?? pins.firstOrNull;
+    final choice = _selected;
+    final target = choice == null
+        ? pins.firstOrNull
+        : pins
+              .where((p) => p.from == choice.from && p.time >= choice.time)
+              .firstOrNull;
+    final missing =
+        choice != null && chat != null && target == null && !_loading;
     final origin = _origin;
     final accuracy = math.max(1.0, origin?.accuracy?.toDouble() ?? 1);
     final fix = origin == null || target == null
@@ -372,7 +421,9 @@ class _FindFriendViewState extends State<FindFriendView>
       100,
       (r, p) => math.max(r, p.bearing.meters),
     );
-    final title = fix == null
+    final title = missing
+        ? t('friendPointGone')
+        : fix == null
         ? (target?.name ?? t('meetingPoint'))
         : fix.meters <= accuracy
         ? t('friendRange')
@@ -431,6 +482,7 @@ class _FindFriendViewState extends State<FindFriendView>
         const SizedBox(height: 12),
         if (_bluetooth)
           BluetoothRadar(
+            key: ValueKey(state.profile?.ripploId),
             state: state,
             radar: widget.radar,
             active: _enabled,
@@ -474,7 +526,7 @@ class _FindFriendViewState extends State<FindFriendView>
             me: state.profile?.name ?? '',
             myPhoto: state.profile?.avatar,
             onPin: (id) {
-              setState(() => _selected = id);
+              setState(() => _select(pins.firstWhere((p) => p.from == id)));
               widget.showCompass();
             },
           ),
@@ -511,6 +563,8 @@ class _FindFriendViewState extends State<FindFriendView>
                       ? 'friendInfo'
                       : pins.isEmpty
                       ? 'friendNeedPoint'
+                      : missing
+                      ? 'friendPickPoint'
                       : origin == null
                       ? 'friendInfo'
                       : _heading.value == null
@@ -531,7 +585,7 @@ class _FindFriendViewState extends State<FindFriendView>
               style: rs(context, RipploText.sub, c.text2),
             ),
           const SizedBox(height: 10),
-          if (origin == null && !_waiting)
+          if (chat != null && origin == null && !_waiting)
             RBtn(
               text: t(_error == null ? 'friendStart' : 'retry'),
               icon: locationPin,
@@ -545,7 +599,7 @@ class _FindFriendViewState extends State<FindFriendView>
                 for (final p in pins)
                   RRow(
                     onTap: () {
-                      setState(() => _selected = p.from);
+                      setState(() => _select(p));
                       widget.showCompass();
                     },
                     children: [

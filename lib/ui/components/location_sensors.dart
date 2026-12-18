@@ -124,6 +124,7 @@ class LocalCompass extends ValueNotifier<double?> {
   static LocalCompass? _owner;
 
   void start([ChatPoint? point]) {
+    value = null;
     if (_owner != this) {
       _owner?.stop();
       _owner = this;

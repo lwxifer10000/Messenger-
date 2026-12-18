@@ -208,6 +208,131 @@ void main() {
   );
 
   testWidgets(
+    'a withdrawn point never redirects the compass to a different person or an older point',
+    (tester) async {
+      final sc = scene('chat-group');
+      final state = sc.state;
+      final group = state.chats.firstWhere((c) => c.id == kGroupId);
+      state.messages[kGroupId] = state.list<Msg>([
+        for (final (i, from) in [kCarolId, kBobId, kCarolId].indexed)
+          {
+            'chatId': kGroupId,
+            'id': 'p$i',
+            'ts': sc.nowMs + i,
+            'from': from,
+            'text': 'geo:44.00${i + 1},26',
+          },
+      ]);
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        c,
+      ) async {
+        calls.add(c.method);
+        return c.method == 'current' ? [44, 26, 3] : true;
+      });
+      await pumpScreen(
+        tester,
+        peopleScreen(sc),
+        scene: sc,
+        theme: Brightness.dark,
+      );
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('friendStart')));
+      await tester.pumpAndSettle();
+      FriendDial dial() => tester.widget<FriendDial>(find.byType(FriendDial));
+      expect(dial().pins.length, 2);
+      dial().onPin(kCarolId);
+      await tester.pumpAndSettle();
+      expect(dial().selected, kCarolId);
+      final list = state.msgs(group.id)!;
+      list.last.unsent = true;
+      await tester.pumpAndSettle();
+      expect(dial().selected, isNull);
+      expect(find.text(t('friendPointGone')), findsOneWidget);
+      list.removeAt(0);
+      await tester.pumpAndSettle();
+      expect(dial().selected, isNull);
+      expect(find.text(t('friendPointGone')), findsOneWidget);
+      list.add(
+        Msg(
+          state.map({
+            'chatId': group.id,
+            'id': 'new',
+            'from': kCarolId,
+            'ts': sc.nowMs + 5,
+            'text': 'geo:44.002,26',
+          }),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(dial().selected, kCarolId);
+      expect(find.text(t('friendPointGone')), findsNothing);
+      list.add(
+        Msg(
+          state.map({
+            'chatId': group.id,
+            'id': 'later',
+            'from': kCarolId,
+            'ts': sc.nowMs + 6,
+            'text': 'geo:44.004,26',
+          }),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(dial().selected, kCarolId);
+      list.last.unsent = true;
+      await tester.pumpAndSettle();
+      expect(dial().selected, isNull);
+      group['archived'] = true;
+      await tester.pumpAndSettle();
+      expect(calls.last, 'stopCompass');
+      await tester.pump(const Duration(seconds: 35));
+      expect(calls.where((e) => e == 'current'), hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'switching from a pending GPS fix to Bluetooth never restarts GPS',
+    (tester) async {
+      final sc = scene('chat-messages');
+      final pending = Completer<List<num>>();
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        c,
+      ) async {
+        calls.add(c.method);
+        if (c.method == 'current') return pending.future;
+        if (c.method == 'startCompass') expect(c.arguments, isNull);
+        return true;
+      });
+      await pumpScreen(
+        tester,
+        peopleScreen(sc),
+        scene: sc,
+        theme: Brightness.dark,
+      );
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('friendStart')));
+      await tester.pump();
+      await tester.tap(find.text('Bluetooth'));
+      await tester.pumpAndSettle();
+      pending.complete([44, 26, 4]);
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+      expect(calls, ['current', 'cancel', 'startCompass']);
+      expect(
+        tester.widget<FriendDial>(find.byType(FriendDial)).magnetic,
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox());
+      expect(calls.last, 'stopCompass');
+    },
+  );
+
+  testWidgets(
     'emoji picker swipes, inserts at selection and remembers recent',
     (tester) async {
       final controller = TextEditingController(text: 'Hi XX!');

@@ -39,13 +39,17 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     private long started;
     private SensorManager sensors;
     private float declination;
+    private long compassStarted;
     private final SensorEventListener compass = new SensorEventListener() {
         private long previous;
         @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
         @Override public void onSensorChanged(SensorEvent event) {
-            if (host == null || sensors == null || event.timestamp - previous < 100000000L) return;
+            // Do not display a reading queued before a mode switch or unlock.
+            if (host == null || sensors == null || event.timestamp < compassStarted ||
+                    event.timestamp - previous < 100000000L) return;
             previous = event.timestamp;
-            if (event.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE) {
+            if (event.accuracy <= SensorManager.SENSOR_STATUS_UNRELIABLE ||
+                    event.values.length < 3 || SystemClock.elapsedRealtimeNanos() - event.timestamp > 2000000000L) {
                 channel.invokeMethod("heading", null);
                 return;
             }
@@ -67,6 +71,15 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                     ? (azimuth + declination + 360) % 360 : null);
         }
     };
+    private boolean registerCompass(int type) {
+        try {
+            Sensor sensor = sensors.getDefaultSensor(type);
+            return sensor != null && sensors.registerListener(compass, sensor, SensorManager.SENSOR_DELAY_UI);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     private void stopCompass() {
         if (sensors != null) sensors.unregisterListener(compass);
         sensors = null;
@@ -121,14 +134,9 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                     new GeomagneticField(lat.floatValue(), lon.floatValue(), 0,
                             System.currentTimeMillis()).getDeclination();
             sensors = (SensorManager)host.getActivity().getSystemService(Context.SENSOR_SERVICE);
-            boolean active = false;
-            if (sensors != null) {
-                try {
-                    Sensor sensor = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
-                    if (sensor == null) sensor = sensors.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR);
-                    active = sensor != null && sensors.registerListener(compass, sensor, SensorManager.SENSOR_DELAY_UI);
-                } catch (RuntimeException ignored) {}
-            }
+            compassStarted = SystemClock.elapsedRealtimeNanos();
+            boolean active = sensors != null && (registerCompass(Sensor.TYPE_ROTATION_VECTOR)
+                    || registerCompass(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR));
             if (!active) stopCompass();
             result.success(active);
         } else if ("cancel".equals(call.method)) {

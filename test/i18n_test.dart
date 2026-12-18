@@ -12,8 +12,8 @@ void main() {
   final ro = i18nTable('ro');
 
   test('key sets match apart from plural categories', () {
-    expect(en.length, 906);
-    expect(ro.length, 908);
+    expect(en.length, 908);
+    expect(ro.length, 910);
     expect(en['btNorth'], contains('magnetic north'));
     expect(ro['btNorth'], contains('nordul magnetic'));
     expect(en['btEstimate'], 'Estimated via Bluetooth');

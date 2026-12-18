@@ -83,6 +83,7 @@ void main() {
     'people',
     'radar',
     'compass',
+    'gpsLost',
     'emoji',
     'characters',
     'tiktok',
@@ -107,6 +108,7 @@ void main() {
         'bluetoothRadar' ||
         'people' ||
         'radar' ||
+        'gpsLost' ||
         'compass' ||
         'tiktok' ||
         'chatMenu' => 'chats-list',
@@ -139,7 +141,8 @@ void main() {
         groupSymbols(sc);
         state.chats.firstWhere((c) => c.id == sc.id).name = 'Prietenii mei';
       }
-      final nearby = bluetooth || ['people', 'radar', 'compass'].contains(page);
+      final nearby =
+          bluetooth || ['people', 'radar', 'compass', 'gpsLost'].contains(page);
       if (nearby || page == 'tiktok' || page == 'emoji') {
         state.profile?.avatar = await tester.runAsync(
           () => const Portrait(27).avatar(),
@@ -200,6 +203,7 @@ void main() {
         'bluetoothRadar' ||
         'bluetoothCompass' ||
         'radar' ||
+        'gpsLost' ||
         'compass' ||
         'people' => peopleScreen(sc),
         'tiktok' => Stack(
@@ -263,6 +267,11 @@ void main() {
           find.text(page == 'bluetoothCompass' ? t('compass') : 'Radar'),
         );
         await tester.pumpAndSettle();
+        if (page == 'bluetoothCompass') {
+          await tester.tap(find.text('Alex').last);
+          await tester.pumpAndSettle();
+          expect(find.text(t('btAuto')), findsOneWidget);
+        }
         if (page == 'bluetoothLost') {
           await tester.tap(find.text('Alex').last);
           await tester.pumpAndSettle();
@@ -287,11 +296,16 @@ void main() {
         );
         await tester.pumpAndSettle();
       }
-      if (page == 'radar' || page == 'compass') {
+      if (page == 'radar' || page == 'compass' || page == 'gpsLost') {
         await tester.tap(find.text(page == 'radar' ? 'Radar' : t('compass')));
         await tester.pumpAndSettle();
         await tester.tap(find.text(t('friendStart')));
         await tester.pumpAndSettle();
+        if (page == 'gpsLost') {
+          state.msgs(state.chats.first.id)!.first.unsent = true;
+          await tester.pumpAndSettle();
+          expect(find.text(t('friendPointGone')), findsOneWidget);
+        }
       }
       if (page.startsWith('lock')) {
         final ctx = tester.element(find.byType(AppIcon));
@@ -404,7 +418,7 @@ void main() {
         );
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.84-$page.png',
+          'docs/messenger-0.66.85-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

@@ -58,9 +58,9 @@ class SignalRange {
   double? get meters =>
       level == null ? null : math.pow(10, (-59 - level!) / 22).toDouble();
 
-  void add(Object? sample) {
+  void add(Object? sample, {int transitMs = 0}) {
     if (sample is Map && sample['age'] is int && sample['rssi'] is int) {
-      final age = sample['age'] as int;
+      final age = (sample['age'] as int) + transitMs;
       final rssi = sample['rssi'] as int;
       if (age >= 0 && age <= _maxAge && rssi >= -125 && rssi < 0) {
         // Do not count the same reading repeatedly after a missed callback.
@@ -113,7 +113,8 @@ class BluetoothRadar extends StatefulWidget {
   State<BluetoothRadar> createState() => _BluetoothRadarState();
 }
 
-class _BluetoothRadarState extends State<BluetoothRadar> {
+class _BluetoothRadarState extends State<BluetoothRadar>
+    with WidgetsBindingObserver {
   static const _channel = MethodChannel('messenger/proximity');
   final _heading = LocalCompass();
   final _ranges = <String, SignalRange>{};
@@ -121,50 +122,86 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
   Timer? _timer;
   // Node IDs can change on reconnect. An explicit selection belongs to
   // a person; never silently replace them with a different nearby user.
+  // The widget is keyed by profile. Keep the choice in memory only for
+  // this open panel, including a brief app lock, never the sensor data.
   String? _selectedId, _error;
+  bool _requested = false, _running = false;
   int _revision = 0, _polls = 0;
 
   @override
   void initState() {
     super.initState();
-    if (widget.active) _start();
+    WidgetsBinding.instance.addObserver(this);
+    _sync();
+  }
+
+  // Hidden/paused can both happen before Flutter renders another frame.
+  // Stop directly here rather than waiting for the parent to rebuild.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      if (_running) setState(_stop);
+    } else if (state == AppLifecycleState.resumed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _sync();
+      });
+    }
   }
 
   @override
   void didUpdateWidget(BluetoothRadar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active != oldWidget.active) {
-      if (widget.active) {
-        _start();
-      } else {
-        _stop();
-      }
-    }
+    _sync();
   }
 
-  void _start() {
+  void _sync() {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final run =
+        widget.active &&
+        (lifecycle == null ||
+            lifecycle == AppLifecycleState.resumed ||
+            (lifecycle == AppLifecycleState.inactive && _running));
+    if (run == _running) return;
+    if (!run) {
+      _stop();
+      return;
+    }
+    _running = true;
     _heading.start();
     unawaited(_poll(++_revision));
   }
 
   void _stop() {
+    _running = false;
     _revision++;
     _timer?.cancel();
     _heading.stop();
+    _clearMeasurements();
+    _polls = 0;
+    _error = null;
+    _stopSampling();
+  }
+
+  void _clearMeasurements() {
     for (final range in _ranges.values) {
       range.clear();
     }
     _ranges.clear();
     _identities.clear();
-    _polls = 0;
-    _error = null;
-    _selectedId = null;
+  }
+
+  void _stopSampling() {
+    if (!_requested) return;
+    _requested = false;
     unawaited(_channel.invokeMethod<void>('stop').catchError((Object _) {}));
   }
 
   @override
   void dispose() {
-    if (widget.active) _stop();
+    WidgetsBinding.instance.removeObserver(this);
+    _stop();
     _heading.dispose();
     super.dispose();
   }
@@ -173,27 +210,46 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
     final peers = visibleBluetoothPeers(widget.state);
     Map<Object?, Object?> data = const {};
     String? error;
+    if (peers.isEmpty) {
+      _stopSampling();
+      _clearMeasurements();
+      _error = null;
+      _polls = 0;
+      if (mounted) setState(() {});
+      _timer = Timer(const Duration(milliseconds: 1800), () => _poll(token));
+      return;
+    }
+    _requested = true;
+    // Own the timeout so leaving this page also cancels the retry.
+    _timer = Timer(const Duration(seconds: 3), () {
+      if (!mounted || token != _revision || !_running) return;
+      final next = ++_revision;
+      _stopSampling();
+      setState(() {
+        _clearMeasurements();
+        _error = 'btUnavailable';
+      });
+      _timer = Timer(const Duration(milliseconds: 1800), () => _poll(next));
+    });
+    final elapsed = Stopwatch()..start();
     try {
       data =
-          await _channel
-              .invokeMapMethod<Object?, Object?>('sample', {
-                'nodes': [
-                  for (final e in peers.entries)
-                    if (e.value.id == _selectedId) e.key,
-                  for (final e in peers.entries)
-                    if (e.value.id != _selectedId) e.key,
-                ],
-              })
-              .timeout(const Duration(seconds: 3)) ??
+          await _channel.invokeMapMethod<Object?, Object?>('sample', {
+            'nodes': [
+              for (final e in peers.entries)
+                if (e.value.id == _selectedId) e.key,
+              for (final e in peers.entries)
+                if (e.value.id != _selectedId) e.key,
+            ],
+          }) ??
           const {};
     } on PlatformException catch (e) {
       error = e.code == 'permission' ? 'btPermission' : 'btUnavailable';
     } on MissingPluginException {
       error = 'btUnavailable';
-    } on TimeoutException {
-      error = 'btUnavailable';
     }
-    if (!mounted || token != _revision || !widget.active) return;
+    if (!mounted || token != _revision || !_running) return;
+    _timer?.cancel();
     setState(() {
       _error = error;
       _polls++;
@@ -218,7 +274,7 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
             if (mounted && widget.active) setState(() {});
           },
         );
-        range.add(data[entry.key]);
+        range.add(data[entry.key], transitMs: elapsed.elapsedMilliseconds);
       }
     });
     _timer = Timer(const Duration(milliseconds: 1800), () => _poll(token));
@@ -245,7 +301,12 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
         : nodes.where((n) => peers[n]!.id == _selectedId).firstOrNull;
     final who = peers[node];
     final range = _ranges[node];
-    final lost = _selectedId != null && range?.level == null && _error == null;
+    final selected = _running && _selectedId != null;
+    final lost =
+        selected &&
+        range?.level == null &&
+        _error == null &&
+        !(_polls == 0 && peers.isNotEmpty);
     final missing =
         _error ??
         (lost
@@ -293,7 +354,7 @@ class _BluetoothRadarState extends State<BluetoothRadar> {
             textAlign: TextAlign.center,
             style: rs(context, RipploText.bodyMedium),
           ),
-        if (lost) ...[
+        if (selected) ...[
           const SizedBox(height: 8),
           Center(
             child: RBtn(

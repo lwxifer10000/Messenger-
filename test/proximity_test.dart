@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/services/app_lock.dart';
+import 'package:ripplo/ui/views/nearby_people_view.dart';
+import 'package:ripplo/mesh/dev/desktop_loopback_mesh.dart';
 import 'package:ripplo/ui/components/animated_symbol.dart';
 import 'package:ripplo/ui/components/bluetooth_radar.dart';
 import 'package:ripplo/ui/components/chat_tools.dart';
@@ -61,6 +64,22 @@ void groupSymbols(Scene sc) {
   s.msgs(sc.id!)!.first['from'] = kBobId;
 }
 
+class _TestLock extends AppLock {
+  _TestLock(RipploState state)
+    : super(
+        mesh: DevMesh.memory(DevHub()),
+        state: state,
+        saveSettings: (_) async {},
+      );
+  bool _isLocked = false;
+  @override
+  bool get locked => _isLocked;
+  void setLocked(bool value) {
+    _isLocked = value;
+    notifyListeners();
+  }
+}
+
 void main() {
   setUpAll(setUpGoldens);
   test(
@@ -83,6 +102,14 @@ void main() {
       }
     },
   );
+
+  test('signal age includes elapsed channel time', () {
+    final r = SignalRange();
+    r.add({'age': 4100, 'rssi': -59, 'sample': 7}, transitMs: 880);
+    expect(r.level, isNull);
+    r.add({'age': 1700, 'rssi': -59, 'sample': 8}, transitMs: 280);
+    expect(r.meters, 1);
+  });
 
   test('accepts fresh but delayed RSSI readings only once', () {
     final r = SignalRange();
@@ -312,6 +339,86 @@ void main() {
       expect(distance(), 1);
       expect(find.text(t('btLost')), findsNothing);
       await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'lock and resume clear old readings while preserving the explicit Bluetooth choice',
+    (tester) async {
+      final sc = scene('chats-list');
+      nearbyScene(sc);
+      final lock = _TestLock(sc.state);
+      final platform = tester.binding.defaultBinaryMessenger;
+      final calls = <String>[];
+      final delayed = Completer<Map<String, Object?>>();
+      var polls = 0;
+      platform.setMockMethodCallHandler(gps, (c) async {
+        calls.add(c.method);
+        return true;
+      });
+      platform.setMockMethodCallHandler(proximity, (c) async {
+        calls.add(c.method);
+        if (c.method != 'sample') return null;
+        polls++;
+        if (polls == 2) return delayed.future;
+        return {
+          'one': {'rssi': -59, 'age': 300},
+          'two': {'rssi': polls == 1 ? -81 : -70, 'age': 300},
+        };
+      });
+      await pumpScreen(
+        tester,
+        PeopleView(state: sc.state, live: false, lock: lock),
+        scene: sc,
+        theme: Brightness.dark,
+      );
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('friendDistance', {'distance': '10 m'})));
+      await tester.pumpAndSettle();
+      double? distance() =>
+          tester.widget<FriendDial>(find.byType(FriendDial)).proximity;
+      expect(distance(), 10);
+      await tester.pump(const Duration(seconds: 2));
+      expect(polls, 2);
+      lock.setLocked(true);
+      await tester.pumpAndSettle();
+      expect(distance(), isNull);
+      expect(calls, containsAll(['stopCompass', 'stop']));
+      await tester.pump(const Duration(seconds: 1));
+      expect(polls, 2);
+      lock.setLocked(false);
+      await tester.pumpAndSettle();
+      delayed.complete({
+        'two': {'rssi': -110, 'age': 10},
+      });
+      await tester.pumpAndSettle();
+      expect(distance(), closeTo(3.162, 0.01));
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+        await tester.pump();
+        if (s == AppLifecycleState.paused) {
+          // No redraw is guaranteed while Android is paused. Observe the
+          // commands sent to the native sensors instead of the previous frame.
+          expect(calls.where((m) => m == 'stop'), hasLength(2));
+          expect(calls.where((m) => m == 'stopCompass'), hasLength(2));
+          final before = polls;
+          await tester.pump(const Duration(seconds: 8));
+          expect(polls, before);
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(distance(), closeTo(3.162, 0.01));
+      expect(calls, isNot(contains('current')));
+      await tester.pumpWidget(const SizedBox());
+      lock.dispose();
     },
   );
 

@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart' show Stack, StackFit, ValueKey;
+import 'package:material_ui/material_ui.dart'
+    show AppLifecycleState, Stack, StackFit, ValueKey;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -73,6 +74,29 @@ void main() {
     await tester.tap(find.text('Trimite'));
     await tester.tap(find.text('Trimite'));
     expect(sent, ['geo:44.42681,26.10251']);
+  });
+
+  testWidgets('an unconfirmed location is cleared when the app is hidden', (
+    tester,
+  ) async {
+    await sheet(tester, (_) async => [44.426812, 26.10251, 8.3]);
+    expect(find.text('44.42681,26.10251'), findsOneWidget);
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('44.42681,26.10251'), findsNothing);
+    expect(find.text(t('send')), findsNothing);
+    expect(find.text(t('sharePoint')), findsOneWidget);
+    expect(sent, isEmpty);
   });
 
   testWidgets('dismiss stops GPS and ignores late fixes', (tester) async {

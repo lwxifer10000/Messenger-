@@ -140,6 +140,7 @@ class _AttachmentSheetState extends State<AttachmentSheet>
   String? error;
   bool waiting = false;
   bool closed = false;
+  int _clipboardRequest = 0;
 
   @override
   void initState() {
@@ -157,11 +158,19 @@ class _AttachmentSheetState extends State<AttachmentSheet>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if ((state == AppLifecycleState.hidden ||
-            state == AppLifecycleState.paused) &&
-        waiting) {
+    if (closed ||
+        (state != AppLifecycleState.hidden &&
+            state != AppLifecycleState.paused &&
+            state != AppLifecycleState.detached)) {
+      return;
+    }
+    _clipboardRequest++;
+    if (waiting) {
       _stop();
       widget.dismiss();
+    } else if (point != null) {
+      // Do not leave a previously confirmed-looking position ready to send.
+      setState(() => point = null);
     }
   }
 
@@ -190,13 +199,20 @@ class _AttachmentSheetState extends State<AttachmentSheet>
   }
 
   Future<void> _paste() async {
+    final token = ++_clipboardRequest;
     ClipboardData? data;
     try {
       data = await Clipboard.getData(Clipboard.kTextPlain);
     } on PlatformException {
       // Access to the clipboard can be denied by the system.
     }
-    if (!mounted || closed || waiting || point != null) return;
+    if (!mounted ||
+        closed ||
+        waiting ||
+        point != null ||
+        token != _clipboardRequest) {
+      return;
+    }
     setState(() {
       point = ChatPoint.parse(data?.text, clipboard: true);
       error = point == null ? 'invalidPoint' : null;
@@ -381,7 +397,7 @@ class _AttachmentSheetState extends State<AttachmentSheet>
               RBtn(
                 text: t('send'),
                 onTap: () {
-                  if (closed) return;
+                  if (closed || pos != point) return;
                   _stop();
                   widget.sendPoint(pos);
                 },
