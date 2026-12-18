@@ -56,6 +56,8 @@ mixin _Contacts on _Base {
     final ids = deriveIds(r.ik);
     final f = ids.ripploId;
     if (hex(ids.tag) != r.tag || f == me.id) return;
+    final pinned = contactOf(f)?.ik;
+    if (pinned != null && !equal(unb64(pinned), r.ik)) return;
     final msg = jsonDecode(unutf8(r.plaintext));
     final m = msg is Map ? Map<String, Object?>.from(msg) : null;
     if (m?['t'] == 'readV1') {

@@ -297,6 +297,13 @@ void main() {
   test('backup methods', () async {
     respond((c) => {'enabled': true, 'lastAt': 1, 'folder': null});
     expect(await bridge.backupStatus(), {'enabled': true, 'lastAt': 1, 'folder': null});
+    respond((c) => {});
+    await bridge.secureRecovery(true);
+    expect(calls.last.method, 'secureRecovery');
+    expect(calls.last.arguments, {'on': true});
+    await bridge.copyRecovery('12345' * 6);
+    expect(calls.last.method, 'copyRecovery');
+    expect(calls.last.arguments, {'code': '12345' * 6});
     respond((c) => {'code': 'abc'});
     expect(await bridge.backupEnable(), 'abc');
     expect(await bridge.backupShowCode(), 'abc');

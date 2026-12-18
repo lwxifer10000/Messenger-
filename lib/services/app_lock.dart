@@ -26,7 +26,8 @@ class AppLock extends ChangeNotifier {
   bool _locked = false;
   bool _busy = false;
   int _profile = 0;
-  int _hiddenAt = 0;
+  int? _hiddenAt;
+  bool needsScreenLock = false;
   Timer? _lockTimer;
   AppLifecycleListener? _lifecycle;
 
@@ -42,47 +43,77 @@ class AppLock extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<bool> _authenticate(int profile) async {
+    needsScreenLock = false;
+    if (mesh.isNative) {
+      final methods = await mesh.authAvailable();
+      if (profile != _profile) return false;
+      if (!methods.biometric && !methods.deviceCredential) {
+        needsScreenLock = true;
+        return false;
+      }
+    }
+    if (_hiddenAt != null || profile != _profile) return false;
+    final ok = await mesh.authenticate(t('unlockReason'));
+    return ok && profile == _profile && _hiddenAt == null;
+  }
+
   Future<void> unlock() async {
-    if (_busy) return;
+    if (_busy || _hiddenAt != null) return;
     final profile = _profile;
     _set(busy: true);
     try {
-      if (await mesh.authenticate(t('unlockReason')) && profile == _profile) {
+      if (await _authenticate(profile) &&
+          profile == _profile &&
+          _hiddenAt == null) {
         _set(locked: false);
       }
     } catch (_) {
+      // Android may be unavailable while the Activity is being recreated.
     } finally {
       if (profile == _profile) _set(busy: false);
     }
   }
 
   Future<bool> setAppLock(bool on) async {
+    if (_busy || _locked || _hiddenAt != null) return false;
     final profile = _profile;
-    if (_busy ||
-        !await mesh.authenticate(t('unlockReason')) ||
-        profile != _profile) {
+    _set(busy: true);
+    try {
+      if (!await _authenticate(profile) ||
+          profile != _profile ||
+          _locked ||
+          _hiddenAt != null) {
+        return false;
+      }
+      await saveSettings({'appLock': on});
+      if (profile != _profile) return false;
+      await mesh.setSecure(on);
+      return profile == _profile;
+    } catch (_) {
       return false;
+    } finally {
+      if (profile == _profile) _set(busy: false);
     }
-    await saveSettings({'appLock': on});
-    await mesh.setSecure(on);
-    return true;
   }
 
   void away() {
-    if (_locked || _busy || _hiddenAt != 0) return;
+    if (_hiddenAt != null) return;
     _hiddenAt = _now();
-    if (state.settings.appLock) {
+    if (!_locked && state.settings.appLock) {
       _lockTimer = Timer(const Duration(milliseconds: _away), () {
-        if (_hiddenAt != 0 && state.settings.appLock) _set(locked: true);
+        if (_hiddenAt != null && state.settings.appLock) _set(locked: true);
       });
     }
   }
 
   void back() {
     _lockTimer?.cancel();
-    final elapsed = _now() - _hiddenAt;
-    final long = _hiddenAt != 0 && (elapsed < 0 || elapsed >= _away);
-    _hiddenAt = 0;
+    final hiddenAt = _hiddenAt;
+    if (hiddenAt == null) return;
+    final elapsed = _now() - hiddenAt;
+    final long = elapsed < 0 || elapsed >= _away;
+    _hiddenAt = null;
     if (long && state.settings.appLock) {
       _set(locked: true);
       js.fire(unlock());
@@ -94,7 +125,7 @@ class AppLock extends ChangeNotifier {
   Future<void> restoreProfile(Future<void> Function() reload) async {
     _lockTimer?.cancel();
     final profile = ++_profile;
-    _hiddenAt = 0;
+    _hiddenAt = null;
     state.ready = false;
     _set(locked: true, busy: true);
     try {
@@ -111,6 +142,7 @@ class AppLock extends ChangeNotifier {
   }
 
   void _applyProfile() {
+    needsScreenLock = false;
     final enabled = state.settings.appLock;
     _set(locked: enabled, busy: false);
     js.fire(mesh.setSecure(enabled));

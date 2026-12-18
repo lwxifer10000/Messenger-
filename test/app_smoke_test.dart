@@ -69,6 +69,25 @@ void main() {
     expect(find.byType(RTabBar), findsOneWidget);
   });
 
+  testWidgets('locked chats cannot be read or tapped behind the overlay', (
+    tester,
+  ) async {
+    final s = scene('chats-list');
+    final router = await pumpApp(tester, s);
+    final app = tester.widget<RipploApp>(find.byType(RipploApp));
+    final point = tester.getCenter(find.text('Bob').first);
+    expect(find.semantics.byLabel(RegExp('Bob')), findsWidgets);
+    s.state.settings.appLock = true;
+    app.lock.away();
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pump();
+    expect(app.lock.showLock, isTrue);
+    expect(find.semantics.byLabel(RegExp('Bob')), findsNothing);
+    await tester.tapAt(point);
+    await tester.pump();
+    expect(router.location, '/');
+  });
+
   testWidgets('tab bar switches between tabs', (tester) async {
     final s = scene('chats-list');
     final router = await pumpApp(tester, s);

@@ -8,6 +8,11 @@ class SecMesh implements Mesh {
   @override
   bool get devCrypto => false;
 
+  bool screenLockAvailable = true;
+  @override
+  Future<({bool biometric, bool deviceCredential})> authAvailable() async =>
+      (biometric: false, deviceCredential: screenLockAvailable);
+
   bool authResult = true;
   bool locked = false;
   bool played = false;

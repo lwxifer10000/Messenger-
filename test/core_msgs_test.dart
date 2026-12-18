@@ -460,6 +460,93 @@ void main() {
   });
 
   group('replies and captions', () {
+    test('quotes use the saved original and send no copied excerpt', () async {
+      final a = await user('Ana'), b = await user('Mara');
+      addTearDown(a.core.close);
+      addTearDown(b.core.close);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      final original = await a.core.sendText(b.id, 'original');
+      await waitFor(() => original.status == 'delivered');
+      await a.core.onAppMessage(b.id, {
+        't': 'msg', 'id': 'quote1', 'text': 'reply',
+        're': {'who': a.id, 'id': original.id, 'text': 'different', 'kind': 'image'},
+      });
+      final reply = a.state.msgs(b.id)!.singleWhere((m) => m.text == 'reply');
+      expect(reply.re?['text'], 'original');
+      expect(reply.re?['kind'], isNull);
+      expect(wireRe(reply.re!), {'who': a.id, 'id': original.id});
+    });
+
+    test('late originals never use remote previews or non-member identities', () async {
+      final a = await user('Ana'), b = await user('Mara'), c = await user('Dan');
+      for (final u in [a, b, c]) {
+        addTearDown(u.core.close);
+      }
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      final group = a.core.ensureChat('group_test', 'group', 'Team', [b.id]);
+      for (final who in [b.id, c.id]) {
+        await a.core.onAppMessage(b.id, {
+          't': 'msg', 'g': group.id, 'id': 'reply$who', 'text': 'reply$who',
+          're': {'who': who, 'id': 'late', 'text': 'untrusted', 'kind': 'image'},
+        });
+      }
+      final messages = a.state.msgs(group.id)!;
+      expect(messages.last.re, isNull);
+      final ref = messages.first.re!;
+      expect(ref['mid'], '${b.id}.late');
+      expect(ref.containsKey('text'), isFalse);
+      expect(ref.containsKey('kind'), isFalse);
+      await a.core.onAppMessage(b.id, {
+        't': 'msg', 'g': group.id, 'id': 'late', 'text': 'real original',
+      });
+      expect(messages.last.id, ref['mid']);
+      expect(messages.last.text, 'real original');
+    });
+
+    test('a reference cannot bring content or reactions across chats', () async {
+      final a = await user('Ana'), b = await user('Mara'), c = await user('Dan');
+      for (final u in [a, b, c]) {
+        addTearDown(u.core.close);
+      }
+      for (final peer in [b, c]) {
+        await a.core.addContactFromLink(peer.link);
+        await unlock(a, peer);
+      }
+      final original = await a.core.sendText(c.id, 'another chat');
+      await waitFor(() => original.status == 'delivered');
+      final reference = {'who': a.id, 'id': original.id, 'text': 'untrusted'};
+      await a.core.onAppMessage(b.id, {
+        't': 'msg', 'id': 'quote2', 'text': 'keep this', 're': reference,
+      });
+      final kept = a.state.msgs(b.id)!.singleWhere((m) => m.text == 'keep this');
+      expect(kept.re, isNull);
+      await a.core.onAppMessage(b.id, {
+        't': 'msg', 'id': 'react2', 'text': '😂', 're': reference, 'reaction': 1,
+      });
+      expect(await a.core.db.hasMsg('${b.id}.react2'), isFalse);
+      expect(original.unsent, isFalse);
+    });
+
+    test('an unsend cannot mark an original in a different chat as withdrawn', () async {
+      final a = await user('Ana'), b = await user('Mara');
+      addTearDown(a.core.close);
+      addTearDown(b.core.close);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a,b);
+      final group = a.core.ensureChat('group_test', 'group', 'Team', [b.id]);
+      await a.core.onAppMessage(b.id, {
+        't': 'msg', 'g': group.id, 'id': 'groupmsg', 'text': 'team',
+      });
+      final mid = '${b.id}.groupmsg';
+      await a.core.onAppMessage(b.id, {'t': 'unsend', 'id': 'groupmsg'});
+      expect(a.core.unsent.contains(mid), isFalse);
+      expect(await a.core.db.hasMsg(mid),isTrue);
+      await a.core.onAppMessage(b.id, {'t': 'unsend', 'id': 'groupmsg', 'g': group.id});
+      expect(await a.core.db.hasMsg(mid),isFalse);
+    });
+
     test('quotes the replied text message on both sides', () async {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);

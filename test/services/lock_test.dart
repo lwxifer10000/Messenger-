@@ -199,6 +199,65 @@ void main() {
     expect(lock.busy, isFalse);
   });
 
+  test('no Android credential cannot count as authentication', () async {
+    mesh.screenLockAvailable = false;
+    expect(await lock.setAppLock(true), isFalse);
+    expect(saved, isEmpty);
+    state.settings.appLock = true;
+    lock.away();
+    clock += 31000;
+    lock.back();
+    await Future<void>.delayed(Duration.zero);
+    expect(lock.showLock, isTrue);
+    expect(mesh.calls, isEmpty);
+    mesh.screenLockAvailable = true;
+    await lock.unlock();
+    expect(lock.locked, isFalse);
+  });
+
+  test(
+    'a biometric result received while hidden cannot open the app',
+    () async {
+      final pending = _DeferredAuthentication();
+      state.settings.appLock = true;
+      final guard = AppLock(
+        mesh: pending,
+        state: state,
+        saveSettings: (_) async {},
+        now: () => clock,
+      );
+      addTearDown(guard.dispose);
+      guard.away();
+      clock += 31000;
+      guard.back();
+      await Future<void>.delayed(Duration.zero);
+      expect(guard.locked && guard.busy, isTrue);
+      guard.away();
+      pending.answer.complete(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(guard.showLock, isTrue);
+      expect(guard.busy, isFalse);
+    },
+  );
+
+  test('only one biometric prompt can change lock settings', () async {
+    final pending = _DeferredAuthentication();
+    final guard = AppLock(
+      mesh: pending,
+      state: state,
+      saveSettings: (p) async => saved.add(p),
+    );
+    addTearDown(guard.dispose);
+    final first = guard.setAppLock(true);
+    final second = guard.setAppLock(false);
+    pending.answer.complete(true);
+    expect(await first, isTrue);
+    expect(await second, isFalse);
+    expect(saved, [
+      {'appLock': true},
+    ]);
+  });
+
   test('setAppLock requires authentication', () async {
     mesh.authResult = false;
     expect(await lock.setAppLock(true), isFalse);

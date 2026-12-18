@@ -206,16 +206,53 @@ mixin _Msgs on _Base {
       return null;
     }
     final id = raw['id'] as String, who = raw['who'] as String;
-    final out = <String, Object?>{
+    return <String, Object?>{
       'id': id,
       'who': who,
       'mid': who == me.id ? id : '$who.$id',
     };
-    if (unsent.contains(out['mid'])) return out;
-    final text = raw['text'];
-    if (text is String) out['text'] = cut(text, 0, reText);
-    if (kinds.contains(raw['kind'])) out['kind'] = raw['kind'];
-    return out;
+  }
+
+  // The envelope authenticates the reply's author, not the quoted words.
+  // Never take an excerpt or a file type from the received reference.
+  Future<Map<String, Object?>?> _verifiedReply(
+    String chatId,
+    Object? raw, {
+    bool reaction = false,
+  }) async {
+    final ref = parseRe(raw);
+    if (ref == null) return null;
+    final who = ref['who'] as String;
+    final mid = ref['mid'] as String;
+    final chat = chatOf(chatId);
+    final participant = chat?.type == 'group'
+        ? (chat?.members ?? const []).contains(who)
+        : who == chatId;
+    if (who != me.id && !participant) return null;
+    await db.waitForMessage(mid);
+    final row = await db.get('messages', mid);
+    if (unsent.contains(mid)) return reaction ? null : ref;
+    // Allow out-of-order delivery. Display only after the original arrives.
+    if (row == null) return ref;
+    if (row is! Map ||
+        row['chatId'] != chatId ||
+        row['id'] != mid ||
+        row['from'] != (who == me.id ? 'me' : who) ||
+        row['reaction'] != null ||
+        row['unsent'] == true) {
+      return null;
+    }
+    if (!reaction) {
+      final text = row['text'];
+      if (text is String && text.isNotEmpty) {
+        ref['text'] = meshPixels(text) == null
+            ? cut(text, 0, reText)
+            : t('meshPhoto');
+      }
+      final att = row['att'];
+      if (att is Map && kinds.contains(att['kind'])) ref['kind'] = att['kind'];
+    }
+    return ref;
   }
 
   @override
@@ -809,15 +846,13 @@ mixin _Msgs on _Base {
         if (!_msgWireId(id) || text is! String || text.length > maxText) return;
         final chatId = routeChat(f, m);
         if (chatId == null) return;
-        final re = parseRe(m['re']);
-        final reaction=m['reaction'];
+        final reaction = m['reaction'];
+        final re = await _verifiedReply(
+          chatId, m['re'], reaction: reaction != null,
+        );
         if(reaction!=null && (reaction is! int || reaction<1 || reaction>0x7fffffff ||
             re==null || !validReaction(text))) {
           return;
-        }
-        if (reaction != null) {
-          if (unsent.contains(re!['mid'])) return;
-          re..remove('text')..remove('kind');
         }
         await receive({
           'reaction':?reaction,
@@ -879,6 +914,14 @@ mixin _Msgs on _Base {
         final chatId = routeChat(f, m);
         if (chatId == null) return;
         final localId = '$f.$id';
+        await db.waitForMessage(localId);
+        final stored = await db.get('messages', localId);
+        if (stored != null &&
+            (stored is! Map ||
+                stored['from'] != f ||
+                stored['chatId'] != chatId)) {
+          return;
+        }
         unsent.add(localId);
         if (unsent.length > maxUnsent) unsent.remove(unsent.first);
         await db.put('kv', 'unsent', unsent.toList());
@@ -1447,7 +1490,7 @@ mixin _Msgs on _Base {
         }
       }
       final caption = captionOf(msg['text']);
-      final re = parseRe(msg['re']);
+      final re = await _verifiedReply(chatId, msg['re']);
       silentNow = truthy(silent);
       await receive(
         {

@@ -300,7 +300,10 @@ Widget _view(RipploApp a, String location, Key key) {
             ? null
             : (manual) => a.updater!.checkUpdate(manual),
         onInstall: a.updater?.install,
-        onSetAppLock: (on) => a.lock.setAppLock(on),
+        onSetAppLock: (on) async {
+          final ok = await a.lock.setAppLock(on);
+          if (!ok && a.lock.needsScreenLock) toast(t('screenLockRequired'));
+        },
         onPickAvatar: a.onPickAvatar,
         onRestored: a.onRestored,
       );
@@ -405,26 +408,42 @@ class _ShellState extends State<_Shell> {
       fit: StackFit.expand,
       children: [
         ListenableBuilder(
-          listenable: Listenable.merge([_state, _a.lock, _router]),
-          builder: (context, _) => _content(),
-        ),
-        ListenableBuilder(
-          listenable: _state,
-          builder: (context, _) => _state.lockedCall
-              ? const SizedBox.shrink()
-              : const ConfirmSheet(),
-        ),
-        ListenableBuilder(
-          listenable: _state,
-          builder: (context, _) => _state.ready
-              ? CallOverlay(state: _state)
-              : const SizedBox.shrink(),
+          listenable: Listenable.merge([_state, _a.lock]),
+          builder: (context, child) => ExcludeSemantics(
+            excluding: _a.lock.showLock,
+            child: ExcludeFocus(
+              excluding: _a.lock.showLock,
+              child: IgnorePointer(ignoring: _a.lock.showLock, child: child),
+            ),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ListenableBuilder(
+                listenable: Listenable.merge([_state, _a.lock, _router]),
+                builder: (context, _) => _content(),
+              ),
+              ListenableBuilder(
+                listenable: _state,
+                builder: (context, _) => _state.lockedCall
+                    ? const SizedBox.shrink()
+                    : const ConfirmSheet(),
+              ),
+              ListenableBuilder(
+                listenable: _state,
+                builder: (context, _) => _state.ready
+                    ? CallOverlay(state: _state)
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
         ),
         ListenableBuilder(
           listenable: Listenable.merge([_state, _a.lock]),
           builder: (context, _) => _a.lock.showLock
               ? LockOverlay(
                   busy: _a.lock.busy,
+                  needsScreenLock: _a.lock.needsScreenLock,
                   onUnlock: () => js.fire(_a.lock.unlock()),
                 )
               : const SizedBox.shrink(),

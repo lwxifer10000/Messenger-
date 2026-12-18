@@ -127,7 +127,12 @@ extension _Internet on _Base {
           saved['status'] == 'received' &&
           saved['chatId'] == chat &&
           saved['from'] == id &&
-          saved['text'] == text;
+          saved['text'] == text &&
+          saved['reaction'] == body['reaction'] &&
+          (body['reaction'] == null ||
+              (body['re'] is Map && saved['re'] is Map &&
+                  saved['re']['id'] == body['re']['id'] &&
+                  saved['re']['who'] == body['re']['who']));
       if (accepted) await mobile._ack(id, body['id'] as String, lane);
     });
     await queue;

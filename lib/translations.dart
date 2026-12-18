@@ -920,6 +920,8 @@ const Map<String, String> _en = {
       'Ask for fingerprint, face or screen lock when Messenger opens, and hide it in the app switcher',
   'unlock': 'Unlock',
   'unlockReason': 'Unlock Messenger',
+  'screenLockRequired': 'Set a PIN, pattern or password in Android settings, then try again.',
+  'saveRecovery': 'Save in password manager',
   'locked': 'Messenger is locked',
   'undecryptable':
       'Couldn\'t decrypt a message from {name} — ask them to resend',
@@ -1914,6 +1916,8 @@ const Map<String, String> _ro = {
       'Solicită amprenta, recunoașterea facială sau deblocarea ecranului la deschiderea Messenger și ascunde aplicația în lista de aplicații recente',
   'unlock': 'Deblochează',
   'unlockReason': 'Deblochează Messenger',
+  'screenLockRequired': 'Configurează un PIN, un model sau o parolă în setările Android și încearcă din nou.',
+  'saveRecovery': 'Salvează în managerul de parole',
   'locked': 'Messenger este blocat',
   'undecryptable':
       'Un mesaj de la {name} nu a putut fi decriptat. Cere retrimiterea lui.',

@@ -145,8 +145,6 @@ String fmtDur(int ms) {
 Map<String, Object?> wireRe(Map<String, Object?> r) => {
   'id': r['id'],
   'who': r['who'],
-  if (truthy(r['text'])) 'text': r['text'],
-  if (truthy(r['kind'])) 'kind': r['kind'],
 };
 
 Future<Vault> createVault(Mesh mesh) async {

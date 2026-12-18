@@ -7,6 +7,10 @@ import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.app.usage.UsageStatsManager
 import android.bluetooth.BluetoothManager
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -89,6 +93,7 @@ class RipploMeshPlugin :
         fun run(core: SignalCore): JSONObject
     }
 
+    private val privacy = WindowPrivacy()
     private var backupEngine: BackupEngine? = null
     private lateinit var engine: MeshEngine
     private lateinit var context: Context
@@ -181,6 +186,8 @@ class RipploMeshPlugin :
         "authAvailable" to ::authAvailable,
         "authenticate" to ::authenticate,
         "setSecure" to ::setSecure,
+        "secureRecovery" to ::secureRecovery,
+        "copyRecovery" to ::copyRecovery,
         "backupStatus" to ::backupStatus,
         "backupEnable" to ::backupEnable,
         "backupShowCode" to ::backupShowCode,
@@ -290,6 +297,7 @@ class RipploMeshPlugin :
     private fun bind(b: ActivityPluginBinding) {
         binding = b
         activity = b.activity
+        if (privacy.secure) updatePrivacy(b.activity)
         b.addActivityResultListener(this)
         b.addRequestPermissionsResultListener(this)
         b.addOnNewIntentListener(this)
@@ -564,6 +572,7 @@ class RipploMeshPlugin :
     }
 
     fun onHostResume() {
+        clearExpiredRecovery()
         visiblePip = false
         foreground = true
         videoCamera?.resume()
@@ -1361,7 +1370,15 @@ class RipploMeshPlugin :
             next.done(false)
             return
         }
-        a.runOnUiThread { AppLock.authenticate(a, reason, next) }
+        a.runOnUiThread {
+            try {
+                AppLock.authenticate(a, reason) { ok ->
+                    next.done(ok && a === activity && !a.isFinishing && !a.isDestroyed)
+                }
+            } catch (_: RuntimeException) {
+                next.done(false)
+            }
+        }
     }
 
     private fun authenticate(call: Call) {
@@ -1380,12 +1397,61 @@ class RipploMeshPlugin :
             return
         }
         a.runOnUiThread {
-            if (on) a.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            else a.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            privacy.lock = on
+            updatePrivacy(a)
             run(storeExec, call) {
                 Notifier.maskPreviews(context, on)
                 null
             }
+        }
+    }
+
+    private fun updatePrivacy(a: Activity) {
+        if (privacy.secure) a.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else a.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    private fun secureRecovery(call: Call) {
+        val a = activity ?: return call.reject("failed")
+        privacy.recovery = call.getBoolean("on", false)
+        updatePrivacy(a)
+        call.resolve()
+    }
+
+    // Only the explicit copy action creates a clipboard entry. Track its
+    // random label, never the digits, and leave later user copies untouched.
+    private fun copyRecovery(call: Call) {
+        val code = call.getString("code")
+        if (!privacy.recovery || code == null || !Regex("[0-9]{30}").matches(code)) {
+            return call.reject("failed")
+        }
+        try {
+            val board = context.getSystemService(ClipboardManager::class.java)
+                ?: return call.reject("failed")
+            val label = java.util.UUID.randomUUID().toString()
+            val clip = ClipData.newPlainText(label, code)
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+            board.setPrimaryClip(clip)
+            privacy.copied(label, SystemClock.elapsedRealtime())
+            Handler(Looper.getMainLooper()).postDelayed({ clearExpiredRecovery() }, WindowPrivacy.LIFETIME)
+            call.resolve()
+        } catch (_: RuntimeException) {
+            call.reject("failed")
+        }
+    }
+
+    private fun clearExpiredRecovery() {
+        if (!privacy.expired(SystemClock.elapsedRealtime())) return
+        try {
+            val board = context.getSystemService(ClipboardManager::class.java) ?: return
+            // Android can deny clipboard reads while the window has no focus.
+            val current = board.primaryClipDescription?.label?.toString() ?: return
+            if (privacy.owns(current)) board.clearPrimaryClip()
+            privacy.forget()
+        } catch (_: RuntimeException) {
+            // The next resume can retry without reading clipboard contents.
         }
     }
 
@@ -1399,25 +1465,25 @@ class RipploMeshPlugin :
         call.resolve(r)
     }
 
-    private fun backupEnable(call: Call) {
-        run(backupExec, call) {
-            val r = JSONObject()
-            r.put("code", backup().enable())
-            r
-        }
-    }
+    private fun backupEnable(call: Call) = recoveryCode(call, true)
 
-    private fun backupShowCode(call: Call) {
+    private fun backupShowCode(call: Call) = recoveryCode(call, false)
+
+    private fun recoveryCode(call: Call, create: Boolean) {
         authenticateThen("Messenger") { ok ->
-            if (!ok) {
+            if (!ok || !privacy.recovery) {
                 call.reject("auth_failed", "auth_failed")
                 return@authenticateThen
             }
             run(backupExec, call) {
-                val s = backup().secrets() ?: throw IllegalStateException("not_enabled")
-                val r = JSONObject()
-                r.put("code", s.code)
-                r
+                val engine = backup()
+                val code = if (create) {
+                    check(!engine.enabled()) { "already_enabled" }
+                    engine.enable()
+                } else {
+                    engine.secrets()?.code ?: throw IllegalStateException("not_enabled")
+                }
+                JSONObject().put("code", code)
             }
         }
     }

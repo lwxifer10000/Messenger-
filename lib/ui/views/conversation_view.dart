@@ -15,7 +15,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
-import '../../core/messenger_core.dart' show Core;
+import '../../core/messenger_core.dart' show Core, reText;
 import '../../simplex/chat.dart' show xftpLimit;
 import '../../crypto/contact_card_codec.dart';
 import '../../services/app_lock.dart';
@@ -292,6 +292,7 @@ class ChatViewState extends State<ChatView> {
   Msg? _actionMessage;
   String? _reactionFilter;
   final _selected=<String>{};
+  final _originals = <String, Msg>{};
   final _reactions=<String,Map<String,Msg>>{};
   void _editActions(VoidCallback change)=>setState(change);
   List<StagedMedia> staged = [];
@@ -2422,8 +2423,17 @@ class ChatViewState extends State<ChatView> {
   ) {
     final kids = <Widget>[];
     final re = m.re;
-    if (re != null) {
-      final rt = re['text'];
+    // Rebuild even older quotes from this conversation, never from a
+    // sender-supplied preview stored by a previous version.
+    final original = _originals[re?['mid']];
+    if (re != null && original != null && original.id != m.id &&
+        original.chatId == m.chatId &&
+        (original.from == 'me' ? st.profile?.ripploId : original.from) == re['who']) {
+      final rt = ChatPoint.parse(original.text) != null
+          ? t('location')
+          : meshPixels(original.text) != null
+          ? t('meshPhoto')
+          : js.cut(original.text ?? '', 0, reText);
       kids.add(
         GestureDetector(
           onTap: () => jump(re['mid']),
@@ -2457,9 +2467,9 @@ class ChatViewState extends State<ChatView> {
                                 dy: -1,
                               ),
                               _FracText(
-                                rt is String && rt.isNotEmpty
+                                rt.isNotEmpty
                                     ? rt
-                                    : kindLabel(re['kind']),
+                                    : kindLabel(original.att?.kind),
                                 _s(context, 12, fg.withValues(alpha: .75)),
                                 16.8,
                                 maxLines: 2,
@@ -3132,6 +3142,7 @@ class _RenderFracText extends RenderBox {
 
   void update(_FracText w, TextScaler scaler) {
     _w = w;
+    markNeedsSemanticsUpdate();
     _tp = TextPainter(
       text: TextSpan(text: w.text, style: w.style),
       textDirection: TextDirection.ltr,

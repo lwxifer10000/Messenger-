@@ -5,17 +5,18 @@ import '../shared_widgets.dart';
 import 'app_icon.dart';
 
 class LockOverlay extends StatelessWidget {
-  const LockOverlay({super.key, this.onUnlock, this.busy = false});
+  const LockOverlay({super.key, this.onUnlock, this.busy = false, this.needsScreenLock = false});
 
   final VoidCallback? onUnlock;
   final bool busy;
+  final bool needsScreenLock;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: locale,
     builder: (context, _) {
       final c = context.rc;
-      final label = t('locked');
+      final label = t(needsScreenLock ? 'screenLockRequired' : 'locked');
       return Semantics(
         container: true,
         scopesRoute: true,

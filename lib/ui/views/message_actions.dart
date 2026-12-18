@@ -7,9 +7,11 @@ extension _MessageActions on ChatViewState {
 
   List<Msg> _visibleMessages() {
     _reactions.clear();
+    _originals.clear();
     final list = <Msg>[];
     for (final m in msgs) {
       if (!_isReaction(m)) {
+        if (!m.unsent && m.from != 'system') _originals[m.id] = m;
         list.add(m);
         continue;
       }

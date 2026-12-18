@@ -35,8 +35,8 @@ internal object AppLock {
 
     @JvmStatic
     fun authenticate(activity: FragmentActivity, reason: String?, result: Result) {
-        if (!hasLock(activity)) {
-            result.done(true)
+        if (activity.isFinishing || activity.isDestroyed || !hasLock(activity)) {
+            result.done(false)
             return
         }
         val info = BiometricPrompt.PromptInfo.Builder()
@@ -48,7 +48,7 @@ internal object AppLock {
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
-                    result.done(true)
+                    result.done(!activity.isFinishing && !activity.isDestroyed)
                 }
 
                 override fun onAuthenticationError(code: Int, msg: CharSequence) {

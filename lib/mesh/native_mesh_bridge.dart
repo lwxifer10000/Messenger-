@@ -344,6 +344,11 @@ abstract interface class InboxReceipts {
 }
 
 /// Restricts the first hop to a known neighbor, the local mesh, or the radio.
+abstract interface class RecoveryPrivacy {
+  Future<void> secureRecovery(bool on);
+  Future<void> copyRecovery(String code);
+}
+
 abstract interface class RoutedMesh {
   Future<int> sendVia(Uint8List packet, String via);
 }
@@ -360,6 +365,7 @@ abstract interface class RelayCallAlerts {
 
 class MeshBridge
     implements
+        RecoveryPrivacy,
         RelayCallAlerts,
         RoutedMesh,
         InboxReceipts,
@@ -937,6 +943,16 @@ class MeshBridge
   @override
   Future<void> setSecure(bool on) async {
     await _call('setSecure', {'on': on});
+  }
+
+  @override
+  Future<void> secureRecovery(bool on) async {
+    await _call('secureRecovery', {'on': on});
+  }
+
+  @override
+  Future<void> copyRecovery(String code) async {
+    await _call('copyRecovery', {'code': code});
   }
 
   @override

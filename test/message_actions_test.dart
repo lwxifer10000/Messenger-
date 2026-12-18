@@ -36,6 +36,54 @@ void main() {
         );
   }
 
+  testWidgets('a legacy reply cannot display an invented quote or location', (
+    tester,
+  ) async {
+    final sc = scene('chat-group');
+    final original = target(sc);
+    original.text = 'geo:45.123,25.456';
+    sc.state
+        .msgs(sc.id!)!
+        .add(
+          Msg(
+            sc.state.map({
+              'id': 'legacy',
+              'chatId': sc.id,
+              'from': kBobId,
+              'ts': sc.nowMs + 1,
+              'text': 'reply body',
+              'status': 'received',
+              're': {
+                'mid': original.id,
+                'who': original.from == 'me'
+                    ? sc.state.profile!.ripploId
+                    : original.from,
+                'text': 'untrusted quote',
+              },
+            }),
+          ),
+        );
+    await pumpScreen(
+      tester,
+      ChatView(id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await tester.pumpAndSettle();
+    final labels = find.semantics
+        .byPredicate((_) => true)
+        .evaluate()
+        .map((node) => node.label)
+        .join('\n');
+    expect(labels, contains('reply body'));
+    expect(labels, isNot(contains('untrusted quote')));
+    expect(labels, isNot(contains('geo:45.123')));
+    expect(
+      RegExp(RegExp.escape(t('location'))).allMatches(labels).length,
+      greaterThanOrEqualTo(2),
+    );
+  });
+
   for (final animate in [true, false]) {
     testWidgets(
       'reading position survives reactions above the viewport (animate=$animate)',

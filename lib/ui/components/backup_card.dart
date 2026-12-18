@@ -40,7 +40,39 @@ class BackupCard extends StatefulWidget implements Margined {
   State<BackupCard> createState() => _BackupCardState();
 }
 
-class _BackupCardState extends State<BackupCard> {
+class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
+  bool _saving = false;
+  bool _hidden = false;
+  bridge.RecoveryPrivacy? _protectedBy;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _hidden =
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached;
+    if (!_hidden) return;
+    if (_step == 'code' || _step == 'check') _close();
+    if (_step == 'restore') {
+      setState(() => _restoreCode.clear());
+    }
+  }
+
+  // Keep the window secure until the last frame containing digits is gone.
+  void _releaseProtection() {
+    final privacy = _protectedBy;
+    if (privacy == null) return;
+    _protectedBy = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (_protectedBy != null) return;
+      try {
+        await privacy.secureRecovery(false);
+      } catch (_) {
+        // A detached Activity may no longer have a window.
+      }
+    });
+  }
+
   Map<String, Object?> _status = const {
     'enabled': false,
     'lastAt': 0,
@@ -68,11 +100,14 @@ class _BackupCardState extends State<BackupCard> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (_mesh.isNative) _refresh();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _releaseProtection();
     _input.dispose();
     _restoreCode.dispose();
     _saveUser.dispose();
@@ -93,6 +128,7 @@ class _BackupCardState extends State<BackupCard> {
   }
 
   Future<void> _run(Future<void> Function() fn) async {
+    if (_busy) return;
     setState(() => _busy = true);
     try {
       await fn();
@@ -107,7 +143,8 @@ class _BackupCardState extends State<BackupCard> {
   }
 
   void _close() => setState(() {
-    _saveTimer?.cancel();
+    _releaseProtection();
+    _stopSaving();
     _step = null;
     _code = '';
     _check = '';
@@ -177,29 +214,47 @@ class _BackupCardState extends State<BackupCard> {
     onTap: _busy ? null : _askRestore,
   );
 
-  Future<void> _enable() => _run(() async {
-    final code = await _mesh.backupEnable();
-    setState(() {
-      _code = code;
-      _setup = true;
-      _step = 'code';
-    });
-    _autoSave();
-    await _refresh();
+  Future<void> _enable() => _reveal(setup: true);
+  Future<void> _show() => _reveal(setup: false);
+
+  Future<void> _reveal({required bool setup}) => _run(() async {
+    final mesh = _mesh;
+    final methods = await mesh.authAvailable();
+    if (!mounted || _hidden) return;
+    if (!methods.biometric && !methods.deviceCredential) {
+      toast(t('screenLockRequired'));
+      return;
+    }
+    // Fail closed on platforms unable to protect a recovery window.
+    final privacy = mesh as bridge.RecoveryPrivacy;
+    _protectedBy = privacy;
+    try {
+      await privacy.secureRecovery(true);
+      if (!mounted || _hidden) return;
+      final code = setup
+          ? await mesh.backupEnable()
+          : await mesh.backupShowCode();
+      if (!mounted || _hidden) return;
+      if (!RegExp(r'^[0-9]{30}$').hasMatch(code)) throw StateError('bad_code');
+      setState(() {
+        _code = code;
+        _setup = setup;
+        _step = 'code';
+      });
+    } finally {
+      if (_step != 'code') _releaseProtection();
+      if (mounted && setup) await _refresh();
+    }
   });
 
-  Future<void> _show() => _run(() async {
-    final code = await _mesh.backupShowCode();
-    setState(() {
-      _code = code;
-      _setup = false;
-      _step = 'code';
-    });
-    _autoSave();
-  });
+  void _stopSaving() {
+    _saveTimer?.cancel();
+    _saveCode.clear();
+    _saving = false;
+  }
 
   void _wrote() => setState(() {
-    _saveTimer?.cancel();
+    _stopSaving();
     _check = '';
     _input.clear();
     _step = 'check';
@@ -212,12 +267,16 @@ class _BackupCardState extends State<BackupCard> {
     }
     setState(() {
       _code = '';
+      _check = '';
+      _input.clear();
+      _releaseProtection();
       _step = 'folder';
     });
   }
 
   Future<void> _folder() => _run(() async {
     await _mesh.backupChooseFolder();
+    if (!mounted) return;
     _close();
     await _refresh();
   });
@@ -268,7 +327,7 @@ class _BackupCardState extends State<BackupCard> {
           color: c.surface2,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: SelectableText(
+        child: Text(
           _groups.join(' '),
           textAlign: TextAlign.center,
           style: monoStyle(
@@ -286,9 +345,13 @@ class _BackupCardState extends State<BackupCard> {
 
   Timer? _saveTimer;
 
-  void _autoSave() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted && _step == 'code') _saveToManager();
-  });
+  void _requestSave() {
+    if (_saving || _step != 'code') return;
+    setState(() => _saving = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _saving && _step == 'code') _saveToManager();
+    });
+  }
 
   void _later(int ms, void Function() fn) {
     _saveTimer = Timer(Duration(milliseconds: ms), () {
@@ -306,7 +369,10 @@ class _BackupCardState extends State<BackupCard> {
           text: text,
           selection: TextSelection.collapsed(offset: text.length),
         );
-        _later(300, () => TextInput.finishAutofillContext(shouldSave: true));
+        _later(300, () {
+          TextInput.finishAutofillContext(shouldSave: true);
+          setState(_stopSaving);
+        });
       });
     });
   }
@@ -317,6 +383,7 @@ class _BackupCardState extends State<BackupCard> {
       );
 
   Widget _saveFields() => AutofillGroup(
+    onDisposeAction: AutofillContextAction.cancel,
     child: _stack([
       ExcludeSemantics(
         child: IgnorePointer(
@@ -353,8 +420,14 @@ class _BackupCardState extends State<BackupCard> {
   );
 
   Future<void> _copyCode() async {
-    await Clipboard.setData(ClipboardData(text: _code));
-    toast(t('codeCopied'));
+    final privacy = _protectedBy;
+    if (privacy == null || _step != 'code') return;
+    try {
+      await privacy.copyRecovery(_code);
+      if (mounted) toast(t('codeCopied'));
+    } catch (_) {
+      if (mounted) toast(t('bk_failed'));
+    }
   }
 
   List<Widget> _body() {
@@ -384,7 +457,13 @@ class _BackupCardState extends State<BackupCard> {
             onTap: _copyCode,
           ),
           const SizedBox(height: 12),
-          _saveFields(),
+          RBtn(
+            text: t('saveRecovery'),
+            block: true,
+            kind: RBtnKind.ghost,
+            onTap: _saving ? null : _requestSave,
+          ),
+          if (_saving) _saveFields(),
           const SizedBox(height: 12),
           if (_setup) ...[
             _hint(t('codeWarn')),
@@ -400,6 +479,7 @@ class _BackupCardState extends State<BackupCard> {
             _hint(t('codeCheckHint')),
             RField(
               controller: _input,
+              obscure: true,
               maxLength: 5,
               keyboardType: TextInputType.number,
               label: t('codeCheckTitle'),
@@ -428,6 +508,7 @@ class _BackupCardState extends State<BackupCard> {
             _hint(t('restoreHint')),
             RField(
               controller: _restoreCode,
+              obscure: true,
               hint: t('recoveryCode'),
               label: t('recoveryCode'),
               keyboardType: TextInputType.number,

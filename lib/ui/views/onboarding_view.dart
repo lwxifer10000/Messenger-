@@ -18,7 +18,8 @@ class OnboardingView extends StatefulWidget {
   State<OnboardingView> createState() => _OnboardingViewState();
 }
 
-class _OnboardingViewState extends State<OnboardingView> {
+class _OnboardingViewState extends State<OnboardingView>
+    with WidgetsBindingObserver {
   final _name = TextEditingController();
   final _code = TextEditingController();
   bool _busy = false;
@@ -26,7 +27,22 @@ class _OnboardingViewState extends State<OnboardingView> {
   String _error = '';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      if (_code.text.isNotEmpty) setState(() => _code.clear());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _name.dispose();
     _code.dispose();
     super.dispose();
@@ -141,6 +157,7 @@ class _OnboardingViewState extends State<OnboardingView> {
                     ),
                     RField(
                       controller: _code,
+                      obscure: true,
                       hint: t('recoveryCode'),
                       label: t('recoveryCode'),
                       keyboardType: TextInputType.number,

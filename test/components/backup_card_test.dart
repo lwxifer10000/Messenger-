@@ -7,9 +7,22 @@ import 'package:ripplo/ui/theme.dart';
 import 'package:ripplo/ui/design_tokens.dart';
 import 'package:ripplo/ui/ui_request_state.dart';
 
-class NativeMesh implements bridge.Mesh {
+class NativeMesh implements bridge.Mesh, bridge.RecoveryPrivacy {
+  final secure = <bool>[];
+  String? copied;
+  @override
+  Future<void> secureRecovery(bool on) async => secure.add(on);
+  @override
+  Future<void> copyRecovery(String code) async {
+    copied = code;
+  }
+
   Map<String, Object?> status = {'enabled': false, 'lastAt': 0, 'folder': null};
   int created = 0;
+  bool allowed = true;
+  @override
+  Future<({bool biometric, bool deviceCredential})> authAvailable() async =>
+      (biometric: false, deviceCredential: allowed);
 
   @override
   bool get isNative => true;
@@ -20,7 +33,8 @@ class NativeMesh implements bridge.Mesh {
   @override
   Future<String> backupEnable() async {
     status = {'enabled': true, 'lastAt': 0, 'folder': null};
-    return '1111122222333334444455555';
+    expect(secure.last, isTrue);
+    return '111112222233333444446666655555';
   }
 
   @override
@@ -43,6 +57,92 @@ class NativeMesh implements bridge.Mesh {
 }
 
 void main() {
+  Future<void> pumpCard(WidgetTester tester, NativeMesh mesh) async {
+    final colors = RipploColors.resolve(
+      light: false,
+      accent: hexColor('#4f9cf9'),
+      gradient: null,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(colors),
+        home: Material(
+          child: SingleChildScrollView(child: BackupCard(mesh: mesh)),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  testWidgets(
+    'recovery digits are hidden when Messenger goes into the background',
+    (tester) async {
+      final mesh = NativeMesh();
+      await pumpCard(tester, mesh);
+      await tester.tap(find.text(t('backupEnable')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('11111 22222'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('11111 22222'), findsNothing);
+      expect(find.text(t('showCode')), findsOneWidget);
+      expect(mesh.secure, [true, false]);
+      ui.reset();
+    },
+  );
+
+  testWidgets('display does not submit secrets to autofill automatically', (
+    tester,
+  ) async {
+    final mesh = NativeMesh();
+    await pumpCard(tester, mesh);
+    await tester.tap(find.text(t('backupEnable')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(AutofillGroup), findsNothing);
+    expect(find.byType(SelectableText), findsNothing);
+  });
+
+  testWidgets('without a screen lock no recovery secret is created', (
+    tester,
+  ) async {
+    final mesh = NativeMesh()..allowed = false;
+    await pumpCard(tester, mesh);
+    await tester.tap(find.text(t('backupEnable')));
+    await tester.pumpAndSettle();
+    expect(mesh.status['enabled'], false);
+    expect(mesh.secure, isEmpty);
+    expect(ui.toastText, t('screenLockRequired'));
+    ui.reset();
+  });
+
+  testWidgets(
+    'password manager needs an explicit action and is cleared on close',
+    (tester) async {
+      final mesh = NativeMesh();
+      await pumpCard(tester, mesh);
+      await tester.tap(find.text(t('backupEnable')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('saveRecovery')));
+      await tester.pump();
+      expect(find.byType(AutofillGroup), findsOneWidget);
+      await tester.tap(find.text(t('codeWritten')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AutofillGroup), findsNothing);
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.obscureText, isTrue);
+      expect(field.enableIMEPersonalizedLearning, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      expect(field.controller!.text, isEmpty);
+    },
+  );
+
   testWidgets('enable shows code, verifies last group, then folder step', (
     tester,
   ) async {
@@ -65,7 +165,11 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.textContaining('11111 22222'), findsOneWidget);
-    expect(find.byType(SelectableText), findsOneWidget);
+    expect(find.byType(SelectableText), findsNothing);
+    expect(mesh.copied, isNull);
+    await tester.tap(find.text(t('codeCopy')));
+    await tester.pump();
+    expect(mesh.copied, '111112222233333444446666655555');
     await tester.tap(find.text(t('codeWritten')));
     await tester.pump();
     await tester.enterText(find.byType(TextField), '12345');
