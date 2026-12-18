@@ -11,7 +11,6 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.os.PersistableBundle
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -43,6 +42,7 @@ import io.github.nahida4479.ripplo.calls.DirectHost
 import io.github.nahida4479.ripplo.calls.Ringer
 import io.github.nahida4479.ripplo.crypto.SignalCore
 import io.github.nahida4479.ripplo.data.BackupEngine
+import io.github.nahida4479.ripplo.data.BackupRotation
 import io.github.nahida4479.ripplo.data.BackupFormat
 import io.github.nahida4479.ripplo.data.Inbox
 import io.github.nahida4479.ripplo.data.NativeStore
@@ -1506,7 +1506,9 @@ class RipploMeshPlugin :
             val label = java.util.UUID.randomUUID().toString()
             val clip = ClipData.newPlainText(label, code)
             clip.description.extras = PersistableBundle().apply {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                val sensitive = if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE
+                    else "android.content.extra.IS_SENSITIVE"
+                putBoolean(sensitive, true)
             }
             board.setPrimaryClip(clip)
             privacy.copied(label, SystemClock.elapsedRealtime())
@@ -1571,8 +1573,9 @@ class RipploMeshPlugin :
             }
             run(backupExec, call) {
                 val sp = backup().prefs()
-                releaseFolder(sp.getString("folder", null))
-                sp.edit().clear().commit()
+                val old = sp.getString("folder", null)
+                check(sp.edit().clear().commit())
+                releaseFolder(old)
                 null
             }
         }
@@ -1657,22 +1660,19 @@ class RipploMeshPlugin :
             call.reject("cancelled", "cancelled")
             return
         }
-        try {
-            context.contentResolver.takePersistableUriPermission(
-                tree,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
+        run(backupExec, call) {
             val sp = backup().prefs()
             val old = sp.getString("folder", null)
-            if (old != null && old != tree.toString()) releaseFolder(old)
             val name = displayName(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
                 ?: tree.lastPathSegment
-            sp.edit().putString("folder", tree.toString()).putString("folderName", name).commit()
-            val r = JSONObject()
-            r.put("folder", name)
-            call.resolve(r)
-        } catch (e: RuntimeException) {
-            call.reject("failed", "failed")
+            context.contentResolver.takePersistableUriPermission(
+                tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            val change = sp.edit().putString("folder", tree.toString()).putString("folderName", name)
+            if (old != tree.toString()) change.remove("managedBackup").remove("managedName").remove("lastAt")
+            check(change.commit())
+            if (old != null && old != tree.toString()) releaseFolder(old)
+            JSONObject().put("folder", name)
         }
     }
 
@@ -1694,7 +1694,6 @@ class RipploMeshPlugin :
         val s = backup().secrets() ?: throw IllegalStateException("not_enabled")
         val out = Counting(BufferedOutputStream(raw, 65536))
         backup().write(out, call.getObject("meta", JSONObject()).toString(), Shared.dbKey(context), s, Shared.signalStore(context), db())
-        backup().prefs().edit().putLong("lastAt", System.currentTimeMillis()).commit()
         return out.n
     }
 
@@ -1724,7 +1723,7 @@ class RipploMeshPlugin :
             call.reject("no_folder", "no_folder")
             return
         }
-        if (mode == "auto" && System.currentTimeMillis() - sp.getLong("lastAt", 0L) < 24L * 3600 * 1000) {
+        if (mode == "auto" && System.currentTimeMillis() - sp.getLong("lastAt", 0L) in 0 until 86400000L) {
             val r = JSONObject()
             r.put("skipped", true)
             call.resolve(r)
@@ -1738,56 +1737,44 @@ class RipploMeshPlugin :
         val tree = Uri.parse(folder)
         val treeId = DocumentsContract.getTreeDocumentId(tree)
         val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
-        val tmpName = "$BACKUP_FILE.tmp"
-        deleteNamed(cr, tree, treeId, tmpName)
-        val tmp = try {
-            DocumentsContract.createDocument(cr, parent, "application/octet-stream", tmpName)
-        } catch (e: RuntimeException) {
-            throw IllegalStateException("folder_unavailable")
-        }
-        if (tmp == null) throw IllegalStateException("folder_unavailable")
-        val size = try {
-            cr.openOutputStream(tmp, "wt").use { o ->
-                if (o == null) throw IllegalStateException("folder_unavailable")
-                writeBackup(o, call)
-            }
-        } catch (e: Exception) {
-            try {
-                DocumentsContract.deleteDocument(cr, tmp)
-            } catch (ignored: Exception) {
-            }
-            throw e
-        }
-        deleteNamed(cr, tree, treeId, BACKUP_FILE)
-        val done = try {
-            DocumentsContract.renameDocument(cr, tmp, BACKUP_FILE)
-        } catch (e: RuntimeException) {
-            null
-        }
-        if (done == null) throw IllegalStateException("folder_unavailable")
-        return created(BACKUP_FILE, size)
-    }
-
-    private fun deleteNamed(cr: ContentResolver, tree: Uri, treeId: String, name: String) {
-        val ids = ArrayList<String>()
+        val sp = backup().prefs()
+        check(sp.getString("folder", null) == folder)
+        // Never delete by display name. Old fixed-name backups, manual exports
+        // and files from another installation are not managed by this rotation.
+        val oldName = sp.getString("managedName", null)
+        val old = sp.getString("managedBackup", null)?.let(Uri::parse)
+        val name = backupName().removeSuffix(".rbk") + "-" + java.util.UUID.randomUUID() + ".rbk"
+        val tmp = DocumentsContract.createDocument(cr, parent, "application/octet-stream", "$name.tmp")
+            ?: error("folder_unavailable")
+        check(tmp != old)
+        val sum = MessageDigest.getInstance("SHA-256")
+        var renamed = false
         try {
-            cr.query(
-                DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId),
-                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-                null,
-                null,
-                null,
-            ).use { c ->
-                while (c != null && c.moveToNext()) if (name == c.getString(1)) ids.add(c.getString(0))
+            val size = cr.openOutputStream(tmp, "wt").use { raw ->
+                writeBackup(java.security.DigestOutputStream(checkNotNull(raw), sum), call)
             }
-        } catch (e: RuntimeException) {
-            return
-        }
-        for (id in ids) {
-            try {
-                DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, id))
-            } catch (ignored: Exception) {
+            val done = BackupRotation.publish(old, {
+                val result = DocumentsContract.renameDocument(cr, tmp, name) ?: error("folder_unavailable")
+                renamed = true
+                result
+            }, { checkNotNull(cr.openInputStream(it)) }, sum.digest(), { uri ->
+                sp.edit().putString("managedBackup", uri.toString()).putString("managedName", name)
+                    .putLong("lastAt", System.currentTimeMillis()).commit()
+            }, { previous ->
+                if (oldName != null && previous.authority == tree.authority &&
+                    DocumentsContract.isTreeUri(previous) && DocumentsContract.getTreeDocumentId(previous) == treeId &&
+                    displayName(previous) == oldName) {
+                    check(DocumentsContract.deleteDocument(cr, previous))
+                }
+            })
+            return created(displayName(done) ?: name, size)
+        } catch (failure: Exception) {
+            if (!renamed) try {
+                DocumentsContract.deleteDocument(cr, tmp)
+            } catch (cleanup: Exception) {
+                failure.addSuppressed(cleanup)
             }
+            throw failure
         }
     }
 
@@ -1811,6 +1798,7 @@ class RipploMeshPlugin :
                 }
                 throw e
             }
+            check(backup().prefs().edit().putLong("lastAt", System.currentTimeMillis()).commit())
             created(displayName(uri) ?: backupName(), size)
         }
     }
@@ -1844,7 +1832,7 @@ class RipploMeshPlugin :
             }
             try {
                 val meta = try {
-                    JSONObject(st.meta)
+                    JSONObject(requireNotNull(st.meta))
                 } catch (e: JSONException) {
                     throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
                 }
@@ -1934,9 +1922,9 @@ class RipploMeshPlugin :
             Manifest.permission.BLUETOOTH_ADMIN,
             Manifest.permission.ACCESS_FINE_LOCATION,
         )
-        "wifi" -> arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+        "wifi" -> if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         "wifiLegacy" -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-        "notifications" -> arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+        "notifications" -> if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
         "microphone" -> arrayOf(Manifest.permission.RECORD_AUDIO)
         else -> emptyArray()
     }
@@ -2051,7 +2039,6 @@ class RipploMeshPlugin :
         private const val REQ_MAP = 7105
         private const val REQ_INSTALL_SOURCE = 7106
         private val CHAT_ID = Regex("^[0-9A-HJKMNP-TV-Z]{16}$|^[A-Za-z0-9_-]{6,32}$")
-        private const val BACKUP_FILE = "Ripplo-backup.rbk"
 
         @JvmStatic
         fun callTokenValid(token: String?): Boolean = Opener.peek(token)

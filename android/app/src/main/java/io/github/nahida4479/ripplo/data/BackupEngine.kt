@@ -70,10 +70,16 @@ internal class BackupEngine(ctx: Context) {
         val key = BackupFormat.pbkdf2(code.toByteArray(StandardCharsets.US_ASCII), salt, ITERATIONS, 32)
         val plain = ByteBuffer.allocate(CODE_DIGITS + 16 + 32)
             .put(code.toByteArray(StandardCharsets.US_ASCII)).put(salt).put(key).array()
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, wrapKey())
-        val blob = c.iv + c.doFinal(plain)
-        prefs().edit().putString("wrapped", Base64.encodeToString(blob, Base64.NO_WRAP)).remove("lastAt").commit()
+        try {
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.ENCRYPT_MODE, wrapKey())
+            val blob = c.iv + c.doFinal(plain)
+            check(prefs().edit().putString("wrapped", Base64.encodeToString(blob, Base64.NO_WRAP))
+                .remove("lastAt").commit())
+        } finally {
+            plain.fill(0)
+            key.fill(0)
+        }
     }
 
     fun secrets(): Secrets? {
@@ -157,7 +163,9 @@ internal class BackupEngine(ctx: Context) {
                         if (RestorePolicy.omit(store, k)) continue
                         val dbKey = st.dbKey ?: throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
                         if (st.rows.has(store, k)) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
-                        st.rows.put(store, k, idx, portable(store, k, take(b, b.remaining()), dbKey))
+                        val value = portable(store, k, take(b, b.remaining()), dbKey)
+                        RestorePolicy.authenticateRow(dbKey, store, k, idx, value)
+                        st.rows.put(store, k, idx, value)
                     }
                     else -> throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
                 }

@@ -78,6 +78,18 @@ class RestorePolicyTest {
         assertFalse(RestorePolicy.omit("messages", "needsSessionReset"))
     }
 
+    @Test fun innerRowMustBeAuthenticAndBelongToItsConversation() {
+        val key = ByteArray(32) { it.toByte() }
+        val value = io.github.nahida4479.ripplo.mesh.Shared.seal(key,
+            """{"id":"one","chatId":"chat"}""".toByteArray(), "messages/one")
+        fun verify(id: String, chat: String) = RestorePolicy.authenticateRow(key, "messages", id, chat, value)
+        verify("one", "chat")
+        assertThrows(BackupFormat.BackupException::class.java) { verify("two", "chat") }
+        assertThrows(BackupFormat.BackupException::class.java) { verify("one", "other") }
+        value[0] = (value[0] + 1).toByte()
+        assertThrows(BackupFormat.BackupException::class.java) { verify("one", "chat") }
+    }
+
     @Test fun interruptedSwapResumesAtEitherRenameOrRollsBackBeforeCommit() {
         for (step in 0..3) {
             val root = Files.createTempDirectory("messenger-restore").toFile()

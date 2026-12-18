@@ -32,6 +32,23 @@ internal object RestorePolicy {
         }
     }
 
+    // Check inner authentication and conversation membership in staging,
+    // before replacing the active database. The archive MAC alone cannot
+    // detect a row that was already damaged when the backup was written.
+    fun authenticateRow(key: ByteArray, store: String, id: String, idx: String?, value: ByteArray) {
+        try {
+            val plain = io.github.nahida4479.ripplo.mesh.Shared.open(key, value, "$store/$id")
+            try {
+                if (store == "messages") {
+                    val row = org.json.JSONObject(String(plain, Charsets.UTF_8))
+                    require(!idx.isNullOrEmpty() && row.getString("chatId") == idx && row.getString("id") == id)
+                }
+            } finally { plain.fill(0) }
+        } catch (_: Exception) {
+            throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
+        }
+    }
+
     // Local relay queues and pairing state cannot be moved to another device.
     fun omit(store: String, key: String): Boolean =
         store == "kv" && (key == RESET || key.startsWith("smpFallback/") ||
