@@ -5,6 +5,17 @@ import org.junit.Test
 import kotlin.io.path.createTempDirectory
 
 class PrivacyMigrationTest {
+    @Test fun cleanupRetriesFailuresAndSkipsSuccessfulLaunches() {
+        val dir = createTempDirectory().toFile()
+        try {
+            var runs = 0
+            LegacyCleanup.once(dir) { runs++; false }
+            LegacyCleanup.once(dir) { runs++; true }
+            repeat(5) { LegacyCleanup.once(dir) { error("already clean") } }
+            assertEquals(2, runs)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun cleanupKeepsOtherDataAndCanBeRepeated() {
         val dir = createTempDirectory().toFile()
         try {

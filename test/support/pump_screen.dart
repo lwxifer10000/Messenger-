@@ -30,6 +30,7 @@ Future<void> pumpScreen(
   Widget screen, {
   required Brightness theme,
   Scene? scene,
+  bool amoled = false,
   String? accent,
   String? gradient,
   int? nowMs,
@@ -65,6 +66,7 @@ Future<void> pumpScreen(
 
   final colors = RipploColors.resolve(
     light: theme == Brightness.light,
+    amoled: amoled,
     accent: hexColor(accent ?? scene?.accent ?? '#4f9cf9'),
     gradient: () {
       final g = gradient ?? scene?.gradient ?? '';

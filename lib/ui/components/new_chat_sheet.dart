@@ -105,11 +105,19 @@ class _NewChatSheetState extends State<NewChatSheet> {
         onDismiss: _close,
         label: group ? t('newGroup') : t('newChat'),
         children: [
-          RSheetTitle(group ? t('newGroup') : t('newChat')),
+          RActionHeader(
+            group ? t('newGroup') : t('newChat'),
+            _close,
+            t('close'),
+          ),
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: RSeg<String>(
               options: [('chat', t('newChat')), ('group', t('newGroup'))],
+              icons: const {
+                'chat': LucideIcons.messageCircle,
+                'group': LucideIcons.users,
+              },
               value: group ? 'group' : 'chat',
               onChanged: (v) => ui.newChat = v,
             ),
@@ -131,39 +139,86 @@ class _NewChatSheetState extends State<NewChatSheet> {
               hint: t('groupAbout'),
               label: t('groupAbout'),
             ),
+            const SizedBox(height: 12),
             RSeg<bool>(
+              tonal: true,
+              icons: const {
+                false: LucideIcons.messageCircle,
+                true: LucideIcons.bell,
+              },
               options: [(false, t('discussion')), (true, t('broadcastOnly'))],
               value: _announcements,
               onChanged: (v) => setState(() => _announcements = v),
             ),
             if (_announcements) RSheetText(t('ownerPosts')),
-            RSection(
-              "${t('members', {'n': _picked.length + 1})} / ${api.maxGroup}",
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+              child: Row(
+                children: [
+                  Expanded(child: RLabel(t('groupParticipants'))),
+                  RChip(
+                    '${_picked.length + 1} / ${api.maxGroup}',
+                    icon: LucideIcons.users,
+                  ),
+                ],
+              ),
             ),
           ],
           if (contacts.isEmpty) REmpty(t('noContacts')),
-          for (final k in contacts)
-            RListRow(
-              onTap: () => _pick(k),
+          if (contacts.isNotEmpty)
+            RCard(
+              marginBottom: 0,
               children: [
-                Avatar(
-                  name: k.name,
-                  photo: k.avatar,
-                  size: 40,
-                  shield: k.verification == 'none',
-                ),
-                Expanded(child: RListName(k.name)),
-                if (_picked.contains(k.id))
-                  Lucide(LucideIcons.check, size: 22, color: c.accent),
+                for (final k in contacts)
+                  Semantics(
+                    selected: group ? _picked.contains(k.id) : null,
+                    child: RRow(
+                      onTap: () => _pick(k),
+                      children: [
+                        Avatar(
+                          name: k.name,
+                          photo: k.avatar,
+                          size: 40,
+                          shield: k.verification == 'none',
+                        ),
+                        Expanded(child: RListName(k.name)),
+                        if (group)
+                          AnimatedContainer(
+                            duration: motion(context, kMotion),
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                width: 1.6,
+                                color: _picked.contains(k.id)
+                                    ? c.action
+                                    : c.text2.withValues(alpha: .62),
+                              ),
+                              color: _picked.contains(k.id) ? c.action : null,
+                            ),
+                            child: _picked.contains(k.id)
+                                ? Lucide(
+                                    LucideIcons.check,
+                                    size: 15,
+                                    strokeWidth: 2.5,
+                                    color: c.onAction,
+                                  )
+                                : null,
+                          ),
+                      ],
+                    ),
+                  ),
               ],
             ),
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: RSheetActions(
-              children: [
-                RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: _close),
-                if (group)
+          if (group)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: RSheetActions(
+                children: [
+                  RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: _close),
                   RBtn(
+                    icon: LucideIcons.plus,
                     text: t('create'),
                     onTap:
                         _creating ||
@@ -172,9 +227,9 @@ class _NewChatSheetState extends State<NewChatSheet> {
                         ? null
                         : _create,
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
       );
     },

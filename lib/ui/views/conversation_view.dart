@@ -285,22 +285,48 @@ class ChatViewState extends State<ChatView> {
     if (widget.live && c != null) fire(api.core.persistChat(c));
   }
 
-  Future<void> _option(String key) async {
+  Future<void> _option(String key, {String? mode}) async {
     final c = chat;
     if (c == null) return;
     final old = c[key];
-    c[key] = old != true;
+    final value = mode ?? (old != true);
+    if(old == value) return;
+    c[key] = value;
     if (!widget.live) return;
     try {
       await api.core.persistChat(c);
     } catch (_) {
-      c.put(key, old);
+      if(c[key] == value) c.put(key, old);
       toast(t('saveFailed'));
     }
   }
 
+  int sharedLimit = 30;
+
+  Widget _sharedSheet() {
+    final items = msgs.reversed.where((m) =>
+      m.from != 'system' && !m.unsent &&
+      (m.att != null || ChatLink.scan(m.text ?? '').isNotEmpty)
+    ).take(sharedLimit + 1).toList();
+    return RSheet(label:t('sharedItems'),onDismiss:()=>showTool(null),children:[
+      RActionHeader(t('sharedItems'),()=>showTool(null),t('close')),
+      if(items.isEmpty) REmpty(t('sharedEmpty')) else
+        RCard(children:[
+          for(final m in items.take(sharedLimit))
+            REntry(switch(m.att?.kind){
+              'video'=>LucideIcons.play,'file'=>fileIcon,'voice'=>LucideIcons.mic,
+              null=>LucideIcons.externalLink,_=>LucideIcons.picture,
+            },m.att==null?ChatLink.scan(m.text!).first.link.uri.host:kindLabel(m.att?.kind),
+              subtitle:RHint('${authorOf(m)} · ${timeLabel(m.ts)}'),
+              opens:true,onTap:(){showTool(null);jump(m.id);}),
+        ]),
+      if(items.length > sharedLimit)
+        RBtn(text:t('olderMessages'),kind:RBtnKind.ghost,onTap:()=>setState(()=>sharedLimit+=30)),
+    ]);
+  }
+
   Widget _searchSheet() {
-    final results = msgs.reversed
+    final results = query.isEmpty ? const <Msg>[] : msgs.reversed
         .where(
           (m) =>
               !m.unsent &&
@@ -314,25 +340,15 @@ class ChatViewState extends State<ChatView> {
       label: t('search'),
       onDismiss: () => showTool(null),
       children: [
-        RSheetTitle(name),
+        RActionHeader(name, () => showTool(null), t('close')),
         RField(
           search: true,
           hint: t('search'),
           label: t('search'),
           onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
         ),
-        if (chat != null && query.isEmpty) ...[
-          RBtn(
-            text: t(chat!['pinned'] == true ? 'unpinChat' : 'pinChat'),
-            kind: RBtnKind.ghost,
-            onTap: () => _option('pinned'),
-          ),
-          RBtn(
-            text: t(chat!['archived'] == true ? 'restoreChat' : 'archiveChat'),
-            kind: RBtnKind.ghost,
-            onTap: () => _option('archived'),
-          ),
-        ],
+        if (chat != null && query.isEmpty)
+          ChatActions(chat!, _option),
         if (query.isNotEmpty) ...[
           RSection(
             '${t("searchResults")} · ${results.length == 40 ? "40+" : results.length}',
@@ -346,7 +362,7 @@ class ChatViewState extends State<ChatView> {
               children: [
                 Expanded(
                   child: Text(
-                    m.text!,
+                    isGroup && m.from != 'system' ? '${authorOf(m)} · ${m.text!}' : m.text!,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: rs(context, RipploText.body),
@@ -359,12 +375,14 @@ class ChatViewState extends State<ChatView> {
               ],
             ),
         ],
-        RBtn(text: t('close'), onTap: () => showTool(null)),
+
       ],
     );
   }
 
   void showTool(String? value) {
+    if (value == 'search') query = '';
+    if (value == 'shared') sharedLimit = 30;
     if (value != 'xftpConfirm') _cancelXftp();
     focus.unfocus();
     setState(() {
@@ -762,6 +780,7 @@ class ChatViewState extends State<ChatView> {
 
   String authorOf(Msg m) => m.from == 'me'
       ? t('you')
+      : isGroup ? groupMemberName(st,chat!,m.from)
       : (st.contact(m.from)?.name ?? '').ifEmpty('Messenger');
 
   String whoName(Object? who) {
@@ -1579,26 +1598,35 @@ class ChatViewState extends State<ChatView> {
             RSheetTitle(t('xftpConfirm')),
             Text('${pick.name} · ${fileSizeLabel(pick.size)}',style:_s(context,15,c.text)),
             Text(t('xftpHint'),style:_s(context,14,c.text2)),
-            RBtn(text:t('send'),onTap:()=>fire(_sendXftp())),
-            RBtn(text:t('cancel'),kind:RBtnKind.ghost,onTap:()=>showTool(null)),
+            const SizedBox(height:12),
+            RSheetActions(children:[
+              RBtn(text:t('cancel'),kind:RBtnKind.ghost,onTap:()=>showTool(null)),
+              RBtn(text:t('send'),icon:LucideIcons.send,onTap:()=>fire(_sendXftp())),
+            ]),
           ]),
         if (tool == 'fileRoute')
           RSheet(label:t('documentLabel'), onDismiss:()=>showTool(null),children:[
-            RSheetTitle(t('documentLabel')),
-            RBtn(text:t('xftpSend'),onTap:(){
-              showTool(null);
-              fire(_pickXftp());
-            }),
-            RBtn(text:t('xftpDirect'),kind:RBtnKind.ghost,onTap:(){
-              showTool(null);
-              fire(pickDocument());
-            }),
-            RBtn(text:t('cancel'),kind:RBtnKind.ghost,onTap:()=>showTool(null)),
+            RActionHeader(t('documentLabel'),()=>showTool(null),t('cancel')),
+            RCard(marginBottom:0,children:[
+              REntry(fileIcon,t('xftpSend'),subtitle:RHint(t('xftpOfflineHint')),opens:true,onTap:(){
+                showTool(null);
+                fire(_pickXftp());
+              }),
+              REntry(LucideIcons.send,t('xftpDirect'),iconColor:c.ok,
+                subtitle:RHint(t('xftpDirectHint')),opens:true,onTap:(){
+                  showTool(null);
+                  fire(pickDocument());
+                }),
+            ]),
           ]),
+        if (tool == 'shared' && isGroup) _sharedSheet(),
         if (tool == 'search') _searchSheet(),
         if (tool == 'emoji') EmojiSheet(text, () => showTool(null)),
         if (tool == 'group' && isGroup)
-          GroupOptions(chat!, st, text, () => showTool(null)),
+          GroupOptions(chat!, st, text, () => showTool(null),
+            onSearch:()=>showTool('search'),onShared:()=>showTool('shared'),
+            onToggle:_option,onAlerts:(value)=>_option('alerts',mode:value),
+          ),
         if (tool == 'callRoutes' && canShowCallRoutes && contact?.conflict != true)
           CallRoutes(
             access: _callCore.callAccess(id),
@@ -1683,7 +1711,7 @@ class ChatViewState extends State<ChatView> {
                     1,
                     Text(
                       name,
-                      style: _s(context, 18, c.text, w: FontWeight.w500, h: 24 / 18),
+                      style: rs(context, RipploText.titleMedium),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1701,7 +1729,7 @@ class ChatViewState extends State<ChatView> {
                         ),
                         const SizedBox(width: 4),
                       ],
-                      Flexible(child: Text(subLine(), style: _s(context, 12, c.text2))),
+                      Flexible(child: Text(subLine(), style: rs(context, RipploText.caption, c.text2))),
                     ],
                   ),
                 ],
@@ -1738,6 +1766,9 @@ class ChatViewState extends State<ChatView> {
                 showTool('search');
               },
             ),
+            if (isGroup)
+              RIconBtn(icon:groupMenuIcon,label:t('groupMenu'),
+                onTap:()=>showTool('group')),
             if (canCall) ...[
               const SizedBox(width: 8),
               RIconBtn(
@@ -1913,7 +1944,7 @@ class ChatViewState extends State<ChatView> {
   Widget _dayChip(BuildContext context, RipploColors c, int ts) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 10),
     child: Center(
-      child: Text(dayLabel(ts), style: _s(context, 13, c.text2)),
+      child: Text(dayLabel(ts), style: rs(context, RipploText.bodySmall, c.text2)),
     ),
   );
 
@@ -1921,6 +1952,10 @@ class ChatViewState extends State<ChatView> {
     return LayoutBuilder(
       builder: (context, bc) {
         final list = msgs;
+        final colors = isGroup ? groupAuthorColors([
+          ?st.profile?.ripploId,
+          ...?chat?.members?.whereType<String>(),
+        ], c) : const <String, Color>{};
         final items = <Widget>[_lockLine(context, c)];
         final start = math.max(0, list.length - historyLimit);
         if (start > 0) {
@@ -1970,6 +2005,7 @@ class ChatViewState extends State<ChatView> {
                 (m.ts - other.ts).abs() <= const Duration(minutes: 5).inMilliseconds &&
                 _sameDay(m.ts, other.ts);
             items.add(_msg(context, c, m, bc.maxWidth * .84,
+              authorColor: colors[m.from],
               above: i > start && adjacent(list[i - 1]),
               belowSame: i + 1 < list.length && adjacent(list[i + 1]),
             ));
@@ -2032,7 +2068,7 @@ class ChatViewState extends State<ChatView> {
     ),
   );
 
-  Widget _msg(BuildContext context, RipploColors c, Msg m, double maxW, {required bool above, required bool belowSame}) {
+  Widget _msg(BuildContext context, RipploColors c, Msg m, double maxW, {required Color? authorColor, required bool above, required bool belowSame}) {
     final out = m.from == 'me';
     final fg = out ? c.onAction : c.text;
     final swipeHere = offsetId == m.id && offsetX != 0;
@@ -2154,7 +2190,10 @@ class ChatViewState extends State<ChatView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
-              children: _bubbleKids(context, c, m, fg, out),
+              children: [
+                if (isGroup && !out) GroupAuthor(authorOf(m), authorColor),
+                ..._bubbleKids(context, c, m, fg, out),
+              ],
             ),
           ),
         ),
@@ -2843,7 +2882,7 @@ class ChatViewState extends State<ChatView> {
       key: const ValueKey('composer-send'));
 
   Widget _box(BuildContext context, RipploColors c, bool has) {
-    final style = _s(context, 16, c.text, h: 1.35).copyWith(letterSpacing: 0);
+    final style = rs(context, RipploText.chatBody);
     final compact = MediaQuery.sizeOf(context).height < 500;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 3),

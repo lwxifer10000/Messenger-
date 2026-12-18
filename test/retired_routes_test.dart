@@ -16,6 +16,45 @@ class _Device extends FakeMesh {
 
 void main() {
   test(
+    'reopening a profile drops previous history, receipts and preview options',
+    () async {
+      nodes.clear();
+      final core = Core(
+        mesh: _Device(),
+        raw: MemoryRawStore(),
+        notifier: (_) {},
+      );
+      await core.init();
+      await core.createProfile('Ana');
+      await core.saveSettings({'readReceipts': true, 'autoVideoPreview': true});
+      await core.db.putMsg({
+        'chatId': 'peer',
+        'id': 'old',
+        'ts': 1,
+        'text': 'old',
+        'from': 'peer',
+      });
+      expect((await core.loadMessages('peer')).single.text, 'old');
+      await core.db.delMsg('old');
+      await core.db.putMsg({
+        'chatId': 'peer',
+        'id': 'new',
+        'ts': 2,
+        'text': 'new',
+        'from': 'peer',
+      });
+      await core.db.put('kv', 'settings', {'appLock': true});
+      await core.close();
+      await core.init();
+      expect(core.state.settings.appLock, isTrue);
+      expect(core.state.settings.readReceipts, isFalse);
+      expect(core.state.settings.autoVideoPreview, isFalse);
+      expect((await core.loadMessages('peer')).single.text, 'new');
+      await core.close();
+    },
+  );
+
+  test(
     'opening a previous profile purges only carrier copies and their metadata',
     () async {
       nodes.clear();

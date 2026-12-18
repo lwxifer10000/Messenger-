@@ -137,7 +137,7 @@ void main() {
     expect(sizeOf(t, find.byType(RField)).height, 48);
     expect(sizeOf(t, find.byType(RListRow)).height, 62);
     expect(sizeOf(t, find.widgetWithText(RBtn, 'Go')).height, 48);
-    expect(sizeOf(t, find.byType(RHdr)).height, closeTo(56, .01));
+    expect(sizeOf(t, find.byType(RHdr)).height, closeTo(kHdrMin, .01));
     expect(sizeOf(t, find.widgetWithText(RRow, 'A')).height, 48);
     expect(sizeOf(t, find.widgetWithText(RRow, 'B')).height, 48);
     expect(sizeOf(t, find.byType(RBadge)).height, 20);

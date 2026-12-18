@@ -303,6 +303,7 @@ abstract interface class Mesh {
   Future<Map<String, String>> requestPermissions();
   Future<void> dbPut(String store, String key, String? idx, Uint8List value);
   Future<Uint8List?> dbGet(String store, String key);
+  Future<bool> dbHas(String store, String key);
   Future<void> dbDel(String store, String key);
   Future<List<String>> dbKeys(String store, {String? prefix});
   Future<List<(String, Uint8List)>> dbAll(String store);
@@ -893,6 +894,12 @@ class MeshBridge
   Future<Uint8List?> dbGet(String store, String key) async {
     final v = _map(await _call('dbGet', {'store': store, 'key': key}))['value'];
     return v == null ? null : unb64(v as String);
+  }
+
+  @override
+  Future<bool> dbHas(String store, String key) async {
+    final r = _map(await _call('dbHas', {'store': store, 'key': key}));
+    return r['found'] as bool;
   }
 
   @override

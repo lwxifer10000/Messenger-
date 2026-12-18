@@ -334,119 +334,113 @@ String get kMonoFamily => 'monospace';
 class RipploText {
   static const TextLeadingDistribution _even = TextLeadingDistribution.even;
 
-  static const TextStyle chatBody = TextStyle(
+  // Signal Android's type scale (SignalTheme.kt). Units follow the system
+  // text scale. Keep body, title and label roles separate even at equal sizes.
+  static const headlineLarge = TextStyle(
+    fontSize: 32,
+    height: 40 / 32,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0,
+    leadingDistribution: _even,
+  );
+  static const headlineMedium = TextStyle(
+    fontSize: 28,
+    height: 36 / 28,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0,
+    leadingDistribution: _even,
+  );
+  static const titleLarge = TextStyle(
+    fontSize: 22,
+    height: 28 / 22,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 0,
+    leadingDistribution: _even,
+  );
+  static const titleMedium = TextStyle(
+    fontSize: 18,
+    height: 24 / 18,
+    fontWeight: FontWeight.w500,
+    letterSpacing: .0125,
+    leadingDistribution: _even,
+  );
+  static const titleSmall = TextStyle(
+    fontSize: 16,
+    height: 22 / 16,
+    fontWeight: FontWeight.w500,
+    letterSpacing: .0125,
+    leadingDistribution: _even,
+  );
+  static const bodyLarge = TextStyle(
     fontSize: 16,
     height: 22 / 16,
     fontWeight: FontWeight.w400,
+    letterSpacing: .0125,
     leadingDistribution: _even,
   );
-  static const TextStyle body = TextStyle(
-    fontSize: 15,
-    height: 1.4,
+  static const bodyMedium = TextStyle(
+    fontSize: 14,
+    height: 20 / 14,
     fontWeight: FontWeight.w400,
+    letterSpacing: .0107,
     leadingDistribution: _even,
   );
-  static const TextStyle h1 = TextStyle(
-    fontSize: 28,
-    height: 1.4,
-    fontWeight: FontWeight.w700,
-    leadingDistribution: _even,
-  );
-  static const TextStyle sheetTitle = TextStyle(
-    fontSize: 20,
-    height: 26 / 20,
-    fontWeight: FontWeight.w500,
-    leadingDistribution: _even,
-  );
-  static const TextStyle sub = TextStyle(
-    fontSize: 12,
-    height: 1.4,
-    leadingDistribution: _even,
-  );
-  static const TextStyle btn = TextStyle(
-    fontSize: 15,
-    height: 1.4,
-    fontWeight: FontWeight.w500,
-    leadingDistribution: _even,
-  );
-  static const TextStyle btnSm = TextStyle(
+  static const bodySmall = TextStyle(
     fontSize: 13,
-    height: 1.4,
-    fontWeight: FontWeight.w500,
+    height: 16 / 13,
+    fontWeight: FontWeight.w400,
+    letterSpacing: .0192,
     leadingDistribution: _even,
   );
-  static const TextStyle section = TextStyle(
+  static const labelLarge = TextStyle(
+    fontSize: 14,
+    height: 20 / 14,
+    fontWeight: FontWeight.w500,
+    letterSpacing: .0107,
+    leadingDistribution: _even,
+  );
+  static const labelMedium = TextStyle(
     fontSize: 13,
-    height: 1.4,
+    height: 16 / 13,
     fontWeight: FontWeight.w500,
-    letterSpacing: .35,
+    letterSpacing: .0192,
     leadingDistribution: _even,
   );
-  static const TextStyle rowLabel = TextStyle(
-    fontSize: 15,
-    height: 1.4,
-    fontWeight: FontWeight.w500,
-    leadingDistribution: _even,
-  );
-  static const TextStyle rowHint = TextStyle(
-    fontSize: 13,
-    height: 1.4,
-    leadingDistribution: _even,
-  );
-  static const TextStyle rowVal = TextStyle(
-    fontSize: 14,
-    height: 1.4,
-    leadingDistribution: _even,
-  );
-  static const TextStyle chip = TextStyle(
+  static const labelSmall = TextStyle(
     fontSize: 12,
-    height: 1.4,
-    leadingDistribution: _even,
-  );
-  static const TextStyle seg = TextStyle(
-    fontSize: 14,
-    height: 1.4,
-    leadingDistribution: _even,
-  );
-  static const TextStyle segOn = TextStyle(
-    fontSize: 14,
-    height: 1.4,
+    height: 16 / 12,
     fontWeight: FontWeight.w500,
+    letterSpacing: .025,
     leadingDistribution: _even,
   );
-  static const TextStyle listName = TextStyle(
-    fontSize: 16,
-    height: 1.4,
-    fontWeight: FontWeight.w500,
-    leadingDistribution: _even,
-  );
-  static const TextStyle listPrev = TextStyle(
-    fontSize: 14,
-    height: 1.4,
-    leadingDistribution: _even,
-  );
-  static const TextStyle listMeta = TextStyle(
+  static const caption = TextStyle(
     fontSize: 12,
-    height: 1.4,
+    height: 16 / 12,
+    fontWeight: FontWeight.w400,
+    letterSpacing: .025,
     leadingDistribution: _even,
   );
-  static const TextStyle badge = TextStyle(
-    fontSize: 12,
-    height: 1.4,
-    fontWeight: FontWeight.w600,
-    leadingDistribution: _even,
-  );
-  static const TextStyle tab = TextStyle(
-    fontSize: 13,
-    height: 1.4,
-    fontWeight: FontWeight.w500,
-    leadingDistribution: _even,
-  );
-  static const TextStyle toast = TextStyle(
-    fontSize: 15,
-    height: 1.35,
-    leadingDistribution: _even,
-  );
+
+  static const chatBody = bodyLarge;
+  static const body = bodyLarge;
+  static const h1 = headlineMedium;
+  static const sheetTitle = titleLarge;
+  static const sub = caption;
+  static const btn = labelLarge;
+  static const btnSm = labelMedium;
+  static const section = labelMedium;
+  static const rowLabel = titleSmall;
+  static const rowHint = bodyMedium;
+  static const rowVal = bodyMedium;
+  static const chip = labelSmall;
+  static const seg = bodyMedium;
+  static const segOn = labelLarge;
+  static const listName = titleSmall;
+  static const listPrev = bodyMedium;
+  static const listMeta = caption;
+  static const badge = labelSmall;
+  static const tab = labelMedium;
+  static const toast = bodyMedium;
 
   static TextStyle mono(TextStyle base) => base.copyWith(
     fontFamily: kMonoFamily,

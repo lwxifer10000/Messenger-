@@ -254,11 +254,7 @@ class _ComposerPanelState extends State<ComposerPanel>
                         child: Text(
                           t(label),
                           maxLines: 1,
-                          style: TextStyle(
-                            color: c.text,
-                            fontSize: 14,
-                            height: 1.2,
-                          ),
+                          style: rs(context, RipploText.bodyMedium),
                         ),
                       ),
                     ),
@@ -301,7 +297,7 @@ class _ComposerPanelState extends State<ComposerPanel>
                     child: Text(
                       t(item.label),
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 14, color: c.text),
+                      style: rs(context, RipploText.bodyMedium),
                     ),
                   ),
                 ],

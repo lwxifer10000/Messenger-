@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/location_sheet.dart';
+import 'package:ripplo/ui/shared_widgets.dart' show RIconBtn;
 import 'package:ripplo/ui/views/conversation_view.dart';
 
 import 'support/fixtures.dart';
@@ -135,11 +136,14 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(AttachmentSheet),
-        matching: find.text(t('sharePoint')),
+        matching: find.text(t('currentPoint')),
       ),
       findsOneWidget,
     );
-    await tester.tap(find.text(t('cancel')));
+    expect(find.text(t('pasteCoords')), findsOneWidget);
+    await tester.tap(
+      find.byWidgetPredicate((w) => w is RIconBtn && w.label == t('cancel')),
+    );
     await tester.pumpAndSettle();
     expect(find.byType(AttachmentSheet), findsNothing);
   });

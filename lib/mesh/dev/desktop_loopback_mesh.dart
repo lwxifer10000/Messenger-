@@ -570,6 +570,10 @@ class DevMesh implements Mesh {
       (await _raw).get(store, key);
 
   @override
+  Future<bool> dbHas(String store, String key) async =>
+      (await _raw).has(store, key);
+
+  @override
   Future<void> dbDel(String store, String key) async =>
       (await _raw).del(store, key);
 

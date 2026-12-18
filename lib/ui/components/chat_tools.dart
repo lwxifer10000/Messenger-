@@ -4,7 +4,6 @@ import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
-import '../ui_request_state.dart';
 
 const emojiSets = [
   [
@@ -244,6 +243,137 @@ class AnimatedSymbol extends StatelessWidget {
   Widget build(BuildContext context) => EmojiMotion(symbol);
 }
 
+const groupMenuIcon = LucideData('Group menu', [
+  6,
+  12,
+  5,
+  .65,
+  .65,
+  6,
+  12,
+  12,
+  .65,
+  .65,
+  6,
+  12,
+  19,
+  .65,
+  .65,
+]);
+
+// Resolve names locally. Disambiguate missing or duplicate contact names.
+String groupMemberName(RipploState state, Chat group, String id) {
+  final name = state.contact(id)?.name.trim() ?? '';
+  final duplicate =
+      group.members?.whereType<String>().any(
+        (other) => other != id && state.contact(other)?.name.trim() == name,
+      ) ??
+      false;
+  if (name.isNotEmpty && !duplicate) return name;
+  final suffix = id.length > 6 ? id.substring(id.length - 6) : id;
+  return "${name.isEmpty ? t('groupMember') : name} · $suffix";
+}
+
+// One pair per participant, in light/dark order. Do not select by name or
+// hash modulo the palette length: those would allow color collisions.
+const _authorColors = [
+  (Color(0xFF0B68BA), Color(0xFF67B3F6)),
+  (Color(0xFF167453), Color(0xFF90EACA)),
+  (Color(0xFF995014), Color(0xFFE99958)),
+  (Color(0xFFA507DF), Color(0xFFE197FC)),
+  (Color(0xFFBE0B35), Color(0xFFF77A98)),
+  (Color(0xFF746716), Color(0xFFEADE90)),
+  (Color(0xFF0F7275), Color(0xFF58E4E9)),
+  (Color(0xFF080CF7), Color(0xFF9799FC)),
+  (Color(0xFF3C7107), Color(0xFFAFF667)),
+  (Color(0xFFBC3824), Color(0xFFEA9C90)),
+  (Color(0xFF99147F), Color(0xFFED73D4)),
+  (Color(0xFF047715), Color(0xFF97FCA6)),
+  (Color(0xFF096F98), Color(0xFF67CEF6)),
+  (Color(0xFF895D1A), Color(0xFFEAC690)),
+  (Color(0xFF3C1499), Color(0xFFAF93F1)),
+  (Color(0xFFCB0669), Color(0xFFFC97C9)),
+  (Color(0xFF5F6C06), Color(0xFFE3F667)),
+  (Color(0xFF167464), Color(0xFF90EADB)),
+  (Color(0xFF143C99), Color(0xFF7C9EEE)),
+  (Color(0xFF177704), Color(0xFFA8FC97)),
+];
+
+Map<String, Color> groupAuthorColors(
+  Iterable<String> participants,
+  RipploColors c,
+) {
+  // The local user is not in chat.members. Include them before sorting so
+  // all phones use the same slots regardless of roster order or nicknames.
+  final sorted = participants.toSet().toList()..sort();
+  return {
+    for (final (i, id) in sorted.take(_authorColors.length).indexed)
+      id: c.light ? _authorColors[i].$1 : _authorColors[i].$2,
+  };
+}
+
+class GroupAuthor extends StatelessWidget {
+  const GroupAuthor(this.name, this.color, {super.key});
+  final String name;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 3),
+    child: Text(
+      name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: rs(
+        context,
+        RipploText.labelMedium,
+        color,
+      ).copyWith(fontWeight: FontWeight.w600),
+    ),
+  );
+}
+
+class ChatActions extends StatelessWidget {
+  const ChatActions(
+    this.chat,
+    this.toggle, {
+    super.key,
+    this.search,
+    this.shared,
+  });
+  final Chat chat;
+  final ValueChanged<String> toggle;
+  final VoidCallback? search, shared;
+
+  @override
+  Widget build(BuildContext context) => RCard(
+    children: [
+      if (search != null)
+        REntry(LucideIcons.search, t('search'), opens: true, onTap: search),
+      if (shared != null)
+        REntry(
+          LucideIcons.picture,
+          t('sharedItems'),
+          subtitle: RHint(t('sharedItemsHint')),
+          opens: true,
+          onTap: shared,
+        ),
+      for (final (key, icon, off, on) in const [
+        ('pinned', LucideIcons.pushPin, 'pinChat', 'unpinChat'),
+        ('archived', LucideIcons.archiveBox, 'archiveChat', 'restoreChat'),
+      ])
+        REntry(
+          icon,
+          t(chat[key] == true ? on : off),
+          trailing: chat[key] == true
+              ? Lucide(LucideIcons.check, size: 18, color: context.rc.ok)
+              : null,
+          onTap: () => toggle(key),
+        ),
+    ],
+  );
+}
+
 class GroupOptions extends StatelessWidget {
   const GroupOptions(
     this.group,
@@ -251,25 +381,46 @@ class GroupOptions extends StatelessWidget {
     this.editor,
     this.close, {
     super.key,
+    required this.onSearch,
+    required this.onShared,
+    required this.onToggle,
+    required this.onAlerts,
   });
   final Chat group;
   final RipploState state;
   final TextEditingController editor;
-  final VoidCallback close;
+  final VoidCallback close, onSearch, onShared;
+  final ValueChanged<String> onToggle, onAlerts;
+
   @override
   Widget build(BuildContext context) {
     final members = group.members?.whereType<String>().toList() ?? [];
+    final colors = groupAuthorColors([
+      ?state.profile?.ripploId,
+      ...members,
+    ], context.rc);
     final owner = group['owner'];
     final readOnly =
         group['announcements'] == true && owner != state.profile?.ripploId;
+    void mention(String target) {
+      insertChatText(editor, '@$target ');
+      close();
+    }
+
     return RSheet(
       onDismiss: close,
       label: t('groupOptions'),
       children: [
-        RSheetTitle(group.name),
+        RActionHeader(
+          group.name,
+          close,
+          t('close'),
+          leading: Avatar(name: group.name, group: true, size: 40),
+        ),
         if (group['description'] case final String about when about.isNotEmpty)
           RSheetText(about),
         if (group['announcements'] == true) RSheetText(t('ownerPosts')),
+        ChatActions(group, onToggle, search: onSearch, shared: onShared),
         RSection(t('groupAlerts')),
         RSeg<String>(
           options: [
@@ -278,61 +429,55 @@ class GroupOptions extends StatelessWidget {
             ('off', t('alertsOff')),
           ],
           value: group['alerts'] as String? ?? 'all',
-          onChanged: (v) async {
-            final previous = group['alerts'];
-            group['alerts'] = v;
-            try {
-              await api.core.persistChat(group);
-            } catch (_) {
-              group['alerts'] = previous;
-              toast(t('saveFailed'));
-            }
-          },
+          onChanged: onAlerts,
         ),
         RSection(t('members', {'n': members.length + 1})),
-        if (!readOnly)
-          RBtn(
-            text: t('mentionAll'),
-            kind: RBtnKind.ghost,
-            onTap: () {
-              insertChatText(editor, '@all ');
-              close();
-            },
-          ),
-        for (final id in [state.profile?.ripploId, ...members])
-          if (id != null)
-            Builder(
-              builder: (context) {
-                final self = id == state.profile?.ripploId;
-                final name = self
-                    ? state.profile!.name
-                    : state.contact(id)?.name ?? id;
-                return RListRow(
-                  onTap: self || readOnly
-                      ? null
-                      : () {
-                          insertChatText(editor, '@$name ');
-                          close();
-                        },
-                  children: [
-                    Avatar(
-                      name: name,
-                      photo: self
-                          ? state.profile?.avatar
-                          : state.contact(id)?.avatar,
-                      size: 36,
-                    ),
-                    Expanded(child: RListName(name)),
-                    if (owner == id)
-                      Text(
-                        t('creator'),
-                        style: rs(context, RipploText.sub, context.rc.accent),
-                      ),
-                  ],
-                );
-              },
-            ),
-        RBtn(text: t('close'), onTap: close),
+        RCard(
+          marginBottom: 0,
+          children: [
+            if (!readOnly)
+              REntry(
+                LucideIcons.users,
+                t('mentionAll'),
+                onTap: () => mention('all'),
+              ),
+            for (final id in [state.profile?.ripploId, ...members])
+              if (id != null)
+                Builder(
+                  builder: (context) {
+                    final self = id == state.profile?.ripploId;
+                    final name = self
+                        ? state.profile!.name
+                        : groupMemberName(state, group, id);
+                    final target = state.contact(id)?.name.trim() ?? '';
+                    final canMention = !self && !readOnly && target.isNotEmpty;
+                    return RRow(
+                      onTap: canMention ? () => mention(target) : null,
+                      children: [
+                        Avatar(
+                          name: name,
+                          photo: self
+                              ? state.profile?.avatar
+                              : state.contact(id)?.avatar,
+                          size: 34,
+                        ),
+                        Expanded(child: RListName(name, color: colors[id])),
+                        if (owner == id) RChip(t('creator')),
+                        if (canMention)
+                          Text(
+                            '@',
+                            style: rs(
+                              context,
+                              RipploText.body,
+                              context.rc.text2,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+          ],
+        ),
       ],
     );
   }

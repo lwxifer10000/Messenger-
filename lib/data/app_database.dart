@@ -33,8 +33,7 @@ class NativeRawStore implements RawStore {
   Future<void> del(String store, String key) => _mesh.dbDel(store, key);
 
   @override
-  Future<bool> has(String store, String key) async =>
-      await _mesh.dbGet(store, key) != null;
+  Future<bool> has(String store, String key) => _mesh.dbHas(store, key);
 
   @override
   Future<List<String>> keys(String store, {String? prefix}) =>

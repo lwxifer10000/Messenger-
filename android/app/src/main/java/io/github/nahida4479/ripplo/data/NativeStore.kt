@@ -121,6 +121,14 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
 
     private fun text(b: ByteArray): String = Base64.encodeToString(b, Base64.NO_WRAP)
 
+    // Duplicates and pending chunks only need a presence check. Never transfer
+    // an entire attachment into a CursorWindow or over the Flutter channel.
+    fun has(store: String, key: String): Boolean =
+        readableDatabase.rawQuery("SELECT 1 FROM rows WHERE store = ? AND key = ? LIMIT 1",
+            arrayOf(store, privateIndex.key(store, key))).use { it.moveToFirst() }
+
+    internal fun alertTag(chat: String) = privateIndex.alertTag(chat)
+
     fun get(store: String, key: String): String? {
         val db = readableDatabase
         return db.rawQuery("SELECT $COLS FROM rows WHERE store = ? AND key = ?", arrayOf(store, privateIndex.key(store, key))).use { c ->

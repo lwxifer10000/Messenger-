@@ -124,6 +124,8 @@ void main() {
           case 'dbPut':
             rows[k] = (store: a['store'], key: a['key'], idx: a['idx'], value: a['value']);
             return null;
+          case 'dbHas':
+            return {'found': rows.containsKey(k)};
           case 'dbGet':
             return {'value': rows[k]?.value};
           case 'dbDel':
@@ -188,8 +190,12 @@ void main() {
       expect(calls.single.arguments, {'store': 'messages', 'idx': 'c1'});
       calls.clear();
       expect(await db.hasMsg('nope'), isFalse);
-      expect(calls.single.method, 'dbGet');
+      expect(calls.single.method, 'dbHas');
       expect(calls.single.arguments, {'store': 'messages', 'key': 'nope'});
+      calls.clear();
+      expect(await db.hasMsg('m1'), isTrue);
+      expect(calls.single.method, 'dbHas');
+      expect(calls.single.arguments, {'store': 'messages', 'key': 'm1'});
     });
   });
 }

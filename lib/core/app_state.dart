@@ -244,6 +244,8 @@ class RipploState extends ChangeNotifier {
   ObsMap map([Map<Object?, Object?>? src]) => ObsMap(touch, src);
   ObsList<T> list<T>([Iterable<Object?>? src]) => ObsList<T>(touch, src);
 
+  static const defaultSettings = {'autoUpdate': true, 'backgroundRelay': true};
+
   late final ObsMap data = map({
     'ready': false,
     'needsOnboarding': false,
@@ -277,7 +279,7 @@ class RipploState extends ChangeNotifier {
     },
     'integrity': {'status': 'unknown', 'checkedAt': 0},
     'fromPlay': false,
-    'settings': {'autoUpdate': true, 'backgroundRelay': true},
+    'settings': defaultSettings,
     'devLogs': list<DevLog>(),
   });
 

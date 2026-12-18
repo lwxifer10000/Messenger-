@@ -468,6 +468,7 @@ class RBtn extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.rc;
     final (Color bg, Color fg) = switch (kind) {
+      RBtnKind.primary when onTap == null => (c.surface2, c.text2),
       RBtnKind.primary => (c.action, c.onAction),
       RBtnKind.ghost => (c.surface2, c.text),
       RBtnKind.danger => (c.danger.withValues(alpha: .12), c.danger),
@@ -512,7 +513,12 @@ class RBtn extends StatelessWidget {
         ),
       ),
     );
-    if (onTap == null) w = Opacity(opacity: kDisabledOpacity, child: w);
+    if (onTap == null) {
+      w = Opacity(
+        opacity: kind == RBtnKind.primary ? .72 : kDisabledOpacity,
+        child: w,
+      );
+    }
     return block ? SizedBox(width: double.infinity, child: w) : w;
   }
 }
@@ -732,10 +738,7 @@ class RRow extends StatelessWidget {
         border: first
             ? null
             : Border(
-                top: BorderSide(
-                  color: c.divider,
-                  width: kBorderWidth,
-                ),
+                top: BorderSide(color: c.divider, width: kBorderWidth),
               ),
       ),
       child: DefaultTextStyle(
@@ -893,8 +896,12 @@ class RSeg<T> extends StatelessWidget {
     required this.options,
     required this.value,
     required this.onChanged,
+    this.icons = const {},
+    this.tonal = false,
   });
 
+  final bool tonal;
+  final Map<T, LucideData> icons;
   final List<(T, String)> options;
   final T value;
   final ValueChanged<T> onChanged;
@@ -919,20 +926,41 @@ class RSeg<T> extends StatelessWidget {
                 onTap: () => onChanged(v),
                 builder: (context, _) {
                   final on = v == value;
+                  final fg = on ? (tonal ? c.text : c.onAction) : c.text2;
+                  final glyph = icons[v];
+                  final compact =
+                      MediaQuery.sizeOf(context).width < 355 ||
+                      MediaQuery.textScalerOf(context).scale(14) > 16;
                   return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 6,
+                    ),
                     constraints: const BoxConstraints(minHeight: kSegBtnMin),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: on ? c.action : null,
+                      color: on ? (tonal ? c.surface : c.action) : null,
                       borderRadius: BorderRadius.circular(kRadiusPill),
                     ),
-                    child: Text(
-                      label,
-                      style: rs(
-                        context,
-                        on ? RipploText.segOn : RipploText.seg,
-                        on ? c.onAction : c.text2,
-                      ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (!compact && glyph != null) ...[
+                          Lucide(glyph, size: 17, color: fg),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: Text(
+                            label,
+                            textAlign: TextAlign.center,
+                            style: rs(
+                              context,
+                              on ? RipploText.segOn : RipploText.seg,
+                              fg,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -1202,6 +1230,18 @@ class _RFieldState extends State<RField> {
           cursorColor: c.text,
           decoration: InputDecoration(
             isCollapsed: true,
+            prefixIcon: widget.search
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Lucide(LucideIcons.search, size: 18, color: c.text2),
+                  )
+                : null,
+            prefixIconConstraints: const BoxConstraints.tightFor(
+              width: 28,
+              height: 20,
+            ),
             border: InputBorder.none,
             enabledBorder: InputBorder.none,
             focusedBorder: InputBorder.none,
@@ -1209,7 +1249,7 @@ class _RFieldState extends State<RField> {
             contentPadding: EdgeInsets.zero,
             counterText: '',
             hintText: widget.hint,
-            hintStyle: style.copyWith(color: const Color(0xFF757575)),
+            hintStyle: style.copyWith(color: c.text2),
           ),
         ),
       ),
@@ -1253,7 +1293,8 @@ class RListRow extends StatelessWidget {
 }
 
 class RListName extends StatelessWidget {
-  const RListName(this.text, {super.key});
+  const RListName(this.text, {super.key, this.color});
+  final Color? color;
 
   final String text;
 
@@ -1263,7 +1304,7 @@ class RListName extends StatelessWidget {
     maxLines: 1,
     softWrap: false,
     overflow: TextOverflow.ellipsis,
-    style: rs(context, RipploText.listName),
+    style: rs(context, RipploText.listName, color),
   );
 }
 
@@ -1505,7 +1546,9 @@ class RSheet extends StatelessWidget {
                         onTap: () {},
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: c.bg,
+                            color: c.light
+                                ? c.bg
+                                : Color.lerp(c.bg, c.surface, .45),
                             borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(kRadiusSheet),
                             ),
@@ -1513,7 +1556,7 @@ class RSheet extends StatelessWidget {
                           child: SingleChildScrollView(
                             padding: EdgeInsets.fromLTRB(
                               kSheetPad + kBorderWidth,
-                              kSheetPad + kBorderWidth,
+                              10,
                               kSheetPad + kBorderWidth,
                               sab + kSheetPad + kBorderWidth,
                             ),
@@ -1522,7 +1565,20 @@ class RSheet extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: vstack(children, edges: true),
+                                children: [
+                                  Center(
+                                    child: Container(
+                                      width: 36,
+                                      height: 4,
+                                      margin: const EdgeInsets.only(bottom: 10),
+                                      decoration: BoxDecoration(
+                                        color: c.text2.withValues(alpha: .42),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                    ),
+                                  ),
+                                  ...vstack(children, edges: true),
+                                ],
                               ),
                             ),
                           ),
@@ -1553,6 +1609,46 @@ class REnter extends StatelessWidget {
     curve: kMotionCurve,
     builder: builder,
     child: child,
+  );
+}
+
+class RActionHeader extends StatelessWidget implements Margined {
+  const RActionHeader(
+    this.title,
+    this.dismiss,
+    this.dismissLabel, {
+    super.key,
+    this.leading,
+  });
+  final String title;
+  final VoidCallback dismiss;
+  final String dismissLabel;
+  final Widget? leading;
+  @override
+  double get marginTop => 0;
+  @override
+  double get marginBottom => 12;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      if (leading != null) ...[leading!, const SizedBox(width: 12)],
+      Expanded(
+        child: Text(
+          title,
+          style: rs(context, RipploText.sheetTitle),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+      RIconBtn(
+        icon: LucideIcons.x,
+        size: 19,
+        label: dismissLabel,
+        onTap: dismiss,
+        color: context.rc.text2,
+      ),
+    ],
   );
 }
 

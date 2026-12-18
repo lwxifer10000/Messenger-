@@ -89,13 +89,8 @@ class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
 
 ThemeData buildTheme(RipploColors c) {
   final family = debugFontFamily ?? 'sans-serif';
-  final base = RipploText.body.copyWith(fontFamily: family, color: c.text);
-  final title = base.copyWith(
-    fontSize: 18,
-    height: 24 / 18,
-    fontWeight: FontWeight.w500,
-  );
-  final label = base.copyWith(fontWeight: FontWeight.w500);
+  TextStyle android(TextStyle style) =>
+      style.copyWith(fontFamily: family, color: c.text);
   return ThemeData(
     useMaterial3: true,
     fontFamily: family,
@@ -125,15 +120,17 @@ ThemeData buildTheme(RipploColors c) {
       onSurface: c.text,
     ),
     textTheme: TextTheme(
-      bodyLarge: base,
-      bodyMedium: base,
-      bodySmall: base,
-      labelLarge: label,
-      labelMedium: label,
-      labelSmall: label,
-      titleLarge: title,
-      titleMedium: title,
-      titleSmall: label,
+      headlineLarge: android(RipploText.headlineLarge),
+      headlineMedium: android(RipploText.headlineMedium),
+      titleLarge: android(RipploText.titleLarge),
+      titleMedium: android(RipploText.titleMedium),
+      titleSmall: android(RipploText.titleSmall),
+      bodyLarge: android(RipploText.bodyLarge),
+      bodyMedium: android(RipploText.bodyMedium),
+      bodySmall: android(RipploText.bodySmall),
+      labelLarge: android(RipploText.labelLarge),
+      labelMedium: android(RipploText.labelMedium),
+      labelSmall: android(RipploText.labelSmall),
     ),
     extensions: [c],
   );

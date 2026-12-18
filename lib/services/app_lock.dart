@@ -21,6 +21,7 @@ class AppLock extends ChangeNotifier {
   final int Function() _now;
   bool _locked = false;
   bool _busy = false;
+  int _profile = 0;
   int _hiddenAt = 0;
   AppLifecycleListener? _lifecycle;
 
@@ -37,17 +38,25 @@ class AppLock extends ChangeNotifier {
 
   Future<void> unlock() async {
     if (_busy) return;
+    final profile = _profile;
     _set(busy: true);
     try {
-      if (await mesh.authenticate(t('unlockReason'))) _set(locked: false);
+      if (await mesh.authenticate(t('unlockReason')) && profile == _profile) {
+        _set(locked: false);
+      }
     } catch (_) {
     } finally {
-      _set(busy: false);
+      if (profile == _profile) _set(busy: false);
     }
   }
 
   Future<bool> setAppLock(bool on) async {
-    if (!await mesh.authenticate(t('unlockReason'))) return false;
+    final profile = _profile;
+    if (_busy ||
+        !await mesh.authenticate(t('unlockReason')) ||
+        profile != _profile) {
+      return false;
+    }
     await saveSettings({'appLock': on});
     await mesh.setSecure(on);
     return true;
@@ -67,13 +76,36 @@ class AppLock extends ChangeNotifier {
     }
   }
 
-  void start() {
-    js.fire(mesh.setSecure(state.settings.appLock));
-    if (state.settings.appLock) {
-      _set(locked: true);
-      js.fire(unlock());
+  // Keep the new history covered while loading its own privacy settings.
+  // Never reuse a previous profile's delayed biometric result.
+  Future<void> restoreProfile(Future<void> Function() reload) async {
+    final profile = ++_profile;
+    _hiddenAt = 0;
+    state.ready = false;
+    _set(locked: true, busy: true);
+    try {
+      await reload();
+    } catch (_) {
+      if (_profile == profile) {
+        state.ready = false;
+        _set(locked: true, busy: false);
+      }
+      rethrow;
     }
-    _lifecycle = AppLifecycleListener(
+    if (_profile != profile) return;
+    _applyProfile();
+  }
+
+  void _applyProfile() {
+    final enabled = state.settings.appLock;
+    _set(locked: enabled, busy: false);
+    js.fire(mesh.setSecure(enabled));
+    if (enabled) js.fire(unlock());
+  }
+
+  void start() {
+    _applyProfile();
+    _lifecycle ??= AppLifecycleListener(
       onStateChange: (s) {
         if (s == AppLifecycleState.resumed) {
           back();
@@ -86,6 +118,7 @@ class AppLock extends ChangeNotifier {
 
   @override
   void dispose() {
+    _profile++;
     _lifecycle?.dispose();
     super.dispose();
   }

@@ -270,6 +270,12 @@ void main() {
     respond((c) => {'value': null});
     expect(await bridge.dbGet('s', 'k'), isNull);
 
+    for (final present in [true, false]) {
+      respond((c) => {'found': present});
+      expect(await bridge.dbHas('blobs', 'photo'), present);
+      expect(calls.last.method, 'dbHas');
+      expect(Map.from(calls.last.arguments as Map), {'store': 'blobs', 'key': 'photo'});
+    }
     respond((c) => {'keys': ['a', 'b']});
     expect(await bridge.dbKeys('s', prefix: 'p'), ['a', 'b']);
     expect(Map.from(calls.last.arguments as Map), {'store': 's', 'prefix': 'p'});

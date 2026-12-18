@@ -25,12 +25,13 @@ import 'util/js_compat.dart' as js;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Render the permission gate without serializing disk cleanup and the
+  // audio library load. Wait for both before allowing any new media writes.
+  final warmup = Future.wait<Object?>([wipeMediaCache(), prepareAudio()]);
   final prefs = await Prefs.load();
   final theme = await ThemeController.load(prefs);
   theme.attach();
   await initLocale(prefs);
-  await wipeMediaCache();
-  await prepareAudio();
   mesh = MeshBridge();
 
   final state = api.state;
@@ -83,6 +84,7 @@ Future<void> main() async {
   );
 
   Future<void> start() async {
+    await warmup;
     await api.init();
     js.fire(updater.start());
     scheduler.start();
@@ -93,10 +95,13 @@ Future<void> main() async {
     links.start();
   }
 
-  Future<void> restart() async {
+  Future<void> restart() => lock.restoreProfile(() async {
+    ui.reset();
+    router.push('/');
     await api.core.close();
+    await wipeMediaCache();
     await api.init();
-  }
+  });
 
   runApp(
     RipploApp(

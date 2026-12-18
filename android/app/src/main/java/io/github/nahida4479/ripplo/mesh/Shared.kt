@@ -144,14 +144,15 @@ internal object Shared {
         return c.doFinal(sealedBytes, 12, sealedBytes.size - 12)
     }
 
-    @JvmStatic
-    fun row(ctx: Context, key: ByteArray, store: String, rowKey: String): JSONObject? {
-        return try {
-            val b64 = db(ctx).get(store, rowKey) ?: return null
-            val plain = open(key, Base64.decode(b64, Base64.NO_WRAP), "$store/$rowKey")
-            JSONObject(String(plain, Charsets.UTF_8))
-        } catch (e: Exception) {
-            null
-        }
+    // A missing row is different from a failed authenticated read. Privacy
+    // decisions need the latter to propagate rather than enable previews.
+    fun readRow(ctx: Context, key: ByteArray, store: String, rowKey: String): JSONObject? {
+        val b64 = db(ctx).get(store, rowKey) ?: return null
+        val plain = open(key, Base64.decode(b64, Base64.NO_WRAP), "$store/$rowKey")
+        return JSONObject(String(plain, Charsets.UTF_8))
     }
+
+    @JvmStatic
+    fun row(ctx: Context, key: ByteArray, store: String, rowKey: String): JSONObject? =
+        try { readRow(ctx, key, store, rowKey) } catch (_: Exception) { null }
 }

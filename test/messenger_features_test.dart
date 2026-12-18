@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/core/app_state.dart';
+import 'package:ripplo/core/messenger_core.dart' show maxGroup;
 import 'package:ripplo/ui/views/conversation_view.dart';
 import 'package:ripplo/ui/components/chat_tools.dart';
 import 'package:ripplo/ui/components/location_sheet.dart';
@@ -18,6 +20,29 @@ import 'support/pump_screen.dart';
 
 void main() {
   setUpAll(setUpGoldens);
+  test('all members have consistent, distinct, readable name colors', () {
+    final ids = List.generate(maxGroup, (i) => 'id-$i');
+    for (final c in [
+      RipploColors.resolve(light: true),
+      RipploColors.resolve(light: false),
+      RipploColors.resolve(
+        light: false,
+        amoled: true,
+        accent: hexColor('#ea6a5f'),
+      ),
+    ]) {
+      final colors = groupAuthorColors(ids, c);
+      expect(colors, groupAuthorColors(ids.reversed, c));
+      expect(colors.values.toSet(), hasLength(maxGroup));
+      for (final color in colors.values) {
+        for (final background in [c.surface2, c.surface]) {
+          final fg = color.computeLuminance() + .05;
+          final bg = background.computeLuminance() + .05;
+          expect(fg > bg ? fg / bg : bg / fg, greaterThanOrEqualTo(4.5));
+        }
+      }
+    }
+  });
   test('M32 fixed budget, image recovery and corrupted input', () {
     final src = img.Image(width: 127, height: 76);
     for (final p in src) {
@@ -72,6 +97,102 @@ void main() {
     await tester.tap(find.text(t('mentionAll')));
     await tester.pumpAndSettle();
     expect(find.text('@all '), findsOneWidget);
+  });
+  testWidgets(
+    'group menu labels every author, switches notifications and jumps to a link',
+    (tester) async {
+      locale.value = 'ro';
+      final sc = scene('chat-group');
+      final state = sc.state;
+      final id = sc.id!;
+      final chat = state.chats.firstWhere((c) => c.id == id);
+      state.contact(kBobId)!.name = 'Mara';
+      state.contact(kCarolId)!.name = 'Radu';
+      state.messages[id] = state.list<Msg>([
+        for (final (i, from) in [kBobId, kBobId, kCarolId, 'me'].indexed)
+          {
+            'id': 'item-$i',
+            'from': from,
+            'chatId': id,
+            'ts': sc.nowMs + i * 1000,
+            'text': i == 2 ? 'https://example.org/hike' : 'Test $i',
+            'status': 'received',
+          },
+      ]);
+      final key = GlobalKey<ChatViewState>();
+      await pumpScreen(
+        tester,
+        ChatView(key: key, id: id, state: state, live: false),
+        theme: Brightness.dark,
+        scene: sc,
+      );
+      expect(find.text('Mara'), findsNWidgets(2));
+      expect(find.text('Radu'), findsOneWidget);
+      final labels = tester
+          .widgetList<GroupAuthor>(find.byType(GroupAuthor))
+          .toList();
+      expect(labels[0].color, isNotNull);
+      expect(labels[0].color, labels[1].color);
+      expect(labels[0].color, isNot(labels[2].color));
+      await tester.tap(
+        find.byWidgetPredicate((w) => w is RIconBtn && w.icon == groupMenuIcon),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(GroupOptions), findsOneWidget);
+      await tester.tap(find.text(t('mentions')));
+      await tester.pumpAndSettle();
+      expect(chat['alerts'], 'mentions');
+      await tester.tap(find.text(t('pinChat')));
+      await tester.pumpAndSettle();
+      expect(chat['pinned'], isTrue);
+      await tester.tap(find.text(t('sharedItems')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Radu · '), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(RSheet),
+          matching: find.text('example.org'),
+        ),
+      );
+      await tester.pump();
+      expect(key.currentState!.flashId, 'item-2');
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(key.currentState!.tool, isNull);
+    },
+  );
+  test('unknown and duplicate group authors have distinct labels', () {
+    final sc = scene('chat-group');
+    final group = sc.state.chats.firstWhere((c) => c.id == sc.id);
+    sc.state.contact(kBobId)!.name = 'Maria';
+    sc.state.contact(kCarolId)!.name = 'Maria';
+    expect(
+      groupMemberName(sc.state, group, kBobId),
+      isNot(groupMemberName(sc.state, group, kCarolId)),
+    );
+    expect(
+      groupMemberName(sc.state, group, 'OTHERID012345'),
+      endsWith('012345'),
+    );
+  });
+  testWidgets('announcement participants cannot post using the menu', (
+    tester,
+  ) async {
+    final sc = scene('chat-group');
+    final group = sc.state.chats.firstWhere((c) => c.id == sc.id);
+    group['announcements'] = true;
+    group['owner'] = kBobId;
+    await pumpScreen(
+      tester,
+      ChatView(id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.light,
+      scene: sc,
+    );
+    await tester.tap(find.text(group.name).first);
+    await tester.pumpAndSettle();
+    expect(find.text(t('mentionAll')), findsNothing);
+    expect(find.text(t('sharedItems')), findsOneWidget);
+    expect(find.text(t('creator')), findsOneWidget);
   });
   testWidgets('saved draft, search and local conversation options', (
     tester,

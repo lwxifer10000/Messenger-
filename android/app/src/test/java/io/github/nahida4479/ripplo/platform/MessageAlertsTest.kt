@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.platform
 
+import io.github.nahida4479.ripplo.data.PrivateIndex
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -19,11 +20,26 @@ class MessageAlertsTest {
     }
 
     @Test fun collidingRequestCodesDoNotShareIntentsOrAlerts() {
+        val index = PrivateIndex(ByteArray(32))
         val a = "AaAaAa"
         val b = "BBBBBB"
         assertEquals(a.hashCode(), b.hashCode())
-        assertNotEquals(MessageAlerts.tag(a), MessageAlerts.tag(b))
-        assertEquals(MessageAlerts.tag(a), MessageAlerts.tag(a))
-        assertFalse(MessageAlerts.tag(a).contains(a))
+        assertNotEquals(index.alertTag(a), index.alertTag(b))
+        assertEquals(index.alertTag(a), index.alertTag(a))
+        assertFalse(index.alertTag(a).contains(a))
+        assertEquals(index.alertTag(a), PrivateIndex(ByteArray(32)).alertTag(a))
+        assertNotEquals(index.alertTag(a), PrivateIndex(ByteArray(32) { 1 }).alertTag(a))
+        assertFalse(index.alertTag(a).contains(index.key("chats", a)))
+    }
+
+    @Test fun failedOrInvalidPrivacyReadHidesDetails() {
+        val locked = MessageAlerts.Privacy(true, true)
+        assertEquals(locked, MessageAlerts.privacy { throw java.io.IOException() })
+        assertEquals(locked, MessageAlerts.privacy { throw javax.crypto.AEADBadTagException() })
+        assertEquals(locked, MessageAlerts.privacy { "false" to null })
+        assertEquals(locked, MessageAlerts.privacy { false to 0 })
+        assertEquals(MessageAlerts.Privacy(false, false), MessageAlerts.privacy { null to null })
+        assertEquals(MessageAlerts.Privacy(true, false), MessageAlerts.privacy { true to false })
+        assertEquals(MessageAlerts.Privacy(false, true), MessageAlerts.privacy { false to true })
     }
 }

@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.nahida4479.ripplo.MainActivity
+import io.github.nahida4479.ripplo.mesh.Shared
 import io.github.nahida4479.ripplo.R
 import io.github.nahida4479.ripplo.calls.CallActionReceiver
 import io.github.nahida4479.ripplo.calls.CallActivity
@@ -153,19 +154,49 @@ internal object Notifier {
         try { NotificationManagerCompat.from(ctx).cancel(ID_RADIO) } catch (_: SecurityException) {}
     }
 
+    private const val CHAT_ID = 5000
+    private var maskMessages = false
+
+    @Synchronized
+    fun maskPreviews(ctx: Context, mask: Boolean) {
+        maskMessages = mask
+        if (!mask) return
+        // A preview posted before enabling the lock may still be visible.
+        // Leave generic alerts, active calls and foreground services alone.
+        try {
+            val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
+            for (notice in manager.activeNotifications) {
+                if (notice.id != CHAT_ID || notice.tag?.startsWith("messenger.chat.") != true) continue
+                val extras = notice.notification.extras
+                if (extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() != ctx.getString(R.string.app_name) ||
+                    extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() != ctx.getString(R.string.new_message)) {
+                    manager.cancel(notice.tag, notice.id)
+                }
+            }
+        } catch (_: RuntimeException) {}
+    }
+
+    @Synchronized
     fun message(ctx: Context, chatId: String, title: String?, body: String?) {
         if (!allowed(ctx)) return
         createChannels(ctx)
-        val id = 5000
-        val tag = MessageAlerts.tag(chatId)
+        val id = CHAT_ID
+        val tag = try {
+            Shared.db(ctx).alertTag(chatId)
+        } catch (_: Exception) {
+            newMessage(ctx)
+            return
+        }
+        val safeTitle = if (maskMessages) ctx.getString(R.string.app_name) else title
+        val safeBody = if (maskMessages) ctx.getString(R.string.new_message) else body
         val generic = builder(ctx, CH_MESSAGES)
             .setContentTitle(ctx.getString(R.string.app_name))
             .setContentText(ctx.getString(R.string.new_message))
             .build()
         val n = builder(ctx, CH_MESSAGES)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentTitle(safeTitle)
+            .setContentText(safeBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(safeBody))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)

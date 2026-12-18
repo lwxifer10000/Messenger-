@@ -858,7 +858,34 @@ abstract class _Base {
   }
 
   Future<void> init() async {
-    if (_delivery.closed) _delivery = _DeliveryQueue();
+    if (_delivery.closed) {
+      // The app reuses Core after a restore. The same contact may exist in
+      // both profiles, so a previously loaded chat must not win over disk.
+      _delivery = _DeliveryQueue();
+      state.ready = false;
+      state.profile = null;
+      state.messages = {};
+      state.typing = {};
+      state.outbox.clear();
+      state.neighbors = [];
+      state.people = [];
+      state.peopleQuery = '';
+      state.peopleRefreshing = false;
+      state.data['settings'] = RipploState.defaultSettings;
+      loaded.clear();
+      lastReset.clear();
+      lastTyping.clear();
+      seenIds.clear();
+      _firstHops.clear();
+      proofs.clear();
+      helloCards.clear();
+      askedAt.clear();
+      greeted.clear();
+      bridges.clear();
+      byed.clear();
+      searchText = '';
+      peopleBase = null;
+    }
     mobile = MobileFallback._(this, mobileFactory);
     rtc = SimplexCalls._(
       this,
@@ -896,11 +923,21 @@ abstract class _Base {
     state.chats = [for (final (_, v) in await db.all('chats')) v];
     await _retireCarrierCopies();
     state.chats.sort((a, b) => b.lastTs.compareTo(a.lastTs));
-    final p = await db.get('kv', 'pending');
+    // Independent reads can overlap Android channel round trips and vault
+    // authentication. Keep the migration and outbox recovery ordered.
+    final (p, tk, us, dl, un, pl, pr, profile) = await (
+      db.get('kv', 'pending'),
+      db.get('kv', 'tokens'),
+      db.get('kv', 'unsent'),
+      db.get('kv', 'devLogs'),
+      db.get('kv', 'unsends'),
+      db.get('kv', 'pendingLogs'),
+      db.get('kv', 'peopleRefreshedAt'),
+      db.get('kv', 'profile'),
+    ).wait;
     pending = p is Map
         ? {for (final e in p.entries) '${e.key}': _obj(e.value)}
         : {};
-    final tk = await db.get('kv', 'tokens');
     tokenPending = tk is Map && tk['pending'] is List
         ? [for (final x in tk['pending'] as List) '$x']
         : [];
@@ -910,26 +947,20 @@ abstract class _Base {
               '${e.key}': '${e.value}',
           }
         : {};
-    final us = await db.get('kv', 'unsent');
     unsent = {
       if (us is List)
         for (final x in us) '$x',
     };
-    final dl = await db.get('kv', 'devLogs');
     state.devLogs = dl is List ? dl : const [];
-    final un = await db.get('kv', 'unsends');
     unsends = [
       if (un is List)
         for (final x in un) _obj(x),
     ];
-    final pl = await db.get('kv', 'pendingLogs');
     pendingLogs = [
       if (pl is List)
         for (final x in pl) _obj(x),
     ];
-    final pr = await db.get('kv', 'peopleRefreshedAt');
     state.peopleRefreshedAt = pr is num ? pr.toInt() : 0;
-    final profile = await db.get('kv', 'profile');
     state.needsOnboarding = profile == null;
     if (profile is Map) {
       loadMe(profile['name'] as String, (profile['avatar'] as String?) ?? '');

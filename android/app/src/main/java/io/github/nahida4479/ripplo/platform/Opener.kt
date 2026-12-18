@@ -125,9 +125,10 @@ internal object Opener {
     private fun announce(ctx: Context, key: ByteArray, o: SignalCore.Opened, msg: JSONObject): Array<String?> {
         val id = Ids.ripploId(o.tag)
         val contact = Shared.row(ctx, key, "contacts", id)
-        val settings = Shared.row(ctx, key, "kv", "settings")
-        val hidden = settings != null && settings.optBoolean("hidden")
-        val appLock = settings != null && settings.optBoolean("appLock")
+        val (appLock, hidden) = MessageAlerts.privacy {
+            val settings = Shared.readRow(ctx, key, "kv", "settings")
+            settings?.opt("appLock") to settings?.opt("hidden")
+        }
         val pending = contact != null && contact.optString("request") == "in"
         var name = if (contact != null) Ids.clean(contact.optString("name")) else ""
         if (name.isEmpty()) {

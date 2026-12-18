@@ -80,83 +80,68 @@ class _ContactInternetState extends State<ContactInternet> {
         : 'mobilePairing';
     if (!smp) return const SizedBox.shrink();
     return RCard(
-      pad: true,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: gapped(
-            [
-              Row(
-                children: gapped([
-                  RIconFrame(
-                    LucideIcons.wifi,
-                    color: enabled ? c.accent : c.text2,
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        RLabel(t('netTitle')),
-                        if (enabled)
-                          RHint(
-                            !widget.radioOnly &&
-                                    !widget.smpOffline &&
-                                    !widget.smpFailed &&
-                                    !widget.smpConnecting &&
-                                    widget.smpCount > 1
-                                ? t('smpRouteCount', {'n': widget.smpCount})
-                                : 'SimpleX · ${t(smpStatus)}',
-                          ),
-                        if (!enabled) RHint(t('net_off')),
-                        if (enabled && !widget.radioOnly && path != null)
-                          RHint(t('routeCurrent', {'path': path})),
-                      ],
-                    ),
-                  ),
-                ], 12),
-              ),
-              if (enabled &&
+        REntry(
+          LucideIcons.wifi,
+          t('netTitle'),
+          iconColor: enabled ? c.actionText : c.text2,
+          subtitle: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (enabled)
+                RHint(
                   !widget.radioOnly &&
-                  !widget.smpOffline &&
-                  widget.smpFailed &&
-                  widget.onReconnect != null)
-                REntry(
-                  LucideIcons.refreshCw,
-                  t('mobileReconnect'),
-                  onTap: widget.onReconnect,
+                          !widget.smpOffline &&
+                          !widget.smpFailed &&
+                          !widget.smpConnecting &&
+                          widget.smpCount > 1
+                      ? t('smpRouteCount', {'n': widget.smpCount})
+                      : 'SimpleX · ${t(smpStatus)}',
                 ),
-              if (enabled && widget.onRtc != null)
-                REntry(
-                  LucideIcons.phone,
-                  t('rtcTitle'),
-                  subtitle: RHint(
-                    !widget.rtcEnabled
-                        ? t('rtcOff')
-                        : widget.relayOnly
-                        ? t('rtcTurn')
-                        : t('rtcEnabled'),
-                    color: widget.rtcEnabled ? c.ok : c.text2,
-                  ),
-                  onTap: widget.onRtc,
-                ),
-              REntry(
-                LucideIcons.shieldCheck,
-                t('smpRelays'),
-                subtitle: RHint(t('smpGuide')),
-                trailing: RSwitch(
-                  value: enabled,
-                  label: t('smpRelays'),
-                  onChanged: busy
-                      ? null
-                      : (v) => _toggle(v, widget.onSmpChanged),
-                ),
-              ),
-              if (error != null) RHint(t(error!), color: c.danger),
+              if (!enabled) RHint(t('net_off')),
+              if (enabled && !widget.radioOnly && path != null)
+                RHint(t('routeCurrent', {'path': path})),
             ],
-            10,
-            vertical: true,
           ),
         ),
+        if (enabled &&
+            !widget.radioOnly &&
+            !widget.smpOffline &&
+            widget.smpFailed &&
+            widget.onReconnect != null)
+          REntry(
+            LucideIcons.refreshCw,
+            t('mobileReconnect'),
+            onTap: widget.onReconnect,
+          ),
+        if (enabled && widget.onRtc != null)
+          REntry(
+            LucideIcons.phone,
+            t('rtcTitle'),
+            subtitle: RHint(
+              !widget.rtcEnabled
+                  ? t('rtcOff')
+                  : widget.relayOnly
+                  ? t('rtcTurn')
+                  : t('rtcEnabled'),
+              color: widget.rtcEnabled ? c.ok : c.text2,
+            ),
+            iconColor: widget.rtcEnabled ? c.ok : null,
+            opens: true,
+            onTap: widget.onRtc,
+          ),
+        REntry(
+          LucideIcons.shieldCheck,
+          t('smpRelays'),
+          subtitle: enabled && widget.smpPaired ? null : RHint(t('smpGuide')),
+          trailing: RSwitch(
+            value: enabled,
+            label: t('smpRelays'),
+            onChanged: busy ? null : (v) => _toggle(v, widget.onSmpChanged),
+          ),
+        ),
+        if (error != null) RHint(t(error!), color: c.danger),
       ],
     );
   }

@@ -172,6 +172,7 @@ class RipploMeshPlugin :
         "dbPut" to ::dbPut,
         "dbPutMany" to ::dbPutMany,
         "dbGet" to ::dbGet,
+        "dbHas" to ::dbHas,
         "dbDel" to ::dbDel,
         "dbKeys" to ::dbKeys,
         "dbAll" to ::dbAll,
@@ -1103,12 +1104,13 @@ class RipploMeshPlugin :
     }
 
     private fun getDbKey(call: Call) {
-        try {
-            val r = JSONObject()
-            r.put("key", enc(Shared.dbKey(context)))
-            call.resolve(r)
-        } catch (e: Exception) {
-            call.reject("key unavailable")
+        // Keystore may perform hardware-backed I/O on first access.
+        storeExec.execute {
+            try {
+                call.resolve(JSONObject().put("key", enc(Shared.dbKey(context))))
+            } catch (e: Exception) {
+                call.reject("key unavailable")
+            }
         }
     }
 
@@ -1273,6 +1275,12 @@ class RipploMeshPlugin :
         }
     }
 
+    private fun dbHas(call: Call) {
+        run(storeExec, call) {
+            JSONObject().put("found", db().has(need(call, "store"), need(call, "key")))
+        }
+    }
+
     private fun dbGet(call: Call) {
         run(storeExec, call) {
             val v = db().get(need(call, "store"), need(call, "key"))
@@ -1349,7 +1357,10 @@ class RipploMeshPlugin :
         a.runOnUiThread {
             if (on) a.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else a.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            call.resolve()
+            run(storeExec, call) {
+                Notifier.maskPreviews(context, on)
+                null
+            }
         }
     }
 
@@ -1876,8 +1887,10 @@ class RipploMeshPlugin :
     }
 
     private fun notifyUser(call: Call) {
-        Notifier.message(context, call.getString("chatId", ""), call.getString("title"), call.getString("body"))
-        call.resolve()
+        run(storeExec, call) {
+            Notifier.message(context, call.getString("chatId", ""), call.getString("title"), call.getString("body"))
+            null
+        }
     }
 
     companion object {

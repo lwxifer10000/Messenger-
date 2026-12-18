@@ -1,24 +1,30 @@
-# Messenger 0.66.77
+# Messenger 0.66.78
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.77) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.78) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.77/Messenger-v0.66.77-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.77.md) · [Verificări și limite](AUDIT-0.66.77.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.78/Messenger-v0.66.78-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.78.md) · [Verificări și limite](AUDIT-0.66.78.md)
 
-## Interfață și confidențialitate
+## Grupuri și conversații
 
-**Înainte de actualizare**, salvează separat orice ciornă, copie de mesaj prin operator sau atașament MMS pe care vrei să îl păstrezi din vechiul modul. Instalarea și prima deschidere elimină definitiv aceste date private din Messenger. Mesajele din Android, agenda și copiile de siguranță externe rămân intacte. Dacă folosești încă o versiune veche ca aplicație SMS implicită, alege mai întâi alta în setările Android.
+În chatul de grup, fiecare mesaj primit arată numele expeditorului. Fiecare dintre cei cel mult 20 de membri are o culoare distinctă. Culorile din chat și din lista membrilor corespund. Dacă două persoane au același nume, lângă nume apar ultimele șase caractere ale identificatorului Messenger.
 
-Messenger folosește acum fontul de sistem Android, cu dimensiuni și grosimi inspirate de Signal. Mesajele consecutive ale aceluiași expeditor se grupează vizual. Butoanele, câmpurile, panourile și meniurile au contururi mai discrete și păstrează culorile personalizate.
+Apasă **⋮** sau numele grupului ca să deschizi meniul. Poți căuta mesaje, fixa sau arhiva conversația și alege notificările. **Conținut partajat** listează mesajele cu atașamente sau linkuri. Atinge un rezultat ca să sari la mesajul original. Pentru o mențiune, atinge numele unui membru sau **Menționează pe toată lumea**. În grupurile de anunțuri, numai creatorul poate scrie.
 
-Cheile și identificatorii din indexul local sunt protejați la actualizare. Previzualizările externe pentru linkurile YouTube și TikTok sunt oprite implicit. Alegerile explicite anterioare se păstrează. Apelurile directe pot dezvălui adresa ta IP persoanei cu care vorbești. La configurarea unui releu TURN nou, Messenger selectează automat **Folosește doar TURN**.
+La crearea grupului vezi participanții selectați și câte locuri s-au ocupat, inclusiv al tău. Meniurile pentru fișiere și locație explică opțiunile înainte de a alege. Deschiderea meniului de locație nu citește automat coordonatele sau clipboardul.
 
-[Conversație în tema închisă](docs/messenger-0.66.77-dark.png) · [Setări în tema deschisă](docs/messenger-0.66.77-light.png)
+[Conversația de grup](docs/messenger-0.66.78-chat.png) · [Meniul grupului](docs/messenger-0.66.78-group.png) · [Grup nou](docs/messenger-0.66.78-newgroup.png) · [Fișiere](docs/messenger-0.66.78-fileRoute.png) · [Locație](docs/messenger-0.66.78-location.png) · [Căutare](docs/messenger-0.66.78-search.png) · [Profil](docs/messenger-0.66.78-profile.png)
 
-Capturile provin din interfața Flutter și conțin date fictive.
+Capturile provin din [ecranele Flutter](tool/preview_controls_test.dart) în română, cu tema AMOLED, accent coral și date fictive.
+
+## Pornire și confidențialitate
+
+Messenger citește în paralel mai multe setări locale și verifică existența atașamentelor fără a le încărca integral. La restaurare, istoricul rămâne acoperit până la verificarea setărilor profilului restaurat. O autentificare începută în profilul anterior nu poate debloca profilul nou.
+
+**Dacă vii de la o versiune anterioară 0.66.77**, salvează separat ciornele și copiile SMS și MMS pe care dorești să le păstrezi din vechiul modul. Migrarea elimină definitiv aceste date private din Messenger. Mesajele din aplicația SMS a telefonului rămân intacte.
 
 ## Fișiere offline prin SimpleX XFTP
 
@@ -113,7 +119,7 @@ Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează r
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.77.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.78.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -419,7 +425,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pachetul 0.66.77 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetul 0.66.78 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

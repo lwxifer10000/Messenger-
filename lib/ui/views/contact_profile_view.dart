@@ -64,6 +64,7 @@ class ContactView extends StatefulWidget {
     this.onDeleted,
     this.safety,
     this.live = true,
+    this.offlinePreview,
   });
 
   final String id;
@@ -72,6 +73,7 @@ class ContactView extends StatefulWidget {
   final VoidCallback? onDeleted;
   final Future<String> Function(String id)? safety;
   final bool live;
+  final ContactInternet? offlinePreview;
 
   @override
   State<ContactView> createState() => _ContactViewState();
@@ -178,7 +180,7 @@ class _ContactViewState extends State<ContactView> {
           child: Column(
             children: gapped(
               [
-                Avatar(name: c.name, photo: c.avatar, size: 88),
+                Avatar(name: c.name, photo: c.avatar, size: 76),
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: _Up(
@@ -186,7 +188,7 @@ class _ContactViewState extends State<ContactView> {
                     Text(
                       c.name,
                       textAlign: TextAlign.center,
-                      style: rs(context, RipploText.h1).copyWith(fontSize: 24),
+                      style: rs(context, RipploText.titleLarge),
                     ),
                   ),
                 ),
@@ -208,6 +210,7 @@ class _ContactViewState extends State<ContactView> {
           tint: tint,
           hint: hint,
         ),
+        if (!widget.live && widget.offlinePreview != null) widget.offlinePreview!,
         if (widget.live &&
             Platform.isAndroid &&
             !truthy(c.request) &&
@@ -232,15 +235,13 @@ class _ContactViewState extends State<ContactView> {
             radioOnly: api.core.internet.radioOnly,
           ),
         _Sec(media.isEmpty ? t('media') : '${t('media')} · ${media.length}'),
-        RCard(
-          pad: true,
-          children: [
-            if (media.isEmpty)
-              _Up(1.5, Text(t('noMedia'), style: rs(context, RipploText.body)))
-            else
-              _grid(context, media),
-          ],
-        ),
+        if (media.isEmpty)
+          RCard(pad: true, children: [RHint(t('noMedia'))])
+        else
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _grid(context, media),
+          ),
         if (showSafety) _Sec(t('safetyNumber'), bottom: 9),
         if (showSafety) _safetyCard(context, hint),
         Column(

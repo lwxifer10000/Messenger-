@@ -1,13 +1,16 @@
 package io.github.nahida4479.ripplo.platform
 
-import java.security.MessageDigest
-
 internal object MessageAlerts {
-    // Intent extras are ignored by PendingIntent matching. Use the same opaque
-    // identity for the notification tag and the explicit intent action.
-    fun tag(chatId: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(chatId.toByteArray())
-        return "messenger.chat." + digest.joinToString("") { "%02x".format(it) }
+    data class Privacy(val locked: Boolean, val hidden: Boolean)
+
+    // Missing options have normal defaults. Malformed options and I/O or
+    // authentication failures must never reveal the sender or message text.
+    fun privacy(read: () -> Pair<Any?, Any?>): Privacy = try {
+        val (locked, hidden) = read()
+        require((locked == null || locked is Boolean) && (hidden == null || hidden is Boolean))
+        Privacy(locked == true, hidden == true)
+    } catch (_: Exception) {
+        Privacy(locked = true, hidden = true)
     }
 
     fun allowed(mode: String, text: String, profileName: () -> String): Boolean {

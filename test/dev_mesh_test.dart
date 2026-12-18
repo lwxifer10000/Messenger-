@@ -167,11 +167,14 @@ void main() {
     await m.dbPut('messages', 'a/1', 'chat', Uint8List.fromList([1]));
     await m.dbPut('messages', 'a/2', 'chat', Uint8List.fromList([2]));
     await m.dbPut('messages', 'b/1', 'other', Uint8List.fromList([3]));
+    expect(await m.dbHas('messages', 'a/1'), isTrue);
+    expect(await m.dbHas('blobs', 'a/1'), isFalse);
     expect(await m.dbGet('messages', 'a/1'), [1]);
     expect(await m.dbKeys('messages', prefix: 'a'), ['a/1', 'a/2']);
     expect((await m.dbByIdx('messages', 'chat')).length, 2);
     expect((await m.dbAll('messages')).length, 3);
     await m.dbDel('messages', 'a/1');
+    expect(await m.dbHas('messages', 'a/1'), isFalse);
     expect(await m.dbGet('messages', 'a/1'), isNull);
   });
 

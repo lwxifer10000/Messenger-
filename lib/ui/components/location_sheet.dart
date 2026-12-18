@@ -281,7 +281,10 @@ class _AttachmentSheetState extends State<AttachmentSheet>
   Widget build(BuildContext context) {
     final pos = point;
     final title = t(
-      widget.locationOnly || pos != null || waiting || widget.radioWarning != null
+      widget.locationOnly ||
+              pos != null ||
+              waiting ||
+              widget.radioWarning != null
           ? 'location'
           : 'attachments',
     );
@@ -290,6 +293,39 @@ class _AttachmentSheetState extends State<AttachmentSheet>
       widget.dismiss();
     }
 
+    if (widget.locationOnly &&
+        widget.radioWarning == null &&
+        !waiting &&
+        pos == null) {
+      return RSheet(
+        label: title,
+        onDismiss: cancel,
+        children: [
+          RActionHeader(title, cancel, t('cancel')),
+          if (error != null) RSheetText(t(error!)),
+          RCard(
+            marginBottom: 0,
+            children: [
+              REntry(
+                locationPin,
+                t('currentPoint'),
+                iconColor: context.rc.ok,
+                subtitle: RHint(t('pointOnce')),
+                opens: true,
+                onTap: _locate,
+              ),
+              REntry(
+                LucideIcons.foldedMap,
+                t('pasteCoords'),
+                subtitle: RHint(t('pastePointHint')),
+                opens: true,
+                onTap: _paste,
+              ),
+            ],
+          ),
+        ],
+      );
+    }
     return RSheet(
       label: title,
       onDismiss: cancel,

@@ -50,6 +50,32 @@ void main() {
     }
   });
 
+  test('Signal Android text roles retain sizes, weights and line heights', () {
+    final text = buildTheme(RipploColors.resolve(light: false)).textTheme;
+    for (final (style, size, line, weight, tracking) in [
+      (text.headlineMedium!, 28, 36, FontWeight.w400, 0.0),
+      (text.titleLarge!, 22, 28, FontWeight.w400, 0.0),
+      (text.titleMedium!, 18, 24, FontWeight.w500, .0125),
+      (text.titleSmall!, 16, 22, FontWeight.w500, .0125),
+      (text.bodyLarge!, 16, 22, FontWeight.w400, .0125),
+      (text.bodyMedium!, 14, 20, FontWeight.w400, .0107),
+      (text.bodySmall!, 13, 16, FontWeight.w400, .0192),
+      (text.labelLarge!, 14, 20, FontWeight.w500, .0107),
+      (text.labelMedium!, 13, 16, FontWeight.w500, .0192),
+      (text.labelSmall!, 12, 16, FontWeight.w500, .025),
+    ]) {
+      expect(style.fontFamily, 'sans-serif');
+      expect(style.fontSize, size);
+      expect(style.height! * style.fontSize!, closeTo(line, .0001));
+      expect(style.fontWeight, weight);
+      expect(style.letterSpacing, tracking);
+    }
+    expect(RipploText.listName, RipploText.titleSmall);
+    expect(RipploText.listPrev, RipploText.bodyMedium);
+    expect(RipploText.btn, RipploText.labelLarge);
+    expect(RipploText.mono(RipploText.body).fontFamily, 'monospace');
+  });
+
   test('derived colours', () {
     final c = RipploColors.resolve(
       light: false,

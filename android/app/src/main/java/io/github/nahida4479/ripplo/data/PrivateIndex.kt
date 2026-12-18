@@ -24,6 +24,10 @@ internal class PrivateIndex(secret: ByteArray) {
     private fun token(store: String, kind: String, value: String) =
         encoder.encodeToString(mac(lookup, "${store.length}:$store/$kind/$value"))
 
+    // PendingIntent actions and notification tags are visible outside the app.
+    // Keep them stable on this install without exposing a global contact hash.
+    fun alertTag(chat: String) = "messenger.chat." + token("chats", "alert", chat)
+
     fun key(store: String, key: String) = token(store, "row", key)
     fun index(store: String, idx: String?) = idx?.let { token(store, "group", it) }
     private fun aad(store: String, id: String, group: String?) = "index/v2/$store/$id/${group.orEmpty()}"

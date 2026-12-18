@@ -105,14 +105,6 @@ Color _stageColor(RipploColors c, String? s) => switch (s) {
   _ => c.text2,
 };
 
-StrutStyle get _strut => StrutStyle(
-  fontFamily: debugFontFamily,
-  fontSize: 15,
-  height: 1.4,
-  leadingDistribution: TextLeadingDistribution.even,
-  forceStrutHeight: true,
-);
-
 class SettingsView extends StatefulWidget {
   const SettingsView({
     super.key,
@@ -523,7 +515,6 @@ class _SettingsViewState extends State<SettingsView> {
               RipploText.rowLabel.copyWith(fontWeight: weight),
               color,
             ),
-            strutStyle: _strut,
           ),
         ),
         Transform.translate(
@@ -531,7 +522,6 @@ class _SettingsViewState extends State<SettingsView> {
           child: Text(
             hint,
             style: rs(context, RipploText.rowHint, context.rc.text2),
-            strutStyle: _strut,
           ),
         ),
       ],
@@ -566,7 +556,6 @@ class _SettingsViewState extends State<SettingsView> {
       child: Text(
         label,
         style: rs(context, RipploText.rowLabel),
-        strutStyle: _strut,
       ),
     ),
   );

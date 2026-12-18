@@ -1,8 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/services/app_lock.dart';
 
 import 'sec_mesh.dart';
+
+class _DeferredAuthentication extends SecMesh {
+  final answer = Completer<bool>();
+
+  @override
+  Future<bool> authenticate(String reason) => answer.future;
+}
 
 void main() {
   late SecMesh mesh;
@@ -89,6 +98,63 @@ void main() {
     expect(lock.showContent, isFalse);
     state.lockedCall = false;
     expect(lock.showLock, isTrue);
+  });
+
+  test(
+    'restore covers the previous screen and applies the new profile lock',
+    () async {
+      state.ready = true;
+      mesh.authResult = false;
+      await lock.restoreProfile(() async {
+        expect(lock.showLock && lock.busy, isTrue);
+        expect(state.ready, isFalse);
+        state.settings.appLock = true;
+        state.ready = true;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(lock.showLock, isTrue);
+      expect(mesh.secure, [true]);
+      expect(mesh.calls, ['auth']);
+      await lock.restoreProfile(() async {
+        state.settings.appLock = false;
+        state.ready = true;
+      });
+      expect(lock.locked, isFalse);
+      expect(mesh.secure, [true, false]);
+      expect(mesh.calls, ['auth']);
+    },
+  );
+
+  test(
+    'an old authentication cannot unlock a profile being restored',
+    () async {
+      final pending = _DeferredAuthentication();
+      final guard = AppLock(
+        mesh: pending,
+        state: state,
+        saveSettings: (_) async {},
+      );
+      final previous = guard.unlock();
+      final loaded = Completer<void>();
+      final restore = guard.restoreProfile(() => loaded.future);
+      pending.answer.complete(true);
+      await previous;
+      expect(guard.locked && guard.busy, true);
+      loaded.complete();
+      await restore;
+      expect(guard.busy, false);
+      guard.dispose();
+    },
+  );
+
+  test('restore failure never displays the previous history', () async {
+    await expectLater(
+      lock.restoreProfile(() async => throw StateError('failed')),
+      throwsStateError,
+    );
+    expect(state.ready, isFalse);
+    expect(lock.locked, isTrue);
+    expect(lock.busy, isFalse);
   });
 
   test('setAppLock requires authentication', () async {
