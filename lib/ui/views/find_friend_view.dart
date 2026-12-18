@@ -92,7 +92,7 @@ class _FindFriendViewState extends State<FindFriendView>
       _loadFailed = false,
       _current = false;
   int _session = 0, _load = 0;
-  Timer? _timer;
+  Timer? _timer, _expiry;
   RipploState get state => widget.state;
   bool get _enabled =>
       _visible && _current && widget.lock?.locked != true && state.call == null;
@@ -227,6 +227,7 @@ class _FindFriendViewState extends State<FindFriendView>
     if (_waiting || _origin != null) {
       _session++;
       _timer?.cancel();
+      _expiry?.cancel();
       _gps.cancel();
       _origin = null;
       _hasHeading = false;
@@ -276,7 +277,17 @@ class _FindFriendViewState extends State<FindFriendView>
     });
     if (start) _heading.start(point);
     _timer?.cancel();
-    _timer = Timer(const Duration(seconds: 30), _locate);
+    _timer = Timer(const Duration(seconds: 5), _locate);
+    _expiry?.cancel();
+    _expiry = Timer(const Duration(seconds: 15), () {
+      // Keep the new request alive, but hide the old position while waiting.
+      if (!mounted || !identical(_origin, point)) return;
+      setState(() {
+        _origin = null;
+        _hasHeading = false;
+        _heading.stop();
+      });
+    });
   }
 
   String _name(Chat chat) => chat.name.isNotEmpty

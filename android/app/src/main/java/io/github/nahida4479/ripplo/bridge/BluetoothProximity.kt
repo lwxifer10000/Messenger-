@@ -92,7 +92,7 @@ internal class BluetoothProximity(
         private var gatt: BluetoothGatt? = null
         private var serial = 0
         private var connected = false
-        private var requested = 0L
+        private var requested: Long? = null
         private var rssi: Int? = null
         var failed = false
         var lastSuccess = SystemClock.elapsedRealtime()
@@ -103,9 +103,16 @@ internal class BluetoothProximity(
         }
 
         fun poll(now: Long): Map<String, Int> {
-            if (connected && now - requested >= 1000) {
-                requested = now
-                gatt?.readRemoteRssi()
+            // One outstanding read per GATT client. Without a request ID
+            // a late callback cannot be attributed to a subsequent read.
+            val start = requested
+            if (start != null && now - start > 3000) {
+                failed = true
+                close()
+                return emptyMap()
+            }
+            if (connected && start == null && (rssi == null || now - lastSuccess >= 1000)) {
+                if (gatt?.readRemoteRssi() == true) requested = SystemClock.elapsedRealtime()
             }
             val level = rssi ?: return emptyMap()
             val age = now - lastSuccess
@@ -128,11 +135,15 @@ internal class BluetoothProximity(
 
         override fun onReadRemoteRssi(g: BluetoothGatt, level: Int, status: Int) {
             main.post {
-                if (gatt !== g || !connected || !visible() ||
-                    status != BluetoothGatt.GATT_SUCCESS || level !in -125..-1) return@post
+                if (gatt !== g || !connected || !visible()) return@post
+                val start = requested ?: return@post
+                requested = null
+                if (status != BluetoothGatt.GATT_SUCCESS || level !in -125..-1 ||
+                    SystemClock.elapsedRealtime() - start > 3000) return@post
                 serial = ++sequence
                 rssi = level
-                lastSuccess = SystemClock.elapsedRealtime()
+                // Treat the request time as the oldest possible measurement.
+                lastSuccess = start
             }
         }
 
@@ -140,6 +151,7 @@ internal class BluetoothProximity(
             val old = gatt
             gatt = null
             connected = false
+            requested = null
             rssi = null
             // Release our registration only. The mesh owns the connection.
             try { old?.close() } catch (_: RuntimeException) { }

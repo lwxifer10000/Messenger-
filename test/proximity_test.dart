@@ -103,6 +103,220 @@ void main() {
     },
   );
 
+  test(
+    'a lone spike does not distort the first pair and movement settles in two reads',
+    () {
+      final r = SignalRange();
+      void feed(int db) => r.add({'age': 100, 'rssi': db});
+      feed(-59);
+      feed(-103);
+      expect(r.meters, 1);
+      for (var i = 0; i < 5; i++) {
+        feed(-59);
+      }
+      feed(-81);
+      expect(r.meters, 1);
+      feed(-81);
+      expect(r.meters, 10);
+    },
+  );
+
+  test(
+    'per-peer calibration uses five distinct new samples and ignores one spike',
+    () {
+      var now = 0;
+      final r = SignalRange(nowMs: () => now);
+      void feed(int i, int db, {int age = 1200}) {
+        now += 1100;
+        r.add({'rssi': db, 'age': age, 'sample': i});
+      }
+
+      feed(1, -70);
+      expect(r.meters, closeTo(3.162, 0.01));
+      r.beginCalibration();
+      feed(2, -70); // requested before calibration
+      expect(r.progress, 0);
+      feed(3, -69);
+      feed(3, -69);
+      expect(r.progress, 1);
+      feed(4, -71);
+      feed(5, -106);
+      feed(6, -70);
+      expect(r.calibrating, isTrue);
+      feed(7, -70);
+      expect(r.calibrated, isTrue);
+      expect(r.calibrating, isFalse);
+      feed(8, -70);
+      expect(r.meters, 1);
+      final other = SignalRange()..add({'age': 1100, 'rssi': -70});
+      expect(other.meters, closeTo(3.162, 0.01));
+      r.resetCalibration();
+      expect(r.meters, other.meters);
+      r.beginCalibration();
+      for (var i = 9; i < 15; i++) {
+        feed(i, -70);
+      }
+      expect(r.calibrated, isTrue);
+      r.clear();
+      feed(15, -70);
+      expect(r.calibrated, isFalse);
+      expect(r.meters, other.meters);
+    },
+  );
+
+  test(
+    'unstable and implausible calibration leave the default estimate intact',
+    () {
+      var now = 0;
+      final r = SignalRange(nowMs: () => now);
+      void feed(int db) {
+        now += 1100;
+        r.add({'rssi': db, 'age': 450, 'sample': now});
+      }
+
+      feed(-59);
+      for (final levels in [
+        [-70, -90, -49, -66, -44],
+        List.filled(5, -104),
+        List.filled(5, -14),
+      ]) {
+        r.beginCalibration();
+        for (final level in levels) {
+          feed(level);
+        }
+        expect(r.calibrating, isFalse);
+        expect(r.unstable, isTrue);
+        expect(r.calibrated, isFalse);
+      }
+      now += 5000;
+      feed(-59);
+      expect(r.meters, 1);
+    },
+  );
+
+  testWidgets('a frozen compass returns to north-up and discards late events', (
+    tester,
+  ) async {
+    final platform = tester.binding.defaultBinaryMessenger;
+    platform.setMockMethodCallHandler(gps, (_) async => true);
+    Future<void> send(double heading) => platform.handlePlatformMessage(
+      'messenger/chat_location',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('heading', heading),
+      ),
+      (_) {},
+    );
+    final compass = LocalCompass()..start();
+    await send(359);
+    await tester.pump(const Duration(milliseconds: 1500));
+    await send(361);
+    await tester.pump(const Duration(seconds: 1));
+    expect(compass.value, 1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(compass.value, isNull);
+    await send(double.nan);
+    expect(compass.value, isNull);
+    await send(7);
+    compass.stop();
+    expect(compass.value, isNull);
+    compass.dispose();
+  });
+
+  testWidgets(
+    'GPS without a usable accuracy is never interpreted as a one-metre fix',
+    (tester) async {
+      for (final radius in <num?>[null, 0, -4, double.nan]) {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          gps,
+          (_) async => [44, 26, radius],
+        );
+        expect((await GpsRequest().read())?.point, isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'only a selected peer can calibrate and returning to automatic cancels it',
+    (tester) async {
+      final sc = scene('chats-list');
+      nearbyScene(sc);
+      final platform = tester.binding.defaultBinaryMessenger;
+      platform.setMockMethodCallHandler(gps, (call) async {
+        expect(call.method, isNot('current'));
+        return true;
+      });
+      var serial = 0;
+      platform.setMockMethodCallHandler(proximity, (call) async {
+        if (call.method != 'sample') return null;
+        return {
+          'one': {'rssi': -59, 'age': 100, 'sample': ++serial},
+          'two': {'rssi': -81, 'age': 100, 'sample': ++serial},
+        };
+      });
+      await pumpScreen(
+        tester,
+        peopleScreen(sc),
+        scene: sc,
+        theme: Brightness.dark,
+      );
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      expect(find.text(t('btCalibrate')), findsNothing);
+      await tester.tap(find.text(t('friendDistance', {'distance': '10 m'})));
+      await tester.pumpAndSettle();
+      final btn = find.text(t('btCalibrate'));
+      await tester.ensureVisible(btn);
+      await tester.tap(btn);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(t('btSampling', {'count': 0, 'total': 5})),
+        findsOneWidget,
+      );
+      expect(find.text(t('btCalibrating')), findsOneWidget);
+      expect(
+        tester.widget<FriendDial>(find.byType(FriendDial)).proximity,
+        isNull,
+      );
+      await tester.tap(find.text(t('btAuto')));
+      await tester.pumpAndSettle();
+      expect(find.text(t('btPosition')), findsNothing);
+      await tester.ensureVisible(
+        find.text(t('friendDistance', {'distance': '10 m'})),
+      );
+      await tester.tap(find.text(t('friendDistance', {'distance': '10 m'})));
+      await tester.pumpAndSettle();
+      expect(btn, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  test(
+    'a simulated 11 dB offset is corrected across distances after calibration',
+    () {
+      var now = 0;
+      final r = SignalRange(nowMs: () => now);
+      void feed(int level) {
+        now += 1100;
+        r.add({'rssi': level, 'age': 1100, 'sample': now});
+      }
+
+      feed(-70);
+      expect(r.meters, closeTo(3.162, .01));
+      r.beginCalibration();
+      expect(r.meters, isNull);
+      for (final db in [-69, -71, -70, -69, -70]) {
+        feed(db);
+      }
+      expect(r.meters, 1);
+      feed(-92);
+      expect(r.meters, closeTo(1, .2));
+      feed(-92);
+      expect(r.meters, closeTo(10, .1));
+      r.resetCalibration();
+      expect(r.meters, closeTo(31.62, .1));
+    },
+  );
+
   test('signal age includes elapsed channel time', () {
     final r = SignalRange();
     r.add({'age': 4100, 'rssi': -59, 'sample': 7}, transitMs: 880);

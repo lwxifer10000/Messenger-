@@ -161,7 +161,7 @@ void main() {
       await tester.tap(find.text(t('compass')));
       await tester.pumpAndSettle();
       expect(tester.widget<FriendDial>(find.byType(FriendDial)).radar, isFalse);
-      await tester.pump(const Duration(seconds: 31));
+      await tester.pump(const Duration(seconds: 5));
       expect(calls, ['current', 'startCompass', 'current']);
       await tester.tap(find.text(t('friendList')));
       await tester.pumpAndSettle();
@@ -171,6 +171,43 @@ void main() {
       expect(list.length, count);
     },
   );
+
+  testWidgets('compass hides an uncertain fix and expires a stalled refresh', (
+    tester,
+  ) async {
+    final sc = scene('chat-messages');
+    final msg = sc.state.msgs(kBobId)!.first;
+    msg['from'] = kBobId;
+    msg.remove('att');
+    msg.text = 'geo:44.001,26';
+    var count = 0;
+    final lateFix = Completer<List<num>>();
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method != 'current') return true;
+      return ++count == 1 ? [44, 26, 7] : lateFix.future;
+    });
+    await pumpScreen(
+      tester,
+      peopleScreen(sc),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await tester.tap(find.text(t('compass')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('friendStart')));
+    await tester.pumpAndSettle();
+    FriendDial dial() => tester.widget<FriendDial>(find.byType(FriendDial));
+    expect(dial().pins, isNotEmpty);
+    await tester.pump(const Duration(seconds: 16));
+    expect(dial().pins, isEmpty);
+    expect(find.text(t('gpsWaiting')), findsOneWidget);
+    lateFix.complete([44.00098, 26, 10]);
+    await tester.pumpAndSettle();
+    expect(find.text(t('friendRange')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets(
     'denied permission and delayed GPS cannot resurrect hidden sensor',

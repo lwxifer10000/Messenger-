@@ -39,54 +39,112 @@ Map<String, NearbyPeer> visibleBluetoothPeers(RipploState state) {
   return peers;
 }
 
-/// Approximate indoor log-distance model. Phones do not provide calibrated
-/// one-metre power, so display broad limits and whole metres only.
+/// Indoor log-distance estimate. A calibration belongs to one active
+/// peer and lasts only until that peer's measurements are cleared.
 class SignalRange {
-  SignalRange({this.onExpire});
+  SignalRange({this.onExpire, int Function()? nowMs})
+    : _now = nowMs ?? _elapsed;
   final VoidCallback? onExpire;
   static const _maxAge = 4800;
+  static const calibrationSize = 5;
+  static final _clock = Stopwatch()..start();
+  static int _elapsed() => _clock.elapsedMilliseconds;
+  final int Function() _now;
   Timer? _expiry;
-  final _samples = <int>[];
-  int? _lastSample;
+  final _samples = <({int db, int time})>[];
+  final _calibration = <int>[];
+  int? _lastSample, _started, _reference;
+  bool _unstable = false;
+  bool get unstable => _unstable;
+  bool get calibrating => _started != null;
+  bool get calibrated => _reference != null;
+  int get progress => _calibration.length;
+
   int? get level {
     if (_samples.isEmpty) return null;
-    final sorted = _samples.toList()..sort();
-    final i = sorted.length ~/ 2;
-    return ((sorted[i] + sorted[(sorted.length - 1) ~/ 2]) / 2).round();
+    final n = _samples.length;
+    final latest = _samples.last.db;
+    if (n == 1) return latest;
+    final previous = _samples[n - 2].db;
+    // Do not average a large isolated jump into the initial estimate.
+    if (n == 2 && (latest - previous).abs() > 6) return previous;
+    final sorted = _samples.map((s) => s.db).toList()..sort();
+    final median = ((sorted[n ~/ 2] + sorted[(n - 1) ~/ 2]) / 2).round();
+    // Two consistent readings after a clear step indicate movement.
+    if ((latest - previous).abs() <= 4 && (latest - median).abs() >= 6) {
+      return ((latest + previous) / 2).round();
+    }
+    return median;
   }
 
-  double? get meters =>
-      level == null ? null : math.pow(10, (-59 - level!) / 22).toDouble();
+  double? get meters {
+    final db = level;
+    return db == null || calibrating
+        ? null
+        : math.pow(10, ((_reference ?? -59) - db) / 22).toDouble();
+  }
+
+  void beginCalibration() {
+    if (level == null) return;
+    resetCalibration();
+    _started = _now();
+  }
+
+  void resetCalibration() {
+    _started = _reference = null;
+    _unstable = false;
+    _calibration.clear();
+  }
+
+  void _collect(int db, int time) {
+    final start = _started;
+    if (start == null || time < start) return;
+    _calibration.add(db);
+    if (_calibration.length < calibrationSize) return;
+    _calibration.sort();
+    final median = _calibration[calibrationSize ~/ 2];
+    // Tolerate one outlier. Do not fit a distance model to a moving
+    // pair of devices, a very faint signal or an implausibly strong one.
+    final stable = _calibration.where((v) => (v - median).abs() <= 4).length;
+    _unstable = stable < 4 || median < -90 || median > -25;
+    if (!_unstable) _reference = median;
+    _started = null;
+    _calibration.clear();
+  }
 
   void add(Object? sample, {int transitMs = 0}) {
-    if (sample is Map && sample['age'] is int && sample['rssi'] is int) {
-      final age = (sample['age'] as int) + transitMs;
-      final rssi = sample['rssi'] as int;
-      if (age >= 0 && age <= _maxAge && rssi >= -125 && rssi < 0) {
-        // Do not count the same reading repeatedly after a missed callback.
-        final serial = sample['sample'];
-        if (serial is! int || serial != _lastSample) {
-          _lastSample = serial is int ? serial : null;
-          if (onExpire != null) {
-            _expiry?.cancel();
-            _expiry = Timer(Duration(milliseconds: _maxAge - age), () {
-              _samples.clear();
-              onExpire!();
-            });
-          }
-          _samples.add(rssi);
-          if (_samples.length > 5) _samples.removeAt(0);
-        }
-        return;
-      }
+    if (sample is! Map || sample['age'] is! int || sample['rssi'] is! int) {
+      clear();
+      return;
     }
-    clear();
+    final age = (sample['age'] as int) + transitMs;
+    final db = sample['rssi'] as int;
+    if (age < 0 || age >= _maxAge || db < -125 || db >= 0) {
+      clear();
+      return;
+    }
+    final serial = sample['sample'];
+    if (serial is int && serial == _lastSample) return;
+    _lastSample = serial is int ? serial : null;
+    final now = _now();
+    _samples.removeWhere((s) => now - s.time >= _maxAge);
+    _samples.add((db: db, time: now - age));
+    if (_samples.length > 5) _samples.removeAt(0);
+    _collect(db, now - age);
+    if (onExpire != null) {
+      _expiry?.cancel();
+      _expiry = Timer(Duration(milliseconds: _maxAge - age), () {
+        clear();
+        onExpire!();
+      });
+    }
   }
 
   void clear() {
     _expiry?.cancel();
     _lastSample = null;
     _samples.clear();
+    resetCalibration();
   }
 
   String get label {
@@ -277,7 +335,87 @@ class _BluetoothRadarState extends State<BluetoothRadar>
         range.add(data[entry.key], transitMs: elapsed.elapsedMilliseconds);
       }
     });
-    _timer = Timer(const Duration(milliseconds: 1800), () => _poll(token));
+    // Allow the native client at least one second between RSSI requests.
+    _timer = Timer(const Duration(milliseconds: 1100), () => _poll(token));
+  }
+
+  void _select(String? id) {
+    if (id == _selectedId) return;
+    for (final range in _ranges.values) {
+      if (range.calibrating) range.resetCalibration();
+    }
+    setState(() => _selectedId = id);
+  }
+
+  Widget _calibration(SignalRange range) {
+    final c = context.rc;
+    final active = range.calibrating;
+    final done = range.calibrated;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      decoration: BoxDecoration(
+        color: c.action.withValues(alpha: .09),
+        borderRadius: BorderRadius.circular(18),
+        border: c.outline,
+      ),
+      child: Column(
+        children: [
+          Text(
+            active
+                ? t('btSampling', {
+                    'count': range.progress,
+                    'total': SignalRange.calibrationSize,
+                  })
+                : t(
+                    done
+                        ? 'btCalibrated'
+                        : range.unstable
+                        ? 'btUnstable'
+                        : 'btPosition',
+                  ),
+            textAlign: TextAlign.center,
+            style: rs(
+              context,
+              RipploText.bodySmall,
+              range.unstable ? c.warn : c.text,
+            ),
+          ),
+          const SizedBox(height: 6),
+          if (active) ...[
+            Row(
+              children: [
+                for (var i = 0; i < SignalRange.calibrationSize; i++)
+                  Expanded(
+                    child: Container(
+                      height: 4,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: i < range.progress ? c.action : c.surface2,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+          ],
+          RBtn(
+            sm: true,
+            kind: active || done ? RBtnKind.ghost : RBtnKind.primary,
+            text: t(
+              active
+                  ? 'cancel'
+                  : done
+                  ? 'btReset'
+                  : 'btCalibrate',
+            ),
+            onTap: () => setState(
+              active || done ? range.resetCalibration : range.beginCalibration,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -335,7 +473,7 @@ class _BluetoothRadarState extends State<BluetoothRadar>
         const SizedBox(height: 14),
         if (range?.level != null) ...[
           Text(
-            range!.label,
+            range!.calibrating ? t('btCalibrating') : range.label,
             textAlign: TextAlign.center,
             style: rs(
               context,
@@ -361,7 +499,7 @@ class _BluetoothRadarState extends State<BluetoothRadar>
               kind: RBtnKind.ghost,
               sm: true,
               text: t('btAuto'),
-              onTap: () => setState(() => _selectedId = null),
+              onTap: () => _select(null),
             ),
           ),
         ],
@@ -383,6 +521,10 @@ class _BluetoothRadarState extends State<BluetoothRadar>
               style: rs(context, RipploText.sub, c.text2),
             ),
           ),
+        if (selected && range != null && range.level != null) ...[
+          const SizedBox(height: 10),
+          _calibration(range),
+        ],
         if (nodes.isNotEmpty) ...[
           const SizedBox(height: 16),
           RSection(t('btEstimate')),
@@ -392,7 +534,7 @@ class _BluetoothRadarState extends State<BluetoothRadar>
               for (final id in nodes)
                 RRow(
                   onTap: () {
-                    setState(() => _selectedId = peers[id]!.id);
+                    _select(peers[id]!.id);
                     if (widget.radar) widget.showCompass();
                   },
                   children: [

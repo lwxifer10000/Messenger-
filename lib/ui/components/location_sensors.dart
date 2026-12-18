@@ -93,11 +93,15 @@ class GpsRequest {
     var error = 'gpsUnavailable';
     try {
       final values = await _location.invokeMethod<Object?>('current');
-      if (values case [num lat, num lon, final accuracy]) {
+      if (values case [
+        num lat,
+        num lon,
+        num accuracy,
+      ] when accuracy.isFinite && accuracy > 0) {
         point = ChatPoint.checked(
           lat.toDouble(),
           lon.toDouble(),
-          accuracy is num ? accuracy.toDouble() : null,
+          accuracy.toDouble(),
         );
       }
     } on PlatformException catch (e) {
@@ -122,16 +126,26 @@ class GpsRequest {
 class LocalCompass extends ValueNotifier<double?> {
   LocalCompass() : super(null);
   static LocalCompass? _owner;
+  Timer? _expiry;
 
   void start([ChatPoint? point]) {
+    _expiry?.cancel();
     value = null;
     if (_owner != this) {
       _owner?.stop();
       _owner = this;
       _location.setMethodCallHandler((call) async {
         if (_owner != this || call.method != 'heading') return;
+        _expiry?.cancel();
         final n = call.arguments;
-        value = n is num && n.isFinite ? n.toDouble() % 360 : null;
+        if (n is! num || !n.isFinite) {
+          value = null;
+          return;
+        }
+        // Some devices stop delivering sensor events without reporting an
+        // accuracy change. Do not leave an old direction on the dial.
+        _expiry = Timer(const Duration(seconds: 2), () => value = null);
+        value = n.toDouble() % 360;
       });
     }
     unawaited(
@@ -145,6 +159,7 @@ class LocalCompass extends ValueNotifier<double?> {
   void stop() {
     if (_owner != this) return;
     _owner = null;
+    _expiry?.cancel();
     _location.setMethodCallHandler(null);
     unawaited(_command('stopCompass'));
     value = null;

@@ -37,6 +37,12 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     private MethodChannel.Result pending;
     private LocationManager manager;
     private long started;
+    private Location best;
+    private final NavigationReadings orientation = new NavigationReadings();
+    private void noHeading() {
+        orientation.reset();
+        channel.invokeMethod("heading", null);
+    }
     private SensorManager sensors;
     private float declination;
     private long compassStarted;
@@ -50,7 +56,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
             previous = event.timestamp;
             if (event.accuracy <= SensorManager.SENSOR_STATUS_UNRELIABLE ||
                     event.values.length < 3 || SystemClock.elapsedRealtimeNanos() - event.timestamp > 2000000000L) {
-                channel.invokeMethod("heading", null);
+                noHeading();
                 return;
             }
             float[] matrix = new float[9];
@@ -65,10 +71,15 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                 x = SensorManager.AXIS_MINUS_Y; y = SensorManager.AXIS_X;
             }
             float[] screen = new float[9];
-            SensorManager.remapCoordinateSystem(matrix, x, y, screen);
+            float error = event.values.length > 4 ? event.values[4] : -1;
+            if (!SensorManager.remapCoordinateSystem(matrix, x, y, screen) ||
+                    !NavigationReadings.reliable(screen[1], screen[4], error)) {
+                noHeading();
+                return;
+            }
             double azimuth = Math.toDegrees(SensorManager.getOrientation(screen, new float[3])[0]);
             channel.invokeMethod("heading", Double.isFinite(azimuth)
-                    ? (azimuth + declination + 360) % 360 : null);
+                    ? orientation.smooth((azimuth + declination + 360) % 360, event.timestamp, rotation) : null);
         }
     };
     private boolean registerCompass(int type) {
@@ -83,6 +94,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     private void stopCompass() {
         if (sensors != null) sensors.unregisterListener(compass);
         sensors = null;
+        orientation.reset();
     }
 
     @Override public void onAttachedToEngine(FlutterPluginBinding binding) {
@@ -190,20 +202,31 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
 
     @Override public void onLocationChanged(Location location) {
         long stamp = location.getElapsedRealtimeNanos();
-        long age = SystemClock.elapsedRealtimeNanos() - stamp;
-        if (manager == null || stamp < started || age < 0 || age > 10000000000L ||
+        if (manager == null || !NavigationReadings.fresh(started, stamp, SystemClock.elapsedRealtimeNanos()) ||
                 !Double.isFinite(location.getLatitude()) || !Double.isFinite(location.getLongitude()) ||
-                Math.abs(location.getLatitude()) > 90 || Math.abs(location.getLongitude()) > 180) return;
-        finish(null, location);
+                Math.abs(location.getLatitude()) > 90 || Math.abs(location.getLongitude()) > 180 ||
+                !location.hasAccuracy() || !NavigationReadings.prefer(location.getAccuracy(), stamp,
+                best == null ? Float.POSITIVE_INFINITY : best.getAccuracy(),
+                best == null ? 0 : best.getElapsedRealtimeNanos())) return;
+        // The original 45 s deadline remains in force. A poor first fix
+        // opens one short refinement window, never a rolling timeout.
+        if (best == null) timer.postDelayed(this, NavigationReadings.REFINE_MS);
+        best = new Location(location);
+        if (best.getAccuracy() <= NavigationReadings.GOOD_FIX_METRES) finish(null, best);
     }
 
     @Override public void onProviderDisabled(String provider) { finish("disabled", null); }
     @Override public void onProviderEnabled(String provider) {}
     @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
-    @Override public void run() { finish("timeout", null); }
+    @Override public void run() {
+        if (best != null && NavigationReadings.fresh(started, best.getElapsedRealtimeNanos(),
+                SystemClock.elapsedRealtimeNanos())) finish(null, best);
+        else finish("timeout", null);
+    }
 
     private void finish(String error, Location location) {
         timer.removeCallbacks(this);
+        best = null;
         if (manager != null) {
             try { manager.removeUpdates(this); } catch (RuntimeException ignored) {}
             manager = null;

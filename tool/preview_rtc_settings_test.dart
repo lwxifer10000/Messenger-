@@ -74,6 +74,8 @@ void main() {
     'bluetoothRadar',
     'bluetoothLost',
     'bluetoothCompass',
+    'bluetoothCalibrate',
+    'bluetoothCalibrated',
     'symbols',
     'groupEmoji',
     'emojiMenu',
@@ -103,6 +105,8 @@ void main() {
   ]) {
     testWidgets('Romanian Messenger $page', (tester) async {
       final sc = scene(switch (page) {
+        'bluetoothCalibrated' ||
+        'bluetoothCalibrate' ||
         'bluetoothCompass' ||
         'bluetoothLost' ||
         'bluetoothRadar' ||
@@ -201,6 +205,8 @@ void main() {
         'lockPrompt' || 'lockEnglish' => const LockOverlay(busy: true),
         'bluetoothLost' ||
         'bluetoothRadar' ||
+        'bluetoothCalibrated' ||
+        'bluetoothCalibrate' ||
         'bluetoothCompass' ||
         'radar' ||
         'gpsLost' ||
@@ -267,10 +273,36 @@ void main() {
           find.text(page == 'bluetoothCompass' ? t('compass') : 'Radar'),
         );
         await tester.pumpAndSettle();
-        if (page == 'bluetoothCompass') {
+        if (page == 'bluetoothCompass' ||
+            page.startsWith('bluetoothCalibrat')) {
           await tester.tap(find.text('Alex').last);
           await tester.pumpAndSettle();
           expect(find.text(t('btAuto')), findsOneWidget);
+          if (page.startsWith('bluetoothCalibrat')) {
+            final button = find.text(t('btCalibrate'));
+            await tester.ensureVisible(button);
+            await tester.tap(button);
+            await tester.pumpAndSettle();
+            var serial = 0;
+            tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+              proximity,
+              (call) async => call.method == 'sample'
+                  ? {
+                      'one': {'rssi': -72, 'age': 500},
+                      'two': {'rssi': -67, 'age': 0, 'sample': ++serial},
+                    }
+                  : null,
+            );
+            final complete = page == 'bluetoothCalibrated';
+            for (var i = 0; i < (complete ? 7 : 2); i++) {
+              await tester.pump(const Duration(milliseconds: 1200));
+            }
+            await tester.pumpAndSettle();
+            expect(
+              find.text(t(complete ? 'btCalibrated' : 'btCalibrating')),
+              findsOneWidget,
+            );
+          }
         }
         if (page == 'bluetoothLost') {
           await tester.tap(find.text('Alex').last);
@@ -301,6 +333,16 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text(t('friendStart')));
         await tester.pumpAndSettle();
+        if (page == 'compass') {
+          await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'messenger/chat_location',
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('heading', 25.0),
+            ),
+            (_) {},
+          );
+          await tester.pumpAndSettle();
+        }
         if (page == 'gpsLost') {
           state.msgs(state.chats.first.id)!.first.unsent = true;
           await tester.pumpAndSettle();
@@ -418,7 +460,7 @@ void main() {
         );
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.85-$page.png',
+          'docs/messenger-0.66.86-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

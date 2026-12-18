@@ -1,25 +1,27 @@
-# Messenger 0.66.85
+# Messenger 0.66.86
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.85) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.86) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.85/Messenger-v0.66.85-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.85.md) · [Verificări și limite](AUDIT-0.66.85.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.86/Messenger-v0.66.86-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.86.md) · [Verificări și limite](AUDIT-0.66.86.md)
 
-## Ce se schimbă în 0.66.85
+## Ce se schimbă în 0.66.86
 
-- **Radar și busolă prin Bluetooth** — Dacă alegi o persoană în **Caută persoane**, Messenger păstrează selecția cât timp ecranul rămâne deschis, inclusiv după blocarea telefonului. La revenire, distanța apare numai după o nouă măsurătoare. Poți reveni oricând la selecția automată cu **Alege semnalul cel mai puternic**.
-- **Locații în grup** — Dacă punctul ales dispare din conversație, busola afișează **Punct indisponibil**. Poți alege alt punct sau poți aștepta ca aceeași persoană să trimită o poziție nouă. Arhivarea conversației oprește actualizarea GPS din acest ecran.
-- **Confidențialitate în chat** — Dacă lași aplicația în fundal înainte de a confirma trimiterea locației, Messenger șterge previzualizarea. La revenire, alege din nou locația pe care vrei să o trimiți.
-- **Cum citești busola** — În modul Bluetooth, acul indică nordul magnetic. Distanța se estimează pentru utilizatorii Messenger vizibili cu o conexiune directă BLE sau L2CAP. Pereții, buzunarele și modelul telefonului afectează semnalul. Pentru direcția către un punct GPS partajat, alege conversația și apasă **Pornește busola**. Verifică și ora trimiterii punctului.
+- **Calibrare Bluetooth opțională** — În **Caută persoane → Radar → Bluetooth**, alege persoana din listă. Așază telefoanele la 1 m unul de celălalt, fără obstacole între ele. Apasă **Calibrează la 1 m** și ține-le nemișcate până se încheie cele cinci măsurători. Dacă semnalul este instabil, poți încerca din nou.
+- **Distanța pe radar** — Messenger filtrează fluctuațiile izolate și reacționează mai repede la schimbări confirmate de citiri consecutive. Calibrarea se aplică numai conexiunii alese. Se șterge când se pierde semnalul, se opresc măsurătorile sau apeși **Resetează calibrarea**.
+- **Busola GPS** — Alege o conversație cu un punct partajat și apasă **Pornește busola**. Messenger poate aștepta până la 3,5 secunde după prima poziție validă pentru a o alege pe cea cu cea mai bună precizie raportată. În **Caută persoane**, următoarea cerere pornește după 5 secunde. Dacă răspunsul întârzie, poziția locală anterioară dispare după 15 secunde.
+- **Orientare** — Acul se mișcă mai lin în jurul nordului. Ține telefonul orizontal. Dacă senzorul se oprește sau orientarea devine nesigură, cadranul se fixează cu nordul în sus.
 
-[Busolă Bluetooth](docs/messenger-0.66.85-bluetoothCompass.png) · [Semnal pierdut](docs/messenger-0.66.85-bluetoothLost.png) · [Punct GPS retras](docs/messenger-0.66.85-gpsLost.png) · [Radar Bluetooth](docs/messenger-0.66.85-bluetoothRadar.png) · [Emoji și bife](docs/messenger-0.66.85-symbols.png)
+Bluetooth estimează distanța pentru utilizatorii Messenger vizibili cu o conexiune directă BLE sau L2CAP. În acest mod acul indică nordul magnetic. Pereții, buzunarele și modelul telefonului pot schimba estimarea. Busola GPS indică direcția către punctul pe care l-a trimis persoana. Verifică ora trimiterii.
 
-[Blocare RO](docs/messenger-0.66.85-lockPrompt.png) · [Blocare EN](docs/messenger-0.66.85-lockEnglish.png) · [Deblocare](docs/messenger-0.66.85-lock.png) · [Persoane](docs/messenger-0.66.85-people.png) · [Radar](docs/messenger-0.66.85-radar.png) · [Busolă](docs/messenger-0.66.85-compass.png) · [Emoji](docs/messenger-0.66.85-emoji.png) · [Personaje](docs/messenger-0.66.85-characters.png) · [Distribuire](docs/messenger-0.66.85-tiktok.png)
+[Calibrare](docs/messenger-0.66.86-bluetoothCalibrate.png) · [Rezultatul calibrării](docs/messenger-0.66.86-bluetoothCalibrated.png) · [Radar Bluetooth](docs/messenger-0.66.86-bluetoothRadar.png) · [Busolă GPS](docs/messenger-0.66.86-compass.png)
+
+[Blocare RO](docs/messenger-0.66.86-lockPrompt.png) · [Blocare EN](docs/messenger-0.66.86-lockEnglish.png) · [Deblocare](docs/messenger-0.66.86-lock.png) · [Persoane](docs/messenger-0.66.86-people.png) · [Radar](docs/messenger-0.66.86-radar.png) · [Busolă](docs/messenger-0.66.86-compass.png) · [Emoji](docs/messenger-0.66.86-emoji.png) · [Personaje](docs/messenger-0.66.86-characters.png) · [Distribuire](docs/messenger-0.66.86-tiktok.png)
 
 Imaginile sunt randări ale interfeței Flutter cu date de test și valori simulate pentru GPS, busolă și Bluetooth.
 
@@ -29,11 +31,11 @@ Imaginile sunt randări ale interfeței Flutter cu date de test și valori simul
 
 Cu 0.66.81 sau mai nou pe ambele telefoane, Messenger poate cere și printr-o conexiune locală directă confirmarea unui mesaj text acceptat de releu. Cererea criptată conține identificatorul mesajului. Destinatarul confirmă numai după ce verifică mesajul salvat. Nu trebuie să deschidă conversația. Dacă unul dintre telefoane are o versiune veche, confirmările prin SimpleX funcționează în continuare.
 
-[Pictogramă](public/icon_android.png) · [Revocare](docs/messenger-0.66.85-revoke.png) · [Meniu conversații](docs/messenger-0.66.85-chatMenu.png) · [Paletă](docs/messenger-0.66.85-appearance.png)
+[Pictogramă](public/icon_android.png) · [Revocare](docs/messenger-0.66.86-revoke.png) · [Meniu conversații](docs/messenger-0.66.86-chatMenu.png) · [Paletă](docs/messenger-0.66.86-appearance.png)
 
 ## Cum adaugi un prieten prin SimpleX
 
-1. Actualizați ambele telefoane la **0.66.85**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
+1. Actualizați ambele telefoane la **0.66.86**. Fiecare telefon are nevoie de acces la internet. Puteți folosi date mobile sau rețele Wi-Fi diferite, cu Bluetooth oprit.
 2. În **Conversații**, apasă pictograma QR și alege **Codul meu → Invită un prieten**. La prima folosire, citește condițiile furnizorilor SimpleX și confirmă dacă ești de acord.
 3. Trimite **în privat** mesajul complet. Invitația este pentru o singură persoană și expiră în 48 de ore. Oricine primește linkul îl poate folosi primul.
 4. Pe celălalt telefon deschide invitația în Messenger sau copiază tot mesajul în **Adaugă un contact → Lipește linkul**. Verifică numele și identificatorul, apoi apasă **Adaugă** și confirmă folosirea SimpleX dacă apare solicitarea.
@@ -51,9 +53,9 @@ Generează o invitație nouă pentru fiecare persoană. Codurile din versiunile 
 
 Sunt disponibile **20 de culori de accent** și un selector personalizat. Dimensiunea textului urmează Android. Pictogramele, chenarele și comenzile din setări au fost actualizate, inclusiv istoricul radio, starea conexiunii, alertele Meshtastic și harta offline. Lista dispozitivelor conectate se găsește în **Setări → Rețea → Diagnosticare conexiuni**.
 
-[Invitație](docs/messenger-0.66.85-invite.png) · [Lipește linkul](docs/messenger-0.66.85-paste.png) · [Mesaj](docs/messenger-0.66.85-actions.png) · [Conversații](docs/messenger-0.66.85-chatMenu.png) · [Culori](docs/messenger-0.66.85-appearance.png) · [Rețea](docs/messenger-0.66.85-network.png)
+[Invitație](docs/messenger-0.66.86-invite.png) · [Lipește linkul](docs/messenger-0.66.86-paste.png) · [Mesaj](docs/messenger-0.66.86-actions.png) · [Conversații](docs/messenger-0.66.86-chatMenu.png) · [Culori](docs/messenger-0.66.86-appearance.png) · [Rețea](docs/messenger-0.66.86-network.png)
 
-[Conexiune radio](docs/messenger-0.66.85-radioHealth.png) · [Alerte](docs/messenger-0.66.85-raTitle.png) · [Istoric](docs/messenger-0.66.85-archiveTitle.png) · [Hartă](docs/messenger-0.66.85-atlasTitle.png)
+[Conexiune radio](docs/messenger-0.66.86-radioHealth.png) · [Alerte](docs/messenger-0.66.86-raTitle.png) · [Istoric](docs/messenger-0.66.86-archiveTitle.png) · [Hartă](docs/messenger-0.66.86-atlasTitle.png)
 
 Capturile sunt randări ale interfeței Flutter în română, cu profiluri fictive.
 
@@ -160,7 +162,7 @@ Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează r
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.85.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.86.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -466,7 +468,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pentru 0.66.85 am recompilat codul Flutter pentru ARM64 și modulul Android Java/Kotlin. Pachetul păstrează resursele versiunii 0.66.84 și bibliotecile de bază din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pentru 0.66.86 am recompilat codul Flutter pentru ARM64 și modulul Android Java/Kotlin. Pachetul păstrează resursele versiunii 0.66.85 și bibliotecile de bază din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 
