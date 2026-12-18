@@ -1319,12 +1319,33 @@ mixin _Msgs on _Base {
       }
       final size = att['size'];
       if (size is! int || size <= 0 || size > budget) continue;
-      final bytes = await db.getBin('blobs', att['attId'] as String);
-      if (bytes != null) {
-        att['bytes'] = bytes;
-        budget -= bytes.length;
+      try {
+        final bytes = await db.getBin('blobs', att['attId'] as String);
+        if (bytes != null) {
+          att['bytes'] = bytes;
+          budget -= bytes.length;
+        }
+      } on RipploError catch (e) {
+        if (e.code != 'decrypt_failed') rethrow;
+        // Only this optional preview failed authentication. The explicit
+        // open path still verifies the blob and reports unavailable media.
+        diagLog('Image preview failed authentication');
       }
     }
+  }
+
+  void _mergePreview(Msg? live, HistoryRow row) {
+    final media = row['att'];
+    final att = live?.att;
+    if (att == null ||
+        live!.unsent ||
+        att.kind != 'image' ||
+        media is! Map ||
+        media['kind'] != 'image' ||
+        att.attId == null ||
+        media['attId'] != att.attId)
+      return;
+    if (media['bytes'] case final Uint8List bytes) att.bytes ??= bytes;
   }
 
   // Only the conversation screen uses a moving window. Bulk operations
@@ -1371,6 +1392,7 @@ mixin _Msgs on _Base {
           !cursor.contains(mid)) {
         continue;
       }
+      _mergePreview(live[mid], row);
       window[mid] = live[mid] ?? row;
     }
     for (final m in live.values) {
@@ -1445,10 +1467,7 @@ mixin _Msgs on _Base {
     }
     final mem = {for (final x in state.msgs(chatId) ?? const <Msg>[]) x.id: x};
     for (final row in rows) {
-      final media = row['att'];
-      if (media is Map && media['bytes'] is Uint8List) {
-        mem[row['id']]?.att?.bytes ??= media['bytes'] as Uint8List;
-      }
+      _mergePreview(mem[row['id']], row);
     }
     loaded.add(chatId);
     final savedIds = rows.map((r) => r['id']).toSet();

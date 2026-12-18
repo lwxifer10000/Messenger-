@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/core/app_state.dart';
+import 'package:ripplo/crypto/database_vault.dart';
+import 'package:ripplo/data/app_database.dart';
 import 'core_msgs_test.dart' hide main;
 
 void main() {
@@ -36,6 +39,97 @@ void main() {
       }
     },
   );
+
+  for (final paged in [true, false]) {
+    test(
+      'authenticated image prefetch follows the live attachment paged=$paged',
+      () async {
+        final a = await user('Ana');
+        addTearDown(a.core.close);
+        a.core.ensureChat('dan', 'direct', 'Dan');
+        final db = a.core.db;
+        final live = a.state.list<Msg>();
+        a.state.messages['dan'] = live;
+        for (final name in ['same', 'changed']) {
+          await db.putBin('blobs', name, Uint8List.fromList([4, 5]));
+          final row = {
+            'id': name,
+            'chatId': 'dan',
+            'from': 'dan',
+            'ts': 1,
+            'status': 'received',
+            'att': {'kind': 'image', 'attId': name, 'size': 2},
+          };
+          await db.putMsg(row);
+          live.add(
+            Msg(
+              a.state.map({
+                ...row,
+                if (name == 'changed')
+                  'att': {'kind': 'image', 'attId': 'replacement', 'size': 2},
+              }),
+            ),
+          );
+        }
+        if (paged) {
+          final cursor = await db.history('dan');
+          addTearDown(cursor.close);
+          await a.core.showHistory(cursor, current: () => true);
+        } else {
+          await a.core.loadMessages('dan');
+        }
+        final rows = a.state.msgs('dan')!;
+        expect(rows.singleWhere((r) => r.id == 'same').att!.bytes, [4, 5]);
+        expect(rows.singleWhere((r) => r.id == 'changed').att!.bytes, isNull);
+      },
+    );
+
+    test(
+      'damaged preview does not block authenticated history paged=$paged',
+      () async {
+        final a = await user('Ana');
+        addTearDown(a.core.close);
+        a.core.ensureChat('dan', 'direct', 'Dan');
+        final raw = MemoryRawStore();
+        final previous = a.core.db;
+        final db = Db(raw, Vault(Uint8List(32)));
+        a.core.dbOrNull = db;
+        addTearDown(() async {
+          a.core.dbOrNull = previous;
+          await db.close();
+        });
+        await raw.put('blobs', 'bad', Uint8List(35));
+        await db.putMsg({
+          'id': 'pic',
+          'chatId': 'dan',
+          'from': 'dan',
+          'ts': 1,
+          'att': {'kind': 'image', 'attId': 'bad', 'size': 7},
+        });
+        await db.putMsg({
+          'id': 'text',
+          'chatId': 'dan',
+          'from': 'dan',
+          'ts': 2,
+          'text': 'salut',
+        });
+        if (paged) {
+          final cursor = await db.history('dan');
+          addTearDown(cursor.close);
+          await a.core.showHistory(cursor, current: () => true);
+        } else {
+          await a.core.loadMessages('dan');
+        }
+        final rows = a.state.msgs('dan')!;
+        expect(rows.last.text, 'salut');
+        expect(rows.first.att!.bytes, isNull);
+        expect(
+          await codeOf(a.core.readMedia(rows.first.att!)),
+          'decrypt_failed',
+        );
+      },
+    );
+  }
 
   test('old images remain accessible without eager decryption', () async {
     final a = await user('Ana'), b = await user('Dan');
