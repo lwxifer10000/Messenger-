@@ -1,6 +1,10 @@
 # Messenger 0.66.105 · build 6705
 
-Candidat local pentru Android 12 sau mai nou pe ARM64. Baza este versiunea publică 0.66.104, commit `0a16ba8`. Sunt incluse integral cele două serii de modificări până la `9422807` și `be3a8b7`. Rapoartele inițiale păstrează numerele de versiune ale probelor din timpul auditurilor.
+Versiune de test pentru Android 12 sau mai nou pe ARM64. Baza este versiunea publică 0.66.104, commit `0a16ba8`. Sunt incluse integral cele două serii de modificări până la `9422807` și `be3a8b7`. Rapoartele inițiale păstrează numerele de versiune ale probelor din timpul auditurilor.
+
+[Descarcă APK-ul semnat](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.105/Messenger-v0.66.105-arm64-v8a.apk) · [Surse](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.105/Messenger-0.66.105-surse.zip) · [SHA-256](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.105/SHA256SUMS-0.66.105.txt)
+
+În Messenger, deschide **Setări → Actualizări → Verifică acum** și confirmă instalarea în Android. Păstrează o copie de siguranță criptată și codul de recuperare separat. Dacă vii de la o versiune anterioară 0.66.77, salvează separat ciornele și copiile SMS/MMS private din Messenger, deoarece migrarea le elimină.
 
 ## Ce am inclus
 
@@ -66,4 +70,4 @@ python3 -B -m unittest discover -s tool -p 'test_*.py'
 python3 tool/verify_signed_update.py Messenger-v0.66.104-arm64-v8a.apk Messenger-v0.66.105-arm64-v8a.apk
 ```
 
-Condițiile pentru testele SimpleX native și WebRTC sunt în [raportul de rețea](NETWORK_HANDOVER_BACKUP_AUDIT.md). Arhiva de verificări 0.66.105 conține rezultatele acestei rulări și inventarul CycloneDX. Testele reale cu două telefoane rămân deschise. Nu a fost publicată o actualizare pe GitHub.
+Condițiile pentru testele SimpleX native și WebRTC sunt în [raportul de rețea](NETWORK_HANDOVER_BACKUP_AUDIT.md). Arhiva locală de verificări 0.66.105 conține rezultatele acestei rulări și inventarul CycloneDX. Testele reale cu două telefoane rămân deschise.
