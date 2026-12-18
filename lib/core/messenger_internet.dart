@@ -31,6 +31,7 @@ extension _Internet on _Base {
         active() &&
         contactOf(id) != null &&
         !truthy(contactOf(id)?.request);
+    final peer = contactOf(id);
     enqueue(() async {
       if (!enabled() ||
           payload.isEmpty ||
@@ -38,7 +39,14 @@ extension _Internet on _Base {
         return;
       }
       final r = await mesh.signalOpen(payload);
-      if (!enabled()) return;
+      // Signal has consumed this message key. A socket change must not
+      // discard the opened packet. Recheck consent, identity and lifecycle
+      // separately from the transient network state before local commit.
+      if (session.closed ||
+          !identical(contactOf(id), peer) ||
+          !mobile._known(id)) {
+        return;
+      }
       final sender = deriveIds(r.ik);
       if (sender.ripploId != id ||
           hex(sender.tag) != r.tag ||

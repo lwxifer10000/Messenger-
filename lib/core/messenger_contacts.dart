@@ -70,7 +70,9 @@ mixin _Contacts on _Base {
       }
       return;
     }
-    if (m?['t'] == 'smpLocalCheck' || m?['t'] == 'smpLocalSaved') {
+    if (m?['t'] == 'smpLocalCheck' ||
+        m?['t'] == 'smpLocalSaved' ||
+        m?['t'] == 'smpLocalNeeded') {
       final mid = m!['id'];
       if (fromLora ||
           internet.radioOnly ||
@@ -81,6 +83,8 @@ mixin _Contacts on _Base {
       }
       if (m['t'] == 'smpLocalCheck') {
         fire(mobile._localReceipt(f, mid as String, check: false));
+      } else if (m['t'] == 'smpLocalNeeded') {
+        fire(mobile._sendMissingLocal(f, mid as String));
       } else {
         await mobile._acceptLocalReceipt(f, mid as String);
       }

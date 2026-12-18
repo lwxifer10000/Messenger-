@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:ripplo/mesh/native_mesh_bridge.dart' show SignalPreKeys;
 import 'package:ripplo/core/direct_document.dart' show documentChannel;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/crypto/contact_card_codec.dart';
@@ -24,6 +25,32 @@ const localPolicy = (
   providers: 'localhost',
   requiredIds: <int>[],
 );
+
+class _SwitchingMesh extends StableMesh {
+  Future<void> Function()? afterOpen;
+
+  @override
+  Future<({String tag, Uint8List ik, Uint8List plaintext})> signalOpen(
+    Uint8List payload,
+  ) async {
+    final result = await super.signalOpen(payload);
+    final hook = afterOpen;
+    afterOpen = null;
+    await hook?.call();
+    return result;
+  }
+}
+
+class _Unavailable extends Mailbox {
+  bool fail = false;
+  int attempts = 0;
+  @override
+  Future<void> reconnect() async {
+    attempts++;
+    if (fail) throw const SxException('sxRequestFailed');
+    await super.reconnect();
+  }
+}
 
 class Mailbox implements SimplexChat {
   late Mailbox other;
@@ -1206,6 +1233,117 @@ void main() {
   }
 
   test(
+    'handover saves an already opened packet before its ratchet key is gone',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final mesh = _SwitchingMesh();
+      final a = await phone('Ana', x), b = await phone('Dan', y, device: mesh);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      a.mesh.offline = b.mesh.offline = true;
+      x.linked = y.linked = true;
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        await u.core.db.put('kv', 'smpFallback/${u.id}/${peer.id}', {
+          'conn': 1,
+        });
+        await u.core.mobile.enable(localPolicy);
+      }
+      await waitFor(() => b.core.mobile.available(a.id));
+      mesh.afterOpen = () async {
+        path(b, 'none', 2);
+        await waitFor(() => !y.running);
+      };
+      final m = await a.core.sendText(b.id, 'receive once');
+      await waitFor(() => !y.running);
+      await b.core.queue;
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+      expect(m.status, isNot('delivered'));
+      path(b, 'mobile', 3);
+      await waitFor(() => m.status == 'delivered', 2200);
+      expect(
+        b.state.msgs(a.id)!.where((row) => row.text == m.text),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'handover rechecks a single stranded upload without waiting two minutes',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      final (a, b) = await cellular(x, y);
+      a.core.timing.addAll({
+        'smpHandoff': 240,
+        'smpRetry': 120000,
+        'smpReview': 15000,
+      });
+      x.stalled = true;
+      final m = await a.core.sendText(b.id, 'stranded');
+      await waitFor(() => m.awaitingRelay);
+      x.stalled = false;
+      path(a, 'wifi', 3);
+      await waitFor(() => m.status == 'delivered', 2600);
+      expect(y.frames, hasLength(1));
+      expect(await a.core.db.isQueued(m.id), false);
+    },
+  );
+
+  test(
+    'handover throttles repeated failed native rebinds and wakes on new route',
+    () async {
+      final x = _Unavailable(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final (a, b) = await pair(x, y);
+      a.mesh.offline = b.mesh.offline = true;
+      for (final (u, peer) in [(a, b), (b, a)]) {
+        u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+      }
+      await waitFor(
+        () => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty,
+      );
+      final start = x.attempts;
+      x.fail = true;
+      path(a, 'wifi', 3);
+      await waitFor(() => a.core.mobile.failed);
+      final m = await a.core.sendText(b.id, 'backoff');
+      await pause(950);
+      expect(x.attempts - start, inInclusiveRange(1, 2));
+      expect(m.status, isNot('delivered'));
+      x.fail = false;
+      path(a, 'mobile', 4);
+      await waitFor(() => m.status == 'delivered', 2200);
+      expect(y.frames, hasLength(1));
+    },
+  );
+
+  test(
+    'route bursts report every generation but bound native resets',
+    () async {
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final (a, b) = await pair(x, y);
+      a.core.timing['smpRebindGap'] = 900;
+      for (var i = 2; i < 22; i++) {
+        path(a, i.isEven ? 'mobile' : 'wifi', i);
+        await waitFor(
+          () =>
+              a.core.internet.generation == i && a.core.mobile.available(b.id),
+        );
+      }
+      expect(x.networks.length, greaterThanOrEqualTo(21));
+      expect(x.reconnects, 1);
+      await waitFor(() => x.reconnects == 2, 2000);
+      expect(x.networks.last, 'wifi/true');
+      await pause(250);
+      expect(x.reconnects, 2);
+    },
+  );
+
+  test(
     'clock rollback rechecks a submitted message without replaying text',
     () async {
       final x = Mailbox(), y = Mailbox();
@@ -1599,6 +1737,68 @@ void main() {
         folder: '${dir.path}/$name-files',
       );
       final one = await make('a'), two = await make('b');
+      if (Platform.environment['TEST_HANDOVER'] == '1') {
+        final (a, b) = await pair(one, two);
+        for (final (u, peer) in [(a, b), (b, a)]) {
+          await u.core.saveSettings({'readReceipts': true});
+          u.mesh.offline = true;
+          u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+        }
+        await waitFor(
+          () => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty,
+        );
+        final delays = <int>[];
+        for (var i = 0; i < 20; i++) {
+          final start = Stopwatch()..start();
+          for (final u in [if (i % 3 != 1) a, if (i % 3 != 0) b]) {
+            path(u, i.isEven ? 'mobile' : 'wifi', i + 2);
+            await waitFor(() => u.core.internet.generation == i + 2);
+          }
+          debugPrint('round $i, sending');
+          final m = await a.core.sendText(b.id, 'wire $i');
+          final r = await b.core.sendText(a.id, 'reply $i');
+          await waitFor(
+            () => m.status == 'delivered' && r.status == 'delivered',
+            15000,
+          ).catchError((Object error, StackTrace trace) {
+            debugPrint(
+              'delivery ${m.status}, ${r.status} available ${a.core.mobile.available(b.id)} ${b.core.mobile.available(a.id)} saved ${b.state.msgs(a.id)?.length} ${a.state.msgs(b.id)?.length}',
+            );
+            Error.throwWithStackTrace(error, trace);
+          });
+          debugPrint('round $i, delivered in ${start.elapsedMilliseconds} ms');
+          delays.add(start.elapsedMilliseconds);
+          for (final (u, peer, item) in [(a, b, r), (b, a, m)]) {
+            expect(await u.core.db.hasMsg('${peer.id}.${item.id}'), true);
+            expect(
+              u.state.msgs(peer.id)!.where((row) => row.text == item.text),
+              hasLength(1),
+            );
+            u.core.markRead(peer.id);
+          }
+          await waitFor(
+            () => m['readByPeer'] == true && r['readByPeer'] == true,
+            10000,
+          );
+        }
+        for (final (u, peer) in [(a, b), (b, a)]) {
+          expect(u.state.outbox, isEmpty);
+          expect(
+            u.state
+                .msgs(peer.id)!
+                .where((row) => row.from == peer.id)
+                .map((row) => row.text),
+            [
+              u == a ? 'hello' : 'hi',
+              for (var i = 0; i < 20; i++) u == a ? 'reply $i' : 'wire $i',
+            ],
+          );
+        }
+        debugPrint(
+          'SMP transitions=20 unique=40 receipts=40 reads=40 deliveryMs=$delays',
+        );
+        return;
+      }
       if (Platform.environment['TEST_REMOTE_INVITE'] == '1') {
         await remotePair(one, two);
         return;
@@ -1693,6 +1893,6 @@ void main() {
       );
       await b.core.removeMessage(a.id, received.id);
       expect(File('${two.filesFolder}/${sent.id}.mxf').existsSync(), false);
-    }, timeout: const Timeout(Duration(seconds: 90)));
+    }, timeout: const Timeout(Duration(seconds: 180)));
   }
 }

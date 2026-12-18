@@ -109,7 +109,16 @@ extension _Reads on _Base {
             active() && _ids(chat, 'pendingReads').toSet().containsAll(ids);
         final body = <String, Object?>{'t': 'readV1', 'ids': ids};
         var sent = false;
-        if (mobile.available(peer)) {
+        // A peer reachable over BLE can have no Internet at all. Use the
+        // authenticated direct path before queueing a read on its SMP inbox.
+        final link = _localLink(peer);
+        if (link != null && current()) {
+          final pkt = await buildPacket(c, body, true);
+          if (current() && _localLink(peer)?.node == link.node) {
+            sent = (await transmit(pkt, 5000, link.node)).ok;
+          }
+        }
+        if (!sent && current() && mobile.available(peer)) {
           try {
             await mobile._post(
               peer,
@@ -118,14 +127,8 @@ extension _Reads on _Base {
               submitted: (_, _) => sent = true,
             );
           } catch (_) {
-            // A direct path may still be reachable.
+            // Keep pendingReads for a later route.
           }
-        }
-        final link = _localLink(peer);
-        if (!sent && link != null && current()) {
-          final pkt = await buildPacket(c, body, true);
-          if (!current() || _localLink(peer)?.node != link.node) return;
-          sent = (await transmit(pkt, 5000, link.node)).ok;
         }
         if (!sent || !current()) return;
         final left = _ids(chat, 'pendingReads')..removeWhere(ids.contains);

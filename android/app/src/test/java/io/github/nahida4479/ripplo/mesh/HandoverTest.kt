@@ -89,6 +89,17 @@ class HandoverTest {
         assertEquals(listOf(radio), sent)
     }
 
+    @Test fun sameNetworkAddressChangesAndBlockedRecoveryTriggerRebindOnlyOnce() {
+        val changes = RouteChanges()
+        repeat(20) { link ->
+            assertTrue(changes.update(4, "mobile", true, link))
+            repeat(10) { assertFalse(changes.update(4, "mobile", true, link)) }
+            assertTrue(changes.update(4, "mobile", false, link))
+            assertTrue(changes.update(4, "mobile", true, link))
+        }
+        assertEquals(60L, changes.generation)
+    }
+
     @Test
     fun callbacksOnlyAdvanceOnMeaningfulChanges() {
         val events = RouteChanges()

@@ -97,6 +97,7 @@ const defaultTiming = <String, int>{
   'chunkAck': 20000,
   'fileCheck': 12000,
   'smpPoll': 180,
+  'smpRebindGap': 5000,
   'smpBackground': 2000,
   'smpReview': 15000,
   'smpHandoff': 5000,
