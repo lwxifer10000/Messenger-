@@ -16,6 +16,8 @@ num _msgNum(num v) =>
 // in-flight future so two workers never mutate the same recipient list at once.
 class _DeliveryQueue {
   final active = <String>{};
+  final pendingResets = <String>{};
+  final repairing = <String, Future<bool>>{};
   final readTimers = <String, Timer>{};
   final reading = <String>{};
   int readRevision = 0;
@@ -737,7 +739,7 @@ mixin _Msgs on _Base {
           nb.node,
           concat([
             Uint8List.fromList([typingTag]),
-            await mesh.signalSeal(hex(tagOf(c!)), body),
+            await _sealFor(c!, body),
           ]),
         );
       } catch (_) {}

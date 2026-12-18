@@ -108,7 +108,8 @@ class SignalFileStore private constructor(private val dir: File, private val key
 
     @Synchronized
     override fun delete(name: String) {
-        file(name).delete()
+        val target = file(name)
+        check(!target.exists() || target.delete()) { "storage" }
         try {
             val set = index()
             if (set.remove(name)) saveIndex(set)

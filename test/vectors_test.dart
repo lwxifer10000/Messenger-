@@ -83,13 +83,16 @@ void main() {
       }
     });
 
-    test('webLink and webLinkBad', () {
+    test('Messenger invitations preserve the original payload without a website', () {
       for (final e in v['webLink'] as List) {
-        expect(webLink(e['in'], e['lang']), e['out']);
+        final uri = shareInviteLink(e['in']);
+        expect(uri, startsWith('messenger-mesh://add/'));
+        expect(uri, isNot(contains('github')));
+        expect(uri.substring(messengerInvitePrefix.length), (e['out'] as String).split('#').last);
       }
       final b = v['webLinkBad'] as Map;
       expect(
-        failureSync(() => webLink(b['in'], 'en')).code,
+        failureSync(() => shareInviteLink(b['in'])).code,
         (b['out'] as Map)['error'],
       );
     });

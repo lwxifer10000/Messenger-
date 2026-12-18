@@ -7,6 +7,9 @@ import android.util.Base64
 import io.github.nahida4479.ripplo.crypto.SignalCore
 import io.github.nahida4479.ripplo.crypto.SignalFileStore
 import io.github.nahida4479.ripplo.data.NativeStore
+import io.github.nahida4479.ripplo.data.BackupEngine
+import io.github.nahida4479.ripplo.data.RestorePolicy
+import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -22,6 +25,56 @@ internal object Shared {
     private var signalCoreInstance: SignalCore? = null
     private var nativeStoreInstance: NativeStore? = null
     private var cachedKey: ByteArray? = null
+    private var restoreChecked = false
+    private const val NEXT_KEY = "restore_wrapped"
+    private const val NEXT_MARKER = "restore_marker"
+
+    // A wrapped candidate key and the unique sealed reset row form the
+    // journal. No plaintext key or contact information is stored here.
+    private fun recover(ctx: Context) {
+        if (restoreChecked) return
+        val prefs = ctx.getSharedPreferences("ripplo_keys", Context.MODE_PRIVATE)
+        val marker = prefs.getString(NEXT_MARKER, null)
+        if (marker != null) {
+            val wrapped = checkNotNull(prefs.getString(NEXT_KEY, null))
+            val committed = rawDb(ctx).get("kv", RestorePolicy.RESET) == marker
+            RestorePolicy.finish(ctx.filesDir, committed) {
+                val ed = prefs.edit().remove(NEXT_KEY).remove(NEXT_MARKER)
+                if (committed) ed.putString("dbkey", wrapped)
+                check(ed.commit())
+            }
+            reset()
+        } else {
+            // Previous launch stopped before the journal or after key commit.
+            File(ctx.filesDir, "signal.restore").deleteRecursively()
+            if (File(ctx.filesDir, "signal").isDirectory) File(ctx.filesDir, "signal.old").deleteRecursively()
+        }
+        restoreChecked = true
+    }
+
+    @Synchronized
+    fun installRestore(ctx: Context, st: BackupEngine.Staged) {
+        recover(ctx)
+        val next = File(ctx.filesDir, "signal.restore")
+        val previous = File(ctx.filesDir, "signal.old")
+        check(!next.exists() || next.deleteRecursively())
+        check(!previous.exists() || previous.deleteRecursively())
+        val key = checkNotNull(st.dbKey)
+        val marker = checkNotNull(st.rows.get("kv", RestorePolicy.RESET))
+        val db = rawDb(ctx)
+        val prefs = ctx.getSharedPreferences("ripplo_keys", Context.MODE_PRIVATE)
+        val store = SignalFileStore.at(next, key)
+        try {
+            for ((k, v) in st.signal) store.put(k, v)
+            SignalCore(store).init()
+            val wrapped = wrapDbKey(key)
+            restoreChecked = false
+            check(prefs.edit().putString(NEXT_KEY, wrapped).putString(NEXT_MARKER, marker).commit())
+            db.replaceAllFrom(st.rows)
+        } finally {
+            if (restoreChecked) next.deleteRecursively() else recover(ctx)
+        }
+    }
 
     private fun wrapKey(): SecretKey? {
         val ks = KeyStore.getInstance("AndroidKeyStore")
@@ -57,6 +110,7 @@ internal object Shared {
     @Synchronized
     @Throws(Exception::class)
     fun dbKey(ctx: Context): ByteArray {
+        recover(ctx)
         val cached = cachedKey
         if (cached != null) return cached.copyOf()
         val key = loadKey(ctx)
@@ -87,6 +141,7 @@ internal object Shared {
     @Synchronized
     @Throws(Exception::class)
     fun signalStore(ctx: Context): SignalFileStore {
+        recover(ctx)
         val existing = signalStoreInstance
         if (existing != null) return existing
         val store = SignalFileStore(ctx.filesDir, dbKey(ctx))
@@ -98,6 +153,7 @@ internal object Shared {
     @Synchronized
     @Throws(Exception::class)
     fun signal(ctx: Context): SignalCore {
+        recover(ctx)
         val existing = signalCoreInstance
         if (existing != null) return existing
         val core = SignalCore(signalStore(ctx))
@@ -108,6 +164,11 @@ internal object Shared {
     @JvmStatic
     @Synchronized
     fun db(ctx: Context): NativeStore {
+        recover(ctx)
+        return rawDb(ctx)
+    }
+
+    private fun rawDb(ctx: Context): NativeStore {
         val existing = nativeStoreInstance
         if (existing != null) return existing
         val store = NativeStore(ctx.applicationContext, "ripplo.db")
@@ -117,7 +178,8 @@ internal object Shared {
 
     @JvmStatic
     @Synchronized
-    fun reset() {
+    private fun reset() {
+        cachedKey?.fill(0)
         cachedKey = null
         signalStoreInstance = null
         signalCoreInstance = null

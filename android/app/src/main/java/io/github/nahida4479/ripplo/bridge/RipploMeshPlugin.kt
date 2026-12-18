@@ -38,7 +38,6 @@ import io.github.nahida4479.ripplo.calls.VideoCamera
 import io.github.nahida4479.ripplo.calls.DirectHost
 import io.github.nahida4479.ripplo.calls.Ringer
 import io.github.nahida4479.ripplo.crypto.SignalCore
-import io.github.nahida4479.ripplo.crypto.SignalFileStore
 import io.github.nahida4479.ripplo.data.BackupEngine
 import io.github.nahida4479.ripplo.data.BackupFormat
 import io.github.nahida4479.ripplo.data.Inbox
@@ -1676,7 +1675,7 @@ class RipploMeshPlugin :
                 } catch (e: JSONException) {
                     throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
                 }
-                applyRestore(st)
+                Shared.installRestore(context, st)
                 try {
                     be.adopt(st)
                 } catch (ignored: Exception) {
@@ -1688,42 +1687,6 @@ class RipploMeshPlugin :
                 be.discard(st)
             }
         }
-    }
-
-    private fun applyRestore(st: BackupEngine.Staged) {
-        val fd = context.filesDir
-        val cur = File(fd, "signal")
-        val neu = File(fd, "signal.restore")
-        val old = File(fd, "signal.old")
-        deleteTree(neu)
-        deleteTree(old)
-        val dbKey = st.dbKey!!
-        val ns = SignalFileStore.at(neu, dbKey)
-        for ((k, v) in st.signal) ns.put(k, v)
-        val sp = context.getSharedPreferences("ripplo_keys", Context.MODE_PRIVATE)
-        val oldBlob = sp.getString("dbkey", null)
-        var swapped = false
-        try {
-            if (!sp.edit().putString("dbkey", Shared.wrapDbKey(dbKey)).commit()) throw IllegalStateException("failed")
-            if (cur.exists() && !cur.renameTo(old)) throw IllegalStateException("failed")
-            if (!neu.renameTo(cur)) throw IllegalStateException("failed")
-            swapped = true
-            db().replaceAllFrom(st.rows)
-        } catch (e: Exception) {
-            if (old.exists()) {
-                if (swapped) deleteTree(cur)
-                old.renameTo(cur)
-            } else if (swapped) {
-                deleteTree(cur)
-            }
-            deleteTree(neu)
-            val ed = sp.edit()
-            if (oldBlob == null) ed.remove("dbkey") else ed.putString("dbkey", oldBlob)
-            ed.commit()
-            throw e
-        }
-        deleteTree(old)
-        Shared.reset()
     }
 
     private fun requestBatteryExemption(call: Call) {
@@ -1955,11 +1918,6 @@ class RipploMeshPlugin :
 
         private fun backupName(): String =
             "Ripplo-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".rbk"
-
-        private fun deleteTree(f: File) {
-            f.listFiles()?.forEach { deleteTree(it) }
-            f.delete()
-        }
 
         @JvmStatic
         internal fun installResult(ok: Boolean, status: Int, message: String?) {

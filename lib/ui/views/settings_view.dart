@@ -122,9 +122,12 @@ class SettingsView extends StatefulWidget {
     this.onPickColor,
     this.onOpenUrl,
     this.onMyCode,
+    this.offlinePreview,
   });
 
   final ThemeController theme;
+  @visibleForTesting
+  final int? offlinePreview;
   final RipploState? state;
   final bridge.Mesh? mesh;
   final ScrollController? controller;
@@ -502,6 +505,7 @@ class _SettingsViewState extends State<SettingsView> {
     Color? color,
     FontWeight? weight,
     double lift = 0,
+    String? detail,
   }) => Expanded(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -524,6 +528,7 @@ class _SettingsViewState extends State<SettingsView> {
             style: rs(context, RipploText.rowHint, context.rc.text2),
           ),
         ),
+        if (detail != null) RHint(detail, color: context.rc.warn),
       ],
     ),
   );
@@ -553,10 +558,7 @@ class _SettingsViewState extends State<SettingsView> {
   Widget _oneLine(BuildContext context, String label) => Expanded(
     child: Transform.translate(
       offset: const Offset(0, -1),
-      child: Text(
-        label,
-        style: rs(context, RipploText.rowLabel),
-      ),
+      child: Text(label, style: rs(context, RipploText.rowLabel)),
     ),
   );
 
@@ -581,9 +583,11 @@ class _SettingsViewState extends State<SettingsView> {
     String label,
     String hint,
     bool value,
-    ValueChanged<bool> on,
-  ) => RRow(
+    ValueChanged<bool> on, {
+    required LucideData icon,
+  }) => RRow(
     children: [
+      RIconFrame(icon),
       _twoLine(context, label, hint),
       RSwitch(value: value, onChanged: on, label: label),
     ],
@@ -596,23 +600,12 @@ class _SettingsViewState extends State<SettingsView> {
     return RCard(
       children: [
         RRow(
-          crossAxis: CrossAxisAlignment.start,
           children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Pressable(
-                  label: t('changePhoto'),
-                  onTap: _pickPhoto,
-                  builder: (_, _) =>
-                      Avatar(name: p?.name, photo: p?.avatar, size: 44),
-                ),
-                if (hasPhoto && _draft == null) ...[
-                  const SizedBox(height: 6),
-                  _sm(t('removePhoto'), () => api.setAvatar(''), ghost: true),
-                ],
-              ],
+            Pressable(
+              label: t('changePhoto'),
+              onTap: _pickPhoto,
+              builder: (_, _) =>
+                  Avatar(name: p?.name, photo: p?.avatar, size: 52),
             ),
             Expanded(
               child: _draft == null
@@ -622,38 +615,26 @@ class _SettingsViewState extends State<SettingsView> {
                         _draft = p?.name ?? '';
                         _draftCtl.text = _draft!;
                       }),
-                      builder: (_, _) => SizedBox(
-                        height: 44,
-                        child: Transform.translate(
-                          offset: const Offset(0, -1),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(
-                                height: 18,
-                                child: Text(
-                                  p?.name ?? '',
-                                  style: rs(
-                                    context,
-                                    RipploText.rowLabel.copyWith(height: 1.2),
-                                  ),
-                                ),
+                      builder: (_, _) => ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 52),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p?.name ?? '',
+                              style: rs(context, RipploText.rowLabel),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              p?.ripploId ?? '',
+                              style: monoStyle(
+                                context,
+                                RipploText.rowHint,
+                                c.text2,
                               ),
-                              const SizedBox(height: 2),
-                              SizedBox(
-                                height: 15.6,
-                                child: Text(
-                                  p?.ripploId ?? '',
-                                  style: monoStyle(
-                                    context,
-                                    RipploText.rowHint.copyWith(height: 1.2),
-                                    c.text2,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     )
@@ -665,6 +646,15 @@ class _SettingsViewState extends State<SettingsView> {
                       onSubmitted: (_) => _saveName(),
                     ),
             ),
+            if (_draft == null)
+              RIconBtn(
+                icon: LucideIcons.pencil,
+                label: t('changeName'),
+                onTap: () => setState(() {
+                  _draft = p?.name ?? '';
+                  _draftCtl.text = _draft!;
+                }),
+              ),
           ],
         ),
         if (_draft != null)
@@ -680,12 +670,23 @@ class _SettingsViewState extends State<SettingsView> {
               ]),
             ],
           ),
+        if (hasPhoto && _draft == null)
+          REntry(
+            LucideIcons.bin,
+            t('removePhoto'),
+            color: c.danger,
+            onTap: () => api.setAvatar(''),
+          ),
         _hintRow(t('photoHint'), extra: .6),
         RRow(
           onTap: _portraits,
           children: [
-            const CustomPaint(size: Size.square(32), painter: Portrait(3)),
+            const CustomPaint(
+              size: Size.square(kIconFrameSize),
+              painter: Portrait(3),
+            ),
             Expanded(child: _lbl(t('portraits'))),
+            Lucide(LucideIcons.chevronRight, size: 18, color: c.text2),
           ],
         ),
         _toggle(
@@ -693,17 +694,45 @@ class _SettingsViewState extends State<SettingsView> {
           t('discoverableHint'),
           !s.settings.hidden,
           (_) => api.saveSettings({'hidden': !s.settings.hidden}),
+          icon: LucideIcons.users,
         ),
         RRow(
           onTap: widget.onMyCode ?? () => ui.add = const AddRequest(),
           children: [
             RIconFrame(LucideIcons.qrCode),
             Expanded(child: _lbl(t('myCode'))),
+            Lucide(LucideIcons.chevronRight, size: 18, color: c.text2),
           ],
         ),
       ],
     );
   }
+
+  Widget _choices<T>(
+    List<(T, String)> options,
+    T value,
+    ValueChanged<T> change,
+    double minWidth,
+  ) => LayoutBuilder(
+    builder: (context, box) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final columns = box.maxWidth >= minWidth * 4 * scale ? 4 : 2;
+      return Column(
+        children: gapped(
+          [
+            for (var i = 0; i < options.length; i += columns)
+              RSeg<T>(
+                options: options.skip(i).take(columns).toList(),
+                value: value,
+                onChanged: change,
+              ),
+          ],
+          6,
+          vertical: true,
+        ),
+      );
+    },
+  );
 
   Widget _appearance() {
     final th = widget.theme;
@@ -715,13 +744,27 @@ class _SettingsViewState extends State<SettingsView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: gapped(
             [
-              _Seg(
-                options: [
+              _choices<String>(
+                [
                   for (final m in const ['system', 'dark', 'light', 'amoled'])
                     (m, t('mode_$m')),
                 ],
-                value: th.mode,
-                onChanged: th.setMode,
+                th.mode,
+                th.setMode,
+                86,
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _hint(t('textSize')),
+                  const SizedBox(height: 6),
+                  _choices<int>(
+                    [for (final size in kReadingSizes) (size, '$size%')],
+                    th.textPercent,
+                    th.setTextPercent,
+                    56,
+                  ),
+                ],
               ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -770,7 +813,7 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                 ],
               ),
-              _Seg(
+              RSeg<String>(
                 options: const [('en', 'English'), ('ro', 'Română')],
                 value: locale.value,
                 onChanged: setLocale,
@@ -827,8 +870,13 @@ class _SettingsViewState extends State<SettingsView> {
         pageBuilder: (_, _, _) => ListenableBuilder(
           listenable: _state,
           builder: (_, _) {
-            final relay = simplexSupported && _state.ready && identical(_state, api.state) &&
-                    !_state.devCrypto && !_state.insecureStorage && api.core.mobile.supported
+            final relay =
+                simplexSupported &&
+                    _state.ready &&
+                    identical(_state, api.state) &&
+                    !_state.devCrypto &&
+                    !_state.insecureStorage &&
+                    api.core.mobile.supported
                 ? api.core.mobile
                 : null;
             final radioOnly = relay != null && api.core.internet.radioOnly;
@@ -836,28 +884,50 @@ class _SettingsViewState extends State<SettingsView> {
               for (final key in _state.messages.keys)
                 for (final m in _state.msgs(key) ?? const <Msg>[])
                   if (m.from == 'me' &&
-                      const {'out_of_range', 'failed'}.contains(m.status)) m,
+                      const {'out_of_range', 'failed'}.contains(m.status))
+                    m,
             ].length;
             return ConnectionDiagnostics(
               pending: queued,
               status: _lora,
               refresh: _loraShown ? _mesh.loraInfo : null,
-              relay: relay == null ? null : (
-                label: !relay.enabled ? t('net_off')
-                    : radioOnly ? t('netRadioOnly')
-                    : relay.offline ? t('net_offline')
-                    : relay.failed ? t('net_retry')
-                    : relay.reconnecting ? t('net_switching')
-                    : t('diagSimplex', {'n': relay.count}),
-                active: relay.enabled && !relay.offline && !radioOnly && !relay.reconnecting,
-                error: relay.enabled && !radioOnly && relay.failed,
-                reconnect: relay.enabled && !radioOnly && !relay.offline && relay.failed
-                    ? relay.reconnect : null,
-              ),
+              relay: relay == null
+                  ? null
+                  : (
+                      label: !relay.enabled
+                          ? t('net_off')
+                          : radioOnly
+                          ? t('netRadioOnly')
+                          : relay.offline
+                          ? t('net_offline')
+                          : relay.failed
+                          ? t('net_retry')
+                          : relay.reconnecting
+                          ? t('net_switching')
+                          : t('diagSimplex', {'n': relay.count}),
+                      active:
+                          relay.enabled &&
+                          !relay.offline &&
+                          !radioOnly &&
+                          !relay.reconnecting,
+                      error: relay.enabled && !radioOnly && relay.failed,
+                      reconnect:
+                          relay.enabled &&
+                              !radioOnly &&
+                              !relay.offline &&
+                              relay.failed
+                          ? relay.reconnect
+                          : null,
+                    ),
               links: [
                 for (final n in _state.neighbors)
-                  (name: _nodeName(n), medium: n.lora ? 'LoRa' : _linkLabel(n),
-                   speed: n.kbps > 0 ? _kbps(n) : '', latency: n.rttMs, radio: n.lora),
+                  (
+                    name: _nodeName(n),
+                    medium: n.lora ? 'LoRa' : _linkLabel(n),
+                    speed: n.kbps > 0 ? _kbps(n) : '',
+                    latency: n.rttMs,
+                    radio: n.lora,
+                  ),
               ],
             );
           },
@@ -921,9 +991,70 @@ class _SettingsViewState extends State<SettingsView> {
         ],
       );
 
+  Widget _radioTools(List<(LucideData, String, VoidCallback)> links) =>
+      LayoutBuilder(
+        builder: (context, box) {
+          final c = context.rc;
+          final paired =
+              box.maxWidth >= 316 &&
+              box.maxWidth >= MediaQuery.textScalerOf(context).scale(14) * 23;
+          if (!paired) {
+            return RRows(
+              children: [
+                for (final (icon, label, open) in links)
+                  _settingsLink(icon, label, open),
+              ],
+            );
+          }
+          Widget tile((LucideData, String, VoidCallback) item) {
+            final (icon, label, open) = item;
+            return RRow(
+              compact: true,
+              onTap: open,
+              children: [
+                RIconFrame(icon),
+                Expanded(
+                  child: Text(
+                    t(label),
+                    style: rs(
+                      context,
+                      RipploText.rowHint.copyWith(fontWeight: FontWeight.w600),
+                      c.text,
+                    ),
+                  ),
+                ),
+                Lucide(LucideIcons.chevronRight, size: 15, color: c.text2),
+              ],
+            );
+          }
+
+          return Table(
+            defaultVerticalAlignment:
+                TableCellVerticalAlignment.intrinsicHeight,
+            border: TableBorder(
+              verticalInside: BorderSide(color: c.divider, width: kBorderWidth),
+            ),
+            children: [
+              for (var i = 0; i < links.length; i += 2)
+                TableRow(
+                  children: [
+                    tile(links[i]),
+                    if (i + 1 < links.length)
+                      tile(links[i + 1])
+                    else
+                      const SizedBox.shrink(),
+                  ],
+                ),
+            ],
+          );
+        },
+      );
+
   Widget _loraCard() {
     final l = _lora;
     final on = l.state == 'connected';
+    final failed = !on && l.error.isNotEmpty;
+    final issue = failed ? radioIssue(l.error) : '';
     final stateText = t(switch (l.state) {
       'waiting' => 'radioWaiting',
       'scanning' => 'loraSearching',
@@ -936,10 +1067,17 @@ class _SettingsViewState extends State<SettingsView> {
         RRow(
           onTap: on ? () => _survey(l) : null,
           children: [
-            RIconFrame(LucideIcons.waves),
+            RIconFrame(
+              failed ? LucideIcons.triangleAlert : LucideIcons.waves,
+              color: failed
+                  ? context.rc.warn
+                  : on
+                  ? context.rc.ok
+                  : null,
+            ),
             _twoLine(
               context,
-              on ? (l.radioName ?? t('loraTitle')) : t('loraTitle'),
+              l.radioName ?? t('loraTitle'),
               on
                   ? (l.link == null ? '' : _radioLink(l.link))
                   : l.state == 'waiting' && l.health.retryAt > 0
@@ -947,22 +1085,13 @@ class _SettingsViewState extends State<SettingsView> {
                       'time': _clock(l.health.retryAt),
                     })
                   : stateText,
+              detail: issue.isEmpty
+                  ? null
+                  : issue[0].toUpperCase() + issue.substring(1),
             ),
             if (on) _Chip(t('loraConnected'), kind: RChipKind.ok),
           ],
         ),
-        if (l.state != 'connected' && l.error.isNotEmpty)
-          RRow(
-            children: [
-              RIconFrame(LucideIcons.triangleAlert),
-              Expanded(
-                child: _hint(
-                  t('loraFailed', {'err': radioIssue(l.error)}),
-                  dy: -1,
-                ),
-              ),
-            ],
-          ),
         _loraAutoRow(l, (v) {
           setState(
             () => _lora = bridge.LoraStatus(
@@ -981,86 +1110,91 @@ class _SettingsViewState extends State<SettingsView> {
           );
           unawaited(_mesh.loraAuto(v));
         }),
-        if (_mesh case final bridge.MeshBridge station) ...[
-          if (on) ...[
-            _settingsLink(
-              LucideIcons.messageCircle,
-              'radioChat',
+        if (_mesh case final bridge.MeshBridge station)
+          _radioTools([
+            if (on) ...[
+              (
+                LucideIcons.messageCircle,
+                'radioChat',
+                () => _loraSheet(
+                  t('radioChat'),
+                  t('radioPrivacy'),
+                  body: RadioChat(station),
+                ),
+              ),
+              (
+                LucideIcons.channelSliders,
+                'channelsTitle',
+                () => _loraSheet(
+                  t('channelsTitle'),
+                  t('channelsInfo'),
+                  body: RadioChannels(station),
+                ),
+              ),
+            ],
+            (
+              LucideIcons.foldedMap,
+              'atlasTitle',
+              () => showGeneralDialog<void>(
+                context: context,
+                transitionDuration: Duration.zero,
+                pageBuilder: (ctx, _, _) => RadioAtlas(station),
+              ),
+            ),
+            (
+              LucideIcons.radioTower,
+              'radioHealth',
               () => _loraSheet(
-                t('radioChat'),
-                t('radioPrivacy'),
-                body: RadioChat(station),
+                t('radioHealth'),
+                t('radioHealthInfo'),
+                body: RadioHealthView(
+                  station,
+                  station.retryConnection,
+                  l,
+                  pause: station.pauseConnection,
+                ),
               ),
             ),
-            _settingsLink(
-              LucideIcons.channelSliders,
-              'channelsTitle',
+            (
+              LucideIcons.bell,
+              'raTitle',
               () => _loraSheet(
-                t('channelsTitle'),
-                t('channelsInfo'),
-                body: RadioChannels(station),
+                t('raTitle'),
+                t('raInfo'),
+                body: RadioAlertSettings(station),
               ),
             ),
-          ],
-          _settingsLink(
-            LucideIcons.foldedMap,
-            'atlasTitle',
-            () => showGeneralDialog<void>(
-              context: context,
-              transitionDuration: Duration.zero,
-              pageBuilder: (ctx, _, _) => RadioAtlas(station),
-            ),
-          ),
-          _settingsLink(
-            LucideIcons.radioTower,
-            'radioHealth',
-            () => _loraSheet(
-              t('radioHealth'),
-              t('radioHealthInfo'),
-              body: RadioHealthView(
-                station,
-                station.retryConnection,
-                l,
-                pause: station.pauseConnection,
+            (
+              LucideIcons.historyClock,
+              'archiveTitle',
+              () => _loraSheet(
+                t('archiveTitle'),
+                t('archiveInfo'),
+                body: RadioHistoryView(station),
               ),
             ),
-          ),
-          _settingsLink(
-            LucideIcons.bell,
-            'raTitle',
-            () => _loraSheet(
-              t('raTitle'),
-              t('raInfo'),
-              body: RadioAlertSettings(station),
-            ),
-          ),
-          _settingsLink(
-            LucideIcons.historyClock,
-            'archiveTitle',
-            () => _loraSheet(
-              t('archiveTitle'),
-              t('archiveInfo'),
-              body: RadioHistoryView(station),
-            ),
-          ),
-        ],
+          ]),
         if (on)
           _settingsLink(LucideIcons.users, 'nodeDirectory', () => _survey(l)),
-        if (!on && (l.radioName == null || l.state == 'off')) ...[
-          _hintRow(t('loraIntro')),
+        if (!on && (l.radioName == null || l.state == 'off'))
           RRow(
             children: [
-              _acts([
-                _sm(
-                  t('loraAbout'),
-                  () => _loraSheet(t('loraAbout'), t('loraAboutText')),
-                  ghost: true,
+              Expanded(
+                child: RBtn(
+                  text: t('loraAbout'),
+                  kind: RBtnKind.ghost,
+                  sm: true,
+                  onTap: () => _loraSheet(
+                    t('loraAbout'),
+                    "${t('loraIntro')}\n\n${t('loraAboutText')}",
+                  ),
                 ),
-                _sm(t('loraSetup'), _loraSetup),
-              ]),
+              ),
+              Expanded(
+                child: RBtn(text: t('loraSetup'), sm: true, onTap: _loraSetup),
+              ),
             ],
           ),
-        ],
         if (on || l.selected || (l.radioName != null && l.state != 'off'))
           RRow(
             onTap: _mesh.loraDisconnect,
@@ -1095,14 +1229,18 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Widget _network(RipploState s) {
-    final relay = simplexSupported && s.ready && identical(s, api.state) &&
-            !s.devCrypto && !s.insecureStorage && api.core.mobile.supported
+    final relay =
+        simplexSupported &&
+            s.ready &&
+            identical(s, api.state) &&
+            !s.devCrypto &&
+            !s.insecureStorage &&
+            api.core.mobile.supported
         ? api.core.mobile
         : null;
     final c = context.rc;
     return RCard(
       children: [
-        if (s.neighbors.isEmpty) _hintRow(t('noNeighbors')),
         if (relay != null)
           _toggle(
             t('mobileFallback'),
@@ -1123,9 +1261,28 @@ class _SettingsViewState extends State<SettingsView> {
                 : t('mobileCount', {'n': relay.count}),
             relay.enabled,
             _changeMobile,
+            icon: LucideIcons.messageCircle,
+          )
+        else if (widget.offlinePreview != null && !identical(s, api.state))
+          _toggle(
+            t('mobileFallback'),
+            t('mobileCount', {'n': widget.offlinePreview!}),
+            true,
+            (_) {},
+            icon: LucideIcons.messageCircle,
           )
         else if (Platform.isAndroid && !s.devCrypto)
           _hintRow(t('netSettings')),
+        _toggle(
+          t('backgroundRelay'),
+          t('relayHint'),
+          s.settings.backgroundRelay,
+          (_) => api.saveSettings({
+            'backgroundRelay': !s.settings.backgroundRelay,
+          }),
+          icon: LucideIcons.refreshCw,
+        ),
+        if (s.neighbors.isEmpty) _hintRow(t('noNeighbors')),
         for (final n in s.neighbors) ...[
           RRow(
             onTap: () => _toggleNet(n),
@@ -1155,14 +1312,6 @@ class _SettingsViewState extends State<SettingsView> {
               ],
             ),
         ],
-        _toggle(
-          t('backgroundRelay'),
-          t('relayHint'),
-          s.settings.backgroundRelay,
-          (_) => api.saveSettings({
-            'backgroundRelay': !s.settings.backgroundRelay,
-          }),
-        ),
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
       ],
     );
@@ -1174,6 +1323,7 @@ class _SettingsViewState extends State<SettingsView> {
       children: [
         for (final m in PowerMode.values)
           RRow(
+            color: _power == m ? c.actionText : null,
             onTap: () {
               setState(() => _power = m);
               unawaited(_powerService.write(m));
@@ -1183,7 +1333,7 @@ class _SettingsViewState extends State<SettingsView> {
                 PowerMode.always => LucideIcons.batteryCharging,
                 PowerMode.balanced => LucideIcons.refreshCw,
                 PowerMode.saver => LucideIcons.pause,
-              }),
+              }, color: _power == m ? null : c.text2),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1200,7 +1350,7 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
               ),
               if (_power == m)
-                Lucide(LucideIcons.check, size: 18, color: c.accent),
+                Lucide(LucideIcons.check, size: 23, color: c.actionText),
             ],
           ),
       ],
@@ -1271,12 +1421,14 @@ class _SettingsViewState extends State<SettingsView> {
           t('readReceiptsHint'),
           s.settings.readReceipts,
           (on) => api.saveSettings({'readReceipts': on}),
+          icon: LucideIcons.checkCheck,
         ),
         _toggle(
           t('autoVideoPreview'),
           t('autoVideoHint'),
           s.settings.autoVideoPreview,
           (on) => api.saveSettings({'autoVideoPreview': on}),
+          icon: LucideIcons.play,
         ),
         if (_mesh.isNative)
           _toggle(
@@ -1284,6 +1436,7 @@ class _SettingsViewState extends State<SettingsView> {
             t('appLockHint'),
             s.settings.appLock,
             (v) => widget.onSetAppLock?.call(v),
+            icon: LucideIcons.keyRound,
           ),
       ],
     );
@@ -1314,6 +1467,7 @@ class _SettingsViewState extends State<SettingsView> {
             tooltip: t('holdToSendLogs'),
             child: RRow(
               children: [
+                RIconFrame(LucideIcons.settings),
                 Expanded(child: _lbl(t('currentVersion'))),
                 _val(u.current.isEmpty ? '–' : u.current),
               ],
@@ -1323,6 +1477,7 @@ class _SettingsViewState extends State<SettingsView> {
         if (!fromPlay)
           RRow(
             children: [
+              RIconFrame(LucideIcons.download),
               Expanded(child: _lbl(t('latestVersion'))),
               _val((u.latest ?? '').isEmpty ? '–' : u.latest!),
             ],
@@ -1354,7 +1509,10 @@ class _SettingsViewState extends State<SettingsView> {
             children: [
               _acts([
                 if (direct)
-                  _sm(t('install'), busy ? null : () => widget.onInstall?.call()),
+                  _sm(
+                    t('install'),
+                    busy ? null : () => widget.onInstall?.call(),
+                  ),
                 _sm(
                   t(u.checking ? 'checking' : 'checkNow'),
                   busy ? null : () => widget.onCheckUpdate?.call(true),
@@ -1377,6 +1535,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   Widget _toggle2(String label, bool value, ValueChanged<bool> on) => RRow(
     children: [
+      RIconFrame(LucideIcons.refreshCw),
       Expanded(child: _lbl(label)),
       RSwitch(value: value, onChanged: on, label: label),
     ],
@@ -1388,17 +1547,23 @@ class _SettingsViewState extends State<SettingsView> {
       children: [
         RRow(
           onTap: _aboutTap,
-          children: [_twoLine(context, 'Messenger', t('tagline')), _val(cur)],
+          children: [
+            RIconFrame(LucideIcons.messageCircle),
+            _twoLine(context, 'Messenger', t('tagline')),
+            _val(cur),
+          ],
         ),
         RRow(
           onTap: () => _open(projectUrl),
           children: [
+            RIconFrame(LucideIcons.externalLink),
             Expanded(child: _lbl('GitHub')),
-            Lucide(LucideIcons.externalLink, size: 18),
+            Lucide(LucideIcons.chevronRight, size: 18, color: context.rc.text2),
           ],
         ),
         RRow(
           children: [
+            RIconFrame(LucideIcons.shieldCheck),
             Expanded(child: _lbl(t('license'))),
             _val('AGPL-3.0'),
           ],
@@ -1719,62 +1884,6 @@ class _SettingsViewState extends State<SettingsView> {
 
 String _radioLink(String? link) =>
     link == 'usb' ? 'USB' : t(link == 'tcp' ? 'loraWifi' : 'loraBluetooth');
-
-class _Seg extends StatelessWidget {
-  const _Seg({
-    required this.options,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final List<(String, String)> options;
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.rc;
-    return Container(
-      padding: const EdgeInsets.all(kSegPad),
-      decoration: BoxDecoration(
-        color: c.surface2,
-        borderRadius: BorderRadius.circular(kRadiusPill),
-      ),
-      child: Row(
-        children: [
-          for (final (v, label) in options)
-            Expanded(
-              child: Pressable(
-                radius: kRadiusPill,
-                selected: v == value,
-                label: label,
-                onTap: () => onChanged(v),
-                builder: (context, _) {
-                  final on = v == value;
-                  return Container(
-                    constraints: const BoxConstraints(minHeight: kSegBtnMin),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: on ? c.accent : null,
-                      borderRadius: BorderRadius.circular(kRadiusPill),
-                    ),
-                    child: Text(
-                      label,
-                      style: rs(
-                        context,
-                        on ? RipploText.segOn : RipploText.seg,
-                        on ? c.onAccent : c.text2,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
 
 class _Chip extends StatelessWidget {
   const _Chip(this.text, {this.kind = RChipKind.plain});

@@ -4,7 +4,6 @@ import '../../core/messenger_core.dart' show SimplexCalls;
 import '../ui_request_state.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
-import 'radio_layout.dart';
 
 Future<void> showRtcSettings(
   BuildContext context,
@@ -158,131 +157,209 @@ class _RtcSettingsState extends State<RtcSettings> {
     }
   }
 
+  bool confirmStop = false;
+
+  void close() {
+    if (!busy) Navigator.of(context).pop();
+  }
+
+  Widget option(
+    LucideData icon,
+    String name,
+    bool value,
+    ValueChanged<bool> change, {
+    String? hint,
+    List<Widget> children = const [],
+  }) => RCard(
+    children: [
+      REntry(
+        icon,
+        t(name),
+        trailing: RSwitch(
+          label: t(name),
+          value: value,
+          onChanged: busy ? null : change,
+        ),
+      ),
+      if (hint != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+          child: RHint(t(hint)),
+        ),
+      ...children,
+    ],
+  );
+
   @override
-  Widget build(BuildContext context) => RadioSheet(
-    t('rtcTitle'),
-    t('rtcIntro'),
-    body: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: gapped([
-        if (!turn || !relayOnly) ...[
-          RRow(
-            children: [
-              Expanded(child: RLabel(t('rtcStun'))),
-              RSwitch(
-                label: t('rtcStun'),
-                value: stun,
-                onChanged: busy
-                    ? null
-                    : (v) => setState(() {
-                        stun = v;
-                        stunResult = null;
-                      }),
-              ),
-            ],
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    void cancelStop() => setState(() {
+      confirmStop = false;
+      error = null;
+    });
+    if (confirmStop) {
+      return RSheet(
+        label: t('rtcForgetConfirm'),
+        onDismiss: cancelStop,
+        children: [
+          RActionHeader(
+            t('rtcForgetConfirm'),
+            cancelStop,
+            t('cancel'),
+            leading: RIconFrame(LucideIcons.phoneOff, color: c.danger),
           ),
-          RHint(t('rtcDirectHint')),
-          if (stun) ...[
-            RBtn(
-              text: t(testingStun ? 'rtcStunBusy' : 'rtcStunTest'),
-              kind: RBtnKind.ghost,
-              block: true,
-              onTap: busy ? null : checkStun,
-            ),
-            if (stunResult != null)
-              RHint(
-                t(stunResult!),
-                color: stunResult == 'rtcStunOk'
-                    ? context.rc.ok
-                    : context.rc.warn,
-              ),
-          ],
-        ],
-        RRow(
-          children: [
-            Expanded(child: RLabel(t('rtcExternal'))),
-            RSwitch(
-              label: t('rtcExternal'),
-              value: turn,
-              onChanged: busy
-                  ? null
-                  : (v) => setState(() {
-                      turn = v;
-                      error = null;
-                    }),
-            ),
-          ],
-        ),
-        if (turn) ...[
-          RHint(t('rtcRelayHint')),
-          RRow(
-            children: [
-              Expanded(child: RLabel(t('rtcTurn'))),
-              RSwitch(
-                label: t('rtcTurn'),
-                value: relayOnly,
-                onChanged: busy ? null : (v) => setState(() => relayOnly = v),
-              ),
-            ],
-          ),
-          RHint(t('rtcPrivacyHint')),
-          RField(
-            controller: host,
-            enabled: !busy,
-            hint: 'turns:turn.example.org:5349',
-            keyboardType: TextInputType.url,
-            maxLength: 261,
-          ),
-          RField(
-            controller: user,
-            enabled: !busy,
-            hint: t('rtcUser'),
-            maxLength: 256,
-          ),
-          RField(
-            controller: password,
-            enabled: !busy,
-            hint: t('rtcPassword'),
-            obscure: true,
-            maxLength: 512,
-          ),
+          RSheetText(t('rtcForgetHint')),
+          if (error != null) RHint(t(error!), color: c.warn),
           RBtn(
-            text: t(checking ? 'rtcChecking' : 'rtcCheck'),
-            kind: RBtnKind.ghost,
-            block: true,
-            onTap: busy ? null : checkRelay,
-          ),
-          if (verified != null)
-            RHint(
-              t(verified! ? 'rtcVerified' : 'rtcUnverified'),
-              color: verified! ? context.rc.ok : context.rc.warn,
-            ),
-        ],
-        RRow(
-          children: [
-            Expanded(child: RLabel(t('rtcWifiHandover'))),
-            RSwitch(
-              label: t('rtcWifiHandover'),
-              value: wifiHandover,
-              onChanged: busy ? null : (v) => setState(() => wifiHandover = v),
-            ),
-          ],
-        ),
-        RHint(t('rtcWifiHint')),
-        if (error != null) RHint(t(error!), color: context.rc.warn),
-        RBtn(
-          text: t(widget.initial == null ? 'mobileOn' : 'save'),
-          block: true,
-          onTap: busy ? null : () => save(),
-        ),
-        if (widget.initial != null)
-          RBtn(
-            text: t('rtcStop'),
+            text: t('rtcForgetConfirm'),
             kind: RBtnKind.danger,
             block: true,
             onTap: busy ? null : () => save(disable: true),
           ),
-      ], 12),
-    ),
-  );
+          RBtn(
+            text: t('cancel'),
+            kind: RBtnKind.ghost,
+            block: true,
+            onTap: busy ? null : cancelStop,
+          ),
+        ],
+      );
+    }
+
+    return RSheet(
+      label: t('rtcTitle'),
+      onDismiss: close,
+      children: [
+        RActionHeader(
+          t('rtcTitle'),
+          close,
+          t('close'),
+          leading: RIconFrame(LucideIcons.phone),
+        ),
+        RHint(t('rtcIntro')),
+        const SizedBox(height: 14),
+        if (!turn || !relayOnly)
+          option(
+            LucideIcons.wifi,
+            'rtcStun',
+            stun,
+            (v) => setState(() {
+              stun = v;
+              stunResult = null;
+            }),
+            hint: 'rtcDirectHint',
+            children: [
+              if (stun)
+                REntry(
+                  LucideIcons.pulse,
+                  t(testingStun ? 'rtcStunBusy' : 'rtcStunTest'),
+                  onTap: busy ? null : checkStun,
+                  opens: !busy,
+                  color: c.actionText,
+                  subtitle: stunResult == null
+                      ? null
+                      : RHint(
+                          t(stunResult!),
+                          color: stunResult == 'rtcStunOk' ? c.ok : c.warn,
+                        ),
+                ),
+            ],
+          ),
+        option(
+          LucideIcons.shieldCheck,
+          'rtcExternal',
+          turn,
+          (v) => setState(() {
+            turn = v;
+            error = null;
+          }),
+          hint: turn ? 'rtcRelayHint' : null,
+          children: [
+            if (turn) ...[
+              REntry(
+                LucideIcons.lock,
+                t('rtcTurn'),
+                trailing: RSwitch(
+                  label: t('rtcTurn'),
+                  value: relayOnly,
+                  onChanged: busy ? null : (v) => setState(() => relayOnly = v),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: gapped(
+                    [
+                      RHint(t('rtcPrivacyHint')),
+                      RField(
+                        controller: host,
+                        enabled: !busy,
+                        hint: 'turns:turn.example.org:5349',
+                        keyboardType: TextInputType.url,
+                        maxLength: 261,
+                      ),
+                      RField(
+                        controller: user,
+                        enabled: !busy,
+                        hint: t('rtcUser'),
+                        maxLength: 256,
+                      ),
+                      RField(
+                        controller: password,
+                        enabled: !busy,
+                        hint: t('rtcPassword'),
+                        obscure: true,
+                        maxLength: 512,
+                      ),
+                      RBtn(
+                        text: t(checking ? 'rtcChecking' : 'rtcCheck'),
+                        icon: LucideIcons.pulse,
+                        kind: RBtnKind.ghost,
+                        block: true,
+                        onTap: busy ? null : checkRelay,
+                      ),
+                      if (verified != null)
+                        RHint(
+                          t(verified! ? 'rtcVerified' : 'rtcUnverified'),
+                          color: verified! ? c.ok : c.warn,
+                        ),
+                    ],
+                    10,
+                    vertical: true,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        option(
+          LucideIcons.radioTower,
+          'rtcWifiHandover',
+          wifiHandover,
+          (v) => setState(() => wifiHandover = v),
+          hint: 'rtcWifiHint',
+        ),
+        if (error != null) RHint(t(error!), color: c.warn),
+        RBtn(
+          text: t(widget.initial == null ? 'mobileOn' : 'save'),
+          icon: LucideIcons.check,
+          block: true,
+          onTap: busy ? null : () => save(),
+        ),
+        if (widget.initial != null)
+          REntry(
+            LucideIcons.phoneOff,
+            t('rtcStop'),
+            color: c.danger,
+            onTap: busy
+                ? null
+                : () => setState(() {
+                    confirmStop = true;
+                    error = null;
+                  }),
+          ),
+      ],
+    );
+  }
 }

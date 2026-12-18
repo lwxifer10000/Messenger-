@@ -1,0 +1,83 @@
+package io.github.nahida4479.ripplo.data
+
+import io.github.nahida4479.ripplo.crypto.SignalCore
+import io.github.nahida4479.ripplo.mesh.Ids
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import org.junit.Assert.*
+import org.junit.Test
+
+class RestorePolicyTest {
+    private class Store(val records: MutableMap<String, ByteArray> = mutableMapOf()) : SignalCore.Storage {
+        override fun get(key: String) = records[key]
+        override fun put(key: String, value: ByteArray) { records[key] = value }
+        override fun delete(key: String) { records.remove(key) }
+    }
+
+    @Test fun restoredIdentityNeedsFreshSessionAndCanSendAgain() {
+        val store = Store()
+        val alice = SignalCore(store)
+        val bob = SignalCore(Store())
+        alice.init()
+        val card = bob.init()
+        val tag = alice.addContact(card)
+        bob.open(alice.seal(tag, byteArrayOf(1)))
+        assertTrue(store.records.keys.any { it.startsWith("session:") })
+        val export = store.records.filterKeys { it in RestorePolicy.identityFields }
+        assertFalse(export.keys.any { it.startsWith("session:") })
+        val expected = Ids.ripploId(MessageDigest.getInstance("SHA-256").digest(alice.identityKey()))
+        assertEquals(expected, RestorePolicy.identity(export))
+        val restored = SignalCore(Store(export.toMutableMap()))
+        restored.init()
+        assertArrayEquals(alice.identityKey(), restored.identityKey())
+        assertThrows(IllegalArgumentException::class.java) { restored.seal(tag, byteArrayOf(2)) }
+        restored.addContact(card)
+        assertArrayEquals(byteArrayOf(3), bob.open(restored.seal(tag, byteArrayOf(3))).plaintext)
+    }
+
+    @Test fun missingOrMixedIdentitiesAreRejected() {
+        val first = Store()
+        val second = Store()
+        SignalCore(first).init()
+        SignalCore(second).init()
+        for (name in RestorePolicy.identityFields) {
+            assertThrows(BackupFormat.BackupException::class.java) { RestorePolicy.identity(first.records - name) }
+        }
+        for (name in listOf("spk:1", "kyber:1")) {
+            val mixed = first.records + (name to second.records.getValue(name))
+            assertThrows(BackupFormat.BackupException::class.java) { RestorePolicy.identity(mixed) }
+        }
+    }
+
+    @Test fun localPairingsAndRecoveryFlagsNeverTravelWithHistory() {
+        for (key in listOf("smpReceipts/a/b", "smpFallback/a", "smpFallback/a/b", "resetPeer/x", "needsSessionReset"))
+            assertTrue(RestorePolicy.omit("kv", key))
+        assertFalse(RestorePolicy.omit("kv", "profile"))
+        assertFalse(RestorePolicy.omit("messages", "needsSessionReset"))
+    }
+
+    @Test fun interruptedSwapResumesAtEitherRenameOrRollsBackBeforeCommit() {
+        for (step in 0..3) {
+            val root = Files.createTempDirectory("messenger-restore").toFile()
+            try {
+                val current = File(root, "signal").apply { mkdir() }
+                val next = File(root, "signal.restore").apply { mkdir() }
+                val old = File(root, "signal.old")
+                File(current,"identity").writeText("old")
+                File(next,"identity").writeText("new")
+                if (step >= 2) check(current.renameTo(old))
+                if (step >= 3) check(next.renameTo(current))
+                if (step > 0) assertThrows(IllegalStateException::class.java) {
+                    RestorePolicy.finish(root, true) { error("interrupted key commit") }
+                }
+                var writes = 0
+                RestorePolicy.finish(root, step > 0) { writes++ }
+                assertEquals(1, writes)
+                assertFalse(next.exists())
+                assertFalse(old.exists())
+                assertEquals(if (step > 0) "new" else "old", File(current,"identity").readText())
+            } finally { root.deleteRecursively() }
+        }
+    }
+}

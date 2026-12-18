@@ -75,7 +75,7 @@ internal object Opener {
 
     fun process(ctx: Context, payload: ByteArray): Result? {
         val (key, o) = try {
-            Shared.dbKey(ctx) to Shared.signal(ctx).open(payload)
+            synchronized(Shared) { Shared.dbKey(ctx) to Shared.signal(ctx).open(payload) }
         } catch (e: Exception) {
             return null
         }

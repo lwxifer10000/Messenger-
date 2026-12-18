@@ -46,6 +46,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="ripplo" android:host="add" />
+                <data android:scheme="messenger-mesh" android:host="add" />
             </intent-filter>
 
             <intent-filter>

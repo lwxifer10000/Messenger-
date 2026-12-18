@@ -1,28 +1,39 @@
-# Messenger 0.66.78
+# Messenger 0.66.79
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.78) · [Licență AGPLv3](LICENSE)
+**Telefoane și tablete cu Android 12+ ARM64 · Versiune de test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.79) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.78/Messenger-v0.66.78-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.78.md) · [Verificări și limite](AUDIT-0.66.78.md)
+[APK Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.79/Messenger-v0.66.79-arm64-v8a.apk) · [Instalare și configurare](VERSIUNE-0.66.79.md) · [Verificări și limite](AUDIT-0.66.79.md)
 
-## Grupuri și conversații
+## Cum adaugi un prieten
 
-În chatul de grup, fiecare mesaj primit arată numele expeditorului. Fiecare dintre cei cel mult 20 de membri are o culoare distinctă. Culorile din chat și din lista membrilor corespund. Dacă două persoane au același nume, lângă nume apar ultimele șase caractere ale identificatorului Messenger.
+1. Actualizați ambele telefoane la **0.66.79**. Pe primul, deschide pictograma QR din **Conversații**, apoi **Codul meu → Invită un prieten**. Trimite invitația în privat.
+2. Pe al doilea, deschide invitația cu Messenger. Dacă aplicația prin care ai primit mesajul nu recunoaște linkul, copiază mesajul întreg, inclusiv codul lung care începe cu `messenger-mesh://add/`. În Messenger, deschide **Adaugă un contact → Lipește linkul → Lipește**.
+3. Verifică numele și identificatorul afișate, apoi apasă **Adaugă**. Linkul transmis la distanță lasă contactul **Neverificat**. Compară identitățile prin QR când vă întâlniți. Pentru o probă, conectați telefoanele la aceeași rețea locală și trimiteți un mesaj în ambele sensuri.
 
-Apasă **⋮** sau numele grupului ca să deschizi meniul. Poți căuta mesaje, fixa sau arhiva conversația și alege notificările. **Conținut partajat** listează mesajele cu atașamente sau linkuri. Atinge un rezultat ca să sari la mesajul original. Pentru o mențiune, atinge numele unui membru sau **Menționează pe toată lumea**. În grupurile de anunțuri, numai creatorul poate scrie.
+**Trimite linkul de instalare** distribuie separat pagina versiunilor Messenger de pe GitHub, fără codul personal. Acea adresă nu poate adăuga un contact. Invitațiile Ripplo primite anterior se pot lipi în continuare, fără deschiderea paginii vechi. Când sunteți alături, puteți scana direct codul QR animat.
 
-La crearea grupului vezi participanții selectați și câte locuri s-au ocupat, inclusiv al tău. Meniurile pentru fișiere și locație explică opțiunile înainte de a alege. Deschiderea meniului de locație nu citește automat coordonatele sau clipboardul.
+## Setări și apeluri
 
-[Conversația de grup](docs/messenger-0.66.78-chat.png) · [Meniul grupului](docs/messenger-0.66.78-group.png) · [Grup nou](docs/messenger-0.66.78-newgroup.png) · [Fișiere](docs/messenger-0.66.78-fileRoute.png) · [Locație](docs/messenger-0.66.78-location.png) · [Căutare](docs/messenger-0.66.78-search.png) · [Profil](docs/messenger-0.66.78-profile.png)
+- În **Setări → Aspect → Dimensiunea textului** poți alege 100%, 110%, 125% sau 140%. Se păstrează și mărimea stabilită în Android. Pictogramele principale sunt mai mari.
+- **Retransmitere în fundal** apare imediat sub **Mesagerie prin SimpleX**, înaintea vecinilor conectați.
+- Secțiunea **LoRa** afișează starea, eroarea și următoarea încercare la un loc. Scurtăturile Meshtastic folosesc două coloane când există spațiu. Acțiunile de chat, canale și noduri apar când stația este conectată.
+- Setările **Apeluri WebRTC** grupează STUN, TURN și trecerea pe date mobile. Dezactivarea și ștergerea opțiunilor salvate pentru un contact cer confirmare.
 
-Capturile provin din [ecranele Flutter](tool/preview_controls_test.dart) în română, cu tema AMOLED, accent coral și date fictive.
+[Invitație](docs/messenger-0.66.79-invite.png) · [Lipește linkul](docs/messenger-0.66.79-paste.png) · [Profil](docs/messenger-0.66.79-profile.png) · [Text la 125%](docs/messenger-0.66.79-appearance.png) · [Rețea și LoRa](docs/messenger-0.66.79-network.png) · [WebRTC](docs/messenger-0.66.79-webrtc.png)
 
-## Pornire și confidențialitate
+Capturile provin din [interfața Flutter](tool/preview_rtc_settings_test.dart), cu temă AMOLED, accent coral și date fictive.
 
-Messenger citește în paralel mai multe setări locale și verifică existența atașamentelor fără a le încărca integral. La restaurare, istoricul rămâne acoperit până la verificarea setărilor profilului restaurat. O autentificare începută în profilul anterior nu poate debloca profilul nou.
+## Restaurare și confidențialitate
+
+Copiile noi păstrează identitatea și istoricul criptat. Sesiunile active de mesagerie, asocierile locale SimpleX și parolele TURN sunt excluse. La restaurare, Messenger verifică identitatea și reface sesiunile individual. Dacă refacerea eșuează, contactul respectiv rămâne în așteptare și aplicația reîncearcă.
+
+**După o restaurare**, refă asocierile SimpleX și verifică setările de apel. Dacă ai configurat anterior apelurile unui contact, acestea rămân dezactivate până le configurezi din nou. O actualizare obișnuită peste versiunea anterioară păstrează asocierile și setările.
+
+Când Messenger se blochează, închide redarea și încearcă să elimine copiile temporare decriptate audio și video. La pornire curăță și fișierele temporare rămase de la cameră și de la afișarea fotografiilor.
 
 **Dacă vii de la o versiune anterioară 0.66.77**, salvează separat ciornele și copiile SMS și MMS pe care dorești să le păstrezi din vechiul modul. Migrarea elimină definitiv aceste date private din Messenger. Mesajele din aplicația SMS a telefonului rămân intacte.
 
@@ -119,7 +130,7 @@ Camera folosește profilul **HD 720p la maximum 60 FPS**. Messenger adaptează r
 
 [Wi-Fi](docs/webrtc-0.66.68-compact.png) · [Date mobile](docs/webrtc-0.66.68-mobile.png) · [Tabletă](docs/webrtc-0.66.68-tablet.png)
 
-[Verificări și limite](AUDIT-0.66.78.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
+[Verificări și limite](AUDIT-0.66.79.md) · [WebRTC pentru Android](https://github.com/webrtc-sdk/android)
 
 ## Mesaje și setări
 
@@ -425,7 +436,7 @@ Pentru o distribuție proprie configurează semnarea prin variabilele din `andro
 
 ## APK de test
 
-Pachetul 0.66.78 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
+Pachetul 0.66.79 combină codul Flutter compilat local pentru ARM64 și codul Android recompilat cu bibliotecile native și resursele din [APK-ul full original](https://github.com/Nahida4479/Ripplo/releases/download/v0.64.0/Ripplo-v0.64.0.apk). SHA-256 al fișierului de bază este `d54cfbe6e3478b70d287699abc9588c1a5ebe4051c75c3d33a0702d108f3d52f`.
 
 Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainActivity, am compilat modulul Java cu Eclipse ECJ și Dalvik DX folosind clasele Android din Robolectric și am inclus rezultatul în classes6.dex. Am folosit Flutter pentru compilarea kernelului și gen_snapshot pentru bibliotecile libapp.so. Cu Apktool 2.12.1 am adaptat manifestul, resursele și textele native conform modificărilor din surse, am eliminat referința opțională a selectorului foto la GMS și clasele Flutter neutilizate pentru livrarea prin Play. Am eliminat profilurile dexopt ale versiunii originale, în 0.64.4 am comprimat bibliotecile native pentru extragere la instalare și am semnat cu o cheie locală de test. Compilarea obișnuită din surse generează un fișier diferit. APK-ul de test nu este semnat de autorul Ripplo și nu a fost verificat pe un telefon fizic.
 

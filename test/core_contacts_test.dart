@@ -246,11 +246,25 @@ void main() {
       final bare = b.core.myInviteLink().replaceFirst(RegExp(r'\.[A-Za-z0-9_-]{11}$'), '');
       expect(parseLink(bare).token, isNull);
       expect((await a.core.addContactFromLink(bare))!.id, b.id);
-      final web = webLink(a.link, 'ro');
+      final web = a.link.replaceFirst('ripplo://add/', 'https://nahida4479.github.io/Ripplo/add/#');
       expect(web, isNot(contains('/pl/')));
       expect(parseLink(web.replaceFirst('/add/', '/pl/add/')).token, parseLink(web).token);
       expect((await x.core.addContactFromLink(web))!.id, a.id);
       expect(x.contact(a.id)!.verification, 'none');
+    });
+
+    test('the complete Messenger invitation adds the intended unverified contact', () async {
+      final a = await user('Ana'), b = await user('Bob');
+      final link = shareInviteLink(a.link);
+      expect(parseLink(link).token, parseLink(a.link).token);
+      expect(() => parseLink(link.substring(0, link.length - 1)), throwsA(isA<RipploError>()));
+      final added = await b.core.addContactFromLink('Messenger\n$link');
+      expect(added!.id, a.id);
+      expect(added.verification, 'none');
+      await b.core.sendText(a.id, 'Salut, Ana!');
+      await waitFor(() => a.state.msgs(b.id)?.any((m) => m.text == 'Salut, Ana!'));
+      await a.core.sendText(b.id, 'Salut, Bob!');
+      await waitFor(() => b.state.msgs(a.id)?.any((m) => m.text == 'Salut, Bob!'));
     });
 
     test('same name flags a conflict on both contacts', () async {

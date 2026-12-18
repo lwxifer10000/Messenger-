@@ -145,10 +145,10 @@ class _BackupCardState extends State<BackupCard> {
       _restoreError = '';
     });
     try {
+      final restored = widget.onRestored;
       await api.restoreBackup(_restoreCode.text.replaceAll(RegExp(r'\D'), ''));
-      if (!mounted) return;
-      _close();
-      widget.onRestored?.call();
+      if (mounted) _close();
+      restored?.call();
     } catch (e) {
       final code = e is bridge.MeshError
           ? e.code
@@ -170,6 +170,7 @@ class _BackupCardState extends State<BackupCard> {
   }
 
   Widget _restoreButton() => RBtn(
+    icon: LucideIcons.historyClock,
     text: t('restoreFromBackup'),
     kind: RBtnKind.ghost,
     block: true,

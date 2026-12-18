@@ -513,7 +513,11 @@ class ChatViewState extends State<ChatView> {
   }
 
   void _refreshVisibility() {
-    if (widget.lock?.locked == true) _interruptVoice();
+    if (widget.lock?.locked == true) {
+      _interruptVoice();
+      if (_voice != null || audio != null) fire(stopAudio());
+      if (mounted && viewer != null) setState(() => viewer = null);
+    }
     if (mounted && ((chat?.unread ?? 0) > 0 || api.core.documents.current?.peer == id)) setState(() {});
   }
 
@@ -1294,7 +1298,9 @@ class ChatViewState extends State<ChatView> {
     final att = m.att;
     if (was == m.id || att == null || m.unsent || !mounted) return stopped;
     final revision = _audioRevision;
-    bool current() => mounted && revision == _audioRevision && !m.unsent;
+    final epoch = playbackEpoch.value;
+    bool current() => mounted && revision == _audioRevision && !m.unsent &&
+        epoch == playbackEpoch.value && widget.lock?.locked != true;
     setState(() => _voice = m);
     try {
       await stopped;
@@ -1302,7 +1308,7 @@ class ChatViewState extends State<ChatView> {
       final bytes = await api.core.readMedia(att);
       if (!current()) return;
       if (bytes == null) throw const FormatException();
-      final path = await writeMedia(bytes, att.mime);
+      final path = await writeMedia(bytes, att.mime, epoch: epoch);
       if (!current()) {
         await deleteMedia(path);
         return;
@@ -1759,7 +1765,7 @@ class ChatViewState extends State<ChatView> {
             ),
             RIconBtn(
               icon: LucideIcons.search,
-              size: 20,
+              size: 24,
               label: t('search'),
               onTap: () {
                 query = '';
@@ -1773,7 +1779,7 @@ class ChatViewState extends State<ChatView> {
               const SizedBox(width: 8),
               RIconBtn(
                 icon: LucideIcons.phone,
-                size: 22,
+                size: 24,
                 stroke: 2,
                 label: t('callAction'),
                 onTap: st.call == null ? () => fire(call()) : null,
@@ -1788,6 +1794,7 @@ class ChatViewState extends State<ChatView> {
   double _w(String s, TextStyle st) {
     final tp = TextPainter(
       text: TextSpan(text: s, style: st),
+      textScaler: MediaQuery.textScalerOf(context),
       textDirection: TextDirection.ltr,
     )..layout();
     final w = tp.width;

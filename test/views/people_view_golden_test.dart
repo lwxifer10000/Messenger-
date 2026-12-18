@@ -23,7 +23,7 @@ Widget peopleScreen(Scene s) => Stack(
         RTabItem(
           path: 'people',
           icon: LucideIcons.users,
-          label: 'Find\npeople',
+          label: t('people'),
         ),
         RTabItem(
           path: 'settings',

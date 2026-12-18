@@ -236,6 +236,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    playbackEpoch.addListener(_locked);
     unawaited(_open());
   }
 
@@ -290,20 +291,25 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
     if (!_resumeWhenActive) await player.play();
   }
 
+  void _locked() {
+    if (mounted) _failed('err_media_locked');
+  }
+
   Future<void> _open() async {
+    final epoch = playbackEpoch.value;
     _ChatPlayer? opening;
     try {
       final att = widget.attachment;
       final bytes = att.kind == 'file'
           ? await ChatDocuments.read(att)
           : await api.core.readMedia(att);
-      if (!mounted) return;
+      if (!mounted || epoch != playbackEpoch.value) return;
       if (bytes == null) {
         setState(() => _error = 'mediaMissing');
         return;
       }
-      final path = await writeMedia(bytes, widget.mime);
-      if (!mounted) {
+      final path = await writeMedia(bytes, widget.mime, epoch: epoch);
+      if (!mounted || epoch != playbackEpoch.value) {
         await deleteMedia(path);
         return;
       }
@@ -328,7 +334,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
         await _playWhenActive(player);
       }
     } catch (_) {
-      if (mounted && identical(_player, opening)) _failed();
+      if (mounted && epoch == playbackEpoch.value && identical(_player, opening)) _failed();
     }
   }
 
@@ -542,6 +548,7 @@ class _ChatVideoViewerState extends State<ChatVideoViewer>
 
   @override
   void dispose() {
+    playbackEpoch.removeListener(_locked);
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_release());
     super.dispose();

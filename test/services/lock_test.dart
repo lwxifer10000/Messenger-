@@ -33,6 +33,17 @@ void main() {
     );
   });
 
+  tearDown(() => lock.dispose());
+
+  testWidgets('a hidden profile locks even before the next resume', (tester) async {
+    state.settings.appLock = true;
+    lock.away();
+    await tester.pump(const Duration(seconds: 29));
+    expect(lock.locked, isFalse);
+    await tester.pump(const Duration(seconds: 1));
+    expect(lock.locked, isTrue);
+  });
+
   test('unlock success clears lock', () async {
     state.settings.appLock = true;
     lock.back();

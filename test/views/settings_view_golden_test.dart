@@ -41,6 +41,8 @@ Widget settingsScreen(
   Brightness theme,
   ScrollController controller, {
   bridge.MeshBridge? radio,
+  ThemeController? appearance,
+  int? offlinePreview,
 }) => Stack(
   fit: StackFit.expand,
   children: [
@@ -49,7 +51,8 @@ Widget settingsScreen(
       mesh: radio ?? FakeMesh(),
       controller: controller,
       android: radio != null,
-      theme: ThemeController(
+      offlinePreview: offlinePreview,
+      theme: appearance ?? ThemeController(
         mode: theme.name,
         accent: s.accent,
         gradient: s.gradient,

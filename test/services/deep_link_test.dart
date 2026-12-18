@@ -17,11 +17,14 @@ void main() {
     );
     links.start();
     links.handle('https://example.com/x');
-    links.handle('ripplo://add/abc');
+    links.handle('messenger-mesh://add/abc');
     expect(u.confirm, isNull);
     state.ready = true;
     state.needsOnboarding = false;
     return Future<void>.delayed(Duration.zero).then((_) {
+      expect(u.confirm, isNotNull);
+      u.confirm = null;
+      links.handle('ripplo://add/abc');
       expect(u.confirm, isNotNull);
       links.dispose();
     });

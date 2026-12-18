@@ -446,7 +446,7 @@ class RBtn extends StatelessWidget {
     this.text,
     this.child,
     this.icon,
-    this.iconSize = 18,
+    this.iconSize = 20,
     this.iconStroke = 2,
     this.onTap,
     this.kind = RBtnKind.primary,
@@ -716,12 +716,14 @@ class RRow extends StatelessWidget {
     this.onTap,
     this.crossAxis = CrossAxisAlignment.center,
     this.color,
+    this.compact = false,
   });
 
   final List<Widget> children;
   final VoidCallback? onTap;
   final CrossAxisAlignment crossAxis;
   final Color? color;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -730,8 +732,8 @@ class RRow extends StatelessWidget {
     final row = Container(
       width: double.infinity,
       constraints: const BoxConstraints(minHeight: kRowMin),
-      padding: const EdgeInsets.symmetric(
-        horizontal: kRowPadX,
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 8 : kRowPadX,
         vertical: kRowPadY,
       ),
       decoration: BoxDecoration(
@@ -745,7 +747,7 @@ class RRow extends StatelessWidget {
         style: rs(context, RipploText.body, color),
         child: Row(
           crossAxisAlignment: crossAxis,
-          children: gapped(children, kRowGap),
+          children: gapped(children, compact ? 6 : kRowGap),
         ),
       ),
     );
@@ -1235,7 +1237,7 @@ class _RFieldState extends State<RField> {
                     alignment: Alignment.centerLeft,
                     widthFactor: 1,
                     heightFactor: 1,
-                    child: Lucide(LucideIcons.search, size: 18, color: c.text2),
+                    child: Lucide(LucideIcons.search, size: 21, color: c.text2),
                   )
                 : null,
             prefixIconConstraints: const BoxConstraints.tightFor(
@@ -1432,6 +1434,30 @@ class RTabBar extends StatelessWidget {
   Widget _tab(BuildContext context, RipploColors c, RTabItem it) {
     final on = it.path == current;
     final fg = on ? c.actionText : c.text2;
+    final duration = motion(context, kMotion);
+    final maxLabel =
+        MediaQuery.sizeOf(context).width -
+        (kIconSize + 2 * kTabPadX) * items.length -
+        kTabBarGap * (items.length - 1) -
+        2 * kTabBarPad -
+        kTabGap -
+        4;
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: gapped([
+        Lucide(it.icon, size: kIconSize, strokeWidth: kIconStroke, color: fg),
+        if (on && maxLabel > 0)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxLabel),
+            child: Text(
+              it.label,
+              style: rs(context, RipploText.tab, fg),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ], kTabGap),
+    );
     return Pressable(
       radius: kRadiusPill,
       label: it.label,
@@ -1451,23 +1477,13 @@ class RTabBar extends StatelessWidget {
               color: on ? c.accentSoft : c.accentSoft.withValues(alpha: 0),
               borderRadius: BorderRadius.circular(kRadiusPill),
             ),
-            child: AnimatedSize(
-              duration: motion(context, kMotion),
-              curve: kMotionCurve,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: gapped([
-                  Lucide(
-                    it.icon,
-                    size: kIconSize,
-                    strokeWidth: kIconStroke,
-                    color: fg,
+            child: duration == Duration.zero
+                ? content
+                : AnimatedSize(
+                    duration: duration,
+                    curve: kMotionCurve,
+                    child: content,
                   ),
-                  if (on)
-                    Text(it.label, style: rs(context, RipploText.tab, fg)),
-                ], kTabGap),
-              ),
-            ),
           ),
           if (it.alert)
             Positioned(
@@ -1643,7 +1659,7 @@ class RActionHeader extends StatelessWidget implements Margined {
       ),
       RIconBtn(
         icon: LucideIcons.x,
-        size: 19,
+        size: 22,
         label: dismissLabel,
         onTap: dismiss,
         color: context.rc.text2,

@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
+
+import '../data/attachment_file_cache.dart';
 
 import '../core/app_state.dart';
 import '../translations.dart';
@@ -23,6 +27,7 @@ class AppLock extends ChangeNotifier {
   bool _busy = false;
   int _profile = 0;
   int _hiddenAt = 0;
+  Timer? _lockTimer;
   AppLifecycleListener? _lifecycle;
 
   bool get locked => _locked;
@@ -31,6 +36,7 @@ class AppLock extends ChangeNotifier {
   bool get showContent => !state.lockedCall;
 
   void _set({bool? locked, bool? busy}) {
+    if (locked == true && !_locked) js.fire(revokePlayback());
     _locked = locked ?? _locked;
     _busy = busy ?? _busy;
     notifyListeners();
@@ -63,10 +69,17 @@ class AppLock extends ChangeNotifier {
   }
 
   void away() {
-    if (!_locked && !_busy && _hiddenAt == 0) _hiddenAt = _now();
+    if (_locked || _busy || _hiddenAt != 0) return;
+    _hiddenAt = _now();
+    if (state.settings.appLock) {
+      _lockTimer = Timer(const Duration(milliseconds: _away), () {
+        if (_hiddenAt != 0 && state.settings.appLock) _set(locked: true);
+      });
+    }
   }
 
   void back() {
+    _lockTimer?.cancel();
     final elapsed = _now() - _hiddenAt;
     final long = _hiddenAt != 0 && (elapsed < 0 || elapsed >= _away);
     _hiddenAt = 0;
@@ -79,6 +92,7 @@ class AppLock extends ChangeNotifier {
   // Keep the new history covered while loading its own privacy settings.
   // Never reuse a previous profile's delayed biometric result.
   Future<void> restoreProfile(Future<void> Function() reload) async {
+    _lockTimer?.cancel();
     final profile = ++_profile;
     _hiddenAt = 0;
     state.ready = false;
@@ -119,6 +133,7 @@ class AppLock extends ChangeNotifier {
   @override
   void dispose() {
     _profile++;
+    _lockTimer?.cancel();
     _lifecycle?.dispose();
     super.dispose();
   }

@@ -6,7 +6,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
-import '../../crypto/contact_card_codec.dart' show RipploError, webLink;
+import '../../crypto/contact_card_codec.dart'
+    show RipploError, shareInviteLink, ParsedCard, parseLink, formatId;
+import '../../services/app_updater.dart' show projectUrl;
 import '../../translations.dart';
 import '../qr_code_encoder.dart';
 import '../ui_request_state.dart';
@@ -153,11 +155,20 @@ class _AddContactSheetState extends State<AddContactSheet> {
     }
   }
 
-  Future<void> _share() async {
+  Future<void> _share({bool install = false}) async {
     try {
-      final text = '${t('inviteShareText')}\n${webLink(_link, locale.value)}';
-      await SharePlus.instance.share(ShareParams(title: 'Messenger', text: text));
-    } catch (_) {}
+      final text = install
+          ? 'Messenger · Android 12+ ARM64\n$projectUrl/releases'
+          : '${t('inviteShareText')}\n${shareInviteLink(widget.inviteLink?.call() ?? api.myInviteLink())}';
+      final result = await SharePlus.instance.share(
+        ShareParams(title: 'Messenger', text: text),
+      );
+      if (result.status == ShareResultStatus.unavailable && mounted) {
+        toast(t('inviteFailed'));
+      }
+    } catch (_) {
+      if (mounted) toast(t('inviteFailed'));
+    }
   }
 
   Future<void> _paste() async {
@@ -169,72 +180,106 @@ class _AddContactSheetState extends State<AddContactSheet> {
 
   Widget _codeTab(BuildContext context) {
     final c = context.rc;
-    final w = MediaQuery.of(context).size.width * .72;
-    final hint = rs(context, RipploText.rowHint, c.text2);
-    Widget hintText(String s, [double dy = _hintDy]) => ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: kCenterTextMaxWidth),
-      child: _Fit(
-        height: 36.4,
-        dy: dy,
-        child: Text(s, textAlign: TextAlign.center, style: hint),
-      ),
-    );
-    return DefaultTextStyle.merge(
-      textAlign: TextAlign.center,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: gapped(
-          [
-            if (_parts.isNotEmpty)
-              QrView(
-                _parts[_frame],
-                width: w < 280 ? w : 280,
-                padding: 8,
-                radius: 14,
-                semanticLabel: t('myCode'),
-              ),
-            if (_parts.length > 1)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: gapped([
-                  for (var i = 0; i < _parts.length; i++)
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: i == _frame ? c.accent : c.surface2,
-                      ),
-                      child: const SizedBox(width: 8, height: 8),
+    final profile = _state.profile;
+    return Column(
+      children: [
+        RCard(
+          pad: true,
+          children: [
+            Column(
+              children: [
+                Row(
+                  children: [
+                    Avatar(
+                      name: profile?.name,
+                      photo: profile?.avatar,
+                      size: 44,
                     ),
-                ], 6),
-              ),
-            if (_parts.length > 1) hintText(t('codeFramesHint')),
-            _Fit(
-              height: 21,
-              dy: _nameDy,
-              child: Text(
-                _state.profile?.name ?? '',
-                style: rs(
-                  context,
-                  RipploText.body,
-                ).copyWith(fontWeight: FontWeight.w600),
-              ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          RLabel(profile?.name ?? ''),
+                          Text(
+                            profile?.ripploId ?? '',
+                            style: monoStyle(
+                              context,
+                              RipploText.rowHint,
+                              c.text2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (_parts.isNotEmpty)
+                  LayoutBuilder(
+                    builder: (context, box) => QrView(
+                      _parts[_frame],
+                      width: box.maxWidth.clamp(0, 280).toDouble(),
+                      padding: 14,
+                      radius: 16,
+                      semanticLabel: t('myCode'),
+                    ),
+                  ),
+                if (_parts.length > 1) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: gapped([
+                      for (var i = 0; i < _parts.length; i++)
+                        Container(
+                          width: 18,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: i == _frame
+                                ? c.action
+                                : c.text2.withValues(alpha: .28),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                    ], 4),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    t('codeFramesHint'),
+                    textAlign: TextAlign.center,
+                    style: rs(context, RipploText.rowHint, c.text2),
+                  ),
+                ],
+              ],
             ),
-            _Fit(
-              height: 18.2,
-              dy: _monoDy,
-              child: RMono(
-                _state.profile?.ripploId ?? '',
-                style: RipploText.rowHint,
-                color: c.text2,
-              ),
-            ),
-            RBtn(block: true, onTap: _share, child: _up(t('inviteFriend'))),
-            hintText(t('inviteHint'), -1.5),
           ],
-          12,
-          vertical: true,
         ),
-      ),
+        const SizedBox(height: 10),
+        RBtn(
+          block: true,
+          icon: LucideIcons.send,
+          onTap: _share,
+          text: t('inviteFriend'),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          t('inviteHint'),
+          textAlign: TextAlign.center,
+          style: rs(context, RipploText.rowHint, c.text2),
+        ),
+        const SizedBox(height: 10),
+        RCard(
+          children: [
+            REntry(
+              LucideIcons.download,
+              t('inviteInstall'),
+              subtitle: RHint(t('inviteInstallHint')),
+              opens: true,
+              onTap: () => _share(install: true),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -296,9 +341,29 @@ class _AddContactSheetState extends State<AddContactSheet> {
 
   Widget _pasteTab(BuildContext context) {
     final th = Theme.of(context);
+    final raw = _pasted.text.trim();
+    ParsedCard? contact;
+    String? error;
+    if (raw.isNotEmpty) {
+      try {
+        if (raw.length > 16384) throw RipploError('bad_link');
+        final parsed = parseLink(raw);
+        if (parsed.id == _state.profile?.ripploId) {
+          error = t('err_self');
+        } else {
+          contact = parsed;
+        }
+      } on RipploError catch (e) {
+        error = t('err_${e.code}');
+      } catch (_) {
+        error = t('err_bad_link');
+      }
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        RHint(t('invitePasteHint')),
+        const SizedBox(height: 12),
         Theme(
           data: th.copyWith(
             textTheme: th.textTheme.copyWith(
@@ -313,11 +378,29 @@ class _AddContactSheetState extends State<AddContactSheet> {
           ),
         ),
         const SizedBox(height: 12),
+        if (contact != null) ...[
+          RCard(
+            children: [
+              REntry(
+                LucideIcons.shieldQuestion,
+                contact.name,
+                subtitle: RHint(
+                  '${t('notVerified')} · ${formatId(contact.id)}',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (error != null) ...[
+          RHint(error, color: context.rc.warn),
+          const SizedBox(height: 10),
+        ],
         RSheetActions(
           children: [
             RBtn(kind: RBtnKind.ghost, onTap: _paste, child: _up(t('paste'))),
             RBtn(
-              onTap: _pasted.text.trim().isEmpty
+              onTap: contact == null
                   ? null
                   : () => unawaited(_handle(_pasted.text.trim(), 'link')),
               child: _up(t('add')),
@@ -338,7 +421,7 @@ class _AddContactSheetState extends State<AddContactSheet> {
         onDismiss: _close,
         label: title,
         children: [
-          RSheetTitle(title),
+          RActionHeader(title, _close, t('close')),
           if (!_verify)
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
@@ -359,15 +442,6 @@ class _AddContactSheetState extends State<AddContactSheet> {
             _scanTab(context),
           ] else
             _pasteTab(context),
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: RBtn(
-              kind: RBtnKind.ghost,
-              block: true,
-              onTap: _close,
-              child: _up(t('close')),
-            ),
-          ),
         ],
       );
     },
@@ -376,24 +450,6 @@ class _AddContactSheetState extends State<AddContactSheet> {
 
 Widget _up(String text) =>
     Transform.translate(offset: const Offset(0, -.5), child: Text(text));
-
-const _hintDy = -2.0;
-const _nameDy = -2.0;
-const _monoDy = -1.0;
-
-class _Fit extends StatelessWidget {
-  const _Fit({required this.height, required this.dy, required this.child});
-
-  final double height;
-  final double dy;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: height,
-    child: Transform.translate(offset: Offset(0, dy), child: child),
-  );
-}
 
 class _Viewfinder extends CustomPainter {
   _Viewfinder(this.accent);

@@ -55,7 +55,7 @@ extension _Transfers on _Base {
 
   Future<Uint8List> _control(Contact peer, Map<String, Object?> body) async {
     final tag = tagOf(peer);
-    final box = await mesh.signalSeal(hex(tag), utf8(jsonEncode(body)));
+    final box = await _sealFor(peer, utf8(jsonEncode(body)));
     return encodePacket(
       type: PacketType.data,
       dest: tag,

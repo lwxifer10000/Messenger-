@@ -17,26 +17,12 @@ class FracText extends StatelessWidget {
   final double extra;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, c) {
-      final tp = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: c.maxWidth);
-      final lines = tp.computeLineMetrics().length;
-      final lh = style.fontSize! * style.height!;
-      return SizedBox(
-        height: lines * lh + extra,
-        child: OverflowBox(
-          alignment: Alignment.topLeft,
-          maxHeight: double.infinity,
-          child: Transform.translate(
-            offset: Offset(0, dy),
-            child: Text(text, style: style),
-          ),
-        ),
-      );
-    },
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: extra),
+    child: Transform.translate(
+      offset: Offset(0, dy),
+      child: Text(text, style: style),
+    ),
   );
 }
 

@@ -27,7 +27,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Render the permission gate without serializing disk cleanup and the
   // audio library load. Wait for both before allowing any new media writes.
-  final warmup = Future.wait<Object?>([wipeMediaCache(), prepareAudio()]);
+  final warmup = Future.wait<Object?>([wipeMediaCache(coldStart: true), prepareAudio()]);
   final prefs = await Prefs.load();
   final theme = await ThemeController.load(prefs);
   theme.attach();
@@ -95,13 +95,21 @@ Future<void> main() async {
     links.start();
   }
 
-  Future<void> restart() => lock.restoreProfile(() async {
-    ui.reset();
-    router.push('/');
-    await api.core.close();
-    await wipeMediaCache();
-    await api.init();
-  });
+  Future<void> restart() async {
+    await lock.restoreProfile(() async {
+      ui.reset();
+      router.push('/');
+      await api.core.close();
+      await wipeMediaCache();
+      await api.init();
+    });
+    // Do not open a system picker over an old or locked profile.
+    if (!lock.locked && state.ready) {
+      try {
+        await mesh.backupChooseFolder();
+      } catch (_) {}
+    }
+  }
 
   runApp(
     RipploApp(

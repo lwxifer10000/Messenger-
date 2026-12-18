@@ -70,11 +70,15 @@ class SimplexCalls {
     if (!supported) return;
     for (final k in await _core.db.keysByPrefix('kv', _root)) {
       final peer = k.substring(_root.length + 1);
-      if (reset || _core.contactOf(peer) == null) {
+      if (_core.contactOf(peer) == null) {
         await _core.db.del('kv', k);
         continue;
       }
       _options[peer] = null;
+      if (reset) {
+        await _core.db.put('kv', k, {'v': 1, 'mode': 'off'});
+        continue;
+      }
       try {
         final row = await _core.db.get('kv', k);
         if (row is! Map || row['v'] != 1 || row['mode'] == 'off') continue;

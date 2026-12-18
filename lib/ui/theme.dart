@@ -26,23 +26,49 @@ const List<String> kThemeModes = ['system', 'light', 'dark', 'amoled'];
 
 final RegExp _hex6 = RegExp(r'^#[0-9a-fA-F]{6}$');
 
+const kReadingSizes = [100, 110, 125, 140];
+
+// Compose with Android's nonlinear accessibility scaling, including in dialogs.
+class _ReadingScaler extends TextScaler {
+  const _ReadingScaler(this.system, this.percent);
+  final TextScaler system;
+  final int percent;
+  @override
+  double scale(double fontSize) => system.scale(fontSize) * percent / 100;
+  @override
+  double get textScaleFactor => scale(14) / 14;
+}
+
 class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
   ThemeController({
     this.mode = 'system',
     this.accent = '#4f9cf9',
     this.gradient = '',
+    this.textPercent = 100,
   });
 
   String mode;
   String accent;
   String gradient;
+  int textPercent;
+
+  TextScaler readingScaler(TextScaler system) =>
+      textPercent == 100 ? system : _ReadingScaler(system, textPercent);
+
+  void setTextPercent(int value) {
+    if (kReadingSizes.contains(value) && value != textPercent) {
+      _set(() => textPercent = value);
+    }
+  }
 
   static Future<ThemeController> load([Prefs? prefs]) async {
     final p = prefs ?? await Prefs.load();
     final m = p.theme['mode'];
     final a = p.theme['accent'];
     final g = p.theme['gradient'];
+    final size = p.theme['textPercent'];
     return ThemeController(
+      textPercent: size is int && kReadingSizes.contains(size) ? size : 100,
       mode: m is String && kThemeModes.contains(m) ? m : 'system',
       accent: a is String && _hex6.hasMatch(a) ? a.toLowerCase() : '#4f9cf9',
       gradient: g is String && _hex6.hasMatch(g) ? g.toLowerCase() : '',
@@ -82,7 +108,12 @@ class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _set(void Function() f) {
     f();
-    Prefs.saveTheme({'mode': mode, 'accent': accent, 'gradient': gradient});
+    Prefs.saveTheme({
+      'mode': mode,
+      'accent': accent,
+      'gradient': gradient,
+      if (textPercent != 100) 'textPercent': textPercent,
+    });
     notifyListeners();
   }
 }

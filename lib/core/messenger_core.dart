@@ -455,7 +455,7 @@ abstract class _Base {
     return null;
   },(id,node,body)async{
     final c=contactOf(id)!;
-    final envelope=await mesh.signalSeal(hex(tagOf(c)),utf8(jsonEncode(body)));
+    final envelope=await _sealFor(c,utf8(jsonEncode(body)));
     if(_delivery.closed || !identical(contactOf(id),c))return;
     await mesh.sendApp(node,concat([Uint8List.fromList([typingTag]),envelope]));
   }, (id) => _alertOffer(id, 'streamIncoming'),
@@ -968,24 +968,40 @@ abstract class _Base {
       final restored = await db.get('kv', 'needsSessionReset') != null;
       await recoverOutbox(reset: restored);
       // Serialize local recovery with incoming chunks, without waiting for a peer.
+      if (restored) {
+        // Persist individual work before clearing the profile-wide marker.
+        // A crash cannot silently leave a previously active channel enabled.
+        for (final id in state.contacts.keys) {
+          await db.put('kv', 'resetPeer/$id', true);
+        }
+        await rtc._restore(true);
+        await mobile._restore(true);
+        await db.del('kv', 'needsSessionReset');
+      }
+      for (final key in await db.keysByPrefix('kv', 'resetPeer')) {
+        final id = key.substring('resetPeer/'.length);
+        if (contactOf(id) == null) {
+          await db.del('kv', key);
+        } else {
+          _delivery.pendingResets.add(id);
+        }
+      }
+      // Never start discovery, delivery, or relay synchronization before
+      // local sessions are either renewed or blocked for a later retry.
+      final renewed = await _retryRestoredSessions();
       if (!restored) enqueue(_recoverTransfers);
       await start();
-      if (restored) {
-        for (final id in state.contacts.keys.toList()) {
-          final c = contactOf(id);
-          if (c == null) continue;
-          try {
-            await resetSession(c);
-          } catch (_) {}
-        }
-        await db.del('kv', 'needsSessionReset');
+      for (final peer in renewed) {
+        _announceReset(peer);
       }
       // Obsolete per-contact brokers are separate from the SimpleX pairings.
       for (final key in await db.keysByPrefix('relays', '')) {
         await db.del('relays', key);
       }
-      await rtc._restore(restored);
-      await mobile._restore(restored);
+      if (!restored) {
+        await rtc._restore(false);
+        await mobile._restore(false);
+      }
     }
     state.ready = true;
   }
@@ -1073,6 +1089,13 @@ abstract class _Base {
       const Duration(seconds: 60),
       (_) {
         fire(flushPendingLogs());
+        if (_delivery.pendingResets.isNotEmpty) {
+          fire(_retryRestoredSessions().then<void>((contacts) {
+            for (final peer in contacts) {
+              _announceReset(peer);
+            }
+          }));
+        }
         if (state.settings.readReceipts) {
           for (final chat in state.chats) {
             if (chat['pendingReads'] != null) _wakeReads(chat.id);
@@ -1346,7 +1369,7 @@ abstract class _Base {
         fire(persistContact(c));
       }
     }
-    final payload = await mesh.signalSeal(hex(tagOf(c)), utf8(jsonEncode(obj)));
+    final payload = await _sealFor(c, utf8(jsonEncode(obj)));
     return encodePacket(
       type: PacketType.data,
       dest: tagOf(c),
@@ -1514,28 +1537,100 @@ abstract class _Base {
     });
   }
 
+  Future<Uint8List> _sealFor(Contact c, Uint8List body) async {
+    final session = _delivery;
+    final work = session.repairing[c.id];
+    if (work != null || session.pendingResets.contains(c.id)) {
+      if (!await (work ?? _renewSession(c))) throw RipploError('no_session');
+    }
+    if (session.closed || !identical(session, _delivery)) {
+      throw RipploError('no_session');
+    }
+    return mesh.signalSeal(hex(tagOf(c)), body);
+  }
+
+  Future<List<Contact>> _retryRestoredSessions() async {
+    final session = _delivery;
+    final done = <Contact>[];
+    for (final id in session.pendingResets.toList()) {
+      if (session.closed) break;
+      final c = contactOf(id);
+      if (c != null && await _renewSession(c)) done.add(c);
+    }
+    return done;
+  }
+
+  Future<bool> _renewSession(Contact c) {
+    final session = _delivery;
+    final id = c.id;
+    return session.repairing.putIfAbsent(id, () => Future<bool>.microtask(() async {
+      bool current() => !session.closed && identical(session, _delivery) &&
+          identical(contactOf(id), c);
+      try {
+        if (!current() || !truthy(c.ik)) return false;
+        final tag = hex(tagOf(c));
+        final card = truthy(c.card) ? checkCard(unb64(c.card!)) : null;
+        if (card != null && (card.id != id || b64(card.ik) != c.ik)) {
+          return false;
+        }
+        await mesh.signalForget(tag);
+        if (!current()) return false;
+        if (card != null) {
+          final created = await mesh.signalAddContact(card.bundle);
+          if (!current() || created != tag) return false;
+        }
+        // A contact with no invitation card has no usable session after
+        // forget. It must establish one via a fresh authenticated message.
+        if (session.pendingResets.contains(id)) {
+          await db.del('kv', 'resetPeer/$id');
+          session.pendingResets.remove(id);
+        }
+        if (card == null || !current()) return false;
+        lastReset[id] = now();
+        return true;
+      } catch (_) {
+        // The per-contact marker stays on disk. A failure for one contact
+        // must not prevent the rest of the profile from opening.
+        return false;
+      } finally {
+        session.repairing.remove(id);
+      }
+    }));
+  }
+
+  void _announceReset(Contact c) {
+    if (_delivery.closed || !identical(contactOf(c.id), c) ||
+        truthy(c.request) || c.conflict) {
+      return;
+    }
+    final session = _delivery;
+    fire(buildPacket(c, {'t': 'reset'}).then<void>((packet) async {
+      if (!session.closed && identical(contactOf(c.id), c)) await transmit(packet);
+    }));
+  }
+
   Future<bool> resetSession(Contact c) async {
-    if (!truthy(c.card) || now() - (lastReset[c.id] ?? 0) < resetGap) {
+    if (!truthy(c.card) || _delivery.repairing.containsKey(c.id) ||
+        now() - (lastReset[c.id] ?? 0) < resetGap) {
       return false;
     }
     lastReset[c.id] = now();
-    final v = checkCard(unb64(c.card!));
-    try {
-      await mesh.signalForget(hex(tagOf(c)));
-    } catch (_) {}
-    await mesh.signalAddContact(v.bundle);
-    fire(buildPacket(c, {'t': 'reset'}).then((p) => transmit(p)));
+    if (!await _renewSession(c)) return false;
+    _announceReset(c);
     return true;
   }
 
   Future<Map<String, Object?>> restoreBackup(String code) async {
     final r = await mesh.backupRestore(code);
-    final d = await openDb(dbName, await createVault(mesh), mesh, raw: raw);
-    await d.put('kv', 'needsSessionReset', {'at': now()});
-    await d.close();
-    try {
-      await mesh.backupChooseFolder();
-    } catch (_) {}
+    // Android installs the marker atomically with the restored rows.
+    if (!Platform.isAndroid || !mesh.isNative) {
+      final d = await openDb(dbName, await createVault(mesh), mesh, raw: raw);
+      try {
+        await d.put('kv', 'needsSessionReset', {'at': now()});
+      } finally {
+        await d.close();
+      }
+    }
     return r;
   }
 

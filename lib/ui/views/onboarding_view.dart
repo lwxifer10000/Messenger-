@@ -53,8 +53,9 @@ class _OnboardingViewState extends State<OnboardingView> {
       _error = '';
     });
     try {
+      final restored = widget.onRestored;
       await api.restoreBackup(_code.text.replaceAll(RegExp(r'\D'), ''));
-      widget.onRestored?.call();
+      restored?.call();
     } catch (e) {
       final code = e is MeshError
           ? e.code

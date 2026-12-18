@@ -23,7 +23,7 @@ enum ComposerIcon {
 }
 
 class ComposerGlyph extends StatelessWidget {
-  const ComposerGlyph(this.icon, this.color, {super.key, this.size = 24});
+  const ComposerGlyph(this.icon, this.color, {super.key, this.size = 26});
   final ComposerIcon icon;
   final Color color;
   final double size;
@@ -242,7 +242,7 @@ class _ComposerPanelState extends State<ComposerPanel>
                       color: pressed ? c.accentSoft : bg,
                       borderRadius: BorderRadius.circular(sz * .32),
                     ),
-                    child: ComposerGlyph(icon, fg, size: compact ? 22 : 25),
+                    child: ComposerGlyph(icon, fg, size: compact ? 24 : 28),
                   ),
                   SizedBox(height: compact ? 4 : 10),
                   Padding(
@@ -290,7 +290,7 @@ class _ComposerPanelState extends State<ComposerPanel>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Lucide(item.icon, color: c.text, size: 24),
+                  Lucide(item.icon, color: c.text, size: 26),
                   const SizedBox(height: 7),
                   SizedBox(
                     width: 126,

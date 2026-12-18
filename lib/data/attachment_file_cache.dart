@@ -2,7 +2,19 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:path_provider/path_provider.dart';
+
+// Only decrypted player copies. Gallery drafts and source files do not
+// belong to a player and must never be removed when the screen locks.
+final playbackEpoch = ValueNotifier<int>(0);
+final _playbackFiles = <String>{};
+
+Future<void> revokePlayback() async {
+  final paths = _playbackFiles.toList();
+  playbackEpoch.value++;
+  await Future.wait(paths.map(deleteMedia));
+}
 
 Future<Directory> _root() async {
   final base = await getApplicationCacheDirectory();
@@ -15,10 +27,29 @@ Future<Directory> _dir() async {
   return d;
 }
 
-Future<void> wipeMediaCache() async {
+Future<void> wipeMediaCache({bool coldStart = false}) async {
+  await revokePlayback();
   try {
     final d = await _root();
     if (d.existsSync()) await d.delete(recursive: true);
+    if (!coldStart) return;
+    // Leftovers from a killed decoder or camera activity. These folders
+    // are owned by Messenger. Never follow links or touch public files.
+    for (final (name, pattern) in [
+      ('chat-camera', RegExp(r'^Messenger-[0-9]+\.(jpg|mp4)$')),
+      ('chat-photos', RegExp(r'^(in|view)-[0-9]+\.img$')),
+    ]) {
+      final dir = Directory('${d.parent.path}/$name');
+      if (await FileSystemEntity.type(dir.path, followLinks: false) !=
+          FileSystemEntityType.directory) {
+        continue;
+      }
+      await for (final entry in dir.list(followLinks: false)) {
+        if (entry is File && pattern.hasMatch(entry.uri.pathSegments.last)) {
+          await deleteMedia(entry.path);
+        }
+      }
+    }
   } catch (_) {}
 }
 
@@ -48,10 +79,14 @@ String extFor(String mime) =>
 Future<String> newMediaPath([String ext = '']) async =>
     '${(await _dir()).path}/${_random()}$ext';
 
-Future<String> writeMedia(Uint8List bytes, String mime) async {
+Future<String> writeMedia(Uint8List bytes, String mime, {int? epoch}) async {
+  final opened = epoch ?? playbackEpoch.value;
   final path = await newMediaPath(extFor(mime));
+  if (opened != playbackEpoch.value) throw StateError('media_locked');
+  _playbackFiles.add(path);
   try {
     await File(path).writeAsBytes(bytes, flush: true);
+    if (opened != playbackEpoch.value) throw StateError('media_locked');
     return path;
   } catch (_) {
     // The caller has not received the path yet. A failed write or flush
@@ -66,5 +101,6 @@ Future<void> deleteMedia(String? path) async {
   try {
     final f = File(path);
     if (f.existsSync()) await f.delete();
+    _playbackFiles.remove(path);
   } catch (_) {}
 }

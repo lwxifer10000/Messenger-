@@ -39,7 +39,7 @@ class ParsedCard {
 const _maxName = 40;
 const _maxNameBytes = 120;
 const _bundle = 1776;
-const _site = 'https://nahida4479.github.io/Ripplo';
+const messengerInvitePrefix = 'messenger-mesh://add/';
 const findPrefix = 'ripplo-find-v1\u0000';
 const findHashBytes = 8;
 
@@ -49,9 +49,9 @@ final _badChars = RegExp(
 final _trimRe = RegExp(r'^\s+|\s+$');
 final _wsRun = RegExp(r'\s+');
 final _linkRe = RegExp(
-  r'(?:ripplo:\/\/add\/|https:\/\/nahida4479\.github\.io\/Ripplo\/(?:pl\/)?add\/?#)([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{8})(?:\.([A-Za-z0-9_-]{11}))?',
+  r'(?:(?:messenger-mesh|ripplo):\/\/add\/|https:\/\/nahida4479\.github\.io\/Ripplo\/(?:pl\/)?add\/?#)([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{8})(?:\.([A-Za-z0-9_-]{11}))?',
 );
-final _webRe = RegExp(r'^ripplo:\/\/add\/(.+)$');
+final _internalLink = RegExp(r'^ripplo:\/\/add\/(.+)$');
 final _cased = RegExp(r'\p{Cased}', unicode: true);
 final _caseIgnorable = RegExp(r'\p{Case_Ignorable}', unicode: true);
 
@@ -109,15 +109,25 @@ String encodeLink(Uint8List card, [Uint8List? token]) {
   return 'ripplo://add/${b64url(card)}.$sum${token != null && token.isNotEmpty ? '.${b64url(token)}' : ''}';
 }
 
-String webLink(String link, String? lang) {
-  final m = _webRe.firstMatch(link);
-  if (m == null) throw RipploError('bad_link', 'not a Ripplo link');
-  return '$_site/add/#${m[1]}';
+// The contact card and its single-use token stay out of web URLs and previews.
+// Keep the original framing for multipart QR codes and older scanners.
+String shareInviteLink(String link) {
+  final m = _internalLink.firstMatch(link);
+  if (m == null) throw RipploError('bad_link', 'invalid contact link');
+  return '$messengerInvitePrefix${m[1]}';
 }
 
 ParsedCard parseLink(Object? text) {
-  final m = _linkRe.firstMatch('$text'.replaceAll(_wsRun, ''));
+  final compact = '$text'.replaceAll(_wsRun, '');
+  final m = _linkRe.firstMatch(compact);
   if (m == null) throw RipploError('bad_link', 'not a Ripplo link');
+  // A truncated token must not silently turn a single-use invitation into
+  // a bare contact card. Retain the old parser for historical QR frames.
+  if (compact.startsWith(messengerInvitePrefix, m.start) &&
+      m[3] == null &&
+      compact.startsWith('.', m.end)) {
+    throw RipploError('bad_link');
+  }
   Uint8List card;
   try {
     card = unb64url(m[1]!);

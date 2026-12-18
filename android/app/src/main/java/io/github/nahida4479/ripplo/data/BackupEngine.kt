@@ -6,6 +6,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import io.github.nahida4479.ripplo.crypto.SignalFileStore
+import io.github.nahida4479.ripplo.mesh.Shared
+import org.json.JSONObject
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
@@ -87,16 +89,26 @@ internal class BackupEngine(ctx: Context) {
         )
     }
 
+    // A configured contact must not silently revert to direct WebRTC after
+    // a restore. Keep an explicit opt-out instead of copying TURN passwords.
+    private fun portable(store: String, name: String, value: ByteArray, key: ByteArray): ByteArray =
+        if (store == "kv" && name.startsWith("rtcCalls/"))
+            Shared.seal(key, """{"v":1,"mode":"off"}""".toByteArray(), "$store/$name")
+        else value
+
     fun write(out: OutputStream, meta: String, dbKey: ByteArray, s: Secrets, signal: SignalFileStore, rows: NativeStore) {
         BackupFormat.Writer(out, BackupFormat.header(ITERATIONS, s.salt), s.key).use { w ->
             w.record(1, meta.toByteArray(StandardCharsets.UTF_8))
             w.record(2, dbKey)
-            for (name in signal.names()) {
-                val v = signal.get(name) ?: continue
+            val identity = RestorePolicy.identityFields.associateWith { checkNotNull(signal.get(it)) }
+            RestorePolicy.identity(identity)
+            for ((name, v) in identity) {
                 val k = name.toByteArray(StandardCharsets.UTF_8)
                 w.record(3, ByteBuffer.allocate(2 + k.size + v.size).putShort(k.size.toShort()).put(k).put(v).array())
             }
-            rows.forEachRow { store, key, idx, value ->
+            rows.forEachRow { store, key, idx, original ->
+                if (RestorePolicy.omit(store, key)) return@forEachRow
+                val value = portable(store, key, original, dbKey)
                 val a = store.toByteArray(StandardCharsets.UTF_8)
                 val b = key.toByteArray(StandardCharsets.UTF_8)
                 val i = idx?.toByteArray(StandardCharsets.UTF_8)
@@ -129,8 +141,11 @@ internal class BackupEngine(ctx: Context) {
                     rec.type == 3 -> {
                         val b = ByteBuffer.wrap(rec.data)
                         val name = str(b)
-                        if (name.isEmpty()) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
-                        st.signal[name] = take(b, b.remaining())
+                        if (name.isEmpty() || st.signal.containsKey(name))
+                            throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
+                        // v1 archives may contain obsolete session and trust files.
+                        if (name in RestorePolicy.identityFields) st.signal[name] = take(b, b.remaining())
+                        rec.data.fill(0)
                     }
                     rec.type == 4 -> {
                         val b = ByteBuffer.wrap(rec.data)
@@ -139,22 +154,49 @@ internal class BackupEngine(ctx: Context) {
                         if (b.remaining() < 2) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
                         val il = b.short.toInt() and 0xffff
                         val idx = if (il == 0xFFFF) null else String(take(b, il), StandardCharsets.UTF_8)
-                        st.rows.put(store, k, idx, take(b, b.remaining()))
+                        if (RestorePolicy.omit(store, k)) continue
+                        val dbKey = st.dbKey ?: throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
+                        if (st.rows.has(store, k)) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
+                        st.rows.put(store, k, idx, portable(store, k, take(b, b.remaining()), dbKey))
                     }
                     else -> throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
                 }
             }
-            if (st.meta == null || st.dbKey == null) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
+            val dbKey = st.dbKey ?: throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
+            try {
+                val id = RestorePolicy.identity(st.signal)
+                val meta = JSONObject(requireNotNull(st.meta))
+                if (meta.has("ripploId")) require(meta.getString("ripploId") == id)
+                val blob = Base64.decode(requireNotNull(st.rows.get("kv", "profile")), Base64.NO_WRAP)
+                val profile = JSONObject(String(Shared.open(dbKey, blob, "kv/profile"), Charsets.UTF_8))
+                require(profile.getString("name").isNotBlank())
+                st.rows.get("kv", "settings")?.let {
+                    JSONObject(String(Shared.open(dbKey, Base64.decode(it, Base64.NO_WRAP), "kv/settings"), Charsets.UTF_8))
+                }
+            } catch (_: Exception) {
+                throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
+            }
+            // Commit the reset instruction WITH the history, even if the Dart
+            // process dies before receiving the restore callback.
+            val marker = RestorePolicy.RESET
+            st.rows.put("kv", marker, null, Shared.seal(dbKey, "{}".toByteArray(), "kv/$marker"))
             st.rows.writableDatabase.setTransactionSuccessful()
             st.rows.writableDatabase.endTransaction()
             return st
         } catch (e: Exception) {
+            runCatching { if (st.rows.writableDatabase.inTransaction()) st.rows.writableDatabase.endTransaction() }
             discard(st)
             throw e
+        } finally {
+            key.fill(0)
         }
     }
 
     fun discard(st: Staged) {
+        st.dbKey?.fill(0)
+        st.signal.values.forEach { it.fill(0) }
+        st.signal.clear()
+        st.digits = null
         try {
             st.rows.close()
         } catch (ignored: RuntimeException) {

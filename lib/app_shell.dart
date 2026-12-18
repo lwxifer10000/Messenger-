@@ -108,7 +108,12 @@ class _RipploAppState extends State<RipploApp> {
           ),
           child: Material(
             color: theme.colors.bg,
-            child: _Shell(app: widget, navigator: navigator),
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: theme.readingScaler(MediaQuery.textScalerOf(context)),
+              ),
+              child: _Shell(app: widget, navigator: navigator),
+            ),
           ),
         ),
       ),

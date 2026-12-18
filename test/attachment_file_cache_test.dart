@@ -45,6 +45,31 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
     cache.deleteSync(recursive: true);
   });
+  test('locking purges player copies and refuses late writes without deleting drafts', () async {
+    final draft = await File(await newMediaPath('.mp4')).create();
+    final data = Uint8List.fromList([1, 2]);
+    final epoch = playbackEpoch.value;
+    final video = File(await writeMedia(data, 'video/mp4'));
+    final voice = File(await writeMedia(data, 'audio/mp4'));
+    await revokePlayback();
+    expect(await video.exists(), isFalse);
+    expect(await voice.exists(), isFalse);
+    await expectLater(writeMedia(data, 'audio/mp4', epoch: epoch), throwsStateError);
+    expect(await draft.exists(), isTrue);
+    expect(draft.parent.listSync(), hasLength(1));
+  });
+
+  test('cold start cleans only owned camera and photo cache entries', () async {
+    Future<File> file(String path) => File('${cache.path}/$path').create(recursive: true);
+    final one = await file('chat-camera/Messenger-123.jpg');
+    final two = await file('chat-photos/view-356.img');
+    final private = await file('chat-camera/keep.jpg');
+    await wipeMediaCache(coldStart: true);
+    expect(await one.exists(), isFalse);
+    expect(await two.exists(), isFalse);
+    expect(await private.exists(), isTrue);
+  });
+
   for (final mime in ['video/mp4', 'audio/mp4']) {
     test(
       'an interrupted $mime write removes only its own partial file',
