@@ -346,10 +346,24 @@ mixin _Msgs on _Base {
     return _queueText(chatId,text,re);
   }
 
-  Future<Msg> _queueText(String chatId,String text,Map<String,Object?>? re,{int? reaction}) async {
-    final o = newOutgoing(chatId, {'text': text, 're': ?re, 'reaction':?reaction});
+  Future<Msg> _queueText(
+    String chatId,
+    String text,
+    Map<String, Object?>? re, {
+    int? reaction,
+  }) async {
+    final session = _delivery;
+    final o = newOutgoing(chatId, {
+      'text': text,
+      're': ?re,
+      'reaction': ?reaction,
+    });
     await _commitOutgoing(o.m, meshPixels(text) == null ? text : t('meshPhoto'));
-    if (o.m.unsent) return o.m;
+    if (o.m.unsent || session.closed) return o.m;
+    if (reaction != null && reaction > 1) {
+      await _compactPendingReactions([o.m]);
+      if (o.m.unsent || session.closed) return o.m;
+    }
     fire(_track(o.m, fanout(o.m, textBody(o.m, groupOf(chatId)), o.recips)));
     return o.m;
   }

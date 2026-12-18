@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/ui/components/animated_symbol.dart';
 import 'package:ripplo/ui/components/outbox_sheet.dart';
 import 'package:ripplo/ui/views/chat_list_view.dart';
 import 'support/pump_screen.dart';
@@ -38,6 +39,29 @@ void main() {
       s.outbox[m.id] = m;
     }
   });
+
+  testWidgets(
+    'pending reactions use the picker animation but ordinary emoji stay text',
+    (tester) async {
+      s.outbox['item0']!
+        ..text = '😂'
+        ..['reaction'] = 1;
+      s.outbox['item1']!.text = '😂';
+      await pumpScreen(
+        tester,
+        OutboxSheet(state: s, time: (_) => '14:25'),
+        theme: Brightness.dark,
+      );
+      final motion = tester.widget<EmojiMotion>(find.byType(EmojiMotion));
+      expect(motion.picker, isTrue);
+      expect(motion.symbol, '😂');
+      expect(find.text('Reacție'), findsOneWidget);
+      expect(find.text('😂'), findsOneWidget);
+      locale.value = 'en';
+      await tester.pumpAndSettle();
+      expect(find.text('Reaction'), findsOneWidget);
+    },
+  );
 
   testWidgets('pending removal has a label while a literal cross stays text', (
     tester,

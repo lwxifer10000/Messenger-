@@ -2,9 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
-import '../../core/reactions.dart' show clearReaction;
+import '../../core/reactions.dart' show clearReaction, isPaletteEmoji;
 import '../../translations.dart';
 import '../shared_widgets.dart';
+import 'animated_symbol.dart' show reactionIcon;
 import 'location_sheet.dart' show ChatPoint;
 
 class OutboxSheet extends StatefulWidget {
@@ -54,6 +55,8 @@ class _OutboxSheetState extends State<OutboxSheet> {
   };
 
   Widget item(BuildContext context, Msg m, Chat? chat) {
+    final symbol = m.text;
+    final reaction = m['reaction'] is int && isPaletteEmoji(symbol);
     final paused = m.retryPaused;
     final status = m.waiting && paused
         ? t('outPaused')
@@ -80,7 +83,15 @@ class _OutboxSheetState extends State<OutboxSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   RListName(chat?.name ?? t('chats')),
-                  RListPrev(children: [Text(preview(m))]),
+                  RListPrev(
+                    children: [
+                      if (reaction) ...[
+                        reactionIcon(symbol!, 24),
+                        Text(t('outReaction')),
+                      ] else
+                        Text(preview(m)),
+                    ],
+                  ),
                 ],
               ),
             ),

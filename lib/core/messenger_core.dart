@@ -1014,6 +1014,45 @@ abstract class _Base {
     state.ready = true;
   }
 
+  // Compare only durable reactions. A later tap may still be writing to the
+  // vault and must not cancel the user's previous choice if that write fails.
+  Future<void> _compactPendingReactions(Iterable<Msg> committed) async {
+    (String, String)? key(Msg m) {
+      if (m['reaction'] is! int || m.from != 'me' || m.unsent || m.att != null) {
+        return null;
+      }
+      final target = m.re?['mid'];
+      return target is String && target.isNotEmpty ? (m.chatId, target) : null;
+    }
+
+    final latest = <(String, String), int>{};
+    for (final m in committed) {
+      final k = key(m);
+      if (k == null) continue;
+      final seq = m['reaction'] as int;
+      if (seq > (latest[k] ?? 0)) latest[k] = seq;
+    }
+    if (latest.isEmpty) return;
+
+    // Invalidate all in-flight retries before awaiting any deletion. Group
+    // replacements (including withdrawals) have their own full recipient list.
+    final obsolete = <String, Set<String>>{};
+    for (final m in state.outbox.values) {
+      final seq = latest[key(m)];
+      if (seq == null || (m['reaction'] as int) >= seq) continue;
+      m.unsent = true;
+      (obsolete[m.chatId] ??= {}).add(m.id);
+    }
+    for (final entry in obsolete.entries) {
+      for (final id in entry.value) {
+        state.outbox.remove(id);
+      }
+      state.msgs(entry.key)?.removeWhere((m) => entry.value.contains(m.id));
+    }
+    // delMsg is ordered after any outstanding writes for the same id.
+    await Future.wait(obsolete.values.expand((ids) => ids).map(db.delMsg));
+  }
+
   // Recover before neighbor callbacks, without loading every chat or blob.
   // Never send messages automatically from a restored backup.
   Future<void> recoverOutbox({bool reset = false}) async {
@@ -1034,6 +1073,9 @@ abstract class _Base {
       state.msgs(id)!.add(m);
       state.outbox[m.id] = m;
     }
+    // Covers upgrades and interruption between storing a replacement and
+    // dropping the previous pending choice. Restored backups stay manual.
+    await _compactPendingReactions(state.outbox.values);
     for (final path in await db.keysByPrefix('transfers', 'send')) {
       if (!state.outbox.containsKey(path.substring(5))) {
         await db.del('transfers', path);

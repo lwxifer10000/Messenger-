@@ -105,13 +105,6 @@ extension _MessageActions on ChatViewState {
     ),
   );
 
-  // Scale the same animated artwork as the composer. The outer button
-  // owns the gesture, including deselecting a previous reaction.
-  Widget _reactionIcon(String symbol, double size) => SizedBox.square(
-    dimension: size,
-    child: FittedBox(child: EmojiMotion(symbol, picker: true)),
-  );
-
   Widget _reactionBar(Msg m, Map<String, Msg> items, RipploColors c) {
     final counts = <String, int>{};
     for (final entry in items.values) {
@@ -151,7 +144,7 @@ extension _MessageActions on ChatViewState {
                         key: ValueKey(e.key),
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _reactionIcon(e.key, 24),
+                          reactionIcon(e.key, 24),
                           if (e.value > 1)
                             Text(
                               '${e.value}',
@@ -536,7 +529,7 @@ extension _MessageActions on ChatViewState {
                                                 color: c.text2,
                                               ),
                                             )
-                                          : _reactionIcon(symbol, 38),
+                                          : reactionIcon(symbol, 38),
                                     ),
                                   ),
                                 ),
@@ -691,7 +684,7 @@ extension _MessageActions on ChatViewState {
                 for (final v in groups)
                   RRow(
                     children: [
-                      _reactionIcon(v.text!, 32),
+                      reactionIcon(v.text!, 32),
                       Expanded(child: RLabel(authorOf(v))),
                     ],
                   ),

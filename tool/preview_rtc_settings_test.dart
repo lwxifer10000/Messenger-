@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/services.dart'
     show FontLoader, ByteData, MethodChannel, StandardMethodCodec, MethodCall;
 import 'package:ripplo/core/app_state.dart' show Msg;
+import 'package:ripplo/ui/components/outbox_sheet.dart';
 import 'package:ripplo/ui/components/portraits.dart';
 import 'package:ripplo/ui/components/radar.dart';
 import 'package:ripplo/ui/components/location_sensors.dart';
@@ -85,6 +86,7 @@ void main() {
     'symbols',
     'groupEmoji',
     'groupReactions',
+    'pendingReactions',
     'emojiMenu',
     'reactionMenu',
     'lock',
@@ -125,6 +127,7 @@ void main() {
         'gpsLost' ||
         'compass' ||
         'tiktok' ||
+        'pendingReactions' ||
         'chatMenu' => 'chats-list',
         'characters' => 'settings-top',
         'symbols' || 'emojiMenu' || 'reactionMenu' => 'chat-messages',
@@ -148,6 +151,31 @@ void main() {
       if (page == 'chatMenu') {
         state.chats.first['pinned'] = true;
         state.chats[1].unread = 0;
+      }
+      if (page == 'pendingReactions') {
+        state.chats[0]
+          ..name = 'Mara'
+          ..lastText = 'Ne vedem curând!';
+        state.chats[1]
+          ..name = 'Drumeții'
+          ..lastText = 'Ne întâlnim în piața centrală.';
+        for (final (i, symbol) in ['😂', '✖️'].indexed) {
+          final m = Msg(
+            state.map({
+              'id': 'queued-$i',
+              'chatId': state.chats[i].id,
+              'from': 'me',
+              'text': symbol,
+              'reaction': 2,
+              're': {'mid': 'original-$i'},
+              'status': 'out_of_range',
+              'total': 1,
+              'delivered': 0,
+              'ts': i,
+            }),
+          );
+          state.outbox[m.id] = m;
+        }
       }
       final bluetooth = page.startsWith('bluetooth');
       if (page == 'symbols' || page == 'emojiMenu' || page == 'reactionMenu') {
@@ -303,6 +331,13 @@ void main() {
           children: [
             chatsScreen(sc),
             ShareSheet(state: state),
+          ],
+        ),
+        'pendingReactions' => Stack(
+          fit: StackFit.expand,
+          children: [
+            chatsScreen(sc),
+            OutboxSheet(state: state, time: (i) => i == 0 ? '10:24' : '10:25'),
           ],
         ),
         'chatMenu' => chatsScreen(sc),
@@ -583,7 +618,7 @@ void main() {
         );
         Directory('docs').createSync(recursive: true);
         File(
-          'docs/messenger-0.66.88-$page.png',
+          'docs/messenger-0.66.89-$page.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

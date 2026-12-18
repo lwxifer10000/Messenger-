@@ -1107,6 +1107,49 @@ void main() {
     });
   }
 
+  test('SMP retries only the final reaction after a failed upload', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    final target = a.state.msgs(b.id)!.lastWhere((m) => m.from == b.id).id;
+    x.reject = true;
+    final old = await a.core.react(b.id, target, '👍');
+    await waitFor(() => old.waiting);
+    final last = await a.core.react(b.id, target, '😂');
+    await waitFor(() => last.waiting);
+    expect(y.frames, isEmpty);
+    expect((await a.core.db.pendingMessages()).single['id'], last.id);
+    x.reject = false;
+    await waitFor(() => last.status == 'delivered', 15000);
+    expect(last['deliveryRoute'], 'smp');
+    expect(y.frames, hasLength(1));
+    expect(
+      b.state.msgs(a.id)!.singleWhere((m) => m['reaction'] != null).text,
+      '😂',
+    );
+    expect(await a.core.db.hasMsg(old.id), isFalse);
+    expect(await a.core.db.pendingMessages(), isEmpty);
+  });
+
+  test('SMP withdrawal supersedes the reaction awaiting its receipt', () async {
+    final x = Mailbox(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    final target = a.state.msgs(b.id)!.lastWhere((m) => m.from == b.id).id;
+    y.hold = true;
+    final old = await a.core.react(b.id, target, '👍');
+    await waitFor(() => y.submissions.containsValue('sndSent'));
+    expect(await a.core.db.isQueued(old.id), isTrue);
+    y.hold = false;
+    final last = await a.core.react(b.id, target, '✖️');
+    await waitFor(() => last.status == 'delivered');
+    expect(last['deliveryRoute'], 'smp');
+    expect(
+      b.state.msgs(a.id)!.where((m) => m['reaction'] != null).map((m) => m.text),
+      ['👍', '✖️'],
+    );
+    expect(await a.core.db.hasMsg(old.id), isFalse);
+    expect(await a.core.db.pendingMessages(), isEmpty);
+  });
+
   test(
     'SimpleX submission without a receipt keeps a single queued copy',
     () async {

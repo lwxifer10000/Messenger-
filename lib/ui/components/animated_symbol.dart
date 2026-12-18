@@ -1,6 +1,13 @@
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
+/// Use the same artwork and short animation in every reaction preview.
+/// The enclosing row or button owns the tap, including deselection.
+Widget reactionIcon(String symbol, double size) => SizedBox.square(
+  dimension: size,
+  child: FittedBox(child: EmojiMotion(symbol, picker: true)),
+);
+
 /// The message remains Unicode. Tickers stop after a short performance and
 /// a tap replays it without a network request or an attachment.
 class EmojiMotion extends StatefulWidget {
