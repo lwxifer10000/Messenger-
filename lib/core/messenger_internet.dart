@@ -38,7 +38,15 @@ extension _Internet on _Base {
           (!mesh.devCrypto && payload[0] != 1)) {
         return;
       }
-      final r = await mesh.signalOpen(payload);
+      final Opened r;
+      try {
+        r = await mesh.signalOpen(payload);
+      } catch (error) {
+        // A replay, wrong identity or unreadable packet cannot authorize a reset.
+        mobile._openErrors++;
+        diagLog('simplex open rejected ${error.runtimeType}');
+        return;
+      }
       // Signal has consumed this message key. A socket change must not
       // discard the opened packet. Recheck consent, identity and lifecycle
       // separately from the transient network state before local commit.
@@ -123,10 +131,34 @@ extension _Internet on _Base {
       }
       if (body['t'] == 'smpReceiptCheck') {
         final mid = body['id'] as String;
+        final challenge = body['challenge'];
         if (await _hasSavedText(id, mid) && enabled()) {
           await mobile._ack(id, mid, lane);
           accepted = true;
+        } else if (challenge is String &&
+            RegExp(r'^[0-9a-f]{32}$').hasMatch(challenge) &&
+            enabled() &&
+            !mobile._pendingInbox.containsKey((id, mid)) &&
+            !unsent.contains('$id.$mid') &&
+            !await db.hasMsg('$id.$mid')) {
+          fire(
+            mobile._post(
+              id,
+              {'t': 'smpMissingV1', 'id': mid, 'challenge': challenge},
+              lane: lane,
+              needed: enabled,
+            ),
+          );
         }
+        return;
+      }
+      if (body['t'] == 'smpMissingV1') {
+        mobile._repairMissing(
+          id,
+          body['id'] as String,
+          body['challenge'],
+          lane,
+        );
         return;
       }
       if (body['t'] == 'smpReceipt') {
@@ -158,26 +190,62 @@ extension _Internet on _Base {
           meshPixels(text) != null) {
         return;
       }
-      await processOpened(r, false);
-      await db.waitForMessage(local);
-      final saved = await db.get('messages', local);
-      accepted =
-          !session.closed &&
-          mobile._known(id) &&
-          saved is Map &&
-          saved['status'] == 'received' &&
-          saved['chatId'] == chat &&
-          saved['from'] == id &&
-          saved['text'] == text &&
-          saved['reaction'] == body['reaction'] &&
-          (body['reaction'] == null ||
-              (body['re'] is Map &&
-                  saved['re'] is Map &&
-                  saved['re']['id'] == body['re']['id'] &&
-                  saved['re']['who'] == body['re']['who']));
-      if (accepted) await mobile._ack(id, body['id'] as String, lane);
+      // Signal has already consumed this message key. Keep the authenticated
+      // opened envelope in the encrypted vault until the message is committed.
+      // smpFallback/ is device-only and omitted by Android RestorePolicy.
+      final mid = body['id'] as String;
+      final key = mobile._inboxKey(id, mid);
+      try {
+        await db.put('kv', key, {'ik': b64(r.ik), 'data': b64(r.plaintext)});
+        if (session.closed ||
+            !mobile._known(id) ||
+            !identical(contactOf(id), peer)) {
+          return;
+        }
+        accepted = await _commitInbox(id, r, body, chat, lane);
+        await db.del('kv', key);
+        mobile._pendingInbox.remove((id, mid));
+      } catch (error) {
+        mobile._storageErrors++;
+        if (!session.closed && mobile._known(id)) mobile._stageRetry(id, mid);
+        diagLog('simplex local save failed ${error.runtimeType}');
+      }
     });
     await queue;
+    return accepted;
+  }
+
+  Future<bool> _commitInbox(
+    String id,
+    Opened r,
+    Map body,
+    String chat,
+    int? lane,
+  ) async {
+    final session = _delivery;
+    final local = '$id.${body['id']}';
+    final text = body['text'];
+    await processOpened(r, false);
+    await db.waitForMessage(local);
+    final saved = await db.get('messages', local);
+    final accepted =
+        !session.closed &&
+        mobile._known(id) &&
+        saved is Map &&
+        saved['status'] == 'received' &&
+        saved['chatId'] == chat &&
+        saved['from'] == id &&
+        saved['text'] == text &&
+        saved['reaction'] == body['reaction'] &&
+        (body['reaction'] == null ||
+            (body['re'] is Map &&
+                saved['re'] is Map &&
+                saved['re']['id'] == body['re']['id'] &&
+                saved['re']['who'] == body['re']['who']));
+    if (accepted) {
+      mobile._lastSaved = now();
+      await mobile._ack(id, body['id'] as String, lane);
+    }
     return accepted;
   }
 }

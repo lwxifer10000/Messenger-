@@ -67,6 +67,8 @@ class Mailbox implements SimplexChat {
   int rejectConfirmations = 0;
   int confirmationAttempts = 0;
   bool stalled = false, reject = false, hold = false, slow = false;
+  @override
+  Future<bool?> subscription(int id, int connection) async => null;
   int reconnects = 0;
   int stopDelay = 0;
   @override
@@ -1747,6 +1749,8 @@ void main() {
         await waitFor(
           () => a.state.neighbors.isEmpty && b.state.neighbors.isEmpty,
         );
+        final remote = (await two.contacts()).first;
+        expect(await two.subscription(remote.id, remote.connection), isTrue);
         final delays = <int>[];
         for (var i = 0; i < 20; i++) {
           final start = Stopwatch()..start();

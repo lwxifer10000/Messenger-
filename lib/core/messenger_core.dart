@@ -100,6 +100,7 @@ const defaultTiming = <String, int>{
   'smpRebindGap': 5000,
   'smpBackground': 2000,
   'smpReview': 15000,
+  'smpHealth': 15000,
   'smpHandoff': 5000,
   'smpReceiptCheck': 4000,
   'smpRetry': 120000,

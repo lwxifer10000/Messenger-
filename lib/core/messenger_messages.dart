@@ -47,6 +47,7 @@ class _DeliveryQueue {
   final sending = <String, Future<void>>{};
   final checks = <String, _TransferCheck>{};
   final saved = <(String, String), Completer<bool>>{};
+  int localChecks = 0, savedReceipts = 0;
   final rosters = <(String, String), Future<bool>>{};
   final expiry = <String, Timer>{};
   final declines = <String, Timer>{};
@@ -1192,6 +1193,11 @@ mixin _Msgs on _Base {
           .take(owner.unread)
           .length;
       if (newer < owner.unread) owner.unread = owner.unread - 1;
+    }
+    // A user-deleted incoming row must not be requested again as missing.
+    if (m?.status == 'received' && unsent.add(localId)) {
+      if (unsent.length > maxUnsent) unsent.remove(unsent.first);
+      await db.put('kv', 'unsent', unsent.toList());
     }
     if (m != null) m['unsent'] = true;
     if (i >= 0) list!.removeAt(i);

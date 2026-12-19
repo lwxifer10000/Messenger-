@@ -59,6 +59,7 @@ extension _SavedDelivery on _Base {
         !(msg.undelivered?.contains(peer) ?? false)) {
       return;
     }
+    _delivery.savedReceipts++;
     msg.undelivered = msg.undelivered!.where((x) => x != peer).toList();
     msg.delivered = msg.total - msg.undelivered!.length;
     if (msg.undelivered!.isEmpty) {
@@ -74,13 +75,63 @@ extension _SavedDelivery on _Base {
   Future<void> _confirmSaved(Contact peer, String key) async {
     final session = _delivery;
     if (session.closed || !consented(peer) || peer.conflict) return;
-    final via = fromLora ? 'radio' : null;
+    final local = fromLora ? null : _localLink(peer.id);
+    final via = fromLora ? 'radio' : local?.node;
     final packet = await buildPacket(peer, {'t': 'savedV1', 'key': key}, true);
     if (!session.closed &&
         identical(contactOf(peer.id), peer) &&
         consented(peer) &&
         !peer.conflict) {
-      await transmit(packet, null, via);
+      final result = await transmit(packet, null, via);
+      // A stale local first hop is not a storage failure. Build a fresh
+      // Signal packet on a new direct route, never replay a consumed key.
+      if (!result.ok &&
+          local != null &&
+          !session.closed &&
+          identical(contactOf(peer.id), peer) &&
+          consented(peer) &&
+          !peer.conflict &&
+          !internet.radioOnly) {
+        final next = _localLink(peer.id);
+        if (next == null) return;
+        final retry = await buildPacket(peer, {
+          't': 'savedV1',
+          'key': key,
+        }, true);
+        if (!session.closed &&
+            identical(contactOf(peer.id), peer) &&
+            consented(peer) &&
+            !peer.conflict &&
+            _localLink(peer.id)?.node == next.node) {
+          await transmit(retry, tm('localAck'), next.node);
+        }
+      }
+    }
+  }
+
+  // Query only an outstanding local delivery. An ACK to this request never
+  // resolves the waiter. The original, authenticated savedV1 reply does.
+  Future<void> _askSaved(Contact peer, String key, Completer<bool> done) async {
+    final session = _delivery;
+    final hop = _localLink(peer.id);
+    if (hop == null || !key.startsWith('m/')) return;
+    bool valid() =>
+        !session.closed &&
+        !done.isCompleted &&
+        identical(session.saved[(peer.id, key)], done) &&
+        identical(contactOf(peer.id), peer) &&
+        consented(peer) &&
+        !peer.conflict &&
+        _localLink(peer.id)?.node == hop.node &&
+        state.outbox[key.substring(2)]?.undelivered?.contains(peer.id) == true;
+    if (!valid()) return;
+    final packet = await buildPacket(peer, {
+      't': 'savedCheckV1',
+      'id': key.substring(2),
+    }, true);
+    if (valid()) {
+      session.localChecks++;
+      await transmit(packet, tm('localAck'), hop.node);
     }
   }
 
@@ -101,7 +152,25 @@ extension _SavedDelivery on _Base {
         final result = await send();
         if (q.closed || !active()) return txFail;
         if (!result.ok) return result;
-        final timeout = retry && attempt == 0 ? 400 : min(8000, tm('ack'));
+        final local = key.startsWith('m/') && _localLink(peer.id) != null;
+        if (local && attempt == 0) {
+          // Bluetooth can acknowledge a packet before the reverse channel
+          // is writable. Request proof before retrying the whole message.
+          for (final delay in [400, 950]) {
+            if (await done.future.timeout(
+              Duration(milliseconds: delay),
+              onTimeout: () => false,
+            )) {
+              return result;
+            }
+            if (q.closed || !active()) return txFail;
+            if (_localLink(peer.id) == null) break;
+            fire(_askSaved(peer, key, done));
+          }
+        }
+        final timeout = retry && attempt == 0 && !local
+            ? 400
+            : min(8000, tm('ack'));
         if (await done.future.timeout(
           Duration(milliseconds: timeout),
           onTimeout: () => false,

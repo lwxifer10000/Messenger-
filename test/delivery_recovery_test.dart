@@ -1,0 +1,320 @@
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'dart:convert';
+import 'package:ripplo/mesh/mesh_packet.dart';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/data/app_database.dart';
+import 'package:ripplo/simplex/chat.dart';
+import 'core_msgs_test.dart' hide main;
+import 'internet_routes_test.dart' show StableMesh;
+import 'simplex_test.dart' hide main;
+
+class _Storage extends MemoryRawStore {
+  final failures = <String>[];
+  bool block = false;
+  @override
+  Future<void> put(
+    String store,
+    String key,
+    Uint8List value, {
+    String? idx,
+  }) async {
+    if (store == 'messages' && block) {
+      failures.add(key);
+      throw StateError('disk unavailable');
+    }
+    await super.put(store, key, value, idx: idx);
+  }
+}
+
+class _Route extends DualMailbox {
+  bool subscribed = true;
+  bool broken = false;
+  int checks = 0;
+  bool restore = true;
+  final waiting = <String>[];
+  @override
+  Future<bool?> subscription(int id, int conn) async {
+    checks++;
+    return subscribed;
+  }
+
+  @override
+  Future<void> reconnect() async {
+    await super.reconnect();
+    if (restore) {
+      subscribed = true;
+      frames.addAll(waiting);
+      waiting.clear();
+    }
+  }
+
+  @override
+  Future<({int cursor, List<String> frames})> packets(int id, int after) async {
+    if (id == 3 && broken) throw const SxException('sxRequestFailed');
+    return super.packets(id, after);
+  }
+
+  @override
+  Future<int> send(int id, String text) async {
+    if (id == 3 && !(other as _Route).subscribed) {
+      (other as _Route).waiting.add(text);
+      final item = submissions.length + 1;
+      submissions[item] = 'sndSent';
+      return item;
+    }
+    return super.send(id, text);
+  }
+}
+
+void main() {
+  late _Route x, y;
+  late User a, b;
+  late _Storage disk;
+  late List<Notice> alerts;
+  Future<void> setup({bool spare = false}) async {
+    nodes.clear();
+    x = _Route();
+    y = _Route();
+    x.other = y;
+    y.other = x;
+    disk = _Storage();
+    alerts = [];
+    a = await phone('A', x);
+    final mesh = StableMesh();
+    final engine = Core(
+      mesh: mesh,
+      raw: disk,
+      timing: {
+        ...timing,
+        'smpPoll': 70,
+        'smpReview': 200,
+        'smpReceiptCheck': 200,
+        'smpHealth': 160,
+        'smpRebindGap': 150,
+      },
+      mobileFactory: () async => y,
+      notifier: alerts.add,
+    );
+    await engine.init();
+    addTearDown(engine.close);
+    await engine.createProfile('B');
+    b = User(
+      mesh,
+      engine,
+      engine.state.profile!.ripploId,
+      engine.myInviteLink(),
+    );
+    path(b, 'wifi', 1);
+    await a.core.addContactFromLink(b.link);
+    await unlock(a, b);
+    alerts.clear();
+    a.mesh.offline = b.mesh.offline = true;
+    a.core.timing['smpReceiptCheck'] = 200;
+    a.core.timing['smpRetry'] = 120000;
+    x.linked = y.linked = true;
+    for (final (u, peer) in [(a, b), (b, a)]) {
+      final key = 'smpFallback/${u.id}/${peer.id}';
+      await u.core.db.put('kv', key, {'conn': 1});
+      if (spare) {
+        await u.core.db.put('kv', '$key/spares', {'other.local': 2});
+        await u.core.db.put('kv', '$key/2', {'conn': 2});
+      }
+      await u.core.mobile.enable(await u.core.mobile.policy());
+      await waitFor(() => u.core.mobile.available(peer.id));
+    }
+  }
+
+  test(
+    'ready contact but stalled receiver resubscribes without a network event',
+    () async {
+      await setup();
+      y.subscribed = false;
+      b.mesh.emit('relayVisibility', {'background': true});
+      b.core.timing['smpBackground'] = 140;
+      final m = await a.core.sendText(b.id, 'inbox wake');
+      await waitFor(() => y.waiting.isNotEmpty);
+      expect(m.status, isNot('delivered'));
+      await waitFor(() => m.status == 'delivered', 4600);
+      expect(y.reconnects, 1);
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+    },
+  );
+
+  test('an unreadable primary inbox cannot starve the second lane', () async {
+    await setup(spare: true);
+    y.broken = true;
+    y.frames.add('M1.AA==');
+    x.reject = true;
+    final m = await a.core.sendText(b.id, 'other lane');
+    await waitFor(() => y.spare.isNotEmpty);
+    await waitFor(() => m.status == 'delivered', 3900);
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+    expect(b.state.msgs(a.id)!.where((e) => e.text == m.text), hasLength(1));
+  });
+
+  test(
+    'upload accepted but original never saved is repaired only on a peer response',
+    () async {
+      await setup();
+      x.hold = true;
+      final m = await a.core.sendText(b.id, 'missing original');
+      await waitFor(() => x.submissions.isNotEmpty);
+      x.hold = false;
+      expect(m.status, isNot('delivered'));
+      await waitFor(() => m.status == 'delivered', 6500);
+      expect(b.state.msgs(a.id)!.where((e) => e.text == m.text), hasLength(1));
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+      expect(await a.core.db.pendingMessages(), isEmpty);
+    },
+  );
+
+  test(
+    'write failure after opening retries locally without receipt or a second wire copy',
+    () async {
+      await setup();
+      a.core.timing['smpReceiptCheck'] = 60000;
+      disk.block = true;
+      final m = await a.core.sendText(b.id, 'durable inbox');
+      await waitFor(() => disk.failures.contains('${a.id}.${m.id}'));
+      expect(m.status, isNot('delivered'));
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), false);
+      expect(alerts.where((e) => e.body == m.text), isEmpty);
+      disk.block = false;
+      await waitFor(() => m.status == 'delivered', 5000);
+      expect(y.frames, hasLength(1));
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+      expect(b.state.msgs(a.id)!.where((e) => e.text == m.text), hasLength(1));
+    },
+  );
+  test(
+    'encrypted inbox survives process restart and only acknowledges a saved row',
+    () async {
+      await setup();
+      a.core.timing['smpReceiptCheck'] = 60000;
+      disk.block = true;
+      final m = await a.core.sendText(b.id, 'resume payload');
+      await waitFor(() => disk.failures.contains('${a.id}.${m.id}'));
+      final key = 'smpFallback/${b.id}/${a.id}/inbox/${m.id}';
+      await b.core.queue;
+      expect(await b.core.db.get('kv', key), isNotNull);
+      final report = b.core.mobile.deliveryReport();
+      expect(report, contains('pendingInbox=1'));
+      for (final value in [a.id, b.id, m.id, m.text!]) {
+        expect(report, isNot(contains(value)));
+      }
+      await b.core.close();
+      expect(m.status, isNot('delivered'));
+      disk.block = false;
+      final next = Core(
+        mesh: b.mesh,
+        raw: disk,
+        timing: {...timing, 'smpPoll': 70},
+        mobileFactory: () async => y,
+        notifier: alerts.add,
+      );
+      addTearDown(next.close);
+      await next.init();
+      b.mesh.emit('networkRoute', {'kind': 'wifi', 'generation': 9});
+      await waitFor(() => m.status == 'delivered', 5000);
+      await next.queue;
+      expect(await next.db.get('kv', key), isNull);
+      expect(await next.db.hasMsg('${a.id}.${m.id}'), true);
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+    },
+  );
+  test(
+    'continuous pending subscription is rate limited and opt-out stops the probes',
+    () async {
+      await setup();
+      y.restore = false;
+      y.subscribed = false;
+      await waitFor(() => y.reconnects == 1, 3800);
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      expect(y.reconnects, 1);
+      expect(b.core.mobile.suspended, 1);
+      await b.core.mobile.disable();
+      final count = y.checks;
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      expect(y.checks, count);
+      expect(b.core.mobile.suspended, 0);
+    },
+  );
+  for (final medium in ['ble', 'l2cap']) {
+    test(
+      '$medium receipt lost after durable commit recovers without repeating text',
+      () async {
+        nodes.clear();
+        x = _Route();
+        y = _Route();
+        x.other = y;
+        y.other = x;
+        final (a, b) = await pair(x, y);
+        for (final (u, other) in [(a, b), (b, a)]) {
+          path(u, 'none', 2);
+          u.mesh.emit('neighbor', {
+            'node': other.mesh.node,
+            'up': true,
+            'medium': medium,
+            'kbps': 90,
+          });
+        }
+        await waitFor(
+          () =>
+              !x.running &&
+              !y.running &&
+              a.state.neighbors.first.medium == medium &&
+              b.state.neighbors.first.medium == medium,
+        );
+        expect(a.core.contactOf(b.id)!['savedV1'], true);
+        var originals = 0, lost = 0, probes = 0;
+        a.mesh.sealHook = (tag, bytes) {
+          if (jsonDecode(utf8.decode(bytes))['t'] == 'msg') originals++;
+          if (jsonDecode(utf8.decode(bytes))['t'] == 'savedCheckV1') probes++;
+          return a.mesh.sig.signalSeal(tag, bytes);
+        };
+        b.mesh.sendHook = (raw) async {
+          final p = decodePacket(raw);
+          if (p.type == PacketType.data &&
+              p.payload.length > 34 &&
+              jsonDecode(utf8.decode(p.payload.sublist(34)))['t'] ==
+                  'savedV1' &&
+              originals > lost) {
+            lost++;
+            b.mesh.emit('packet', {
+              'packet': encodePacket(type: PacketType.ack, dest: p.id),
+              'from': 'self',
+            });
+            return 1;
+          }
+          return null;
+        };
+        final watch = Stopwatch()..start();
+        for (var i = 1; i <= 20; i++) {
+          final m = await a.core.sendText(b.id, 'Bluetooth receipt $i');
+          await waitFor(() => lost == i, 3200);
+          expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+          expect(m.status, isNot('delivered'));
+          await waitFor(() => m.status == 'delivered', 4500);
+          expect(m['deliveryRoute'], 'bluetooth');
+          expect(m['readByPeer'], isNot(true));
+          expect(await a.core.db.isQueued(m.id), false);
+          expect(originals, i);
+          expect(probes, i);
+          expect(
+            b.state.msgs(a.id)!.where((r) => r.text == m.text),
+            hasLength(1),
+          );
+        }
+        expect(await a.core.db.pendingMessages(), isEmpty);
+        expect(a.core.mobile.deliveryReport(), contains('localChecks=20 '));
+        debugPrint(
+          '$medium 20 delivery confirmations in ${watch.elapsedMilliseconds} ms, $lost dropped, $originals original sends, $probes probes',
+        );
+      },
+    );
+  }
+}

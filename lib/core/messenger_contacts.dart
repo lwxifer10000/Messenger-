@@ -111,8 +111,28 @@ mixin _Contacts on _Base {
     }
     final kind = m?['t'];
     final previous = contactOf(f);
+    if (kind == 'savedCheckV1') {
+      final mid = m!['id'];
+      if (fromLora ||
+          internet.radioOnly ||
+          previous == null ||
+          !consented(previous) ||
+          previous.conflict ||
+          previous.ik != b64(r.ik) ||
+          !_msgWireId(mid) ||
+          _localLink(f) == null) {
+        return;
+      }
+      if (await _hasSavedText(f, mid as String) &&
+          identical(contactOf(f), previous) &&
+          _localLink(f) != null) {
+        fire(_confirmSaved(previous, 'm/$mid'));
+      }
+      return;
+    }
     if (kind == 'savedV1') {
       if (previous != null &&
+          !previous.conflict &&
           previous.request == null &&
           previous.ik == b64(r.ik)) {
         await _resolveSaved(f, m!['key']);

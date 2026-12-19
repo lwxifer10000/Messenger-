@@ -58,6 +58,7 @@ class MobileFallback {
       return;
     }
     await _saveSelection(_all, next);
+    _resetHealth();
     _ready.remove(id);
     _lastProbe.remove(id);
     _readyReply.remove(id);
@@ -72,7 +73,10 @@ class MobileFallback {
       _askedReceipt.removeWhere((k, _) => k.$1 == id);
       await _dropReceipts(id);
     }
-    if (use) await sync();
+    if (use) {
+      _resumeInbox();
+      await sync();
+    }
   }
 
   // Independent authenticated SMP connections, with a separate cursor for
@@ -122,7 +126,8 @@ class MobileFallback {
   int _lastReview = 0;
   final _localChecks =
       <(String, String), ({int tries, int next, bool requested})>{};
-  final _askedReceipt = <(String, String), ({int tries, int next})>{};
+  final _askedReceipt =
+      <(String, String), ({int tries, int next, String? proof})>{};
   final _checking = <(String, String)>{};
   int _lastInbox = 0;
 
@@ -316,7 +321,116 @@ class MobileFallback {
   int get pendingInvites => _unusedInvites.length;
   Future<void> revokeInvites({String? ticket}) => _revokeInvites(ticket);
   bool joining(String id) => enabled && _joining(id);
-  int get count => _ready.keys.where(selected).length;
+  int get count => _ready.keys.where(_known).length;
+  final _subscriptions = <(int, int), bool>{};
+  final _suspendedSince = <(int, int), int>{};
+  int _nextHealth = 0, _probeIndex = 0, _repairAfter = 0, _repairs = 0;
+  int _lastSaved = 0,
+      _storageErrors = 0,
+      _openErrors = 0,
+      _pageErrors = 0,
+      _rebinds = 0,
+      _retryChecks = 0;
+  int get subscribed => _subscriptions.values.where((v) => v).length;
+  int get suspended => _subscriptions.length - subscribed;
+  int get lanes => _lanes.entries
+      .where((e) => _known(e.key))
+      .fold(0, (sum, e) => sum + e.value.length);
+  int get unpaired => _core.state.contacts.keys
+      .where((id) => _known(id) && !_ready.containsKey(id))
+      .length;
+
+  // Allow-list only aggregate counters and predefined enums. Never include a
+  // peer, host, relay URL, queue identifier, message or exception text.
+  String deliveryReport() {
+    int age(int ts) => ts == 0 ? -1 : max(0, (now() - ts) ~/ 1000);
+    return [
+      'transport=${_core.internet.path.name} validated=${_core.internet.validated} background=$_background',
+      'simplex=$enabled running=${_client?.running == true} radioOnly=${_core.internet.radioOnly} failed=$failed',
+      'paired=$count unpaired=$unpaired lanes=$lanes subscribed=$subscribed pendingSubscription=$suspended',
+      'bleLinks=${_core.state.neighbors.where((n) => const {"ble", "l2cap"}.contains(n.medium)).length} savedWaiters=${_core._delivery.saved.length} localChecks=${_core._delivery.localChecks} savedReceipts=${_core._delivery.savedReceipts}',
+      'outbox=${_core.state.outbox.length} pendingReceipts=${_receipts.length} pendingInbox=${_pendingInbox.length} proofChecks=$_retryChecks',
+      'syncFailures=$_syncFailures pageErrors=$_pageErrors openErrors=$_openErrors storageErrors=$_storageErrors',
+      'rebinds=$_rebinds lastReconnectRequestSeconds=${age(_lastReconnect)} lastSavedSeconds=${age(_lastSaved)}',
+    ].join('\n');
+  }
+
+  final _laneRetry = <int, ({int failures, int next})>{};
+  void _resetHealth() {
+    _laneRetry.clear();
+    _subscriptions.clear();
+    _suspendedSince.clear();
+    _nextHealth = 0;
+  }
+
+  // Read a bounded rotating sample from the local native store. Don't send
+  // pings or mistake missing API fields, silence or one pending sample for
+  // a dead subscription. /reconnect is global, so bound it independently.
+  Future<void> _health(
+    SimplexChat engine,
+    Map<int, SxContact> links,
+    bool Function() current,
+  ) async {
+    final clock = _retryClock.elapsedMilliseconds;
+    if (clock < _nextHealth || !current() || offline) return;
+    final gap = _core.tm('smpHealth');
+    _nextHealth = clock + gap;
+    final paths = <(int, int)>{
+      for (final entry in _slots.entries)
+        if (_known(entry.key))
+          for (final conn in [entry.value, ...?_spares[entry.key]?.values])
+            if (links[conn] case final SxContact p) (p.id, conn),
+    }.toList();
+    final before = (subscribed, suspended);
+    _subscriptions.removeWhere((k, _) => !paths.contains(k));
+    _suspendedSince.removeWhere((k, _) => !paths.contains(k));
+    var repair = false;
+    for (var i = 0; i < min(4, paths.length); i++) {
+      final k = paths[_probeIndex++ % paths.length];
+      bool? active;
+      try {
+        active = await engine
+            .subscription(k.$1, k.$2)
+            .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
+      } catch (_) {
+        // Unsupported or unavailable health query. Inbox reads still work.
+        _pageErrors++;
+      }
+      if (!current() || offline) return;
+      if (active == null) {
+        _subscriptions.remove(k);
+        _suspendedSince.remove(k);
+        continue;
+      }
+      _subscriptions[k] = active;
+      if (active) {
+        _suspendedSince.remove(k);
+      } else if (clock - (_suspendedSince[k] ??= clock) >= gap) {
+        repair = true;
+      }
+    }
+    if (before != (subscribed, suspended)) _core.state.touch();
+    if (_suspendedSince.isEmpty && subscribed > 0) _repairs = 0;
+    if (!repair ||
+        clock < _repairAfter ||
+        clock < (_rebindAfter ?? 0) ||
+        !current() ||
+        offline) {
+      return;
+    }
+    final backoff = 60000 << min(_repairs, 4);
+    _repairAfter = clock + backoff + _jitter.nextInt(backoff ~/ 5);
+    _repairs++;
+    await engine.reconnect();
+    if (!current()) return;
+    _lastReconnect = now();
+    _rebinds++;
+    _rebindAfter = _retryClock.elapsedMilliseconds + _core.tm('smpRebindGap');
+    _lastSync = 0;
+    _notified = true;
+    _core.state.touch();
+  }
+
   bool get _allowed =>
       enabled &&
       !_closed &&
@@ -369,6 +483,8 @@ class MobileFallback {
     if (_closed) return;
     await _saveSelection(only == null && !invitation, {?only});
     _enabled = true;
+    await _loadInbox();
+    if (_closed || !enabled) return;
     _epoch++;
     _watch();
     await sync();
@@ -397,9 +513,120 @@ class MobileFallback {
       _enabled = true;
       await _restoreInvites();
       await _restoreReceipts(false);
+      await _loadInbox();
       _watch();
       fire(sync());
     }
+  }
+
+  Future<void> _loadInbox() async {
+    for (final key in await _core.db.keysByPrefix('kv', _setting)) {
+      final parts = key.substring(_setting.length + 1).split('/');
+      if (parts.length == 3 && parts[1] == 'inbox' && _msgWireId(parts.last)) {
+        _pendingInbox[(parts.first, parts.last)] ??= (attempt: 0, next: 0);
+      }
+    }
+    _resumeInbox();
+  }
+
+  final _pendingInbox = <(String, String), ({int attempt, int next})>{};
+  String _inboxKey(String id, String mid) => '${_key(id)}/inbox/$mid';
+  Timer? _inboxTimer;
+  bool _resumingInbox = false;
+
+  void _stageRetry(String id, String mid) {
+    final k = (id, mid);
+    final tries = _pendingInbox[k]?.attempt ?? 0;
+    final delay = 1000 << min(tries, 6);
+    _pendingInbox[k] = (
+      attempt: tries + 1,
+      next:
+          _retryClock.elapsedMilliseconds + delay + _jitter.nextInt(delay ~/ 4),
+    );
+    _resumeInbox();
+  }
+
+  void _resumeInbox() {
+    if (!enabled ||
+        _closed ||
+        _resumingInbox ||
+        _inboxTimer != null ||
+        _pendingInbox.isEmpty) {
+      return;
+    }
+    final keys = _pendingInbox.keys.where((k) => _known(k.$1)).toList();
+    if (keys.isEmpty) return;
+    final next = keys.map((k) => _pendingInbox[k]!.next).reduce(min);
+    keys.sort(
+      (a, b) => _pendingInbox[a]!.next.compareTo(_pendingInbox[b]!.next),
+    );
+    _inboxTimer = Timer(
+      Duration(milliseconds: max(0, next - _retryClock.elapsedMilliseconds)),
+      () {
+        _inboxTimer = null;
+        if (_closed || !enabled) return;
+        _resumingInbox = true;
+        _core.enqueue(() async {
+          try {
+            for (final k in keys.take(32)) {
+              final (id, mid) = k;
+              final job = _pendingInbox[k];
+              final peer = _core.contactOf(id);
+              if (job == null ||
+                  job.next > _retryClock.elapsedMilliseconds ||
+                  !_known(id) ||
+                  peer == null ||
+                  _closed) {
+                continue;
+              }
+              final key = _inboxKey(id, mid);
+              try {
+                final row = await _core.db.get('kv', key);
+                if (_closed ||
+                    !_known(id) ||
+                    !identical(peer, _core.contactOf(id))) {
+                  continue;
+                }
+                if (row is Map &&
+                    row['ik'] == peer.ik &&
+                    row['data'] is String) {
+                  final plain = unb64(row['data'] as String);
+                  final body = jsonDecode(unutf8(plain));
+                  final chat = body is Map<String, dynamic>
+                      ? _core.routeChat(id, body)
+                      : null;
+                  if (chat != null &&
+                      body['id'] == mid &&
+                      body['t'] == 'msg' &&
+                      !_core.unsent.contains('$id.$mid')) {
+                    final ik = unb64(peer.ik!);
+                    if (deriveIds(ik).ripploId != id) {
+                      throw const FormatException();
+                    }
+                    await _core._commitInbox(
+                      id,
+                      (ik: ik, tag: hex(deriveIds(ik).tag), plaintext: plain),
+                      body,
+                      chat,
+                      null,
+                    );
+                  }
+                }
+                await _core.db.del('kv', key);
+                _pendingInbox.remove(k);
+              } catch (error) {
+                _storageErrors++;
+                _stageRetry(id, mid);
+                diagLog('simplex inbox retry failed ${error.runtimeType}');
+              }
+            }
+          } finally {
+            _resumingInbox = false;
+            _resumeInbox();
+          }
+        });
+      },
+    );
   }
 
   void _visibility(Map<String, Object?> event) {
@@ -478,6 +705,8 @@ class MobileFallback {
   Future<void> disable() async {
     _core.rtc._cancel();
     _enabled = false;
+    _inboxTimer?.cancel();
+    _inboxTimer = null;
     _timer?.cancel();
     for (final conn in _invites.keys.toList()) {
       await _discardInvite(conn);
@@ -487,6 +716,7 @@ class MobileFallback {
     _askedReceipt.clear();
     _localChecks.clear();
     _retryReply.clear();
+    _resetHealth();
     _ready.clear();
     _lastProbe.clear();
     _readyReply.clear();
@@ -517,6 +747,7 @@ class MobileFallback {
 
   Future<void> _close() async {
     _closed = true;
+    _inboxTimer?.cancel();
     _timer?.cancel();
     try {
       await _stop();
@@ -524,7 +755,9 @@ class MobileFallback {
   }
 
   Future<void> _forget(String id) async {
+    _resetHealth();
     _ready.remove(id);
+    _pendingInbox.removeWhere((k, _) => k.$1 == id);
     _stranded.removeWhere((k, _) => k.$1 == id);
     _askedReceipt.removeWhere((k, _) => k.$1 == id);
     await _dropReceipts(id);
@@ -562,6 +795,7 @@ class MobileFallback {
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
     if (!enabled || _closed) return;
+    _resetHealth();
     _epoch++;
     _syncFailures = _retryAt = 0;
     for (final m in _core.state.outbox.values) {
@@ -581,7 +815,8 @@ class MobileFallback {
     // attempt budget intact even during a burst of connectivity callbacks.
     final resumeChecks = now() + min<int>(1500, _core.tm('smpReceiptCheck'));
     _askedReceipt.updateAll(
-      (_, r) => (tries: r.tries, next: min(r.next, resumeChecks)),
+      (_, r) =>
+          (tries: r.tries, proof: r.proof, next: min(r.next, resumeChecks)),
     );
     _latency.clear();
     _samples.clear();
@@ -645,6 +880,7 @@ class MobileFallback {
           _reported = -1;
           await engine.reconnect();
           _lastReconnect = now();
+          _rebinds++;
           _rebindAfter =
               _retryClock.elapsedMilliseconds + _core.tm('smpRebindGap');
         }
@@ -696,6 +932,7 @@ class MobileFallback {
         _askedReceipt.updateAll(
           (_, r) => (
             tries: r.tries,
+            proof: r.proof,
             next: min(r.next, time + _core.tm('smpReceiptCheck')),
           ),
         );
@@ -797,6 +1034,7 @@ class MobileFallback {
       final peers = reboundPeers ?? await engine.contacts();
       if (!current()) return;
       final links = {for (final p in peers) p.connection: p};
+      _laneRetry.removeWhere((k, _) => !links.containsKey(k));
       await _processInvites(engine, links, current);
       if (!current()) return;
       for (final entry in _slots.entries.toList()) {
@@ -825,94 +1063,124 @@ class MobileFallback {
         if (fresh) _core.state.touch();
         for (final peer in open) {
           if (!available(id)) break;
+          if (!current()) return;
           final slot = peer.connection;
-          final key = slot == entry.value ? _key(id) : '${_key(id)}/$slot';
-          final row = await _core.db.get('kv', key);
-          if (row is! Map || row['conn'] != slot) continue;
-          final last = (row['cursor'] as int?) ?? 0;
-          final expired = row['reply'] != null && row['until'] <= now();
-          if (expired) _retryReply.remove(slot);
-          final due =
-              row['replyPending'] == true && (_retryReply[slot] ?? 0) <= now();
-          final unchanged =
-              !fresh &&
-              row['latest'] == peer.latest &&
-              last >= peer.latest &&
-              row['offer'] == null;
-          if (unchanged && !due && !expired) continue;
-          final page = unchanged
-              ? (cursor: last, frames: const <String>[])
-              : await engine.packets(peer.id, last);
-          if (!current() || !available(id)) break;
-          for (final packet in page.frames) {
-            if (!available(id)) break;
-            try {
-              if (packet.startsWith('A1.') || packet.startsWith('A2.')) {
-                continue;
-              }
-              if (packet.startsWith('J1.') || packet.startsWith('J2.')) {
-                // A lost confirmation can be replayed only to the same
-                // authenticated peer for the original, identical request.
-                if (row['reply'] is String &&
-                    row['requestHash'] == _hashJoin(packet) &&
-                    (row['until'] as int) > now() &&
-                    (row['confirmedAt'] ?? 0) + 5000 <= now()) {
-                  row['replyPending'] = true;
-                }
-                continue;
-              }
-              SxFile? xfile;
-              var payload = packet;
-              if (packet.startsWith('X1.')) {
-                final parts = packet.split('.');
-                if (parts.length != 3) continue;
-                final item = int.tryParse(parts[1]);
-                if (item == null || item <= 0) continue;
-                xfile = await engine.fileInfo(peer.id, item);
-                if (xfile == null ||
-                    xfile.outgoing ||
-                    xfile.caption != 'X1.${parts.last}') {
+          final lastError = _laneRetry[slot];
+          if (lastError != null &&
+              lastError.next > _retryClock.elapsedMilliseconds) {
+            continue;
+          }
+          _laneRetry.remove(slot);
+          try {
+            final key = slot == entry.value ? _key(id) : '${_key(id)}/$slot';
+            final row = await _core.db.get('kv', key);
+            if (row is! Map || row['conn'] != slot) continue;
+            final last = (row['cursor'] as int?) ?? 0;
+            final expired = row['reply'] != null && row['until'] <= now();
+            if (expired) _retryReply.remove(slot);
+            final due =
+                row['replyPending'] == true &&
+                (_retryReply[slot] ?? 0) <= now();
+            final unchanged =
+                !fresh &&
+                row['latest'] == peer.latest &&
+                last >= peer.latest &&
+                row['offer'] == null;
+            if (unchanged && !due && !expired) continue;
+            final page = unchanged
+                ? (cursor: last, frames: const <String>[])
+                : await engine
+                      .packets(peer.id, last)
+                      .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
+            if (!current() || !available(id)) break;
+            for (final packet in page.frames) {
+              if (!available(id)) break;
+              try {
+                if (packet.startsWith('A1.') || packet.startsWith('A2.')) {
                   continue;
                 }
-                payload = parts.last;
+                if (packet.startsWith('J1.') || packet.startsWith('J2.')) {
+                  // A lost confirmation can be replayed only to the same
+                  // authenticated peer for the original, identical request.
+                  if (row['reply'] is String &&
+                      row['requestHash'] == _hashJoin(packet) &&
+                      (row['until'] as int) > now() &&
+                      (row['confirmedAt'] ?? 0) + 5000 <= now()) {
+                    row['replyPending'] = true;
+                  }
+                  continue;
+                }
+                SxFile? xfile;
+                var payload = packet;
+                if (packet.startsWith('X1.')) {
+                  final parts = packet.split('.');
+                  if (parts.length != 3) continue;
+                  final item = int.tryParse(parts[1]);
+                  if (item == null || item <= 0) continue;
+                  xfile = await engine
+                      .fileInfo(peer.id, item)
+                      .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
+                  if (xfile == null ||
+                      xfile.outgoing ||
+                      xfile.caption != 'X1.${parts.last}') {
+                    continue;
+                  }
+                  payload = parts.last;
+                }
+                await _core._relayInput(
+                  id,
+                  unb64(payload),
+                  xfile: xfile,
+                  () => available(id),
+                  lane: peer.id,
+                );
+              } on FormatException {
+                continue;
               }
-              await _core._relayInput(
-                id,
-                unb64(payload),
-                xfile: xfile,
-                () => available(id),
-                lane: peer.id,
-              );
-            } on FormatException {
-              continue;
             }
-          }
-          // A confirmation can fail before reaching SMP. Commit the pending
-          // flag with the cursor, and retry even on a completely idle inbox.
-          final pending = row['replyPending'] == true;
-          if (pending &&
-              !expired &&
-              current() &&
-              available(id) &&
-              _slots[id] == slot &&
-              (_retryReply[slot] ?? 0) <= now()) {
-            await _sendConfirmation(engine, peer, row);
-          }
-          if (current() &&
-              available(id) &&
-              _slots[id] == entry.value &&
-              (pending ||
-                  expired ||
-                  last != page.cursor ||
-                  row['latest'] != peer.latest ||
-                  row['offer'] != null)) {
-            await _core.db.put('kv', key, {
-              if (row['reply'] != null && (row['until'] as int) > now()) ...row,
-              'conn': slot,
-              'cursor': page.cursor,
-              'latest': peer.latest,
-            });
-            if (page.cursor < peer.latest) _lastSync = 0;
+            // A confirmation can fail before reaching SMP. Commit the pending
+            // flag with the cursor, and retry even on a completely idle inbox.
+            final pending = row['replyPending'] == true;
+            if (pending &&
+                !expired &&
+                current() &&
+                available(id) &&
+                _slots[id] == slot &&
+                (_retryReply[slot] ?? 0) <= now()) {
+              await _sendConfirmation(engine, peer, row);
+            }
+            if (current() &&
+                available(id) &&
+                _slots[id] == entry.value &&
+                (pending ||
+                    expired ||
+                    last != page.cursor ||
+                    row['latest'] != peer.latest ||
+                    row['offer'] != null)) {
+              await _core.db.put('kv', key, {
+                if (row['reply'] != null && (row['until'] as int) > now())
+                  ...row,
+                'conn': slot,
+                'cursor': page.cursor,
+                'latest': peer.latest,
+              });
+              if (page.cursor < peer.latest) _lastSync = 0;
+            }
+          } catch (error) {
+            if (!current()) return;
+            // Keep this lane's cursor. Neither a stale file nor an unavailable
+            // primary queue may prevent other lanes or peers from receiving.
+            _pageErrors++;
+            final failures = min(6, (lastError?.failures ?? 0) + 1);
+            final wait = 500 << failures;
+            _laneRetry[slot] = (
+              failures: failures,
+              next:
+                  _retryClock.elapsedMilliseconds +
+                  wait +
+                  _jitter.nextInt(wait ~/ 4),
+            );
+            diagLog('simplex inbox read failed ${error.runtimeType}');
           }
         }
         // Process received packets before potentially slow upload queries.
@@ -921,9 +1189,11 @@ class MobileFallback {
         if (!current()) return;
         if (fresh || sweep || retry) _core.resendFor(id);
       }
+      if (sweep) await _health(engine, links, current);
+      if (!current()) return;
       _syncFailures = _retryAt = 0;
-      if (failed) {
-        failed = false;
+      if (failed != _laneRetry.isNotEmpty) {
+        failed = _laneRetry.isNotEmpty;
         _core.state.touch();
       }
     } catch (_) {
@@ -1258,6 +1528,50 @@ class MobileFallback {
     await _delivered(id, mid);
   }
 
+  void _repairMissing(String id, String mid, Object? proof, int? lane) {
+    final key = (id, mid);
+    final check = _askedReceipt[key];
+    final m = _core.state.outbox[mid];
+    if (check == null ||
+        proof is! String ||
+        check.proof != proof ||
+        check.next < now() ||
+        m == null) {
+      return;
+    }
+    bool valid() {
+      final chat = _core.chatOf(m.chatId);
+      return chat != null &&
+          (chat.type == 'group'
+              ? chat.members?.contains(id) == true &&
+                    (chat['announcements'] != true ||
+                        chat['owner'] == _core.me.id)
+              : m.chatId == id) &&
+          available(id) &&
+          identical(_core.state.outbox[mid], m) &&
+          m.from == 'me' &&
+          !m.unsent &&
+          !m.retryPaused &&
+          m['manualRetryOnly'] != true &&
+          _core._canRelay(m) &&
+          m.undelivered?.contains(id) == true &&
+          _value(m, 'smpItems', id) == 0;
+    }
+
+    if (!valid()) return;
+    _askedReceipt[key] = (tries: check.tries, next: check.next, proof: null);
+    // Keep the existing outbox entry and retry budget. A fresh Signal
+    // envelope with the same wire ID is deduplicated at the destination.
+    fire(
+      _post(
+        id,
+        _core.textBody(m, _core.groupOf(m.chatId)),
+        lane: lane,
+        needed: valid,
+      ),
+    );
+  }
+
   void _checkReceipt(String id, Msg m, int time) {
     final key = (id, m.id);
     final old = _askedReceipt[key];
@@ -1284,7 +1598,11 @@ class MobileFallback {
       2 => 120000,
       _ => 600000,
     };
-    _askedReceipt[key] = (tries: tries + 1, next: time + delay);
+    _retryChecks++;
+    // Only a matching authenticated negative response to one of these two
+    // probes can authorize a repair. Silence alone is not a request.
+    final proof = tries == 1 || tries == 3 ? hex(random(16)) : null;
+    _askedReceipt[key] = (tries: tries + 1, next: time + delay, proof: proof);
     final original = _value(m, 'smpVia', id);
     final alternate = _routes(
       id,
@@ -1297,7 +1615,7 @@ class MobileFallback {
     fire(
       _post(
         id,
-        {'t': 'smpReceiptCheck', 'id': m.id},
+        {'t': 'smpReceiptCheck', 'id': m.id, 'challenge': ?proof},
         lane: via,
         needed: needed,
       ).whenComplete(() => _checking.remove(key)),

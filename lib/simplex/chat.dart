@@ -167,6 +167,37 @@ class SimplexChat {
     return pool.hosts.toList();
   }
 
+  // The list of contacts is a local snapshot. A ready connection can still
+  // have a pending, failed or unknown SMP receive subscription.
+  Future<bool?> subscription(int id, int connection) async {
+    final info = await _ask('/_info @$id', {'contactInfo'});
+    final contact = info['contact'];
+    if (contact?['contactId'] != id ||
+        contact?['activeConn']?['connId'] != connection) {
+      return null;
+    }
+    final stats = info['connectionStats_'];
+    final queues = stats?['rcvQueuesInfo'];
+    if (queues is! List || queues.isEmpty) return null;
+    final states = queues
+        .whereType<Map>()
+        .map((q) => q['subStatus']?['type'])
+        .toList();
+    if (states.contains('active')) return true;
+    if (states.length != queues.length ||
+        states.any(
+          (x) => !const {
+            'pending',
+            'inactive',
+            'error',
+            'disconnected',
+          }.contains(x),
+        )) {
+      return null;
+    }
+    return false;
+  }
+
   Future<Set<String>> contactServers(int id) async {
     final info = await _ask('/_info @$id', {'contactInfo'});
     final stats = info['connectionStats_'] as Map;
@@ -292,6 +323,9 @@ class SimplexChat {
     while (items.length == 100 && items.first['meta']['itemId'] > after) {
       final older = await page('before=${items.first['meta']['itemId']} ');
       if (older.isEmpty || older.last['meta']['itemId'] <= after) break;
+      if (older.first['meta']['itemId'] >= items.first['meta']['itemId']) {
+        throw const SxException('sxRequestFailed');
+      }
       items = older;
     }
     final out = <String>[];
