@@ -1,5 +1,5 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/connection_diagnostics.dart';
 import 'package:ripplo/mesh/native_mesh_bridge.dart';
@@ -7,6 +7,52 @@ import 'support/pump_screen.dart';
 
 void main() {
   setUpAll(setUpGoldens);
+  test('delivery report imports only the named Android booleans', () async {
+    const ch = MethodChannel('delivery-health-test', JSONMethodCodec());
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(ch, (call) async {
+      expect(call.method, 'deliveryHealth');
+      return {
+        'restricted': true,
+        'idle': false,
+        'address': 'do not include',
+        'peer': true,
+        'alerts': 'private value',
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(ch, null));
+    expect(await MeshBridge(channel: ch).deliveryHealth(), {
+      'restricted': true,
+      'idle': false,
+    });
+  });
+  testWidgets('copying delivery counters requires an explicit tap', (
+    tester,
+  ) async {
+    locale.value = 'ro';
+    var taps = 0;
+    await pumpScreen(
+      tester,
+      ConnectionDiagnostics(
+        status: const LoraStatus(state: 'connected'),
+        pending: 1,
+        links: const [],
+        relay: (label: 'SimpleX', active: false, error: true, reconnect: null),
+        deliveryInfo: t('diagPrivate'),
+        copyDelivery: () {
+          taps++;
+        },
+      ),
+      theme: Brightness.dark,
+    );
+    expect(taps, 0);
+    final copy = find.bySemanticsLabel(t('diagCopyDelivery'));
+    await tester.ensureVisible(copy);
+    await tester.tap(copy);
+    expect(taps, 1);
+    expect(tester.takeException(), isNull);
+  });
   for (final theme in Brightness.values) {
     testWidgets('diagnostics refresh is local and preserves links $theme', (
       tester,

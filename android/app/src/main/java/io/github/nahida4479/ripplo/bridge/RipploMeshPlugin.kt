@@ -144,6 +144,7 @@ class RipploMeshPlugin :
         "getDeviceInfo" to ::getDeviceInfo,
         "getBleCaps" to ::getBleCaps,
         "getDiag" to ::getDiag,
+        "deliveryHealth" to ::deliveryHealth,
         "clearDiag" to ::clearDiag,
         "setHello" to ::setHello,
         "usbLog" to ::usbLog,
@@ -1060,6 +1061,37 @@ class RipploMeshPlugin :
         r.put("coded", coded)
         r.put("extended", ext)
         call.resolve(r)
+    }
+
+    private fun deliveryHealth(call: Call) {
+        // Snapshot requested explicitly by the local diagnostics panel.
+        // Unavailable fields stay absent, never assume that a check passed.
+        val result = JSONObject()
+        fun flag(name: String, read: () -> Boolean?) {
+            try {
+                read()?.let { result.put(name, it) }
+            } catch (e: RuntimeException) {
+                Diag.w("delivery health $name unavailable: " + e.javaClass.simpleName)
+            }
+        }
+        flag("meshService") { io.github.nahida4479.ripplo.mesh.MeshService.active }
+        flag("restricted") {
+            context.getSystemService(android.app.ActivityManager::class.java)?.isBackgroundRestricted
+        }
+        flag("dataSaver") {
+            context.getSystemService(android.net.ConnectivityManager::class.java)?.let {
+                it.isActiveNetworkMetered && it.restrictBackgroundStatus ==
+                    android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+            }
+        }
+        flag("alerts") {
+            context.getSystemService(android.app.NotificationManager::class.java)?.let {
+                it.areNotificationsEnabled() && it.getNotificationChannel(Notifier.CH_MESSAGES)?.importance !=
+                    android.app.NotificationManager.IMPORTANCE_NONE
+            }
+        }
+        flag("idle") { context.getSystemService(android.os.PowerManager::class.java)?.isDeviceIdleMode }
+        call.resolve(result)
     }
 
     private fun getDiag(call: Call) {

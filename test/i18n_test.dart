@@ -47,6 +47,13 @@ void main() {
       'bk_incomplete',
       'bk_storage',
       'bk_invalid_source',
+      'diagDelivery',
+      'diagQueues',
+      'diagCopyDelivery',
+      'diagPrivate',
+      'diagBackground',
+      'diagAlertsOff',
+      'diagUnavailable',
     };
     expect(en.length, 975 + newKeys.length);
     expect(ro.length, 977 + newKeys.length);

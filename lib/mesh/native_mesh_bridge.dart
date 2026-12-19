@@ -602,6 +602,20 @@ class MeshBridge
   Future<List<Map<String, Object?>>> getNeighbors() async =>
       _maps(_map(await _call('getNeighbors'))['neighbors']);
 
+  Future<Map<String, bool>> deliveryHealth() async {
+    final snapshot = _map(await _call('deliveryHealth'));
+    return {
+      for (final key in const [
+        'meshService',
+        'restricted',
+        'dataSaver',
+        'alerts',
+        'idle',
+      ])
+        if (snapshot[key] case final bool value) key: value,
+    };
+  }
+
   @override
   Future<String> getDiag() async {
     try {

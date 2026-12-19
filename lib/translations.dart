@@ -830,6 +830,16 @@ const Map<String, String> _en = {
   'diagTraffic': 'Radio traffic',
   'diagQueue': 'Pending',
   'diagState': 'Connection status',
+  'diagDelivery': 'Delivery',
+  'diagQueues':
+      'Sampled subscriptions: {active} active, {pending} pending. Contacts without a ready route: {missing}.',
+  'diagCopyDelivery': 'Copy delivery report',
+  'diagPrivate':
+      'Copy counters and system states only. No messages or identifiers.',
+  'diagBackground':
+      'For delayed messages, check background data and battery limits. Samsung: remove Messenger from sleeping apps. Xiaomi and OPPO: allow auto-start.',
+  'diagAlertsOff': 'Enable message notifications in Android settings.',
+  'diagUnavailable': 'Could not access diagnostic data',
   'diagRefresh': 'Refresh diagnostics',
   'diagSimplex': '{n} paired',
   'diagRetry': 'Check the connection',
@@ -2029,6 +2039,16 @@ const Map<String, String> _ro = {
   'diagTraffic': 'Trafic radio',
   'diagQueue': 'În așteptare',
   'diagState': 'Starea conexiunilor',
+  'diagDelivery': 'Livrare',
+  'diagQueues':
+      'Abonamente verificate: {active} active, {pending} în așteptare. Contacte fără rută pregătită: {missing}.',
+  'diagCopyDelivery': 'Copiază raportul de livrare',
+  'diagPrivate':
+      'Copiază doar contoare și stări de sistem, fără mesaje sau identificatori.',
+  'diagBackground':
+      'Dacă mesajele întârzie, verifică datele în fundal și restricțiile bateriei. Pe Samsung scoate Messenger din aplicațiile inactive. Pe Xiaomi și OPPO permite pornirea automată.',
+  'diagAlertsOff': 'Activează notificările de mesaje în setările Android.',
+  'diagUnavailable': 'Datele de diagnosticare sunt indisponibile',
   'diagRefresh': 'Actualizează diagnosticul',
   'diagSimplex': '{n} asocieri',
   'diagRetry': 'Verifică legătura',

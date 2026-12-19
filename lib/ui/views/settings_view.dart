@@ -815,6 +815,19 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Future<void> _diagnostics() async {
+    final platform = _mesh;
+    Map<String, bool> health = const {};
+    if (platform is bridge.MeshBridge && _android) {
+      try {
+        health = await platform.deliveryHealth().timeout(
+          const Duration(seconds: 2),
+        );
+      } catch (_) {
+        if (!mounted) return;
+        toast(t('diagUnavailable'));
+      }
+    }
+    if (!mounted) return;
     ui.hideTabs = true;
     try {
       await showGeneralDialog<void>(
@@ -835,15 +848,42 @@ class _SettingsViewState extends State<SettingsView> {
                 ? api.core.mobile
                 : null;
             final radioOnly = relay != null && api.core.internet.radioOnly;
-            final queued = [
-              for (final key in _state.messages.keys)
-                for (final m in _state.msgs(key) ?? const <Msg>[])
-                  if (m.from == 'me' &&
-                      const {'out_of_range', 'failed'}.contains(m.status))
-                    m,
-            ].length;
+            final restricted =
+                health['restricted'] == true ||
+                health['dataSaver'] == true ||
+                health['idle'] == true;
             return ConnectionDiagnostics(
-              pending: queued,
+              pending: _state.outbox.length,
+              deliveryInfo: relay == null
+                  ? null
+                  : [
+                      if (relay.enabled && !radioOnly && !relay.offline)
+                        t('diagQueues', {
+                          'active': relay.subscribed,
+                          'pending': relay.suspended,
+                          'missing': relay.unpaired,
+                        }),
+                      if (health['alerts'] == false) t('diagAlertsOff'),
+                      if (restricted ||
+                          relay.suspended > 0 ||
+                          _state.outbox.isNotEmpty)
+                        t('diagBackground'),
+                      t('diagPrivate'),
+                    ].join('\n'),
+              copyDelivery: relay == null
+                  ? null
+                  : () async {
+                      final report = [
+                        relay.deliveryReport(),
+                        for (final f in health.entries) '${f.key}=${f.value}',
+                      ].join('\n');
+                      try {
+                        await copySensitive(report);
+                        if (mounted) toast(t('copiedLog'));
+                      } catch (_) {
+                        if (mounted) toast(t('diagUnavailable'));
+                      }
+                    },
               status: _lora,
               refresh: _loraShown ? _mesh.loraInfo : null,
               relay: relay == null
@@ -864,13 +904,19 @@ class _SettingsViewState extends State<SettingsView> {
                           relay.enabled &&
                           !relay.offline &&
                           !radioOnly &&
-                          !relay.reconnecting,
-                      error: relay.enabled && !radioOnly && relay.failed,
+                          !relay.reconnecting &&
+                          !relay.failed &&
+                          relay.subscribed > 0 &&
+                          relay.suspended == 0,
+                      error:
+                          relay.enabled &&
+                          !radioOnly &&
+                          (relay.failed || relay.suspended > 0),
                       reconnect:
                           relay.enabled &&
                               !radioOnly &&
                               !relay.offline &&
-                              relay.failed
+                              (relay.failed || relay.suspended > 0)
                           ? relay.reconnect
                           : null,
                     ),

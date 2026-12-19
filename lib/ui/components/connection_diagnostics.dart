@@ -27,7 +27,11 @@ class ConnectionDiagnostics extends StatefulWidget {
     required this.relay,
     required this.status,
     this.refresh,
+    this.deliveryInfo,
+    this.copyDelivery,
   });
+  final String? deliveryInfo;
+  final VoidCallback? copyDelivery;
   final List<ConnectionRow> links;
   final int pending;
   final RelayHealth? relay;
@@ -259,6 +263,20 @@ class _ConnectionDiagnosticsState extends State<ConnectionDiagnostics> {
                             label: t('mobileReconnect'),
                             icon: LucideIcons.refreshCw,
                             onTap: relay.reconnect,
+                          ),
+                  ),
+                if (widget.deliveryInfo case final String info)
+                  _row(
+                    LucideIcons.historyClock,
+                    t('diagDelivery'),
+                    info,
+                    c.text2,
+                    action: widget.copyDelivery == null
+                        ? null
+                        : RIconBtn(
+                            label: t('diagCopyDelivery'),
+                            icon: LucideIcons.copy,
+                            onTap: widget.copyDelivery!,
                           ),
                   ),
                 if (failed)

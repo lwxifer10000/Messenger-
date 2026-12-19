@@ -48,7 +48,8 @@ class MeshService : Service() {
 
     companion object {
         @Volatile
-        private var active = false
+        var active = false
+            private set
 
         fun launch(ctx: Context) {
             if (active) return
