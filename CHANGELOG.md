@@ -1,5 +1,12 @@
 # Istoric Messenger
 
+## 0.66.108 · Android ARM64 · 6708
+
+- Dacă prima confirmare Bluetooth se pierde, expeditorul cere o nouă confirmare pentru același mesaj. Destinatarul o trimite doar dacă mesajul este salvat. Bifele de citire rămân separate.
+- Messenger verifică abonamentele de recepție SimpleX, limitează reconectările și continuă citirea celorlalte cozi dacă una nu răspunde.
+- Mesajele text SimpleX păstrate temporar în baza criptată pot fi salvate din nou după repornire. Pentru o trimitere acceptată de releu, dar absentă la destinatar, o cerere autentificată poate recupera textul cu același identificator.
+- Diagnosticare conexiuni arată abonamentele verificate și restricțiile Android detectate. Poți copia voluntar un raport cu contoare și stări, fără identificatori sau conținut.
+
 ## 0.66.107 · Android ARM64 · 6707
 
 - Antetul fiecărui chat individual acceptat grupează cele trei simboluri. Verdele indică o confirmare locală, griul o dovadă încă indisponibilă, iar portocaliul o identitate neverificată sau absența datelor SPQR dintr-un mesaj observat. Roșul indică un conflict de identitate.
