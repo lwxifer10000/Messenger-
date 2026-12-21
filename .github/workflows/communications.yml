@@ -48,6 +48,10 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.1'
+      - name: Register only the pinned Flutter checkout in the container
+        run: |
+          test -d "$FLUTTER_ROOT/.git"
+          git config --global --add safe.directory "$FLUTTER_ROOT"
       - name: Resolve locked packages and analyze
         run: |
           flutter pub get --enforce-lockfile
