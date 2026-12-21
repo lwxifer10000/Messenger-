@@ -13,6 +13,12 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'guardCheck',
+      'guardHttp',
+      'guardIdn',
+      'guardHost',
+      'guardHidden',
+      'guardDownload',
       'identityConfirmed',
       'pqSinglePending',
       'pqGroupPending',

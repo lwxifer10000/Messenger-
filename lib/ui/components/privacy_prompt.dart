@@ -2,7 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
 
-Future<bool> confirmPrivacy(BuildContext context, String detail) async =>
+Future<bool> confirmPrivacy(
+  BuildContext context,
+  String detail, {
+  List<String> details = const [],
+}) async =>
     await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -13,7 +17,7 @@ Future<bool> confirmPrivacy(BuildContext context, String detail) async =>
         onDismiss: () => Navigator.pop(ctx, false),
         children: [
           RSheetTitle(t('security')),
-          RSheetText(t(detail)),
+          RSheetText([t(detail), ...details].join('\n\n')),
           RBtn(
             text: t('continue'),
             block: true,

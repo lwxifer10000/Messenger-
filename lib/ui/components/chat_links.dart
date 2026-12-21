@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/attachment_file_cache.dart' show playbackEpoch;
 import '../../services/chat_links.dart';
+import '../../services/link_guard.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
 import '../ui_request_state.dart' show toast;
@@ -19,11 +20,29 @@ const _player = MethodChannel('messenger/player');
 // tap in the visible chat is allowed to open a native player.
 VoidCallback? _cancelPendingLink;
 
+Future<bool> _allowDestination(
+  BuildContext context,
+  ChatLink link, {
+  bool automatic = false,
+}) async {
+  if (!webAddress(link.uri)) return false;
+  final warnings = inspectChatLink(link.uri);
+  if (warnings.isEmpty) return true;
+  if (automatic) return false;
+  return confirmPrivacy(
+    context,
+    'guardCheck',
+    details: [link.uri.host, for (final warning in warnings) t(warning.label)],
+  );
+}
+
 Future<void> openChatLink(
   BuildContext context,
   ChatLink link, {
   LinkReader Function() createReader = LinkReader.new,
 }) async {
+  _cancelPendingLink?.call();
+  if (!await _allowDestination(context, link) || !context.mounted) return;
   if (link.video &&
       api.state.settings.askVideo &&
       (!await confirmPrivacy(context, 'videoNotice') || !context.mounted)) {
@@ -244,6 +263,13 @@ class _LinkCardState extends State<_LinkCard> {
 
   Future<void> _load({bool automatic = false}) async {
     if (loading) return;
+    final target = widget.link;
+    if (!await _allowDestination(context, target, automatic: automatic) ||
+        !mounted ||
+        widget.link.uri != target.uri ||
+        loading) {
+      return;
+    }
     if (widget.link.video && api.state.settings.askVideo) {
       if (automatic ||
           !await confirmPrivacy(context, 'videoNotice') ||
@@ -251,6 +277,7 @@ class _LinkCardState extends State<_LinkCard> {
         return;
       }
     }
+    if (widget.link.uri != target.uri || loading) return;
     _requested = true;
     _position?.removeListener(_schedule);
     _timer?.cancel();

@@ -55,6 +55,13 @@ const Map<String, String> _en = {
   'askVideo': 'Ask before loading online video',
   'askVideoHint':
       'Ask before contacting YouTube or TikTok. Automatic previews pause while this is enabled.',
+  'guardCheck': 'Threat Guard · Check the destination before continuing.',
+  'guardHttp': 'The link uses HTTP without encryption.',
+  'guardIdn': 'This internationalized address may resemble another domain.',
+  'guardHost':
+      'The address contains a service name but leads to a different domain.',
+  'guardHidden': 'The address contains hidden or unreadable characters.',
+  'guardDownload': 'The file name has a double extension and may run software.',
   'videoNotice':
       'The video platform can see your IP address, the video identifier and the time of this request.',
   'fullGallery': 'Show recent media',
@@ -1244,6 +1251,12 @@ const Map<String, String> _ro = {
   'askVideo': 'Confirmă videoclipurile externe',
   'askVideoHint':
       'Cere acordul înainte de accesarea YouTube sau TikTok. Previzualizările automate sunt suspendate între timp.',
+  'guardCheck': 'Threat Guard · Verifică destinația înainte de a continua.',
+  'guardHttp': 'Linkul folosește HTTP fără criptare.',
+  'guardIdn': 'Această adresă internaționalizată poate semăna cu alt domeniu.',
+  'guardHost': 'Adresa conține numele unui serviciu, dar duce la alt domeniu.',
+  'guardHidden': 'Adresa conține caractere ascunse sau ilizibile.',
+  'guardDownload': 'Fișierul are extensie dublă și poate executa programe.',
   'videoNotice':
       'Platforma video poate vedea IP-ul tău, identificatorul clipului și ora accesării.',
   'fullGallery': 'Arată fișierele recente',

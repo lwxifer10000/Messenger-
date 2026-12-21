@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/services/chat_links.dart';
+import 'package:ripplo/services/link_guard.dart';
 import 'package:ripplo/ui/components/chat_links.dart';
 import 'package:ripplo/translations.dart';
 import 'support/pump_screen.dart';
@@ -77,6 +78,63 @@ void main() {
   });
   setUpAll(setUpGoldens);
   const tt = '7331234567890123456';
+  test('offline warnings use the destination and decoded filename', () {
+    for (final (url, warning) in [
+      ('http://example.org/', LinkWarning.insecure),
+      ('https://xn--bcher-kva.example/', LinkWarning.international),
+      ('https://www.youtube.com.other.example/', LinkWarning.disguisedHost),
+      ('https://example.org/a%EF%BB%BFb', LinkWarning.hiddenCharacters),
+      (
+        'https://example.org/photo.jpg%2EAPK?q=ok',
+        LinkWarning.disguisedDownload,
+      ),
+    ]) {
+      expect(inspectChatLink(Uri.parse(url)), {warning});
+    }
+    for (final url in [
+      'https://m.youtube.com/',
+      'https://example.org/a.pdf?x=paypal.com.tld',
+    ]) {
+      expect(inspectChatLink(Uri.parse(url)), isEmpty);
+    }
+  });
+
+  testWidgets(
+    'suspicious video never auto-loads and cancel keeps the URL private',
+    (tester) async {
+      const raw = 'https://youtu.be/dQw4w9WgXcQ?secret=private%E2%80%AE';
+      var loads = 0;
+      final pool = VideoPreviewPool((link) async {
+        loads++;
+        throw const FormatException();
+      });
+      await pumpScreen(tester, const SizedBox.shrink(), theme: Brightness.dark);
+      await pumpScreen(
+        tester,
+        LinkedMessage(
+          raw,
+          const Color(0xffffffff),
+          autoVideo: true,
+          pool: pool,
+        ),
+        theme: Brightness.dark,
+        settle: false,
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(loads, 0);
+      await tester.tap(find.text(t('linkLoad')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text([t('guardCheck'), 'youtu.be', t('guardHidden')].join('\n\n')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(t('cancel')));
+      await tester.pumpAndSettle();
+      expect(loads, 0);
+    },
+  );
+
   test('handles Romanian punctuation and several links', () {
     final links = ChatLink.scan(
       'Uite (https://exemplu.ro/Cluj_(oraș)), apoi www.example.org/test!',
