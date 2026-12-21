@@ -31,23 +31,38 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.1'
-      - name: Require Opus for audio tests
+      - name: Install audio and golden test prerequisites
         run: |
-          if ! dpkg-query -W -f='${Status}' libopus0 2>/dev/null | grep -q 'install ok installed'; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends libopus0
-          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopus0 fonts-noto-mono python3-pil
+          sha256sum /usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf
+          lscpu | grep 'Model name'
       - name: Resolve locked packages and analyze
         run: |
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
       - name: Flutter suite including receipt loss and link warnings
         run: flutter test --no-pub -j 2 --reporter expanded
+      - name: Report pixel differences without replacing references
+        if: failure()
+        run: |
+          /usr/bin/python3 - <<'PYTHON'
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          for output in sorted(Path('test/goldens/failures').glob('*_testImage.png')):
+              prefix = output.name.removesuffix('_testImage.png')
+              reference = output.with_name(prefix + '_masterImage.png')
+              if reference.is_file():
+                  delta = ImageChops.difference(Image.open(reference).convert('RGB'), Image.open(output).convert('RGB'))
+                  print(prefix, 'bounds', delta.getbbox(), 'RGB range', delta.getextrema())
+          PYTHON
       - name: Simulated handover, storage and media stress
+        if: success() || failure()
         run: |
           flutter test --no-pub -j 2 --reporter expanded \
             tool/network_handover_test.dart tool/reliability_soak_test.dart \
             tool/transfer_stress_test.dart tool/call_video_stress_test.dart \
             tool/history_stress_test.dart
       - name: SQLite and release tooling
+        if: success() || failure()
         run: python3 -m unittest discover -s tool -p 'test_*.py'
