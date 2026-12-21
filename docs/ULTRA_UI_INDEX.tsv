@@ -1,0 +1,608 @@
+id	path	line	scope	symbol	individual_verdict
+interaction-00001	lib/app_shell.dart	163	_RipploDelegate.build	onDidRemovePage	UNTESTED
+interaction-00002	lib/app_shell.dart	223	_TabSwipe.build	onHorizontalDragEnd	UNTESTED
+interaction-00003	lib/app_shell.dart	247	_Guard.build	onPopInvokedWithResult	UNTESTED
+interaction-00004	lib/app_shell.dart	267	._view	onBack	UNTESTED
+interaction-00005	lib/app_shell.dart	268	._view	onOpenContact	UNTESTED
+interaction-00006	lib/app_shell.dart	278	._view	onBack	UNTESTED
+interaction-00007	lib/app_shell.dart	279	._view	onDeleted	UNTESTED
+interaction-00008	lib/app_shell.dart	299	._view	onCheckUpdate	UNTESTED
+interaction-00009	lib/app_shell.dart	302	._view	onInstall	UNTESTED
+interaction-00010	lib/app_shell.dart	303	._view	onSetAppLock	UNTESTED
+interaction-00011	lib/app_shell.dart	307	._view	onPickAvatar	UNTESTED
+interaction-00012	lib/app_shell.dart	308	._view	onRestored	UNTESTED
+interaction-00013	lib/app_shell.dart	317	._view	onOpenSettings	UNTESTED
+interaction-00014	lib/app_shell.dart	318	._view	onOpenChat	UNTESTED
+interaction-00015	lib/app_shell.dart	371	_ShellState._tabs	onSelect	UNTESTED
+interaction-00016	lib/app_shell.dart	387	_ShellState._content	onGranted	UNTESTED
+interaction-00017	lib/app_shell.dart	390	_ShellState._content	onRestored	UNTESTED
+interaction-00018	lib/app_shell.dart	397	_ShellState._content	onOpenContact	UNTESTED
+interaction-00019	lib/app_shell.dart	398	_ShellState._content	onOpenChat	UNTESTED
+interaction-00020	lib/app_shell.dart	400	_ShellState._content	onOpenChat	UNTESTED
+interaction-00021	lib/app_shell.dart	447	_ShellState._body	onUnlock	UNTESTED
+interaction-00022	lib/core/call_audio_engine.dart	334	OpusCallAudio.start	onError	UNTESTED
+interaction-00023	lib/core/direct_call.dart	242	DirectCall._signal	onTimeout	UNTESTED
+interaction-00024	lib/core/direct_document.dart	469	DirectDocuments.start	onError	UNTESTED
+interaction-00025	lib/core/messenger_contacts.dart	904	_Contacts.discoverRound	onError	UNTESTED
+interaction-00026	lib/core/messenger_core.dart	292	_Base._Base	onFinished	UNTESTED
+interaction-00027	lib/core/messenger_core.dart	791	_Base.enqueue	onError	UNTESTED
+interaction-00028	lib/core/messenger_core.dart	1623	_Base.transmit	onError	UNTESTED
+interaction-00029	lib/core/messenger_handover.dart	162	_Handover._routeMessage.direct	onTimeout	UNTESTED
+interaction-00030	lib/core/messenger_mobile.dart	666	MobileFallback._listen	onDone	UNTESTED
+interaction-00031	lib/core/messenger_rtc.dart	159	SimplexCalls._wait	onTimeout	UNTESTED
+interaction-00032	lib/core/messenger_rtc.dart	480	SimplexCalls._negotiate	onAudio	UNTESTED
+interaction-00033	lib/core/messenger_rtc.dart	481	SimplexCalls._negotiate	onVideo	UNTESTED
+interaction-00034	lib/core/messenger_saved.dart	165	_SavedDelivery._withSaved	onTimeout	UNTESTED
+interaction-00035	lib/core/messenger_saved.dart	179	_SavedDelivery._withSaved	onTimeout	UNTESTED
+interaction-00036	lib/core/messenger_transfers.dart	255	_Transfers._checkTransfer	onTimeout	UNTESTED
+interaction-00037	lib/data/app_database.dart	160	FileRawStore.changed	onError	UNTESTED
+interaction-00038	lib/data/app_database.dart	194	Db._record	onError	UNTESTED
+interaction-00039	lib/data/app_database.dart	235	Db._ordered	onError	UNTESTED
+interaction-00040	lib/data/backup_metadata.dart	70	.startBackup	onResume	UNTESTED
+interaction-00041	lib/data/bluetooth_references.dart	18	BluetoothReferences._ordered	onError	UNTESTED
+interaction-00042	lib/main.dart	127	.main	onGranted	UNTESTED
+interaction-00043	lib/main.dart	128	.main	onRestored	UNTESTED
+interaction-00044	lib/mesh/native_mesh_bridge.dart	1158	MeshBridge.on	onError	UNTESTED
+interaction-00045	lib/services/app_lock.dart	159	AppLock.start	onStateChange	UNTESTED
+interaction-00046	lib/services/app_updater.dart	325	Updater.promptUpdate	onOk	UNTESTED
+interaction-00047	lib/services/app_updater.dart	433	Updater.start	onResume	UNTESTED
+interaction-00048	lib/services/app_updater.dart	447	Updater.start	onResume	UNTESTED
+interaction-00049	lib/services/deep_link_handler.dart	61	DeepLinks._ask	onOk	UNTESTED
+interaction-00050	lib/services/deep_link_handler.dart	86	DeepLinks.start	onError	UNTESTED
+interaction-00051	lib/services/incoming_share_check.dart	23	.startShare	onResume	UNTESTED
+interaction-00052	lib/services/notification_open_intent.dart	150	OpenIntent.start	onResume	UNTESTED
+interaction-00053	lib/services/people_refresh_scheduler.dart	18	Scheduler.start	onResume	UNTESTED
+interaction-00054	lib/simplex/chat.dart	219	SimplexChat._openOn	onError	UNTESTED
+interaction-00055	lib/simplex/native.dart	194	NativeSimplex.activity.start	onExit	UNTESTED
+interaction-00056	lib/simplex/native.dart	195	NativeSimplex.activity.start	onError	UNTESTED
+interaction-00057	lib/simplex/native.dart	204	NativeSimplex.activity	onListen	UNTESTED
+interaction-00058	lib/simplex/native.dart	205	NativeSimplex.activity	onCancel	UNTESTED
+interaction-00059	lib/ui/components/add_contact_sheet.dart	24	._defaultScanner	onCode	UNTESTED
+interaction-00060	lib/ui/components/add_contact_sheet.dart	24	._defaultScanner	onError	UNTESTED
+interaction-00061	lib/ui/components/add_contact_sheet.dart	281	_AddContactSheetState._codeTab	onTap	UNTESTED
+interaction-00062	lib/ui/components/add_contact_sheet.dart	286	_AddContactSheetState._codeTab	onTap	UNTESTED
+interaction-00063	lib/ui/components/add_contact_sheet.dart	370	_AddContactSheetState._codeTab	onTap	UNTESTED
+interaction-00064	lib/ui/components/add_contact_sheet.dart	388	_AddContactSheetState._codeTab	onTap	UNTESTED
+interaction-00065	lib/ui/components/add_contact_sheet.dart	397	_AddContactSheetState._codeTab	onTap	UNTESTED
+interaction-00066	lib/ui/components/add_contact_sheet.dart	404	_AddContactSheetState._codeTab	onTap	UNTESTED
+interaction-00067	lib/ui/components/add_contact_sheet.dart	537	_AddContactSheetState._pasteTab	onTap	UNTESTED
+interaction-00068	lib/ui/components/add_contact_sheet.dart	539	_AddContactSheetState._pasteTab	onTap	UNTESTED
+interaction-00069	lib/ui/components/add_contact_sheet.dart	557	_AddContactSheetState.build	onDismiss	UNTESTED
+interaction-00070	lib/ui/components/add_contact_sheet.dart	571	_AddContactSheetState.build	onChanged	UNTESTED
+interaction-00071	lib/ui/components/animated_symbol.dart	80	_EmojiMotionState.build	onTap	UNTESTED
+interaction-00072	lib/ui/components/backup_card.dart	200	_BackupCardState._askRestore	onOk	UNTESTED
+interaction-00073	lib/ui/components/backup_card.dart	254	_BackupCardState._restoreButton	onTap	UNTESTED
+interaction-00074	lib/ui/components/backup_card.dart	359	_BackupCardState._off	onOk	UNTESTED
+interaction-00075	lib/ui/components/backup_card.dart	449	_BackupCardState._saveFields	onDisposeAction	UNTESTED
+interaction-00076	lib/ui/components/backup_card.dart	520	_BackupCardState._body	onTap	UNTESTED
+interaction-00077	lib/ui/components/backup_card.dart	527	_BackupCardState._body	onTap	UNTESTED
+interaction-00078	lib/ui/components/backup_card.dart	535	_BackupCardState._body	onTap	UNTESTED
+interaction-00079	lib/ui/components/backup_card.dart	537	_BackupCardState._body	onTap	UNTESTED
+interaction-00080	lib/ui/components/backup_card.dart	550	_BackupCardState._body	onChanged	UNTESTED
+interaction-00081	lib/ui/components/backup_card.dart	551	_BackupCardState._body	onSubmitted	UNTESTED
+interaction-00082	lib/ui/components/backup_card.dart	558	_BackupCardState._body	onTap	UNTESTED
+interaction-00083	lib/ui/components/backup_card.dart	563	_BackupCardState._body	onTap	UNTESTED
+interaction-00084	lib/ui/components/backup_card.dart	581	_BackupCardState._body	onChanged	UNTESTED
+interaction-00085	lib/ui/components/backup_card.dart	582	_BackupCardState._body	onSubmitted	UNTESTED
+interaction-00086	lib/ui/components/backup_card.dart	594	_BackupCardState._body	onTap	UNTESTED
+interaction-00087	lib/ui/components/backup_card.dart	599	_BackupCardState._body	onTap	UNTESTED
+interaction-00088	lib/ui/components/backup_card.dart	614	_BackupCardState._body	onTap	UNTESTED
+interaction-00089	lib/ui/components/backup_card.dart	619	_BackupCardState._body	onTap	UNTESTED
+interaction-00090	lib/ui/components/backup_card.dart	632	_BackupCardState._body	onTap	UNTESTED
+interaction-00091	lib/ui/components/backup_card.dart	668	_BackupCardState._body	onTap	UNTESTED
+interaction-00092	lib/ui/components/backup_card.dart	671	_BackupCardState._body	onTap	UNTESTED
+interaction-00093	lib/ui/components/backup_card.dart	676	_BackupCardState._body	onTap	UNTESTED
+interaction-00094	lib/ui/components/backup_card.dart	684	_BackupCardState._body	onTap	UNTESTED
+interaction-00095	lib/ui/components/backup_card.dart	690	_BackupCardState._body	onTap	UNTESTED
+interaction-00096	lib/ui/components/bluetooth_radar.dart	483	_BluetoothRadarState._poll	onExpire	UNTESTED
+interaction-00097	lib/ui/components/bluetooth_radar.dart	578	_BluetoothRadarState._calibration	onChanged	UNTESTED
+interaction-00098	lib/ui/components/bluetooth_radar.dart	612	_BluetoothRadarState._calibration	onTap	UNTESTED
+interaction-00099	lib/ui/components/bluetooth_radar.dart	633	_BluetoothRadarState._calibration	onTap	UNTESTED
+interaction-00100	lib/ui/components/bluetooth_radar.dart	687	_BluetoothRadarState.build	onPin	UNTESTED
+interaction-00101	lib/ui/components/bluetooth_radar.dart	721	_BluetoothRadarState.build	onTap	UNTESTED
+interaction-00102	lib/ui/components/bluetooth_radar.dart	757	_BluetoothRadarState.build	onTap	UNTESTED
+interaction-00103	lib/ui/components/call_controls.dart	100	CallButton.build	onTap	UNTESTED
+interaction-00104	lib/ui/components/call_overlay.dart	207	_CallOverlayState._mic	onTap	UNTESTED
+interaction-00105	lib/ui/components/call_overlay.dart	215	_CallOverlayState._speaker	onTap	UNTESTED
+interaction-00106	lib/ui/components/call_overlay.dart	226	_CallOverlayState._hangUp	onTap	UNTESTED
+interaction-00107	lib/ui/components/call_overlay.dart	232	_CallOverlayState._miniButton	onTap	UNTESTED
+interaction-00108	lib/ui/components/call_overlay.dart	239	_CallOverlayState.initState	onPause	UNTESTED
+interaction-00109	lib/ui/components/call_overlay.dart	240	_CallOverlayState.initState	onResume	UNTESTED
+interaction-00110	lib/ui/components/call_overlay.dart	471	_CallOverlayState.build	onTap	UNTESTED
+interaction-00111	lib/ui/components/call_overlay.dart	577	_CallOverlayState.build	onTap	UNTESTED
+interaction-00112	lib/ui/components/call_overlay.dart	609	_CallOverlayState.build	onTap	UNTESTED
+interaction-00113	lib/ui/components/call_overlay.dart	661	_CallOverlayState.build	onTap	UNTESTED
+interaction-00114	lib/ui/components/call_overlay.dart	668	_CallOverlayState.build	onTap	UNTESTED
+interaction-00115	lib/ui/components/call_overlay.dart	805	_CallOverlayState.build	onTap	UNTESTED
+interaction-00116	lib/ui/components/call_overlay.dart	858	_CallClockState.initState	onStateChange	UNTESTED
+interaction-00117	lib/ui/components/call_overlay.dart	977	_VideoStatusState.build	onTap	UNTESTED
+interaction-00118	lib/ui/components/call_routes.dart	30	CallRoutes.build	onDismiss	UNTESTED
+interaction-00119	lib/ui/components/call_routes.dart	48	CallRoutes.build	onTap	UNTESTED
+interaction-00120	lib/ui/components/call_routes.dart	67	CallRoutes.build	onTap	UNTESTED
+interaction-00121	lib/ui/components/call_routes.dart	71	CallRoutes.build	onTap	UNTESTED
+interaction-00122	lib/ui/components/call_routes.dart	73	CallRoutes.build	onTap	UNTESTED
+interaction-00123	lib/ui/components/chat_document.dart	219	DocumentBubble.build	onTap	UNTESTED
+interaction-00124	lib/ui/components/chat_document.dart	281	DocumentBubble.build	onTap	UNTESTED
+interaction-00125	lib/ui/components/chat_document.dart	380	DirectFileBar.build	onTap	UNTESTED
+interaction-00126	lib/ui/components/chat_document.dart	456	DirectFileBar.build	onTap	UNTESTED
+interaction-00127	lib/ui/components/chat_document.dart	461	DirectFileBar.build	onTap	UNTESTED
+interaction-00128	lib/ui/components/chat_document.dart	466	DirectFileBar.build	onTap	UNTESTED
+interaction-00129	lib/ui/components/chat_document.dart	486	DirectFileBar.build	onTap	UNTESTED
+interaction-00130	lib/ui/components/chat_document.dart	491	DirectFileBar.build	onTap	UNTESTED
+interaction-00131	lib/ui/components/chat_links.dart	75	.openChatLink	onHide	UNTESTED
+interaction-00132	lib/ui/components/chat_links.dart	356	_LinkCardState.build	onTap	UNTESTED
+interaction-00133	lib/ui/components/chat_links.dart	479	_LinkCardState.build	onTap	UNTESTED
+interaction-00134	lib/ui/components/chat_media_viewer.dart	52	ChatMediaViewer.build	onPopInvokedWithResult	UNTESTED
+interaction-00135	lib/ui/components/chat_media_viewer.dart	66	ChatMediaViewer.build	onTap	UNTESTED
+interaction-00136	lib/ui/components/chat_media_viewer.dart	107	ChatMediaViewer.build	onTap	UNTESTED
+interaction-00137	lib/ui/components/chat_tools.dart	102	_EmojiSheetState.build	onDismiss	UNTESTED
+interaction-00138	lib/ui/components/chat_tools.dart	127	_EmojiSheetState.build	onTap	UNTESTED
+interaction-00139	lib/ui/components/chat_tools.dart	169	_EmojiSheetState.build	onHorizontalDragEnd	UNTESTED
+interaction-00140	lib/ui/components/chat_tools.dart	199	_EmojiSheetState.build	onTap	UNTESTED
+interaction-00141	lib/ui/components/chat_tools.dart	341	ChatActions.build	onTap	UNTESTED
+interaction-00142	lib/ui/components/chat_tools.dart	348	ChatActions.build	onTap	UNTESTED
+interaction-00143	lib/ui/components/chat_tools.dart	360	ChatActions.build	onTap	UNTESTED
+interaction-00144	lib/ui/components/chat_tools.dart	402	GroupOptions.build	onDismiss	UNTESTED
+interaction-00145	lib/ui/components/chat_tools.dart	424	GroupOptions.build	onChanged	UNTESTED
+interaction-00146	lib/ui/components/chat_tools.dart	434	GroupOptions.build	onTap	UNTESTED
+interaction-00147	lib/ui/components/chat_tools.dart	447	GroupOptions.build	onTap	UNTESTED
+interaction-00148	lib/ui/components/chat_video.dart	54	VideoBubble.build	onTap	UNTESTED
+interaction-00149	lib/ui/components/chat_video.dart	525	_ChatVideoViewerState._timeline	onChangeStart	UNTESTED
+interaction-00150	lib/ui/components/chat_video.dart	526	_ChatVideoViewerState._timeline	onChanged	UNTESTED
+interaction-00151	lib/ui/components/chat_video.dart	527	_ChatVideoViewerState._timeline	onChangeEnd	UNTESTED
+interaction-00152	lib/ui/components/chat_video.dart	586	_ChatVideoViewerState._message	onTap	UNTESTED
+interaction-00153	lib/ui/components/chat_video.dart	594	_ChatVideoViewerState._message	onTap	UNTESTED
+interaction-00154	lib/ui/components/chat_video.dart	632	_ChatVideoViewerState.build	onTap	UNTESTED
+interaction-00155	lib/ui/components/composer_panel.dart	73	ComposerButton.build	onLongPress	UNTESTED
+interaction-00156	lib/ui/components/composer_panel.dart	77	ComposerButton.build	onTap	UNTESTED
+interaction-00157	lib/ui/components/composer_panel.dart	229	_ComposerPanelState.build.action	onTap	UNTESTED
+interaction-00158	lib/ui/components/composer_panel.dart	277	_ComposerPanelState.build.shortcut	onTap	UNTESTED
+interaction-00159	lib/ui/components/composer_panel.dart	379	_RecentTileState.build	onTap	UNTESTED
+interaction-00160	lib/ui/components/confirm_sheet.dart	24	ConfirmSheet.build	onDismiss	UNTESTED
+interaction-00161	lib/ui/components/confirm_sheet.dart	34	ConfirmSheet.build	onTap	UNTESTED
+interaction-00162	lib/ui/components/confirm_sheet.dart	39	ConfirmSheet.build	onTap	UNTESTED
+interaction-00163	lib/ui/components/connection_diagnostics.dart	188	_ConnectionDiagnosticsState.build	onDismiss	UNTESTED
+interaction-00164	lib/ui/components/connection_diagnostics.dart	198	_ConnectionDiagnosticsState.build	onTap	UNTESTED
+interaction-00165	lib/ui/components/connection_diagnostics.dart	203	_ConnectionDiagnosticsState.build	onTap	UNTESTED
+interaction-00166	lib/ui/components/connection_diagnostics.dart	260	_ConnectionDiagnosticsState.build	action	UNTESTED
+interaction-00167	lib/ui/components/connection_diagnostics.dart	265	_ConnectionDiagnosticsState.build	onTap	UNTESTED
+interaction-00168	lib/ui/components/connection_diagnostics.dart	274	_ConnectionDiagnosticsState.build	action	UNTESTED
+interaction-00169	lib/ui/components/connection_diagnostics.dart	279	_ConnectionDiagnosticsState.build	onTap	UNTESTED
+interaction-00170	lib/ui/components/contact_internet.dart	116	_ContactInternetState.build	onTap	UNTESTED
+interaction-00171	lib/ui/components/contact_internet.dart	132	_ContactInternetState.build	onTap	UNTESTED
+interaction-00172	lib/ui/components/contact_internet.dart	141	_ContactInternetState.build	onChanged	UNTESTED
+interaction-00173	lib/ui/components/friend_dial.dart	218	_FriendDialState.build	onTap	UNTESTED
+interaction-00174	lib/ui/components/location_sheet.dart	98	LocationBubble._action	onTap	UNTESTED
+interaction-00175	lib/ui/components/location_sheet.dart	245	_AttachmentSheetState.build	onDismiss	UNTESTED
+interaction-00176	lib/ui/components/location_sheet.dart	258	_AttachmentSheetState.build	onTap	UNTESTED
+interaction-00177	lib/ui/components/location_sheet.dart	265	_AttachmentSheetState.build	onTap	UNTESTED
+interaction-00178	lib/ui/components/location_sheet.dart	274	_AttachmentSheetState.build	onDismiss	UNTESTED
+interaction-00179	lib/ui/components/location_sheet.dart	352	_AttachmentSheetState.build	onTap	UNTESTED
+interaction-00180	lib/ui/components/location_sheet.dart	396	_AttachmentSheetState.build	onTap	UNTESTED
+interaction-00181	lib/ui/components/location_sheet.dart	400	_AttachmentSheetState.build	onTap	UNTESTED
+interaction-00182	lib/ui/components/lock_overlay.dart	99	LockOverlay.build	onTap	UNTESTED
+interaction-00183	lib/ui/components/new_chat_sheet.dart	105	_NewChatSheetState.build	onDismiss	UNTESTED
+interaction-00184	lib/ui/components/new_chat_sheet.dart	122	_NewChatSheetState.build	onChanged	UNTESTED
+interaction-00185	lib/ui/components/new_chat_sheet.dart	151	_NewChatSheetState.build	onChanged	UNTESTED
+interaction-00186	lib/ui/components/new_chat_sheet.dart	176	_NewChatSheetState.build	onTap	UNTESTED
+interaction-00187	lib/ui/components/new_chat_sheet.dart	219	_NewChatSheetState.build	onTap	UNTESTED
+interaction-00188	lib/ui/components/new_chat_sheet.dart	223	_NewChatSheetState.build	onTap	UNTESTED
+interaction-00189	lib/ui/components/outbox_sheet.dart	73	_OutboxSheetState.item	onTap	UNTESTED
+interaction-00190	lib/ui/components/outbox_sheet.dart	125	_OutboxSheetState.item	onTap	UNTESTED
+interaction-00191	lib/ui/components/outbox_sheet.dart	138	_OutboxSheetState.item	onTap	UNTESTED
+interaction-00192	lib/ui/components/outbox_sheet.dart	156	_OutboxSheetState.build	onDismiss	UNTESTED
+interaction-00193	lib/ui/components/outbox_sheet.dart	166	_OutboxSheetState.build	onTap	UNTESTED
+interaction-00194	lib/ui/components/outbox_sheet.dart	171	_OutboxSheetState.build	onTap	UNTESTED
+interaction-00195	lib/ui/components/privacy_prompt.dart	17	.confirmPrivacy	onDismiss	UNTESTED
+interaction-00196	lib/ui/components/privacy_prompt.dart	24	.confirmPrivacy	onTap	UNTESTED
+interaction-00197	lib/ui/components/privacy_prompt.dart	30	.confirmPrivacy	onTap	UNTESTED
+interaction-00198	lib/ui/components/qr_scanner.dart	41	_QrScannerState.build	onDetect	UNTESTED
+interaction-00199	lib/ui/components/radar.dart	182	_ChatRadarState.build	onDismiss	UNTESTED
+interaction-00200	lib/ui/components/radar.dart	208	_ChatRadarState.build	onPin	UNTESTED
+interaction-00201	lib/ui/components/radar.dart	222	_ChatRadarState.build	onChanged	UNTESTED
+interaction-00202	lib/ui/components/radar.dart	243	_ChatRadarState.build	onPin	UNTESTED
+interaction-00203	lib/ui/components/radar.dart	268	_ChatRadarState.build	onTap	UNTESTED
+interaction-00204	lib/ui/components/radar.dart	271	_ChatRadarState.build	onTap	UNTESTED
+interaction-00205	lib/ui/components/radar.dart	303	_ChatRadarState.build	onTap	UNTESTED
+interaction-00206	lib/ui/components/radar.dart	308	_ChatRadarState.build	onTap	UNTESTED
+interaction-00207	lib/ui/components/radio_alerts.dart	32	_Shortcut.initState	onResume	UNTESTED
+interaction-00208	lib/ui/components/radio_alerts.dart	70	_Shortcut.build	onTap	UNTESTED
+interaction-00209	lib/ui/components/radio_alerts.dart	94	RadioArrivalView.build	onTap	UNTESTED
+interaction-00210	lib/ui/components/radio_alerts.dart	107	RadioArrivalView.build	onTap	UNTESTED
+interaction-00211	lib/ui/components/radio_alerts.dart	156	_Settings.initState	onResume	UNTESTED
+interaction-00212	lib/ui/components/radio_alerts.dart	248	_Settings.toggle	onChanged	UNTESTED
+interaction-00213	lib/ui/components/radio_alerts.dart	270	_Settings.field	onChanged	UNTESTED
+interaction-00214	lib/ui/components/radio_alerts.dart	284	_Settings.build	onTap	UNTESTED
+interaction-00215	lib/ui/components/radio_alerts.dart	364	_Settings.build	onTap	UNTESTED
+interaction-00216	lib/ui/components/radio_alerts.dart	381	_Settings.build	onTap	UNTESTED
+interaction-00217	lib/ui/components/radio_atlas.dart	326	_AtlasState._map.zoom	onTap	UNTESTED
+interaction-00218	lib/ui/components/radio_atlas.dart	344	_AtlasState._map	onScaleStart	UNTESTED
+interaction-00219	lib/ui/components/radio_atlas.dart	348	_AtlasState._map	onScaleUpdate	UNTESTED
+interaction-00220	lib/ui/components/radio_atlas.dart	355	_AtlasState._map	onTapUp	UNTESTED
+interaction-00221	lib/ui/components/radio_atlas.dart	404	_AtlasState._map	onTap	UNTESTED
+interaction-00222	lib/ui/components/radio_atlas.dart	523	_AtlasState.build	onTap	UNTESTED
+interaction-00223	lib/ui/components/radio_atlas.dart	528	_AtlasState.build	onTap	UNTESTED
+interaction-00224	lib/ui/components/radio_atlas.dart	536	_AtlasState.build	onChanged	UNTESTED
+interaction-00225	lib/ui/components/radio_atlas.dart	595	_AtlasState.build	onTap	UNTESTED
+interaction-00226	lib/ui/components/radio_atlas.dart	603	_AtlasState.build	onTap	UNTESTED
+interaction-00227	lib/ui/components/radio_atlas.dart	627	_AtlasState.build	onTap	UNTESTED
+interaction-00228	lib/ui/components/radio_atlas.dart	651	_AtlasState.build	onChanged	UNTESTED
+interaction-00229	lib/ui/components/radio_atlas.dart	659	_AtlasState.build	onTap	UNTESTED
+interaction-00230	lib/ui/components/radio_atlas.dart	708	_AtlasState.build	onTap	UNTESTED
+interaction-00231	lib/ui/components/radio_channels.dart	109	_ChannelState.build	onTap	UNTESTED
+interaction-00232	lib/ui/components/radio_channels.dart	128	_ChannelState.build	onTap	UNTESTED
+interaction-00233	lib/ui/components/radio_channels.dart	191	_ChannelState.build	onChanged	UNTESTED
+interaction-00234	lib/ui/components/radio_channels.dart	212	_ChannelState.build	onChanged	UNTESTED
+interaction-00235	lib/ui/components/radio_channels.dart	226	_ChannelState.build	onTap	UNTESTED
+interaction-00236	lib/ui/components/radio_channels.dart	237	_ChannelState.build	onTap	UNTESTED
+interaction-00237	lib/ui/components/radio_channels.dart	261	_ChannelState.item	onTap	UNTESTED
+interaction-00238	lib/ui/components/radio_chat.dart	181	_RadioChatState.resend	onDismiss	UNTESTED
+interaction-00239	lib/ui/components/radio_chat.dart	198	_RadioChatState.resend	onTap	UNTESTED
+interaction-00240	lib/ui/components/radio_chat.dart	200	_RadioChatState.resend	onTap	UNTESTED
+interaction-00241	lib/ui/components/radio_chat.dart	242	_RadioChatState.share	dismiss	UNTESTED
+interaction-00242	lib/ui/components/radio_chat.dart	243	_RadioChatState.share	pickMedia	UNTESTED
+interaction-00243	lib/ui/components/radio_chat.dart	244	_RadioChatState.share	sendPoint	UNTESTED
+interaction-00244	lib/ui/components/radio_chat.dart	285	_RadioChatState.confirmPhoto	onDismiss	UNTESTED
+interaction-00245	lib/ui/components/radio_chat.dart	295	_RadioChatState.confirmPhoto	onTap	UNTESTED
+interaction-00246	lib/ui/components/radio_chat.dart	297	_RadioChatState.confirmPhoto	onTap	UNTESTED
+interaction-00247	lib/ui/components/radio_chat.dart	340	_RadioChatState.sendFull	onDismiss	UNTESTED
+interaction-00248	lib/ui/components/radio_chat.dart	346	_RadioChatState.sendFull	onTap	UNTESTED
+interaction-00249	lib/ui/components/radio_chat.dart	602	_RadioChatState.line	onTap	UNTESTED
+interaction-00250	lib/ui/components/radio_chat.dart	637	_RadioChatState.build	onTap	UNTESTED
+interaction-00251	lib/ui/components/radio_chat.dart	688	_RadioChatState.build	onTap	UNTESTED
+interaction-00252	lib/ui/components/radio_chat.dart	711	_RadioChatState.build	onTap	UNTESTED
+interaction-00253	lib/ui/components/radio_chat.dart	734	_RadioChatState.build	onTap	UNTESTED
+interaction-00254	lib/ui/components/radio_chat.dart	742	_RadioChatState.build	onTap	UNTESTED
+interaction-00255	lib/ui/components/radio_chat.dart	778	_RadioChatState.build	onTap	UNTESTED
+interaction-00256	lib/ui/components/radio_chat.dart	794	_RadioChatState.build	onTap	UNTESTED
+interaction-00257	lib/ui/components/radio_chat.dart	803	_RadioChatState.build	onTap	UNTESTED
+interaction-00258	lib/ui/components/radio_chat.dart	823	_RadioChatState.build	onTap	UNTESTED
+interaction-00259	lib/ui/components/radio_chat.dart	833	_RadioChatState.build	onChanged	UNTESTED
+interaction-00260	lib/ui/components/radio_chat.dart	848	_RadioChatState.build	onTap	UNTESTED
+interaction-00261	lib/ui/components/radio_chat.dart	854	_RadioChatState.build	onTap	UNTESTED
+interaction-00262	lib/ui/components/radio_chat.dart	868	_RadioChatState.build	onChanged	UNTESTED
+interaction-00263	lib/ui/components/radio_chat.dart	897	_RadioChatState.build	onTap	UNTESTED
+interaction-00264	lib/ui/components/radio_chat.dart	909	_RadioChatState.build	onTap	UNTESTED
+interaction-00265	lib/ui/components/radio_chat.dart	917	_RadioChatState.build	onTap	UNTESTED
+interaction-00266	lib/ui/components/radio_chat.dart	925	_RadioChatState.build	onTap	UNTESTED
+interaction-00267	lib/ui/components/radio_chat.dart	962	_RadioChatState.build	action	UNTESTED
+interaction-00268	lib/ui/components/radio_health.dart	195	_RadioHealthState.build	onTap	UNTESTED
+interaction-00269	lib/ui/components/radio_health.dart	206	_RadioHealthState.build	onTap	UNTESTED
+interaction-00270	lib/ui/components/radio_history.dart	161	_HistoryState.build	onTap	UNTESTED
+interaction-00271	lib/ui/components/radio_history.dart	163	_HistoryState.build	onTap	UNTESTED
+interaction-00272	lib/ui/components/radio_history.dart	174	_HistoryState.build	onTap	UNTESTED
+interaction-00273	lib/ui/components/radio_history.dart	179	_HistoryState.build	onTap	UNTESTED
+interaction-00274	lib/ui/components/radio_history.dart	191	_HistoryState.build	onTap	UNTESTED
+interaction-00275	lib/ui/components/radio_history.dart	199	_HistoryState.build	onTap	UNTESTED
+interaction-00276	lib/ui/components/radio_history.dart	217	_HistoryState.build	onTap	UNTESTED
+interaction-00277	lib/ui/components/radio_history.dart	223	_HistoryState.build	onTap	UNTESTED
+interaction-00278	lib/ui/components/radio_layout.dart	30	RadioSheet.build	onDismiss	UNTESTED
+interaction-00279	lib/ui/components/radio_layout.dart	69	RadioSheet.build	onTap	UNTESTED
+interaction-00280	lib/ui/components/radio_photo_card.dart	84	RadioPhotoCard.build.button	onTap	UNTESTED
+interaction-00281	lib/ui/components/radio_survey.dart	111	_SurveyState.build	onTap	UNTESTED
+interaction-00282	lib/ui/components/radio_survey.dart	139	_SurveyState.build	onChanged	UNTESTED
+interaction-00283	lib/ui/components/radio_survey.dart	149	_SurveyState.build	onChanged	UNTESTED
+interaction-00284	lib/ui/components/radio_survey.dart	176	_SurveyState.build	onTap	UNTESTED
+interaction-00285	lib/ui/components/radio_survey.dart	185	_SurveyState.build	onTap	UNTESTED
+interaction-00286	lib/ui/components/relay_consent.dart	42	.enableSimplexRelay	onTap	UNTESTED
+interaction-00287	lib/ui/components/relay_consent.dart	54	.enableSimplexRelay	onTap	UNTESTED
+interaction-00288	lib/ui/components/rtc_settings.dart	194	_RtcSettingsState.option	onChanged	UNTESTED
+interaction-00289	lib/ui/components/rtc_settings.dart	216	_RtcSettingsState.build	onDismiss	UNTESTED
+interaction-00290	lib/ui/components/rtc_settings.dart	230	_RtcSettingsState.build	onTap	UNTESTED
+interaction-00291	lib/ui/components/rtc_settings.dart	236	_RtcSettingsState.build	onTap	UNTESTED
+interaction-00292	lib/ui/components/rtc_settings.dart	244	_RtcSettingsState.build	onDismiss	UNTESTED
+interaction-00293	lib/ui/components/rtc_settings.dart	269	_RtcSettingsState.build	onTap	UNTESTED
+interaction-00294	lib/ui/components/rtc_settings.dart	298	_RtcSettingsState.build	onChanged	UNTESTED
+interaction-00295	lib/ui/components/rtc_settings.dart	335	_RtcSettingsState.build	onTap	UNTESTED
+interaction-00296	lib/ui/components/rtc_settings.dart	363	_RtcSettingsState.build	onTap	UNTESTED
+interaction-00297	lib/ui/components/rtc_settings.dart	370	_RtcSettingsState.build	onTap	UNTESTED
+interaction-00298	lib/ui/components/session_key_badge.dart	152	_SessionCheck._SessionCheck	onHide	UNTESTED
+interaction-00299	lib/ui/components/session_key_badge.dart	156	_SessionCheck._SessionCheck	onResume	UNTESTED
+interaction-00300	lib/ui/components/share_sheet.dart	92	ShareSheet.build	onDismiss	UNTESTED
+interaction-00301	lib/ui/components/share_sheet.dart	165	ShareSheet.build	onTap	UNTESTED
+interaction-00302	lib/ui/components/share_sheet.dart	186	ShareSheet.build	onTap	UNTESTED
+interaction-00303	lib/ui/design_tokens.dart	119	RipploColors.resolve	onAccent	UNTESTED
+interaction-00304	lib/ui/design_tokens.dart	182	RipploColors.copyWith	onAccent	UNTESTED
+interaction-00305	lib/ui/design_tokens.dart	204	RipploColors.lerp	onAccent	UNTESTED
+interaction-00306	lib/ui/shared_widgets.dart	126	_PressableState.build	onShowFocusHighlight	UNTESTED
+interaction-00307	lib/ui/shared_widgets.dart	143	_PressableState.build	onTapDown	UNTESTED
+interaction-00308	lib/ui/shared_widgets.dart	144	_PressableState.build	onTapUp	UNTESTED
+interaction-00309	lib/ui/shared_widgets.dart	145	_PressableState.build	onTapCancel	UNTESTED
+interaction-00310	lib/ui/shared_widgets.dart	146	_PressableState.build	onTap	UNTESTED
+interaction-00311	lib/ui/shared_widgets.dart	446	RIconBtn.build	onTap	UNTESTED
+interaction-00312	lib/ui/shared_widgets.dart	516	RBtn.build	onTap	UNTESTED
+interaction-00313	lib/ui/shared_widgets.dart	840	RRow.build	onTap	UNTESTED
+interaction-00314	lib/ui/shared_widgets.dart	873	REntry.build	onTap	UNTESTED
+interaction-00315	lib/ui/shared_widgets.dart	1021	RSeg.build	onTap	UNTESTED
+interaction-00316	lib/ui/shared_widgets.dart	1147	RSwatch.build	onTap	UNTESTED
+interaction-00317	lib/ui/shared_widgets.dart	1178	RSwitch.build	onTap	UNTESTED
+interaction-00318	lib/ui/shared_widgets.dart	1325	_RFieldState.build	onChanged	UNTESTED
+interaction-00319	lib/ui/shared_widgets.dart	1326	_RFieldState.build	onSubmitted	UNTESTED
+interaction-00320	lib/ui/shared_widgets.dart	1368	RListRow.build	onTap	UNTESTED
+interaction-00321	lib/ui/shared_widgets.dart	1561	RTabBar._tab	onTap	UNTESTED
+interaction-00322	lib/ui/shared_widgets.dart	1631	RSheet.build	onTap	UNTESTED
+interaction-00323	lib/ui/shared_widgets.dart	1658	RSheet.build	onTap	UNTESTED
+interaction-00324	lib/ui/shared_widgets.dart	1765	RActionHeader.build	onTap	UNTESTED
+interaction-00325	lib/ui/theme.dart	126	.buildTheme	onPrimary	UNTESTED
+interaction-00326	lib/ui/theme.dart	128	.buildTheme	onSecondary	UNTESTED
+interaction-00327	lib/ui/theme.dart	130	.buildTheme	onError	UNTESTED
+interaction-00328	lib/ui/theme.dart	132	.buildTheme	onSurface	UNTESTED
+interaction-00329	lib/ui/views/chat_list_view.dart	126	_ChatsViewState._delete	onOk	UNTESTED
+interaction-00330	lib/ui/views/chat_list_view.dart	225	_ChatsViewState._menu	onTap	UNTESTED
+interaction-00331	lib/ui/views/chat_list_view.dart	301	_ChatsViewState._selectionBar	onTap	UNTESTED
+interaction-00332	lib/ui/views/chat_list_view.dart	307	_ChatsViewState._selectionBar	onTap	UNTESTED
+interaction-00333	lib/ui/views/chat_list_view.dart	312	_ChatsViewState._selectionBar	onTap	UNTESTED
+interaction-00334	lib/ui/views/chat_list_view.dart	352	_ChatsViewState.build	onPopInvokedWithResult	UNTESTED
+interaction-00335	lib/ui/views/chat_list_view.dart	373	_ChatsViewState.build	onTap	UNTESTED
+interaction-00336	lib/ui/views/chat_list_view.dart	384	_ChatsViewState.build	onTap	UNTESTED
+interaction-00337	lib/ui/views/chat_list_view.dart	389	_ChatsViewState.build	onTap	UNTESTED
+interaction-00338	lib/ui/views/chat_list_view.dart	399	_ChatsViewState.build	onChanged	UNTESTED
+interaction-00339	lib/ui/views/chat_list_view.dart	403	_ChatsViewState.build	onTap	UNTESTED
+interaction-00340	lib/ui/views/chat_list_view.dart	428	_ChatsViewState.build	onTap	UNTESTED
+interaction-00341	lib/ui/views/chat_list_view.dart	458	_ChatsViewState.build	onTap	UNTESTED
+interaction-00342	lib/ui/views/chat_list_view.dart	463	_ChatsViewState.build	onTap	UNTESTED
+interaction-00343	lib/ui/views/chat_list_view.dart	492	_ChatsViewState.build	onTap	UNTESTED
+interaction-00344	lib/ui/views/chat_list_view.dart	533	_ChatsViewState._row	onLongPressStart	UNTESTED
+interaction-00345	lib/ui/views/chat_list_view.dart	544	_ChatsViewState._row	onTap	UNTESTED
+interaction-00346	lib/ui/views/contact_profile_view.dart	143	SessionProtectionCard.build	onTap	UNTESTED
+interaction-00347	lib/ui/views/contact_profile_view.dart	221	_ContactViewState._ensureDigits	onError	UNTESTED
+interaction-00348	lib/ui/views/contact_profile_view.dart	253	_ContactViewState._sure	onOk	UNTESTED
+interaction-00349	lib/ui/views/contact_profile_view.dart	263	_ContactViewState._delete	onOk	UNTESTED
+interaction-00350	lib/ui/views/contact_profile_view.dart	292	_ContactViewState.build	onTap	UNTESTED
+interaction-00351	lib/ui/views/contact_profile_view.dart	345	_ContactViewState.build	onRefresh	UNTESTED
+interaction-00352	lib/ui/views/contact_profile_view.dart	358	_ContactViewState.build	onRtc	UNTESTED
+interaction-00353	lib/ui/views/contact_profile_view.dart	368	_ContactViewState.build	onSmpChanged	UNTESTED
+interaction-00354	lib/ui/views/contact_profile_view.dart	371	_ContactViewState.build	onReconnect	UNTESTED
+interaction-00355	lib/ui/views/contact_profile_view.dart	393	_ContactViewState.build	onTap	UNTESTED
+interaction-00356	lib/ui/views/contact_profile_view.dart	403	_ContactViewState.build	onTap	UNTESTED
+interaction-00357	lib/ui/views/contact_profile_view.dart	412	_ContactViewState.build	onTap	UNTESTED
+interaction-00358	lib/ui/views/contact_profile_view.dart	418	_ContactViewState.build	onTap	UNTESTED
+interaction-00359	lib/ui/views/contact_profile_view.dart	660	_ContactViewState._tile	onTap	UNTESTED
+interaction-00360	lib/ui/views/conversation_view.dart	432	ChatViewState._sharedSheet	onDismiss	UNTESTED
+interaction-00361	lib/ui/views/conversation_view.dart	454	ChatViewState._sharedSheet	onTap	UNTESTED
+interaction-00362	lib/ui/views/conversation_view.dart	465	ChatViewState._sharedSheet	onTap	UNTESTED
+interaction-00363	lib/ui/views/conversation_view.dart	490	ChatViewState._searchSheet	onDismiss	UNTESTED
+interaction-00364	lib/ui/views/conversation_view.dart	497	ChatViewState._searchSheet	onChanged	UNTESTED
+interaction-00365	lib/ui/views/conversation_view.dart	509	ChatViewState._searchSheet	onTap	UNTESTED
+interaction-00366	lib/ui/views/conversation_view.dart	668	ChatViewState.initState	onResume	UNTESTED
+interaction-00367	lib/ui/views/conversation_view.dart	669	ChatViewState.initState	onHide	UNTESTED
+interaction-00368	lib/ui/views/conversation_view.dart	1248	ChatViewState.confirmUnsend	onOk	UNTESTED
+interaction-00369	lib/ui/views/conversation_view.dart	1263	ChatViewState.sure	onOk	UNTESTED
+interaction-00370	lib/ui/views/conversation_view.dart	1448	ChatViewState._pickXftp	onLarge	UNTESTED
+interaction-00371	lib/ui/views/conversation_view.dart	1514	ChatViewState.pickDocument	onLarge	UNTESTED
+interaction-00372	lib/ui/views/conversation_view.dart	1608	ChatViewState.pickFiles	onInline	UNTESTED
+interaction-00373	lib/ui/views/conversation_view.dart	1622	ChatViewState.pickFiles	onError	UNTESTED
+interaction-00374	lib/ui/views/conversation_view.dart	2081	ChatViewState.build	onPopInvokedWithResult	UNTESTED
+interaction-00375	lib/ui/views/conversation_view.dart	2105	ChatViewState.build	onDismiss	UNTESTED
+interaction-00376	lib/ui/views/conversation_view.dart	2119	ChatViewState.build	onTap	UNTESTED
+interaction-00377	lib/ui/views/conversation_view.dart	2124	ChatViewState.build	onTap	UNTESTED
+interaction-00378	lib/ui/views/conversation_view.dart	2133	ChatViewState.build	onDismiss	UNTESTED
+interaction-00379	lib/ui/views/conversation_view.dart	2148	ChatViewState.build	onTap	UNTESTED
+interaction-00380	lib/ui/views/conversation_view.dart	2159	ChatViewState.build	onTap	UNTESTED
+interaction-00381	lib/ui/views/conversation_view.dart	2178	ChatViewState.build	onSearch	UNTESTED
+interaction-00382	lib/ui/views/conversation_view.dart	2179	ChatViewState.build	onShared	UNTESTED
+interaction-00383	lib/ui/views/conversation_view.dart	2180	ChatViewState.build	onToggle	UNTESTED
+interaction-00384	lib/ui/views/conversation_view.dart	2181	ChatViewState.build	onAlerts	UNTESTED
+interaction-00385	lib/ui/views/conversation_view.dart	2205	ChatViewState.build	onDismiss	UNTESTED
+interaction-00386	lib/ui/views/conversation_view.dart	2220	ChatViewState.build	onTap	UNTESTED
+interaction-00387	lib/ui/views/conversation_view.dart	2224	ChatViewState.build	onTap	UNTESTED
+interaction-00388	lib/ui/views/conversation_view.dart	2233	ChatViewState.build	dismiss	UNTESTED
+interaction-00389	lib/ui/views/conversation_view.dart	2234	ChatViewState.build	pickMedia	UNTESTED
+interaction-00390	lib/ui/views/conversation_view.dart	2235	ChatViewState.build	sendPoint	UNTESTED
+interaction-00391	lib/ui/views/conversation_view.dart	2260	ChatViewState._header	onTap	UNTESTED
+interaction-00392	lib/ui/views/conversation_view.dart	2319	ChatViewState._header	onTap	UNTESTED
+interaction-00393	lib/ui/views/conversation_view.dart	2329	ChatViewState._header	onTap	UNTESTED
+interaction-00394	lib/ui/views/conversation_view.dart	2338	ChatViewState._header	onTap	UNTESTED
+interaction-00395	lib/ui/views/conversation_view.dart	2347	ChatViewState._header	onTap	UNTESTED
+interaction-00396	lib/ui/views/conversation_view.dart	2438	ChatViewState._banner	onTap	UNTESTED
+interaction-00397	lib/ui/views/conversation_view.dart	2447	ChatViewState._banner	onTap	UNTESTED
+interaction-00398	lib/ui/views/conversation_view.dart	2456	ChatViewState._banner	onTap	UNTESTED
+interaction-00399	lib/ui/views/conversation_view.dart	2544	ChatViewState._log	onTap	UNTESTED
+interaction-00400	lib/ui/views/conversation_view.dart	2553	ChatViewState._log	onTap	UNTESTED
+interaction-00401	lib/ui/views/conversation_view.dart	2564	ChatViewState._log	onTap	UNTESTED
+interaction-00402	lib/ui/views/conversation_view.dart	2624	ChatViewState._log	onTap	UNTESTED
+interaction-00403	lib/ui/views/conversation_view.dart	2633	ChatViewState._log	onTap	UNTESTED
+interaction-00404	lib/ui/views/conversation_view.dart	2644	ChatViewState._log	onNotification	UNTESTED
+interaction-00405	lib/ui/views/conversation_view.dart	2646	ChatViewState._log	onNotification	UNTESTED
+interaction-00406	lib/ui/views/conversation_view.dart	2649	ChatViewState._log	onTap	UNTESTED
+interaction-00407	lib/ui/views/conversation_view.dart	2749	ChatViewState._msg	onTap	UNTESTED
+interaction-00408	lib/ui/views/conversation_view.dart	2802	ChatViewState._msg	onTap	UNTESTED
+interaction-00409	lib/ui/views/conversation_view.dart	2876	ChatViewState._msg	onTap	UNTESTED
+interaction-00410	lib/ui/views/conversation_view.dart	2877	ChatViewState._msg	onSecondaryTap	UNTESTED
+interaction-00411	lib/ui/views/conversation_view.dart	2891	ChatViewState._msg	onLongPress	UNTESTED
+interaction-00412	lib/ui/views/conversation_view.dart	2928	ChatViewState._msg	onPointerDown	UNTESTED
+interaction-00413	lib/ui/views/conversation_view.dart	2929	ChatViewState._msg	onPointerMove	UNTESTED
+interaction-00414	lib/ui/views/conversation_view.dart	2930	ChatViewState._msg	onPointerUp	UNTESTED
+interaction-00415	lib/ui/views/conversation_view.dart	2931	ChatViewState._msg	onPointerCancel	UNTESTED
+interaction-00416	lib/ui/views/conversation_view.dart	2961	ChatViewState._bubbleKids	onTap	UNTESTED
+interaction-00417	lib/ui/views/conversation_view.dart	3051	ChatViewState._bubbleKids	onTap	UNTESTED
+interaction-00418	lib/ui/views/conversation_view.dart	3078	ChatViewState._bubbleKids	onTap	UNTESTED
+interaction-00419	lib/ui/views/conversation_view.dart	3101	ChatViewState._bubbleKids	onTap	UNTESTED
+interaction-00420	lib/ui/views/conversation_view.dart	3117	ChatViewState._bubbleKids	onTap	UNTESTED
+interaction-00421	lib/ui/views/conversation_view.dart	3333	ChatViewState._replyBar	onTap	UNTESTED
+interaction-00422	lib/ui/views/conversation_view.dart	3403	ChatViewState._stagedRow	onTap	UNTESTED
+interaction-00423	lib/ui/views/conversation_view.dart	3474	ChatViewState._composer	onTap	UNTESTED
+interaction-00424	lib/ui/views/conversation_view.dart	3556	ChatViewState._composer	onPointerMove	UNTESTED
+interaction-00425	lib/ui/views/conversation_view.dart	3557	ChatViewState._composer	onPointerUp	UNTESTED
+interaction-00426	lib/ui/views/conversation_view.dart	3558	ChatViewState._composer	onPointerCancel	UNTESTED
+interaction-00427	lib/ui/views/conversation_view.dart	3658	ChatViewState._box	onTap	UNTESTED
+interaction-00428	lib/ui/views/conversation_view.dart	3659	ChatViewState._box	onChanged	UNTESTED
+interaction-00429	lib/ui/views/conversation_view.dart	3660	ChatViewState._box	onSubmitted	UNTESTED
+interaction-00430	lib/ui/views/conversation_view.dart	3697	ChatViewState._box	onPointerDown	UNTESTED
+interaction-00431	lib/ui/views/conversation_view.dart	4075	_VideoThumbState.initState	onError	UNTESTED
+interaction-00432	lib/ui/views/find_friend_view.dart	382	_FindFriendViewState._share	pickMedia	UNTESTED
+interaction-00433	lib/ui/views/find_friend_view.dart	383	_FindFriendViewState._share	dismiss	UNTESTED
+interaction-00434	lib/ui/views/find_friend_view.dart	384	_FindFriendViewState._share	sendPoint	UNTESTED
+interaction-00435	lib/ui/views/find_friend_view.dart	427	_FindFriendViewState._chip	onTap	UNTESTED
+interaction-00436	lib/ui/views/find_friend_view.dart	524	_FindFriendViewState.build	onTap	UNTESTED
+interaction-00437	lib/ui/views/find_friend_view.dart	580	_FindFriendViewState.build	onTap	UNTESTED
+interaction-00438	lib/ui/views/find_friend_view.dart	607	_FindFriendViewState.build	onTap	UNTESTED
+interaction-00439	lib/ui/views/find_friend_view.dart	622	_FindFriendViewState.build	onPin	UNTESTED
+interaction-00440	lib/ui/views/find_friend_view.dart	696	_FindFriendViewState.build	onTap	UNTESTED
+interaction-00441	lib/ui/views/find_friend_view.dart	705	_FindFriendViewState.build	onTap	UNTESTED
+interaction-00442	lib/ui/views/find_friend_view.dart	730	_FindFriendViewState.build	onTap	UNTESTED
+interaction-00443	lib/ui/views/find_friend_view.dart	743	_FindFriendViewState.build	onTap	UNTESTED
+interaction-00444	lib/ui/views/find_friend_view.dart	750	_FindFriendViewState.build	onTap	UNTESTED
+interaction-00445	lib/ui/views/message_actions.dart	68	_MessageActions._pinnedBar	onTap	UNTESTED
+interaction-00446	lib/ui/views/message_actions.dart	101	_MessageActions._pinnedBar	onTap	UNTESTED
+interaction-00447	lib/ui/views/message_actions.dart	146	_MessageActions._reactionBar	onTap	UNTESTED
+interaction-00448	lib/ui/views/message_actions.dart	193	_MessageActions._reactionBar	onTap	UNTESTED
+interaction-00449	lib/ui/views/message_actions.dart	288	_MessageActions._reactionOriginal	onTap	UNTESTED
+interaction-00450	lib/ui/views/message_actions.dart	372	_MessageActions._reactionDetails.filter	onTap	UNTESTED
+interaction-00451	lib/ui/views/message_actions.dart	407	_MessageActions._reactionDetails.member	onTap	UNTESTED
+interaction-00452	lib/ui/views/message_actions.dart	436	_MessageActions._reactionDetails	onDismiss	UNTESTED
+interaction-00453	lib/ui/views/message_actions.dart	475	_MessageActions._reactionDetails	onTap	UNTESTED
+interaction-00454	lib/ui/views/message_actions.dart	564	_MessageActions._confirmDelete	onOk	UNTESTED
+interaction-00455	lib/ui/views/message_actions.dart	596	_MessageActions._selectionBar	onTap	UNTESTED
+interaction-00456	lib/ui/views/message_actions.dart	603	_MessageActions._selectionBar	onTap	UNTESTED
+interaction-00457	lib/ui/views/message_actions.dart	612	_MessageActions._selectionBar	onTap	UNTESTED
+interaction-00458	lib/ui/views/message_actions.dart	617	_MessageActions._selectionBar	onTap	UNTESTED
+interaction-00459	lib/ui/views/message_actions.dart	629	_MessageActions._selectionRow	onTap	UNTESTED
+interaction-00460	lib/ui/views/message_actions.dart	673	_MessageActions._forwardSheet	onDismiss	UNTESTED
+interaction-00461	lib/ui/views/message_actions.dart	687	_MessageActions._forwardSheet	onTap	UNTESTED
+interaction-00462	lib/ui/views/message_actions.dart	693	_MessageActions._forwardSheet	onOk	UNTESTED
+interaction-00463	lib/ui/views/message_actions.dart	727	_MessageActions._actionOverlay.action	onTap	UNTESTED
+interaction-00464	lib/ui/views/message_actions.dart	764	_MessageActions._actionOverlay	onDismiss	UNTESTED
+interaction-00465	lib/ui/views/message_actions.dart	794	_MessageActions._actionOverlay	onTap	UNTESTED
+interaction-00466	lib/ui/views/message_actions.dart	828	_MessageActions._actionOverlay	onTap	UNTESTED
+interaction-00467	lib/ui/views/message_actions.dart	943	_MessageActions._detailSheet	onDismiss	UNTESTED
+interaction-00468	lib/ui/views/message_actions.dart	984	_MessageActions._detailSheet	onTap	UNTESTED
+interaction-00469	lib/ui/views/message_actions.dart	991	_MessageActions._detailSheet	onTap	UNTESTED
+interaction-00470	lib/ui/views/nearby_people_view.dart	172	_PeopleViewState.initState	onStateChange	UNTESTED
+interaction-00471	lib/ui/views/nearby_people_view.dart	261	_PeopleViewState._invite	onOk	UNTESTED
+interaction-00472	lib/ui/views/nearby_people_view.dart	311	_PeopleViewState._action	onTap	UNTESTED
+interaction-00473	lib/ui/views/nearby_people_view.dart	322	_PeopleViewState._action	onTap	UNTESTED
+interaction-00474	lib/ui/views/nearby_people_view.dart	345	_PeopleViewState.build	onChanged	UNTESTED
+interaction-00475	lib/ui/views/nearby_people_view.dart	361	_PeopleViewState.build	onTap	UNTESTED
+interaction-00476	lib/ui/views/nearby_people_view.dart	404	_PeopleViewState.build	onTap	UNTESTED
+interaction-00477	lib/ui/views/onboarding_view.dart	127	_OnboardingViewState.build	onChanged	UNTESTED
+interaction-00478	lib/ui/views/onboarding_view.dart	128	_OnboardingViewState.build	onSubmitted	UNTESTED
+interaction-00479	lib/ui/views/onboarding_view.dart	132	_OnboardingViewState.build	onTap	UNTESTED
+interaction-00480	lib/ui/views/onboarding_view.dart	159	_OnboardingViewState.build	onChanged	UNTESTED
+interaction-00481	lib/ui/views/onboarding_view.dart	160	_OnboardingViewState.build	onSubmitted	UNTESTED
+interaction-00482	lib/ui/views/onboarding_view.dart	168	_OnboardingViewState.build	onTap	UNTESTED
+interaction-00483	lib/ui/views/onboarding_view.dart	180	_OnboardingViewState.build	onTap	UNTESTED
+interaction-00484	lib/ui/views/permissions_gate_view.dart	148	_GateViewState.build	onTap	UNTESTED
+interaction-00485	lib/ui/views/permissions_gate_view.dart	201	_GateViewState.build	onTap	UNTESTED
+interaction-00486	lib/ui/views/permissions_gate_view.dart	208	_GateViewState.build	onTap	UNTESTED
+interaction-00487	lib/ui/views/settings_view.dart	344	_SettingsViewState._pickLogRecipient	onTap	UNTESTED
+interaction-00488	lib/ui/views/settings_view.dart	361	_SettingsViewState._pickLogRecipient	onTap	UNTESTED
+interaction-00489	lib/ui/views/settings_view.dart	527	_SettingsViewState._sm	onTap	UNTESTED
+interaction-00490	lib/ui/views/settings_view.dart	568	_SettingsViewState._toggle	onTap	UNTESTED
+interaction-00491	lib/ui/views/settings_view.dart	572	_SettingsViewState._toggle	onChanged	UNTESTED
+interaction-00492	lib/ui/views/settings_view.dart	586	_SettingsViewState._profile	onTap	UNTESTED
+interaction-00493	lib/ui/views/settings_view.dart	594	_SettingsViewState._profile	onTap	UNTESTED
+interaction-00494	lib/ui/views/settings_view.dart	625	_SettingsViewState._profile	onChanged	UNTESTED
+interaction-00495	lib/ui/views/settings_view.dart	626	_SettingsViewState._profile	onSubmitted	UNTESTED
+interaction-00496	lib/ui/views/settings_view.dart	633	_SettingsViewState._profile	onTap	UNTESTED
+interaction-00497	lib/ui/views/settings_view.dart	658	_SettingsViewState._profile	onTap	UNTESTED
+interaction-00498	lib/ui/views/settings_view.dart	662	_SettingsViewState._profile	onTap	UNTESTED
+interaction-00499	lib/ui/views/settings_view.dart	698	_SettingsViewState._choices	onChanged	UNTESTED
+interaction-00500	lib/ui/views/settings_view.dart	738	_SettingsViewState._appearance	onTap	UNTESTED
+interaction-00501	lib/ui/views/settings_view.dart	744	_SettingsViewState._appearance	onTap	UNTESTED
+interaction-00502	lib/ui/views/settings_view.dart	762	_SettingsViewState._appearance	onTap	UNTESTED
+interaction-00503	lib/ui/views/settings_view.dart	768	_SettingsViewState._appearance	onTap	UNTESTED
+interaction-00504	lib/ui/views/settings_view.dart	777	_SettingsViewState._appearance	onChanged	UNTESTED
+interaction-00505	lib/ui/views/settings_view.dart	801	_SettingsViewState._portraits	onTap	UNTESTED
+interaction-00506	lib/ui/views/settings_view.dart	963	_SettingsViewState._loraSetup	onPick	UNTESTED
+interaction-00507	lib/ui/views/settings_view.dart	975	_SettingsViewState._loraAutoRow	onChanged	UNTESTED
+interaction-00508	lib/ui/views/settings_view.dart	987	_SettingsViewState._settingsLink	onTap	UNTESTED
+interaction-00509	lib/ui/views/settings_view.dart	1017	_SettingsViewState._radioTools.tile	onTap	UNTESTED
+interaction-00510	lib/ui/views/settings_view.dart	1075	_SettingsViewState._loraCard	onTap	UNTESTED
+interaction-00511	lib/ui/views/settings_view.dart	1177	_SettingsViewState._loraCard	onTap	UNTESTED
+interaction-00512	lib/ui/views/settings_view.dart	1184	_SettingsViewState._loraCard	onTap	UNTESTED
+interaction-00513	lib/ui/views/settings_view.dart	1190	_SettingsViewState._loraCard	onTap	UNTESTED
+interaction-00514	lib/ui/views/settings_view.dart	1284	_SettingsViewState._powerCard	onTap	UNTESTED
+interaction-00515	lib/ui/views/settings_view.dart	1531	_SettingsViewState._toggle2	onTap	UNTESTED
+interaction-00516	lib/ui/views/settings_view.dart	1535	_SettingsViewState._toggle2	onChanged	UNTESTED
+interaction-00517	lib/ui/views/settings_view.dart	1544	_SettingsViewState._about	onTap	UNTESTED
+interaction-00518	lib/ui/views/settings_view.dart	1552	_SettingsViewState._about	onTap	UNTESTED
+interaction-00519	lib/ui/views/settings_view.dart	1788	_SettingsViewState._developer	onChanged	UNTESTED
+interaction-00520	lib/ui/views/settings_view.dart	1915	_SettingsViewState._account	onTap	UNTESTED
+interaction-00521	lib/ui/views/settings_view.dart	1986	_SettingsViewState._account	onTap	UNTESTED
+interaction-00522	lib/ui/views/settings_view.dart	2004	_SettingsViewState._menuItem	onTap	UNTESTED
+interaction-00523	lib/ui/views/settings_view.dart	2200	_SettingsViewState._detail	onRestored	UNTESTED
+interaction-00524	lib/ui/views/settings_view.dart	2233	_SettingsViewState.build	onTap	UNTESTED
+interaction-00525	lib/ui/views/settings_view.dart	2251	_SettingsViewState.build	onPopInvokedWithResult	UNTESTED
+interaction-00526	lib/ui/views/settings_view.dart	2256	_SettingsViewState.build	onHorizontalDragEnd	UNTESTED
+interaction-00527	lib/ui/views/settings_view.dart	2333	_Select.build	onSelected	UNTESTED
+interaction-00528	lib/ui/views/settings_view.dart	2419	_LoraRadiosState.build	onTap	UNTESTED
+interaction-00529	lib/ui/views/settings_view.dart	2421	_LoraRadiosState.build	onTap	UNTESTED
+interaction-00530	lib/ui/views/settings_view.dart	2467	._pickHex	onSubmitted	UNTESTED
+interaction-00531	lib/ui/views/settings_view.dart	2472	._pickHex	onTap	UNTESTED
+interaction-00532	lib/util/js_compat.dart	37	.fire	onError	UNTESTED
+setting-00001	android/app/src/main/java/io/github/nahida4479/ripplo/bridge/EmbeddedPlayer.kt	127		apply	UNTESTED
+setting-00002	android/app/src/main/java/io/github/nahida4479/ripplo/platform/Opener.kt	130		opt	UNTESTED
+setting-00003	android/app/src/main/java/io/github/nahida4479/ripplo/platform/Opener.kt	130		has	UNTESTED
+setting-00004	android/app/src/main/java/io/github/nahida4479/ripplo/platform/Opener.kt	131		opt	UNTESTED
+setting-00005	android/app/src/main/java/io/github/nahida4479/ripplo/transport/lora/LoraProto.kt	210		blob	UNTESTED
+setting-00006	android/app/src/main/java/io/github/nahida4479/ripplo/transport/lora/LoraProto.kt	210		number	UNTESTED
+setting-00007	android/app/src/main/java/io/github/nahida4479/ripplo/transport/lora/LoraProto.kt	250		b	UNTESTED
+setting-00008	android/app/src/main/java/io/github/nahida4479/ripplo/transport/lora/LoraProto.kt	252		raw	UNTESTED
+setting-00009	android/app/src/main/java/io/github/nahida4479/ripplo/transport/lora/LoraProto.kt	254		b	UNTESTED
+setting-00010	android/app/src/main/java/io/github/nahida4479/ripplo/transport/lora/LoraProto.kt	256		out	UNTESTED
+setting-00011	lib/core/messenger_contacts.dart	166		hidden	UNTESTED
+setting-00012	lib/core/messenger_contacts.dart	703		hidden	UNTESTED
+setting-00013	lib/core/messenger_contacts.dart	1010		hidden	UNTESTED
+setting-00014	lib/core/messenger_core.dart	244		relayOnly	UNTESTED
+setting-00015	lib/core/messenger_core.dart	296		privateAlerts	UNTESTED
+setting-00016	lib/core/messenger_core.dart	297		appLock	UNTESTED
+setting-00017	lib/core/messenger_core.dart	987		hidden	UNTESTED
+setting-00018	lib/core/messenger_core.dart	1076		entries	UNTESTED
+setting-00019	lib/core/messenger_core.dart	1081		hidden	UNTESTED
+setting-00020	lib/core/messenger_core.dart	1335		hidden	UNTESTED
+setting-00021	lib/core/messenger_core.dart	1361		readReceipts	UNTESTED
+setting-00022	lib/core/messenger_core.dart	1602		nearbyOff	UNTESTED
+setting-00023	lib/core/messenger_core.dart	1603		directMesh	UNTESTED
+setting-00024	lib/core/messenger_core.dart	1744		directConsent	UNTESTED
+setting-00025	lib/core/messenger_core.dart	1853		hidden	UNTESTED
+setting-00026	lib/core/messenger_core.dart	2041		nearbyOff	UNTESTED
+setting-00027	lib/core/messenger_core.dart	2042		relayOnly	UNTESTED
+setting-00028	lib/core/messenger_core.dart	2100		hidden	UNTESTED
+setting-00029	lib/core/messenger_core.dart	2108		appLock	UNTESTED
+setting-00030	lib/core/messenger_messages.dart	188		readReceipts	UNTESTED
+setting-00031	lib/core/messenger_messages.dart	580		readReceipts	UNTESTED
+setting-00032	lib/core/messenger_messages.dart	748		readReceipts	UNTESTED
+setting-00033	lib/core/messenger_reads.dart	12		readReceipts	UNTESTED
+setting-00034	lib/core/messenger_rtc.dart	32		relayOnly	UNTESTED
+setting-00035	lib/core/messenger_rtc.dart	41		relayOnly	UNTESTED
+setting-00036	lib/core/messenger_saved.dart	122		nearbyOff	UNTESTED
+setting-00037	lib/main.dart	56		privateAlerts	UNTESTED
+setting-00038	lib/main.dart	57		appLock	UNTESTED
+setting-00039	lib/services/app_lock.dart	103		appLock	UNTESTED
+setting-00040	lib/services/app_lock.dart	104		lockNow	UNTESTED
+setting-00041	lib/services/app_lock.dart	109		appLock	UNTESTED
+setting-00042	lib/services/app_lock.dart	119		lockNow	UNTESTED
+setting-00043	lib/services/app_lock.dart	121		appLock	UNTESTED
+setting-00044	lib/services/app_lock.dart	150		appLock	UNTESTED
+setting-00045	lib/services/app_updater.dart	418		autoUpdate	UNTESTED
+setting-00046	lib/services/app_updater.dart	454		autoUpdate	UNTESTED
+setting-00047	lib/ui/components/chat_links.dart	47		askVideo	UNTESTED
+setting-00048	lib/ui/components/chat_links.dart	273		askVideo	UNTESTED
+setting-00049	lib/ui/components/composer_panel.dart	161		fullGallery	UNTESTED
+setting-00050	lib/ui/components/composer_panel.dart	267		fullGallery	UNTESTED
+setting-00051	lib/ui/views/conversation_view.dart	3224		askVideo	UNTESTED
+setting-00052	lib/ui/views/conversation_view.dart	3225		autoVideoPreview	UNTESTED
+setting-00053	lib/ui/views/settings_view.dart	382		dev	UNTESTED
+setting-00054	lib/ui/views/settings_view.dart	671		nearbyOff	UNTESTED
+setting-00055	lib/ui/views/settings_view.dart	672		hidden	UNTESTED
+setting-00056	lib/ui/views/settings_view.dart	673		nearbyOff	UNTESTED
+setting-00057	lib/ui/views/settings_view.dart	1268		backgroundRelay	UNTESTED
+setting-00058	lib/ui/views/settings_view.dart	1406		readReceipts	UNTESTED
+setting-00059	lib/ui/views/settings_view.dart	1424		fullGallery	UNTESTED
+setting-00060	lib/ui/views/settings_view.dart	1426		askVideo	UNTESTED
+setting-00061	lib/ui/views/settings_view.dart	1427		askVideo	UNTESTED
+setting-00062	lib/ui/views/settings_view.dart	1431		autoVideoPreview	UNTESTED
+setting-00063	lib/ui/views/settings_view.dart	1523		autoUpdate	UNTESTED
+setting-00064	lib/ui/views/settings_view.dart	1913		profile	UNTESTED
+setting-00065	lib/ui/views/settings_view.dart	2116		dev	UNTESTED
+setting-00066	lib/ui/views/settings_view.dart	2133		appLock	UNTESTED
+setting-00067	lib/ui/views/settings_view.dart	2137		appLock	UNTESTED
+setting-00068	lib/ui/views/settings_view.dart	2142		lockNow	UNTESTED
+setting-00069	lib/ui/views/settings_view.dart	2154		privateAlerts	UNTESTED
+setting-00070	lib/ui/views/settings_view.dart	2165		relayOnly	UNTESTED
+setting-00071	lib/ui/views/settings_view.dart	2182		nearbyOff	UNTESTED
+setting-00072	lib/ui/views/settings_view.dart	2184		nearbyOff	UNTESTED
+setting-00073	lib/ui/views/settings_view.dart	2189		directMesh	UNTESTED
+setting-00074	lib/ui/views/settings_view.dart	2210		dev	UNTESTED
+setting-00075	lib/ui/views/settings_view.dart	2230		back	UNTESTED

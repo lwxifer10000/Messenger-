@@ -124,3 +124,57 @@ Comparația suplimentară cu 0.66.107 a semnalat diferențe binare în trei bibl
 - **0.66.108** · [GitHub Release](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.108) · [APK ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.108/Messenger-v0.66.108-arm64-v8a.apk) · [SHA-256](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.108/SHA256SUMS-0.66.108.txt)
 - SHA-256 APK semnat `d26cab4dfeaec244f1fe32ae9f3e60815a5a7c30ed95b7aeaebb370319c5701d`
 - **UNTESTED** pe telefon. Instalarea și continuitatea istoricului pe dispozitivele afectate trebuie confirmate. Nu se solicită dezinstalare, resetarea contului sau a contactelor.
+
+## Etapa Ultra · pornire de la d5b8c5c
+
+Aceste rezultate sunt pentru ramura de verificare. Versiunea instalabilă 0.66.108 din secțiunea anterioară nu conține modificările următoare.
+
+| ID | Severitate și reproducere | Modificare | Verificare și limită |
+|---|---|---|---|
+| U-D01 | P1. Pachetul ajunge la destinatar, dar ACK-ul transportului și primul savedV1 se pierd. Înainte de 749e78a, testul expira pe BLE și L2CAP după ce rândul exista deja la receptor | messenger_core.dart:1600 distinge timeout-ul de un refuz. messenger_handover.dart:145 cere confirmare pentru o încercare directă eligibilă. messenger_saved.dart:114 verifică politica locală înainte și după criptare | FIXED în testul controlat. Un răspuns autentificat savedV1 permite încheierea încercării. Simpla confirmare a transportului nu înlocuiește dovada pentru acest flux. Durata reală depinde de timeout-ul configurat și de disponibilitatea căii inverse |
+| U-D02 | P2. Trei eșecuri consecutive la scrierea mesajului A și unul la B. B aștepta termenul lui A deși era eligibil mai devreme. Înainte, testul expira | messenger_mobile.dart:535–566 păstrează termenul pe ceasul monoton, reprogramează la un termen mai apropiat și păstrează backoff-ul individual | FIXED cu injecție de defect. B se salvează înaintea noii încercări a lui A. Ambele au o singură notificare și un singur rând |
+| U-D03 | P2. Mesaj salvat, scrierea cozii smpReceipts refuzată. Înainte, aplicația pornea expedierea din finally fără jurnal persistent. A fost observată starea delivered. Mesajul era salvat, însă confirmarea putea fi pierdută la oprirea procesului | messenger_mobile.dart:1732 elimină doar rezervarea volatilă corespunzătoare, propagă eroarea și lasă inboxul criptat să reîncerce | FIXED în testul cu scriere refuzată de două ori. Nu se expediază înainte de jurnalizare, iar după recuperare se golește intrarea din inbox fără duplicare |
+| U-P01 | Protecție nouă. Linkurile acceptate de parser nu aveau avertizare pentru combinațiile de indicii din test | e716f9b, link_guard.dart, chat_links.dart și privacy_prompt.dart. Inspecție locală înainte de deschidere și de previzualizare, destinație afișată fără parametri, avertizare EN/RO | PARTIAL pentru Threat Guard. Cinci categorii testate, două cazuri normale și un test de anulare a previzualizării automate. Nu se evaluează reputația online |
+
+Aceste defecte sunt cauze reproductibile. Fără un jurnal al ambelor telefoane în timpul incidentului nu putem atribui fiecare reclamație unei singure cauze. Nu s-au resetat identități, chei sau contacte.
+
+### Rezultate locale
+
+- Flutter 3.50.1, pachete din cache cu lockfile impus. Formatarea fișierelor modificate și analiza au trecut. Rularea din Europe/Bucharest a produs 41 diferențe de imagini de referință. O altă rulare a epuizat spațiul temporar pe disc. Cu Europe/Warsaw, conform README, și spațiu temporar separat, au trecut 1.235 teste înainte de filtrul de linkuri și 1.237 după el. Au fost adăugate explicit cele șase traduceri în verificarea cheilor. Nicio imagine de referință modificată.
+- test/delivery_recovery_test.dart, 20 mesaje pe combinație, BLE și L2CAP, pierderea savedV1 cu sau fără pierderea ACK. În total 80 confirmări recuperate, 80 expedieri originale, 80 interogări, zero pierderi și zero dubluri în memorie. Timpii celor patru loturi la ultima rulare au fost 8216, 8287, 10227 și 10340 ms. Temporizatoarele testului sunt scurtate.
+- tool/simplex/signal_delivery_test.dart, două identități JVM cu SignalCore și libsignal-client 0.108.5. 40 mesaje pe BLE simulat, inclusiv 20 pierderi duble, apoi 20 mesaje bidirecționale prin SimpleX nativ și SMP privat. 60/60 salvate, fără dubluri observate, cozi goale la final. Procedura cu TEST_SIGNAL_CP din acest document rămâne aplicabilă.
+- test/simplex_test.dart rulat separat cu serviciile private SMP/XFTP. Au trecut invitația, transferul, oprirea releului principal în configurația cu două relee și schimbarea rețelei. La 20 de tranziții injectate s-au înregistrat 40 mesaje unice, 40 confirmări de livrare și 40 de citire. Interval pe rundă 255–425 ms, mediană 333 ms. Măsurarea include livrarea în laborator, nu o reconectare celulară reală.
+- 21 teste în tool/network_handover_test.dart, reliability_soak_test.dart, transfer_stress_test.dart și call_video_stress_test.dart. 84 cicluri în 12027 ms cu coada goală. Transferul simulat a verificat SHA-256 pentru 20.971.520 octeți în 641 fragmente unice, cu patru schimbări de conexiune. Două teste suplimentare de istoric au procesat 20.000 de rânduri cu maximum 128 pe pagină.
+- WebRTC cu două instanțe locale, prin node tool/webrtc/local.cjs --hd și filtrul Kotlin SessionFilter. Cadre audio și video sintetice decodate în ambele sensuri, 1280 × 720, 60 cadre/s măsurate local timp de cinci secunde pe caz. Separat, modelul Flutter pentru 20 recuperări media a măsurat 717–1428 ms, mediană 1065 ms. Nu este o măsurare pe telefon sau prin TURN public.
+- 51 teste JUnit pe clase Kotlin fullRelease locale preexistente pentru backup, rotație, restaurare, handover și Signal. 9 teste Python pentru SQLite, inventar și verificarea artefactelor. Nu s-a efectuat restaurare între telefoane.
+
+### Matricea tranzițiilor simulate
+
+Fiecare linie reunește 20 repetări pentru expeditor, 20 pentru destinatar și 20 pentru ambii. Se verifică salvarea, livrarea, citirea și drenarea cozii. Etichetele 2G–5G modelează schimbarea generației de rețea raportate aplicației, fără a modela propagarea radio, NAT, capacitatea operatorului sau viteza reală.
+
+| Tranziție | Salvate / livrate / citite | Durată min / mediană / max în ms |
+|---|---|---|
+| wifi -> mobile | 60 / 60 / 60 | 21 / 33 / 50 |
+| bt -> mobile | 60 / 60 / 60 | 21 / 32 / 37 |
+| wifi+bt -> mobile | 60 / 60 / 60 | 32 / 33 / 49 |
+| mobile -> wifi | 60 / 60 / 60 | 32 / 33 / 46 |
+| mobile -> bt | 60 / 60 / 60 | 21 / 23.5 / 154 |
+| wifi -> bt | 60 / 60 / 60 | 21 / 23 / 172 |
+| bt -> wifi | 60 / 60 / 60 | 21 / 33 / 45 |
+| wifi -> offline-mobile | 60 / 60 / 60 | 10 / 21 / 49 |
+| bt -> offline-mobile | 60 / 60 / 60 | 10 / 21 / 44 |
+| mobile -> offline-mobile | 60 / 60 / 60 | 10 / 21 / 72 |
+| 2G -> 3G | 60 / 60 / 60 | 21 / 32 / 44 |
+| 3G -> 4G | 60 / 60 / 60 | 28 / 33 / 46 |
+| 4G -> 5G | 60 / 60 / 60 | 32 / 34 / 46 |
+| 5G -> 4G | 60 / 60 / 60 | 21 / 32 / 45 |
+| wifiA -> wifiB | 60 / 60 / 60 | 32 / 33 / 44 |
+| mobileA -> mobileB | 60 / 60 / 60 | 32 / 32.5 / 45 |
+| wifi -> burst | 60 / 60 / 60 | 21 / 32 / 35 |
+
+### Verificare extinsă
+
+- Repetare cu MESSENGER_SOAK_SECONDS=240 în tool/reliability_soak_test.dart. 1.674 cicluri alternative de întrerupere și recuperare în 240.067 ms, zero mesaje rămase în cozi. Fiecare mesaj a fost verificat prin ID la destinatar. Testul a lucrat pe date sintetice cu rute simulate.
+- Experiment separat de compatibilitate JVM. JAR 0.108.5 verificat față de tool/native/dependencies.sha256. JAR 0.110.0 obținut din depozitul Maven oficial Signal și verificat cu SHA-256 publicat de acesta, 00dfa25701212d82dae1e9f42341a856190d9316e36433124dcacedfe28854e8. SignalCoreTest și SignalPostQuantumTest au trecut toate cele 20 de teste cu JAR-ul candidat. Într-o copie temporară a testului signal_delivery_test.dart, numai classpath-ul pentru procesul Java numit two a folosit 0.110.0 în loc de 0.108.5. Aceleași verificări au trecut pentru cele 40 mesaje locale și 20 prin SMP. Identitățile au fost create în laborator. Nu se certifică migrarea unei sesiuni existente sau ABI Android. Fișierele Gradle au rămas neschimbate.
+- [Compilarea corecției de livrare](https://github.com/lwxifer10000/Messenger-/actions/runs/50922744690) și [compilarea cu filtrul local](https://github.com/lwxifer10000/Messenger-/actions/runs/50923747555) au trecut pe GitHub Actions, inclusiv testele JVM fullRelease. În a doua rulare Maven Central a răspuns inițial cu HTTP 429. Relansarea a trecut fără schimbarea surselor. APK-ul nesemnat din a doua rulare are SHA-256 901a0dac40216d0a5cddb19874a2cc995ba49a5de425b2330685ae28d8f60b8c. Acesta nu este un hash de actualizare. Local, wrapperul Gradle nu a putut descărca distribuția, iar SDK-ul Android restaurat era incomplet.
+- BLOCKED pentru validarea fizică. Fără dispozitive Android sau GrapheneOS, adb ori /dev/kvm. Sunt restante BLE și L2CAP reale, Doze, USB/SAF și Keystore, repornire, actualizare cu istoric, schimbarea SIM/operator și NAT, apeluri cu cameră și microfon, TURN extern și Meshtastic. Nu este publicată o nouă versiune.

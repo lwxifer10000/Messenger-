@@ -14,3 +14,9 @@ Baza verificată este v0.66.108+6708, d5b8c5c. Lucrul începe pe ramura ultra/co
 ## Reluarea verificărilor
 
 Folosește Flutter 3.50.1, JDK 21, fusul orar Europe/Warsaw pentru imaginile de referință, apoi `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub`, `TZ=Europe/Warsaw flutter test --no-pub -j2`. Pentru laborator, tool/simplex/signal_delivery_test.dart necesită două procese JVM, libsimplex nativ și un SMP de test. Testele de defecte sunt în test/delivery_recovery_test.dart. Rezultatele acestei etape sunt în MESSAGE_DELIVERY_AUDIT.md. Actualizează matricea după fiecare etapă, cu domeniul exact al dovezii.
+
+## Etapa 1 — actualizare
+
+- 749e78a repară recuperarea confirmărilor locale și jurnalizarea răspunsurilor SMP. e716f9b adaugă avertismentele locale pentru URL. 464ed96 înregistrează planul și inventarul versiunii de bază. 9f6eebd și e830cfe introduc verificarea automată a regresiilor pe ramurile tehnice, separat de semnare și publicare.
+- [Indexul surselor](docs/ULTRA_SOURCE_INDEX.tsv) și [indexul interacțiunilor](docs/ULTRA_UI_INDEX.tsv) provin din tool/functional_inventory.py după adăugarea filtrului de linkuri. Au rezultat 241 de surse, 4.386 de funcții, 532 puncte interactive și 75 referințe la setări detectate sintactic. Numărul de referințe nu reprezintă opțiuni distincte. Starea UNTESTED din index semnifică lipsa unei dovezi individuale pentru exact acel element, chiar când un test al ecranului a trecut.
+- Următoarele verificări prioritare sunt recepția pe perechea afectată, restaurarea pe alt dispozitiv, migrarea sesiunilor, restricțiile de fundal și auditul rutelor de rețea. Nu aplica o etichetă globală de securitate pe baza unui test al transportului.

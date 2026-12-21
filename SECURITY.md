@@ -12,3 +12,25 @@ Include versiunea exactă, versiunea Android, tipul instalării (actualizare sau
 - Nu activa o suită experimentală fără verificare independentă. Documentează dependențele externe și efectul asupra confidențialității.
 
 [Inventarul de bază](docs/Messenger-0.66.108.cdx.json) acoperă APK-ul semnat 0.66.108, 153 intrări din pubspec.lock, 9 declarații Gradle și 16 intrări binare din APK. Graful Gradle tranzitiv nu este inclus. Pentru o nouă lansare regenerează inventarul cu tool/release_inventory.py și opțiunea --runtime pe raportul fullReleaseRuntimeClasspath. Inventarul nu certifică absența vulnerabilităților.
+
+## Revizuirea preliminară a componentelor Ultra
+
+Referințe publice consultate la 21 decembrie 2026. Licențele de mai jos provin din metadatele repository-urilor sau fișierele lor de licență. Pentru integrare trebuie verificat și artefactul concret, inclusiv componentele tranzitive. Nu a fost copiat cod din aceste proiecte în această etapă.
+
+| Proiect | Observație | Decizie în această etapă |
+|---|---|---|
+| [libsignal](https://github.com/signalapp/libsignal/compare/v0.108.5...v0.110.0) | AGPL-3.0. Gradle fixează 0.108.5. Compararea cu 0.110.0 arată inclusiv modificări ale validării cheilor KEM | Prioritate înainte de publicare. Verifică migrarea sesiunilor existente și AAR ARM64. Testele JVM sunt necesare dar insuficiente |
+| [SimpleX Chat](https://github.com/simplex-chat/simplex-chat/compare/v7.1.7...v7.1.10) și [SimpleXMQ](https://github.com/simplex-chat/simplexmq) | AGPL-3.0. Scriptul actual fixează v7.1.7 și verifică două hashuri. v7.1.10 este o versiune upstream ulterioară | Nu substitui APK-ul sursă fără verificarea bibliotecii, a interfeței native, a migrării bazei agentului și a primirii după restart |
+| [Kryfo](https://github.com/GnosiWorks/Kryfo/tree/3fa424a86c339ef03f7bf5bf76165a61f864e731), [Session](https://github.com/session-foundation/session-android), [Meshtastic](https://github.com/meshtastic/Meshtastic-Android) | GPL-3.0 în metadate | Verifică separat componentele, licențele exacte, autentificarea adreselor și infrastructura autorizată. Fără copierea aplicațiilor sau a releelor |
+| [OpenMLS 0.9.0](https://github.com/openmls/openmls/releases/tag/openmls-v0.9.0) | MIT. Notele versiunii descriu restricții de serializare și migrarea stării | Necesită plan de migrare, interoperabilitate și politică de excludere a membrilor înainte de un prototip Android |
+| [UnifiedPush](https://github.com/UnifiedPush/android-connector/releases/tag/2.4.0), [Media3](https://github.com/androidx/media), [jvm-libp2p](https://github.com/libp2p/jvm-libp2p) | Apache-2.0. Ultimul release GitHub observat la Media3 era 1.12.0-rc02 | Evaluează distribuția fără Play, pornirea la rece, datele trimise și consumul. Fără versiuni candidate introduse implicit |
+| [SQLCipher](https://github.com/sqlcipher/sqlcipher) și [Threema](https://github.com/threema-ch/threema-android) | BSD-3-Clause pentru proiectul SQLCipher și AGPL-3.0 pentru aplicația Threema | O migrare necesită test cu spațiu insuficient și revenire după întrerupere. Nu înlocui seiful actual pe baza denumirii unei biblioteci |
+| [Reticulum](https://github.com/markqvist/Reticulum), [LXMF](https://github.com/markqvist/LXMF), [Nym](https://github.com/nymtech/nym) | Primele două au text propriu Reticulum License. Nym necesită verificare pe componentă | Păstrează evaluarea separată de rutarea reală și verifică mediul de execuție, latența și costul metadatelor |
+
+Interogarea GitHub Security Advisories pentru proiectele libsignal și SimpleX Chat nu a returnat înregistrări publice în această verificare. Rezultatul nu acoperă tot ecosistemul, rapoartele private sau dependențele tranzitive. Rămân de revizuit separat Tor/Arti și bridges, Briar/Bramble, WebRTC 150.7871.10 și componentele tranzitive ale fiecărei distribuții.
+
+### Controale efectuate pe ramura Ultra
+
+În cele 261 de fișiere selectate din lib, android/app/src/main, configurațiile Gradle, pubspec și workflows am căutat antete uzuale de chei private, prefixe OpenRouter, GitHub și Google, acceptarea certificatelor nevalidate și scrieri explicite în jurnal. Nu au apărut potriviri pentru tiparele de chei sau de ignorare TLS căutate. Aceasta este o verificare limitată la tipare. Backupul emite categorii de erori și tipuri de excepții. Fluxul USB din RipploMeshPlugin.kt:1121 scrie în logcat la cerere cu USB și ADB active. Cele două puncte Flutter din settings_view.dart folosesc privateDiagnostic. Filtrarea nu garantează anonimizarea textului arbitrar, deci tratează jurnalele ca date sensibile.
+
+Manifestul sursă declară 29 de permisiuni, MainActivity exportată, furnizorul de fișiere intern și allowBackup=false. Referința ModuleDependencies folosește tools:node="remove". Verificarea manifestului și pachetului final în CI nu a găsit componentele de telefonie sau agendă interzise. Nu au fost schimbate permisiunile. Rămâne necesară validarea individuală a scopului fiecărei permisiuni pe dispozitiv.
