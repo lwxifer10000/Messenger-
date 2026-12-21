@@ -1,0 +1,53 @@
+name: Messenger communication regressions
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ultra/communications
+      - 'build/messenger-*'
+    paths:
+      - 'lib/**'
+      - 'android/**'
+      - 'test/**'
+      - 'tool/**'
+      - 'pubspec.*'
+      - '.github/workflows/communications.yml'
+
+# This workflow cannot sign, tag or distribute a release.
+permissions:
+  contents: read
+
+jobs:
+  regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      TZ: Europe/Warsaw
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+      - name: Require Opus for audio tests
+        run: |
+          if ! dpkg-query -W -f='${Status}' libopus0 2>/dev/null | grep -q 'install ok installed'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libopus0
+          fi
+      - name: Resolve locked packages and analyze
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+      - name: Flutter suite including receipt loss and link warnings
+        run: flutter test --no-pub -j 2 --reporter expanded
+      - name: Simulated handover, storage and media stress
+        run: |
+          flutter test --no-pub -j 2 --reporter expanded \
+            tool/network_handover_test.dart tool/reliability_soak_test.dart \
+            tool/transfer_stress_test.dart tool/call_video_stress_test.dart \
+            tool/history_stress_test.dart
+      - name: SQLite and release tooling
+        run: python3 -m unittest discover -s tool -p 'test_*.py'
