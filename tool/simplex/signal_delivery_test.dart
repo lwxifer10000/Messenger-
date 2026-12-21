@@ -24,6 +24,7 @@ class _Peer extends StableMesh {
   Future<void> queue = Future.value();
   int opens = 0, originals = 0, probes = 0;
   bool dropReceipt = false;
+  bool suppressAck = false;
   final drop = <String>{};
 
   Future<List<Uint8List>> rpc(String op, [List<Uint8List> args = const []]) {
@@ -69,7 +70,10 @@ class _Peer extends StableMesh {
   Future<Uint8List> signalSeal(String tag, Uint8List plaintext) async {
     final type = jsonDecode(utf8.decode(plaintext))['t'];
     final packet = (await rpc('seal', [unhex(tag), plaintext])).single;
-    if (type == 'msg') originals++;
+    if (type == 'msg') {
+      originals++;
+      if (suppressAck) drop.add(base64Encode(packet));
+    }
     if (type == 'savedCheckV1') probes++;
     if (type == 'savedV1' && dropReceipt) {
       dropReceipt = false;
@@ -164,7 +168,19 @@ void main() {
       }
       return null;
     };
-    for (var i = 1; i <= 20; i++) {
+    var suppressed = 0;
+    x.sendHook = (raw) async {
+      final p = decodePacket(raw);
+      if (p.type != PacketType.data ||
+          !x.drop.remove(base64Encode(p.payload))) {
+        return null;
+      }
+      suppressed++;
+      y.emit('packet', {'packet': raw, 'from': x.node});
+      return 1;
+    };
+    for (var i = 1; i <= 40; i++) {
+      x.suppressAck = i > 20;
       y.dropReceipt = true;
       final m = await a.core.sendText(b.id, 'local $i');
       await waitFor(() => m.status == 'delivered');
@@ -178,6 +194,9 @@ void main() {
       expect(x.originals, start + i);
       expect(x.probes, i);
     }
+    expect(suppressed, 20);
+    x.suppressAck = false;
+    x.sendHook = null;
     final both = [a, b]..sort((u, v) => u.id.compareTo(v.id));
     for (final u in both) {
       await u.core.saveSettings({'readReceipts': true});

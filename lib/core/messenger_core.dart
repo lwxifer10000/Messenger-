@@ -1593,7 +1593,12 @@ abstract class _Base {
     return null;
   }
 
-  Future<TxResult> transmit(Uint8List pkt, [int? ms, String? via]) {
+  Future<TxResult> transmit(
+    Uint8List pkt, [
+    int? ms,
+    String? via,
+    void Function()? onAckTimeout,
+  ]) {
     if (state.settings.nearbyOff) return Future.value(txFail);
     if (state.settings.directMesh && pkt[1] == PacketType.data) {
       via = _privateHop(pkt);
@@ -1601,10 +1606,10 @@ abstract class _Base {
     }
     final id = pktId(pkt);
     final done = Completer<TxResult>();
-    final timer = Timer(
-      Duration(milliseconds: ms ?? tm('ack')),
-      () => settle(id, txFail),
-    );
+    final timer = Timer(Duration(milliseconds: ms ?? tm('ack')), () {
+      settle(id, txFail);
+      onAckTimeout?.call();
+    });
     waits[id] = (done: done, timer: timer);
     if (via != null) _firstHops[id] = via;
     final transport = mesh;

@@ -14,6 +14,7 @@ import 'simplex_test.dart' hide main;
 class _Storage extends MemoryRawStore {
   final failures = <String>[];
   bool block = false;
+  bool blockReceipts = false;
   @override
   Future<void> put(
     String store,
@@ -21,7 +22,8 @@ class _Storage extends MemoryRawStore {
     Uint8List value, {
     String? idx,
   }) async {
-    if (store == 'messages' && block) {
+    if ((store == 'messages' && block) ||
+        (blockReceipts && store == 'kv' && key.startsWith('smpReceipts/'))) {
       failures.add(key);
       throw StateError('disk unavailable');
     }
@@ -191,6 +193,44 @@ void main() {
     },
   );
   test(
+    'failed receipt persistence keeps the inbox job until storage returns',
+    () async {
+      await setup();
+      a.core.timing['smpReceiptCheck'] = 60000;
+      disk.blockReceipts = true;
+      final m = await a.core.sendText(b.id, 'receipt journal');
+      final key = 'smpFallback/${b.id}/${a.id}/inbox/${m.id}';
+      await waitFor(() => disk.failures.isNotEmpty);
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+      await waitFor(() => disk.failures.length >= 2, 2200);
+      expect(await b.core.db.get('kv', key), isNotNull);
+      expect(m.status, isNot('delivered'));
+      disk.blockReceipts = false;
+      await waitFor(() => m.status == 'delivered', 4500);
+      expect(await b.core.db.get('kv', key), isNull);
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+      expect(b.state.msgs(a.id)!.where((e) => e.text == m.text), hasLength(1));
+    },
+  );
+  test('a fresh inbox retry preempts an older long backoff', () async {
+    await setup();
+    a.core.timing['smpReceiptCheck'] = 60000;
+    disk.block = true;
+    final first = await a.core.sendText(b.id, 'long backoff');
+    final key = '${a.id}.${first.id}';
+    await waitFor(() => disk.failures.where((k) => k == key).length >= 3, 6500);
+    final second = await a.core.sendText(b.id, 'fresh retry');
+    await waitFor(() => disk.failures.contains('${a.id}.${second.id}'));
+    disk.block = false;
+    await waitFor(() => second.status == 'delivered', 2600);
+    expect(first.status, isNot('delivered'));
+    await waitFor(() => first.status == 'delivered', 6000);
+    for (final m in [first, second]) {
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+      expect(b.state.msgs(a.id)!.where((e) => e.text == m.text), hasLength(1));
+    }
+  });
+  test(
     'encrypted inbox survives process restart and only acknowledges a saved row',
     () async {
       await setup();
@@ -243,9 +283,14 @@ void main() {
       expect(b.core.mobile.suspended, 0);
     },
   );
-  for (final medium in ['ble', 'l2cap']) {
+  for (final (medium, loseAck) in [
+    ('ble', false),
+    ('l2cap', false),
+    ('ble', true),
+    ('l2cap', true),
+  ]) {
     test(
-      '$medium receipt lost after durable commit recovers without repeating text',
+      '$medium lostAck=$loseAck receipt lost after durable commit recovers without repeating text',
       () async {
         nodes.clear();
         x = _Route();
@@ -276,6 +321,19 @@ void main() {
           if (jsonDecode(utf8.decode(bytes))['t'] == 'savedCheckV1') probes++;
           return a.mesh.sig.signalSeal(tag, bytes);
         };
+        if (loseAck) {
+          a.mesh.sendHook = (raw) async {
+            final p = decodePacket(raw);
+            if (p.type != PacketType.data ||
+                p.payload.length <= 34 ||
+                jsonDecode(utf8.decode(p.payload.sublist(34)))['t'] != 'msg') {
+              return null;
+            }
+            // Forward bytes but suppress the reverse transport ACK.
+            b.mesh.emit('packet', {'packet': raw, 'from': a.mesh.node});
+            return 1;
+          };
+        }
         b.mesh.sendHook = (raw) async {
           final p = decodePacket(raw);
           if (p.type == PacketType.data &&

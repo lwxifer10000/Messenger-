@@ -532,6 +532,7 @@ class MobileFallback {
   final _pendingInbox = <(String, String), ({int attempt, int next})>{};
   String _inboxKey(String id, String mid) => '${_key(id)}/inbox/$mid';
   Timer? _inboxTimer;
+  int _inboxDeadline = 0;
   bool _resumingInbox = false;
 
   void _stageRetry(String id, String mid) {
@@ -543,20 +544,25 @@ class MobileFallback {
       next:
           _retryClock.elapsedMilliseconds + delay + _jitter.nextInt(delay ~/ 4),
     );
-    _resumeInbox();
+    _resumeInbox(earlier: _pendingInbox[k]!.next);
   }
 
-  void _resumeInbox() {
+  void _resumeInbox({int? earlier}) {
     if (!enabled ||
         _closed ||
         _resumingInbox ||
-        _inboxTimer != null ||
+        (_inboxTimer != null && earlier != null && earlier >= _inboxDeadline) ||
         _pendingInbox.isEmpty) {
       return;
     }
     final keys = _pendingInbox.keys.where((k) => _known(k.$1)).toList();
     if (keys.isEmpty) return;
     final next = keys.map((k) => _pendingInbox[k]!.next).reduce(min);
+    // A device recovering from a storage error can have retries up to
+    // 80s apart. A new job must not inherit the previous item's backoff.
+    if (_inboxTimer != null && next >= _inboxDeadline) return;
+    _inboxTimer?.cancel();
+    _inboxDeadline = next;
     keys.sort(
       (a, b) => _pendingInbox[a]!.next.compareTo(_pendingInbox[b]!.next),
     );
@@ -1724,6 +1730,11 @@ class MobileFallback {
     _receipts[k] = r;
     try {
       await _core.db.put('kv', '$_receiptRoot/$peer/$mid', true);
+    } catch (_) {
+      // The encrypted inbox owns the retry until the receipt is durable.
+      // Never let an in-memory entry suppress that retry or race the flush.
+      if (identical(_receipts[k], r)) _receipts.remove(k);
+      rethrow;
     } finally {
       r.working = false;
       _flushReceipts();

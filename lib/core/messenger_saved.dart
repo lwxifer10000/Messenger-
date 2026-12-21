@@ -118,6 +118,9 @@ extension _SavedDelivery on _Base {
     bool valid() =>
         !session.closed &&
         !done.isCompleted &&
+        !internet.radioOnly &&
+        !state.settings.nearbyOff &&
+        state.outbox[key.substring(2)]?.retryPaused == false &&
         identical(session.saved[(peer.id, key)], done) &&
         identical(contactOf(peer.id), peer) &&
         consented(peer) &&

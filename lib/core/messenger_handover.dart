@@ -140,6 +140,33 @@ extension _Handover on _Base {
       }
     }
 
+    // A missing hop ACK is ambiguous. Probe only a timed-out direct
+    // transmission, never an explicit rejection or a queued SMP upload.
+    Future<TxResult> direct(Uint8List bytes, int timeout, String node) async {
+      var expired = false;
+      final sent = await transmit(bytes, timeout, node, () => expired = true);
+      final key = 'm/${m.id}';
+      final proof = session.saved[(rid, key)];
+      if (!expired ||
+          !text ||
+          proof == null ||
+          !active() ||
+          internet.radioOnly ||
+          m.retryPaused ||
+          _localLink(rid)?.node != node) {
+        return sent;
+      }
+      if (!proof.isCompleted) fire(_askSaved(peer, key, proof));
+      final confirmed = await proof.future.timeout(
+        Duration(milliseconds: min(1500, tm('localAck'))),
+        onTimeout: () => false,
+      );
+      if (!confirmed || !active() || peer.conflict || !consented(peer)) {
+        return sent;
+      }
+      return (ok: true, hops: null, error: false);
+    }
+
     if (internet.radioOnly) return byRadio();
     if (relay && mobile.selected(rid)) {
       // Paired contacts use SMP first. Only try local media when SMP is
@@ -165,7 +192,7 @@ extension _Handover on _Base {
         if (n == null || !tried.add('${n.node}/${n.medium}')) break;
         final local = await buildPacket(peer, body);
         if (!valid()) return txFail;
-        final sent = await transmit(local, tm('localAck'), n.node);
+        final sent = await direct(local, tm('localAck'), n.node);
         if (sent.ok) {
           m['deliveryRoute'] = const {'ble', 'l2cap'}.contains(n.medium)
               ? 'bluetooth'
@@ -235,7 +262,7 @@ extension _Handover on _Base {
           tried.add('${local.node}/${local.medium}')) {
         final medium = local.medium;
         final timeout = tm('ack');
-        result = await transmit(
+        result = await direct(
           pass == 0 ? packet : _freshPacket(packet),
           timeout,
           local.node,
