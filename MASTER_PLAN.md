@@ -1,0 +1,16 @@
+# Messenger Ultra — registru de lucru
+
+Baza verificată este v0.66.108+6708, d5b8c5c. Lucrul începe pe ramura ultra/communications. Distribuirea rămâne separată de compilarea de verificare. Vezi [matricea celor 38 de capitole](IMPLEMENTATION_MATRIX.md), [modelul de amenințări](THREAT_MODEL.md) și [politica de securitate](SECURITY.md).
+
+## Ordinea implementării și criteriile de trecere
+
+1. **Audit și fiabilitate, în curs.** Reproducerea pe Bluetooth, recuperarea SimpleX după erori locale, verificarea copiilor, a apelurilor și a transferurilor. Inventar generat cu `python3 tool/functional_inventory.py /tmp/inventory` la nivelul primei intervenții. 240 de surse (141 Dart, 99 Kotlin/Java), 4.384 de declarații de funcții, 532 puncte interactive, 75 setări, 320 referințe la punți și temporizatoare. Cele trei limite de parsare din DirectMediaService.kt și RadioInbox.kt necesită control manual. Aceste numere descriu analiza sintactică. Auditul funcțional anterior este în FUNCTIONAL_AUDIT.md.
+2. **Identitate și rute.** Identitatea și sesiunile existente din SignalCore preced orice asociere de adresă. Messenger Core deține istoricul, coada și confirmările. Înainte de adăugarea unui transport se cer legare autentificată, limite de trafic, deduplicare între rute, oprire la revocare și teste între versiuni. Separarea celor trei politici de securitate trebuie aplicată și la reluări, transferuri și apeluri.
+3. **Confidențialitate și interoperabilitate.** Verificare licențe, infrastructură permisă, compatibilitate Android fără Play, consum, izolarea cheilor și metadate înaintea integrării. Kryfo, revizia 3fa424a8, GPL-3.0, README, THREAT_MODEL, engine/nostr.go și engine/onion_conn.go au fost consultate preliminar. Reținem distincția între progresul abonamentelor, conectarea la relee și livrare. La schimbarea politicii, vechile conexiuni trebuie invalidate înainte de redeschidere. Fără copiere de cod, utilizare a releelor private sau revendicare a interoperabilității.
+4. **Media și grupuri.** Verificarea SDP/ICE și a stărilor microfonului și camerei precede extinderea la grupuri. Rolurile și perioadele de restricție trebuie validate la recepție înainte de expunerea comenzilor. Înregistrarea depinde de acordul participanților și de stocarea izolată.
+5. **Fișiere și date.** Integritate înainte de export, carantină înainte de MediaStore, izolare locală înainte de profiluri alternative și export. AI și verificări externe numai cu consimțământ separat.
+6. **Interfață și publicare.** Stările afișate trebuie să provină din implementare. Verificare RO/EN, accesibilitate, teste reale între două dispozitive, audit independent pentru protocoale experimentale, verificarea upgrade-ului și semnăturii înainte de publicare. Nicio resetare a datelor sau schimbare de cheie.
+
+## Reluarea verificărilor
+
+Folosește Flutter 3.50.1, JDK 21, fusul orar Europe/Warsaw pentru imaginile de referință, apoi `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub`, `TZ=Europe/Warsaw flutter test --no-pub -j2`. Pentru laborator, tool/simplex/signal_delivery_test.dart necesită două procese JVM, libsimplex nativ și un SMP de test. Testele de defecte sunt în test/delivery_recovery_test.dart. Rezultatele acestei etape sunt în MESSAGE_DELIVERY_AUDIT.md. Actualizează matricea după fiecare etapă, cu domeniul exact al dovezii.

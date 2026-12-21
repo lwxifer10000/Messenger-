@@ -1,0 +1,54 @@
+# Messenger Ultra — matrice de implementare
+
+Numerotarea urmărește cerințele originale. **Parțial** indică implementare limitată sau validare incompletă. **Audit** indică lucru rămas, fără garanție de implementare. **Experimental** indică laborator. **Blocat** indică o dependență lipsă. Rezultatele verificărilor punctuale sunt separate în MESSAGE_DELIVERY_AUDIT.md.
+
+| ID | Domeniu și criterii restante | Stare și dovezi |
+|---|---|---|
+|01|Aplicație Android existentă, identitate, date, compatibilitate și design|Parțial. Bază 0.66.108, fără schimbări de schemă|
+|02|Audit complet, recepție, backup, restricții de fundal, Doze, IPv4/6, NAT/CGNAT, IP, Wi-Fi, Bluetooth, offline, 2G–5G, restart, apeluri și fișiere|Parțial. delivery_recovery_test, FUNCTIONAL_AUDIT, verificări fizice restante|
+|03|Interfețe comune între cele 16 module, fără dublarea stării|Audit. Core, MobileFallback, AppDatabase, MeshBridge și CallManager sunt punctele de integrare|
+|04|PQXDH, Double/Triple Ratchet, SPQR, ML-KEM/Braid, ML-DSA-65, hibrid, FS/PCS, QR, rotație, replay, MITM, Keystore, MLS/OpenMLS, SFrame|Parțial. SignalCore existent, evaluare separată pentru noile suite, fără downgrade|
+|05|SMP/XFTP, Session onion și swarms, Tor/Arti, Nostr, QUIC, P2P, libp2p, WLAN/Direct/Aware, BT/BLE, Bramble, radio, DTN/BPv7, Reticulum/LXMF. Cozi, hedging, rută reală și failover|Parțial. messenger_handover, messenger_mobile și messenger_saved modificate. Nicio rută nouă activată|
+|06|Analiza și reutilizarea Kryfo cu licență|Audit preliminar în MASTER_PLAN|
+|06.1|NIP-44/59, mailbox și chei efemere separate, padding, retenție, catch-up, confirmări per releu, retry și deduplicare|Audit. Fără acces la relee private|
+|06.2|Onion P2P cu fallback asincron autorizat|Audit|
+|06.3|obfs4, Snowflake, WebTunnel, bridges proprii, detectare, memorare și retestare|Audit|
+|06.4|Verificări adaptive după activitate, baterie, Doze și rețea, evaluare UnifiedPush|Parțial. Reprogramarea inboxului este independentă de push|
+|06.5|Decoy PIN, profil, notificări, chei și date separate|Audit|
+|06.6|Hidden Chats, autentificare separată, eliminare din căutări, previzualizări, export și notificări|Audit|
+|06.7|Burner Rooms, chei, expirare și istoric separat pentru persoane și grupuri|Audit|
+|06.8|Emergency Wipe PIN local, implicit oprit, autentificat, prevenire accidente, numai date sintetice|Audit|
+|06.9|Traducere și transcriere locale, consimțământ, limite de resurse|Audit|
+|06.10|Asociere QR, coduri unice temporare, CPace, limitare încercări, revocare, rotație și listă dispozitive|Audit. Invitațiile de contact nu sunt asociere multi-dispozitiv|
+|07|Fără server sau cont propriu, Google, API ori abonament obligatoriu. Relee autorizate opționale, mod strict fără infrastructură|Parțial. Modul strict complet rămâne de verificat|
+|08|Exact Performance, Balanced implicit și Maximum Privacy. Control rută, Tor, TURN, AI, scanare externă, comutare în sesiune, fail-closed|Audit. Nu expunem profiluri înainte de aplicarea politicii pe toate ieșirile|
+|09|Minimizare metadate, padding, izolare, discovery privat, trafic de acoperire, shaping, EXIF, costuri, Nym asincron|Parțial. Protecții media existente, extensii în audit|
+|10|Mesh autentificat, store-and-forward, radio extern, text prioritar, limite regionale, plafon solicitat 20 MB, fără video LoRa, SMS numai dacă existent|Parțial. Limita actuală a cadrului radio rămâne 225 × 16 octeți inclusiv antet. Fără SMS reintrodus|
+|11|WebRTC, Trickle ICE, pooling, TURN, audio-first, bitrate, jitter, FEC, AEC, Opus, H.264, VP8/9, AV1, DTLS-SRTP, 1080p60/1440p condiționat, handover|Parțial. internet_calls_test, măsurători A/V pe hardware restante|
+|12|Apeluri grup, selecție și permisiuni, intrare/reconectare, grilă, speaker, focus, PiP, chat și indicatori|Audit|
+|13|Conversații, Apeluri, Contacte, Setări. Istoric filtrat, durată, reapelare și gestionare separată a înregistrărilor|Audit|
+|14|Recorder cu consimțământ, REC, seif, autentificare, redare, ștergere, fără backup, retenție 1/7 implicit/14/30 zile|Audit|
+|15|Administrator unic transferabil, Moderator, Utilizator, Vizitator. Politici de scriere, membri, interdicții, administrare și apeluri|Parțial. Grupuri existente, extindere roluri nevalidată|
+|16|Mute 5/30 minute, oră, zi, săptămână, lună. Persistență, sincronizare, ridicare, expirare și panou vizitator|Audit|
+|17|Editare/ștergere autentificată distinctă, autor original, atribuire, jurnal protejat, conflicte și permisiuni la recepție|Audit|
+|18|Nume fără rol în chat, glow roșu/verde accesibil, vizitator gri, profil, meniuri, durate și confirmări|Audit|
+|19|Monitor compact, scut, undă, avertismente, panou cu profiluri, securitate, transport, privacy, explicații, culori și blocare operații nesigure|Parțial. SessionKeyBadge existent, fără indicatori noi neverificați|
+|20|Transfer E2EE în flux până la 5 GB unde posibil, integritate, evaluare BLAKE3, pauză, anulare, reluare, progres, viteză, ETA și rută|Parțial. file_transfer_test. Fără promisiune de 5 GB|
+|21|Zonă privată, scanare, carantină, MediaStore, Documents/Messenger pe tip, Pictures, Movies, Music și Download. Excludere seif și conținut ascuns|Audit. Fără activarea exportului implicit înaintea izolării|
+|22|Exact PDF, fotografii, video, audio, Word, Excel și EPUB. Offline, zoom, navigare, căutare, text, fără macrocomenzi|Parțial. document_view_test. Cele șapte categorii nu sunt validate integral|
+|23|Media3, YouTube, TikTok, Facebook, fullscreen, PiP, subtitrări, sunet, viteză, seek, reluare, consimțământ și fallback oficial|Parțial. video_preview_test|
+|24|Plus animat în X, recente și cameră, exact Galerie, Fișiere și Locație|Parțial. composer_panel_test|
+|25|Locație curentă/manuală, precisă/aproximativă, fixă/live 15 min, 1/8/24 ore, oprire, consimțământ și hărți|Parțial. ChatLocationPlugin, live nevalidat|
+|26|AI violet, local sau OpenRouter opțional, cheie protejată, modele, streaming, rezumate, traducere, corectare, analiză și transcriere. Acord contextual, Markdown sigur, copiere, regenerare și draft|Audit|
+|27|Threat Guard offline, tip real, extensii, semnături, macrocomenzi, arhive bornate, phishing și linkuri, AI, VirusTotal opțional, cinci stări și carantină|Parțial. link_guard.dart verifică local cinci indicii URL înainte de deschidere și previzualizare. Scanarea fișierelor și reputația rămân de implementat|
+|28|Seif, evaluare SQLCipher, chei distincte, fișiere/cache/miniaturi, biometrie, PIN, auto-lock, capturi, clipboard, loguri și migrare|Parțial. Verificarea fizică Keystore restantă|
+|29|Backup criptat local, export, parolă, integritate, migration, rollback, excluderi, restaurare pe alt telefon|Parțial. backup_test și backup_card_test, fără restaurare hardware|
+|30|Graphite, AMOLED, luminos și teme existente, bule, avatar, navigare, haptic, antet și composer adaptiv|Parțial. Interfața existentă păstrată|
+|31|Setări pentru profil, securitate, privacy, transport, apeluri, transferuri, Threat Guard, AI, date, aspect, licențe și actualizări|Parțial. settings_navigation_test. Modulele absente nu au butoane|
+|32|Android, GrapheneOS fără Google, tablete, memorie, baterie, date, permisiuni, procese, cozi și migrare|Parțial. Recuperare locală testată, matrice OEM restantă|
+|33|Revizuire API, licențe și maturitate Signal, SimpleX, Session, Bramble, Tor, Kryfo, Threema, Meshtastic, Reticulum, LXMF, Nym, libp2p, UnifiedPush, OpenMLS, WebRTC, Media3, SQLCipher|Audit preliminar. Fără dependențe noi|
+|34|Teste unitare, integrare și E2E pentru fiecare rând, stări negative, offline, migrare și compatibilitate, date sintetice|Parțial. Vezi jurnalul de livrare|
+|35|Verificări statice, dependențe, licențe, manifest, secrete, loguri, migrații, roluri, rutare, audit independent|Parțial. SECURITY.md și THREAT_MODEL.md|
+|36|Versiune, cod, semnătură originală, Actions, ARM64, upgrade, SHA-256, reproductibilitate, SBOM, README, changelog și GitHub Release|Blocat până la validare completă|
+|37|Ordine de implementare, jurnal, decizii și porți de acceptare|Parțial. MASTER_PLAN.md și matricea curentă|
+|38|Raport final cu rezultate, limitări și link verificat|Parțial. Fără lansare Ultra|
