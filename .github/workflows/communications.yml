@@ -38,7 +38,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             ca-certificates curl git unzip xz-utils zip libglu1-mesa libgtk-3-0t64 \
             clang cmake ninja-build pkg-config build-essential libopus0 fonts-noto-mono \
-            python3-pil file procps util-linux tzdata
+            python3-pil file procps util-linux tzdata jq wget debianutils
           ldd --version
           sha256sum /usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
