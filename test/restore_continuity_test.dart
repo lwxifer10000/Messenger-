@@ -127,6 +127,7 @@ void main() {
             await failed.close();
           }
         }
+        late String replacement;
         for (var i = 0; i < 2; i++) {
           final after = scenario == 'same instance' && i == 0
               ? before
@@ -145,6 +146,18 @@ void main() {
               expect(row['manualRetryOnly'], isTrue);
               expect(await after.db.isQueued(queued), isFalse);
               expect(after.tokenPending, isNot(contains(pending)));
+              await after.redeem(a.id, pending);
+              expect(after.tokenUsed, isNot(contains(pending)));
+              if (i == 0) {
+                after.newInviteLink();
+                await after.persistTokens();
+                replacement = after.tokenPending.single;
+              } else {
+                expect(after.tokenPending.single, replacement);
+                await after.redeem(a.id, replacement);
+                expect(after.tokenUsed[replacement], a.id);
+                expect(after.tokenPending, isEmpty);
+              }
               expect(after.contactOf(a.id)!['acceptUntil'], isNull);
               expect(after.contactOf(a.id)!['replyInviteId'], isNull);
               expect(chat['pendingReads'], isNull);
