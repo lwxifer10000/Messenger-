@@ -1,5 +1,15 @@
 # Istoric Messenger
 
+## 0.66.112 · Android ARM64 · 6712
+
+- **Security Status Monitor Premium.** Atinge scutul din antetul conversației pentru a vedea verificarea identității, sesiunea Signal, starea Triple Ratchet și dovada folosirii unei prechei postcuantice de unică folosință. În grup sunt evaluate doar sesiunile acestui telefon cu fiecare membru.
+- **Transport și confidențialitate.** Panoul separă disponibilitatea rutelor de confirmările de livrare. Atinge un rând pentru explicații în română sau engleză.
+- **Trei profiluri pentru toate conversațiile de pe telefon.** Balanced rămâne implicit. Performance încearcă întâi conexiunea locală directă pentru mesajele text eligibile. Maximum Privacy permite doar mesagerie locală directă. Poți previzualiza efectele înainte de aplicare, inclusiv din Setări → Confidențialitate.
+
+**Important pentru Maximum Privacy.** Tor nu este integrat. Acest profil suspendă SimpleX, XFTP, apelurile și actualizările automate. Mesajele fără o rută permisă așteaptă. Trecerea la alt profil poate relua trimiterea lor. Alertele rămân private, iar vizibilitatea, confirmările de citire și previzualizările automate rămân oprite. Poți verifica manual actualizările.
+
+Versiune de test. Profilurile nu garantează anonimatul. Nu folosi această versiune pentru conversații sensibile.
+
 ## 0.66.111 · Android ARM64 · 6711
 
 - **Administrarea grupului.** Atinge numele grupului, apoi meniul unui membru. Administratorul poate atribui roluri, adăuga și elimina membri, interzice accesul și stabili cine poate scrie. Moderatorii pot propune acțiuni în limitele permisiunilor primite.

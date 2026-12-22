@@ -1,16 +1,26 @@
-# Messenger 0.66.111
+# Messenger 0.66.112
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.111 · Note și verificări](VERSIUNE-0.66.111.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.112 · Note și verificări](VERSIUNE-0.66.112.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.111 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.111) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.112 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.112) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.111 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.111/Messenger-v0.66.111-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.111.md)
+[APK public 0.66.112 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.112/Messenger-v0.66.112-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.112.md)
+
+## Ce se schimbă în 0.66.112
+
+- **Security Status Monitor Premium.** Atinge scutul din antetul conversației pentru a vedea verificarea identității, sesiunea Signal, starea Triple Ratchet și dovada folosirii unei prechei postcuantice de unică folosință. În grup sunt evaluate doar sesiunile acestui telefon cu fiecare membru.
+- **Transport și confidențialitate.** Panoul separă disponibilitatea rutelor de confirmările de livrare. Atinge un rând pentru explicații în română sau engleză.
+- **Trei profiluri pentru toate conversațiile de pe telefon.** Balanced rămâne implicit. Performance încearcă întâi conexiunea locală directă pentru mesajele text eligibile. Maximum Privacy permite doar mesagerie locală directă. Poți previzualiza efectele înainte de aplicare, inclusiv din Setări → Confidențialitate.
+
+**Important pentru Maximum Privacy.** Tor nu este integrat. Acest profil suspendă SimpleX, XFTP, apelurile și actualizările automate. Mesajele fără o rută permisă așteaptă. Trecerea la alt profil poate relua trimiterea lor. Alertele rămân private, iar vizibilitatea, confirmările de citire și previzualizările automate rămân oprite. Poți verifica manual actualizările.
+
+Versiune de test. Profilurile nu garantează anonimatul. Nu folosi această versiune pentru conversații sensibile.
 
 ## Ce se schimbă în 0.66.111
 
