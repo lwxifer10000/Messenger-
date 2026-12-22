@@ -1099,7 +1099,9 @@ const Map<String, String> _en = {
   'restoreOverwrite':
       'Restoring replaces everything on this phone with the contents of the backup file: chats, contacts and your identity.',
   'restoreHint':
-      'Enter your 30-digit recovery code, then choose the backup file.',
+      'Enter your 30-digit recovery code, then choose the backup file. Create new invitation links after restoring.',
+  'recoveryWindowFailed':
+      'Android could not protect this screen. Try again before entering your code.',
   'recoveryCode': 'Recovery code',
   'restore': 'Restore',
   'bk_bad_code': 'That code does not open this backup',
@@ -2320,7 +2322,9 @@ const Map<String, String> _ro = {
   'restoreOverwrite':
       'Restaurarea înlocuiește toate datele aplicației de pe acest telefon cu cele din copie, inclusiv conversațiile, contactele și identitatea ta.',
   'restoreHint':
-      'Introdu codul de recuperare din 30 de cifre, apoi alege fișierul de rezervă.',
+      'Introdu codul de recuperare din 30 de cifre, apoi alege fișierul de rezervă. După restaurare, generează linkuri noi de invitație.',
+  'recoveryWindowFailed':
+      'Android nu a putut proteja ecranul. Încearcă din nou înainte de a introduce codul.',
   'recoveryCode': 'Cod de recuperare',
   'restore': 'Restaurează',
   'bk_bad_code': 'Codul nu deschide această copie',

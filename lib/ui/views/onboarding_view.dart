@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../components/app_icon.dart';
+import '../components/recovery_window.dart';
 import '../../core/app_instances.dart' as api;
 import '../../crypto/contact_card_codec.dart' show RipploError;
 import '../../translations.dart';
@@ -24,6 +25,8 @@ class _OnboardingViewState extends State<OnboardingView>
   final _code = TextEditingController();
   bool _busy = false;
   bool _restoring = false;
+  bool _hidden = false;
+  final _window = RecoveryWindow();
   String _error = '';
 
   @override
@@ -34,21 +37,50 @@ class _OnboardingViewState extends State<OnboardingView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.paused) {
-      if (_code.text.isNotEmpty) setState(() => _code.clear());
-    }
+    _hidden =
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached;
+    if (_hidden && _code.text.isNotEmpty) setState(() => _code.clear());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _window.release();
     _name.dispose();
     _code.dispose();
     super.dispose();
   }
 
-  bool get _nameOk => _name.text.trim().isNotEmpty && !_busy;
+  Future<void> _openRestore() async {
+    if (_busy || _hidden || _restoring) return;
+    setState(() {
+      _busy = true;
+      _error = '';
+    });
+    try {
+      await _window.protect(mesh as RecoveryPrivacy);
+      if (mounted && !_hidden) setState(() => _restoring = true);
+    } catch (_) {
+      if (mounted) setState(() => _error = t('recoveryWindowFailed'));
+    } finally {
+      if (!_restoring) _window.release();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _cancelRestore() {
+    if (_busy) return;
+    setState(() {
+      _code.clear();
+      _restoring = false;
+      _error = '';
+    });
+    _window.release();
+  }
+
+  bool get _nameOk => !_restoring && _name.text.trim().isNotEmpty && !_busy;
   bool get _codeOk =>
       _code.text.replaceAll(RegExp(r'\D'), '').length == 30 && !_busy;
 
@@ -78,7 +110,7 @@ class _OnboardingViewState extends State<OnboardingView>
           : e is RipploError
           ? e.code
           : null;
-      if (mounted) {
+      if (mounted && code != 'cancelled') {
         setState(() => _error = t(backupErrorKey(code)));
       }
     } finally {
@@ -94,7 +126,7 @@ class _OnboardingViewState extends State<OnboardingView>
         selection: TextSelection.collapsed(offset: g.length),
       );
     }
-    setState(() {});
+    setState(() => _error = '');
   }
 
   @override
@@ -113,30 +145,39 @@ class _OnboardingViewState extends State<OnboardingView>
           ),
           Text(t('welcome'), style: brandH1(context)),
           RCenterText(t('onboardHint')),
-          Narrow(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: gapped(
-                [
-                  RField(
-                    controller: _name,
-                    maxLength: 32,
-                    hint: t('yourName'),
-                    label: t('yourName'),
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) => _go(),
-                  ),
-                  RBtn(
-                    text: t('generateIdentity'),
-                    onTap: _nameOk ? _go : null,
-                  ),
-                ],
-                12,
-                vertical: true,
+          if (!_restoring)
+            Narrow(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: gapped(
+                  [
+                    RField(
+                      controller: _name,
+                      maxLength: 32,
+                      hint: t('yourName'),
+                      label: t('yourName'),
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _go(),
+                    ),
+                    RBtn(
+                      text: t('generateIdentity'),
+                      onTap: _nameOk ? _go : null,
+                    ),
+                  ],
+                  12,
+                  vertical: true,
+                ),
               ),
             ),
-          ),
+          if (!_restoring && _error.isNotEmpty)
+            Narrow(
+              child: Text(
+                _error,
+                textAlign: TextAlign.center,
+                style: rs(context, RipploText.body, c.danger),
+              ),
+            ),
           if (native && _restoring)
             Narrow(
               child: Column(
@@ -166,6 +207,11 @@ class _OnboardingViewState extends State<OnboardingView>
                         style: rs(context, RipploText.body, c.danger),
                       ),
                     RBtn(text: t('restore'), onTap: _codeOk ? _restore : null),
+                    RBtn(
+                      text: t('cancel'),
+                      kind: RBtnKind.ghost,
+                      onTap: _busy ? null : _cancelRestore,
+                    ),
                   ],
                   12,
                   vertical: true,
@@ -177,7 +223,7 @@ class _OnboardingViewState extends State<OnboardingView>
               child: RBtn(
                 text: t('restoreFromBackup'),
                 kind: RBtnKind.ghost,
-                onTap: () => setState(() => _restoring = true),
+                onTap: _busy ? null : _openRestore,
               ),
             ),
         ],

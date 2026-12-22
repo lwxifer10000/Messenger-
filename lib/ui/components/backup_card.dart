@@ -10,6 +10,7 @@ import '../../data/backup_metadata.dart'
 import '../../translations.dart';
 import '../../mesh/native_mesh_bridge.dart' as bridge;
 import '../ui_request_state.dart';
+import 'recovery_window.dart';
 import '../shared_widgets.dart';
 import 'fractional_text_and_section_head.dart';
 
@@ -51,7 +52,7 @@ class BackupCard extends StatefulWidget implements Margined {
 class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
   bool _saving = false;
   bool _hidden = false;
-  bridge.RecoveryPrivacy? _protectedBy;
+  final _window = RecoveryWindow();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -64,21 +65,6 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     if (_step == 'restore') {
       setState(() => _restoreCode.clear());
     }
-  }
-
-  // Keep the window secure until the last frame containing digits is gone.
-  void _releaseProtection() {
-    final privacy = _protectedBy;
-    if (privacy == null) return;
-    _protectedBy = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (_protectedBy != null) return;
-      try {
-        await privacy.secureRecovery(false);
-      } catch (_) {
-        // A detached Activity may no longer have a window.
-      }
-    });
   }
 
   Map<String, Object?> _status = const {
@@ -131,7 +117,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _unlisten?.call();
-    _releaseProtection();
+    _window.release();
     _input.dispose();
     _restoreCode.dispose();
     _saveUser.dispose();
@@ -179,7 +165,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
   }
 
   void _close() => setState(() {
-    _releaseProtection();
+    _window.release();
     _stopSaving();
     _step = null;
     _code = '';
@@ -199,13 +185,12 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     danger: true,
     onOk: () => _run(() async {
       final privacy = _mesh as bridge.RecoveryPrivacy;
-      _protectedBy = privacy;
       try {
-        await privacy.secureRecovery(true);
+        await _window.protect(privacy);
         if (!mounted || _hidden) return;
         setState(() => _step = 'restore');
       } finally {
-        if (_step != 'restore') _releaseProtection();
+        if (_step != 'restore') _window.release();
       }
     }),
   );
@@ -267,9 +252,8 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     }
     // Fail closed on platforms unable to protect a recovery window.
     final privacy = mesh as bridge.RecoveryPrivacy;
-    _protectedBy = privacy;
     try {
-      await privacy.secureRecovery(true);
+      await _window.protect(privacy);
       if (!mounted || _hidden) return;
       final code = setup
           ? await mesh.backupEnable()
@@ -282,7 +266,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
         _step = 'code';
       });
     } finally {
-      if (_step != 'code') _releaseProtection();
+      if (_step != 'code') _window.release();
       if (mounted && setup) await _refresh();
     }
   });
@@ -310,7 +294,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
       _code = '';
       _check = '';
       _input.clear();
-      _releaseProtection();
+      _window.release();
       _step = 'folder';
     });
   }
@@ -483,7 +467,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
   );
 
   Future<void> _copyCode() async {
-    final privacy = _protectedBy;
+    final privacy = _window.privacy;
     if (privacy == null || _step != 'code') return;
     try {
       await privacy.copyRecovery(_code);
