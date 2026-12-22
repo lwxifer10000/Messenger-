@@ -32,6 +32,8 @@ void main() {
   for (final scenario in [
     'restart',
     'restore',
+    'same instance',
+    'outbox',
     'tokens',
     'accept',
     'reads',
@@ -86,10 +88,25 @@ void main() {
         await before.db.put('kv', '$pairing/${a.id}', {'conn': 1});
         await before.db.put('kv', receipt, true);
         await before.db.put('kv', calls, {'v': 1, 'mode': 'direct'});
+        final queued = 'e' * 16;
+        if (restore) {
+          await before.db.putMsg({
+            'id': queued,
+            'chatId': a.id,
+            'from': 'me',
+            'status': 'out_of_range',
+            'text': 'queued',
+            'ts': DateTime.now().millisecondsSinceEpoch,
+            'undelivered': [a.id],
+            'total': 1,
+          });
+          expect(await before.db.isQueued(queued), isTrue);
+        }
         if (restore) await before.restoreBackup('1' * 30);
         await before.close();
 
         final fault = {
+          'outbox': ('messages', queued),
           'tokens': ('kv', 'tokens'),
           'accept': ('contacts', a.id),
           'reads': ('chats', a.id),
@@ -111,7 +128,9 @@ void main() {
           }
         }
         for (var i = 0; i < 2; i++) {
-          final after = start();
+          final after = scenario == 'same instance' && i == 0
+              ? before
+              : start();
           try {
             await after.init();
             final team = after.chatOf('team')!;
@@ -121,6 +140,10 @@ void main() {
             expect(chat.unread, 1);
             expect(chat['unseenIds'], ['b' * 16]);
             if (restore) {
+              final row = await after.db.get('messages', queued) as Map;
+              expect(row['text'], 'queued');
+              expect(row['manualRetryOnly'], isTrue);
+              expect(await after.db.isQueued(queued), isFalse);
               expect(after.tokenPending, isNot(contains(pending)));
               expect(after.contactOf(a.id)!['acceptUntil'], isNull);
               expect(after.contactOf(a.id)!['replyInviteId'], isNull);
