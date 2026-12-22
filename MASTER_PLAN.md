@@ -97,3 +97,12 @@ Validarea locală pentru b4bb3bd și 7ed3b2e a trecut cu 1.298 de teste Flutter 
 [Activare, arhitectură și protocol de testare](docs/ULTRA_TOR.md). Maximum Privacy păstrează modul local până la acordul pentru SimpleX prin Tor. Integrarea Android folosește Tor Android 0.4.9.18.1, control de circuit, port SOCKS dinamic și verificare a configurației SimpleX înainte de pornire. Testele cu două instanțe SimpleX native și proxy de laborator au trecut de trei ori consecutiv. Sursele Java și puntea Flutter au fost compilate cu JDK 21 și D8. APK-ul și traficul printr-un circuit Tor real rămân de validat.
 
 Verificarea locală pe ramura ultra/native-tor a încheiat flutter analyze fără probleme, flutter test cu 1.301 teste trecute și suita Python din tool cu 9 teste trecute. Laboratorul SMP a rulat separat.
+
+## După 0.66.113 · Tor Onion P2P și punți
+
+Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion temporar. f4d9b61 adaugă politica, ruta de text, confirmările și testele. [Activare și reproducere](docs/ULTRA_TOR.md).
+
+- Analiză Flutter curată, 1.305 teste Flutter și 9 teste Python trecute. Compilare Java 17 prin JDK 21 și D8 pentru API 31.
+- Laborator separat cu două instanțe Core, SimpleX nativ Linux, SMP local, SOCKS controlat, Signal și serviciu onion simulate. Au trecut confirmarea după salvare și refuzul rutei cu recuperare prin SMP. Nu sunt teste între telefoane.
+- Tor Debian 0.4.9.15 cu DisableNetwork a confirmat configurațiile celor trei transporturi și crearea și retragerea serviciului efemer. Pachetul Android folosește Tor Android 0.4.9.18.1. Nu am probat un circuit extern.
+- Spațiul local disponibil de circa 20 MiB nu permite compilarea completă Gradle aici. Fără emulator sau telefon conectat. Înainte de distribuție trebuie verificate JNI, punțile, DNS, rotația la schimbarea rețelei, oprirea serviciului și semnătura APK.

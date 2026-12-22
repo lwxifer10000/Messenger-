@@ -40,3 +40,7 @@ Disponibilitatea locală, asocierea SMP, contactul radio recent și configurarea
 ## Extensie experimentală pentru SimpleX prin Tor
 
 Cu consimțământ separat, Maximum Privacy permite și SMP prin proxy-ul Tor local. La lipsa unui circuit sau la o configurație SOCKS neconfirmată, Messenger nu autorizează SMP direct. Rutele locale directe rămân permise conform setărilor. Portul SOCKS este dinamic pe loopback. Alte aplicații locale pot încerca să utilizeze portul. Verificarea periodică prin socketul privat nu demonstrează anonimatul, izolarea sistemului sau absența atacurilor locale asupra unui dispozitiv compromis. Limitările și probele necesare pe telefon sunt descrise în [ghidul Tor](docs/ULTRA_TOR.md).
+
+### Onion P2P și punți
+
+Un serviciu onion efemer poate corela contactele care compară adresele. Identificatorul de rutare separat pentru fiecare contact nu înlocuiește autentificarea Signal. Listenerul local limitează numărul conexiunilor, lungimea cadrelor și durata schimbului. Un participant poate totuși afecta disponibilitatea. Snowflake expune informații de rețea participanților WebRTC și serviciilor de descoperire. O punte privată poate rămâne în fișierul privat torrc după o oprire brutală. Vezi [limitele](docs/ULTRA_TOR.md).

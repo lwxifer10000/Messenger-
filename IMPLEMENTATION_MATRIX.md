@@ -11,8 +11,8 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 |05|SMP/XFTP, Session onion și swarms, Tor/Arti, Nostr, QUIC, P2P, libp2p, WLAN/Direct/Aware, BT/BLE, Bramble, radio, DTN/BPv7, Reticulum/LXMF. Cozi, hedging, rută reală și failover|Parțial. messenger_handover, messenger_mobile și messenger_saved modificate. Integrare experimentală SimpleX prin Tor cu acord separat, vezi docs/ULTRA_TOR.md|
 |06|Analiza și reutilizarea Kryfo cu licență|Audit preliminar în MASTER_PLAN|
 |06.1|NIP-44/59, mailbox și chei efemere separate, padding, retenție, catch-up, confirmări per releu, retry și deduplicare|Audit. Fără acces la relee private|
-|06.2|Onion P2P cu fallback asincron autorizat|Audit|
-|06.3|obfs4, Snowflake, WebTunnel, bridges proprii, detectare, memorare și retestare|Audit|
+|06.2|Onion P2P cu fallback asincron autorizat|Experimental. Text prin SOCKS, serviciu efemer și confirmare Signal. Proxy de laborator, vezi docs/ULTRA_TOR.md|
+|06.3|obfs4, Snowflake, WebTunnel, bridges proprii, detectare, memorare și retestare|Parțial. Rotație automată, WebTunnel furnizat manual, verificare Tor offline. Conectivitate reală netestată|
 |06.4|Verificări adaptive după activitate, baterie, Doze și rețea, evaluare UnifiedPush|Parțial. Reprogramarea inboxului este independentă de push|
 |06.5|Decoy PIN, profil, notificări, chei și date separate|Audit|
 |06.6|Hidden Chats, autentificare separată, eliminare din căutări, previzualizări, export și notificări|Audit|
@@ -46,7 +46,7 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 |30|Graphite, AMOLED, luminos și teme existente, bule, avatar, navigare, haptic, antet și composer adaptiv|Parțial. Interfața existentă păstrată|
 |31|Setări pentru profil, securitate, privacy, transport, apeluri, transferuri, Threat Guard, AI, date, aspect, licențe și actualizări|Parțial. settings_navigation_test. Modulele absente nu au butoane|
 |32|Android, GrapheneOS fără Google, tablete, memorie, baterie, date, permisiuni, procese, cozi și migrare|Parțial. Recuperare locală testată, matrice OEM restantă|
-|33|Revizuire API, licențe și maturitate Signal, SimpleX, Session, Bramble, Tor, Kryfo, Threema, Meshtastic, Reticulum, LXMF, Nym, libp2p, UnifiedPush, OpenMLS, WebRTC, Media3, SQLCipher|Audit preliminar. Fără dependențe noi|
+|33|Revizuire API, licențe și maturitate Signal, SimpleX, Session, Bramble, Tor, Kryfo, Threema, Meshtastic, Reticulum, LXMF, Nym, libp2p, UnifiedPush, OpenMLS, WebRTC, Media3, SQLCipher|Audit preliminar. Tor Android și IPtProxy necesită audit înaintea distribuirii|
 |34|Teste unitare, integrare și E2E pentru fiecare rând, stări negative, offline, migrare și compatibilitate, date sintetice|Parțial. CI a trecut 1.237 teste Flutter, 23 de stres și istoric și 9 Python. Validarea fizică rămâne blocată|
 |35|Verificări statice, dependențe, licențe, manifest, secrete, loguri, migrații, roluri, rutare, audit independent|Parțial. SECURITY.md și THREAT_MODEL.md|
 |36|Versiune, cod, semnătură originală, Actions, ARM64, upgrade, SHA-256, reproductibilitate, SBOM, README, changelog și GitHub Release|Parțial. ARM64 nesemnat și teste JVM în CI, SBOM al versiunii de bază. Lansarea este blocată până la validarea fizică și de securitate|
