@@ -26,7 +26,7 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 |10|Mesh autentificat, store-and-forward, radio extern, text prioritar, limite regionale, plafon solicitat 20 MB, fără video LoRa, SMS numai dacă existent|Parțial. Limita actuală a cadrului radio rămâne 225 × 16 octeți inclusiv antet. Fără SMS reintrodus|
 |11|WebRTC, Trickle ICE, pooling, TURN, audio-first, bitrate, jitter, FEC, AEC, Opus, H.264, VP8/9, AV1, DTLS-SRTP, 1080p60/1440p condiționat, handover|Parțial. internet_calls_test, măsurători A/V pe hardware restante|
 |12|Apeluri grup, selecție și permisiuni, intrare/reconectare, grilă, speaker, focus, PiP, chat și indicatori|Audit|
-|13|Conversații, Apeluri, Contacte, Setări. Istoric filtrat, durată, reapelare și gestionare separată a înregistrărilor|Audit|
+|13|Conversații, Apeluri, Contacte, Setări. Istoric filtrat, durată, reapelare și gestionare separată a înregistrărilor|Parțial. [Apeluri individuale](docs/ULTRA_CALL_HISTORY.md) implementate în 8626c60. Rămân grupurile, înregistrările și probele pe telefoane|
 |14|Recorder cu consimțământ, REC, seif, autentificare, redare, ștergere, fără backup, retenție 1/7 implicit/14/30 zile|Audit|
 |15|Administrator unic transferabil, Moderator, Utilizator, Vizitator. Politici de scriere, membri, interdicții, administrare și apeluri|Parțial. Grupuri existente, extindere roluri nevalidată|
 |16|Mute 5/30 minute, oră, zi, săptămână, lună. Persistență, sincronizare, ridicare, expirare și panou vizitator|Audit|

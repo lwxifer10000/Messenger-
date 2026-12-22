@@ -46,3 +46,9 @@ U-B01–U-B04 în [auditul de restaurare](NETWORK_HANDOVER_BACKUP_AUDIT.md). Rep
 Pe c7e58c5, [CI comunicații](https://github.com/lwxifer10000/Messenger-/actions/runs/50940581094) a trecut analiza, 1.258 de teste Flutter, 23 de teste de stres și 9 teste Python. [CI Android](https://github.com/lwxifer10000/Messenger-/actions/runs/50940581058) a trecut compilarea fullRelease ARM64 fără semnare și testele JVM. Ulterior s-au modificat numai teste și documentație. Testele suplimentare au rulat local, inclusiv 22 de teste Flutter de restaurare și ecrane de recuperare în configurația finală.
 
 Înainte de distribuție sunt necesare probele cu SAF, Keystore și migrarea între dispozitive de test, urmate de confirmările pe Bluetooth și rețea mobilă. Ramura nu schimbă versiunea, semnarea sau canalul de actualizare.
+
+### Etapa 13 · ultra/call-history
+
+[Apeluri recente și previzualizări](docs/ULTRA_CALL_HISTORY.md). 8626c60 adaugă navigarea, jurnalul apelurilor individuale și reapelarea. [CI comunicații](https://github.com/lwxifer10000/Messenger-/actions/runs/50945050579) a trecut analiza, 1.263 de teste Flutter, 23 de stres și 9 Python. [CI Android](https://github.com/lwxifer10000/Messenger-/actions/runs/50945050663) a compilat fullRelease ARM64 fără semnare (87,4 MB) și a trecut testele JVM. Ulterior s-au adăugat doar teste și documentație. Pe eac16a0 au trecut local analiza, verificarea formatării, 186 de teste selectate și proba nativă SMP cu media simulată. Testele locale și CI se suprapun.
+
+Rămân HW11 pe două dispozitive, apelurile de grup și înregistrarea cu acordul participanților. Modificările sunt pe ramura de dezvoltare, fără schimbarea versiunii 0.66.109 sau a cheii de semnare.

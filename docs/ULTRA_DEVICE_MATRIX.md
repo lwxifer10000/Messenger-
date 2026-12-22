@@ -20,6 +20,7 @@ Pe fiecare pereche se inversează rolurile. Repetă de 20 de ori pentru schimbar
 | HW08 | Export SAF criptat, anulare, spațiu limitat, restaurare pe dispozitiv de test cu cod corect, apoi arhivă alterată și cod greșit | Compară numărul și conținutul rândurilor și hashurile fișierelor eligibile. Eșecurile nu înlocuiesc datele. Verifică reconstrucția sigură a sesiunilor și un nou schimb bidirecțional |
 | HW09 | Transfer întrerupt la schimbarea rețelei și la repornire, fișiere originale versus galerie | Hash identic doar unde se promite originalul. O singură copie finală, niciun succes înaintea verificării și salvării |
 | HW10 | Grup de test, doi destinatari, o legătură întârziată, apoi o schimbare a componenței | Confirmări individuale. Confirmarea unui membru nu încheie livrarea pentru altul. Membrii eliminați nu primesc conținut nou |
+| HW11 | Apeluri recente pe ambele telefoane, apel finalizat, pierdut, respins, cu video doar dintr-un sens, trecere Wi-Fi–mobil și repornire | O intrare la fiecare capăt, direcție corectă, filtru video după utilizare. Reapelarea respectă permisiunea de microfon, consimțământul pentru conexiuni directe și TURN exclusiv. Ștergerea conversației elimină apelurile din listă |
 
 ## Cum se interpretează rapoartele
 
