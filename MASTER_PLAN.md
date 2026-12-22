@@ -11,6 +11,14 @@ Baza verificată este v0.66.108+6708, d5b8c5c. Lucrul începe pe ramura ultra/co
 5. **Fișiere și date.** Integritate înainte de export, carantină înainte de MediaStore, izolare locală înainte de profiluri alternative și export. AI și verificări externe numai cu consimțământ separat.
 6. **Interfață și publicare.** Stările afișate trebuie să provină din implementare. Verificare RO/EN, accesibilitate, teste reale între două dispozitive, audit independent pentru protocoale experimentale, verificarea upgrade-ului și semnăturii înainte de publicare. Nicio resetare a datelor sau schimbare de cheie.
 
+## Livrarea finală Messenger Ultra
+
+După încheierea implementării și validarea criteriilor de mai sus, publică sursele și versiunea finală în `lwxifer10000/Messenger-`. Etapele intermediare rămân locale.
+
+1. Verifică ultima versiune disponibilă pe GitHub, incrementează versiunea și codul Android și actualizează CHANGELOG. Confirmă că GitHub Actions a compilat și testat commit-ul candidat.
+2. Semnează APK-ul ARM64 prin procedura existentă. Verifică-l cu `tool/verify_signed_update.py` față de APK-ul anterior de încredere și testează instalarea peste versiunea anterioară cu date sintetice.
+3. Publică tag-ul și GitHub Release pentru același commit, cu APK-ul semnat, SHA-256 și notele versiunii. Verifică din clientul anterior detectarea actualizării, descărcarea și integritatea fișierului publicat. Consemnează linkurile și rezultatele.
+
 ## Reluarea verificărilor
 
 Folosește Flutter 3.50.1, JDK 21, fusul orar Europe/Warsaw pentru imaginile de referință, apoi `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub`, `TZ=Europe/Warsaw flutter test --no-pub -j2`. Pentru laborator, tool/simplex/signal_delivery_test.dart necesită două procese JVM, libsimplex nativ și un SMP de test. Testele de defecte sunt în test/delivery_recovery_test.dart. Rezultatele acestei etape sunt în MESSAGE_DELIVERY_AUDIT.md. Actualizează matricea după fiecare etapă, cu domeniul exact al dovezii.
