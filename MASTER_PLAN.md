@@ -91,3 +91,9 @@ Laborator separat cu releu SMP local, bibliotecă nativă Linux și WebRTC, cu m
 Test suplimentar în test/security_profile_native_test.dart, cu TEST_SIMPLEX_LIB și TEST_SMP_FILE configurate exclusiv pentru laboratorul local. Două instanțe Core, două baze SimpleX temporare și un releu SMP pe loopback. Maximum Privacy a oprit clientul. Nicio recepție în intervalul de observație de 1,5 s. După aplicarea Balanced, un mesaj și un răspuns au fost confirmate, fiecare cu o singură intrare la destinație. Schimbarea rețelei, Android și stratul Signal din acest test sunt simulate. Nu reprezintă un audit al traficului pe telefon.
 
 Validarea locală pentru b4bb3bd și 7ed3b2e a trecut cu 1.298 de teste Flutter în 3 min 19 s, analiză fără constatări și 13 fișiere Dart verificate la formatare. Testul nativ condiționat de mediul SMP a rulat separat. Nu s-a compilat un APK în această etapă.
+
+## Etapă experimentală după 0.66.112 — Tor nativ
+
+[Activare, arhitectură și protocol de testare](docs/ULTRA_TOR.md). Maximum Privacy păstrează modul local până la acordul pentru SimpleX prin Tor. Integrarea Android folosește Tor Android 0.4.9.18.1, control de circuit, port SOCKS dinamic și verificare a configurației SimpleX înainte de pornire. Testele cu două instanțe SimpleX native și proxy de laborator au trecut de trei ori consecutiv. Sursele Java și puntea Flutter au fost compilate cu JDK 21 și D8. APK-ul și traficul printr-un circuit Tor real rămân de validat.
+
+Verificarea locală pe ramura ultra/native-tor a încheiat flutter analyze fără probleme, flutter test cu 1.301 teste trecute și suita Python din tool cu 9 teste trecute. Laboratorul SMP a rulat separat.
