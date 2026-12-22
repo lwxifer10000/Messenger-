@@ -17,6 +17,8 @@ class _ProfilesState extends State<SecurityProfiles> {
   SecurityProfile? selection;
   String? error;
   bool saving = false;
+  bool? torChoice;
+  bool get useTor => torChoice ?? widget.core.state.settings.torSmp;
   Future<void> apply(SecurityProfile choice) async {
     if (saving) return;
     final core = widget.core;
@@ -29,8 +31,13 @@ class _ProfilesState extends State<SecurityProfiles> {
       error = null;
     });
     try {
-      await core.changeSecurityProfile(choice);
-      if (mounted) setState(() => selection = null);
+      await core.changeSecurityProfile(choice, useTor: useTor);
+      if (mounted) {
+        setState(() {
+          selection = null;
+          torChoice = null;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => error = 'saveFailed');
     } finally {
@@ -112,8 +119,39 @@ class _ProfilesState extends State<SecurityProfiles> {
           ),
         ),
         RHint(t('monitor_${choice.name}')),
-        if (choice != current || widget.core.profileIncomplete) ...[
-          if (current == SecurityProfile.maximum)
+        if (choice == SecurityProfile.maximum &&
+            widget.core.torGateway != null) ...[
+          REntry(
+            LucideIcons.lock,
+            t('torLabel'),
+            trailing: RSwitch(
+              key: const ValueKey('tor-smp'),
+              value: useTor,
+              label: t('torLabel'),
+              onChanged: (v) {
+                if (!saving) {
+                  setState(() {
+                    torChoice = v;
+                    error = null;
+                  });
+                }
+              },
+            ),
+          ),
+          if (useTor) RHint(t('torConsent')),
+          if (current == choice &&
+              widget.core.state.settings.torSmp &&
+              widget.core.dbOrNull != null)
+            RHint(
+              t(_torStatus(widget.core)),
+              color: widget.core.mobile.torReady ? c.actionText : c.warn,
+            ),
+        ],
+        if (choice != current ||
+            widget.core.profileIncomplete ||
+            (choice == SecurityProfile.maximum &&
+                useTor != widget.core.state.settings.torSmp)) ...[
+          if (current == SecurityProfile.maximum && choice != current)
             RHint(t('monitorResume'), color: c.warn),
           RBtn(
             text: t('monitorApply'),
@@ -126,6 +164,14 @@ class _ProfilesState extends State<SecurityProfiles> {
     );
   }
 }
+
+String _torStatus(Core core) => !core.mobile.enabled
+    ? 'torDisabled'
+    : core.mobile.offline || core.internet.radioOnly
+    ? 'net_offline'
+    : core.mobile.torReady
+    ? 'torReady'
+    : 'torWaiting';
 
 class _Monitor extends StatelessWidget {
   const _Monitor({
@@ -162,8 +208,11 @@ class _Monitor extends StatelessWidget {
     final verified = peers
         .where((p) => p?.identityVerified == true && p?.conflict == false)
         .length;
+    final torPending =
+        state.settings.torSmp && core.dbOrNull != null && !core.mobile.torReady;
     final critical = conflict || core.profileIncomplete;
     final warnings = [
+      torPending,
       core.profileIncomplete,
       conflict,
       !conflict && verified != ids.length,
@@ -356,9 +405,23 @@ class _Monitor extends StatelessWidget {
               LucideIcons.messageCircle,
               'SimpleX SMP',
               count(ready),
-              t(prefs.maximum ? 'monitorPaused' : 'monitorSmp'),
+              t(
+                prefs.torSmp
+                    ? 'torConsent'
+                    : prefs.maximum
+                    ? 'monitorPaused'
+                    : 'monitorSmp',
+              ),
               ready > 0 ? c.actionText : c.text2,
             ),
+            if (prefs.torSmp && online)
+              row(
+                LucideIcons.lock,
+                'Tor',
+                t(core.mobile.torReady ? 'torReady' : 'monitorOff'),
+                t('torHint'),
+                core.mobile.torReady ? c.actionText : c.warn,
+              ),
             row(
               LucideIcons.wifi,
               'Wi-Fi',
@@ -403,7 +466,7 @@ class _Monitor extends StatelessWidget {
                 t(key),
                 t(on ? 'monitorOn' : 'monitorOff'),
                 t(
-                  prefs.maximum && key == 'directMesh'
+                  prefs.maximum && key == 'directMesh' && !prefs.torSmp
                       ? 'monitorPaused'
                       : '${key}Hint',
                 ),

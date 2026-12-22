@@ -1,3 +1,4 @@
+import 'package:ripplo/simplex/tor.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -108,13 +109,18 @@ void main() {
     bool group = false,
     bool light = false,
     bool expand = true,
+    bool tor = false,
     String name = 'Mara',
   }) async {
     sc = scene(group ? 'chat-group' : 'chat-empty');
     final state = sc.state;
     state.devCrypto = false;
     state.insecureStorage = false;
-    core = Core(mesh: mesh, state: state);
+    core = Core(
+      mesh: mesh,
+      state: state,
+      torGateway: tor ? const AndroidTor() : null,
+    );
     if (!group) {
       final peer = state.contact(sc.id!)!;
       peer.name = name;
@@ -199,6 +205,25 @@ void main() {
     },
   );
 
+  testWidgets('Tor requires explicit confirmation in the Maximum preview', (
+    tester,
+  ) async {
+    await chat(tester, tor: true);
+    final choice = find.byKey(const ValueKey('profile-maximum'));
+    await tester.ensureVisible(choice);
+    await tester.pumpAndSettle();
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('tor-smp'));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text(t('torConsent')), findsNothing);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text(t('torConsent')), findsOneWidget);
+    expect(core.state.settings.torSmp, false);
+    expect(tester.takeException(), isNull);
+  });
   for (final theme in [Brightness.dark, Brightness.light]) {
     testWidgets('capsule colors, frame and live transitions on ${theme.name}', (
       tester,

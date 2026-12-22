@@ -34,7 +34,15 @@ const Map<String, String> _en = {
   'monitor_balanced':
       'Prefer SimpleX for paired contacts. Use eligible local routes if the relay is unavailable. Existing call rules apply.',
   'monitor_maximum':
-      'Direct local messages only. Without Tor, SimpleX, XFTP and calls are paused. Unreachable messages wait. Hides discovery and alerts, turns off read receipts and automatic video previews. Does not stop system traffic or manual updates.',
+      'Direct local messaging. Internet messages require Tor and SimpleX. Calls, XFTP, automatic updates, discovery, read receipts and automatic previews are disabled. Alerts are private.',
+  'torLabel': 'SimpleX via Tor',
+  'torConsent':
+      'Use the built-in Tor client for SimpleX, including queued messages. Your provider may see Tor use. Connections can take longer and use more battery. No direct internet fallback.',
+  'torHint':
+      'Circuit and proxy checks do not confirm delivery. Direct local messaging remains possible. Calls and XFTP stay paused.',
+  'torDisabled': 'Enable SimpleX in network settings.',
+  'torWaiting': 'Waiting for Tor and SimpleX',
+  'torReady': 'Proxy ready',
   'monitorApply': 'Apply to all chats',
   'monitorResume':
       'Previously enabled routes can resume and send queued messages. Alerts stay private, visibility, read receipts and automatic previews stay off.',
@@ -1405,7 +1413,15 @@ const Map<String, String> _ro = {
   'monitor_balanced':
       'Preferă SimpleX pentru contactele asociate. Dacă releul nu e disponibil, folosește rutele locale permise. Păstrează regulile actuale pentru apeluri.',
   'monitor_maximum':
-      'Doar mesaje locale directe. În lipsa Tor, SimpleX, XFTP și apelurile sunt suspendate. Mesajele fără rută așteaptă. Ascunde profilul și conținutul alertelor, oprește confirmările de citire și previzualizările video automate. Traficul sistemului și actualizările manuale rămân posibile.',
+      'Mesagerie locală directă. Mesajele prin internet necesită Tor și SimpleX. Apelurile, XFTP, actualizările automate, vizibilitatea, confirmările de citire și previzualizările automate sunt oprite. Alertele sunt private.',
+  'torLabel': 'SimpleX prin Tor',
+  'torConsent':
+      'Folosește Tor integrat pentru SimpleX, inclusiv pentru mesajele din coadă. Operatorul poate observa folosirea Tor. Conectarea poate dura mai mult și consumă baterie. Fără trecere la internet direct.',
+  'torHint':
+      'Verificarea circuitului și a proxy-ului nu confirmă livrarea. Mesageria locală directă rămâne posibilă. Apelurile și XFTP rămân suspendate.',
+  'torDisabled': 'Activează SimpleX din setările de rețea.',
+  'torWaiting': 'Se așteaptă Tor și SimpleX',
+  'torReady': 'Proxy pregătit',
   'monitorApply': 'Aplică tuturor conversațiilor',
   'monitorResume':
       'Rutele activate anterior pot relua trimiterea mesajelor în așteptare. Alertele rămân private, iar vizibilitatea, confirmările de citire și previzualizările automate rămân oprite.',

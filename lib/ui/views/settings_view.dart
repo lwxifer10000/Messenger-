@@ -1231,7 +1231,7 @@ class _SettingsViewState extends State<SettingsView> {
         : null;
     return RCard(
       children: [
-        if (s.settings.maximum)
+        if (s.settings.maximum && !s.settings.torSmp)
           REntry(
             LucideIcons.lock,
             t('mobileFallback'),
@@ -1327,7 +1327,7 @@ class _SettingsViewState extends State<SettingsView> {
     t(key),
     t(
       s.settings.maximum && (key == 'directMesh' || key == 'relayOnly')
-          ? 'monitorPaused'
+          ? (s.settings.torSmp ? 'torHint' : 'monitorPaused')
           : '${key}Hint',
     ),
     value,
