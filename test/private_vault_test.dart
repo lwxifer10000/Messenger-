@@ -1,0 +1,231 @@
+import 'dart:typed_data';
+import 'dart:async';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/core/private_vault.dart';
+import 'package:ripplo/data/app_database.dart';
+import 'package:ripplo/crypto/database_vault.dart';
+
+class _Full extends MemoryRawStore {
+  bool fail = true;
+  @override
+  Future<void> put(
+    String store,
+    String key,
+    Uint8List value, {
+    String? idx,
+  }) async {
+    if (fail) throw StateError('disk full');
+    return super.put(store, key, value, idx: idx);
+  }
+}
+
+void main() {
+  PrivateVault create(RawStore raw) =>
+      PrivateVault(Db(raw, Vault(List.filled(32, 7))));
+  test(
+    'vault denies cancellation, stale authentication and revoked sessions',
+    () async {
+      final v = create(MemoryRawStore());
+      expect(await v.open(() async => false), isNull);
+      final auth = Completer<bool>();
+      final open = v.open(() => auth.future);
+      v.lock();
+      auth.complete(true);
+      expect(await open, isNull);
+      final session = (await v.open(() async => true))!;
+      session.lock();
+      await expectLater(session.add('private'), throwsStateError);
+    },
+  );
+  test(
+    'private notes serialize writes and reopen from encrypted device storage',
+    () async {
+      final raw = MemoryRawStore();
+      final v = create(raw);
+      final session = (await v.open(() async => true))!;
+      await Future.wait([session.add('one'), session.add('two')]);
+      await expectLater(session.remove(0, 'wrong'), throwsStateError);
+      await session.remove(0, 'one');
+      expect(await session.notes(), ['two']);
+      v.close();
+      expect(await (await create(raw).open(() async => true))!.notes(), [
+        'two',
+      ]);
+      expect(await raw.all('messages'), isEmpty);
+      expect(await raw.all('chats'), isEmpty);
+    },
+  );
+
+  test(
+    'private text authenticates the peer, deduplicates and requires saved receipt',
+    () async {
+      final raw = MemoryRawStore();
+      final a = create(raw), b = create(MemoryRawStore());
+      final first = (await a.open(() async => true))!,
+          second = (await b.open(() async => true))!;
+      late Map packet, receipt;
+      final left = PrivateRooms(a, (peer, body, current) async {
+        packet = body;
+      });
+      final right = PrivateRooms(b, (peer, body, current) async {
+        receipt = body;
+      });
+      final id = await left.create(first, 'B');
+      await left.send(first, id, 'private content');
+      expect(await right.accept('A', packet, () => true), true);
+      expect(await right.accept('A', packet, () => true), true);
+      expect(
+        await right.accept('A', {...packet, 'text': 'different'}, () => true),
+        false,
+      );
+      expect(await right.accept('C', packet, () => true), false);
+      expect((await right.list(second)).single['messages'], hasLength(1));
+      expect(await left.accept('C', receipt, () => true), false);
+      expect((await left.list(first)).single['messages'][0]['saved'], false);
+      expect(await left.accept('B', receipt, () => true), true);
+      expect((await left.list(first)).single['messages'][0]['saved'], true);
+      expect(await raw.all('chats'), isEmpty);
+      expect(await raw.all('messages'), isEmpty);
+      first.lock();
+      await expectLater(left.list(first), throwsStateError);
+    },
+  );
+
+  test(
+    'alternate PIN keeps a separate encrypted notebook without access to rooms',
+    () async {
+      final raw = MemoryRawStore(), v = create(raw);
+      final main = (await v.open(() async => true))!;
+      await main.add('main');
+      await v.configure(main, '40518236');
+      await expectLater(v.configure(main, '75826103'), throwsStateError);
+      main.lock();
+      final guest = (await v.enter('40518236'))!;
+      expect(await guest.notes(), isEmpty);
+      await guest.add('second');
+      expect(await guest.notes(), ['second']);
+      await expectLater(
+        PrivateRooms(v, (_, _, _) async {}).list(guest),
+        throwsStateError,
+      );
+      guest.lock();
+      expect(await v.enter('52618403'), isNull);
+      expect(await (await v.open(() async => true))!.notes(), ['main']);
+      expect(
+        (await v.db.get('kv', 'ultraVault/alternate')).toString(),
+        isNot(contains('second')),
+      );
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  test(
+    'burner expiry survives restart, rejects replay and deletes only expired rows',
+    () async {
+      int now = 500;
+      final raw = MemoryRawStore();
+      final v = create(raw);
+      final main = (await v.open(() async => true))!;
+      late Map packet;
+      final rooms = PrivateRooms(v, (_, msg, _) async {
+        packet = msg;
+      }, clock: () => now);
+      final keep = await rooms.create(main, 'B');
+      final burn = await rooms.create(main, 'B', duration: 900000);
+      await rooms.send(main, burn, 'temporary');
+      final row = await v.db.get('kv', 'ultraVault/room/$burn') as Map;
+      expect(row.containsKey('messages'), false);
+      expect(row['sealed'], isNotEmpty);
+      expect(
+        (await rooms.list(main)).every((e) => !e.containsKey('key')),
+        true,
+      );
+      rooms.close();
+      v.close();
+      now += 900000;
+      final next = create(raw);
+      final restored = PrivateRooms(next, (_, _, _) async {}, clock: () => now);
+      await restored.sweep();
+      expect(await restored.accept('B', packet, () => true), false);
+      expect(await next.db.has('kv', 'ultraVault/room/$burn'), false);
+      expect(await next.db.has('kv', 'ultraVault/room/$keep'), true);
+      restored.close();
+    },
+  );
+
+  test(
+    'storage failure cannot acknowledge, retry stores once, previews omit content',
+    () async {
+      final raw = _Full();
+      final v = create(raw);
+      final owner = (await v.open(() async => true))!;
+      var sent = 0;
+      final rooms = PrivateRooms(v, (_, _, _) async {
+        sent++;
+      });
+      final msg = {
+        't': 'vaultText1',
+        'room': 'a' * 32,
+        'mid': 'b' * 32,
+        'text': 'secret',
+        'end': 0,
+      };
+      await expectLater(
+        rooms.accept('peer', msg, () => true),
+        throwsStateError,
+      );
+      expect(sent, 0);
+      raw.fail = false;
+      expect(await rooms.accept('peer', msg, () => false), false);
+      expect(sent, 0);
+      expect(await rooms.accept('peer', msg, () => true), true);
+      expect(sent, 1);
+      expect(
+        (await rooms.list(owner, selected: '')).single.containsKey('messages'),
+        false,
+      );
+      expect(
+        (await rooms.list(owner, selected: 'a' * 32)).single['messages'],
+        hasLength(1),
+      );
+    },
+  );
+  test('expired burner cannot send or retry', () async {
+    var now = 1000;
+    final v = create(MemoryRawStore());
+    final owner = (await v.open(() async => true))!;
+    var attempts = 0;
+    final rooms = PrivateRooms(v, (_, _, _) async {
+      attempts++;
+    }, clock: () => now);
+    addTearDown(rooms.close);
+    final id = await rooms.create(owner, 'peer', duration: 900000);
+    await rooms.send(owner, id, 'once');
+    final mid = (await rooms.list(owner)).single['messages'][0]['id'] as String;
+    now += 900000;
+    await rooms.retry(owner, id, mid);
+    await expectLater(rooms.send(owner, id, 'late'), throwsFormatException);
+    expect(attempts, 1);
+    expect(await rooms.list(owner), isEmpty);
+  });
+
+  test(
+    'relay loss after saving preserves a single retryable message',
+    () async {
+      final v = create(MemoryRawStore());
+      final owner = (await v.open(() async => true))!;
+      final ids = <String>[];
+      final rooms = PrivateRooms(v, (_, msg, _) async {
+        ids.add(msg['mid'] as String);
+        if (ids.length == 1) throw StateError('offline');
+      });
+      final id = await rooms.create(owner, 'peer');
+      await rooms.send(owner, id, 'once');
+      final row = (await rooms.list(owner)).single;
+      expect(row['messages'].single['saved'], false);
+      await rooms.retry(owner, id, ids.first);
+      expect(ids, [ids.first, ids.first]);
+      expect((await rooms.list(owner)).single['messages'], hasLength(1));
+    },
+  );
+}

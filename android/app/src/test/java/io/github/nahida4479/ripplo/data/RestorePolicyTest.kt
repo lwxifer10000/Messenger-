@@ -72,7 +72,7 @@ class RestorePolicyTest {
     }
 
     @Test fun localPairingsAndRecoveryFlagsNeverTravelWithHistory() {
-        for (key in listOf("btReference/self/peer", "smpReceipts/a/b", "smpFallback/a", "smpFallback/a/b", "resetPeer/x", "needsSessionReset"))
+        for (key in listOf("ultraVault/notes", "ultraVault/room/test", "ultraVault/alternate", "ultraVault/attempts", "btReference/self/peer", "smpReceipts/a/b", "smpFallback/a", "smpFallback/a/b", "resetPeer/x", "needsSessionReset"))
             assertTrue(RestorePolicy.omit("kv", key))
         assertFalse(RestorePolicy.omit("kv", "profile"))
         assertFalse(RestorePolicy.omit("messages", "needsSessionReset"))

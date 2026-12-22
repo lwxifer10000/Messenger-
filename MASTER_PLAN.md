@@ -112,3 +112,7 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 - Acord Snowflake separat și implicit oprit, pauze Onion per contact, diagnosticare agregată. Vezi docs/ULTRA_TOR.md.
 - Threat Guard verifică local redirecționări din parametri cunoscuți, nume executabile și ascunderea extensiilor prin codificare dublă. Maximum Privacy blochează previzualizările automate și avertizează înainte de accesul manual la resurse externe.
 - Flutter analyze fără probleme. 76 de teste țintite trecute și o a doua rulare cu 54 de teste după ajustarea linkurilor, cu suprapunere. Simulare BLE și L2CAP cu 80 de confirmări pierdute intenționat și recuperate. Laboratorul cu două instanțe SimpleX și SOCKS local a trecut separat. Fără APK, publicare, validare hardware ori circuit Tor extern.
+
+## 06.5–06.7 și 28 · ultra/vault-rooms
+
+[Prima etapă locală](docs/ULTRA_VAULT.md) include seiful de notițe, PIN alternativ, text privat și expirare individuală. Rămân de separat identitatea și notificările profilului alternativ, de proiectat migrarea conversațiilor existente și de verificat apartenența și distribuirea cheilor pentru camerele temporare de grup. Distribuirea rămâne suspendată.

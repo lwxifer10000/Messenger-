@@ -1217,6 +1217,7 @@ class RField extends StatefulWidget implements Margined {
     this.enabled = true,
     this.search = false,
     this.obscure = false,
+    this.privateInput = false,
     this.maxLength,
     this.maxLines = 1,
     this.keyboardType,
@@ -1236,6 +1237,7 @@ class RField extends StatefulWidget implements Margined {
   final bool enabled;
   final bool search;
   final bool obscure;
+  final bool privateInput;
   final int? maxLength;
   final int maxLines;
   final TextInputType? keyboardType;
@@ -1312,9 +1314,10 @@ class _RFieldState extends State<RField> {
           enabled: widget.enabled,
           autofillHints: widget.autofillHints,
           obscureText: widget.obscure,
-          enableSuggestions: !widget.obscure,
-          autocorrect: !widget.obscure,
-          enableIMEPersonalizedLearning: !widget.obscure,
+          enableSuggestions: !widget.obscure && !widget.privateInput,
+          autocorrect: !widget.obscure && !widget.privateInput,
+          enableIMEPersonalizedLearning:
+              !widget.obscure && !widget.privateInput,
           maxLength: widget.maxLength,
           maxLines: widget.maxLines,
           minLines: 1,

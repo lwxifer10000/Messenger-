@@ -1,3 +1,4 @@
+import 'private_vault.dart';
 import '../simplex/onion.dart';
 import '../simplex/tor.dart';
 import 'dart:async';
@@ -595,6 +596,8 @@ abstract class _Base {
   final RawStore? raw;
   late final Calls calls;
 
+  PrivateVault? privateVault;
+  PrivateRooms? privateRooms;
   Db? dbOrNull;
   BluetoothReferences? bluetoothReferences;
   Db get db => dbOrNull!;
@@ -1106,6 +1109,22 @@ abstract class _Base {
     own = await mesh.signalInit();
     _lastPreKeyCheck = now();
     dbOrNull = await openDb(dbName, vault, mesh, raw: raw);
+    privateRooms?.close();
+    privateVault?.close();
+    if (!vault.insecure) {
+      final local = privateVault = PrivateVault(db);
+      privateRooms = PrivateRooms(local, (id, packet, valid) async {
+        if (!valid() || !mobile.available(id) || !mobile._known(id)) return;
+        await mobile._post(
+          id,
+          packet,
+          needed: () => valid() && mobile._known(id),
+        );
+      });
+    } else {
+      privateRooms = null;
+      privateVault = null;
+    }
     if (!vault.insecure) bluetoothReferences = BluetoothReferences(db);
     final settings = await db.get('kv', 'settings');
     if (settings is Map) {
@@ -1231,6 +1250,7 @@ abstract class _Base {
         await mobile._restore(false);
       }
     }
+    unawaited(privateRooms?.sweep());
     state.ready = true;
     _resumeAuthority();
   }
@@ -1444,6 +1464,8 @@ abstract class _Base {
   }
 
   Future<void> close() async {
+    privateRooms?.close();
+    privateVault?.close();
     groupCalls.close();
     calls.hangup();
     _visibilityTimer?.cancel();

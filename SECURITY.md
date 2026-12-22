@@ -52,3 +52,7 @@ Pentru apelurile de grup prin internet testați atât clienți cu TURN exclusiv 
 Pentru Onion P2P și punți, nu include adrese onion, identificatori de sesiune, linii WebTunnel sau jurnale brute în rapoarte. Verifică separat IPtProxy, Lyrebird, Snowflake, WebTunnel și lista Orbot fixată înaintea distribuției. Confirmă pe telefon că la indisponibilitatea punților nu există o conexiune Tor fără punte și că adresele onion nu ajung la DNS.
 
 Snowflake necesită acord separat pentru utilizarea WebRTC. Inspecția locală a linkurilor este euristică și nu accesează destinația. Parametrii necunoscuți, redirecționările la server și fișierele fără extensie pot să nu declanșeze avertismente. Deschiderea manuală a unui link poate expune IP-ul chiar în Maximum Privacy.
+
+## Seif experimental
+
+Nu include conținutul seifului sau PIN-ul în raportări. RestorePolicy exclude prefixul ultraVault/ la export și import. Verificarea Android a arhivei rămâne obligatorie înainte de publicare. [Acces și limite](docs/ULTRA_VAULT.md).

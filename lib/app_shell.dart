@@ -11,6 +11,7 @@ import 'ui/components/call_overlay.dart';
 import 'ui/components/group_call.dart';
 import 'ui/components/confirm_sheet.dart';
 import 'ui/components/lock_overlay.dart';
+import 'ui/components/private_vault_view.dart';
 import 'ui/components/new_chat_sheet.dart';
 import 'ui/components/share_sheet.dart';
 import 'core/app_state.dart';
@@ -457,10 +458,9 @@ class _ShellState extends State<_Shell> {
         ListenableBuilder(
           listenable: Listenable.merge([_state, _a.lock]),
           builder: (context, _) => _a.lock.showLock
-              ? LockOverlay(
-                  busy: _a.lock.busy,
-                  needsScreenLock: _a.lock.needsScreenLock,
-                  onUnlock: () => js.fire(_a.lock.unlock()),
+              ? _LockAccess(
+                  lock: _a.lock,
+                  live: _a.live && _state.settings.appLock,
                 )
               : const SizedBox.shrink(),
         ),
@@ -477,4 +477,50 @@ class _ShellState extends State<_Shell> {
 
   @override
   Widget build(BuildContext context) => Overlay(initialEntries: [_entry]);
+}
+
+class _LockAccess extends StatefulWidget {
+  const _LockAccess({required this.lock, required this.live});
+  final AppLock lock;
+  final bool live;
+  @override
+  State<_LockAccess> createState() => _LockAccessState();
+}
+
+class _LockAccessState extends State<_LockAccess> {
+  bool pin = false;
+  Object? store;
+  Future<bool>? configured;
+  @override
+  Widget build(BuildContext context) {
+    final vault = widget.live ? api.core.privateVault : null;
+    if (!identical(store, vault)) {
+      store = vault;
+      configured = vault?.configured;
+      pin = false;
+    }
+    final lock = widget.lock;
+    return FutureBuilder<bool>(
+      future: configured,
+      builder: (_, snapshot) {
+        final enabled =
+            vault != null &&
+            snapshot.connectionState == ConnectionState.done &&
+            snapshot.data == true &&
+            !lock.busy;
+        if (enabled && pin) {
+          return VaultPage(
+            vault: vault,
+            onExit: () => setState(() => pin = false),
+          );
+        }
+        return LockOverlay(
+          busy: lock.busy,
+          needsScreenLock: lock.needsScreenLock,
+          onUnlock: () => js.fire(lock.unlock()),
+          onPin: enabled ? () => setState(() => pin = true) : null,
+        );
+      },
+    );
+  }
 }

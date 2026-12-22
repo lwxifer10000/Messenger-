@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../components/backup_card.dart';
+import '../components/private_vault_view.dart';
 import '../components/session_key_badge.dart';
 import '../components/app_icon.dart' show AppIcon;
 import '../components/connection_diagnostics.dart';
@@ -2154,6 +2155,19 @@ class _SettingsViewState extends State<SettingsView> {
     _Panel.appearance => [_appearance()],
     _Panel.privacy => [
       if (identical(s, api.state)) SecurityProfiles(api.core),
+      if (identical(s, api.state) &&
+          api.core.privateVault != null &&
+          _mesh is bridge.RecoveryPrivacy)
+        RCard(
+          children: [
+            REntry(
+              LucideIcons.lock,
+              'Secure Vault',
+              opens: true,
+              onTap: () => showPrivateVault(context),
+            ),
+          ],
+        ),
       if (_mesh.isNative) ...[
         SectionHead(t('setDevice')),
         RCard(

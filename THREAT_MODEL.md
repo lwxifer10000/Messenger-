@@ -44,3 +44,7 @@ Cu consimțământ separat, Maximum Privacy permite și SMP prin proxy-ul Tor lo
 ### Onion P2P și punți
 
 Un serviciu onion efemer poate corela contactele care compară adresele. Identificatorul de rutare separat pentru fiecare contact nu înlocuiește autentificarea Signal. Listenerul local limitează numărul conexiunilor, lungimea cadrelor și durata schimbului. Un participant poate totuși afecta disponibilitatea. Snowflake expune informații de rețea participanților WebRTC și serviciilor de descoperire. O punte privată poate rămâne în fișierul privat torrc după o oprire brutală. Vezi [limitele](docs/ULTRA_TOR.md).
+
+## Camere private și PIN alternativ
+
+Un contact asociat poate iniția camere private și poate consuma capacitatea disponibilă. Limitele per dispozitiv reduc volumul, dar nu asigură echitate între contacte. Un proces compromis poate citi baza de date deschisă. Un PIN previzibil rămâne expus încercărilor offline dacă datele și cheia bazei sunt compromise. Ceasul local, tastatura și clientul destinatar sunt limite de încredere. [Detalii](docs/ULTRA_VAULT.md).

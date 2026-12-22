@@ -14,9 +14,9 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 |06.2|Onion P2P cu fallback asincron autorizat|Experimental. Text prin SOCKS, serviciu efemer și confirmare Signal. Proxy de laborator, vezi docs/ULTRA_TOR.md|
 |06.3|obfs4, Snowflake, WebTunnel, bridges proprii, detectare, memorare și retestare|Parțial. Rotație automată, WebTunnel furnizat manual, verificare Tor offline. Conectivitate reală netestată|
 |06.4|Verificări adaptive după activitate, baterie, Doze și rețea, evaluare UnifiedPush|Parțial. Reprogramarea inboxului este independentă de push|
-|06.5|Decoy PIN, profil, notificări, chei și date separate|Audit|
-|06.6|Hidden Chats, autentificare separată, eliminare din căutări, previzualizări, export și notificări|Audit|
-|06.7|Burner Rooms, chei, expirare și istoric separat pentru persoane și grupuri|Audit|
+|06.5|Decoy PIN, profil, notificări, chei și date separate|Parțial. Caiet local cu PIN separat, fără identitate alternativă de mesagerie. [Detalii](docs/ULTRA_VAULT.md)|
+|06.6|Hidden Chats, autentificare separată, eliminare din căutări, previzualizări, export și notificări|Parțial. Fire private noi de text individual prin SimpleX, fără migrarea istoricului vechi. [Detalii](docs/ULTRA_VAULT.md)|
+|06.7|Burner Rooms, chei, expirare și istoric separat pentru persoane și grupuri|Parțial. Expirare și chei locale pentru camere individuale, fără grupuri. [Detalii](docs/ULTRA_VAULT.md)|
 |06.8|Emergency Wipe PIN local, implicit oprit, autentificat, prevenire accidente, numai date sintetice|Audit|
 |06.9|Traducere și transcriere locale, consimțământ, limite de resurse|Audit|
 |06.10|Asociere QR, coduri unice temporare, CPace, limitare încercări, revocare, rotație și listă dispozitive|Audit. Invitațiile de contact nu sunt asociere multi-dispozitiv|
@@ -41,7 +41,7 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 |25|Locație curentă/manuală, precisă/aproximativă, fixă/live 15 min, 1/8/24 ore, oprire, consimțământ și hărți|Parțial. ChatLocationPlugin, live nevalidat|
 |26|AI violet, local sau OpenRouter opțional, cheie protejată, modele, streaming, rezumate, traducere, corectare, analiză și transcriere. Acord contextual, Markdown sigur, copiere, regenerare și draft|Audit|
 |27|Threat Guard offline, tip real, extensii, semnături, macrocomenzi, arhive bornate, phishing și linkuri, AI, VirusTotal opțional, cinci stări și carantină|Parțial. link_guard.dart verifică local cinci indicii URL înainte de deschidere și previzualizare. Scanarea fișierelor și reputația rămân de implementat|
-|28|Seif, evaluare SQLCipher, chei distincte, fișiere/cache/miniaturi, biometrie, PIN, auto-lock, capturi, clipboard, loguri și migrare|Parțial. Verificarea fizică Keystore restantă|
+|28|Seif, evaluare SQLCipher, chei distincte, fișiere/cache/miniaturi, biometrie, PIN, auto-lock, capturi, clipboard, loguri și migrare|Parțial. Notițe criptate și autentificare Android. Verificări fizice și fișiere private restante. [Detalii](docs/ULTRA_VAULT.md)|
 |29|Backup criptat local, export, parolă, integritate, migration, rollback, excluderi, restaurare pe alt telefon|Parțial. Verificarea rolurilor după restaurare în group_authority_test și restore_continuity_test. Fără restaurare hardware|
 |30|Graphite, AMOLED, luminos și teme existente, bule, avatar, navigare, haptic, antet și composer adaptiv|Parțial. Interfața existentă păstrată|
 |31|Setări pentru profil, securitate, privacy, transport, apeluri, transferuri, Threat Guard, AI, date, aspect, licențe și actualizări|Parțial. settings_navigation_test. Modulele absente nu au butoane|
