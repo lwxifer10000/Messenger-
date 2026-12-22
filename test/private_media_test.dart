@@ -6,6 +6,7 @@ import 'package:ripplo/core/alternate_call.dart';
 import 'package:ripplo/core/alternate_chat.dart';
 import 'package:ripplo/core/private_vault.dart';
 import 'package:ripplo/core/group_media.dart';
+import 'package:ripplo/core/call_audio_engine.dart' show CallAudio;
 import 'package:ripplo/crypto/database_vault.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/simplex/chat.dart';
@@ -15,8 +16,8 @@ import 'support/pump_screen.dart';
 import 'simplex_test.dart' show Mailbox;
 import 'group_calls_test.dart' show GroupTestAudio;
 
-class _Wire implements RtcLink {
-  late _Wire other;
+class TestMediaWire implements RtcLink {
+  late TestMediaWire other;
   late void Function(Uint8List) receive;
   late void Function(bool) connected;
   bool closed = false;
@@ -52,11 +53,19 @@ class _Wire implements RtcLink {
 
 class _Cam extends GroupCamera {
   bool running = false;
+  bool revoked = false;
+  bool permitted = true;
+  @override
+  Future<bool> retain(CallAudio mic, String? label) async => permitted;
+
   @override
   Future<bool> start(bool front) async => running = true;
   @override
-  Future<Uint8List?> next() async =>
-      Uint8List.fromList([0, 255, 216, 1, 255, 217]);
+  Future<Uint8List?> next() async {
+    if (revoked) throw StateError('camera revoked');
+    return Uint8List.fromList([0, 255, 216, 1, 255, 217]);
+  }
+
   @override
   Future<void> stop() async {
     running = false;
@@ -64,6 +73,11 @@ class _Cam extends GroupCamera {
 }
 
 class ServiceMailbox extends Mailbox {
+  late RoomRoster members;
+  @override
+  Future<RoomRoster> roomRoster(int id) async => members;
+  @override
+  Future<List<RoomSignal>> roomSignals(int id) async => [];
   int last = 1;
   @override
   Future<List<SxContact>> contacts() async => [
@@ -112,7 +126,7 @@ void main() {
   testWidgets(
     'PiP shows no peer details and unsuccessful recovery is bounded',
     (tester) async {
-      final wire = _Wire();
+      final wire = TestMediaWire();
       final sent = <String>[];
       final call = AlternateCall(
         permitted: () => true,
@@ -122,7 +136,7 @@ void main() {
         },
         audio: () async => GroupTestAudio(),
         changed: () {},
-        create: () => sent.length == 1 ? wire : _Wire(),
+        create: () => sent.length == 1 ? wire : TestMediaWire(),
       );
       addTearDown(call.dispose);
       await call.dial(87654321, false);
@@ -155,9 +169,9 @@ void main() {
         final pending = <(String, String)>[];
         final mics = [for (final _ in users) GroupTestAudio()];
         final players = [for (final _ in users) _Mixer()];
-        final wires = [for (final _ in users) <_Wire>[]];
+        final wires = [for (final _ in users) <TestMediaWire>[]];
         for (final (u, v) in [(0, 1), (0, 2), (1, 2)]) {
-          final x = _Wire(), y = _Wire();
+          final x = TestMediaWire(), y = TestMediaWire();
           x.other = y;
           y.other = x;
           wires[u].add(x);
@@ -245,10 +259,22 @@ void main() {
           for (final c in calls.skip(1)) {
             expect(c.images.keys, ['a']);
           }
-          await calls.first.toggleCamera();
+          await calls.first.setCameraRetention('Video');
+          calls.first.visibility(true);
+          expect(calls.first.showCamera, true);
+          expect(calls.first.keepCamera, true);
+          (calls.first.camera as _Cam).revoked = true;
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          expect(calls.first.cameraInterrupted, true);
+          expect(calls.first.showCamera, false);
+          expect(calls.first.keepCamera, false);
           expect(calls.last.images, isEmpty);
         }
-        final replacement = _Wire(), remote = _Wire();
+        for (final call in calls) {
+          call.visibility(true);
+        }
+        expect(calls.every((c) => c.stage == SecondaryStage.live), true);
+        final replacement = TestMediaWire(), remote = TestMediaWire();
         replacement.other = remote;
         remote.other = replacement;
         wires[0].add(replacement);
@@ -266,7 +292,28 @@ void main() {
         calls.last.end();
         await drain();
         expect(calls.first.participants.values, ['b']);
-        calls.first.checkRoom((self: 'a', names: {'a': 'a', 'b': 'b'}));
+        final vault = PrivateVault(
+          Db(MemoryRawStore(), Vault(List.filled(32, 8))),
+        );
+        final owner = (await vault.open(() async => true))!;
+        await vault.configure(owner, '28391939');
+        owner.lock();
+        final guest = (await vault.enter('28391939'))!;
+        final engine = ServiceMailbox()..members = roster(0);
+        final client = AlternateChat(
+          guest,
+          () => true,
+          open: (_) async => engine,
+        );
+        addTearDown(client.close);
+        await client.prepare();
+        await client.connect('Guest');
+        expect(client.holdCall(calls.first), true);
+        expect(guest.valid, false);
+        await client.pollHeld(calls.first, {});
+        expect(calls.first.active, true);
+        engine.members = (self: 'a', names: {'a': 'a', 'b': 'b'});
+        await client.pollHeld(calls.first, {});
         expect(calls.first.active, false);
       },
     );
@@ -274,10 +321,10 @@ void main() {
   test(
     'AV requires acceptance, handles two directions, mute, camera off and hangup',
     () async {
-      final x = _Wire(), y = _Wire();
+      final x = TestMediaWire(), y = TestMediaWire();
       x.other = y;
       y.other = x;
-      final x2 = _Wire(), y2 = _Wire();
+      final x2 = TestMediaWire(), y2 = TestMediaWire();
       x2.other = y2;
       y2.other = x2;
       final xs = [x, x2], ys = [y, y2];
@@ -333,7 +380,15 @@ void main() {
       await alice.toggleCamera();
       await Future<void>.delayed(const Duration(milliseconds: 310));
       expect(bob.frame, isNotNull);
-      await alice.toggleCamera();
+      camera.permitted = false;
+      await alice.setCameraRetention('Video');
+      expect(alice.keepCamera, false);
+      alice.visibility(true);
+      expect(camera.running, false);
+      expect(alice.stage, SecondaryStage.live);
+      expect(alice.muted, true);
+      alice.visibility(false);
+      expect(alice.showCamera, false);
       expect(bob.frame, isNull);
       final previousId = alice.pipId;
       x.connected(false);

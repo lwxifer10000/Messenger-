@@ -129,7 +129,8 @@ class AppLock extends ChangeNotifier {
     _hiddenAt = null;
     if (long && state.settings.appLock) {
       _set(locked: true);
-      js.fire(unlock());
+      // A primary biometric prompt would replace the locked call overlay.
+      if (!AlternateChat.holdingCall) js.fire(unlock());
     }
   }
 

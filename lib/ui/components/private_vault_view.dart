@@ -114,18 +114,21 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
 
   String? _mini;
   bool _callOnly = false;
+  bool _covered = false;
+  int _visibilityEpoch = 0;
+  bool get _holding => account?.holding == true;
   final text = TextEditingController(), repeat = TextEditingController();
   final _cursor = <int, int>{};
   bool _mediaAllowed() =>
       !closed &&
-      account?.valid == true &&
+      (account?.valid == true || _holding) &&
       api.state.call == null &&
       !api.core.groupCalls.busy &&
       !api.state.settings.relayOnly &&
       audioSupported();
   late final AlternateCall av = AlternateCall(
     permitted: _mediaAllowed,
-    signal: (id, body) => account!.send(id, body),
+    signal: (id, body) => account!.sendControl(id, body),
     audio: () => createAudio(),
     changed: () {
       if (mounted && !closed) {
@@ -169,11 +172,11 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     if (book != null) unawaited(_run(() async {}));
     pulse = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || closed) return;
-      if (widget.vault.closed || (book != null && !book!.valid)) {
+      if (widget.vault.closed || (!_holding && book != null && !book!.valid)) {
         _exit();
         return;
       }
-      if (account != null && !account!.valid) {
+      if (account != null && !account!.valid && !_holding) {
         _exit();
         return;
       }
@@ -181,7 +184,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
       if (account?.running == true &&
           (selected == 'inbox' || av.active) &&
           !networkBusy &&
-          !busy &&
+          (!busy || _holding) &&
           (av.active || pulse!.tick % 4 == 0)) {
         unawaited(_refresh());
       }
@@ -266,12 +269,70 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     widget.onExit();
   }
 
+  void _coverActiveCall() {
+    if (!mounted ||
+        closed ||
+        !_mediaAllowed() ||
+        account?.holdCall(av) != true) {
+      _exit();
+      return;
+    }
+    _visibilityEpoch++;
+    leaving = true;
+    _covered = true;
+    _callOnly = true;
+    text.clear();
+    repeat.clear();
+    invitation = null;
+    contact = null;
+    recent = [];
+    notes = [];
+    error = null;
+    av.visibility(true);
+    _redraw();
+  }
+
+  Future<void> _revealCall() async {
+    final epoch = _visibilityEpoch;
+    final pin = text.text;
+    text.clear();
+    final authenticated = await widget.vault.enter(pin);
+    if (authenticated == null) throw StateError('locked');
+    try {
+      if (!mounted ||
+          closed ||
+          epoch != _visibilityEpoch ||
+          !_holding ||
+          !authenticated.sameAlternate(book!) ||
+          !authenticated.valid ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      _covered = false;
+      error = null;
+    } finally {
+      authenticated.lock();
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (closed) return;
+    if (state == AppLifecycleState.resumed) {
+      leaving = false;
+      av.visibility(false);
+      return;
+    }
     if (_mini != null &&
         av.active &&
         (state == AppLifecycleState.inactive ||
             state == AppLifecycleState.resumed)) {
+      return;
+    }
+    if (av.stage == SecondaryStage.live &&
+        state != AppLifecycleState.detached) {
+      if (state == AppLifecycleState.inactive) return;
+      _coverActiveCall();
       return;
     }
     if (state != AppLifecycleState.resumed) {
@@ -297,7 +358,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     });
     try {
       await work();
-      if (!mounted || closed || book == null) return;
+      if (!mounted || closed || book == null || _holding) return;
       final current = book!;
       final values = await current.notes();
       final items = main ? await widget.vault.files(current) : <VaultFile>[];
@@ -313,7 +374,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
       configured = exists;
     } catch (_) {
       if (mounted && !closed) {
-        error = book == null
+        error = book == null || _covered
             ? _l(
                 'Access unavailable. Try again later.',
                 'Acces indisponibil. Încearcă mai târziu.',
@@ -440,6 +501,10 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     if (current == null || networkBusy) return;
     networkBusy = true;
     try {
+      if (current.holding) {
+        await current.pollHeld(av, _cursor);
+        return;
+      }
       final contacts = [...await current.contacts(), ...await current.groups()];
       if (av.group && !contacts.any((c) => c.id == av.peer)) {
         av.end(remote: true);
@@ -449,7 +514,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           try {
             av.checkRoom(await current.roster(c.id));
           } catch (e) {
-            av.end(remote: true);
+            if (!current.holding) av.end(remote: true);
             rethrow;
           }
         }
@@ -583,6 +648,46 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
               : _l('Mute', 'Oprește microfonul'),
           () async => av.mute(),
         ),
+        if (av.cameraInterrupted)
+          RHint(
+            _l(
+              'Camera unavailable. Audio continues.',
+              'Camera nu este disponibilă. Apelul audio continuă.',
+            ),
+          ),
+        if (av.video && av.showCamera) ...[
+          RHint(
+            _l(
+              'When enabled, the camera keeps transmitting even with the screen locked. Applies to this call only.',
+              'Dacă activezi opțiunea, camera transmite și cu ecranul blocat. Doar pentru acest apel.',
+            ),
+          ),
+          _button(
+            av.keepCamera
+                ? _l('Stop camera when locked', 'Oprește camera la blocare')
+                : _l(
+                    'Keep camera on in background',
+                    'Menține camera activă în fundal',
+                  ),
+            () async {
+              final enable = !av.keepCamera;
+              await av.setCameraRetention(
+                enable
+                    ? _l(
+                        'Call in progress · Camera active',
+                        'Apel în curs · Cameră activă',
+                      )
+                    : null,
+              );
+              if (enable && !av.keepCamera) {
+                error = _l(
+                  'Android did not allow background video.',
+                  'Android nu a permis camera în fundal.',
+                );
+              }
+            },
+          ),
+        ],
         if (av.video)
           _button(
             av.showCamera
@@ -1107,6 +1212,46 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (_covered) {
+      return ColoredBox(
+        color: context.rc.bg,
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              RLabel(_l('Call in progress', 'Apel în curs')),
+              if (av.keepCamera) RHint(_l('Camera active', 'Cameră activă')),
+              if (av.showCamera)
+                _button(
+                  _l('Stop camera', 'Oprește camera'),
+                  () async => av.stopCamera(),
+                ),
+              if (!av.muted)
+                _button(
+                  _l('Mute', 'Oprește microfonul'),
+                  () async => av.mute(),
+                ),
+              RField(
+                privateInput: true,
+                controller: text,
+                obscure: true,
+                keyboardType: TextInputType.number,
+                maxLength: 16,
+                enabled: !busy,
+                hint: 'PIN',
+              ),
+              if (error != null) RHint(error!),
+              _button(_l('Return to call', 'Revino la apel'), _revealCall),
+              RBtn(
+                text: _l('End call', 'Închide apelul'),
+                kind: RBtnKind.danger,
+                onTap: () => av.end(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (_mini != null) return AlternatePipView(av);
     if (_callOnly) {
       return ColoredBox(
@@ -1114,7 +1259,10 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
         child: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(16),
-            children: av.active ? _callView() : [],
+            children: [
+              if (error != null) RHint(error!),
+              if (av.active) ..._callView(),
+            ],
           ),
         ),
       );

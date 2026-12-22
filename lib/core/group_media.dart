@@ -36,6 +36,12 @@ class GroupPlayout {
 }
 
 class GroupCamera {
+  Future<bool> retain(CallAudio mic,String? label)async{
+    final session=mic is OpusCallAudio?mic.activeVoiceToken:null;
+    if(session==null)return false;
+    return await GroupPlayout.channel.invokeMethod<bool>('keepCamera',{'session':session,'label':label})==true;
+  }
+
   Future<bool> start(bool front) async {
     if (!await AndroidCallCamera().permission()) return false;
     return await GroupPlayout.channel.invokeMethod<bool>(

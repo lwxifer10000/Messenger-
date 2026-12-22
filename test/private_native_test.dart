@@ -1,4 +1,9 @@
 import 'dart:io';
+import 'services/sec_mesh.dart';
+import 'package:ripplo/core/app_state.dart';
+import 'package:ripplo/services/app_lock.dart';
+import 'private_media_test.dart' show TestMediaWire;
+import 'group_calls_test.dart' show GroupTestAudio;
 import 'package:ripplo/core/alternate_call.dart';
 import 'package:ripplo/simplex/chat.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -293,6 +298,88 @@ void main() {
         hasLength(1),
       );
       expect(await vault.db.all('messages'), isEmpty);
+      final x = TestMediaWire(), y = TestMediaWire();
+      x.other = y;
+      y.other = x;
+      final localMic = GroupTestAudio(), remoteMic = GroupTestAudio();
+      final localCall = AlternateCall(
+        permitted: () => next.valid || next.holding,
+        signal: next.sendControl,
+        changed: () {},
+        create: () => x,
+        audio: () async => localMic,
+      );
+      final remoteCall = AlternateCall(
+        permitted: () => true,
+        signal: b.send,
+        changed: () {},
+        create: () => y,
+        audio: () async => remoteMic,
+      );
+      addTearDown(localCall.dispose);
+      addTearDown(remoteCall.dispose);
+      final cursor = {peer: (await next.history(peer)).last.id};
+      int last = (await b.history(remote)).last.id;
+      await localCall.dial(peer, false);
+      await until(() async {
+        for (final m in await b.history(remote)) {
+          if (m.id <= last) continue;
+          await remoteCall.input(remote, m);
+          last = m.id;
+        }
+        if (remoteCall.stage == SecondaryStage.incoming) {
+          await remoteCall.accept();
+        }
+        for (final m in await next.history(peer)) {
+          if (m.id <= cursor[peer]!) continue;
+          await localCall.input(peer, m);
+          cursor[peer] = m.id;
+        }
+        return localCall.stage == SecondaryStage.live &&
+            remoteCall.stage == SecondaryStage.live;
+      });
+      expect(next.holdCall(localCall), true);
+      expect(AlternateChat.holdingCall, true);
+      final mesh = SecMesh();
+      final state = RipploState();
+      state.settings.appLock = true;
+      state.settings['lockNow'] = true;
+      var clock = 0;
+      final lock = AppLock(
+        mesh: mesh,
+        state: state,
+        saveSettings: (_) async {},
+        now: () => clock,
+      );
+      addTearDown(lock.dispose);
+      lock.away();
+      clock = 120000;
+      lock.back();
+      await Future<void>.delayed(Duration.zero);
+      expect(mesh.calls, isEmpty);
+      expect(lock.locked, true);
+      expect(lock.busy, false);
+      expect(resumed.valid, false);
+      localCall.visibility(true);
+      await expectLater(next.history(peer), throwsStateError);
+      await expectLater(
+        next.sendControl(peer, 'ordinary text'),
+        throwsStateError,
+      );
+      await expectLater(next.sendControl(peer + 1, 'other'), throwsStateError);
+      await b.send(remote, 'while in call');
+      await next.pollHeld(localCall, cursor);
+      localMic.say(7);
+      remoteMic.say(9);
+      expect(remoteMic.played, [7]);
+      expect(localMic.played, [9]);
+      remoteCall.end();
+      await until(() async {
+        await next.pollHeld(localCall, cursor);
+        return !localCall.active;
+      });
+      await next.close();
+      expect(AlternateChat.holdingCall, false);
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );

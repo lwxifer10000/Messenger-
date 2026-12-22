@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceSessionTest {
+    @Test fun cameraConsentNeverTransfersToAnotherCall() {
+        val session = VoiceSession()
+        session.register("first") {}
+        assertFalse(session.keepsCamera())
+        assertFalse(session.allowCamera("unknown", true))
+        assertTrue(session.allowCamera("first", true))
+        assertTrue(session.keepsCamera())
+        session.hangUp("first")
+        session.register("second") {}
+        assertFalse(session.keepsCamera())
+        assertFalse(session.allowCamera("first", true))
+        assertTrue(session.allowCamera("second", true))
+        assertTrue(session.allowCamera("second", false))
+        assertFalse(session.keepsCamera())
+    }
+
     @Test fun pipCloseKeepsOnlyExistingVoiceAndCleansUpOnce() {
         val session = VoiceSession()
         var released = 0

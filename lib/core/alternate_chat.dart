@@ -36,6 +36,100 @@ class AlternateChat {
   SimplexChat? _engine;
   SxPolicy? policy;
   bool _closed = false;
+  ({int peer, String token})? _held;
+  bool get holding => _held != null && running && allowed() && _active == this;
+  static bool get holdingCall => _active?.holding == true;
+
+  // Drop the notebook key and revoke normal messaging. Only control
+  // messages bound to the previously accepted call can still pass.
+  bool holdCall(AlternateCall call) {
+    if (call.stage != SecondaryStage.live || _active != this || !running) {
+      return false;
+    }
+    if (_held != null) {
+      return holding && _held!.peer == call.peer && _held!.token == call.pipId;
+    }
+    if (!valid) return false;
+    _held = (peer: call.peer, token: call.pipId);
+    book.lock();
+    return true;
+  }
+
+  bool _matches(int peer, String body) {
+    final held = _held;
+    final prefix = peer < 0 ? roomPrefix : AlternateCall.prefix;
+    if (held == null ||
+        held.peer != peer ||
+        !holding ||
+        body.length > 12000 ||
+        !body.startsWith(prefix)) {
+      return false;
+    }
+    try {
+      final data = jsonDecode(body.substring(prefix.length));
+      return data is Map &&
+          data['id'] is String &&
+          'secondary-${data['id']}' == held.token &&
+          const {
+            'join',
+            'offer',
+            'answer',
+            'retry',
+            'reoffer',
+            'reanswer',
+            'end',
+          }.contains(data['k']);
+    } on FormatException {
+      return false;
+    }
+  }
+
+  Future<int> sendControl(int peer, String body) => _queue(() async {
+    if (!running || (!valid && !_matches(peer, body))) {
+      throw StateError('inactive call');
+    }
+    return _engine!.send(peer, body);
+  });
+
+  Future<void> pollHeld(AlternateCall call, Map<int, int> cursor) async {
+    final id = call.peer;
+    bool same() =>
+        holding &&
+        call.active &&
+        call.pipId == _held?.token &&
+        id == _held?.peer;
+    if (!same()) return;
+    // Do not wait for a signalling reply inside the engine's serial queue.
+    final events = await _queue(() async {
+      if (!same()) throw StateError('inactive call');
+      if (id < 0) {
+        final members = await _engine!.roomRoster(id);
+        return (members: members, items: await _engine!.roomSignals(id));
+      }
+      return (
+        members: null as RoomRoster?,
+        items: [
+          for (final m in await _engine!.history(id)) (member: '', item: m),
+        ],
+      );
+    });
+    if (!same()) return;
+    if (events.members case final roster?) call.checkRoom(roster);
+    for (final e in events.items) {
+      if (!same()) return;
+      final m = e.item;
+      if (m.id <= (cursor[id] ?? 0)) continue;
+      if (!m.mine && _matches(id, m.body)) {
+        if (id < 0) {
+          await call.inputRoom(id, events.members!, e);
+        } else {
+          await call.input(id, m);
+        }
+      }
+      cursor[id] = m.id;
+    }
+  }
+
   bool get running => _engine?.running == true && !_closed;
   String? get name => _engine?.name;
   bool get valid => !_closed && book.alternate && book.valid && allowed();
@@ -112,7 +206,7 @@ class AlternateChat {
         _active == current &&
         current._change == change &&
         !current._stopping &&
-        (current.valid || current._eligible);
+        (current.valid || current.holding || current._eligible);
     void schedule(int attempt) {
       current._handover = Timer(
         Duration(milliseconds: [350, 1500, 4500][attempt]),
@@ -264,7 +358,8 @@ class AlternateChat {
     Future<bool> Function(String) alert, {
     ({int peer, int item})? incoming,
   }) {
-    if (!running || !valid || _active != this) return false;
+    if (!running || (!valid && !holding) || _active != this) return false;
+    _held = null;
     _alert = alert;
     if (incoming != null &&
         _ring?.item == incoming.item &&

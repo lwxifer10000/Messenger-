@@ -238,10 +238,13 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onStop() {
-        // A visible PiP is paused but not stopped. Screen lock and dismissal
-        // must always release capture of local video.
+        // Distinguish a locked display from closing the PiP window.
         prepared = null
-        pipId?.let { pip?.invokeMethod("dismiss", it) }
+        pipId?.let {
+            val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true ||
+                getSystemService(android.os.PowerManager::class.java)?.isInteractive == false
+            pip?.invokeMethod(if (locked && it.startsWith("secondary-")) "screenOff" else "dismiss", it)
+        }
         mesh.stopPipVideo()
         super.onStop()
     }

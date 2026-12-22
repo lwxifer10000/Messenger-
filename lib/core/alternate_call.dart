@@ -317,6 +317,47 @@ class AlternateCall {
     );
   }
 
+  bool keepCamera = false;
+  bool _away = false;
+  bool cameraInterrupted = false;
+  Future<void> setCameraRetention(String? label) async {
+    final mic = _mic;
+    final token = _id;
+
+    if (label != null && (!showCamera || _away || !_current(token))) return;
+    keepCamera = false;
+    if (mic == null) return;
+    try {
+      final ok = await camera.retain(mic, label);
+      if (ok == true &&
+          label != null &&
+          _current(token) &&
+          showCamera &&
+          !_away) {
+        keepCamera = true;
+      } else if (label != null && ok == true) {
+        await camera.retain(mic, null);
+      }
+    } catch (error) {
+      diagLog('secondary camera service ${error.runtimeType}');
+    }
+    if (_current(token)) changed();
+  }
+
+  void visibility(bool away) {
+    _away = away;
+    if (away && !keepCamera && showCamera) stopCamera();
+  }
+
+  void stopCamera() {
+    _capture?.cancel();
+    showCamera = false;
+    _media(2, Uint8List(1));
+    if (keepCamera) unawaited(setCameraRetention(null));
+    unawaited(_release(camera.stop()));
+    if (!_closed) changed();
+  }
+
   void mute() {
     muted = !muted;
     _mic?.setMuted(muted);
@@ -331,13 +372,12 @@ class AlternateCall {
     _cameraBusy = true;
     try {
       if (showCamera) {
-        _capture?.cancel();
-        showCamera = false;
-        _media(2, Uint8List(1));
-        await camera.stop();
+        stopCamera();
       } else {
+        if (_away) return;
+        cameraInterrupted = false;
         if (!await camera.start(front)) throw StateError('camera');
-        if (!_current(token)) {
+        if (!_current(token) || _away) {
           await camera.stop();
           return;
         }
@@ -357,14 +397,22 @@ class AlternateCall {
               _media(1, image);
             }
           } catch (e) {
-            if (_id == token) _fail(e);
+            if (_id == token && timer.isActive) {
+              diagLog('secondary camera interrupted ${e.runtimeType}');
+              cameraInterrupted = true;
+              stopCamera();
+            }
           } finally {
             reading = false;
           }
         });
       }
     } catch (e) {
-      if (_id == token) _fail(e);
+      if (_id == token) {
+        diagLog('secondary camera start ${e.runtimeType}');
+        cameraInterrupted = true;
+        stopCamera();
+      }
     } finally {
       _cameraBusy = false;
       if (_current(token)) changed();
@@ -398,6 +446,9 @@ class AlternateCall {
     if (link != null) unawaited(_release(link.close()));
     if (showCamera) unawaited(_release(camera.stop()));
     showCamera = false;
+    keepCamera = false;
+    cameraInterrupted = false;
+    _away = false;
     if (!_closed) changed();
   }
 

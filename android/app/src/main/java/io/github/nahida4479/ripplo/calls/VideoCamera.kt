@@ -42,6 +42,13 @@ internal class VideoCamera(
             val activity = host()
             try {
                 when (call.method) {
+                    "keepCamera" -> {
+                        val label = call.argument<String>("label")
+                        val token = call.argument<String>("session")
+                        val eligible = label == null || (activity != null && activity.hasWindowFocus()
+                            && granted(activity) && group.isInitialized() && label.isNotBlank())
+                        result.success(eligible && token != null && VoiceService.camera(token, label))
+                    }
                     "groupCamera" -> {
                         if (activity == null || !granted(activity)) result.success(false)
                         else { group.value.start(activity, call.arguments == true); result.success(true) }
@@ -99,7 +106,7 @@ internal class VideoCamera(
         return true
     }
 
-    fun pauseGroup() { if (group.isInitialized()) group.value.stop() }
+    fun pauseGroup() { if (group.isInitialized() && !VoiceService.keepsCamera()) group.value.stop() }
 
     fun resume() {
         if (grantPending) permissionResult(REQUEST, intArrayOf(PackageManager.PERMISSION_GRANTED))

@@ -47,6 +47,10 @@ extension _AlternatePip on _VaultPageState {
   bool _pipAction(String name, Object? id) {
     if (_mini == null || id != _mini || closed || !mounted) return false;
     switch (name) {
+      case 'screenOff':
+        secondaryPipAction = null;
+        _mini = null;
+        _coverActiveCall();
       case 'dismiss':
       case 'end':
         _exit();

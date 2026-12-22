@@ -31,10 +31,19 @@ internal class VoiceSession {
         onEnd = end
     }
 
+    private var cameraToken: String? = null
+    fun allowCamera(token: String, enabled: Boolean): Boolean {
+        if (!owns(token)) return false
+        cameraToken = if (enabled) token else null
+        return true
+    }
+    fun keepsCamera() = owns(cameraToken)
+
     fun owns(token: String?) = token != null && current == token
 
     fun release(token: String?): Boolean {
         if (!owns(token)) return false
+        cameraToken = null
         current = null
         onEnd = null
         val cleanup = releaseHost

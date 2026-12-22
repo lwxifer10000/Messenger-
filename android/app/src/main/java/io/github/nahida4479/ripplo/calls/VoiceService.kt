@@ -48,6 +48,7 @@ class VoiceService : Service() {
             return START_NOT_STICKY
         }
         running = token
+        active = this
         val power = getSystemService(PowerManager::class.java)
         if (wake == null) {
             wake = power?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Messenger:voice")?.apply {
@@ -67,6 +68,7 @@ class VoiceService : Service() {
     }
 
     override fun onDestroy() {
+        if (active === this) active = null
         handler.removeCallbacks(renew)
         wake?.let { if (it.isHeld) it.release() }
         wake = null
@@ -79,6 +81,23 @@ class VoiceService : Service() {
         const val TOKEN = "voiceToken"
         const val END = "org.meshchat.messenger.END_VOICE"
         private val session = VoiceSession()
+        private var active: VoiceService? = null
+        internal fun keepsCamera() = session.keepsCamera()
+        internal fun camera(token: String, label: String?): Boolean {
+            val service = active ?: return false
+            if (service.running != token || !session.owns(token)) return false
+            if (label == null) session.allowCamera(token, false)
+            return try {
+                var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                if (label != null) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                ServiceCompat.startForeground(service, Notifier.ID_VOICE,
+                    Notifier.voice(service, token, label), type)
+                session.allowCamera(token, label != null)
+            } catch (e: RuntimeException) {
+                android.util.Log.w("VoiceService", e.javaClass.simpleName)
+                false
+            }
+        }
         internal fun pictureInPicture() = session.pictureInPicture()
         internal fun returned() = session.returned()
         internal fun retainHost(release: () -> Unit) = session.retainHost(release)

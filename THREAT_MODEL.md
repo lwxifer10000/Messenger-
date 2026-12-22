@@ -66,3 +66,9 @@ Menținerea profilului în memorie continuă cât timp serviciul opțional func�
 ### Recepție Decoy PIN și Picture-in-Picture
 
 Când alertele sunt activate, motorul alternativ poate citi textele recente în memorie pentru recunoașterea semnalizării în conversațiile schimbate. Mesajele și identitățile nu trec în notificarea de apel. Canalul public poate dezvălui existența aplicației și momentul apelului. Accesul la conversații necesită PIN-ul. PiP expune imaginile primite oricui privește ecranul și poate menține captura activată de utilizator. Închide apelul înainte de a preda telefonul. Reconectarea folosește sesiunea acceptată, cu generații distincte pentru înlocuirea canalelor și fără acceptare automată a unei noi invitații.
+
+### Continuitate la blocarea ecranului
+
+În timpul unui apel Decoy conectat, blocarea interfeței revocă cheia caietului. Motorul SimpleX și starea apelului rămân în proces. Pentru semnalizare motorul citește încă istoricul recent al firului activ. Controlerul restrânge prelucrarea la identificatorul apelului și interlocutorul sau grupul în curs. Această separare nu apără împotriva compromiterii procesului.
+
+Microfonul poate rămâne activ cu ecranul blocat. Camera poate transmite în afara aplicației numai după activarea explicită în apel, asociată sesiunii audio în serviciul Android. Notificarea vizibilă poate dezvălui existența apelului și utilizarea camerei. Oricine are acces la ecranul de control protejat poate opri captura sau încheia apelul, dar nu poate activa microfonul ori camera de acolo.

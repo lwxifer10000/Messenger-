@@ -288,6 +288,12 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
   }
 
   final CallAudioBackend _backend;
+  String? get activeVoiceToken {
+    final backend = _backend;
+    return !_stopped && _started && backend is MethodChannelCallAudio
+        ? backend._session
+        : null;
+  }
 
   Future<bool?> speaker([bool? on]) async {
     final backend = _backend;

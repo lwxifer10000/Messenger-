@@ -140,7 +140,7 @@ internal object Notifier {
 
     private fun open(ctx: Context) = openChat(ctx, 0, null, null)
 
-    fun voice(ctx: Context, token: String): Notification {
+    fun voice(ctx: Context, token: String, cameraLabel: String? = null): Notification {
         createChannels(ctx)
         val stop = Intent(ctx, CallActionReceiver::class.java).setAction(VoiceService.END)
             .putExtra(VoiceService.TOKEN, token)
@@ -148,7 +148,7 @@ internal object Notifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
         return builder(ctx, CH_CALLS)
             .setContentTitle(ctx.getString(R.string.app_name))
-            .setContentText(ctx.getString(R.string.voice_active))
+            .setContentText(cameraLabel ?: ctx.getString(R.string.voice_active))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
