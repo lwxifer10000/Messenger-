@@ -9,17 +9,9 @@ import java.security.spec.ECGenParameterSpec
 import java.security.cert.X509Certificate
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
-import org.bouncycastle.util.encoders.Hex
-import network.loki.messenger.libsession_util.ED25519
-import network.loki.messenger.libsession_util.Curve25519
 
 internal object RouteIdentity {
     private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-
-    fun session(dir: File, slot: String): network.loki.messenger.libsession_util.util.KeyPair {
-        val secret = seed(dir,slot)
-        return try { ED25519.generate(secret) } finally { secret.fill(0) }
-    }
 
     fun resumeKey(dir: File,slot: String) = seed(dir,"briar-state-$slot")
 
@@ -63,8 +55,6 @@ internal object RouteIdentity {
         return seed
     }
 
-    fun sessionId(dir: File, slot: String) = "05" + Hex.toHexString(
-        Curve25519.pubKeyFromED25519(session(dir, slot).pubKey.data))
 
     fun write(file: AtomicFile, data: ByteArray) {
         val stream = file.startWrite()

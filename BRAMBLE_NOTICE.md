@@ -14,12 +14,12 @@ from the bramble-api and bramble-core Java sources of the Briar project.
   classes are included. Bouncy Castle provides the cryptographic primitives.
   No Briar Android application, account database or external service is bundled.
 
-Session client RPC framing follows Session Android commit
+Historical Session RPC framing in test fixtures follows Session Android commit
 ee191ded962dca67fde47938a60e841bc18f37a6 in
 https://github.com/session-foundation/session-android and its onion, swarm and snode packages.
-The Android build uses libsession-util-android 1.3.0 from
+Earlier builds used libsession-util-android 1.3.0 from
 https://github.com/session-foundation/libsession-util-android (GPLv3).
-See tool/simplex/session.sh for artifact origin and checksums. Distribution
+The Android app no longer includes this SDK. See commit 22be7a0 for historical checksums. Distribution
 requires a review of corresponding source and notices for all native components.
 
 BrambleHandshake.kt adapts the version 0.1 record sequence, key agreement,

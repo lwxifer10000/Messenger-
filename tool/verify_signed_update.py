@@ -16,7 +16,7 @@ from release_inventory import digest
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "org.meshchat.messenger"
-LIBS = {"libsession_util.so", "libnostr_sdk_ffi.so", "libjnidispatch.so", "libapp.so", "libflutter.so", "libsimplex.so", "libtor.so", "libgojni.so", "libsignal_jni.so",
+LIBS = {"libnostr_sdk_ffi.so", "libjnidispatch.so", "libapp.so", "libflutter.so", "libsimplex.so", "libtor.so", "libgojni.so", "libsignal_jni.so",
         "liblkjingle_peerconnection_so.so"}
 
 
@@ -93,6 +93,10 @@ def verify(previous, candidate):
         require(z.testzip() is None, "Corrupt ZIP entry")
         require("classes.dex" in names, "Missing application dex")
         required = {"lib/arm64-v8a/" + lib for lib in LIBS}
+        if build <= 6714:
+            required.add("lib/arm64-v8a/libsession_util.so")
+        else:
+            require("lib/arm64-v8a/libsession_util.so" not in names, "Obsolete Session SDK")
         require(required <= names, f"Missing libraries: {sorted(required-names)}")
         require(not any("libsignal_jni_testing" in name for name in names), "Test library included")
         for name in sorted(names):

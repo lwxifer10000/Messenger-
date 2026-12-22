@@ -69,7 +69,7 @@ Previzualizările nu lansează aplicații externe. Video folosește MediaDataSou
 
 ### Session și Bramble în evaluare
 
-Originea componentelor și adaptările sunt în BRAMBLE_NOTICE.md. Pregătirea Session verifică SHA-256 pentru AAR și biblioteca ARM64 înainte de împachetare. Cheile de test apar numai în testele JVM. Nicio rută Session sau Briar nu este autorizată automat. Probele locale nu validează comportamentul JNI, certificatele serviciilor, persistența identităților sau interacțiunile cu firmware-ul telefonului.
+Originea componentelor și adaptările sunt în BRAMBLE_NOTICE.md. SDK-ul Session a fost eliminat. Testele Session și notele despre rotația certificatelor de mai jos sunt exclusiv pentru laborator. Cheile de test apar numai în testele JVM. Nicio rută Session sau Briar nu este autorizată automat. Probele locale nu validează comportamentul JNI, certificatele serviciilor, persistența identităților sau interacțiunile cu firmware-ul telefonului.
 
 Pentru Session, folosiți exclusiv amprente DER autentificate separat de conexiunea testată. Nu acceptați avertismentele de certificat și nu transmiteți coduri de asociere în rapoarte publice. Formatul Bramble 0.1 din Messenger necesită două instanțe Messenger. Consultați [limitele și activarea](docs/ULTRA_PRIVATE_ROUTES.md).
 

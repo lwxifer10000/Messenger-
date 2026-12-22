@@ -10,7 +10,6 @@ def ripploDev = System.getenv('RIPPLO_DEV_BUILD') == 'true'
 android {
     sourceSets.main.java.srcDir("tor-generated/java")
     sourceSets.main.assets.srcDir("tor-generated/assets")
-    sourceSets.main.jniLibs.srcDir("session-generated/jni")
     sourceSets.main.jniLibs.srcDir("tor-generated/jni")
     namespace = "io.github.nahida4479.ripplo"
     testOptions {
@@ -105,7 +104,6 @@ flutter {
 }
 
 dependencies {
-    implementation files("session-generated/session.jar")
     implementation "org.bouncycastle:bcprov-jdk15to18:1.87"
     implementation "org.rust-nostr:nostr-sdk:0.44.8"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1"

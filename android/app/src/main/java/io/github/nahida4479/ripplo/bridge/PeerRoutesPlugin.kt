@@ -9,7 +9,6 @@ import java.security.cert.X509Certificate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*
-import network.loki.messenger.libsession_util.pro.BackendRequests
 import org.bouncycastle.util.encoders.Hex
 
 /** Only public pins and Signal ciphertext cross the Flutter boundary. */
@@ -22,11 +21,10 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
     private val probes = ConcurrentHashMap<String,BramblePending>()
     private val handles = ConcurrentHashMap<String, Link>()
 
-    private class Link(val dir: File, val slot: String, val session: String?, val lan: BrambleLan?, val pin: SessionPinSource?) {
+    private class Link(val dir: File, val lan: BrambleLan) {
         @Volatile var closed = false
-        val reading = java.util.concurrent.atomic.AtomicBoolean()
         val deferred = ConcurrentHashMap<String,Long>()
-        fun close() { closed = true; lan?.close() }
+        fun close() { closed = true; lan.close() }
 
         @Synchronized fun save(route: String, frame: ByteArray): Boolean {
             require(!closed && frame.size in 1..14000 && frame[0] == 1.toByte())
@@ -35,30 +33,6 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
             if (checkNotNull(dir.list()).size >= 256) return false
             RouteIdentity.write(AtomicFile(f),frame)
             return true
-        }
-
-        fun mailbox(): SessionMailbox {
-            val pool = SessionDirectory.current()
-            val directory = pin?.current()?.let(pool::pinned) ?: pool
-            check(!closed)
-            return SessionMailbox(directory, RouteIdentity.session(dir.parentFile!!, slot),
-                checkNotNull(session), Hex.decode(BackendRequests.proBackendPubKeyHex()))
-        }
-
-        fun poll() {
-            val cursor = AtomicFile(File(dir, "cursor"))
-            mailbox().read(System.currentTimeMillis(), { node ->
-                if (!cursor.baseFile.exists()) null else
-                    cursor.readFully().decodeToString().lines().firstOrNull { it.startsWith("$node:") }?.substringAfter(':')
-            }) { node, hash, frame ->
-                require(hash.matches(Regex("[A-Za-z0-9+/=_-]{1,128}")))
-                if (!save("session",frame)) false else {
-                    val old = if (cursor.baseFile.exists()) cursor.readFully().decodeToString().lines() else emptyList()
-                    val data = old.filterNot { it.startsWith("$node:") }.takeLast(31) + "$node:$hash"
-                    RouteIdentity.write(cursor,data.joinToString("\n").toByteArray())
-                    true
-                }
-            }
         }
 
         @Synchronized fun batch(route: String): List<ByteArray> {
@@ -99,7 +73,6 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
     private fun publicId(slot: String, route: String) = when(route) {
         "briar" -> BrambleLan.pin(RouteIdentity.briar(slot).certificate as X509Certificate) + "." +
             Hex.toHexString(RouteIdentity.handshake(root,slot).generatePublicKey().encoded)
-        "session" -> RouteIdentity.sessionId(root,slot)
         else -> throw IllegalArgumentException()
     }
 
@@ -252,10 +225,10 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                         val peer = arg("peer")
                         require(own == arg("own") && peer != own)
                         val suffix = if (onionMode) "[.][a-z2-7]{56}" else ""
-                        require(peer.matches(Regex(if (route=="session") "05[a-f0-9]{64}" else "[a-f0-9]{64}[.][a-f0-9]{64}$suffix")))
+                        require(peer.matches(Regex("[a-f0-9]{64}[.][a-f0-9]{64}$suffix")))
                         val dir = File(root,"$slot-${peer.take(129)}")
                         check(dir.isDirectory || dir.mkdirs())
-                        val lan = if (route=="briar") {
+                        val lan = run {
                             val parts = peer.split('.')
                             val agreement = BrambleHandshake(RouteIdentity.handshake(root,slot),Hex.decode(parts[1]))
                             val loop = java.net.InetAddress.getByName("127.0.0.1")
@@ -266,29 +239,22 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                             }
                             BrambleLan(RouteIdentity.briar(slot),parts[0],address,if(service!=null) loop else null,
                                 agreement,service,parts.getOrNull(2))
-                        } else null
-                        val pin = if (route=="session" && arg("guard").isNotEmpty()) SessionPinSource(arg("guard"),root) else null
-                        pending = Link(dir,slot,peer.takeIf { lan == null },lan,pin)
+                        }
+                        pending = Link(dir,lan)
                         publishing = null
                         return@withContext UUID.randomUUID().toString()
                     }
                     val h = requireNotNull(handles[id])
-                    require(!h.closed && (route=="session") == (h.session != null))
+                    require(!h.closed)
                     when(call.method) {
                         "send" -> {
                             val frame = requireNotNull(call.argument<ByteArray>("frame"))
                             require(frame.size in 1..14000 && frame.first()==1.toByte())
-                            if (route=="briar") h.lan!!.send(frame) else h.mailbox().store(frame,System.currentTimeMillis())
+                            h.lan.send(frame)
                             check(!h.closed)
                             true
                         }
-                        "read" -> {
-                            val available = h.batch(route)
-                            if (route=="briar" || available.isNotEmpty()) return@withContext available
-                            check(h.reading.compareAndSet(false,true))
-                            try { h.poll() } finally { h.reading.set(false) }
-                            h.batch(route)
-                        }
+                        "read" -> h.batch(route)
                         "consume", "defer" -> {
                             val hash = arg("digest")
                             require(hash.matches(Regex("[a-f0-9]{64}")))
@@ -303,7 +269,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                 pending?.let { link ->
                     handles[answer as String] = link
                     pending = null
-                    if (link.lan != null) scope.launch(Dispatchers.IO) {
+                    scope.launch(Dispatchers.IO) {
                         while (isActive && !link.closed) {
                             try { link.lan.accept { link.save("briar",it) } }
                             catch (e: Exception) {
