@@ -4,6 +4,66 @@ import 'package:ripplo/routing/private_routes.dart';
 import '../tool/private_routes/laboratory_routes.dart';
 
 void main() {
+  test('Briar requires current Tor listener and successful network sync', () {
+    bool ready({
+      bool allowed = true,
+      bool running = true,
+      bool reported = true,
+      int? port = 9050,
+      int time = 1000,
+      int next = 11000,
+      int failures = 0,
+    }) => torProxyReady(
+      permitted: allowed,
+      running: running,
+      networkReported: reported,
+      port: port,
+      nowMs: time,
+      nextCheckMs: next,
+      syncFailures: failures,
+    );
+    expect(ready(), isTrue);
+    expect(ready(allowed: false), isFalse);
+    expect(ready(running: false), isFalse);
+    expect(ready(reported: false), isFalse);
+    expect(ready(failures: 1), isFalse);
+    expect(ready(next: 0), isFalse);
+    expect(ready(time: 17000), isFalse);
+    for (final port in [null, 0, -1, 65536]) {
+      expect(ready(port: port), isFalse);
+    }
+  });
+  test('only Briar is enabled as an extra native Messenger transport', () {
+    expect(enabledMessengerRoutes([PrivateRoute.briar]), isTrue);
+    for (final route in [PrivateRoute.session, PrivateRoute.nostr]) {
+      expect(enabledMessengerRoutes([route]), isFalse);
+      expect(enabledMessengerRoutes([PrivateRoute.briar, route]), isFalse);
+    }
+    expect(enabledMessengerRoutes([]), isFalse);
+  });
+  test(
+    'idle scan bounds negative lookups and invalidates on identity change',
+    () {
+      final scan = BriarScanCache();
+      int reads = 0;
+      for (int minute = 0; minute < 60; minute++) {
+        for (int contact = 0; contact < 100; contact++) {
+          final now = minute * 60000;
+          if (scan.shouldRead('$contact', 'key', now)) {
+            reads++;
+            scan.missing('$contact', 'key', now);
+          }
+        }
+      }
+      expect(reads, 400);
+      expect(scan.shouldRead('5', 'other', 3599999), isTrue);
+      scan.invalidate('5');
+      expect(scan.shouldRead('5', 'key', 3599999), isTrue);
+      expect(scan.shouldRead('4', 'key', 3599999), isFalse);
+      scan.invalidate(null);
+      expect(scan.shouldRead('4', 'key', 3599999), isTrue);
+    },
+  );
   final root = 'mr1/${'0' * 64}/${'1' * 64}/';
   test('only explicit unique transports and pinned loopback pairing', () {
     for (final name in [

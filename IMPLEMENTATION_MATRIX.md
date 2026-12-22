@@ -1,5 +1,7 @@
 # Messenger Ultra — matrice de implementare
 
+**Actualizare locală după 0.66.114** — Secțiunile 05 și 06.1 privind Session și Nostr sunt suspendate. Testele bibliotecilor rămân pentru laborator. Produsul oferă doar Briar ca rută privată suplimentară. Validările hardware rămân deschise.
+
 Numerotarea urmărește cerințele originale. **Parțial** indică implementare limitată sau validare incompletă. **Audit** indică lucru rămas, fără garanție de implementare. **Experimental** indică laborator. **Blocat** indică o dependență lipsă. Rezultatele verificărilor punctuale sunt separate în MESSAGE_DELIVERY_AUDIT.md.
 
 | ID | Domeniu și criterii restante | Stare și dovezi |
@@ -86,3 +88,9 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | 36 | Metadate GitHub ARM64, URL, canal și SHA-256 | PARTIAL. check_update_assets pe ciorna și răspunsul public arhivate pentru 0.66.114. Actualizarea versiunii viitoare rămâne netestată. |
 | 5, 10 | Chat individual prin sesiunea Bramble nativă | PARTIAL. PeerRoutesTest verifică fluxul BSP între două sesiuni locale. native_nostr_test simulează canalul Flutter. Livrarea prin Tor între telefoane rămâne netestată. |
 | 15 | Creator grup privat Briar | PARTIAL. createBriarGroupRestartAndExchangePosts testează invitația, reluarea, acceptarea, refuzul și postările. Fără interfață de creare. |
+
+### Simplificare locală, fără distribuție
+
+- 05, 10, 32 · PARTIAL. Android nu înregistrează pluginul Nostr și respinge Session în PeerRoutesPlugin. Asocierea Bramble rămâne accesibilă. Nu s-au modificat schema, identitățile sau versiunea.
+- 02, 34 · SIMULATED. În delivery_recovery_test, 4 serii × 20 de confirmări BLE/L2CAP recuperate cu 80 de transmisii originale și 80 de verificări. În private_routes_test, pentru 100 de contacte fără asociere, 400 de consultări solicitate în 60 de cicluri în loc de 6.000. Fără măsurare fizică a bateriei.
+- flutter analyze fără probleme. 107 teste Flutter în 9 suite și 292 teste Gradle testFullReleaseUnitTest fără eșecuri. Tor public, schimbarea rețelelor pe telefoane, Doze și consumul pe dispozitiv rămân de verificat.

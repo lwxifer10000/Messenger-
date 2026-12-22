@@ -60,7 +60,7 @@ extension _PrivateDelivery on MobileFallback {
         r.ik == _core.contactOf(id)?.ik &&
         _eligiblePrivate(
           id,
-          tor: r.link is NativeRouteSet && (r.link as NativeRouteSet).viaTor,
+          tor: r.link is NativeNostr && (r.link as NativeNostr).viaTor,
         );
   }
 

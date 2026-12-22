@@ -120,7 +120,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
             var publishing: BrambleOnion? = null
             try {
                 val route = arg("route")
-                require(route == "session" || route == "briar")
+                require(route == "briar")
                 val answer: Any = withContext(Dispatchers.IO) {
                     if (call.method == "briarForget") {
                         val slot = arg("slot")

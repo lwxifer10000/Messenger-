@@ -36,6 +36,7 @@ class MobileFallback {
   final _briarWindows = <String, BriarWindow>{};
   void clearPrivateRoutes([String? id]) {
     _nextScan = 0;
+    _briarScan.invalidate(id);
     for (final key in id == null ? _briarWindows.keys.toList() : [id]) {
       final window = _briarWindows.remove(key);
       if (window != null) fire(window.close());
@@ -47,7 +48,7 @@ class MobileFallback {
 
   bool get privateTorRequired => _tor;
   bool get briarTor => _tor && _core.state.settings.torOnion;
-  String _nostrSlot(String id, {bool tor = false}) {
+  String _verifiedSlot(String id, {bool tor = false}) {
     if (!_eligiblePrivate(id, tor: tor)) throw StateError('unavailable');
     return _contactSlot(id);
   }
@@ -70,6 +71,7 @@ class MobileFallback {
       _core.contactOf(id)?.identityVerified == true;
 
   BriarWindow _makeBriar(String id, String slot) {
+    _briarScan.invalidate(id);
     final window = BriarWindow(
       slot,
       () => _briarLocal(id) && _contactSlot(id) == slot,
@@ -117,23 +119,42 @@ class MobileFallback {
     }
   }
 
+  final _briarScan = BriarScanCache();
   int _nextScan = 0;
   bool _scanning = false;
   Future<void> _syncBriar() async {
     for (final window in _briarWindows.values.toList()) {
       fire(window.tick());
     }
-    if (_scanning || !briarTor || _retryClock.elapsedMilliseconds < _nextScan) {
+    if (_scanning ||
+        !briarTor ||
+        !torReady ||
+        offline ||
+        _retryClock.elapsedMilliseconds < _nextScan) {
       return;
     }
     _scanning = true;
     _nextScan = _retryClock.elapsedMilliseconds + 60000;
     try {
       for (final id in _core.state.contacts.keys.toList()) {
-        if (_closed || !briarTor) break;
+        if (_closed || !briarTor || !torReady) break;
         if (_briarWindows.containsKey(id) || !_briarLocal(id)) continue;
-        final window = await recoverBriar(id);
-        if (window != null) fire(window.tick());
+        final slot = _contactSlot(id);
+        if (!_briarScan.shouldRead(id, slot, _retryClock.elapsedMilliseconds)) {
+          continue;
+        }
+        try {
+          final window = await recoverBriar(id);
+          if (window != null) {
+            fire(window.tick());
+          } else if (_briarLocal(id) &&
+              !_briarWindows.containsKey(id) &&
+              slot == _contactSlot(id)) {
+            _briarScan.missing(id, slot, _retryClock.elapsedMilliseconds);
+          }
+        } catch (error) {
+          diagLog('Briar restore failed ${error.runtimeType}');
+        }
       }
     } finally {
       _scanning = false;
@@ -151,7 +172,7 @@ class MobileFallback {
       if (old.automatic || old.connected) throw StateError('busy');
       await old.close();
     }
-    final slot = _nostrSlot(id, tor: true);
+    final slot = _verifiedSlot(id, tor: true);
     if (_briarWindows.containsKey(id)) throw StateError('busy');
     final window = _makeBriar(id, slot);
     try {
@@ -169,7 +190,7 @@ class MobileFallback {
     String? peer,
     bool listen = false,
   }) async {
-    final slot = _nostrSlot(id, tor: true);
+    final slot = _verifiedSlot(id, tor: true);
     final epoch = _epoch;
     final value = await NativeNostr.briarProbe(
       slot,
@@ -177,74 +198,42 @@ class MobileFallback {
       peer: peer,
       listen: listen,
     );
-    if (epoch != _epoch || _nostrSlot(id, tor: true) != slot) {
+    if (epoch != _epoch || _verifiedSlot(id, tor: true) != slot) {
       throw StateError('changed');
     }
     return value;
   }
 
-  Future<String> peerKey(String id, String name) async {
-    final tor = name == 'briar' && briarTor;
-    final slot = _nostrSlot(id, tor: tor);
-    final key = await NativeNostr.identity(
-      slot,
-      PrivateRoute.values.byName(name),
-      tor: tor,
-    );
-    if (_nostrSlot(id, tor: tor) != slot) throw StateError('changed');
+  Future<String> peerKey(String id) async {
+    final tor = briarTor;
+    final slot = _verifiedSlot(id, tor: tor);
+    final key = await NativeNostr.identity(slot, PrivateRoute.briar, tor: tor);
+    if (_verifiedSlot(id, tor: tor) != slot) throw StateError('changed');
     return key;
   }
 
   Future<void> connectPeer(
     String id,
-    String name,
     String own,
     String peer,
     String ip,
     bool Function() visible,
   ) async {
-    final tor = name == 'briar' && briarTor;
-    final slot = _nostrSlot(id, tor: tor);
+    final tor = briarTor;
+    final slot = _verifiedSlot(id, tor: tor);
     final epoch = _epoch;
     final link = await NativeNostr.pair(
       slot,
-      PrivateRoute.values.byName(name),
+      PrivateRoute.briar,
       own,
       peer,
       ip,
       tor: tor,
     );
     try {
-      if (!visible() || epoch != _epoch || _nostrSlot(id, tor: tor) != slot) {
-        throw StateError('changed');
-      }
-      setPrivateRoutes(id, link);
-    } catch (_) {
-      link.close();
-      rethrow;
-    }
-  }
-
-  Future<String> nostrPublicKey(String id) async {
-    final slot = _nostrSlot(id);
-    final key = await NativeNostr.publicKey(slot);
-    if (_nostrSlot(id) != slot) throw StateError('changed');
-    return key;
-  }
-
-  Future<void> connectNostr(
-    String id,
-    String own,
-    String relay,
-    String peer,
-    bool auth,
-    bool Function() visible,
-  ) async {
-    final slot = _nostrSlot(id);
-    final epoch = _epoch;
-    final link = await NativeNostr.open(slot, own, relay, peer, auth);
-    try {
-      if (!visible() || epoch != _epoch || _nostrSlot(id) != slot) {
+      if (!visible() ||
+          epoch != _epoch ||
+          _verifiedSlot(id, tor: tor) != slot) {
         throw StateError('changed');
       }
       setPrivateRoutes(id, link);
@@ -256,7 +245,9 @@ class MobileFallback {
 
   void setPrivateRoutes(String id, PrivateRoutes? link) {
     if (link != null) {
-      if (!_eligiblePrivate(id, tor: link is NativeNostr && link.viaTor)) {
+      if (link is NativeRouteSet ||
+          (link is NativeNostr && !enabledMessengerRoutes(link.routes)) ||
+          !_eligiblePrivate(id, tor: link is NativeNostr && link.viaTor)) {
         throw StateError('unavailable');
       }
       if (_private.entries.any(
@@ -264,22 +255,14 @@ class MobileFallback {
       )) {
         throw const FormatException('duplicate');
       }
-      final previous = _private[id]?.link;
-      if (link is NativeNostr &&
-          previous is NativeRouteSet &&
-          _canUsePrivate(id)) {
-        previous.add(link);
-      } else {
-        clearPrivateRoutes(id);
-        _private[id] = _PrivateBinding(
-          _core.contactOf(id)!.ik!,
-          link is NativeNostr ? NativeRouteSet(link) : link,
-        );
-      }
+    }
+    // A LAN/TLS connection and the signed BSP chat have separate lifetimes.
+    final previous = _private.remove(id);
+    if (!identical(previous?.link, link)) previous?.link.close();
+    if (link != null) {
+      _private[id] = _PrivateBinding(_core.contactOf(id)!.ik!, link);
       _readPrivate();
       _core.resendFor(id);
-    } else {
-      clearPrivateRoutes(id);
     }
     _core.state.touch();
   }
@@ -595,15 +578,17 @@ class MobileFallback {
       _core.state.settings.maximum && (!_tor || _core.torGateway == null);
   bool get enabled => _enabled && !_core.profileIncomplete && !_blocked;
   bool get pausedByProfile => _enabled && _blocked;
-  bool get torReady =>
-      _tor &&
-      enabled &&
-      _torPort != null &&
-      _retryClock.elapsedMilliseconds < _nextTorCheck + 6000 &&
-      _client?.running == true &&
-      _reported == _epoch &&
-      !offline &&
-      !failed;
+  // A read failure for one SMP contact does not invalidate the Tor listener.
+  // Keep the separate SimpleX failure indicator and per-lane backoff.
+  bool get torReady => torProxyReady(
+    permitted: _tor && enabled && _allowed && !offline,
+    running: _client?.running == true,
+    port: _torPort,
+    networkReported: _reported == _epoch,
+    nowMs: _retryClock.elapsedMilliseconds,
+    nextCheckMs: _nextTorCheck,
+    syncFailures: _syncFailures,
+  );
   String _webTunnel = '';
   String get webTunnel => _webTunnel;
   BridgeCycle _cycle = BridgeCycle();

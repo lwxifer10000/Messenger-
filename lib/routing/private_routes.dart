@@ -9,6 +9,56 @@ import 'package:crypto/crypto.dart';
 
 enum PrivateRoute { session, briar, nostr }
 
+// Retain the old route identifiers to read historical delivery receipts.
+bool enabledMessengerRoutes(List<PrivateRoute> routes) =>
+    routes.length == 1 && routes.single == PrivateRoute.briar;
+
+/// Only cache confirmed absences. Direct pairing and manual recovery bypass this.
+class BriarScanCache {
+  final _absent = <String, ({String slot, int until})>{};
+  bool shouldRead(String id, String slot, int now) {
+    final item = _absent[id];
+    return item == null || item.slot != slot || now >= item.until;
+  }
+
+  void missing(String id, String slot, int now) {
+    if (_absent.length >= 4096) _absent.remove(_absent.keys.first);
+    _absent[id] = (
+      slot: slot,
+      until: now + const Duration(minutes: 15).inMilliseconds,
+    );
+  }
+
+  void invalidate(String? id) {
+    if (id == null) {
+      _absent.clear();
+    } else {
+      _absent.remove(id);
+    }
+  }
+}
+
+/// Only a recent verified listener on the current network can carry BSP.
+/// Individual SMP mailbox errors are tracked separately.
+bool torProxyReady({
+  required bool permitted,
+  required bool running,
+  required int? port,
+  required bool networkReported,
+  required int nowMs,
+  required int nextCheckMs,
+  required int syncFailures,
+}) =>
+    permitted &&
+    running &&
+    networkReported &&
+    syncFailures == 0 &&
+    port != null &&
+    port > 0 &&
+    port <= 65535 &&
+    nextCheckMs > 0 &&
+    nowMs < nextCheckMs + 6000;
+
 /// Tor is opt-in and only available in Maximum Privacy. Never use a
 /// previously paired direct route while waiting for Tor to bootstrap.
 bool privateTransportAllowed({

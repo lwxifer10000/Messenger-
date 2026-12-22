@@ -1,5 +1,11 @@
 # Messenger Ultra — registru de lucru
 
+## Prioritate actuală · simplificare după 0.66.114
+
+Transporturile păstrate sunt SimpleX SMP/XFTP, Tor, Briar/Bramble, Wi-Fi, Bluetooth și Meshtastic/LoRa. WebRTC rămâne pentru apeluri. Se suspendă integrarea Session și Nostr în aplicația Android. Păstrăm sursele experimentale, cheile și interpretarea chitanțelor istorice. Planurile mai vechi de extindere a transporturilor sunt amânate.
+
+Validarea prioritară urmărește recepția pe telefon blocat, pierderea confirmărilor, indisponibilitatea releelor, autonomia și schimbarea rețelei pe două telefoane. Fără publicare în această etapă.
+
 Baza verificată este v0.66.108+6708, d5b8c5c. Lucrul începe pe ramura ultra/communications. Distribuirea rămâne separată de compilarea de verificare. Vezi [matricea celor 38 de capitole](IMPLEMENTATION_MATRIX.md), [modelul de amenințări](THREAT_MODEL.md) și [politica de securitate](SECURITY.md).
 
 ## Ordinea implementării și criteriile de trecere

@@ -1,5 +1,15 @@
 # Rute Android după 0.66.114 · experimental
 
+## Politica actuală de livrare
+
+În versiunea simplificată, opțiunile Session și Nostr sunt dezactivate. Instrucțiunile de mai jos pentru aceste două protocoale documentează exclusiv experimentele anterioare.
+
+Pentru un text individual, o rută locală cunoscută poate fi încercată prima în Performance. În Maximum Privacy se poate încerca un serviciu onion deja cunoscut înaintea SMP. La indisponibilitatea SMP, Messenger poate folosi o sesiune Bramble compatibilă asociată în prealabil. Conexiunile directe cer disponibilitate simultană. Rutele locale și radio depind de profil, rază, echipament și dimensiunea mesajului.
+
+Când lipsesc toate căile permise, mesajul rămâne în coada locală. Închiderea forțată a aplicației poate amâna reîncercarea până la redeschidere. Acceptarea SMP menține mesajul în așteptarea confirmării de salvare. O eroare de citire la un contact păstrează avertismentul SMP și reîncercarea individuală, fără a invalida un proxy Tor verificat pe rețeaua curentă.
+
+Verificarea automată a absenței unei asocieri Briar se repetă după 15 minute. Schimbarea identității sau asocierea manuală ocolesc această așteptare. Mesajele contactelor deja asociate își păstrează ritmul de verificare.
+
 ## Nostr Private Relay
 
 Din profilul fiecărui contact verificat, cu SimpleX permis, deschide Nostr Private Relay. Ambele telefoane trebuie să folosească implementarea nouă. Verificați reciproc, printr-un canal autentificat, cheile publice hexazecimale generate pentru acea conversație. Introduceți fiecare cheia celuilalt și adresa aceluiași releu autorizat WSS. Nu introduceți parole, chei private sau tokenuri. Activați NIP-42 doar dacă acceptați să vă autentificați la releu. Nu se configurează un releu implicit.
