@@ -71,3 +71,5 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | 34, 35 | [Audit și reproducere](NETWORK_HANDOVER_BACKUP_AUDIT.md), [limite](THREAT_MODEL.md), [instrucțiuni](SECURITY.md) | PARTIAL, lipsesc testele pe telefoane |
 | 05, 08 | Session, asocierea certificatului primului salt cu un nod din director, verificare HTTPS locală în PeerRoutesTest | PARTIAL, amprentă verificată separat, fără test public |
 | 05, 08, 10 | Bramble 0.1, TLS reciproc, SOCKS5 și onion per contact, izolare în Maximum Privacy | PARTIAL, tunel local simulat, fără pereche oficială Briar sau Tor public |
+| 05, 10 | Test Bramble pending-contact pe Tor, link Briar, port 80 și taguri | PARTIAL. Loopback și verificare independentă a 64 de adrese. Telefon și client oficial BLOCKED. Sincronizare Briar neimplementată |
+| 05, 35 | Actualizare la cerere din sursă TLS semnată de nodul Session | PARTIAL. Verificator și utilitar testate local, furnizor public UNTESTED |

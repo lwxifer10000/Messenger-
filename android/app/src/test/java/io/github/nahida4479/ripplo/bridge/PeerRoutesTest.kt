@@ -103,6 +103,7 @@ class PeerRoutesTest {
             java.net.ServerSocket(0,1,ip).use { proxy ->
                 proxy.soTimeout = 8000
                 val controller = object : BrambleTor {
+                    override fun publishPending(port: Int, blob: ByteArray): String = error("unexpected")
                     override fun publishBriar(port: Int): String {
                         val host = (if (services.isEmpty()) "a" else "b").repeat(56)
                         services[host] = port
@@ -230,6 +231,98 @@ class PeerRoutesTest {
                     assertEquals("OK",c.inputStream.bufferedReader().use { it.readText() })
                     assertTrue(response.get(5,TimeUnit.SECONDS))
                 } finally { c.disconnect() }
+            }
+        } finally { pool.shutdownNow() }
+    }
+
+    @Test fun signedRotationRequiresFreshNodeAttestation() {
+        val key = org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(java.security.SecureRandom())
+        val ed = org.bouncycastle.util.encoders.Hex.toHexString(key.generatePublicKey().encoded)
+        val source = SessionPinSource("https://example.org/cert#$ed",File("."))
+        fun document(issued: Long): ByteArray {
+            val text = "Messenger-Session-TLS-v1\n$issued\n2000\n$ed:"+"a".repeat(64)+"\n"
+            val body = text.encodeToByteArray()
+            val signer = org.bouncycastle.crypto.signers.Ed25519Signer()
+            signer.init(true,key)
+            signer.update(body,0,body.size)
+            return body + (org.bouncycastle.util.encoders.Hex.toHexString(signer.generateSignature())+"\n").encodeToByteArray()
+        }
+        val raw = document(1000)
+        val proof = source.verify(raw)
+        assertEquals(ed,proof.guard.ed)
+        SessionPinSource.validate(proof,1200,null,false)
+        SessionPinSource.validate(proof,1200,source.verify(document(900)),false)
+        for (now in listOf(999L,2000L)) assertThrows(IllegalStateException::class.java) {
+            SessionPinSource.validate(proof,now,null,false)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            SessionPinSource.validate(proof,1300,source.verify(document(1100)),false)
+        }
+        raw[110] = 98
+        assertThrows(IllegalStateException::class.java) { source.verify(raw) }
+        assertThrows(IllegalArgumentException::class.java) {
+            SessionPinSource("https://user@example.org/cert#$ed",File("."))
+        }
+    }
+
+    @Test fun taggedPendingHandshakeAcrossClockBoundary() {
+        val a = BramblePending()
+        val b = BramblePending()
+        assertEquals(61,a.link.length)
+        assertThrows(IllegalArgumentException::class.java) { a.begin(a.link) }
+        assertThrows(IllegalArgumentException::class.java) { a.begin(b.link + "a") }
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            a.begin(b.link).use { left ->
+                b.begin(a.link.removePrefix("briar://")).use { right ->
+                    assertEquals(left.localHost,right.host)
+                    assertEquals(right.localHost,left.host)
+                    assertNotEquals(left.host,right.host)
+                    assertTrue(BrambleOnion.valid(left.host))
+                    assertThrows(IllegalStateException::class.java) { a.begin(b.link) }
+                    val ip = InetAddress.getLoopbackAddress()
+                    java.net.ServerSocket(0,1,ip).use { srv ->
+                        srv.soTimeout = 5000
+                        val remote = pool.submit<Boolean> {
+                            srv.accept().use { it.soTimeout = 5000; right.verify(it,864300001L,true) }
+                            true
+                        }
+                        java.net.Socket(ip,srv.localPort).use { it.soTimeout = 5000; left.verify(it,864299999L) }
+                        assertTrue(remote.get(6,TimeUnit.SECONDS))
+                    }
+                }
+            }
+        } finally { pool.shutdownNow() }
+    }
+
+    @Test fun oneShotListenerRemovesOnionAndRejectsReuse() {
+        val a = BramblePending()
+        val b = BramblePending()
+        val pool = Executors.newSingleThreadExecutor()
+        val published = java.util.concurrent.CompletableFuture<Int>()
+        var removed: String? = null
+        try {
+            a.begin(b.link).use { client ->
+                b.begin(a.link).use { server ->
+                    val controller = object : BrambleTor {
+                        override fun publishBriar(port: Int): String = error("No Messenger TLS fallback")
+                        override fun briarSocks(): Int = error("No outgoing route")
+                        override fun publishPending(port: Int, blob: ByteArray): String {
+                            assertEquals(64,blob.size)
+                            published.complete(port)
+                            return client.host
+                        }
+                        override fun removeBriar(host: String) { removed = host }
+                    }
+                    val future = pool.submit<Boolean> { server.listen(controller); true }
+                    java.net.Socket("127.0.0.1",published.get(5,TimeUnit.SECONDS)).use { socket ->
+                        socket.soTimeout = 5000
+                        client.verify(socket,System.currentTimeMillis())
+                    }
+                    assertTrue(future.get(6,TimeUnit.SECONDS))
+                    assertEquals(client.host,removed)
+                    assertThrows(IllegalStateException::class.java) { server.listen(controller) }
+                }
             }
         } finally { pool.shutdownNow() }
     }

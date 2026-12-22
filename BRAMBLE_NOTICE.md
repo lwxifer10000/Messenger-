@@ -26,3 +26,9 @@ BrambleHandshake.kt adapts the version 0.1 record sequence, key agreement,
 ownership proofs and header derivation in HandshakeManagerImpl, HandshakeCryptoImpl,
 CryptoComponentImpl and ContactExchangeCryptoImpl from the archive above.
 It omits legacy v0.0 negotiation and uses a Messenger mutual TLS transport.
+
+BramblePending.kt adapts the Briar pending-link format and the key and stream
+logic in PendingContactFactoryImpl, TransportCryptoImpl, RendezvousCryptoImpl,
+KeyMaterialSourceImpl, TorRendezvousCryptoImpl, TorPlugin, IncomingHandshakeConnection
+and OutgoingHandshakeConnection from the same GPL-3.0-or-later archive.
+The probe deliberately stops before author exchange and sync.

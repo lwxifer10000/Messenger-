@@ -156,3 +156,8 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 - Session permite selectarea unui prim nod prin identificator și amprentă TLS autentificate separat. Rămâne de obținut o sursă verificabilă pentru distribuția automată și rotația amprentelor.
 - Bramble 0.1 în TLS reciproc, cu chei de asociere persistente, și serviciu onion temporar per contact în Maximum Privacy. De continuat cu rendezvous și fluxuri de asociere oficiale, schimb de identități semnate și teste pe două dispozitive cu Tor. Nicio promisiune de interoperabilitate cu aplicația Briar.
 - [Activare și reproducere](docs/ULTRA_PRIVATE_ROUTES.md). Fără publicare.
+
+### Link Briar și rotație TLS
+
+- Test pending-contact Bramble peste Tor cu link de unică folosință, port 80, rendezvous derivat și taguri. Verificarea cu aplicația oficială pe dispozitive este blocată de lipsa telefoanelor. Urmează schimbul semnat de autori, stocarea contactelor și sincronizarea clienților Briar. Nu asociați automat identități pe baza probei de handshake.
+- Session poate prelua și verifica automat documente de rotație semnate de nod. Depinde de suportul operatorului și de configurarea unei surse de încredere. Fără catalog implicit. Procedura, testele și limitele sunt în docs/ULTRA_PRIVATE_ROUTES.md.

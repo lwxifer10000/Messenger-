@@ -86,6 +86,33 @@ void main() {
     },
   );
 
+  test(
+    'Briar handshake test is isolated from delivery and contact pairing',
+    () async {
+      const channel = MethodChannel('messenger/peerRoutes');
+      final mine = 'briar://${'a' * 53}';
+      final other = 'briar://${'b' * 53}';
+      binary.setMockMethodCallHandler(channel, (request) async {
+        calls.add(request);
+        return request.method == 'briarLink' ? mine : true;
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(channel, null));
+      expect(await NativeNostr.briarProbe(slot), mine);
+      await expectLater(
+        NativeNostr.briarProbe(slot, own: mine, peer: mine),
+        throwsFormatException,
+      );
+      await expectLater(
+        NativeNostr.briarProbe(slot, own: mine, peer: 'https://example.org'),
+        throwsFormatException,
+      );
+      await NativeNostr.briarProbe(slot, own: mine, peer: other, listen: true);
+      expect(calls.map((r) => r.method), ['briarLink', 'briarCheck']);
+      expect(calls.last.arguments['listen'], true);
+      expect(calls.last.arguments['tor'], true);
+    },
+  );
+
   test('native peer fallback, receipt route and cancellation', () async {
     const peerChannel = MethodChannel('messenger/peerRoutes');
     binary.setMockMethodCallHandler(peerChannel, (message) async {

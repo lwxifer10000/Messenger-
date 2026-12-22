@@ -151,6 +151,39 @@ class NativeNostr extends PrivateRoutes {
   static const _peers = MethodChannel('messenger/peerRoutes');
   MethodChannel get _channel => kind == PrivateRoute.nostr ? _nostr : _peers;
 
+  static final _briarLink = RegExp(r'^(briar://)?[a-z2-7]{53}$');
+
+  static Future<String> briarProbe(
+    String slot, {
+    String? own,
+    String? peer,
+    bool listen = false,
+  }) async {
+    if ((own == null) != (peer == null) ||
+        (peer != null &&
+            (!_briarLink.hasMatch(peer) ||
+                !_briarLink.hasMatch(own!) ||
+                peer.replaceFirst('briar://', '') ==
+                    own.replaceFirst('briar://', '')))) {
+      throw const FormatException('link');
+    }
+    final result = await _peers
+        .invokeMethod<Object>(peer == null ? 'briarLink' : 'briarCheck', {
+          'slot': slot,
+          'route': 'briar',
+          'tor': true,
+          'listen': listen,
+          'own': own,
+          'peer': peer,
+        })
+        .timeout(Duration(seconds: listen ? 125 : 60));
+    if (peer == null && result is String && _briarLink.hasMatch(result)) {
+      return result;
+    }
+    if (peer != null && result == true) return own!;
+    throw StateError('handshake');
+  }
+
   static Future<String> identity(
     String slot,
     PrivateRoute route, {
@@ -192,7 +225,8 @@ class NativeNostr extends PrivateRoutes {
         (tor && (ip.isNotEmpty || route != PrivateRoute.briar)) ||
         (route == PrivateRoute.session &&
             ip.isNotEmpty &&
-            !RegExp(r'^[a-f0-9]{64}:[a-f0-9]{64}$').hasMatch(ip)) ||
+            !RegExp(r'^[a-f0-9]{64}:[a-f0-9]{64}$').hasMatch(ip) &&
+            !RegExp(r'^https://[^?#@ ]+#[a-f0-9]{64}$').hasMatch(ip)) ||
         !_validPeer(route, own, tor) ||
         !_validPeer(route, peer, tor) ||
         peer.split('.').first == own.split('.').first ||

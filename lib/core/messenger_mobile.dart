@@ -50,6 +50,26 @@ class MobileFallback {
         .toString();
   }
 
+  Future<String> briarProbe(
+    String id, {
+    String? own,
+    String? peer,
+    bool listen = false,
+  }) async {
+    final slot = _nostrSlot(id, tor: true);
+    final epoch = _epoch;
+    final value = await NativeNostr.briarProbe(
+      slot,
+      own: own,
+      peer: peer,
+      listen: listen,
+    );
+    if (epoch != _epoch || _nostrSlot(id, tor: true) != slot) {
+      throw StateError('changed');
+    }
+    return value;
+  }
+
   Future<String> peerKey(String id, String name) async {
     final tor = name == 'briar' && briarTor;
     final slot = _nostrSlot(id, tor: tor);

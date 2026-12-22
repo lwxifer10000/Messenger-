@@ -26,7 +26,7 @@ Configurarea este pentru sesiunea curentă. Reconectarea necesită reintroducere
 - Pentru un prim nod autosemnat, câmpul opțional Session acceptă `ed25519:sha256_der`, câte 64 de cifre hexazecimale mici. Obțineți perechea direct de la operator printr-un canal autentificat independent. Nu copiați certificatul observat în prima conexiune. Ruta folosește doar nodul specificat ca prim salt, după verificarea directorului, a IP-ului, portului, perioadei de valabilitate, autosemnăturii și amprentei. La rotație, obțineți o nouă amprentă. Fără un pin, se aplică validarea obișnuită Android. Nu există un catalog verificat de amprente pentru rețeaua publică.
 - Bramble LAN și Tor folosesc TLS 1.3 cu amprente reciproce și o adaptare a schimbului de înregistrări Bramble 0.1. Ambele capete verifică posesia cheilor statice X25519 și derivă chei direcționale noi per conexiune. Codul vechi de 64 de caractere trebuie înlocuit pe ambele telefoane prin schimbul codurilor publice noi. LAN necesită IPv4 privat accesibil reciproc. Reconfigurați după schimbarea IP-ului.
 - În Maximum Privacy activați Tor pentru SimpleX și Tor Onion. După conectare, deschideți Bramble Tor în profilul contactului verificat. Se rezervă un serviciu onion separat. Schimbați codurile publice complete și activați ruta pe ambele telefoane în cinci minute. Un cod expirat necesită redeschiderea secțiunii. La oprirea serviciului, repetați asocierea cu noile adrese. Toate conexiunile Bramble în acest mod folosesc SOCKS5 cu destinația .onion pe portul 443. Rutele private directe sunt excluse. Nu sunt necesare alte aplicații.
-- Formatul de asociere, stratul TLS și payload-ul aparțin Messenger. Lipsesc rendezvous-ul Briar, fluxurile de handshake cu taguri, schimbul oficial semnat al identităților și sincronizarea contactelor aplicației Briar. Nu introduceți linkuri briar://. Compatibilitatea cu clientul Briar nu este implementată.
+- Formatul de asociere, stratul TLS și payload-ul aparțin Messenger. Lipsesc rendezvous-ul Briar, fluxurile de handshake cu taguri, schimbul oficial semnat al identităților și sincronizarea contactelor aplicației Briar. Folosiți linkuri briar:// exclusiv în testul separat. Compatibilitatea cu clientul Briar nu este implementată.
 - Verificări JVM pentru două capete TLS pe loopback, patru schimburi bidirecționale cu chei temporare, certificat greșit, filtrarea adreselor și consensul directorului. Testul Flutter simulează canalul nativ pentru a verifica fallback-ul și revocarea. Nicio probă pe două telefoane, în Doze sau pe noduri publice.
 
 ## Verificare Nostr anterioară, fără distribuție
@@ -53,3 +53,34 @@ Gradle assembleFullRelease ARM64, versiunea 0.66.114+6714, APK nesemnat cu SHA-2
 - `:app:testFullReleaseUnitTest` a trecut 282 de teste JVM în 52 de suite. PeerRoutesTest acoperă HTTPS local cu certificat autosemnat, asociere greșită cu nodul, respingerea altui certificat, respingerea versiunii 0.0, patru schimburi TLS pe loopback și un mesaj prin proxy SOCKS5 simulat cu două instanțe BrambleLan. Mai verifică refuzul negocierii fără autentificare și eliberarea serviciilor temporare.
 - ADB fără dispozitive și KVM indisponibil. Nu s-au măsurat livrarea în rețeaua Session, publicarea și accesarea efectivă a unui serviciu Tor, restricțiile Android în fundal sau interoperabilitatea cu aplicația Briar. Aceste rezultate nu validează utilizarea în producție.
 - Gradle assembleFullRelease ARM64, 0.66.114+6714, APK local nesemnat. SHA-256 a8dbb2b0ad24e790bae37b7bb9fb331bbcc889f9997dbeb52132a27f220d3294. Verificate sursele copiate, pachetul org.meshchat.messenger, ABI, zipalign 16 KB, CRC, ELF, amprente JNI și prezența SessionGuard, BrambleHandshake și BrambleOnion în DEX. Fără publicare.
+
+## Testul separat de handshake Briar
+
+În Maximum Privacy cu Tor și Tor Onion active, așteptați conectarea și deschideți profilul unui contact Messenger verificat. Alegeți **Test Briar prin Tor**. Nu este necesar să activați ruta Bramble TLS Messenger. Cheia temporară X25519 a testului nu este cheia contactului Messenger. Un link nefolosit expiră în cinci minute. Testul folosește portul virtual onion 80, fluxuri Bramble cu taguri, versiunea de transport 4 și handshake 0.1. Nu există reluare automată cu o versiune mai veche sau pe o conexiune directă.
+
+- Pe două telefoane Messenger de test, generați câte un link și schimbați-le printr-un canal autentificat. Pe primul apăsați **Așteaptă conexiunea**. După propagarea serviciului onion, pe al doilea apăsați **Verifică linkul Briar**. Așteptarea acceptării durează cel mult 90 s. La eșec generați o pereche nouă de linkuri. Notați succesul separat pe fiecare telefon, versiunea OS și rețeaua, fără linkuri sau identificatori.
+- Pentru verificarea cu Briar oficial folosiți profiluri de test. Introduceți linkul Messenger în Briar la adăugare la distanță, apoi linkul Briar în Messenger și alegeți verificarea. Briar poate rămâne cu o invitație nefinalizată. Nu se finalizează schimbul semnat de autori și proprietăți, instalarea cheilor persistente, negocierea clienților sau sincronizarea mesajelor Briar. Nu se pretinde compatibilitate deplină. Nu a fost rulat acest test pe telefon.
+- Pentru livrarea efectivă între două instanțe Messenger, testați separat codurile complete Bramble Tor, după oprirea altor rute de test. Confirmați ruta efectivă și salvarea pe celălalt telefon. Succesul handshake-ului nu validează livrarea.
+
+## Document TLS Session cu rotație automată
+
+În câmpul Session pentru amprentă se poate introduce și `https://nume.domeniu/cale#cheia_ed25519_hex`. Cheia de 64 de cifre hexazecimale mici se verifică independent. Fragmentul nu este trimis serverului. Se folosește HTTPS pe portul 443 fără redirecționări, parametri de interogare sau autentificare în URL. Serverul trebuie să publice documentul de mai jos. Este un format opțional Messenger, fără sursă oficială Session preconfigurată. Nicio rută nu activează această descărcare implicit.
+
+Operatorul folosește Python cu cryptography și certificatul public local. Comanda `python3 tool/session_tls_proof.py NODE CERT.pem START END` produce patru linii ASCII cu LF final. NODE este cheia publică Ed25519 în hex, iar START și END sunt secunde Unix la cel mult 86400 s distanță. Operatorul semnează exact acești octeți în mediul propriu cu Ed25519. Utilitarul nu primește chei private. Aceeași comandă cu `--signature semnatura.bin` verifică semnătura brută de 64 de octeți și produce documentul de publicat.
+
+```text
+Messenger-Session-TLS-v1
+START
+END
+NODE:SHA256_DER
+SIGNATURE_HEX
+```
+
+Actualizarea se face la cerere, înaintea operațiunilor Session, după cel mult 15 minute de cache sau la expirare. Documentul este limitat la 512 octeți. Un răspuns invalid oprește ruta și impune o pauză de reîncercare de un minut. Nodul trebuie să existe în directorul validat independent. Nu se trece automat la alt nod sau la acceptarea unui certificat neverificat. URL-ul trebuie reintrodus la reactivare. Ultima dovadă semnată se păstrează în directorul privat exclus din backup pentru a respinge versiuni anterioare.
+
+### Dovezi pentru această etapă
+
+- Flutter analyze fără observații, 32 de teste selectate trecute în aceleași șase fișiere. Gradle a rămas fără spațiu în prima încercare. După deduplicarea intermediarilor și izolarea rezultatelor incomplete, testFullReleaseUnitTest și assembleFullRelease au trecut. 285 teste JVM în 52 de suite, 0 erori, eșecuri sau omisiuni. Testele noi acoperă rotația semnată, expirarea, revenirea la o versiune veche, linkuri de unică folosință, două fluxuri cu taguri la limita dintre perioade și eliminarea serviciului simulat.
+- Verificare independentă cu Python cryptography și libsodium. Compilați tool/private_routes/CheckRendezvous.java cu clasele JVM ale punții, Bramble, Kotlin și Bouncy Castle în classpath. Rulați `python3 tool/private_routes/check_rendezvous.py java -cp "$CP" CheckRendezvous` cu directorul clasei de test inclus în CP. 32 de schimburi sintetice și 64 de adrese onion concordante. Nicio conexiune la rețeaua Tor în acest test.
+- Utilitarul Python pentru operator a fost probat cu certificat și cheie efemere. Semnătura validă a fost acceptată, iar conținutul modificat a fost respins. Nu s-a utilizat un furnizor real de documente.
+- APK ARM64 local nesemnat org.meshchat.messenger 0.66.114+6714 SHA-256 `7936d2e68c5aaae2d0defcfcfdfc9984542e9eb7b7fa0606c64212c5891fb832`. Verificate sursele copiate, zipalign 16 KB, CRC, ELF, amprente JNI și clasele BramblePending și SessionPinSource din DEX. ADB fără telefoane, fără acces USB sau KVM. Nu a fost instalat sau publicat.

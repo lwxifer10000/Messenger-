@@ -18,9 +18,10 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
     private lateinit var channel: MethodChannel
     private lateinit var scope: CoroutineScope
     private val prepared = ConcurrentHashMap<String,BrambleOnion>()
+    private val probes = ConcurrentHashMap<String,BramblePending>()
     private val handles = ConcurrentHashMap<String, Link>()
 
-    private class Link(val dir: File, val slot: String, val session: String?, val lan: BrambleLan?, val pin: SessionGuard?) {
+    private class Link(val dir: File, val slot: String, val session: String?, val lan: BrambleLan?, val pin: SessionPinSource?) {
         @Volatile var closed = false
         val reading = java.util.concurrent.atomic.AtomicBoolean()
         val deferred = ConcurrentHashMap<String,Long>()
@@ -37,7 +38,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
 
         fun mailbox(): SessionMailbox {
             val pool = SessionDirectory.current()
-            val directory = pin?.let(pool::pinned) ?: pool
+            val directory = pin?.current()?.let(pool::pinned) ?: pool
             check(!closed)
             return SessionMailbox(directory, RouteIdentity.session(dir.parentFile!!, slot),
                 checkNotNull(session), Hex.decode(BackendRequests.proBackendPubKeyHex()))
@@ -80,6 +81,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
         scope.cancel()
+        probes.clear()
         val abandoned = handles.values.toList()
         val pending = prepared.values.toList()
         prepared.clear()
@@ -116,6 +118,33 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                 val route = arg("route")
                 require(route == "session" || route == "briar")
                 val answer: Any = withContext(Dispatchers.IO) {
+                    if (call.method == "briarLink" || call.method == "briarCheck") {
+                        val slot = arg("slot")
+                        require(route=="briar" && call.argument<Boolean>("tor")==true &&
+                            slot.matches(Regex("[a-f0-9]{64}")))
+                        val port = tor.briarSocks()
+                        if (call.method=="briarLink") {
+                            check(probes.size < 12 || probes.containsKey(slot))
+                            val fresh = BramblePending()
+                            probes[slot] = fresh
+                            scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                                try { delay(300000) } finally { probes.remove(slot,fresh) }
+                            }
+                            return@withContext fresh.link
+                        }
+                        val pendingPeer = checkNotNull(probes.remove(slot))
+                        require(pendingPeer.link == arg("own"))
+                        pendingPeer.begin(arg("peer")).use { attempt ->
+                            if (call.argument<Boolean>("listen")==true) attempt.listen(tor)
+                            else BrambleOnion.dial(port,attempt.host,80).use { socket ->
+                                currentCoroutineContext().ensureActive()
+                                check(port == tor.briarSocks())
+                                socket.soTimeout = 15000
+                                attempt.verify(socket,System.currentTimeMillis())
+                            }
+                        }
+                        return@withContext true
+                    }
                     if (call.method == "public" || call.method == "open") {
                         val slot = arg("slot")
                         require(slot.matches(Regex("[a-f0-9]{64}")))
@@ -159,7 +188,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                             BrambleLan(RouteIdentity.briar(slot),parts[0],address,if(service!=null) loop else null,
                                 agreement,service,parts.getOrNull(2))
                         } else null
-                        val pin = if (route=="session" && arg("guard").isNotEmpty()) SessionGuard(arg("guard")) else null
+                        val pin = if (route=="session" && arg("guard").isNotEmpty()) SessionPinSource(arg("guard"),root) else null
                         pending = Link(dir,slot,peer.takeIf { lan == null },lan,pin)
                         publishing = null
                         return@withContext UUID.randomUUID().toString()

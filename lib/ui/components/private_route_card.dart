@@ -65,12 +65,18 @@ class _PrivateRouteCardState extends State<PrivateRouteCard> {
               : 'Enable Tor Onion for Bramble.',
         );
       }
-      return _PeerCard(
-        'briar',
-        widget.id,
-        mobile,
-        selected?.contains('briar') == true,
-        mobile.privateIssues(widget.id).contains('briar'),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _PeerCard(
+            'briar',
+            widget.id,
+            mobile,
+            selected?.contains('briar') == true,
+            mobile.privateIssues(widget.id).contains('briar'),
+          ),
+          _BriarCheck(mobile, widget.id),
+        ],
       );
     }
     final issues = mobile.privateIssues(widget.id);
@@ -321,14 +327,14 @@ class _PeerCardState extends State<_PeerCard> {
               if (!lan) ...[
                 RHint(
                   ro
-                      ? 'Opțional, folosește doar amprenta certificatului primită de la operator printr-un canal autentificat. Fără ea se aplică validarea Android.'
-                      : 'Optional. Only use a certificate fingerprint verified with the operator over an authenticated channel. Otherwise Android validation applies.',
+                      ? 'Opțional, introdu amprenta verificată sau URL-ul HTTPS al listei semnate urmat de # și cheia Ed25519 verificată a nodului. Serverul vede IP-ul la actualizare. Câmp gol pentru validarea Android.'
+                      : 'Optional. Use a verified fingerprint or a signed HTTPS feed URL followed by # and the verified node Ed25519 key. Refresh reveals your IP to the host. Leave blank for Android validation.',
                 ),
                 RField(
                   controller: ip,
                   enabled: !busy,
-                  hint: 'Ed25519:SHA-256 DER (hex)',
-                  maxLength: 129,
+                  hint: 'Ed25519:SHA-256 DER / https://…#Ed25519',
+                  maxLength: 512,
                 ),
               ],
               if (lan && !tor)
@@ -371,6 +377,132 @@ class _PeerCardState extends State<_PeerCard> {
                   : 'Check identity and pairing details.',
             ),
         ],
+      ],
+    );
+  }
+}
+
+class _BriarCheck extends StatefulWidget {
+  const _BriarCheck(this.mobile, this.id);
+  final MobileFallback mobile;
+  final String id;
+  @override
+  State<_BriarCheck> createState() => _BriarCheckState();
+}
+
+class _BriarCheckState extends State<_BriarCheck> {
+  final peer = TextEditingController();
+  String? own;
+  bool busy = false;
+  bool? verified;
+  @override
+  void dispose() {
+    peer.dispose();
+    super.dispose();
+  }
+
+  Future<void> check({bool listen = false}) async {
+    if (busy) return;
+    final start = own == null;
+    setState(() {
+      busy = true;
+      verified = null;
+    });
+    try {
+      final result = await widget.mobile.briarProbe(
+        widget.id,
+        listen: listen,
+        own: own,
+        peer: start ? null : peer.text.trim(),
+      );
+      if (!mounted) return;
+      own = start ? result : null;
+      if (!start) verified = true;
+    } catch (_) {
+      if (!mounted) return;
+      verified = false;
+      own = null;
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          if (own == null) peer.clear();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ro = locale.value == 'ro';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RBtn(
+          sm: true,
+          kind: RBtnKind.ghost,
+          text: busy
+              ? (ro ? 'Se verifică…' : 'Checking…')
+              : own == null
+              ? (ro ? 'Test Briar prin Tor' : 'Test Briar over Tor')
+              : (ro ? 'Verifică linkul Briar' : 'Check Briar link'),
+          onTap: busy ? null : check,
+        ),
+        if (own != null) ...[
+          RHint(
+            ro
+                ? 'Doar test de handshake. Schimbați linkurile Briar printr-un canal verificat și introduceți linkul celuilalt telefon în 5 minute. Nu se adaugă contacte și nu se trimit mesaje.'
+                : 'Handshake test only. Exchange Briar links over a verified channel and enter the other phone’s link within 5 minutes. No contacts are added or messages sent.',
+          ),
+          RHint(own!),
+          RBtn(
+            sm: true,
+            text: ro ? 'Copiază linkul temporar' : 'Copy temporary link',
+            onTap: busy
+                ? null
+                : () async {
+                    try {
+                      await Clipboard.setData(ClipboardData(text: own!));
+                    } catch (_) {
+                      if (mounted) {
+                        setState(() {
+                          verified = false;
+                        });
+                      }
+                    }
+                  },
+          ),
+          RField(
+            controller: peer,
+            enabled: !busy,
+            hint: 'briar://…',
+            maxLength: 61,
+          ),
+          RHint(
+            ro
+                ? 'Între două telefoane Messenger, alege Așteaptă pe unul, apoi Verifică pe celălalt după publicarea serviciului Tor. Cu Briar, folosește Verifică după adăugarea linkului temporar pe celălalt telefon.'
+                : 'Between Messenger phones, wait on one and check on the other once Tor publishes the service. With Briar, check after adding the temporary link on the other phone.',
+          ),
+          RBtn(
+            sm: true,
+            text: ro
+                ? 'Așteaptă conexiunea · 90 s'
+                : 'Wait for connection · 90 s',
+            onTap: busy ? null : () => check(listen: true),
+          ),
+        ],
+        if (verified == true)
+          RHint(
+            ro
+                ? 'Handshake Bramble reușit. Contactul nu a fost adăugat.'
+                : 'Bramble handshake succeeded. No contact added.',
+          ),
+        if (verified == false)
+          RHint(
+            ro
+                ? 'Test nereușit. Verificați Tor și generați un link nou.'
+                : 'Test failed. Check Tor and generate a new link.',
+          ),
       ],
     );
   }

@@ -6,6 +6,7 @@ import java.security.SecureRandom
 
 internal interface BrambleTor {
     fun publishBriar(port: Int): String
+    fun publishPending(port: Int, blob: ByteArray): String
     fun removeBriar(host: String)
     fun briarSocks(): Int
 }
@@ -27,8 +28,8 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
 
     companion object {
         fun valid(host: String) = host.matches(Regex("[a-z2-7]{56}"))
-        fun dial(port: Int, host: String): Socket {
-            require(valid(host) && port in 1..65535)
+        fun dial(port: Int, host: String, target: Int = 443): Socket {
+            require((target == 443 || target == 80) && valid(host) && port in 1..65535)
             val s = Socket(Proxy.NO_PROXY)
             try {
                 s.connect(InetSocketAddress("127.0.0.1",port),2000)
@@ -42,7 +43,7 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
                 check(input.readUnsignedShort() == 0x0100)
                 val name = "$host.onion".toByteArray()
                 out.write(byteArrayOf(5,1,0,3,name.size.toByte()) + name)
-                out.writeShort(443)
+                out.writeShort(target)
                 check(input.readUnsignedShort()==0x0500 && input.readUnsignedByte()==0)
                 val size = when(input.readUnsignedByte()) {
                     1 -> 4

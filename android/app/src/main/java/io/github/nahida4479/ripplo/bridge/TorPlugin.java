@@ -50,6 +50,17 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
         } catch (IOException e) { throw new IllegalStateException(e); }
     }
 
+    @Override public String publishPending(int port, byte[] blob) {
+        try {
+            briarSocks();
+            if (blob.length != 64) throw new IllegalArgumentException();
+            var control = activeBriarTor().getTorControlConnection();
+            control.setDebugging((java.io.PrintWriter) null);
+            return control.addOnion("ED25519-V3:" + java.util.Base64.getEncoder().encodeToString(blob),
+                java.util.Collections.singletonMap(80, "127.0.0.1:" + port), true, false).get("onionAddress");
+        } catch (IOException e) { throw new IllegalStateException(e); }
+    }
+
     @Override public String publishBriar(int port) {
         try {
             briarSocks();
