@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/routing/private_routes.dart';
+import '../tool/private_routes/laboratory_routes.dart';
 
 void main() {
   final root = 'mr1/${'0' * 64}/${'1' * 64}/';
@@ -13,21 +14,21 @@ void main() {
       'nostr,',
       'SESSION',
     ]) {
-      expect(() => PrivateRoutes.parse('$root$name'), throwsFormatException);
+      expect(() => LaboratoryRoutes.parse('$root$name'), throwsFormatException);
     }
     for (final code in [
       'mr1/a/b/session',
       'mr2/${'a' * 64}/${'a' * 64}/session',
     ]) {
-      expect(() => PrivateRoutes.parse(code), throwsFormatException);
+      expect(() => LaboratoryRoutes.parse(code), throwsFormatException);
     }
   });
   test(
     'no traffic on revoked consent, oversized frames or after close',
     () async {
-      final link = PrivateRoutes.parse('${root}nostr,session,briar');
+      final link = LaboratoryRoutes.parse('${root}nostr,session,briar');
       expect(link.routes, PrivateRoute.values);
-      expect(link.sameMailbox(PrivateRoutes.parse('${root}briar')), isTrue);
+      expect(link.sameMailbox(LaboratoryRoutes.parse('${root}briar')), isTrue);
       expect(await link.submit(Uint8List(14001), () => true), isNull);
       expect(await link.submit(Uint8List(4), () => false), isNull);
       expect(link.beginPoll(false), isTrue);

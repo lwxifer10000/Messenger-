@@ -1,0 +1,69 @@
+package io.github.nahida4479.ripplo.bridge
+
+import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
+import rust.nostr.sdk.*
+
+/** Same production transport, SDK relay bound exclusively to loopback. */
+fun main() = runBlocking {
+    for (url in listOf("ws://relay.invalid", "wss://user@relay.invalid", "wss://relay.invalid/?key=bad")) {
+        check(runCatching { NostrTransport.endpoint(url) }.isFailure)
+    }
+    for (auth in listOf(false, true)) {
+        val dir = Files.createTempDirectory("nostr-local")
+        var builder = RelayBuilder().addr("127.0.0.1").authDm(auth)
+            .rateLimit(RateLimit(maxReqs = 32uL, notesPerMinute = 300u))
+            .database(NostrDatabase.lmdb(dir.toString()))
+        if (auth) builder = builder.nip42(RelayBuilderNip42(RelayBuilderNip42Mode.BOTH))
+        val relay = LocalRelay(builder)
+        relay.run()
+        try {
+            val a = Keys.generate()
+            val b = Keys.generate()
+            val stranger = Keys.generate()
+            val url = relay.url()
+            val tx = NostrTransport(a, b.publicKey().toHex(), url, auth)
+            val rx = NostrTransport(b, a.publicKey().toHex(), url, auth)
+            val other = NostrTransport(stranger, b.publicKey().toHex(), url, auth)
+            val bytes = byteArrayOf(1, 42, -1)
+            other.send(byteArrayOf(1, 55))
+            tx.send(bytes)
+            check(rx.read { false }.single().contentEquals(bytes))
+            check(rx.read { it == NostrTransport.digest(bytes) }.isEmpty())
+            rx.send(byteArrayOf(1, 7))
+            check(tx.read { false }.single().contentEquals(byteArrayOf(1, 7)))
+            check(runCatching { tx.send(ByteArray(14001)) }.isFailure)
+            check(runCatching { tx.send(byteArrayOf(0)) }.isFailure)
+            if (!auth) {
+                val signer = NostrSigner.keys(a)
+                val c = Client(null)
+                try {
+                    c.addRelay(url)
+                    check(c.tryConnect(java.time.Duration.ofSeconds(5)).success.isNotEmpty())
+                    for (i in 0..129) {
+                        val frame = byteArrayOf(1, 0, i.toByte())
+                        val content = "MR1." + java.util.Base64.getEncoder().encodeToString(frame)
+                        val rumor = EventBuilder.privateMsgRumor(b.publicKey(), content).build(a.publicKey())
+                        check(c.sendEvent(giftWrap(signer, b.publicKey(), rumor, emptyList())).success.isNotEmpty())
+                    }
+                    val seen = mutableSetOf(NostrTransport.digest(bytes))
+                    for (attempt in 1..22) {
+                        for (frame in rx.read { it in seen }) check(seen.add(NostrTransport.digest(frame)))
+                        if (seen.size == 131) break
+                    }
+                    check(seen.size == 131)
+                    println("PASS 130 new frames across multiple pages")
+                } finally {
+                    c.shutdown()
+                    c.close()
+                }
+            }
+            tx.close()
+            rx.close()
+            other.close()
+            println("PASS NIP-59 both directions, foreign sender, dedup and limits, NIP-42=$auth")
+        } finally {
+            relay.shutdown()
+        }
+    }
+}

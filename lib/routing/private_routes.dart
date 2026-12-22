@@ -1,98 +1,29 @@
+import 'package:flutter/foundation.dart' show FlutterError, FlutterErrorDetails;
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'package:flutter/services.dart';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
 enum PrivateRoute { session, briar, nostr }
 
-/// A short-lived pairing with the user's own loopback companion. Only
-/// already-sealed packets may cross this interface. No discovery or DNS.
-class PrivateRoutes {
-  PrivateRoutes._(this._pin, this._token, this.routes);
-  final String _pin, _token;
-  final List<PrivateRoute> routes;
-  static final _hex = RegExp(r'^[0-9a-f]{64}$');
-  static PrivateRoutes parse(String code) {
-    final parts = code.trim().split('/');
-    if (parts.length != 4 ||
-        parts.first != 'mr1' ||
-        !_hex.hasMatch(parts[1]) ||
-        !_hex.hasMatch(parts[2])) {
-      throw const FormatException('pairing');
-    }
-    final names = parts.last.split(',');
-    final routes = PrivateRoute.values
-        .where((r) => names.contains(r.name))
-        .toList();
-    if (routes.length != names.length) throw const FormatException('routes');
-    return PrivateRoutes._(parts[1], parts[2], List.unmodifiable(routes));
-  }
-
-  bool sameMailbox(PrivateRoutes other) => other._token == _token;
-  final _sockets = <SecureSocket>{};
+/// Transport-independent scheduling for sealed Messenger frames.
+abstract class PrivateRoutes {
+  List<PrivateRoute> get routes;
+  bool sameMailbox(PrivateRoutes other);
   bool _closed = false;
+  bool get closed => _closed;
   void close() {
     _closed = true;
-    for (final socket in _sockets.toList()) {
-      socket.destroy();
-    }
-    _sockets.clear();
   }
 
-  Future<Map> _rpc(
+  Future<Map> exchange(
     PrivateRoute route,
     String action,
     String data,
     bool Function() current,
-  ) async {
-    if (_closed || !current() || !routes.contains(route)) {
-      throw const SocketException('disabled');
-    }
-    bool pinned(X509Certificate cert) =>
-        sha256.convert(cert.der).toString() == _pin;
-    final socket = await SecureSocket.connect(
-      InternetAddress.loopbackIPv4,
-      18754,
-      context: SecurityContext(withTrustedRoots: false),
-      onBadCertificate: pinned,
-      timeout: const Duration(seconds: 3),
-    );
-    _sockets.add(socket);
-    try {
-      final cert = socket.peerCertificate;
-      if (cert == null || !pinned(cert) || _closed || !current()) {
-        throw const SocketException('route changed');
-      }
-      socket.writeln(jsonEncode([_token, route.name, action, data]));
-      final deadline = Timer(const Duration(seconds: 18), socket.destroy);
-      try {
-        final bytes = BytesBuilder();
-        await for (final chunk in socket) {
-          if (bytes.length + chunk.length > 65536) {
-            throw const FormatException('response limit');
-          }
-          bytes.add(chunk);
-          if (chunk.contains(10)) break;
-        }
-        final response = jsonDecode(utf8.decode(bytes.takeBytes()));
-        if (_closed ||
-            !current() ||
-            response is! Map ||
-            response['ok'] != true) {
-          throw const SocketException('unavailable');
-        }
-        return response;
-      } finally {
-        deadline.cancel();
-      }
-    } finally {
-      socket.destroy();
-      _sockets.remove(socket);
-    }
-  }
+  );
 
   final _clock = Stopwatch()..start();
   final _retry = <PrivateRoute, ({int failures, int due})>{};
@@ -144,7 +75,7 @@ class PrivateRoutes {
         continue;
       }
       try {
-        await _rpc(route, 'send', base64Encode(packet), current);
+        await exchange(route, 'send', base64Encode(packet), current);
         _retry.remove(route);
         return route; // Transport submission only. Never a delivery receipt.
       } on Exception {
@@ -168,7 +99,7 @@ class PrivateRoutes {
     bool Function() current,
     Future<bool> Function(Uint8List) receive,
   ) async {
-    final result = await _rpc(route, 'read', '', current);
+    final result = await exchange(route, 'read', '', current);
     final packets = result['packets'];
     if (packets is! List || packets.length > 8) {
       throw const FormatException('batch');
@@ -184,7 +115,7 @@ class PrivateRoutes {
       }
       final accepted = await receive(bytes);
       if (current() && !_closed) {
-        await _rpc(
+        await exchange(
           route,
           accepted ? 'consume' : 'defer',
           sha256.convert(bytes).toString(),
@@ -192,5 +123,111 @@ class PrivateRoutes {
         );
       }
     }
+  }
+}
+
+/// Only public addressing data and Signal ciphertext are exchanged with Android.
+class NativeNostr extends PrivateRoutes {
+  NativeNostr._(this._handle, this._peer);
+  final String _handle, _peer;
+  static const _channel = MethodChannel('messenger/nativeRoutes');
+  static final _key = RegExp(r'^[0-9a-f]{64}$');
+
+  @override
+  List<PrivateRoute> get routes => const [PrivateRoute.nostr];
+  @override
+  bool sameMailbox(PrivateRoutes other) =>
+      other is NativeNostr && other._peer == _peer;
+
+  static Future<String> publicKey(String slot) async {
+    final key = await _channel.invokeMethod<String>('public', {'slot': slot});
+    if (key == null || !_key.hasMatch(key)) throw const FormatException('key');
+    return key;
+  }
+
+  static Future<NativeNostr> open(
+    String slot,
+    String own,
+    String relay,
+    String peer,
+    bool authenticate,
+  ) async {
+    final url = Uri.tryParse(relay);
+    if (!_key.hasMatch(slot) ||
+        !_key.hasMatch(own) ||
+        !_key.hasMatch(peer) ||
+        peer == own ||
+        relay.length > 512 ||
+        url == null ||
+        url.scheme != 'wss' ||
+        url.host.isEmpty ||
+        url.userInfo.isNotEmpty ||
+        url.hasQuery ||
+        url.hasFragment) {
+      throw const FormatException('address');
+    }
+    final handle = await _channel.invokeMethod<String>('open', {
+      'slot': slot,
+      'own': own,
+      'relay': relay,
+      'peer': peer,
+      'auth': authenticate,
+    });
+    if (handle == null || handle.isEmpty) throw StateError('unavailable');
+    return NativeNostr._(handle, peer);
+  }
+
+  @override
+  void close() {
+    if (closed) return;
+    super.close();
+    unawaited(
+      _channel.invokeMethod<void>('close', {'handle': _handle}).catchError((
+        Object error,
+      ) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: StateError('native route close: ${error.runtimeType}'),
+          ),
+        );
+      }),
+    );
+  }
+
+  @override
+  Future<Map> exchange(
+    PrivateRoute route,
+    String action,
+    String data,
+    bool Function() current,
+  ) async {
+    if (closed || !current() || route != PrivateRoute.nostr) {
+      throw const FormatException('inactive');
+    }
+    final result = await _channel
+        .invokeMethod<Object>(action, {
+          'handle': _handle,
+          if (action == 'send') 'frame': base64Decode(data),
+          if (action == 'consume' || action == 'defer') 'digest': data,
+        })
+        .timeout(const Duration(seconds: 20));
+    if (closed || !current()) throw const FormatException('expired');
+    if (action == 'read' && result is List && result.length <= 8) {
+      final packets = <String>[];
+      for (final bytes in result) {
+        if (bytes is! Uint8List ||
+            bytes.isEmpty ||
+            bytes.length > 14000 ||
+            bytes.first != 1) {
+          throw const FormatException('frame');
+        }
+        packets.add(base64Encode(bytes));
+      }
+      return {'packets': packets};
+    }
+    if (result != true || action == 'read') {
+      throw const FormatException('failed');
+    }
+    return const {'ok': true};
   }
 }

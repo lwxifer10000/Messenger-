@@ -1,0 +1,123 @@
+package io.github.nahida4479.ripplo.bridge
+
+import java.net.URI
+import java.security.MessageDigest
+import java.time.Duration
+import java.util.Base64
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import rust.nostr.sdk.*
+
+/** Only sealed Messenger packets cross this boundary. Relay OK is not a receipt. */
+internal class NostrTransport(
+    private val keys: Keys,
+    peerHex: String,
+    private val relay: RelayUrl,
+    private val authenticate: Boolean,
+) {
+    // A full first page would otherwise permanently starve older gifts.
+    private var olderThrough: ULong? = null
+
+    fun close() {
+        signer.close()
+        peer.close()
+        author.close()
+        keys.close()
+    }
+
+    private val author = keys.publicKey()
+    private val peer = PublicKey.parse(peerHex)
+    private val signer = NostrSigner.keys(keys)
+
+    init {
+        require(peerHex.matches(Regex("[a-f0-9]{64}")) && author != peer)
+    }
+
+    companion object {
+        const val MAX_BYTES = 14000
+        private const val WEEK = 604800L
+
+        fun endpoint(raw: String): RelayUrl {
+            require(raw.length in 9..512)
+            val u = URI(raw)
+            require(u.scheme == "wss" && !u.host.isNullOrBlank() &&
+                u.userInfo == null && u.fragment == null && u.query == null &&
+                (u.port == -1 || u.port in 1..65535))
+            return RelayUrl.parse(raw)
+        }
+
+        fun digest(bytes: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+
+    private suspend fun <T> connected(action: suspend (Client) -> T): T = withTimeout(16000L) {
+        val client = Client(if (authenticate) signer else null)
+        try {
+            client.automaticAuthentication(authenticate)
+            client.addRelay(relay)
+            check(client.tryConnect(Duration.ofSeconds(5)).success.isNotEmpty())
+            action(client)
+        } finally {
+            withContext(NonCancellable) {
+                try { client.shutdown() } finally { client.close() }
+            }
+        }
+    }
+
+    suspend fun send(frame: ByteArray) {
+        require(frame.size in 1..MAX_BYTES && frame.first() == 1.toByte())
+        val content = "MR1." + Base64.getEncoder().encodeToString(frame)
+        val rumor = EventBuilder.privateMsgRumor(peer, content).build(author)
+        val expires = Timestamp.fromSecs((System.currentTimeMillis() / 1000 + WEEK).toULong())
+        val wrapped = giftWrap(signer, peer, rumor, listOf(Tag.expiration(expires)))
+        connected { check(it.sendEvent(wrapped).success.isNotEmpty()) }
+    }
+
+    // Only the authenticated seal author can select the mailbox. Never infer
+    // identity from a public p tag, an outer author or a claimed rumor author.
+    private suspend fun open(event: Event): ByteArray? {
+        if (!event.verify() || event.isExpired() || event.kind().asU16() != 1059.toUShort()) return null
+        val gift = UnwrappedGift.fromGiftWrap(signer, event)
+        if (gift.sender() != peer) return null
+        val rumor = gift.rumor()
+        if (rumor.author() != peer || rumor.kind().asU16() != 14.toUShort()) return null
+        if (rumor.tags().toVec().none { it.asVec() == listOf("p", author.toHex()) }) return null
+        val now = System.currentTimeMillis() / 1000
+        if (rumor.createdAt().asSecs() !in (now - WEEK).toULong()..(now + 300).toULong()) return null
+        val text = rumor.content()
+        if (!text.startsWith("MR1.") || text.length > 18672) return null
+        return Base64.getDecoder().decode(text.substring(4)).takeIf {
+            it.size in 1..MAX_BYTES && it.first() == 1.toByte()
+        }
+    }
+
+    suspend fun read(skip: (String) -> Boolean): List<ByteArray> = connected { client ->
+        val filter = Filter().kind(Kind(1059u)).pubkey(author).limit(128uL)
+        val page = olderThrough?.let { filter.until(Timestamp.fromSecs(it)) } ?: filter
+        val events = client.fetchEvents(page, Duration.ofSeconds(5)).toVec().take(128)
+        val batch = linkedMapOf<String, ByteArray>()
+        for (event in events) {
+            val packet = try {
+                open(event)
+            } catch (_: NostrSdkException) {
+                // A foreign seal must not block other messages on a shared relay.
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            } ?: continue
+            val hash = digest(packet)
+            if (!skip(hash)) batch[hash] = packet
+            if (batch.size == 8) break
+        }
+        // Revisit this page until Messenger has persisted or deferred each frame.
+        // Overlap the last second to avoid dropping ties at a page boundary.
+        if (batch.size < 8) {
+            val oldest = events.minOfOrNull { it.createdAt().asSecs() }
+            olderThrough = if (events.size == 128 && oldest != null && oldest > 0uL) {
+                if (oldest == olderThrough) oldest - 1uL else oldest
+            } else null
+        }
+        batch.values.toList()
+    }
+}

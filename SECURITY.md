@@ -63,6 +63,6 @@ Verifică separat profilul SimpleX alternativ și profilul Messenger. Nu atribui
 
 Previzualizările nu lansează aplicații externe. Video folosește MediaDataSource în memorie. Pentru PDF se elimină numele fișierului privat înainte de a scrie datele în descriptorul folosit de PdfRenderer. Decodoarele platformei și memoria grafică procesează date clare. Curățarea bufferelor controlate de aplicație nu garantează eliminarea tuturor copiilor. Importul nu șterge originalul. Consultă [limitele profilului alternativ](docs/ULTRA_VAULT.md) și modelul de amenințări înainte de activarea alertelor sau apelurilor directe.
 
-### Conector local experimental
+### Nostr experimental
 
-[Modulul de laborator](docs/ULTRA_PRIVATE_ROUTES.md) folosește rust-nostr prin nostr-sdk 0.44.2 (MIT) în procesul Python separat. Nu distribuie s05, libsession sau Briar. Aceste programe trebuie verificate independent înaintea instalării. Codul de asociere și secretele externe nu trebuie incluse în rapoarte, capturi, loguri sau Git. Folosește numai conturi de test. Validarea pe Android și auditul independent rămân necesare.
+[Transportul nativ](docs/ULTRA_PRIVATE_ROUTES.md) folosește rust-nostr 0.44.8 (MIT) și JNA 5.17.0. Verificarea APK-ului candidat controlează amprentele bibliotecilor ARM64. Secretele de transport sunt protejate local prin Android Keystore. Nu furniza chei private sau credențiale de releu. Validarea pe telefon și auditul independent rămân necesare.

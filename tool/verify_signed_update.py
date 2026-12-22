@@ -16,7 +16,7 @@ from release_inventory import digest
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "org.meshchat.messenger"
-LIBS = {"libapp.so", "libflutter.so", "libsimplex.so", "libtor.so", "libgojni.so", "libsignal_jni.so",
+LIBS = {"libnostr_sdk_ffi.so", "libjnidispatch.so", "libapp.so", "libflutter.so", "libsimplex.so", "libtor.so", "libgojni.so", "libsignal_jni.so",
         "liblkjingle_peerconnection_so.so"}
 
 
@@ -110,6 +110,12 @@ def verify(previous, candidate):
         with z.open("lib/arm64-v8a/libgojni.so") as f:
             require(digest(f) == "f71ffd6231fa31e9a344e94c409e5776cb8a82087f438d4ee61bee5b2307cb83",
                     "Unexpected IPtProxy library")
+        for lib, expected in {
+            "libnostr_sdk_ffi.so": "55818cf6fedb9af58015cddd25228f799cebcee43282dbc68140157d025277e5",
+            "libjnidispatch.so": "abc26e994517bcaa3309acdb0a27373864086c7569c89d3087b8626fada9ef06",
+        }.items():
+            with z.open("lib/arm64-v8a/" + lib) as f:
+                require(digest(f) == expected, f"Unexpected {lib}")
     check_apk(candidate)
     print(f"{APP} {version}+{build} upgrades {old_build}")
     print(f"Signer SHA-256 {signer}")

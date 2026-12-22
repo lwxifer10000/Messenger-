@@ -52,10 +52,10 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
-            keepDebugSymbols += ["**/libtor.so", "**/libgojni.so"]
+            keepDebugSymbols += ["**/libtor.so", "**/libgojni.so", "**/libnostr_sdk_ffi.so", "**/libjnidispatch.so"]
             // Exclude other ABIs from transitive AARs before merging and
             // stripping. The Messenger release includes only arm64-v8a.
-            excludes += ['**/armeabi-v7a/*.so', '**/x86/*.so', '**/x86_64/*.so']
+            excludes += ['**/mips/*.so', '**/mips64/*.so', '**/armeabi/*.so', '**/armeabi-v7a/*.so', '**/x86/*.so', '**/x86_64/*.so']
             excludes += ['**/libsignal_jni*.dylib', '**/signal_jni*.dll', '**/libsignal_jni_testing.so', '*.dylib', '*.dll', 'libsignal_jni*.dylib', 'signal_jni*.dll']
         }
     }
@@ -104,6 +104,8 @@ flutter {
 }
 
 dependencies {
+    implementation "org.rust-nostr:nostr-sdk:0.44.8"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1"
     implementation files("tor-generated/iptproxy.jar")
     implementation "androidx.localbroadcastmanager:localbroadcastmanager:1.1.0"
     constraints {

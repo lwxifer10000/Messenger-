@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/routing/private_routes.dart';
+import 'laboratory_routes.dart';
 import '../../test/simplex_test.dart' show Mailbox, phone;
 import '../../test/internet_routes_test.dart' show StableMesh;
 import '../../test/core_msgs_test.dart' hide main;
@@ -45,8 +46,8 @@ void main() {
             .first;
         String code(String token, String routes) =>
             'mr1/$pin/${token * 64}/$routes';
-        final p = PrivateRoutes.parse(code('a', 'session,briar,nostr'));
-        final q = PrivateRoutes.parse(code('b', 'session,briar,nostr'));
+        final p = LaboratoryRoutes.parse(code('a', 'session,briar,nostr'));
+        final q = LaboratoryRoutes.parse(code('b', 'session,briar,nostr'));
         addTearDown(p.close);
         addTearDown(q.close);
         for (final route in PrivateRoute.values) {
@@ -62,12 +63,12 @@ void main() {
           }
           expect(count, 1);
         }
-        final wrong = PrivateRoutes.parse(
+        final wrong = LaboratoryRoutes.parse(
           code('a', 'session').replaceFirst(pin, '0' * 64),
         );
         expect(await wrong.submit(Uint8List(1), () => true), isNull);
         wrong.close();
-        final stalled = PrivateRoutes.parse(code('c', 'session,briar'));
+        final stalled = LaboratoryRoutes.parse(code('c', 'session,briar'));
         final waiting = Future.wait([
           for (final route in stalled.routes)
             stalled.submit(Uint8List(1), () => true, reply: route),
@@ -101,18 +102,27 @@ void main() {
         x.reject = y.reject = true;
         a.state.contact(b.id)!.verification = 'none';
         expect(
-          () => a.core.mobile.setPrivateRoutes(b.id, code('a', 'nostr')),
+          () => a.core.mobile.setPrivateRoutes(
+            b.id,
+            LaboratoryRoutes.parse(code('a', 'nostr')),
+          ),
           throwsStateError,
         );
         a.state.contact(b.id)!.verification = 'manual';
         b.state.contact(a.id)!.verification = 'manual';
-        a.core.mobile.setPrivateRoutes(b.id, code('a', 'session,briar,nostr'));
+        a.core.mobile.setPrivateRoutes(
+          b.id,
+          LaboratoryRoutes.parse(code('a', 'session,briar,nostr')),
+        );
         final m = await a.core.sendText(b.id, 'transport test');
         await waitFor(() => m.waiting);
         expect(m.delivered, 0);
         expect(m.privateSubmitted, isTrue);
         expect(m.awaitingRelay, isTrue);
-        b.core.mobile.setPrivateRoutes(a.id, code('b', 'nostr'));
+        b.core.mobile.setPrivateRoutes(
+          a.id,
+          LaboratoryRoutes.parse(code('b', 'nostr')),
+        );
         await waitFor(
           () => b.state.msgs(a.id)?.any((v) => v.text == 'transport test'),
           35000,
@@ -128,7 +138,10 @@ void main() {
         await b.core.changeSecurityProfile(SecurityProfile.maximum);
         expect(b.core.mobile.privateRoutes(a.id), isNull);
         expect(
-          () => b.core.mobile.setPrivateRoutes(a.id, code('b', 'nostr')),
+          () => b.core.mobile.setPrivateRoutes(
+            a.id,
+            LaboratoryRoutes.parse(code('b', 'nostr')),
+          ),
           throwsStateError,
         );
       },

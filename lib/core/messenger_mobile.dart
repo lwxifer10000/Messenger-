@@ -40,10 +40,46 @@ class MobileFallback {
     }
   }
 
-  void setPrivateRoutes(String id, String? code) {
-    if (code != null) {
+  String _nostrSlot(String id) {
+    if (!_eligiblePrivate(id)) throw StateError('unavailable');
+    final peer = _core.contactOf(id)!;
+    return c.sha256
+        .convert(utf8(jsonEncode(['nostr-v1', _core.me.id, id, peer.ik])))
+        .toString();
+  }
+
+  Future<String> nostrPublicKey(String id) async {
+    final slot = _nostrSlot(id);
+    final key = await NativeNostr.publicKey(slot);
+    if (_nostrSlot(id) != slot) throw StateError('changed');
+    return key;
+  }
+
+  Future<void> connectNostr(
+    String id,
+    String own,
+    String relay,
+    String peer,
+    bool auth,
+    bool Function() visible,
+  ) async {
+    final slot = _nostrSlot(id);
+    final epoch = _epoch;
+    final link = await NativeNostr.open(slot, own, relay, peer, auth);
+    try {
+      if (!visible() || epoch != _epoch || _nostrSlot(id) != slot) {
+        throw StateError('changed');
+      }
+      setPrivateRoutes(id, link);
+    } catch (_) {
+      link.close();
+      rethrow;
+    }
+  }
+
+  void setPrivateRoutes(String id, PrivateRoutes? link) {
+    if (link != null) {
       if (!_eligiblePrivate(id)) throw StateError('unavailable');
-      final link = PrivateRoutes.parse(code);
       if (_private.entries.any(
         (e) => e.key != id && link.sameMailbox(e.value.link),
       )) {

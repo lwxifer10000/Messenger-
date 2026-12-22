@@ -148,6 +148,5 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 
 ## După 0.66.114 · rutarea experimentală
 
-- [Ghidul conectorului local](docs/ULTRA_PRIVATE_ROUTES.md) descrie configurarea per contact, autorizarea, ordinea de reîncercare, efectele asupra confidențialității și procedura de test.
-- Implementare Dart în motorul de livrare existent, conector opțional separat pentru s05, Briar Headless și rust-nostr. Teste cu releu Nostr local, adaptoare Session și Briar simulate și două instanțe Core. Nu se modifică versiunea sau distribuția.
-- Urmează validarea separată a clienților reali cu identități și infrastructură de laborator autorizate, tratarea backlogurilor mari și o integrare autonomă pe Android. Maximum Privacy rămâne blocat pentru aceste transporturi.
+- [Nostr Android](docs/ULTRA_PRIVATE_ROUTES.md) în motorul de livrare. Teste Flutter, Kotlin și releu SDK local. Rămân de validat două telefoane, Keystore, WSS și recuperarea unui istoric lung.
+- Session și Briar nu sunt încă implementate nativ. Conectorul a fost eliminat din aplicație. Fără publicare sau schimbare de versiune.
