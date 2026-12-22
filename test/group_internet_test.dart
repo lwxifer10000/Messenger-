@@ -1,3 +1,12 @@
+import 'dart:typed_data' show Int16List;
+import 'dart:io';
+import 'dart:math' show pi, sin;
+import 'package:ripplo/core/call_audio_engine.dart';
+import 'call_audio_test.dart' show loadSystemOpus;
+import 'dart:async' show Completer;
+import 'dart:convert';
+import 'package:ripplo/simplex/native.dart';
+import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 import 'package:image/image.dart' as img;
 import 'support/fixtures.dart' show fixturePng;
 import 'package:flutter/services.dart';
@@ -10,7 +19,63 @@ import 'package:ripplo/simplex/rtc.dart';
 import 'core_msgs_test.dart' hide main;
 import 'group_calls_test.dart' show GroupTestAudio;
 import 'internet_routes_test.dart' show StableMesh;
-import 'simplex_test.dart' show Mailbox;
+import 'simplex_test.dart' show Mailbox, LocalEngine;
+
+// Use a short independent Opus batch for each synthetic voice marker.
+// Check the actual encoded bytes and decoded energy at every receiver.
+class _LabAudio extends GroupTestAudio {
+  final codecs = loadSystemOpus()!;
+  static final markers = <String, int>{};
+  @override
+  void say(int value) {
+    final enc = codecs.encoder();
+    try {
+      final frames = List.generate(
+        3,
+        (i) => enc.encode(
+          Int16List.fromList(
+            List.generate(
+              callFrame,
+              (j) =>
+                  (11000 *
+                          sin(
+                            2 *
+                                pi *
+                                (250 + value * 100) *
+                                (i * callFrame + j) /
+                                callRate,
+                          ))
+                      .round(),
+            ),
+          ),
+        ),
+      );
+      markers[frames.map(base64Encode).join('.')] = value;
+      capture(frames);
+    } finally {
+      enc.destroy();
+    }
+  }
+
+  @override
+  void play(List<Uint8List> frames) {
+    final dec = codecs.decoder();
+    try {
+      final value = markers[frames.map(base64Encode).join('.')]!;
+      int samples = 0, peak = 0;
+      for (final packet in frames) {
+        final pcm = dec.decode(packet);
+        samples += pcm.length;
+        for (final v in pcm) {
+          if (v.abs() > peak) peak = v.abs();
+        }
+      }
+      if (samples == 3 * callFrame && peak > 1000) played.add(value);
+    } finally {
+      dec.destroy();
+    }
+  }
+}
 
 class _Mail extends Mailbox {
   static final invites = <_Mail>[];
@@ -61,6 +126,44 @@ class _Mail extends Mailbox {
 class _Rtc implements RtcLink {
   _Rtc(this.owner);
   final int owner;
+  static Process? worker;
+  static final descriptions = <String, _Rtc>{};
+  final description = Completer<String>();
+  int token = -1;
+  static Future<void> startLab() async {
+    descriptions.clear();
+    final process = worker = await Process.start('node', [
+      'tool/simplex/group_rtc.cjs',
+    ]);
+    process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen((line) {
+          final m = jsonDecode(line);
+          final link = links[m['id'] as int];
+          if (link.closed) return;
+          switch (m['kind']) {
+            case 'description':
+              descriptions[m['value']] = link;
+              link.description.complete(m['value']);
+            case 'open':
+              link.connection(m['value']);
+            case 'packet':
+              link.receive(base64Decode(m['value']));
+            case 'error':
+              fail('Local WebRTC worker failed');
+          }
+        });
+    addTearDown(() async {
+      await process.stdin.close();
+      expect(await process.exitCode, 0);
+      worker = null;
+    });
+  }
+
+  void command(String op, [String? data]) =>
+      worker!.stdin.writeln(jsonEncode({'id': token, 'op': op, 'data': data}));
+
   static final links = <_Rtc>[];
   late void Function(Uint8List) receive;
   late void Function(bool) connection;
@@ -75,6 +178,16 @@ class _Rtc implements RtcLink {
   ) async {
     receive = packet;
     connection = state;
+    if (worker != null) {
+      token = links.length;
+      links.add(this);
+      if (offer != null) {
+        other = descriptions[offer]!;
+        other!.other = this;
+      }
+      command('start', offer);
+      return description.future;
+    }
     if (offer != null) {
       other = links[int.parse(offer.split('a=index:').last.trim())];
       other!.other = this;
@@ -87,6 +200,10 @@ class _Rtc implements RtcLink {
   @override
   Future<void> answer(String sdp) async {
     if (!closed && !other!.closed) {
+      if (worker != null) {
+        command('answer', sdp);
+        return;
+      }
       connection(true);
       other!.connection(true);
     }
@@ -95,12 +212,19 @@ class _Rtc implements RtcLink {
   @override
   Future<bool> send(Uint8List frame) async {
     if (closed || other!.closed) return false;
-    if (!stall) other!.receive(frame);
+    if (!stall) {
+      if (worker != null) {
+        command('send', base64Encode(frame));
+      } else {
+        other!.receive(frame);
+      }
+    }
     return true;
   }
 
   @override
   Future<void> close() async {
+    if (worker != null && !closed) command('close');
     closed = true;
   }
 }
@@ -160,9 +284,31 @@ void main() {
     test(
       'SimpleX group video=$video, late fourth peer and repair without unmuting',
       () async {
+        final env = Platform.environment;
+        final native = env['TEST_GROUP_SMP'] == '1';
+        final dir = await Directory.systemTemp.createTemp('group-smp-');
+        addTearDown(() => dir.delete(recursive: true));
+        Future<SimplexChat> client(int n) async {
+          if (!native) return _Mail();
+          final smp = File(env['TEST_SMP_FILE']!).readAsStringSync().trim();
+          if (!RegExp(r'^smp://[^@]+@127\.0\.0\.1:[0-9]+$').hasMatch(smp)) {
+            fail('Private loopback only');
+          }
+          return LocalEngine(
+            await NativeSimplex.open(
+              '${dir.path}/peer$n',
+              hex(random(32)),
+              library: env['TEST_SIMPLEX_LIB']!,
+            ),
+            smp,
+          );
+        }
+
         nodes.clear();
         _Mail.invites.clear();
         _Rtc.links.clear();
+        final realRtc = env['TEST_GROUP_WEBRTC'] == '1';
+        if (realRtc) await _Rtc.startLab();
         final users = <User>[], voices = <GroupTestAudio>[];
         final messenger =
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -179,7 +325,9 @@ void main() {
         );
         for (int i = 0; i < 4; i++) {
           final index = i;
-          final m = StableMesh(), mail = _Mail(), voice = GroupTestAudio();
+          final m = StableMesh(),
+              mail = await client(index),
+              voice = realRtc ? _LabAudio() : GroupTestAudio();
           voices.add(voice);
           final core = Core(
             mesh: m,
@@ -218,7 +366,7 @@ void main() {
         bool paired() => users.every(
           (u) => users.every((v) => v == u || u.core.rtc.available(v.id)),
         );
-        await waitFor(paired, 18000);
+        await waitFor(paired, native ? 45000 : 18000);
         for (final u in users) {
           u.mesh.offline = true;
           u.state.neighbors.clear();
@@ -261,6 +409,10 @@ void main() {
           ),
           25000,
         );
+        if (realRtc) {
+          expect(_Rtc.descriptions.length, greaterThanOrEqualTo(12));
+          expect(voices.every((v) => v is _LabAudio), true);
+        }
         voices.last.say(4);
         await waitFor(() => voices.take(3).every((v) => v.played.contains(4)));
         if (video) {
