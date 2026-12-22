@@ -32,3 +32,9 @@ Folosește Flutter 3.50.1, JDK 21, fusul orar Europe/Warsaw pentru imaginile de 
 ### Jurnalul SimpleX și confirmările
 
 U-D04–U-D07 sunt documentate în [auditul livrării](MESSAGE_DELIVERY_AUDIT.md). Testele acoperă recuperarea după eroarea primei scrieri și cererea autentificată de retransmitere după eșec persistent. Au trecut verificările locale, inclusiv testul nativ pe SMP local cu injecție de erori la ambele capete. Urmează testarea pe dispozitive a stocării reale, a restricțiilor de fundal și a revenirii după repornire.
+
+### Punct de reluare · ultra/receipt-recovery
+
+[CI Flutter](https://github.com/lwxifer10000/Messenger-/actions/runs/50936343447) a trecut pe 3ddfe9f cu analiza, 1.244 teste Flutter, 23 teste separate de stres și 9 teste Python. [CI Android](https://github.com/lwxifer10000/Messenger-/actions/runs/50936343539) a compilat varianta fullRelease ARM64 fără semnare și a trecut testele JVM. d6681ac adaugă exclusiv proba diferențială locală și documentație. Testul a eșuat pe v0.66.109 și a trecut de patru ori pe implementarea nouă. Nu există modificări de producție după compilarea 3ddfe9f.
+
+Versiunea distribuită rămâne 0.66.109. Probe necesare pe dispozitive în docs/ULTRA_DEVICE_MATRIX.md, în special HW02, HW03, HW05 și HW06. Pentru incidente noi se compară rapoartele voluntare de pe ambele telefoane, inclusiv wakeErrors, storageErrors, pendingInbox și pendingReceipts. Un contor nu dovedește singur cauza unei probleme.
