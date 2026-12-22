@@ -1,16 +1,26 @@
-# Messenger 0.66.113
+# Messenger 0.66.114
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.113 · Note și verificări](VERSIUNE-0.66.113.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.114 · Note și verificări](VERSIUNE-0.66.114.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.113 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.113) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.114 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.114) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.113 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.113/Messenger-v0.66.113-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.113.md)
+[APK public 0.66.114 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.114/Messenger-v0.66.114-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.114.md)
+
+## Ce se schimbă în 0.66.114
+
+- Secure Vault permite importul și previzualizarea de fotografii, videoclipuri și documente de până la 20 MiB. Conversațiile existente se pot ascunde și reafișa. Burner Rooms acceptă și grupuri.
+- Decoy PIN oferă un profil SimpleX separat cu grupuri, notificări opționale și apeluri audio și video individuale sau în grupuri de 2–4 membri. Apelurile au reconectare și Imagine în imagine. Pentru a transmite video cu ecranul blocat activează explicit opțiunea în apel.
+- Maximum Privacy adaugă rute Onion pentru text și suport experimental pentru punți obfs4, WebTunnel și Snowflake. Consultă [ghidul Tor](https://github.com/lwxifer10000/Messenger-/blob/v0.66.114/docs/ULTRA_TOR.md) înainte de activare.
+
+**Versiune de test.** Profilul alternativ folosește criptarea SimpleX. Apelurile directe pot dezvălui adresa IP inclusiv membrilor grupului care nu răspund. Android poate suspenda activitatea în fundal. Apelurile pe dispozitive fizice și conectivitatea Tor reală necesită validare. Nu folosi această versiune pentru conversații sensibile.
+
+[Profilul alternativ, apelurile și limitele seifului](docs/ULTRA_VAULT.md)
 
 ## Ce se schimbă în 0.66.113
 

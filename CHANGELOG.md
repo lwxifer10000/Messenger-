@@ -1,5 +1,13 @@
 # Istoric Messenger
 
+## 0.66.114 · Android ARM64 · 6714
+
+- Secure Vault permite importul și previzualizarea de fotografii, videoclipuri și documente de până la 20 MiB. Conversațiile existente se pot ascunde și reafișa. Burner Rooms acceptă și grupuri.
+- Decoy PIN oferă un profil SimpleX separat cu grupuri, notificări opționale și apeluri audio și video individuale sau în grupuri de 2–4 membri. Apelurile au reconectare și Imagine în imagine. Pentru a transmite video cu ecranul blocat activează explicit opțiunea în apel.
+- Maximum Privacy adaugă rute Onion pentru text și suport experimental pentru punți obfs4, WebTunnel și Snowflake. Consultă [ghidul Tor](https://github.com/lwxifer10000/Messenger-/blob/v0.66.114/docs/ULTRA_TOR.md) înainte de activare.
+
+**Versiune de test.** Profilul alternativ folosește criptarea SimpleX. Apelurile directe pot dezvălui adresa IP inclusiv membrilor grupului care nu răspund. Android poate suspenda activitatea în fundal. Apelurile pe dispozitive fizice și conectivitatea Tor reală necesită validare. Nu folosi această versiune pentru conversații sensibile.
+
 ## 0.66.113 · Android ARM64 · 6713
 
 - **Tor nativ pe Android ARM64**, fără aplicație Tor separată. Din scutul conversației sau din Setări → Confidențialitate, selectează Maximum Privacy, activează SimpleX prin Tor și aplică profilul tuturor conversațiilor. SimpleX necesită activare separată și o rută asociată.
