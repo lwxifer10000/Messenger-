@@ -72,3 +72,22 @@ Adăugarea și eliminarea membrilor, interdicțiile și readmiterea folosesc ace
 ### Transfer și restaurare
 
 Implementare experimentală în core/authority.dart, integrată în profilul grupului și în recuperarea după import. Verificarea următoare necesită dispozitive Android și GrapheneOS, o copie SAF criptată pe alt telefon, întreruperi între confirmări și teste cu participanți de versiuni diferite. [Condiții și limite](docs/ULTRA_GROUP_ROLES.md).
+
+## Monitor de securitate și profiluri după 0.66.111
+
+Implementare locală pe baza d11fbc4. Deschide scutul din antetul unui chat direct sau al unui grup. Selectarea unui profil afișează efectele înainte de aplicare. Confirmarea schimbă politica tuturor conversațiilor pe acest dispozitiv. Același selector există în Setări → Confidențialitate.
+
+- **Performance** încearcă o legătură directă cunoscută pentru text eligibil înainte de SMP. Nu pornește o a doua trimitere când există deja una în curs la releu. Păstrează ID-ul și cerința de confirmare a destinatarului.
+- **Balanced** este valoarea implicită. Păstrează preferința pentru SMP la contactele asociate și rutele alternative autorizate.
+- **Maximum Privacy** permite mesaje directe locale către contacte cunoscute. Fără o rută locală permisă, mesajul așteaptă. Nu există în acest build un transport Tor verificat. Sunt suspendate SimpleX, XFTP, apelurile, rutarea indirectă a mesajelor și actualizarea automată. Vizibilitatea, previzualizările automate și confirmările de citire sunt oprite, iar alertele sunt private. La ieșire, aceste patru preferințe rămân restrictive. Rutele autorizate anterior pot expedia coada. Modul nu este un firewall pentru telefon, pentru un radio extern sau pentru acțiunile manuale.
+- Schimbarea profilului este refuzată în timpul apelurilor, transferurilor și operațiilor de livrare ocupate. În cazul unei tranziții stricte incomplete, verifică alerta roșie și reaplică profilul. Se păstrează asocierea SimpleX și identitatea Signal.
+
+### Verificare reproductibilă
+
+Rulează `flutter analyze --no-pub`, `flutter test --no-pub test/security_profiles_test.dart test/session_key_badge_test.dart test/i18n_test.dart` și suita completă. Testele de profil folosesc două instanțe Core și transporturi simulate. Verifică persistența, refuzul în apel, întreruperea descoperirii, conflictul de identitate, ordinea rutelor, expedierea locală și reluarea cozii. Testele de interfață acoperă teme, terminal îngust, grupuri cu 19 interlocutori, modificări ale componenței, rezultate întârziate și previzualizarea fără aplicare.
+
+Laborator separat cu releu SMP local, bibliotecă nativă Linux și WebRTC, cu media sintetică. Cele trei teste din test/group_internet_test.dart au trecut cu TEST_GROUP_SMP=1 și TEST_GROUP_WEBRTC=1. Rămân de verificat pe Android și GrapheneOS persistența după oprirea procesului, traficul efectiv la comutare, Bluetooth, stația LoRa, notificările pe ecranul blocat și comportamentul în Doze.
+
+Test suplimentar în test/security_profile_native_test.dart, cu TEST_SIMPLEX_LIB și TEST_SMP_FILE configurate exclusiv pentru laboratorul local. Două instanțe Core, două baze SimpleX temporare și un releu SMP pe loopback. Maximum Privacy a oprit clientul. Nicio recepție în intervalul de observație de 1,5 s. După aplicarea Balanced, un mesaj și un răspuns au fost confirmate, fiecare cu o singură intrare la destinație. Schimbarea rețelei, Android și stratul Signal din acest test sunt simulate. Nu reprezintă un audit al traficului pe telefon.
+
+Validarea locală pentru b4bb3bd și 7ed3b2e a trecut cu 1.298 de teste Flutter în 3 min 19 s, analiză fără constatări și 13 fișiere Dart verificate la formatare. Testul nativ condiționat de mediul SMP a rulat separat. Nu s-a compilat un APK în această etapă.
