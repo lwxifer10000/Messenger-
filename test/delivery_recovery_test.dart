@@ -16,6 +16,7 @@ class _Storage extends MemoryRawStore {
   final failures = <String>[];
   bool block = false;
   bool blockReceipts = false;
+  int journalFailuresLeft = 0;
   @override
   Future<void> put(
     String store,
@@ -23,6 +24,11 @@ class _Storage extends MemoryRawStore {
     Uint8List value, {
     String? idx,
   }) async {
+    if (journalFailuresLeft > 0 && store == 'kv' && key.contains('/inbox/')) {
+      journalFailuresLeft--;
+      failures.add(key);
+      throw StateError('journal unavailable');
+    }
     if ((store == 'messages' && block) ||
         (blockReceipts && store == 'kv' && key.startsWith('smpReceipts/'))) {
       failures.add(key);
@@ -262,6 +268,69 @@ void main() {
       expect(b.state.msgs(a.id)!.where((e) => e.text == m.text), hasLength(1));
     },
   );
+  test('a transient first inbox write failure keeps the opened text', () async {
+    await setup();
+    a.core.timing['smpReceiptCheck'] = 60000;
+    disk.journalFailuresLeft = 1;
+    final m = await a.core.sendText(b.id, 'first write');
+    final key = 'smpFallback/${b.id}/${a.id}/inbox/${m.id}';
+    await waitFor(() => disk.failures.contains(key));
+    await waitFor(() => m.status == 'delivered', 3500);
+    expect(y.frames, hasLength(1));
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isTrue);
+    expect(await b.core.db.get('kv', key), isNull);
+    expect(alerts.where((e) => e.body == m.text), hasLength(1));
+  });
+
+  test('persistent journal failure never confirms an unsaved text', () async {
+    await setup();
+    a.core.timing['smpReceiptCheck'] = 60000;
+    disk.journalFailuresLeft = 100;
+    final m = await a.core.sendText(b.id, 'no space');
+    await waitFor(() => disk.failures.isNotEmpty);
+    await b.core.queue;
+    expect(disk.failures, hasLength(2));
+    expect(m.status, isNot('delivered'));
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isFalse);
+    expect(x.frames, isEmpty);
+    expect(alerts, isEmpty);
+    disk.journalFailuresLeft = 0;
+    final next = await a.core.sendText(b.id, 'space available');
+    await waitFor(() => next.status == 'delivered');
+    expect(m.status, isNot('delivered'));
+  });
+
+  test('peer repairs missing journal after storage becomes writable', () async {
+    await setup();
+    disk.journalFailuresLeft = 100;
+    final m = await a.core.sendText(b.id, 'retry with same id');
+    await waitFor(() => disk.failures.length >= 2);
+    expect(m.status, isNot('delivered'));
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isFalse);
+    disk.journalFailuresLeft = 0;
+    await waitFor(() => m.status == 'delivered', 9000);
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isTrue);
+    expect(b.state.msgs(a.id)!.where((e) => e.text == m.text), hasLength(1));
+    expect(alerts.where((e) => e.body == m.text), hasLength(1));
+    expect(await a.core.db.pendingMessages(), isEmpty);
+  });
+
+  test('durable journal prevents redundant peer repair while saving', () async {
+    await setup();
+    disk.block = true;
+    final m = await a.core.sendText(b.id, 'journal exists');
+    await waitFor(() => y.frames.length >= 3, 5500);
+    await b.core.queue;
+    final key = 'smpFallback/${b.id}/${a.id}/inbox/${m.id}';
+    expect(await b.core.db.get('kv', key), isNotNull);
+    expect(x.frames, isEmpty);
+    expect(m.status, isNot('delivered'));
+    disk.block = false;
+    await waitFor(() => m.status == 'delivered', 6500);
+    expect(alerts.where((e) => e.body == m.text), hasLength(1));
+    expect(b.state.msgs(a.id)!.where((e) => e.text == m.text), hasLength(1));
+  });
+
   test(
     'failed receipt persistence keeps the inbox job until storage returns',
     () async {

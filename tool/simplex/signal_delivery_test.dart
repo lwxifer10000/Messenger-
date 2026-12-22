@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/mesh/mesh_packet.dart';
 import 'package:ripplo/simplex/native.dart';
 import 'package:ripplo/util/byte_encoding.dart' show hex, unhex, random;
@@ -14,6 +15,26 @@ import 'package:ripplo/util/byte_encoding.dart' show hex, unhex, random;
 import '../../test/core_msgs_test.dart' hide main;
 import '../../test/internet_routes_test.dart' show StableMesh;
 import '../../test/simplex_test.dart' show LocalEngine, phone, path;
+
+// Fail the first journal write on each receiver after local-to-SMP handover.
+// No replay of the consumed packet should be necessary to finish delivery.
+class _JournalFault extends MemoryRawStore {
+  int failures = 0;
+
+  @override
+  Future<void> put(
+    String store,
+    String key,
+    Uint8List value, {
+    String? idx,
+  }) async {
+    if (failures == 0 && store == 'kv' && key.contains('/inbox/')) {
+      failures++;
+      throw StateError('transient journal failure');
+    }
+    await super.put(store, key, value, idx: idx);
+  }
+}
 
 class _Peer extends StableMesh {
   _Peer(this.child);
@@ -113,6 +134,7 @@ void main() {
     }
     final dir = await Directory.systemTemp.createTemp('signal-delivery');
     addTearDown(() => dir.delete(recursive: true));
+    final stores = <_JournalFault>[];
     Future<User> make(String name) async {
       final mesh = _Peer(
         await Process.start('java', [
@@ -132,7 +154,9 @@ void main() {
         ),
         address,
       );
-      return phone(name, engine, device: mesh);
+      final storage = _JournalFault();
+      stores.add(storage);
+      return phone(name, engine, device: mesh, storage: storage);
     }
 
     final a = await make('one'), b = await make('two');
@@ -225,6 +249,7 @@ void main() {
       v.core.markRead(u.id);
       await waitFor(() => msg['readByPeer'] == true);
     }
+    expect(stores.map((s) => s.failures), [1, 1]);
     for (final u in both) {
       expect(u.state.outbox, isEmpty);
       expect((u.mesh as _Peer).opens, greaterThanOrEqualTo(20));

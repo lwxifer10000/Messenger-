@@ -331,11 +331,12 @@ Future<User> phone(
   String name,
   SimplexChat client, {
   StableMesh? device,
+  MemoryRawStore? storage,
 }) async {
   final mesh = device ?? StableMesh();
   final core = Core(
     mesh: mesh,
-    raw: MemoryRawStore(),
+    raw: storage ?? MemoryRawStore(),
     timing: {
       ...timing,
       'smpPoll': 120,

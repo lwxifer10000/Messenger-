@@ -138,9 +138,12 @@ extension _Internet on _Base {
         } else if (challenge is String &&
             RegExp(r'^[0-9a-f]{32}$').hasMatch(challenge) &&
             enabled() &&
-            !mobile._pendingInbox.containsKey((id, mid)) &&
             !unsent.contains('$id.$mid') &&
-            !await db.hasMsg('$id.$mid')) {
+            // A scheduled retry can refer to a journal write that failed.
+            // Only a durable envelope or message can suppress a repair.
+            !await db.has('kv', mobile._inboxKey(id, mid)) &&
+            !await db.hasMsg('$id.$mid') &&
+            enabled()) {
           fire(
             mobile._post(
               id,
@@ -195,13 +198,27 @@ extension _Internet on _Base {
       // smpFallback/ is device-only and omitted by Android RestorePolicy.
       final mid = body['id'] as String;
       final key = mobile._inboxKey(id, mid);
+      if (unsent.contains(local)) return;
+      final identity = b64(r.ik);
+      bool stillAuthorized() =>
+          !session.closed &&
+          identical(contactOf(id), peer) &&
+          mobile._known(id) &&
+          peer?.ik == identity;
       try {
-        await db.put('kv', key, {'ik': b64(r.ik), 'data': b64(r.plaintext)});
-        if (session.closed ||
-            !mobile._known(id) ||
-            !identical(contactOf(id), peer)) {
-          return;
+        final row = {'ik': identity, 'data': b64(r.plaintext)};
+        try {
+          await db.put('kv', key, row);
+        } catch (error) {
+          // A read-back job cannot recover a row that was never written.
+          // Retry this idempotent write once while the authenticated envelope
+          // is still in scope, without opening the Signal packet a second time.
+          mobile._storageErrors++;
+          diagLog('simplex inbox write failed ${error.runtimeType}');
+          if (!stillAuthorized()) return;
+          await db.put('kv', key, row);
         }
+        if (!stillAuthorized()) return;
         accepted = await _commitInbox(id, r, body, chat, lane);
         await db.del('kv', key);
         mobile._pendingInbox.remove((id, mid));

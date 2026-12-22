@@ -56,3 +56,5 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 ### Recepție după 0.66.109 · 02, 05, 32, 34
 
 SIMULATED în test/delivery_recovery_test.dart. Semnal absent, citire de evenimente eșuată și eroare de flux în fundal cu trecere la verificarea periodică. Sunt verificate salvarea locală, o singură notificare, confirmarea și oprirea verificărilor la dezactivare. Restricțiile producătorilor și comportamentul pe dispozitive nu sunt validate.
+
+PARTIAL pentru 02, 05 și 32. U-D06 și U-D07 au trecut testele cu stocare simulată. Proba cu SMP local și libsignal verifică eroarea tranzitorie la fiecare capăt. Stocarea fizică Android și GrapheneOS rămâne neverificată.

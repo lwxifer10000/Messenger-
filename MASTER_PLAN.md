@@ -28,3 +28,7 @@ Folosește Flutter 3.50.1, JDK 21, fusul orar Europe/Warsaw pentru imaginile de 
 ## După 0.66.109 · recepția fără evenimente native
 
 În ramura ultra/receipt-recovery, două simulări au depășit limita de 4,5 secunde înainte de corecție. O a treia a produs o excepție asincronă la eroarea fluxului în fundal. După corecție, verificarea periodică a inboxului funcționează și fără ascultător. Eșecurile citirii evenimentelor au reîncercări separate și un contor local wakeErrors. Cele trei teste au trecut individual. Sunt necesare în continuare probe Android în Doze și pe telefoanele afectate.
+
+### Jurnalul SimpleX și confirmările
+
+U-D04–U-D07 sunt documentate în [auditul livrării](MESSAGE_DELIVERY_AUDIT.md). Testele acoperă recuperarea după eroarea primei scrieri și cererea autentificată de retransmitere după eșec persistent. Au trecut verificările locale, inclusiv testul nativ pe SMP local cu injecție de erori la ambele capete. Urmează testarea pe dispozitive a stocării reale, a restricțiilor de fundal și a revenirii după repornire.

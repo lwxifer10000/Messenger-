@@ -186,3 +186,22 @@ Fiecare linie reunește 20 repetări pentru expeditor, 20 pentru destinatar și 
 Pe runnerul Ubuntu, 22 de comparații vizuale au eșuat. Instalarea explicită a fontului Noto Mono a redus numărul la 10. Opt imagini Chats difereau cu 11–21 pixeli și două Meshtastic cu câte un pixel. Am fixat mediul CI la o imagine Debian 13 identificată prin digest, am înregistrat directorul exact al SDK-ului Flutter și am instalat utilitarele LLVM. Comparațiile stricte au trecut fără modificarea imaginilor de referință. Diferența exactă dintre bibliotecile de randare nu a fost izolată. GitHub a avertizat și asupra versiunii Node declarate de acțiunea checkout, executată efectiv cu Node 24.
 
 Pentru lansare rămân aplicabile [testele pe dispozitive](docs/ULTRA_DEVICE_MATRIX.md) și matricea Ultra. Sursele aplicației și dependențele din build-ul ARM64 464ed96 nu s-au schimbat pe parcursul ajustărilor CI.
+
+## După 0.66.109 · continuitatea recepției SimpleX
+
+Ramura ultra/receipt-recovery. Testele folosesc identități de laborator. Rezultatele de mai jos nu identifică modelul de telefon sau cauza unui incident din teren.
+
+| ID | Reproducere pe logica anterioară | Corecție și probă |
+|---|---|---|
+| U-D04 · P2 | Fără flux nativ, changed() întoarce false sau aruncă o excepție. În ambele cazuri expira așteptarea de 4,5 s cu revizuirea completă setată la 60 s | MobileFallback.sync verifică inboxul și independent de evenimente. _drainActivity limitează reîncercările eșuate cu întârzieri de 1–32 s plus maximum 25% variație. Ambele scenarii SIMULATED au confirmat salvarea și o singură notificare |
+| U-D05 · P1 | Eroarea fluxului de activitate ajungea netratată în zona Dart și listenerul rămânea activ | _listen renunță la fluxul defect și continuă prin verificări periodice. SIMULATED în fundal, inclusiv dezactivare. Contorul wakeErrors însumează erorile celor două surse, fără identificatori sau detalii de conținut |
+| U-D06 · P1 | Prima scriere kv după decriptare eșuează. Recitirea unei înregistrări inexistente nu poate reconstitui textul. Cu verificarea expeditorului amânată la 60 s, testul expira după 3,5 s | _relayInput reîncearcă o dată scrierea pe aceeași cheie după reverificarea contactului. SIMULATED cu o eroare și cu stocare indisponibilă persistent. În al doilea caz nu apare livrare și următorul mesaj poate fi primit după eliberarea spațiului |
+| U-D07 · P1 | Dacă ambele scrieri eșuează, o sarcină de recitire în memorie putea bloca răspunsul la verificarea autentificată. Recuperarea a depășit 9 s cu intervalele accelerate din test | La smpReceiptCheck se verifică existența jurnalului și a mesajului în baza locală. SIMULATED cu refacerea mesajului pe același ID și, separat, cu o copie în jurnal care suprimă retransmiterea redundantă |
+
+Reproducere cu `flutter test --no-pub test/delivery_recovery_test.dart test/simplex_test.dart`. Verificarea la 2 s în prim-plan și 4 s în fundal este o condiție inspectată la sincronizare. Nu garantează un termen de livrare în Doze, în lipsa conexiunii sau cu procesul oprit. Dacă stocarea rămâne indisponibilă și expeditorul nu mai are originalul, aplicația nu poate garanta recuperarea. Nu s-au modificat schema, identitățile, primitivele criptografice sau formatul mesajelor.
+
+### Retestare după U-D04–U-D07
+
+- Analiză Flutter fără probleme. 268 de teste Flutter și de stres au trecut în rularea combinată, plus 9 teste Python. Comanda Flutter a fost `flutter test --no-pub -j 3 -r expanded test/{delivery*,simplex*,*handover*,internet*,*call*}_test.dart tool/{network_handover,reliability_soak,transfer_stress,call_video_stress,history_stress}_test.dart` în Bash.
+- SIMULATED pentru 17 tranziții × 3 configurații de capete × 20 repetări. 1.020 salvări, 1.020 confirmări de livrare și 1.020 citiri. Timpul măsurat în simulare a fost de 10–229 ms, mediană 32 ms. Nu este o măsurătoare a rețelelor operatorilor.
+- În tool/simplex/signal_delivery_test.dart au trecut 40 livrări locale pe BLE simulat, inclusiv 20 cu pierdere dublă, apoi 20 mesaje bidirecționale cu citire pe releu SMP local, două instanțe SimpleX native și doi participanți libsignal JVM. Primul apel de scriere a jurnalului a eșuat controlat la fiecare capăt. Testul verifică câte o eroare injectată, un singur rând pentru fiecare text și cozi finale goale. Stocarea a fost în memorie, comutarea la date mobile simulată.
