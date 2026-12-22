@@ -10,7 +10,7 @@ import org.briarproject.bramble.api.sync.GroupId
 import org.briarproject.bramble.api.sync.Message
 import org.briarproject.bramble.sync.MessageFactoryImpl
 
-/** Invitee side of Briar private groups, scoped to a paired creator.
+/** Briar private groups scoped to a paired contact.
  * Restore only records from the encrypted history for this contact. */
 internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, private val remote: String) {
     companion object {
@@ -90,6 +90,17 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         require(m.timestamp>time(invite))
         if(b.first()==3L && b.size==2)return base(m,room,"closed")
         require(b.size==3 || (b.size==4 && b[3]==Unit))
+        if(invite["creator"]==true) {
+            require(last(room,"closed")==null && last(room,"decline")==null)
+            val accepted=last(room,"accept")
+            if(accepted==null) {
+                require(b[2]==Unit && b.first() in listOf(1L,2L))
+                return base(m,room,if(b.first()==1L)"accept" else "decline")
+            }
+            require(b.first()==2L && m.timestamp>time(accepted) &&
+                Hex.toHexString(b[2] as ByteArray)==accepted["id"])
+            return base(m,room,"closed")
+        }
         val prior=last(room,"shared")?:invite
         require(Hex.toHexString(b[2] as ByteArray)==prior["id"] && m.timestamp>time(prior))
         if(b.first()==2L)return base(m,room,"closed")
@@ -104,16 +115,19 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         val a=b[1] as List<*>
         val member=author(a)
         val who=Hex.toHexString(member)
+        val self=Hex.toHexString(mine)
+        val creator=if(invite["creator"]==true) self else remote
+        if(creator==self)require(who==remote || who==self)
         val fields=mapOf("member" to who,"name" to (a[1] as String))
         val group=m.groupId.bytes
         val public=a[2] as ByteArray
         if(b.first()==0L) {
             require(b.size==4)
-            if(who==remote) require(b[2]==Unit)
+            if(who==creator) require(b[2]==Unit)
             else {
                 val proof=b[2] as List<*>
                 require(proof.size==2 && (proof[0] as Long) in 1 until m.timestamp)
-                val pair=contact(INVITATIONS,Hex.decode(remote),member)
+                val pair=contact(INVITATIONS,Hex.decode(creator),member)
                 verify(Hex.decode(invite["pub"] as String),"$INVITATIONS/INVITE",
                     BrambleBdf.encode(proof[0] as Long,pair.bytes,group),proof[1] as ByteArray)
             }
@@ -186,11 +200,34 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
     }
 
     @Synchronized fun create(room:String,kind:String,t:Long,text:String):Pair<Message,Map<String,Any>> {
+        val factory=MessageFactoryImpl()
+        if(kind=="invite") {
+            val salt=Hex.decode(room)
+            require(t>0 && salt.size==32 && text.isNotBlank() && text.encodeToByteArray().size<=100)
+            val target=group(CLIENT,BrambleBdf.encode(local,text,salt))
+            val id=Hex.toHexString(target.bytes)
+            val sig=sign("$INVITATIONS/INVITE",BrambleBdf.encode(t,invites.bytes,target.bytes))
+            val m=factory.createMessage(invites,t,BrambleBdf.encode(0,local,text,salt,Unit,sig))
+            val e=base(m,id,kind)+mapOf("creator" to true,"name" to text,
+                "pub" to Hex.toHexString(pub),"signature" to Hex.toHexString(sig))
+            val previous=last(id,kind)
+            require(if(previous==null) events.size<256 else previous==e)
+            events[e["id"] as String]=e
+            return m to e
+        }
         val invite=checkNotNull(last(room,"invite"))
         require(t>time(invite) && last(room,"closed")==null)
         val group=GroupId(Hex.decode(room))
-        val factory=MessageFactoryImpl()
+        if(kind=="shared") {
+            require(invite["creator"]==true && active(room) && t>time(checkNotNull(last(room,"accept"))))
+            val m=factory.createMessage(invites,t,BrambleBdf.encode(1,group.bytes,Hex.decode(invite["id"] as String)))
+            val e=base(m,room,kind)
+            require(last(room,kind)?.let { it==e } ?: (events.size<256))
+            events[e["id"] as String]=e
+            return m to e
+        }
         if(kind=="accept" || kind=="decline") {
+            require(invite["creator"]!=true)
             val m=factory.createMessage(invites,t,BrambleBdf.encode(if(kind=="accept")1 else 2,group.bytes,Unit))
             val e=base(m,room,kind)
             require(last(room,"decline")==null || events[e["id"]]==e)
@@ -202,7 +239,7 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         val prior=events.values.lastOrNull { it["room"]==room && it["member"]==Hex.toHexString(mine) && time(it)<t }
         val body=if(kind=="join") {
             require(prior==null)
-            val proof=listOf(time(invite),Hex.decode(invite["signature"] as String))
+            val proof:Any=if(invite["creator"]==true) Unit else listOf(time(invite),Hex.decode(invite["signature"] as String))
             val sig=sign("$CLIENT/JOIN",BrambleBdf.encode(group.bytes,t,local,proof))
             BrambleBdf.encode(0,local,proof,sig)
         } else {

@@ -512,6 +512,37 @@ class PeerRoutesTest {
         } finally { x.close(); y.close(); pool.shutdownNow() }
     }
 
+    @Test fun createBriarGroupRestartAndExchangePosts() {
+        val a=author()
+        val b=author()
+        fun id(k:org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters)=
+            org.bouncycastle.util.encoders.Hex.toHexString(BrambleGroups(k,"0".repeat(64)).mine)
+        val creator=BrambleGroups(a,id(b))
+        val peer=BrambleGroups(b,id(a))
+        val salt="12".repeat(32)
+        val invitation=creator.create(salt,"invite",10,"Familie")
+        val room=invitation.second["room"] as String
+        check(peer.receive(invitation.first)?.get("room")==room)
+        check(runCatching { creator.create(room,"accept",11,"") }.isFailure)
+        check(runCatching { creator.create(room,"shared",12,"") }.isFailure)
+        val accepted=creator.receive(peer.create(room,"accept",11,"").first)!!
+        val restored=BrambleGroups(a,id(b))
+        restored.restore(listOf(invitation.second,accepted))
+        check(restored.create(salt,"invite",10,"Familie").first.id==invitation.first.id)
+        val share=restored.create(room,"shared",12,"")
+        check(peer.receive(share.first)?.get("kind")=="shared")
+        val join=restored.create(room,"join",13,"")
+        val post=restored.create(room,"post",14,"Salut")
+        check(peer.incoming(post.first).isEmpty())
+        check(peer.incoming(join.first).last().second["text"]=="Salut")
+        restored.receive(peer.create(room,"join",15,"").first)
+        check(restored.receive(peer.create(room,"post",16,"Bună").first)?.get("text")=="Bună")
+        val other=restored.create("13".repeat(32),"invite",17,"Alt grup")
+        val second=peer.receive(other.first)!!["room"] as String
+        check(restored.receive(peer.create(second,"decline",18,"").first)?.get("kind")=="decline")
+        check(runCatching { restored.create(second,"shared",19,"") }.isFailure)
+    }
+
     @Test fun signedBriarInviteMembershipPostsAndClosure() {
         val creator=author()
         val user=author()
