@@ -9,6 +9,7 @@ def ripploDev = System.getenv('RIPPLO_DEV_BUILD') == 'true'
 
 android {
     sourceSets.main.java.srcDir("tor-generated/java")
+    sourceSets.main.assets.srcDir("tor-generated/assets")
     sourceSets.main.jniLibs.srcDir("tor-generated/jni")
     namespace = "io.github.nahida4479.ripplo"
     testOptions {
@@ -51,7 +52,7 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
-            keepDebugSymbols += ["**/libtor.so"]
+            keepDebugSymbols += ["**/libtor.so", "**/libgojni.so"]
             // Exclude other ABIs from transitive AARs before merging and
             // stripping. The Messenger release includes only arm64-v8a.
             excludes += ['**/armeabi-v7a/*.so', '**/x86/*.so', '**/x86_64/*.so']
@@ -103,6 +104,7 @@ flutter {
 }
 
 dependencies {
+    implementation files("tor-generated/iptproxy.jar")
     implementation "androidx.localbroadcastmanager:localbroadcastmanager:1.1.0"
     constraints {
         // Minimum fixed Android version for GHSA-xxph-c9ww-hj94. Do not

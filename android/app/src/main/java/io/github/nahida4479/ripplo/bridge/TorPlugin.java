@@ -25,6 +25,33 @@ public final class TorPlugin implements FlutterPlugin {
     private Connection binding;
     private boolean preparing;
     private int generation;
+    private final TorBridges bridges = new TorBridges();
+    private String onion;
+    private int onionPort;
+
+    private void publish(int port, MethodChannel.Result result) {
+        final Connection current = binding;
+        final TorService service = current == null ? null : current.service;
+        if (port < 1 || port > 65535 || service == null) { result.success(null); return; }
+        worker.execute(() -> {
+            try {
+                var control = service.getTorControlConnection();
+                if (onion != null && onionPort != port) {
+                    control.delOnion(onion);
+                    onion = null;
+                }
+                if (onion == null) {
+                    onion = control.addOnion(java.util.Collections.singletonMap(
+                        443, "127.0.0.1:" + port), true, false).get("onionAddress");
+                    onionPort = port;
+                }
+                String address = onion;
+                main.post(() -> result.success(binding == current ? address : null));
+            } catch (IOException | RuntimeException error) {
+                main.post(() -> result.error("tor_onion", null, null));
+            }
+        });
+    }
 
     private final class Connection implements ServiceConnection {
         final long since = SystemClock.elapsedRealtime();
@@ -45,9 +72,18 @@ public final class TorPlugin implements FlutterPlugin {
         Connection old = binding;
         binding = null;
         if (old != null) app.unbindService(old);
+        worker.execute(() -> {
+            onion = null;
+            bridges.stop();
+            try {
+                Files.deleteIfExists(TorService.getTorrc(app).toPath());
+            } catch (IOException | RuntimeException | LinkageError error) {
+                android.util.Log.w("Messenger", "Tor configuration cleanup failed");
+            }
+        });
     }
 
-    private void poll(MethodChannel.Result result) {
+    private void poll(MethodChannel.Result result, String kind, String line) {
         final int request = generation;
         Connection current = binding;
         if (current == null) {
@@ -57,10 +93,12 @@ public final class TorPlugin implements FlutterPlugin {
                 try {
                     // TorService reads this private torrc before starting libtor.
                     // Override both fixed-port defaults. Never expose a LAN listener.
+                    String config = bridges.prepare(app, kind, line);
                     Files.write(TorService.getTorrc(app).toPath(), (
-                        "SocksPort auto IsolateSOCKSAuth\nHTTPTunnelPort 0\n" +
+                        config + "SocksPort auto IsolateSOCKSAuth\nHTTPTunnelPort 0\n" +
                         "SafeLogging 1\nClientOnly 1\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                } catch (IOException | RuntimeException | LinkageError error) {
+                } catch (Exception | LinkageError error) {
+                    bridges.stop();
                     main.post(() -> {
                         if (request == generation) preparing = false;
                         result.error("tor_config", null, null);
@@ -78,9 +116,11 @@ public final class TorPlugin implements FlutterPlugin {
                             return;
                         }
                     } catch (SecurityException | IllegalStateException error) {
+                        release();
                         result.error("tor_denied", null, null);
                         return;
                     }
+                    release();
                     result.error("tor_bind", null, null);
                 });
             });
@@ -95,10 +135,15 @@ public final class TorPlugin implements FlutterPlugin {
         worker.execute(() -> {
             try {
                 int port = tor.getSocksPort();
-                boolean ready = port > 0 && port <= 65535 &&
+                boolean ready = bridges.matches(kind, tor.getTorControlConnection()) &&
+                    port > 0 && port <= 65535 &&
                     "1".equals(tor.getTorControlConnection().getInfo("status/circuit-established")) &&
                     ("\"127.0.0.1:" + port + "\"").equals(
                         tor.getTorControlConnection().getInfo("net/listeners/socks"));
+                // After bootstrap the running client has read torrc. Minimize
+                // the time a user-provided WebTunnel URL remains on disk.
+                if (ready && "webtunnel".equals(kind))
+                    Files.deleteIfExists(TorService.getTorrc(app).toPath());
                 main.post(() -> result.success(request == generation && ready ? port : null));
             } catch (IOException | RuntimeException | LinkageError error) {
                 main.post(() -> {
@@ -114,7 +159,9 @@ public final class TorPlugin implements FlutterPlugin {
         channel = new MethodChannel(engine.getBinaryMessenger(), "messenger/tor");
         channel.setMethodCallHandler((call, result) -> {
             switch (call.method) {
-                case "poll": poll(result); break;
+                case "poll": poll(result, "", ""); break;
+                case "bridge": poll(result, call.argument("kind"), call.argument("line")); break;
+                case "onion": publish((int) call.arguments, result); break;
                 case "stop": release(); result.success(null); break;
                 default: result.notImplemented();
             }

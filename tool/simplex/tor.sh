@@ -16,3 +16,16 @@ unzip -p "$tmp/tor.aar" jni/arm64-v8a/libtor.so > "$tmp/libtor.so"
 echo "2b75a5d76ee5baa739c1cf507252ce04f81d39fb3128117cf02e3c110598378e  $tmp/libtor.so" | sha256sum -c -
 unzip -qo "$tmp/tor-sources.jar" '*.java' -d "$out/java"
 install -D -m644 "$tmp/libtor.so" "$out/jni/arm64-v8a/libtor.so"
+
+# IPtProxy exposes Lyrebird and the Snowflake client, not the volunteer proxy.
+curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 \
+  https://repo.maven.apache.org/maven2/com/netzarchitekten/IPtProxy/5.10.0/IPtProxy-5.10.0.aar -o "$tmp/pt.aar"
+echo "b93f7af359b0d6cf01ecd469cc3db52562ee147afbb3a4e93ad15ee122126631  $tmp/pt.aar" | sha256sum -c -
+unzip -p "$tmp/pt.aar" jni/arm64-v8a/libgojni.so > "$tmp/libgojni.so"
+echo "f71ffd6231fa31e9a344e94c409e5776cb8a82087f438d4ee61bee5b2307cb83  $tmp/libgojni.so" | sha256sum -c -
+install -m644 "$tmp/libgojni.so" "$out/jni/arm64-v8a/libgojni.so"
+unzip -p "$tmp/pt.aar" classes.jar > "$out/iptproxy.jar"
+curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 \
+  https://raw.githubusercontent.com/guardianproject/orbot/f7de56a76c579bafd2a38816f9b70c6a807f5512/app/src/main/assets/builtin-bridges.json -o "$tmp/bridges.json"
+echo "4bda5015e91f28695f9924a4659f2d09cfa6237f7efae3f51b67963c38ad1332  $tmp/bridges.json" | sha256sum -c -
+install -D -m644 "$tmp/bridges.json" "$out/assets/tor-bridges.json"
