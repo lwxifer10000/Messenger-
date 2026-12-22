@@ -39,3 +39,7 @@ AuthorFactoryImpl, ContactGroupFactoryImpl, GroupFactoryImpl, TransportCryptoImp
 ClientVersioningManagerImpl, Types, BdfReaderImpl, BdfWriterImpl, Briar
 PrivateMessageFactoryImpl and PrivateMessageValidator in the archive above.
 CheckBriarWire uses upstream BDF classes in the test environment only.
+
+BrambleResume integrates the existing Bramble transport stream classes,
+transport rotation labels and stream numbering for local session recovery.
+The encrypted persistence format and retry policy are Messenger-specific.

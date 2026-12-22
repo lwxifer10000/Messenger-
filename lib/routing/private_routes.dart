@@ -417,9 +417,28 @@ class BriarWindow {
   String author = '', _saved = '';
   final entries = <Map>[];
   bool _writing = false;
+  bool automatic = false;
+  bool Function()? network;
+  String? issue;
+  int revision = 0;
+  bool get connected => _handle != null;
+  final _inFlight = <int, int>{};
+  final _clock = Stopwatch()..start();
+  int _due = 0, _tries = 0;
+  bool get _online => network?.call() ?? true;
+  Future<void> _save(List<Map> rows) async {
+    if (closed || !current()) throw StateError('inactive');
+    await persist({'author': author, 'auto': automatic, 'entries': rows});
+    revision++;
+  }
+
+  static Future<void> forget(String slot) => _channel.invokeMethod<void>(
+    'briarForget',
+    {'route': 'briar', 'slot': slot},
+  );
 
   Future<T> _call<T>(String method, Map<String, Object?> options) async {
-    if (closed || !current()) throw StateError('inactive');
+    if (closed || !current() || !_online) throw StateError('inactive');
     final value = await _channel.invokeMethod<T>(method, {
       'slot': slot,
       'route': 'briar',
@@ -431,18 +450,116 @@ class BriarWindow {
     return value;
   }
 
-  Future<void> start(String own, String peer, bool listen) async {
+  Future<void> restore() async {
     final prior = await load();
+    if (closed || !current()) throw StateError('inactive');
     author = prior['author'] as String? ?? '';
     entries.addAll((prior['entries'] as List? ?? []).cast<Map>());
+    automatic = author.isNotEmpty && prior['auto'] == true;
+  }
+
+  Future<void> start(String own, String peer, bool listen) async {
+    await restore();
+    await _attach(own, peer, listen, false);
+  }
+
+  Future<void> _attach(
+    String own,
+    String peer,
+    bool listen,
+    bool resume,
+  ) async {
     _handle = await _call<String>('briarStart', {
       'own': own,
       'peer': peer,
       'listen': listen,
+      'resume': resume,
+      'expected': author,
     });
-    if (closed || !current()) {
-      await close();
+    if (closed || !current() || !_online) {
+      await _drop();
       throw StateError('changed');
+    }
+    issue = null;
+  }
+
+  Future<void> setAutomatic(bool value) async {
+    if (author.isEmpty || closed) throw StateError('inactive');
+    while (_writing && !closed) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    if (closed) throw StateError('inactive');
+    _writing = true;
+    final old = automatic;
+    try {
+      automatic = value;
+      await _save(entries);
+      if (!value) {
+        await _drop();
+      }
+      _due = 0;
+      _tries = 0;
+      issue = null;
+    } catch (_) {
+      automatic = old;
+      rethrow;
+    } finally {
+      _writing = false;
+    }
+  }
+
+  Future<void> tick() async {
+    if (closed || _writing) return;
+    if (!current()) {
+      await close();
+      return;
+    }
+    if (!_online) {
+      if (connected) {
+        await _drop();
+      }
+      return;
+    }
+    try {
+      if (!connected) {
+        if (!automatic || _clock.elapsedMilliseconds < _due) return;
+        _writing = true;
+        try {
+          await _attach('', '', false, true);
+        } finally {
+          _writing = false;
+        }
+      }
+      await poll();
+      if (ready) {
+        _tries = 0;
+        issue = null;
+      }
+    } catch (e) {
+      if (closed) return;
+      issue = e is StateError ? e.message : 'transport';
+      if (e is PlatformException && e.code == 'pairingRequired') {
+        issue = 'pairing';
+      }
+      if (issue == 'identity' || issue == 'pairing' || issue == 'full') {
+        _writing = true;
+        try {
+          automatic = false;
+          await _save(entries);
+        } finally {
+          try {
+            await _drop();
+          } finally {
+            _writing = false;
+          }
+        }
+        return;
+      }
+      _due =
+          _clock.elapsedMilliseconds +
+          (3000 << min(_tries++, 6)) +
+          Random.secure().nextInt(2000);
+      await _drop();
     }
   }
 
@@ -451,6 +568,12 @@ class BriarWindow {
     closed = true;
     onClose?.call();
     onClose = null;
+    await _drop();
+  }
+
+  Future<void> _drop() async {
+    _inFlight.clear();
+    _saved = '';
     ready = false;
     final id = _handle;
     _handle = null;
@@ -472,10 +595,7 @@ class BriarWindow {
     if (entries.any((e) => e['mid'] == mid)) return;
     if (entries.length >= 256) throw StateError('full');
     final row = {'mid': mid, 'text': text, 'out': sent};
-    await persist({
-      'author': author,
-      'entries': [...entries, row],
-    });
+    await _save([...entries, row]);
     entries.add(row);
   }
 
@@ -492,9 +612,17 @@ class BriarWindow {
             (author.isNotEmpty && author != id)) {
           throw StateError('identity');
         }
-        if (author.isEmpty) {
-          await persist({'author': id, 'entries': entries});
+        if (author.isEmpty || (!automatic && state['resumable'] == true)) {
+          final old = author;
           author = id;
+          automatic = state['resumable'] == true;
+          try {
+            await _save(entries);
+          } catch (_) {
+            author = old;
+            automatic = false;
+            rethrow;
+          }
         }
       }
       ready = id.isNotEmpty && state['ready'] == true;
@@ -502,9 +630,63 @@ class BriarWindow {
       if (mid.isNotEmpty) {
         await _record(mid, state['text'] as String, false);
         _saved = mid;
-      } else if (state['ended'] == true) {
-        await close();
-        if (state['failure'] != '' || id.isEmpty) throw StateError('failed');
+      }
+      final acks = (state['acks'] as List? ?? []).toSet();
+      if (acks.isNotEmpty &&
+          entries.any((r) => r['pending'] == true && acks.contains(r['mid']))) {
+        final rows = [
+          for (final r in entries)
+            if (r['pending'] == true && acks.contains(r['mid']))
+              {...r, 'pending': false}
+            else
+              r,
+        ];
+        await _save(rows);
+        entries
+          ..clear()
+          ..addAll(rows);
+      }
+      for (final row in entries) {
+        if (row['pending'] == false) _inFlight.remove(row['stamp']);
+      }
+      if (_inFlight.values.any(
+        (t) => _clock.elapsedMilliseconds - t > 120000,
+      )) {
+        throw StateError('timeout');
+      }
+      if (state['ended'] == true && mid.isEmpty) throw StateError('failed');
+      if (ready &&
+          entries
+                  .where(
+                    (r) =>
+                        r['pending'] == true &&
+                        _inFlight.containsKey(r['stamp']),
+                  )
+                  .length <
+              8) {
+        for (final row in entries) {
+          if (row['pending'] != true || _inFlight.containsKey(row['stamp'])) {
+            continue;
+          }
+          final stamp = row['stamp'] as int;
+          final key = await _call<String>('briarText', {
+            'text': row['text'],
+            'stamp': stamp,
+          });
+          if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(key) ||
+              (row['mid'] != null && row['mid'] != key)) {
+            throw StateError('identity');
+          }
+          if (row['mid'] == null) {
+            final index = entries.indexOf(row);
+            final rows = List<Map>.of(entries);
+            rows[index] = {...row, 'mid': key};
+            await _save(rows);
+            entries[index] = rows[index];
+          }
+          _inFlight[stamp] = _clock.elapsedMilliseconds;
+          break;
+        }
       }
     } finally {
       _writing = false;
@@ -512,13 +694,25 @@ class BriarWindow {
   }
 
   Future<bool> send(String text) async {
-    if (_writing || !ready || entries.length >= 256 || text.trim().isEmpty) {
+    if (closed ||
+        author.isEmpty ||
+        text.trim().isEmpty ||
+        utf8.encode(text).length > 30720) {
       return false;
     }
+    while (_writing && !closed) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    if (closed || entries.length >= 256 || (!automatic && !ready)) return false;
     _writing = true;
     try {
-      final mid = await _call<String>('briarText', {'text': text});
-      await _record(mid, text, true);
+      var stamp = DateTime.now().millisecondsSinceEpoch;
+      for (final r in entries) {
+        stamp = max(stamp, (r['stamp'] as int? ?? 0) + 1);
+      }
+      final row = {'stamp': stamp, 'text': text, 'out': true, 'pending': true};
+      await _save([...entries, row]);
+      entries.add(row);
       return true;
     } finally {
       _writing = false;

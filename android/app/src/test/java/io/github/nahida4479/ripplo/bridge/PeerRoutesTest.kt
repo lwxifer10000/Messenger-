@@ -332,8 +332,12 @@ class PeerRoutesTest {
     @Test fun signedBriarContactAndDuplexText() {
         val a = BramblePending()
         val b = BramblePending()
-        val x = BrambleLive("one",author())
-        val y = BrambleLive("two",author())
+        var one: ByteArray? = null
+        var two: ByteArray? = null
+        fun first(pin: String) = BrambleResume("one",pin,{one},{one=it})
+        fun second(pin: String) = BrambleResume("two",pin,{two},{two=it})
+        val x = BrambleLive("one",author(),first(""))
+        val y = BrambleLive("two",author(),second(""))
         val pool = Executors.newFixedThreadPool(2)
         fun until(f: () -> Boolean) {
             repeat(400) { if(f()) return; Thread.sleep(10) }
@@ -369,6 +373,45 @@ class PeerRoutesTest {
                     assertEquals("Hi $n",x.poll("")["text"])
                     assertEquals("",x.poll(right)["mid"])
                     assertEquals("",y.poll(left)["mid"])
+                }
+                val stamp = System.currentTimeMillis()
+                val original = x.submit("offline",stamp)
+                until { y.poll("")["mid"]==original }
+                val pins = listOf(x,y).map { it.poll("")["author"] as String }
+                x.close()
+                y.close()
+                assertThrows(IllegalArgumentException::class.java) { first(pins[1]).restore() }
+                repeat(3) { round ->
+                    val left = first(pins[0])
+                    val right = second(pins[1])
+                    val ls = left.restore()
+                    val rs = right.restore()
+                    assertEquals(1,listOf(ls,rs).count { it.onion.isNotEmpty() })
+                    val tx = BrambleLive("one",x.key,left)
+                    val rx = BrambleLive("two",y.key,right)
+                    val now = stamp + (if(round>0) 86430000L else 0L)
+                    fun launch(c: BrambleLive, r: BrambleResume, listen: Boolean) = pool.submit<Boolean> {
+                        val sock = if(listen) srv.accept() else java.net.Socket(InetAddress.getLoopbackAddress(),srv.localPort)
+                        sock.use {
+                            c.attach(it)
+                            it.soTimeout = 5000
+                            c.run(r.open(it,now,listen))
+                        }
+                        true
+                    }
+                    val jobs = listOf(launch(tx,left,ls.onion.isEmpty()),launch(rx,right,rs.onion.isEmpty()))
+                    try {
+                        until {
+                            jobs.filter { it.isDone }.forEach { it.get() }
+                            tx.poll("")["ready"]==true && rx.poll("")["ready"]==true
+                        }
+                        assertEquals(original,tx.submit("offline",stamp))
+                        until { rx.poll("")["mid"]==original }
+                        assertEquals("offline",rx.poll("")["text"])
+                        rx.poll(original)
+                        until { original in (tx.poll("")["acks"] as List<*>) }
+                        assertEquals(first(pins[0]).restore().outgoing,second(pins[1]).restore().incoming)
+                    } finally { tx.close(); rx.close() }
                 }
             }
         } finally { x.close(); y.close(); pool.shutdownNow() }

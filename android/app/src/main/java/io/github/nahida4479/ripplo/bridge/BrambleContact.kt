@@ -21,6 +21,7 @@ import org.briarproject.bramble.transport.*
 internal class BrambleContact(
     private val h: BrambleHandshake, private val master: ByteArray,
     private val alice: Boolean, private val key: Ed25519PrivateKeyParameters,
+    private val resume: BrambleResume? = null,
 ) {
     private val pub = key.generatePublicKey().encoded
     private val name = "Messenger-"+Hex.toHexString(pub).take(10)
@@ -39,10 +40,12 @@ internal class BrambleContact(
         signer.init(true,key)
         val message = binding(alice)
         signer.update(message,0,message.size)
-        return BrambleBdf.encode(listOf(1,name,pub),emptyMap<String,String>(),signer.generateSignature(),now)
+        val props = if (alice && resume!=null) mapOf("org.briarproject.bramble.tor" to
+            mapOf("onion3" to resume.address)) else emptyMap()
+        return BrambleBdf.encode(listOf(1,name,pub),props,signer.generateSignature(),now)
     }
 
-    class Peer(val id: ByteArray,val timestamp: Long)
+    class Peer(val id: ByteArray,val timestamp: Long,val onion: String)
     fun parse(raw: ByteArray): Peer {
         val body = BrambleBdf.decode(raw)
         require(body.size == 4)
@@ -64,7 +67,9 @@ internal class BrambleContact(
         val proof = binding(!alice)
         signer.update(proof,0,proof.size)
         check(signer.verifySignature(sig))
-        return Peer(author(n,p),ts)
+        val onion = (props["org.briarproject.bramble.tor"] as? Map<*,*>)?.get("onion3") as? String ?: ""
+        require(onion.isEmpty() || BrambleOnion.valid(onion))
+        return Peer(author(n,p),ts,onion)
     }
 
     private fun group(remote: ByteArray, client: String): GroupId {
@@ -107,6 +112,15 @@ internal class BrambleContact(
             rotated(if(a) ALICE_TAG_LABEL else BOB_TAG_LABEL,p),0)
         fun header(a: Boolean,p: Long) = SecretKey(
             rotated(if(a) ALICE_HEADER_LABEL else BOB_HEADER_LABEL,p))
+        if (resume != null && (alice || remote.onion.isNotEmpty())) {
+            resume.install(BrambleResume.State(Hex.toHexString(remote.id),
+                group(remote.id,"org.briarproject.bramble.versioning"),group(remote.id,BrambleChat.CLIENT),
+                remote.onion,resume.seed,period,1,1,arrayOf(
+                    rotated(if(alice) ALICE_TAG_LABEL else BOB_TAG_LABEL,period),
+                    header(alice,period).bytes,
+                    rotated(if(!alice) ALICE_TAG_LABEL else BOB_TAG_LABEL,period),
+                    header(!alice,period).bytes),false))
+        }
         val outgoing = stream(socket,tag(alice,period),header(alice,period))
         outgoing.flush()
         val bytes = ByteArray(TAG_LENGTH)

@@ -13,7 +13,7 @@ import org.briarproject.bramble.sync.*
 /** Initial duplex stream after a signed contact exchange. No Messenger
  * ciphertext, existing conversation history or private profile is bridged. */
 internal class BrambleChat(input: InputStream, output: OutputStream, val author: String,
-    private val versions: GroupId, private val group: GroupId) {
+    private val versions: GroupId, private val group: GroupId, private val resumed: Boolean = false) {
     companion object {
         const val CLIENT = "org.briarproject.briar.messaging"
         fun text(raw: ByteArray): String {
@@ -32,24 +32,25 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
     private val writer = SyncRecordWriterImpl(factory,RecordWriterImpl(output))
     private val sent = ConcurrentHashMap<MessageId,Message>()
     private var revision = 0L
-    private var announced = false
+    private var announced = resumed
+    val confirmed = ConcurrentHashMap.newKeySet<String>()
     private var timestamp = 0L
-    @Volatile var ready = false
+    @Volatile var ready = resumed
         private set
 
-    @Synchronized private fun send(g: GroupId, bytes: ByteArray): String {
+    @Synchronized private fun send(g: GroupId, bytes: ByteArray, fixed: Long = 0): String {
         check(sent.size < 64)
         timestamp = maxOf(System.currentTimeMillis(),timestamp+1)
-        val m = factory.createMessage(g,timestamp,bytes)
+        val m = factory.createMessage(g,if(fixed>0) fixed else timestamp,bytes)
         sent[m.id] = m
         writer.writeMessage(m)
         writer.flush()
         return Hex.toHexString(m.id.bytes)
     }
 
-    fun submit(value: String): String {
+    fun submit(value: String, stamp: Long = 0): String {
         check(ready && value.isNotBlank() && value.encodeToByteArray().size <= 30720)
-        return send(group,BrambleBdf.encode(value))
+        return send(group,BrambleBdf.encode(value),stamp)
     }
 
     private fun announce(active: Boolean) {
@@ -60,7 +61,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         writer.writeVersions(Versions(SyncConstants.SUPPORTED_VERSIONS))
         writer.flush()
         check(reader.hasVersions() && SyncConstants.PROTOCOL_VERSION in reader.readVersions().supportedVersions)
-        announce(false)
+        announce(resumed)
     }
 
     private fun update(m: Message) {
@@ -101,7 +102,9 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                     writer.flush()
                 }
             }
-            reader.hasAck() -> for (id in reader.readAck().messageIds) sent.remove(id)
+            reader.hasAck() -> for (id in reader.readAck().messageIds) {
+                if (sent.remove(id)?.groupId == group) confirmed.add(Hex.toHexString(id.bytes))
+            }
             reader.hasMessage() -> {
                 val m = reader.readMessage()
                 check(m.timestamp in 1..System.currentTimeMillis()+86400000L)
@@ -117,7 +120,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
     }
 }
 
-internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameters) {
+internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameters, val resume: BrambleResume? = null) {
     @Volatile var failure = ""
     @Volatile private var last = System.nanoTime()
     fun recent() = System.nanoTime()-last < 30000000000L
@@ -125,28 +128,32 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
     @Volatile private var chat: BrambleChat? = null
     @Volatile var ended = false
         private set
-    private val queue = ConcurrentHashMap<MessageId,String>()
+    private val queue = linkedMapOf<MessageId,String>()
     @Synchronized fun attach(s: Socket) { check(!ended); socket = s; s.soTimeout = 90000 }
     fun run(c: BrambleChat) {
         check(!ended)
         c.start()
+        resume?.accepted()
+        socket?.soTimeout = 90000
         chat = c
         while (!ended && c.next { id,text ->
-            check(queue.size < 32)
-            queue.putIfAbsent(id,text)
-        }) { /* next record */ }
+            synchronized(queue) {
+                check(queue.size < 32 || id in queue)
+                queue.putIfAbsent(id,text)
+            }
+        }) { resume?.negotiated(c.ready) }
     }
-    fun submit(text: String): String { check(!ended); return checkNotNull(chat).submit(text) }
+    fun submit(text: String,stamp: Long = 0): String { check(!ended); return checkNotNull(chat).submit(text,stamp) }
     fun poll(saved: String): Map<String,Any> {
         last = System.nanoTime()
         val c = chat
         if (saved.isNotEmpty()) {
             require(saved.matches(Regex("[0-9a-f]{64}")))
             val id = MessageId(Hex.decode(saved))
-            if (queue.remove(id) != null && !ended) checkNotNull(c).ack(id)
+            if (synchronized(queue) { queue.remove(id) } != null && !ended) checkNotNull(c).ack(id)
         }
-        val entry = queue.entries.firstOrNull()
-        return mapOf("failure" to failure,"author" to c?.author.orEmpty(),"ready" to (!ended && c?.ready==true),
+        val entry = synchronized(queue) { queue.entries.firstOrNull() }
+        return mapOf("resumable" to (resume?.installed==true),"acks" to c?.confirmed?.toList().orEmpty(),"failure" to failure,"author" to c?.author.orEmpty(),"ready" to (!ended && c?.ready==true),
             "ended" to ended,"mid" to (entry?.let { Hex.toHexString(it.key.bytes) } ?: ""),
             "text" to entry?.value.orEmpty())
     }

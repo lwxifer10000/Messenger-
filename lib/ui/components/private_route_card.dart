@@ -404,18 +404,78 @@ class _BriarCheckState extends State<_BriarCheck> {
   List<Map> rows = [];
   String? issue;
   int page = 0;
+  Timer? refresh;
+  Object? snapshot;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(history());
+    refresh = Timer.periodic(const Duration(milliseconds: 800), (_) {
+      final session = live;
+      if (session == null) return;
+      if (session.closed) {
+        setState(() {
+          live = null;
+          rows = [];
+          fingerprint = '';
+        });
+        if (!busy) unawaited(history());
+        return;
+      }
+      final state = (
+        session,
+        session.revision,
+        session.ready,
+        session.automatic,
+        session.connected,
+        session.issue,
+      );
+      if (snapshot == state) return;
+      snapshot = state;
+      setState(() {
+        fingerprint = session.author;
+        rows = List.of(session.entries);
+        if (session.issue != null) {
+          issue = session.issue;
+        } else if (session.ready) {
+          issue = null;
+        }
+      });
+    });
+  }
+
   Future<void> history() async {
     try {
-      final data = await widget.mobile.briarHistory(widget.id);
-      if (mounted) {
+      final window = await widget.mobile.recoverBriar(widget.id);
+      if (mounted && window != null && !window.closed) {
         setState(() {
-          fingerprint = data['author'] as String? ?? '';
-          rows = (data['entries'] as List? ?? []).cast<Map>();
+          live = window;
+          fingerprint = window.author;
+          rows = List.of(window.entries);
           page = 0;
         });
       }
     } catch (_) {
       if (mounted) setState(() => issue = 'failed');
+    }
+  }
+
+  Future<void> toggle() async {
+    final session = live;
+    if (session == null || busy) return;
+    setState(() => busy = true);
+    try {
+      if (session.author.isEmpty || (session.connected && !session.automatic)) {
+        await session.close();
+      } else {
+        await session.setAutomatic(!session.automatic);
+        await session.tick();
+      }
+      if (mounted) setState(() => issue = session.issue);
+    } catch (_) {
+      if (mounted) setState(() => issue = 'failed');
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
@@ -426,41 +486,12 @@ class _BriarCheckState extends State<_BriarCheck> {
       peer.text.trim(),
       listen,
     );
-    if (!mounted) {
-      await session.close();
-      return;
-    }
+    if (!mounted) return;
     setState(() {
       live = session;
       own = null;
       peer.clear();
-      busy = false;
     });
-    try {
-      while (mounted && !session.closed) {
-        await session.poll();
-        if (!mounted) break;
-        if (fingerprint != session.author ||
-            rows.length != session.entries.length ||
-            busy != !session.ready) {
-          setState(() {
-            fingerprint = session.author;
-            rows = List.of(session.entries);
-            page = 0;
-            busy = !session.ready;
-          });
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 800));
-      }
-    } finally {
-      await session.close();
-      if (mounted) {
-        setState(() {
-          live = null;
-          busy = false;
-        });
-      }
-    }
   }
 
   Future<void> transmit() async {
@@ -474,6 +505,8 @@ class _BriarCheckState extends State<_BriarCheck> {
           rows = List.of(current.entries);
           page = 0;
         });
+      } else if (mounted) {
+        setState(() => issue = 'send');
       }
     } catch (_) {
       if (mounted) setState(() => issue = 'send');
@@ -484,7 +517,7 @@ class _BriarCheckState extends State<_BriarCheck> {
 
   @override
   void dispose() {
-    unawaited(live?.close());
+    refresh?.cancel();
     draft.dispose();
     peer.dispose();
     super.dispose();
@@ -530,11 +563,12 @@ class _BriarCheckState extends State<_BriarCheck> {
 
   @override
   Widget build(BuildContext context) {
+    final canPair = live?.automatic != true && live?.connected != true;
     final ro = locale.value == 'ro';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (live == null && own == null) ...[
+        if (canPair && own == null) ...[
           RBtn(
             sm: true,
             text: ro
@@ -549,7 +583,7 @@ class _BriarCheckState extends State<_BriarCheck> {
             onTap: busy ? null : history,
           ),
         ],
-        if (live == null)
+        if (canPair)
           RBtn(
             sm: true,
             kind: RBtnKind.ghost,
@@ -566,8 +600,8 @@ class _BriarCheckState extends State<_BriarCheck> {
           if (signed)
             RHint(
               ro
-                  ? 'Schimbați linkurile pe un canal verificat. La conectare se transmite un pseudonim semnat. Briar poate salva contactul. Numai text nou în sesiunea curentă, fără istoricul Messenger. Prima identitate Briar se păstrează local.'
-                  : 'Exchange links over a verified channel. Connecting sends a signed pseudonym. Briar may save the contact. Only new text in this session, without Messenger history. The first Briar identity is pinned locally.',
+                  ? 'Schimbați linkurile pe un canal verificat. La conectare se transmite un pseudonim semnat. Briar poate salva contactul. Identitatea și mesajele Briar se păstrează local. Asocierea compatibilă activează reconectarea automată printr-o adresă onion persistentă. O poți opri aici.'
+                  : 'Exchange links over a verified channel. Connecting sends a signed pseudonym. Briar may save the contact. Briar identity and text are saved locally. Compatible pairings enable automatic reconnect over a persistent onion address. Pause it here.',
             )
           else
             RHint(
@@ -627,7 +661,11 @@ class _BriarCheckState extends State<_BriarCheck> {
           for (final row
               in rows.reversed.skip(page * 10).take(10).toList().reversed)
             RHint(
-              "${row['out'] == true ? (ro ? 'Eu' : 'Me') : 'Briar'} · ${row['text']}",
+              "${row['out'] == true ? (ro ? 'Eu' : 'Me') : 'Briar'} · ${row['text']}${row['pending'] == true
+                  ? (ro ? ' · În așteptare' : ' · Queued')
+                  : row['pending'] == false
+                  ? ' · BSP ACK'
+                  : ''}",
             ),
           if (page > 0)
             RBtn(
@@ -636,8 +674,16 @@ class _BriarCheckState extends State<_BriarCheck> {
               onTap: () => setState(() => page--),
             ),
         ],
-        if (live != null) ...[
-          if (live!.ready && rows.length < 256) ...[
+        if (live != null && own == null) ...[
+          if (live!.automatic)
+            RHint(
+              live!.ready
+                  ? (ro ? 'Conectat prin Tor' : 'Connected via Tor')
+                  : (ro
+                        ? 'Offline · sincronizare automată la reconectare'
+                        : 'Offline · automatic sync on reconnect'),
+            ),
+          if ((live!.ready || live!.automatic) && rows.length < 256) ...[
             RField(
               controller: draft,
               enabled: !sending,
@@ -650,7 +696,7 @@ class _BriarCheckState extends State<_BriarCheck> {
               text: ro ? 'Trimite prin Briar' : 'Send over Briar',
               onTap: sending ? null : transmit,
             ),
-          ] else
+          ] else if (!canPair || rows.length >= 256)
             RHint(
               rows.length >= 256
                   ? (ro
@@ -663,13 +709,19 @@ class _BriarCheckState extends State<_BriarCheck> {
           RBtn(
             sm: true,
             kind: RBtnKind.ghost,
-            text: ro ? 'Închide conexiunea Briar' : 'End Briar connection',
-            onTap: () => live?.close(),
+            text: canPair
+                ? (ro ? 'Reia sincronizarea' : 'Resume sync')
+                : (ro ? 'Oprește sincronizarea' : 'Pause sync'),
+            onTap: busy ? null : toggle,
           ),
         ],
         if (issue != null)
           RHint(
-            issue == 'identity'
+            issue == 'pairing'
+                ? (ro
+                      ? 'Istoric disponibil. Refaceți asocierea Briar pentru reconectare.'
+                      : 'History available. Pair again to resume Briar.')
+                : issue == 'identity'
                 ? (ro
                       ? 'Identitatea Briar s-a schimbat. Sincronizare oprită.'
                       : 'Briar identity changed. Sync stopped.')

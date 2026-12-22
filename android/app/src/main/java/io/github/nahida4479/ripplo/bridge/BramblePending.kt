@@ -122,7 +122,7 @@ internal class BramblePending {
                         check(reader.read() == -1)
                         if (live != null) {
                             live.attach(socket)
-                            chat = BrambleContact(handshake,master,alice,live.key)
+                            chat = BrambleContact(handshake,master,alice,live.key,live.resume)
                                 .exchange(socket,keys,System.currentTimeMillis())
                         }
                     } finally {

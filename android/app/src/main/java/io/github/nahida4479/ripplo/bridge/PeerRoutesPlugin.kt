@@ -122,6 +122,18 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                 val route = arg("route")
                 require(route == "session" || route == "briar")
                 val answer: Any = withContext(Dispatchers.IO) {
+                    if (call.method == "briarForget") {
+                        val slot = arg("slot")
+                        require(slot.matches(Regex("[a-f0-9]{64}")))
+                        synchronized(chats) {
+                            chats.values.filter { it.slot == slot }.forEach {
+                                it.resume?.cancelled = true
+                                it.close()
+                            }
+                            BrambleResume.forget(root,slot)
+                        }
+                        return@withContext true
+                    }
                     if (call.method == "briarClose") {
                         chats.remove(id)?.close()
                         return@withContext true
@@ -131,7 +143,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                         require(route=="briar" && live.slot == arg("slot"))
                         if (!live.ended) tor.briarSocks()
                         if (call.method == "briarPoll") return@withContext live.poll(arg("saved"))
-                        return@withContext live.submit(arg("text"))
+                        return@withContext live.submit(arg("text"),checkNotNull(call.argument<Number>("stamp")).toLong())
                     }
                     if (call.method == "briarStart" || call.method == "briarLink" || call.method == "briarCheck") {
                         val slot = arg("slot")
@@ -147,21 +159,27 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                             }
                             return@withContext fresh.link
                         }
-                        val pendingPeer = checkNotNull(probes.remove(slot))
-                        require(pendingPeer.link == arg("own"))
+                        val restoring = call.method=="briarStart" && call.argument<Boolean>("resume")==true
+                        val pendingPeer = if (restoring) null else checkNotNull(probes.remove(slot))
+                        if (!restoring) require(pendingPeer!!.link == arg("own"))
                         if (call.method == "briarStart") {
                             check(root.isDirectory || root.mkdirs())
-                            val live = BrambleLive(slot,RouteIdentity.author(root,slot))
+                            val resume = BrambleResume.encrypted(root,slot,arg("expected"))
+                            if (restoring && !BrambleResume.file(root,slot).baseFile.exists()) {
+                                throw MissingPairing()
+                            }
+                            val live = BrambleLive(slot,RouteIdentity.author(root,slot),resume)
                             val token = UUID.randomUUID().toString()
                             val listen = call.argument<Boolean>("listen")==true
                             val peer = arg("peer")
                             synchronized(chats) {
-                                check(chats.size < 4 && chats.values.none { it.slot == slot })
+                                check(chats.size < 4 && chats.values.none { it.slot == slot && !it.ended })
                                 chats[token] = live
                             }
                             scope.launch(Dispatchers.IO) {
                                 try {
-                                    pendingPeer.begin(peer).use { attempt ->
+                                    if (restoring) resume.connect(tor,live)
+                                    else pendingPeer!!.begin(peer).use { attempt ->
                                         if (listen) attempt.listen(tor,live)
                                         else BrambleOnion.dial(port,attempt.host,80).use { socket ->
                                             ensureActive()
@@ -182,7 +200,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                             }
                             return@withContext token
                         }
-                        pendingPeer.begin(arg("peer")).use { attempt ->
+                        pendingPeer!!.begin(arg("peer")).use { attempt ->
                             if (call.argument<Boolean>("listen")==true) attempt.listen(tor)
                             else BrambleOnion.dial(port,attempt.host,80).use { socket ->
                                 currentCoroutineContext().ensureActive()
@@ -285,6 +303,8 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                 result.success(answer)
             } catch (_: LinkageError) {
                 result.error("sdkUnavailable",null,null)
+            } catch (_: MissingPairing) {
+                result.error("pairingRequired",null,null)
             } catch (e: Exception) {
                 result.error("routeFailed",e.javaClass.simpleName,null)
             } finally {
@@ -298,3 +318,4 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
         }
     }
 }
+private class MissingPairing : Exception()

@@ -36,6 +36,7 @@ class MobileFallback {
       _private[id]?.link.routes.map((r) => r.name).join(' · ');
   final _briarWindows = <String, BriarWindow>{};
   void clearPrivateRoutes([String? id]) {
+    _nextScan = 0;
     for (final key in id == null ? _briarWindows.keys.toList() : [id]) {
       final window = _briarWindows.remove(key);
       if (window != null) fire(window.close());
@@ -59,11 +60,84 @@ class MobileFallback {
         .toString();
   }
 
-  Future<Map> briarHistory(String id) async {
-    final slot = _nostrSlot(id, tor: true);
-    final data = await _core.db.get('kv', 'briar-chat-v1/$slot');
-    if (slot != _nostrSlot(id, tor: true)) throw StateError('changed');
-    return data as Map? ?? {};
+  bool _briarLocal(String id) =>
+      !_closed &&
+      !_core._changingProfile &&
+      briarTor &&
+      _known(id) &&
+      !_core.state.insecureStorage &&
+      !_core.mesh.devCrypto &&
+      _core.chatOf(id)?.vaultHidden != true &&
+      _core.contactOf(id)?.identityVerified == true;
+
+  BriarWindow _makeBriar(String id, String slot) {
+    final window = BriarWindow(
+      slot,
+      () => _briarLocal(id) && _contactSlot(id) == slot,
+      () async => await _core.db.get('kv', 'briar-chat-v1/$slot') as Map? ?? {},
+      (value) => _core.db.put('kv', 'briar-chat-v1/$slot', value),
+    )..network = () => _eligiblePrivate(id, tor: true);
+    window.onClose = () {
+      if (identical(_briarWindows[id], window)) {
+        _briarWindows.remove(id);
+      }
+    };
+    _briarWindows[id] = window;
+    return window;
+  }
+
+  final _recovering = <String, Future<BriarWindow?>>{};
+  Future<BriarWindow?> recoverBriar(String id) => _recovering.putIfAbsent(
+    id,
+    () => _recoverBriar(id).whenComplete(() {
+      _recovering.remove(id);
+    }),
+  );
+
+  Future<BriarWindow?> _recoverBriar(String id) async {
+    if (!_briarLocal(id)) return null;
+    final slot = _contactSlot(id);
+    if (_briarWindows.containsKey(id)) return _briarWindows[id];
+    if (!await _core.db.has('kv', 'briar-chat-v1/$slot') ||
+        !_briarLocal(id) ||
+        slot != _contactSlot(id)) {
+      return null;
+    }
+    if (_briarWindows.containsKey(id)) return _briarWindows[id];
+    final window = _makeBriar(id, slot);
+    try {
+      await window.restore();
+      return window;
+    } catch (_) {
+      await window.close();
+      rethrow;
+    }
+  }
+
+  int _nextScan = 0;
+  bool _scanning = false;
+  Future<void> _syncBriar() async {
+    for (final window in _briarWindows.values.toList()) {
+      fire(window.tick());
+    }
+    if (_scanning ||
+        !briarTor ||
+        !torReady ||
+        _retryClock.elapsedMilliseconds < _nextScan) {
+      return;
+    }
+    _scanning = true;
+    _nextScan = _retryClock.elapsedMilliseconds + 60000;
+    try {
+      for (final id in _core.state.contacts.keys.toList()) {
+        if (_closed || !torReady) break;
+        if (_briarWindows.containsKey(id) || !_briarLocal(id)) continue;
+        final window = await recoverBriar(id);
+        if (window != null) fire(window.tick());
+      }
+    } finally {
+      _scanning = false;
+    }
   }
 
   Future<BriarWindow> startBriar(
@@ -72,24 +146,14 @@ class MobileFallback {
     String peer,
     bool listen,
   ) async {
+    final old = await recoverBriar(id);
+    if (old != null) {
+      if (old.automatic || old.connected) throw StateError('busy');
+      await old.close();
+    }
     final slot = _nostrSlot(id, tor: true);
-    final epoch = _epoch;
-    if (_briarWindows[id]?.closed == false) throw StateError('busy');
-    final window = BriarWindow(
-      slot,
-      () =>
-          epoch == _epoch &&
-          _eligiblePrivate(id, tor: true) &&
-          _nostrSlot(id, tor: true) == slot,
-      () => briarHistory(id),
-      (value) => _core.db.put('kv', 'briar-chat-v1/$slot', value),
-    );
-    window.onClose = () {
-      if (identical(_briarWindows[id], window)) {
-        _briarWindows.remove(id);
-      }
-    };
-    _briarWindows[id] = window;
+    if (_briarWindows.containsKey(id)) throw StateError('busy');
+    final window = _makeBriar(id, slot);
     try {
       await window.start(own, peer, listen);
       return window;
@@ -1135,7 +1199,9 @@ class MobileFallback {
     _onion?.forget(id);
     clearPrivateRoutes(id);
     if (_core.contactOf(id)?.ik != null) {
-      await _core.db.del('kv', 'briar-chat-v1/${_contactSlot(id)}');
+      final slot = _contactSlot(id);
+      if (Platform.isAndroid) await BriarWindow.forget(slot);
+      await _core.db.del('kv', 'briar-chat-v1/$slot');
     }
     _resetHealth();
     _ready.remove(id);
@@ -1223,6 +1289,7 @@ class MobileFallback {
 
   Future<void> sync() async {
     _readPrivate();
+    fire(_syncBriar());
     if (!_allowed) return;
     if (_polling || _retryClock.elapsedMilliseconds < _retryAt) return;
     _polling = true;

@@ -159,6 +159,97 @@ void main() {
     },
   );
 
+  test(
+    'Briar restart preserves queue, exact retries, ACKs and pause',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      Map data = {
+        'author': peer,
+        'entries': [
+          {'mid': slot, 'out': true, 'text': 'old'},
+        ],
+      };
+      var online = false, ack = false, missing = false;
+      final stamps = <int>[];
+      var starts = 0;
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        expect(online, isTrue);
+        switch (call.method) {
+          case 'briarStart':
+            expect(call.arguments['resume'], true);
+            expect(call.arguments['expected'], peer);
+            starts++;
+            if (missing) throw PlatformException(code: 'pairingRequired');
+            return 'handle';
+          case 'briarPoll':
+            return {
+              'ready': true,
+              'author': peer,
+              'mid': '',
+              'acks': [if (ack) own],
+              'ended': ack,
+            };
+          case 'briarText':
+            expect(call.arguments['text'], 'nou');
+            stamps.add(call.arguments['stamp'] as int);
+            return own;
+          case 'briarClose':
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      Future<BriarWindow> boot() async {
+        final live = BriarWindow(slot, () => true, () async => data, (
+          value,
+        ) async {
+          data = value;
+        })..network = () => online;
+        await live.restore();
+        return live;
+      }
+
+      var live = await boot();
+      expect(live.entries.single['text'], 'old');
+      expect(live.automatic, false);
+      await live.setAutomatic(true);
+      expect(await live.send('nou'), true);
+      await live.tick();
+      expect(starts, 0);
+      await live.close();
+      online = true;
+      for (var i = 0; i < 2; i++) {
+        live = await boot();
+        await live.tick();
+        await live.tick();
+        expect(stamps.length, i + 1);
+        expect(live.entries.last['pending'], true);
+        if (i == 0) await live.close();
+      }
+      expect(stamps.first, stamps.last);
+      ack = true;
+      await live.tick();
+      await live.close();
+      live = await boot();
+      await live.tick();
+      expect(live.entries.last['pending'], false);
+      expect(stamps, hasLength(2));
+      await live.setAutomatic(false);
+      await live.close();
+      live = await boot();
+      await live.tick();
+      expect(starts, 3);
+      await live.setAutomatic(true);
+      missing = true;
+      await live.tick();
+      expect(live.issue, 'pairing');
+      expect(live.automatic, false);
+      expect(live.entries, hasLength(2));
+      await live.close();
+    },
+  );
+
   test('native peer fallback, receipt route and cancellation', () async {
     const peerChannel = MethodChannel('messenger/peerRoutes');
     binary.setMockMethodCallHandler(peerChannel, (message) async {

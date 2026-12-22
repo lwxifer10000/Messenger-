@@ -19,7 +19,7 @@ internal object BrambleBdf {
         fun item(v: Any) {
             when (v) {
                 is List<*> -> { out.write(96); v.forEach { item(checkNotNull(it)) }; out.write(128) }
-                is Map<*,*> -> { require(v.isEmpty()); out.write(112); out.write(128) }
+                is Map<*,*> -> { out.write(112); for ((k,x) in v) { item(k as String); item(checkNotNull(x)) }; out.write(128) }
                 is Boolean -> out.write(if(v) 17 else 16)
                 is Int -> { require(v in 0..127); out.write(33); out.write(v) }
                 is Long -> { out.write(40); out.writeLong(v) }

@@ -25,6 +25,10 @@ internal class BrambleHandshake(
     private val alice = Bytes.compare(own,remote) < 0
     init { require(remote.size == 32 && !remote.contentEquals(own)) }
 
+    internal fun calculate(key: ByteArray?, label: String, vararg fields: ByteArray) =
+        Companion.calculate(key,label,*fields)
+
+    companion object {
     internal fun calculate(key: ByteArray?, label: String, vararg fields: ByteArray): ByteArray {
         val hash = if (key == null) Blake2bDigest(256) else Blake2bDigest(key,32,null,null)
         for (field in listOf(label.toByteArray(), *fields)) {
@@ -32,6 +36,8 @@ internal class BrambleHandshake(
             hash.update(field,0,field.size)
         }
         return ByteArray(32).also { hash.doFinal(it,0) }
+    }
+
     }
 
     private fun master(ephemeral: X25519PrivateKeyParameters, other: ByteArray): ByteArray {
