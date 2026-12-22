@@ -128,19 +128,64 @@ abstract class PrivateRoutes {
 
 /// Only public addressing data and Signal ciphertext are exchanged with Android.
 class NativeNostr extends PrivateRoutes {
-  NativeNostr._(this._handle, this._peer);
+  NativeNostr._(this._handle, this._peer, [this.kind = PrivateRoute.nostr]);
+  final PrivateRoute kind;
   final String _handle, _peer;
-  static const _channel = MethodChannel('messenger/nativeRoutes');
+  static const _nostr = MethodChannel('messenger/nativeRoutes');
+  static const _peers = MethodChannel('messenger/peerRoutes');
+  MethodChannel get _channel => kind == PrivateRoute.nostr ? _nostr : _peers;
+
+  static Future<String> identity(String slot, PrivateRoute route) async {
+    if (route == PrivateRoute.nostr) return publicKey(slot);
+    final value = await _peers.invokeMethod<String>('public', {
+      'slot': slot,
+      'route': route.name,
+    });
+    if (value == null || !_validPeer(route, value)) {
+      throw const FormatException('identity');
+    }
+    return value;
+  }
+
+  static bool _validPeer(PrivateRoute route, String value) =>
+      route == PrivateRoute.session
+      ? RegExp(r'^05[a-f0-9]{64}$').hasMatch(value)
+      : _key.hasMatch(value);
+
+  static Future<NativeNostr> pair(
+    String slot,
+    PrivateRoute route,
+    String own,
+    String peer,
+    String ip,
+  ) async {
+    if (route == PrivateRoute.nostr ||
+        !_validPeer(route, own) ||
+        !_validPeer(route, peer) ||
+        peer == own) {
+      throw const FormatException('peer');
+    }
+    final handle = await _peers.invokeMethod<String>('open', {
+      'slot': slot,
+      'route': route.name,
+      'own': own,
+      'peer': peer,
+      'ip': ip,
+    });
+    if (handle == null || handle.isEmpty) throw StateError('unavailable');
+    return NativeNostr._(handle, peer, route);
+  }
+
   static final _key = RegExp(r'^[0-9a-f]{64}$');
 
   @override
-  List<PrivateRoute> get routes => const [PrivateRoute.nostr];
+  List<PrivateRoute> get routes => [kind];
   @override
   bool sameMailbox(PrivateRoutes other) =>
-      other is NativeNostr && other._peer == _peer;
+      other is NativeNostr && other.kind == kind && other._peer == _peer;
 
   static Future<String> publicKey(String slot) async {
-    final key = await _channel.invokeMethod<String>('public', {'slot': slot});
+    final key = await _nostr.invokeMethod<String>('public', {'slot': slot});
     if (key == null || !_key.hasMatch(key)) throw const FormatException('key');
     return key;
   }
@@ -166,7 +211,7 @@ class NativeNostr extends PrivateRoutes {
         url.hasFragment) {
       throw const FormatException('address');
     }
-    final handle = await _channel.invokeMethod<String>('open', {
+    final handle = await _nostr.invokeMethod<String>('open', {
       'slot': slot,
       'own': own,
       'relay': relay,
@@ -201,16 +246,17 @@ class NativeNostr extends PrivateRoutes {
     String data,
     bool Function() current,
   ) async {
-    if (closed || !current() || route != PrivateRoute.nostr) {
+    if (closed || !current() || route != kind) {
       throw const FormatException('inactive');
     }
     final result = await _channel
         .invokeMethod<Object>(action, {
           'handle': _handle,
+          if (kind != PrivateRoute.nostr) 'route': kind.name,
           if (action == 'send') 'frame': base64Decode(data),
           if (action == 'consume' || action == 'defer') 'digest': data,
         })
-        .timeout(const Duration(seconds: 20));
+        .timeout(Duration(seconds: kind == PrivateRoute.session ? 60 : 20));
     if (closed || !current()) throw const FormatException('expired');
     if (action == 'read' && result is List && result.length <= 8) {
       final packets = <String>[];
@@ -229,5 +275,52 @@ class NativeNostr extends PrivateRoutes {
       throw const FormatException('failed');
     }
     return const {'ok': true};
+  }
+}
+
+/// Each native transport owns its own handle. All share Messenger's outbox.
+class NativeRouteSet extends PrivateRoutes {
+  final Map<PrivateRoute, NativeNostr> _links = {};
+  NativeRouteSet(NativeNostr first) {
+    add(first);
+  }
+  void add(NativeNostr link) {
+    if (closed || _links.containsKey(link.kind)) {
+      throw StateError('already configured');
+    }
+    _links[link.kind] = link;
+  }
+
+  @override
+  List<PrivateRoute> get routes => [
+    PrivateRoute.briar,
+    PrivateRoute.session,
+    PrivateRoute.nostr,
+  ].where(_links.containsKey).toList();
+  @override
+  bool sameMailbox(PrivateRoutes other) => _links.values.any(
+    (item) => other is NativeRouteSet
+        ? other.sameMailbox(item)
+        : item.sameMailbox(other),
+  );
+  @override
+  Future<Map> exchange(
+    PrivateRoute route,
+    String action,
+    String data,
+    bool Function() current,
+  ) async {
+    final link = _links[route];
+    if (link == null || closed) throw const FormatException('inactive');
+    return link.exchange(route, action, data, current);
+  }
+
+  @override
+  void close() {
+    super.close();
+    for (final link in _links.values) {
+      link.close();
+    }
+    _links.clear();
   }
 }

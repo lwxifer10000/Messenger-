@@ -210,6 +210,7 @@ class MainActivity : FlutterFragmentActivity() {
         flutterEngine.plugins.add(mesh)
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.TorPlugin())
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.NostrPlugin())
+        flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.PeerRoutesPlugin())
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.calls.RtcBridge())
         flutterEngine.plugins.add(ChatLocationPlugin())
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.ChatDocuments())

@@ -149,4 +149,4 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 ## După 0.66.114 · rutarea experimentală
 
 - [Nostr Android](docs/ULTRA_PRIVATE_ROUTES.md) în motorul de livrare. Teste Flutter, Kotlin și releu SDK local. Rămân de validat două telefoane, Keystore, WSS și recuperarea unui istoric lung.
-- Session și Bramble au module native parțiale. Lipsesc asocierea, inițializarea și conectarea la rutarea automată. Conectorul a fost eliminat din aplicație. Fără publicare sau schimbare de versiune.
+- Session și Bramble au module native parțiale. Asociere manuală în profil, identități locale persistente și rutare experimentală. Vezi limitele TLS și interoperabilitatea în docs/ULTRA_PRIVATE_ROUTES.md. Conectorul a fost eliminat din aplicație. Fără publicare sau schimbare de versiune.

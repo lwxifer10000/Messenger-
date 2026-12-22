@@ -70,4 +70,63 @@ void main() {
       expect(calls.last.method, 'close');
     },
   );
+
+  test('native peer fallback, receipt route and cancellation', () async {
+    const peerChannel = MethodChannel('messenger/peerRoutes');
+    binary.setMockMethodCallHandler(peerChannel, (message) async {
+      calls.add(message);
+      final name = message.arguments['route'];
+      if (message.method == 'send' && name == 'briar') {
+        throw PlatformException(code: 'offline');
+      }
+      return switch (message.method) {
+        'open' => name,
+        'close' => null,
+        _ => true,
+      };
+    });
+    addTearDown(() => binary.setMockMethodCallHandler(peerChannel, null));
+    await expectLater(
+      NativeNostr.pair(slot, PrivateRoute.session, own, peer, ''),
+      throwsFormatException,
+    );
+    await expectLater(
+      NativeNostr.pair(slot, PrivateRoute.briar, own, own, '192.168.1.1'),
+      throwsFormatException,
+    );
+    expect(calls, isEmpty);
+    final link = NativeRouteSet(
+      await NativeNostr.pair(
+        slot,
+        PrivateRoute.briar,
+        own,
+        peer,
+        '192.168.1.1',
+      ),
+    );
+    link.add(
+      await NativeNostr.pair(
+        slot,
+        PrivateRoute.session,
+        '05$own',
+        '05$peer',
+        '',
+      ),
+    );
+    link.add(
+      await NativeNostr.open(slot, own, 'wss://relay.invalid', peer, false),
+    );
+    expect(await link.submit(frame, () => true), PrivateRoute.session);
+    expect(
+      calls.where((m) => m.method == 'send').map((m) => m.arguments['route']),
+      ['briar', 'session'],
+    );
+    expect(
+      await link.submit(frame, () => true, reply: PrivateRoute.nostr),
+      PrivateRoute.nostr,
+    );
+    link.close();
+    expect(await link.submit(frame, () => true), isNull);
+    expect(calls.where((m) => m.method == 'close'), hasLength(3));
+  });
 }

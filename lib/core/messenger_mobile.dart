@@ -48,6 +48,44 @@ class MobileFallback {
         .toString();
   }
 
+  Future<String> peerKey(String id, String name) async {
+    final slot = _nostrSlot(id);
+    final key = await NativeNostr.identity(
+      slot,
+      PrivateRoute.values.byName(name),
+    );
+    if (_nostrSlot(id) != slot) throw StateError('changed');
+    return key;
+  }
+
+  Future<void> connectPeer(
+    String id,
+    String name,
+    String own,
+    String peer,
+    String ip,
+    bool Function() visible,
+  ) async {
+    final slot = _nostrSlot(id);
+    final epoch = _epoch;
+    final link = await NativeNostr.pair(
+      slot,
+      PrivateRoute.values.byName(name),
+      own,
+      peer,
+      ip,
+    );
+    try {
+      if (!visible() || epoch != _epoch || _nostrSlot(id) != slot) {
+        throw StateError('changed');
+      }
+      setPrivateRoutes(id, link);
+    } catch (_) {
+      link.close();
+      rethrow;
+    }
+  }
+
   Future<String> nostrPublicKey(String id) async {
     final slot = _nostrSlot(id);
     final key = await NativeNostr.publicKey(slot);
@@ -85,8 +123,18 @@ class MobileFallback {
       )) {
         throw const FormatException('duplicate');
       }
-      clearPrivateRoutes(id);
-      _private[id] = _PrivateBinding(_core.contactOf(id)!.ik!, link);
+      final previous = _private[id]?.link;
+      if (link is NativeNostr &&
+          previous is NativeRouteSet &&
+          _canUsePrivate(id)) {
+        previous.add(link);
+      } else {
+        clearPrivateRoutes(id);
+        _private[id] = _PrivateBinding(
+          _core.contactOf(id)!.ik!,
+          link is NativeNostr ? NativeRouteSet(link) : link,
+        );
+      }
       _readPrivate();
       _core.resendFor(id);
     } else {
