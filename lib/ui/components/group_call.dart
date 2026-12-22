@@ -158,8 +158,17 @@ class _GroupOverlayState extends State<GroupOverlay> {
                   padding: const EdgeInsets.symmetric(horizontal: 18),
                   child: Row(
                     children: [
+                      Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: c.danger,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
                       Text(
-                        '● REC',
+                        'REC',
                         style: rs(context, RipploText.listName, c.danger),
                       ),
                       const SizedBox(width: 14),

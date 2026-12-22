@@ -17,7 +17,7 @@ const Map<String, String> _en = {
   'gcDisconnected':
       'Group call stopped. A participant or connection is unavailable.',
   'gcCameraError': 'Camera unavailable',
-  'gcApproved': 'REC · Permission given',
+  'gcApproved': 'Waiting for everyone’s consent',
   'gcPending': 'Recording request',
   'gcNotice':
       '{name} wants to record audio and shared video on their device for {n} day(s). Recording requires everyone’s consent. Withdrawing stops further recording.',
@@ -1264,7 +1264,7 @@ const Map<String, String> _ro = {
   'gcDisconnected':
       'Apelul s-a oprit. Un participant sau o conexiune nu mai este disponibilă.',
   'gcCameraError': 'Camera nu este disponibilă',
-  'gcApproved': 'REC · Acord dat',
+  'gcApproved': 'Se așteaptă acordul tuturor',
   'gcPending': 'Cerere de înregistrare',
   'gcNotice':
       '{name} dorește să înregistreze sunetul și imaginile transmise pe dispozitivul său pentru {n} zile. Este necesar acordul tuturor. Retragerea acordului oprește înregistrarea.',
