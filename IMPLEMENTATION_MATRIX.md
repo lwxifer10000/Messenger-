@@ -47,8 +47,8 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 |31|Setări pentru profil, securitate, privacy, transport, apeluri, transferuri, Threat Guard, AI, date, aspect, licențe și actualizări|Parțial. settings_navigation_test. Modulele absente nu au butoane|
 |32|Android, GrapheneOS fără Google, tablete, memorie, baterie, date, permisiuni, procese, cozi și migrare|Parțial. Recuperare locală testată, matrice OEM restantă|
 |33|Revizuire API, licențe și maturitate Signal, SimpleX, Session, Bramble, Tor, Kryfo, Threema, Meshtastic, Reticulum, LXMF, Nym, libp2p, UnifiedPush, OpenMLS, WebRTC, Media3, SQLCipher|Audit preliminar. Fără dependențe noi|
-|34|Teste unitare, integrare și E2E pentru fiecare rând, stări negative, offline, migrare și compatibilitate, date sintetice|Parțial. Vezi jurnalul de livrare|
+|34|Teste unitare, integrare și E2E pentru fiecare rând, stări negative, offline, migrare și compatibilitate, date sintetice|Parțial. CI a trecut 1.237 teste Flutter, 23 de stres și istoric și 9 Python. Validarea fizică rămâne blocată|
 |35|Verificări statice, dependențe, licențe, manifest, secrete, loguri, migrații, roluri, rutare, audit independent|Parțial. SECURITY.md și THREAT_MODEL.md|
-|36|Versiune, cod, semnătură originală, Actions, ARM64, upgrade, SHA-256, reproductibilitate, SBOM, README, changelog și GitHub Release|Blocat până la validare completă|
+|36|Versiune, cod, semnătură originală, Actions, ARM64, upgrade, SHA-256, reproductibilitate, SBOM, README, changelog și GitHub Release|Parțial. ARM64 nesemnat și teste JVM în CI, SBOM al versiunii de bază. Lansarea este blocată până la validarea fizică și de securitate|
 |37|Ordine de implementare, jurnal, decizii și porți de acceptare|Parțial. MASTER_PLAN.md și matricea curentă|
 |38|Raport final cu rezultate, limitări și link verificat|Parțial. Fără lansare Ultra|
