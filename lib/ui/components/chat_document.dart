@@ -4,6 +4,8 @@ import '../../core/app_state.dart';
 import '../../core/direct_document.dart';
 import '../../core/app_instances.dart' as api;
 import '../../translations.dart';
+import '../../services/file_guard.dart';
+import 'privacy_prompt.dart';
 import '../../util/document_name.dart';
 import '../../data/attachment_file_cache.dart' show deleteMedia;
 import '../shared_widgets.dart';
@@ -180,14 +182,48 @@ class ChatDocuments {
     return bytes;
   }
 
-  static Future<bool> save(Att att) async {
+  static Future<bool> save(BuildContext context, Att att) async {
     final bytes = await read(att);
     if (bytes == null) throw const FormatException();
-    return saveBytes(att['name'], bytes);
+    if (!context.mounted) return false;
+    return saveBytes(context, att['name'], bytes);
   }
 
-  static Future<bool> saveBytes(Object? name, Uint8List bytes) async {
+  static Future<bool> allowStreamName(BuildContext context, String name) {
+    final finding = inspectFileName(name);
+    return finding == null ? Future.value(true) : _allow(context, finding);
+  }
+
+  static Future<bool> _allow(BuildContext context, FileFinding finding) async {
+    if (finding.quarantine) {
+      toast(t('guardQuarantine'));
+      return false;
+    }
+    return confirmPrivacy(context, switch (finding) {
+      FileFinding.executable => 'guardApp',
+      FileFinding.active => 'guardActive',
+      _ => 'guardIncomplete',
+    });
+  }
+
+  static Future<bool> saveBytes(
+    BuildContext context,
+    Object? name,
+    Uint8List bytes, {
+    bool Function()? current,
+  }) async {
     if (bytes.length > api.maxFile) throw const FormatException();
+    if (!context.mounted || current?.call() == false) return false;
+    final finding = inspectFile(
+      name is String ? name : 'attachment.bin',
+      bytes,
+    );
+    if (finding != null && !await _allow(context, finding)) return false;
+    if (!context.mounted ||
+        current?.call() == false ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return false;
+    }
     return await channel.invokeMethod<bool>('save', {
           'name': documentName(name),
           'bytes': bytes,
@@ -328,6 +364,22 @@ class DirectFileBar extends StatelessWidget {
           }
         });
       }
+      Future<void> start({bool exportOriginal = false}) async {
+        final finding = inspectFileName(f.name);
+        if (f.incoming &&
+            finding != null &&
+            !await ChatDocuments._allow(context, finding)) {
+          return;
+        }
+        if (!context.mounted ||
+            !identical(documents.current, f) ||
+            f.started ||
+            f.outcome != null) {
+          return;
+        }
+        documents.start(f, exportOriginal: exportOriginal);
+      }
+
       final playable =
           f.video &&
           ((!f.incoming && ready) ||
@@ -453,17 +505,17 @@ class DirectFileBar extends StatelessWidget {
                     RIconBtn(
                       icon: LucideIcons.download,
                       label: t('documentSave'),
-                      onTap: () => documents.start(f, exportOriginal: true),
+                      onTap: () => start(exportOriginal: true),
                     ),
                   RIconBtn(
                     icon: LucideIcons.picture,
                     label: t('photoOpenChat'),
-                    onTap: () => documents.start(f),
+                    onTap: () => start(),
                   ),
                 ] else if (ready && f.video)
                   Pressable(
                     label: t(f.incoming ? 'documentSave' : 'send'),
-                    onTap: () => documents.start(f),
+                    onTap: () => start(),
                     builder: (_, down) => Container(
                       width: 44,
                       height: 44,
@@ -483,7 +535,7 @@ class DirectFileBar extends StatelessWidget {
                   RIconBtn(
                     icon: f.incoming ? LucideIcons.download : LucideIcons.send,
                     label: t(f.incoming ? 'documentSave' : 'send'),
-                    onTap: () => documents.start(f),
+                    onTap: () => start(),
                   ),
                 RIconBtn(
                   icon: LucideIcons.x,

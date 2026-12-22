@@ -212,6 +212,14 @@ const Map<String, String> _en = {
       'Ask before contacting YouTube or TikTok. Automatic previews pause while this is enabled.',
   'guardExternal':
       'Maximum Privacy · This link or preview can connect outside Messenger’s Tor route and reveal your IP. Continue?',
+  'guardQuarantine':
+      'Threat Guard kept the file private. The name conflicts with the content or the archive exceeds safety limits.',
+  'guardApp':
+      'This file may run software. Only export it if you trust its origin.',
+  'guardActive':
+      'This file may contain scripts, macros or embedded programs. Continue exporting?',
+  'guardIncomplete':
+      'Threat Guard could not fully inspect this format offline. Export a copy anyway?',
   'guardCheck': 'Threat Guard · Check the destination before continuing.',
   'guardHttp': 'The link uses HTTP without encryption.',
   'guardIdn': 'This internationalized address may resemble another domain.',
@@ -1610,6 +1618,14 @@ const Map<String, String> _ro = {
       'Cere acordul înainte de accesarea YouTube sau TikTok. Previzualizările automate sunt suspendate între timp.',
   'guardExternal':
       'Maximum Privacy · Linkul sau previzualizarea poate folosi o conexiune în afara rutei Tor din Messenger și îți poate dezvălui adresa IP. Continui?',
+  'guardQuarantine':
+      'Threat Guard a blocat exportul. Numele poate ascunde conținutul sau arhiva nu respectă limitele de siguranță.',
+  'guardApp':
+      'Fișierul poate executa programe. Exportă-l doar dacă ai încredere în sursă.',
+  'guardActive':
+      'Fișierul poate conține scripturi, macrocomenzi sau programe încorporate. Continui exportul?',
+  'guardIncomplete':
+      'Threat Guard nu a putut verifica integral acest format offline. Exporți totuși o copie?',
   'guardCheck': 'Threat Guard · Verifică destinația înainte de a continua.',
   'guardHttp': 'Linkul folosește HTTP fără criptare.',
   'guardIdn': 'Această adresă internaționalizată poate semăna cu alt domeniu.',

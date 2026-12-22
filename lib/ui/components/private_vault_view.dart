@@ -995,7 +995,14 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
               _button(_l('Export copy', 'Exportă copia'), () async {
                 final data = await widget.vault.readFile(book!, f);
                 if (mounted && !closed && book!.valid) {
-                  await ChatDocuments.saveBytes(f.name, data);
+                  final owner = book;
+                  await ChatDocuments.saveBytes(
+                    context,
+                    f.name,
+                    data,
+                    current: () =>
+                        !closed && identical(book, owner) && owner!.valid,
+                  );
                 }
               }),
               if (!confirmRemoval)

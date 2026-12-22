@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Text;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/core/direct_document.dart';
@@ -14,6 +15,39 @@ import 'support/pump_screen.dart';
 void main() {
   setUpAll(setUpGoldens);
   setUp(() => locale.value = 'ro');
+  testWidgets('Guard does not export after cancellation or a vault lock', (
+    tester,
+  ) async {
+    final methods = <String>[];
+    final bridge = tester.binding.defaultBinaryMessenger;
+    bridge.setMockMethodCallHandler(documentChannel, (call) async {
+      methods.add(call.method);
+      return true;
+    });
+    addTearDown(() => bridge.setMockMethodCallHandler(documentChannel, null));
+    await pumpScreen(tester, const Text('file'), theme: Brightness.dark);
+    final context = tester.element(find.text('file'));
+    var unlocked = true;
+    for (final action in ['cancel', 'lock', 'save']) {
+      final result = ChatDocuments.saveBytes(
+        context,
+        'archive.zip',
+        Uint8List(20),
+        current: () => unlocked,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(t('guardIncomplete')), findsOneWidget);
+      expect(methods, isEmpty);
+      unlocked = action != 'lock';
+      await tester.tap(
+        find.text(t(action == 'cancel' ? 'cancel' : 'continue')),
+      );
+      await tester.pumpAndSettle();
+      expect(await result, action == 'save');
+      unlocked = true;
+    }
+    expect(methods, ['save']);
+  });
   for (final large in [false, true]) {
     testWidgets(
       'photo auto-open requires a visible chat and bounded size large=$large',

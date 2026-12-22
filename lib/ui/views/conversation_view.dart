@@ -1541,6 +1541,19 @@ class ChatViewState extends State<ChatView> {
     if (exporting || mediaLocked || !widget.live || m.unsent) return;
     exporting = true;
     try {
+      if (m.from != 'me' && m['xfSaved'] == true) {
+        if (!await ChatDocuments.allowStreamName(
+              context,
+              m.att?['name'] as String? ?? '',
+            ) ||
+            !mounted ||
+            !widget.live ||
+            mediaLocked ||
+            m.unsent ||
+            id != m.chatId) {
+          return;
+        }
+      }
       final saved = await api.core.xftp.open(m);
       if (saved && mounted) toast(t('documentSaved'));
     } catch (_) {
@@ -1628,7 +1641,7 @@ class ChatViewState extends State<ChatView> {
     if (exporting) return;
     exporting = true;
     try {
-      final saved = await ChatDocuments.save(att);
+      final saved = await ChatDocuments.save(context, att);
       if (saved && mounted) toast(t('documentSaved'));
     } catch (_) {
       if (mounted) toast(t('saveFailed'));

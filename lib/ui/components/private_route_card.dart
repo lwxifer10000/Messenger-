@@ -476,9 +476,15 @@ class _BriarCheckState extends State<_BriarCheck> {
 
   Future<void> savePart(Map part) async {
     try {
+      final session = live;
       await ChatDocuments.saveBytes(
+        context,
         'Briar.bin',
         base64Decode(part['data'] as String),
+        current: () =>
+            identical(live, session) &&
+            session?.closed == false &&
+            session!.current(),
       );
     } catch (_) {
       if (mounted) setState(() => mediaError = 'save');
@@ -803,9 +809,15 @@ class _BriarCheckState extends State<_BriarCheck> {
                       : 'Save verified file',
                   onTap: () async {
                     try {
+                      final session = live;
                       await ChatDocuments.saveBytes(
+                        context,
                         'Briar.bin',
                         BriarChunks.assemble(row),
+                        current: () =>
+                            identical(live, session) &&
+                            session?.closed == false &&
+                            session!.current(),
                       );
                     } catch (_) {
                       if (mounted) setState(() => mediaError = 'save');
