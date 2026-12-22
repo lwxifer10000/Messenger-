@@ -63,6 +63,27 @@ extension type Contact(ObsMap m) implements ObsMap {
 
 const muteMinutes = [5, 30, 60, 1440, 10080, 43200];
 extension type Chat(ObsMap m) implements ObsMap {
+  bool get excluded => m['excluded'] == true;
+  int joined(String id) => _int(_map(m['joined'])?[id]);
+  bool acceptsEpoch(String self, String peer, Object? stamp) {
+    final rev = stamp ?? 0;
+    return !excluded &&
+        rev is int &&
+        rev >= joined(self) &&
+        rev >= joined(peer);
+  }
+
+  bool canInvite(String? id) =>
+      !excluded &&
+      (role(id) == 'admin' ||
+          role(id) == 'moderator' && m['staffInvite'] == true);
+  bool banned(String id) => (m['bans'] as List?)?.contains(id) == true;
+  bool canRemove(String? actor, String target, [int? at]) =>
+      !excluded &&
+      actor != target &&
+      (role(actor, at) == 'admin' ||
+          role(actor, at) == 'moderator' &&
+              ['member', 'visitor'].contains(baseRole(target)));
   int get revision => _int(m['groupRevision']);
   int mutedUntil(String? id) => _int(_map(m['muteUntil'])?[id]);
   String baseRole(String? id) => id != null && id == m['owner']
@@ -76,6 +97,7 @@ extension type Chat(ObsMap m) implements ObsMap {
       m['announcements'] == true ? 'admin' : m['posting'] as String? ?? 'all';
   bool canPost(String? id, [int? at]) {
     if (type != 'group') return true;
+    if (excluded) return false;
     final r = role(id, at);
     return id != null &&
         (r == 'admin' ||

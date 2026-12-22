@@ -60,7 +60,9 @@ extension _GroupModeration on _Base {
   ) async {
     final target = cmd['target'], v = cmd['value'], op = cmd['op'];
     if (target is! String ||
-        !_member(g, target) ||
+        g.excluded ||
+        g.members == null ||
+        (!['add', 'unban'].contains(op) && !_member(g, target)) ||
         !_member(g, actor) ||
         cmd['base'] != g.revision ||
         cmd['base'] is! int) {
@@ -68,6 +70,31 @@ extension _GroupModeration on _Base {
     }
     final admin = g['owner'] == actor;
     switch (op) {
+      case 'staffInvite':
+        return admin && target == actor && v is bool;
+      case 'unban':
+        return admin && (!checkRow || g.banned(target));
+      case 'add':
+        if (_member(g, target) ||
+            g.banned(target) ||
+            g.members!.length >= maxGroup - 1 ||
+            !(admin ||
+                g.role(actor, at) == 'moderator' && g['staffInvite'] == true)) {
+          return false;
+        }
+        if (!checkRow) return _memberCard(target, cmd['card']) != null;
+        final c = contactOf(target);
+        return c != null &&
+            c.request == null &&
+            !c.conflict &&
+            _memberCard(target, c.card) != null &&
+            !(g['pendingMod'] as List? ?? const []).any(
+              (e) => (e['to'] as List).contains(target),
+            );
+      case 'remove':
+        return g.canRemove(actor, target, at);
+      case 'ban':
+        return admin && actor != target;
       case 'posting':
         return admin &&
             target == actor &&
@@ -113,7 +140,13 @@ extension _GroupModeration on _Base {
     if (!identical(chatOf(g.id), g) || _delivery.closed) return;
     final admin = me.id == g['owner'];
     final pending = [...?g['pendingMod'] as List?];
-    if (admin && pending.length >= 256) throw RipploError('pending');
+    // An unresponsive peer must not prevent its own removal. The extra
+    // events are bounded by the roster size while additions are paused.
+    if (admin &&
+        pending.length >= 256 &&
+        !['remove', 'ban'].contains(cmd['op'])) {
+      throw RipploError('pending');
+    }
     final op = cmd['op'], v = cmd['value'], target = cmd['target'] as String;
     final event = {
       'actor': actor,
@@ -121,7 +154,12 @@ extension _GroupModeration on _Base {
       'target': target,
       'at': at,
       'base': g.revision,
-      if (op == 'edit' || op == 'role' || op == 'mute' || op == 'posting')
+      if (op == 'add') 'card': admin ? contactOf(target)!.card : cmd['card'],
+      if (op == 'staffInvite' ||
+          op == 'edit' ||
+          op == 'role' ||
+          op == 'mute' ||
+          op == 'posting')
         'value': v,
       if (op == 'edit' || op == 'hide') 'mid': cmd['mid'],
     };
@@ -130,8 +168,29 @@ extension _GroupModeration on _Base {
     final row = op == 'edit' || op == 'hide'
         ? await db.get('messages', local as String)
         : null;
+    if (op == 'add' && !admin) {
+      await learnCard(_memberCard(target, event['card'])!, 'group');
+    }
     final next = Chat(state.map(g));
     switch (op) {
+      case 'staffInvite':
+        next['staffInvite'] = v;
+      case 'unban':
+        next['bans'] = [...?g['bans'] as List?]..remove(target);
+      case 'add':
+        next.members = [...g.members!, target];
+        next['joined'] = {...?g['joined'] as Map?, target: g.revision + 1};
+      case 'ban':
+      case 'remove':
+        next.members = [...g.members!]..remove(target);
+        if (op == 'ban') next['bans'] = [...?g['bans'] as List?, target];
+        for (final key in ['muteUntil', 'roles', 'joined']) {
+          next[key] = {...?g[key] as Map?}..remove(target);
+        }
+        if (admin) {
+          _retireMember(next, target, pending);
+        }
+
       case 'posting':
         next['announcements'] = v == 'admin';
         next['posting'] = v;
@@ -159,17 +218,49 @@ extension _GroupModeration on _Base {
       g['requestMod'] != null && actor != me.id ? true : null,
     );
     if (admin) {
+      // A late edit must not forward old content to a later admission.
+      final skip = <String>{};
+      if (op == 'edit' || op == 'hide') {
+        for (final peer in next.members!.cast<String>()) {
+          if (row is! Map || !g.acceptsEpoch(me.id, peer, row['epoch'])) {
+            skip.add(peer);
+          }
+        }
+      }
       next['pendingMod'] = [
         ...pending,
-        {
-          'event': event,
-          'to': [...?g.members],
-        },
+        if (skip.isNotEmpty)
+          {
+            'event': {'op': 'advance', 'base': g.revision},
+            'to': skip.toList(),
+          },
+        if (next.members!.any(
+          (p) => !skip.contains(p) && (p != target || op != 'add'),
+        ))
+          {
+            'event': event,
+            'to': [
+              for (final p in next.members!)
+                if (!skip.contains(p) && (op != 'add' || p != target)) p,
+            ],
+          },
+        if (op == 'add')
+          {
+            'event': _snapshot(next),
+            'to': [target],
+          },
+        if (op == 'remove' || op == 'ban')
+          {
+            'event': {'op': 'excluded', 'base': g.revision},
+            'to': [target],
+          },
       ];
     }
     if (['admin', 'moderator'].contains(next.role(me.id))) {
       next['modLog'] = [
-        {...event}..remove('value'),
+        {...event}
+          ..remove('value')
+          ..remove('card'),
         ...?g['modLog'] as List?,
       ].take(100).toList();
     } else {
@@ -181,6 +272,13 @@ extension _GroupModeration on _Base {
   Future<void> _saveControl(Chat g, Chat next) async {
     if (!identical(chatOf(g.id), g) || _delivery.closed) return;
     const keys = [
+      'members',
+      'excluded',
+      'joined',
+      'staffInvite',
+      'bans',
+      'pendingRoster',
+      'rosterPacket',
       'posting',
       'announcements',
       'roles',
@@ -211,15 +309,27 @@ extension _GroupModeration on _Base {
     final id = body['g'];
     if (id is! String || !_msgGroupRe.hasMatch(id)) return;
     final g = chatOf(id), peer = contactOf(from);
-    if (g == null ||
-        g.type != 'group' ||
-        g.members?.contains(from) != true ||
-        peer == null ||
-        peer.request != null ||
-        peer.conflict) {
+    if (peer == null || peer.request != null || peer.conflict) return;
+    final cmd = body['event'];
+    if (cmd is Map && cmd['op'] == 'welcome') {
+      await _welcome(id, from, g, cmd);
       return;
     }
-    final owner = g['owner'], cmd = body['event'];
+    if (g == null && cmd is Map && cmd['op'] == 'excluded') {
+      await _cancelWelcome(peer, id, cmd);
+      return;
+    }
+    if (g == null || g.type != 'group') return;
+    final owner = g['owner'];
+    if (from == owner && cmd is Map && cmd['op'] == 'excluded') {
+      await _exclude(g, from, cmd);
+      return;
+    }
+    if (g.excluded ||
+        g.members?.contains(from) != true &&
+            !(owner == me.id && body['ack'] is int)) {
+      return;
+    }
     if (me.id == owner) {
       final ack = body['ack'];
       if (ack is int) {
@@ -242,6 +352,19 @@ extension _GroupModeration on _Base {
         fire(_sendControl(g, from, {'refused': cmd['request']}));
       }
     } else if (from == owner) {
+      if (cmd is Map && cmd['op'] == 'advance' && cmd['base'] is int) {
+        final base = cmd['base'] as int;
+        if (base == g.revision) {
+          final next = Chat(state.map(g))
+            ..['groupRevision'] = base + 1
+            ..remove('requestMod');
+          await _saveControl(g, next);
+        }
+        if (base >= 0 && base < g.revision) {
+          fire(_sendControl(g, from, {'ack': base + 1}));
+        }
+        return;
+      }
       if (body['refused'] is String &&
           g['requestMod'] is Map &&
           body['refused'] == (g['requestMod'] as Map)['request']) {
@@ -311,17 +434,24 @@ extension _GroupModeration on _Base {
   Future<void> _sendControl(
     Chat g,
     String id,
-    Map<String, Object?> fields,
-  ) async {
+    Map<String, Object?> fields, {
+    bool cancelled = false,
+  }) async {
     final q = _delivery, peer = contactOf(id);
     if (peer == null) return;
     bool active() =>
         !q.closed &&
-        identical(chatOf(g.id), g) &&
+        (cancelled
+            ? chatOf(g.id) == null && fields['ack'] is int
+            : identical(chatOf(g.id), g)) &&
         identical(contactOf(id), peer) &&
         peer.request == null &&
         !peer.conflict &&
-        g.members?.contains(id) == true;
+        (g.members?.contains(id) == true ||
+            fields['ack'] is int && g['owner'] == id ||
+            g['owner'] == me.id &&
+                fields['event'] is Map &&
+                (fields['event'] as Map)['op'] == 'excluded');
     if (!active() || !_reachable(id)) return;
     final body = {'t': 'groupMod1', 'g': g.id, ...fields};
     try {

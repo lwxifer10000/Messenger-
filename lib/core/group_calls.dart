@@ -138,6 +138,7 @@ class GroupCalls extends ChangeNotifier {
     return !_core._delivery.closed &&
         !_core.internet.radioOnly &&
         chat?.type == 'group' &&
+        chat?.excluded == false &&
         chat?.members?.contains(peer) == true &&
         chat?['announcements'] != true &&
         chat!.role(peer) != 'visitor' &&

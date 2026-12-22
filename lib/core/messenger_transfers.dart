@@ -91,6 +91,7 @@ extension _Transfers on _Base {
         !m.unsent &&
         identical(contactOf(rid), peer) &&
         !truthy(peer.request) &&
+        _currentRecipient(m, rid) &&
         recipientsOf(m.chatId).contains(rid);
     final dest = tagOf(peer);
     final total = body['chunks'] as int;

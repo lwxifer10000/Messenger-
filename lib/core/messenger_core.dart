@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
 import 'package:path_provider/path_provider.dart';
 import 'group_media.dart';
+import 'group_frames.dart';
 import 'call_archive.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -42,6 +43,7 @@ import 'reactions.dart';
 
 part 'messenger_messages.dart';
 part 'moderation.dart';
+part 'membership.dart';
 part 'group_calls.dart';
 part 'group_internet.dart';
 part 'messenger_saved.dart';
@@ -893,6 +895,8 @@ abstract class _Base {
     return chat != null &&
             chat.type == 'group' &&
             chat.canPost(f) &&
+            (!const ['msg', 'att'].contains(msg['t']) ||
+                chat.acceptsEpoch(me.id, f, msg['epoch'])) &&
             (chat.members ?? const []).contains(f)
         ? g as String
         : null;
@@ -969,7 +973,8 @@ abstract class _Base {
       chat = ensureChat(chatId, 'direct', peer.name);
     }
     if (chat == null) throw RipploError('no_chat');
-    if (!chat.canPost(me.id)) {
+    if (!chat.canPost(me.id) ||
+        chat.type == 'group' && chat.members?.isEmpty == true) {
       throw RipploError('read_only');
     }
     return chat.type == 'group'

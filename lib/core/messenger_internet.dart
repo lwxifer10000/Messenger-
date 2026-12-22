@@ -61,8 +61,15 @@ extension _Internet on _Base {
           !equal(r.ik, unb64(contactOf(id)!.ik!))) {
         return;
       }
-      final body = jsonDecode(unutf8(r.plaintext));
-      if (body is! Map<String, dynamic>) return;
+      final decoded = jsonDecode(unutf8(r.plaintext));
+      if (decoded is! Map<String, dynamic>) return;
+      final body = decoded['t'] == 'groupPart1' && xfile == null
+          ? session.frames.accept(id, decoded, now())
+          : decoded;
+      if (body == null) {
+        accepted = true;
+        return;
+      }
       if (xfile != null) {
         if (body['t'] == 'xftpV1' &&
             lane != null &&

@@ -1577,7 +1577,7 @@ class MobileFallback {
       final chat = _core.chatOf(m.chatId);
       return chat != null &&
           (chat.type == 'group'
-              ? chat.members?.contains(id) == true && chat.canPost(_core.me.id)
+              ? _core._currentRecipient(m, id)
               : m.chatId == id) &&
           available(id) &&
           identical(_core.state.outbox[mid], m) &&
@@ -1673,6 +1673,22 @@ class MobileFallback {
                 !message.retryPaused &&
                 message['manualRetryOnly'] != true &&
                 (message.undelivered?.contains(id) ?? false)));
+    if (body['t'] == 'groupMod1' || body['t'] == 'group') {
+      final frames = GroupFrames.split(body);
+      if (frames.length > 1) {
+        for (final frame in frames) {
+          if (!current()) return;
+          await _post(
+            id,
+            frame,
+            needed: current,
+            lane: lane,
+            submitted: identical(frame, frames.last) ? submitted : null,
+          );
+        }
+        return;
+      }
+    }
     final packet = await _core.buildPacket(peer, body, true);
     if (!current()) return;
     int? item, via;

@@ -114,6 +114,9 @@ class _Mail extends Mailbox {
   );
   @override
   Future<int> send(int id, String text) async {
+    if (text.length > 12000) {
+      throw const FormatException('Oversized SMP message');
+    }
     final m = peers[id]!;
     m.messages[id]!.add(text);
     final item = submissions.length + 1;
@@ -474,6 +477,25 @@ void main() {
           r.leave();
         }
         expect(_Rtc.links.every((l) => l.closed), true);
+        if (video) {
+          await a.core.moderate(team.id, 'remove', ids.last);
+          await waitFor(
+            () =>
+                users.last.core.chatOf(team.id)!.excluded &&
+                (team['pendingMod'] as List).isEmpty,
+            18000,
+          );
+          expect(x.eligible(team.id, ids.last, online: true), false);
+          await a.core.moderate(team.id, 'add', ids.last);
+          await waitFor(
+            () =>
+                users.every((u) => u.core.chatOf(team.id)!.revision == 5) &&
+                (team['pendingMod'] as List).isEmpty,
+            18000,
+          );
+          expect(users.last.core.chatOf(team.id)!.excluded, false);
+          expect(x.eligible(team.id, ids.last, online: true), true);
+        }
       },
       timeout: const Timeout(Duration(seconds: 110)),
     );

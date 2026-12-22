@@ -207,6 +207,7 @@ extension _SavedDelivery on _Base {
         identical(contactOf(to), c) &&
         c.request == null &&
         identical(chatOf(msg.chatId), group) &&
+        _currentRecipient(msg, to) &&
         (!automatic || !msg.retryPaused);
     if (!active()) return txFail;
     // SMP has its own persistent receipt protocol. A local fallback still

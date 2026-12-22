@@ -107,6 +107,7 @@ extension _Handover on _Base {
     if (peer == null) return txFail;
     bool active() =>
         !m.unsent &&
+        _currentRecipient(m, rid) &&
         !session.closed &&
         identical(contactOf(rid), peer) &&
         !truthy(peer.request);
@@ -179,7 +180,7 @@ extension _Handover on _Base {
       if (mobile.pending(m, rid) && !mobile.offline) return txFail;
       if (valid() && mobile.available(rid)) {
         try {
-          await mobile._post(rid, body, message: m);
+          await mobile._post(rid, body, message: m, needed: valid);
           if (!valid() || mobile.pending(m, rid)) return txFail;
         } on SxException {
           // No usable SMP route. Local delivery retains the same message id.

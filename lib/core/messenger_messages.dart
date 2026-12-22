@@ -32,6 +32,7 @@ void _restoreMessagePreview(Chat chat, List<Map<String, Object?>> rows) {
 // One worker per reachable contact. Group messages additionally share an
 // in-flight future so two workers never mutate the same recipient list at once.
 class _DeliveryQueue {
+  final frames = GroupFrames();
   Future<void> moderation = Future.value();
   final syncing = <(String, String)>{};
   final active = <String>{};
@@ -57,6 +58,7 @@ class _DeliveryQueue {
 
   void close() {
     closed = true;
+    frames.clear();
     for (final wait in saved.values) {
       if (!wait.isCompleted) wait.complete(false);
     }
@@ -115,6 +117,8 @@ mixin _Msgs on _Base {
       'ts': now(),
       'status': 'encrypting',
       'undelivered': [...recips],
+      if ((chatOf(chatId)?.revision ?? 0) > 0)
+        'epoch': chatOf(chatId)!.revision,
       'delivered': 0,
       'total': recips.length,
       if (extra['reaction'] == null && _readsAllowed(chatId)) 'askRead': true,
@@ -187,6 +191,7 @@ mixin _Msgs on _Base {
     final re = m.re;
     return {
       't': 'msg',
+      'epoch': ?m['epoch'],
       if (m['askRead'] == true && state.settings.readReceipts) 'askRead': true,
       'id': m.id,
       'text': m.text,
@@ -579,6 +584,7 @@ mixin _Msgs on _Base {
     final re = m.re;
     final body = <String, Object?>{
       't': 'att',
+      'epoch': ?m['epoch'],
       if (m['askRead'] == true && state.settings.readReceipts) 'askRead': true,
       'id': m.id,
       'attId': aid,
@@ -937,6 +943,7 @@ mixin _Msgs on _Base {
         await receive({
           'reaction': ?reaction,
           'id': '$f.$id',
+          if (chatId != f && m['epoch'] is int) 'epoch': m['epoch'],
           'chatId': chatId,
           'from': f,
           'text': text,
@@ -1143,11 +1150,11 @@ mixin _Msgs on _Base {
     }
     final existing = chatOf(g);
     // An invitation must never replace a roster or overwrite local preferences.
-    if (existing != null) return;
+    if (existing != null || _revokedBefore(f, g) > 0) return;
     for (final v in cards) {
       if (v.id != me.id) await learnCard(v, 'group');
     }
-    if (chatOf(g) != null) return;
+    if (chatOf(g) != null || _revokedBefore(f, g) > 0) return;
     final group = ensureChat(g, 'group', name, [
       for (final i in ids)
         if (i != me.id) i,
