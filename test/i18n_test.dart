@@ -169,6 +169,10 @@ void main() {
 
       'recoveryWindowFailed',
       'guardExternal',
+      'guardApp',
+      'guardActive',
+      'guardIncomplete',
+      'guardQuarantine',
       'guardCheck',
       'guardHttp',
       'guardIdn',
