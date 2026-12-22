@@ -76,3 +76,7 @@ Microfonul poate rămâne activ cu ecranul blocat. Camera poate transmite în af
 ## Nostr experimental
 
 Un releu WSS ales manual vede adresa IP, cheia destinatarului, dimensiuni și timpi. NIP-42 îi dezvăluie și cheia de autentificare. Poate întârzia, suprima, reda sau păstra pachete. Verificarea reciprocă a cheilor publice limitează asocierile greșite. Un dispozitiv deblocat, memoria procesului, tastatura și clipboardul rămân limite de încredere. Cheia de transport este distinctă de identitatea Messenger și nu este transferată prin backup. Vezi [limite și probe](docs/ULTRA_PRIVATE_ROUTES.md).
+
+## Componente native Session și Bramble în evaluare
+
+Niciun contact nu are încă o rută activă prin aceste componente. Directorul de noduri, ceasul rețelei, identitatea Session, cheia backend, asocierea Bramble, tagurile, cheile direcționale și numerele fluxurilor trebuie să provină din surse autentificate și să rămână distincte pentru fiecare identitate. Nu accepta un director primit într-un mesaj sau printr-un link. Nu reutiliza numere de flux după restaurare. O confirmare BSP sau un hash de stocare Session nu poate modifica starea de livrare în Messenger. Înainte de activare sunt obligatorii verificarea interoperabilității, termene de expirare pentru fluxuri, controlul consumului de resurse și o politică explicită pentru pachete invalide, fără avansarea prematură a cursorului.

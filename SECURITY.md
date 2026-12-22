@@ -66,3 +66,7 @@ Previzualizările nu lansează aplicații externe. Video folosește MediaDataSou
 ### Nostr experimental
 
 [Transportul nativ](docs/ULTRA_PRIVATE_ROUTES.md) folosește rust-nostr 0.44.8 (MIT) și JNA 5.17.0. Verificarea APK-ului candidat controlează amprentele bibliotecilor ARM64. Secretele de transport sunt protejate local prin Android Keystore. Nu furniza chei private sau credențiale de releu. Validarea pe telefon și auditul independent rămân necesare.
+
+### Session și Bramble în evaluare
+
+Originea componentelor și adaptările sunt în BRAMBLE_NOTICE.md. Pregătirea Session verifică SHA-256 pentru AAR și biblioteca ARM64 înainte de împachetare. Cheile de test apar numai în testele JVM. Nicio rută Session sau Briar nu este autorizată automat. Probele locale nu validează comportamentul JNI, certificatele serviciilor, persistența identităților sau interacțiunile cu firmware-ul telefonului.

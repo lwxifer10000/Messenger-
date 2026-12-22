@@ -16,14 +16,23 @@ Configurarea este pentru sesiunea curentă. Reconectarea necesită reintroducere
 - Rulează flutter test test/native_nostr_test.dart test/private_routes_test.dart pentru canal și politicile simulate. Pentru proba de rețea compilează NostrTransport.kt și tool/private_routes/NostrLoop.kt cu Kotlin JVM 17, nostr-sdk-jvm 0.44.8, JNA și kotlinx-coroutines-core-jvm. Rulează io.github.nahida4479.ripplo.bridge.NostrLoopKt. Proba folosește două chei plus un expeditor străin, un releu local SDK și pachete sintetice. Testează ambele sensuri, cu și fără NIP-42. Nu exercită certificate WSS reale, Android Keystore, livrarea în fundal sau două telefoane.
 - Fișierele din tool/private_routes pentru vechiul conector sunt exclusiv probe de laborator. Nu sunt importate în aplicație.
 
-## Session și Briar · indisponibile în aplicație
+## Session și Briar · componente native în curs de integrare
 
-[libsession-util-android](https://github.com/session-foundation/libsession-util-android) 1.3.0 conține libsession_util.so ARM64 și operațiile SessionProtocol. În [Session Android](https://github.com/session-foundation/session-android), OnionSessionApiExecutor, SwarmSnodeSelector, StoreMessageApi și RetrieveMessageApi sunt implementate separat. Sunt necesare rutarea onion, administrarea nodurilor, persistența cursorului, asocierea și teste interop înainte de activare. Nu includem o bibliotecă inutilizată.
+Nu sunt rute selectabile. Niciuna nu poate confirma livrarea în Messenger. Nu sunt necesare procese externe. Pentru compilare se rulează scriptul existent tool/simplex/android.sh, care pregătește acum și SDK-ul Session. Vezi BRAMBLE_NOTICE.md.
 
-[Proiectul Android Briar](https://code.briarproject.org/briar/briar/-/blob/master/briar-android/build.gradle) construiește bramble-api, bramble-core, bramble-android și briar-core din surse. Sunt necesare integrarea ciclului de viață, a bazei de date și a contului, asocierea reciprocă, arbitrarea resurselor Tor și radio, verificarea licențelor și testarea pe două dispozitive. Nu folosim Briar Headless sau un client extern drept substitut.
+- SessionSwarm construiește RPC v3 prin trei noduri distincte și un nod destinație. Acceptă membrii unui swarm numai dacă datele lor corespund directorului furnizat. Pentru HTTPS păstrează verificarea certificatului și interzice redirecționarea. Nu încearcă o conexiune directă la destinație după eșec. Proba JVM a folosit noduri sintetice cu decriptare independentă JCA și a verificat 20 de interogări, respingerea unei adrese străine și a unui răspuns alterat.
+- SessionMailbox apelează JNI pentru codificarea și decodificarea pachetelor individuale și semnarea cererilor de preluare. Codul pentru store și retrieve nu a fost verificat pe rețeaua Session. Lipsesc inițializarea și actualizarea autentică a directorului, politica de încredere pentru certificatele nodurilor, timpul rețelei, identitățile persistente, asocierea, avansarea durabilă a cursorului, recuperarea după erori și testele JNI. Un element invalid poate opri citirea lotului. Nu se acceptă un certificat neverificat.
+- BrambleExchange folosește fluxuri XSalsa20-Poly1305, numere de flux și chei distincte pe direcții, negociere BSP, ofertă, cerere, mesaj și ACK după salvare. Testele JVM folosesc fluxuri în memorie, chei de test, o eroare de salvare, retransmitere, deduplicare și alterarea datelor. Lipsesc handshake-ul Briar, derivarea și rotația cheilor, etichetele de transport, baza de date, gestionarea conexiunilor Tor și locale și interoperabilitatea cu alte dispozitive.
+- Conectarea celor două componente la motorul Flutter, notificările și testele end-to-end rămân deschise. Nu se transmit date reale prin aceste componente.
 
-## Verificare locală, fără distribuție
+## Verificare Nostr anterioară, fără distribuție
 
 - flutter analyze fără probleme. 29 de teste Flutter selectate au trecut, inclusiv probe cu transporturi simulate. 3 teste ale verificatorului de actualizare au trecut.
 - Gradle 9.5.0, JDK 21, assembleFullRelease ARM64 și lintVitalFullRelease au trecut. APK nesemnat org.meshchat.messenger 0.66.114+6714, SHA-256 local 6fdcc70c9e70ec739f1e82926d3ed96426286e0e4130b9c394a3a739441b7439. Verificate CRC, zipalign 16 KB, ELF ARM64, amprente Nostr și JNA, prezența NostrPlugin în DEX.
 - APK-ul depășește 100 MiB. Înainte de publicare trebuie verificată compatibilitatea cu limita de fișier a oglinzii Git și cu actualizatorul. Nu s-au testat semnarea, instalarea sau actualizarea. Versiunea rămâne neschimbată.
+
+## Verificare locală Session și Bramble
+
+- Gradle assembleFullRelease și lintVitalFullRelease au trecut. Android ARM64, org.meshchat.messenger 0.66.114+6714, APK local nesemnat de 114305561 octeți. SHA-256 5d1993bd2cb85257274da26934b9cd19aa26e8dae02ae5c8c2b14ccc19ac4439.
+- Verificate CRC, zipalign 16 KB, segmentele ELF, clasele BrambleExchange, StreamEncrypterImpl, SessionMailbox, SessionSwarm, SessionProtocol în DEX și libsession_util.so în APK. Amprenta bibliotecii după strip în acest build este 9633cb044cac4f1ccf3aab32a1bec04832295de840f64c370197c749662174f8.
+- Gradle :app:testFullReleaseUnitTest a rulat 277 de teste în 51 de suite, fără erori, eșecuri sau teste omise. Prima rulare a epuizat spațiul temporar și a avut 33 de eșecuri. Reluarea integrală a folosit java.io.tmpdir pe volumul RAM. Testele noi sunt SessionSwarmTest și BrambleExchangeTest. Probele nu acoperă încă JNI pe telefon sau servicii publice. ADB fără dispozitive, KVM indisponibil. Fără publicare.

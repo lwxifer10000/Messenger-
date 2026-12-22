@@ -16,7 +16,7 @@ from release_inventory import digest
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "org.meshchat.messenger"
-LIBS = {"libnostr_sdk_ffi.so", "libjnidispatch.so", "libapp.so", "libflutter.so", "libsimplex.so", "libtor.so", "libgojni.so", "libsignal_jni.so",
+LIBS = {"libsession_util.so", "libnostr_sdk_ffi.so", "libjnidispatch.so", "libapp.so", "libflutter.so", "libsimplex.so", "libtor.so", "libgojni.so", "libsignal_jni.so",
         "liblkjingle_peerconnection_so.so"}
 
 
