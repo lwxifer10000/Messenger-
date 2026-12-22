@@ -58,3 +58,5 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 SIMULATED în test/delivery_recovery_test.dart. Semnal absent, citire de evenimente eșuată și eroare de flux în fundal cu trecere la verificarea periodică. Sunt verificate salvarea locală, o singură notificare, confirmarea și oprirea verificărilor la dezactivare. Restricțiile producătorilor și comportamentul pe dispozitive nu sunt validate.
 
 PARTIAL pentru 02, 05 și 32. U-D06 și U-D07 au trecut testele cu stocare simulată. Proba cu SMP local și libsignal verifică eroarea tranzitorie la fiecare capăt. Stocarea fizică Android și GrapheneOS rămâne neverificată.
+
+PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simplex/inbox_wakeup_test.dart) a reprodus întârzierea pe v0.66.109 și a trecut de patru ori pe implementarea corectată. În [audit](MESSAGE_DELIVERY_AUDIT.md) sunt separate evenimentele simulate de transferul nativ și de verificările cu libsignal.

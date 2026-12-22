@@ -205,3 +205,19 @@ Reproducere cu `flutter test --no-pub test/delivery_recovery_test.dart test/simp
 - Analiză Flutter fără probleme. 268 de teste Flutter și de stres au trecut în rularea combinată, plus 9 teste Python. Comanda Flutter a fost `flutter test --no-pub -j 3 -r expanded test/{delivery*,simplex*,*handover*,internet*,*call*}_test.dart tool/{network_handover,reliability_soak,transfer_stress,call_video_stress,history_stress}_test.dart` în Bash.
 - SIMULATED pentru 17 tranziții × 3 configurații de capete × 20 repetări. 1.020 salvări, 1.020 confirmări de livrare și 1.020 citiri. Timpul măsurat în simulare a fost de 10–229 ms, mediană 32 ms. Nu este o măsurătoare a rețelelor operatorilor.
 - În tool/simplex/signal_delivery_test.dart au trecut 40 livrări locale pe BLE simulat, inclusiv 20 cu pierdere dublă, apoi 20 mesaje bidirecționale cu citire pe releu SMP local, două instanțe SimpleX native și doi participanți libsignal JVM. Primul apel de scriere a jurnalului a eșuat controlat la fiecare capăt. Testul verifică câte o eroare injectată, un singur rând pentru fiecare text și cozi finale goale. Stocarea a fost în memorie, comutarea la date mobile simulată.
+
+### Probă diferențială cu SimpleX nativ și SMP local
+
+`tool/simplex/inbox_wakeup_test.dart` folosește doi clienți SimpleX nativi și un releu privat local. Adaptorul de test suprimă semnalul de activitate și simulează apoi erori la citirea evenimentelor. Stocarea, identitatea din fixture și trecerea în fundal sunt simulate. Nu se folosește niciun serviciu public. Pentru a izola verificarea periodică, testul mărește intervalele de revizuire și de cerere a confirmării la 60 s. Aceste intervale nu sunt valorile implicite ale aplicației.
+
+1. Pornește un SMP de laborator pe 127.0.0.1. Configurează TEST_SIMPLEX_LIB și TEST_SMP_FILE ca în secțiunea despre integrare, fără TEST_SMP_SECOND și TEST_XFTP_FILE.
+2. Rulează `flutter test --no-pub -r expanded tool/simplex/inbox_wakeup_test.dart`. Fiecare rulare creează baze SimpleX separate în directorul temporar.
+3. Pentru comparație, pune numai acest test în aceeași cale într-o copie separată a surselor v0.66.109 și repetă comanda.
+
+Pe v0.66.109 am observat TimeoutException la așteptarea livrării, cu prag de 18 s pe lot. Pe codul 3ddfe9f, patru rulări consecutive au trecut, fiecare în aproximativ 8 s pentru testul complet. Fiecare rulare a verificat zece texte cu notificări pierdute și zece cu erori de citire în fundal simulat. În total 80/80 salvate și confirmate, un singur rând pentru fiecare text și cozi finale goale. Durata testului nu reprezintă latența individuală. Aceste verificări nu dovedesc livrarea în Doze.
+
+În probe separate au trecut și următoarele verificări.
+
+- SimpleX nativ pe SMP local cu 20 de tranziții simulate de rețea, 40 texte distincte, 40 confirmări de livrare și 40 de citire. Perechile de mesaje s-au livrat în 201–288 ms în laborator.
+- Oprirea primului din două relee locale, asocierea prin invitație la distanță și XFTP offline cu verificarea conținutului la destinație, adaptor JVM pentru criptarea fișierului și selector Android simulat.
+- 20 de teste Flutter pentru copii de siguranță, restaurare, ordinea scrierilor și politica apelurilor restaurate. Furnizorul de documente și Android Keystore necesită validare pe dispozitiv.
