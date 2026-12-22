@@ -475,6 +475,11 @@ class BriarWindow {
       'listen': listen,
       'resume': resume,
       'expected': author,
+      'known': [
+        if (author.isNotEmpty)
+          for (final row in entries)
+            if (row['out'] == false && row['mid'] is String) row['mid'],
+      ],
     });
     if (closed || !current() || !_online) {
       await _drop();
@@ -571,7 +576,53 @@ class BriarWindow {
     await _drop();
   }
 
+  // Historical offers are explicitly authorised for one live session only.
+  final _offers = <String, Map>{};
+  final _offered = <String, int>{};
+  bool unsupported = false;
+  int get offersLeft => _offers.length;
+  bool _eligible(Map r) =>
+      r['out'] == true &&
+      r['pending'] == false &&
+      r['stamp'] is int &&
+      r['mid'] is String &&
+      r['text'] is String;
+  int get shareable => entries.where(_eligible).length;
+  void offerHistory() {
+    if (!ready || closed || !current() || !_online || _offers.isNotEmpty) {
+      throw StateError('inactive');
+    }
+    for (final r in entries.where(_eligible)) {
+      _offers[r['mid'] as String] = r;
+    }
+  }
+
+  Future<void> _syncHistory(Set<dynamic> acks) async {
+    for (final id in _offered.keys.toList()) {
+      if (acks.contains(id)) {
+        _offered.remove(id);
+        _offers.remove(id);
+      } else if (_clock.elapsedMilliseconds - _offered[id]! > 120000) {
+        throw StateError('timeout');
+      }
+    }
+    if (!ready || _offered.length >= 8) return;
+    for (final item in _offers.entries) {
+      if (_offered.containsKey(item.key)) continue;
+      final id = await _call<String>('briarOffer', {
+        'text': item.value['text'],
+        'stamp': item.value['stamp'],
+        'mid': item.key,
+      });
+      if (id != item.key) throw StateError('identity');
+      if (!closed) _offered[id] = _clock.elapsedMilliseconds;
+      break;
+    }
+  }
+
   Future<void> _drop() async {
+    _offers.clear();
+    _offered.clear();
     _inFlight.clear();
     _saved = '';
     ready = false;
@@ -606,6 +657,7 @@ class BriarWindow {
       final state = await _call<Map>('briarPoll', {'saved': _saved});
       _saved = '';
       if (!current() || closed) throw StateError('changed');
+      unsupported = state['unsupported'] == true;
       final id = state['author'] as String;
       if (id.isNotEmpty) {
         if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(id) ||
@@ -655,6 +707,7 @@ class BriarWindow {
         throw StateError('timeout');
       }
       if (state['ended'] == true && mid.isEmpty) throw StateError('failed');
+      if (_offers.isNotEmpty) await _syncHistory(acks);
       if (ready &&
           entries
                   .where(

@@ -12,6 +12,13 @@ import org.briarproject.bramble.api.data.BdfList;
 /** JVM harness, compile alongside upstream BdfReaderImpl and BdfWriterImpl.
  * Uses synthetic keys only and never connects to a service. */
 public class CheckBriarWire {
+    public static byte[] modern(String text, boolean timed) throws Exception {
+        var out = new ByteArrayOutputStream();
+        var body = BdfList.of(0, text, new BdfList());
+        if (timed) body.add(60000L);
+        new BdfWriterImpl(out).writeList(body);
+        return out.toByteArray();
+    }
     public static void main(String[] args) throws Exception {
         var random = new SecureRandom();
         var local = new X25519PrivateKeyParameters(random);
@@ -21,7 +28,7 @@ public class CheckBriarWire {
         random.nextBytes(master);
         for (boolean alice : new boolean[]{true,false}) {
             var key = new Ed25519PrivateKeyParameters(random);
-            var exchange = new BrambleContact(handshake, master, alice, key);
+            var exchange = new BrambleContact(handshake, master, alice, key, null);
             byte[] raw = exchange.payload(System.currentTimeMillis());
             var in = new BdfReaderImpl(new ByteArrayInputStream(raw),8,65535,true);
             var record = in.readList();

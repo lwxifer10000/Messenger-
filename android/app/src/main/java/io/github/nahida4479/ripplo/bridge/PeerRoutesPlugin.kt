@@ -138,11 +138,13 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                         chats.remove(id)?.close()
                         return@withContext true
                     }
-                    if (call.method == "briarPoll" || call.method == "briarText") {
+                    if (call.method == "briarPoll" || call.method == "briarText" || call.method == "briarOffer") {
                         val live = checkNotNull(chats[id])
                         require(route=="briar" && live.slot == arg("slot"))
                         if (!live.ended) tor.briarSocks()
                         if (call.method == "briarPoll") return@withContext live.poll(arg("saved"))
+                        if (call.method == "briarOffer") return@withContext live.offer(arg("text"),
+                            checkNotNull(call.argument<Number>("stamp")).toLong(),arg("mid"))
                         return@withContext live.submit(arg("text"),checkNotNull(call.argument<Number>("stamp")).toLong())
                     }
                     if (call.method == "briarStart" || call.method == "briarLink" || call.method == "briarCheck") {
@@ -168,7 +170,8 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                             if (restoring && !BrambleResume.file(root,slot).baseFile.exists()) {
                                 throw MissingPairing()
                             }
-                            val live = BrambleLive(slot,RouteIdentity.author(root,slot),resume)
+                            val live = BrambleLive(slot,RouteIdentity.author(root,slot),resume,
+                                call.argument<List<String>>("known").orEmpty())
                             val token = UUID.randomUUID().toString()
                             val listen = call.argument<Boolean>("listen")==true
                             val peer = arg("peer")

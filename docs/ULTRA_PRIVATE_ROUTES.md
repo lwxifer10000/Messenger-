@@ -115,3 +115,24 @@ Limite experimentale. Maximum patru sesiuni native simultane. Pentru fiecare flu
 - PeerRoutesTest.signedBriarContactAndDuplexText a rulat 12 schimburi bidirecționale, a întrerupt fluxul înainte de ACK pentru un text suplimentar și a reconstruit trei perechi de sesiuni din octeții serializați, inclusiv în perioada următoare. S-au verificat identificatorul identic, confirmarea și contoarele de flux. Un autor diferit a fost refuzat. S-au utilizat socketuri locale în aceeași JVM, fără Tor și fără Android Keystore.
 - flutter analyze fără probleme. 34 de teste Flutter selectate au trecut. Rulare suplimentară a celor 7 teste native_nostr_test.dart inclusiv ACK la închidere. Canalul nativ și persistența sunt simulate în testul Flutter de repornire.
 - După epuizarea spațiului temporar, s-au regenerat rezultatele cu un singur worker Gradle. testFullReleaseUnitTest a trecut cu 287 teste în 52 de suite, fără erori sau omisiuni. assembleFullRelease a produs local APK ARM64 nesemnat org.meshchat.messenger 0.66.114+6714. SHA-256 56a10e764a70664e4c955ea21e1cb559127df3fdc550eb44d1cdcfeb202e878d. Verificate CRC, alinierea ZIP și ELF, amprente JNI selectate și prezența claselor BrambleResume și BrambleChat în DEX. Fără instalare sau publicare.
+
+### Resincronizare BSP cu acord explicit
+
+După negociere, în profilul contactului, apăsați **Resincronizează textele mele** și confirmați. Opțiunea apare doar dacă există cel puțin un text Briar eligibil. Se oferă numai identificatorii textelor proprii deja confirmate, cu timestamp original. Conținutul este retrimis numai la cererea partenerului, după reconstruirea și verificarea locală a ID-ului. Contactul poate astfel recupera și mesaje șterse. Acordul expiră la închiderea fluxului. Pentru sensul opus, celălalt client trebuie să ofere sau să trimită textele.
+
+Nu se citesc bazele de date private ale Briar, nu se copiază conversațiile Messenger și nu se reconstruiesc arbitrar timestampurile lipsă. Un contact nou sau un pseudonim nou nu are drept de acces la istoricul altui autor. Un text temporar sau cu atașamente nu este copiat în istoricul permanent. Formatele neacceptate sunt semnalate, fără ACK pentru conținutul omis. Limita locală rămâne 256 de intrări.
+
+#### Probe reproductibile
+
+- Pe JDK 21, rulați `bash tool/private_routes/check_briar_sync.sh "$BRIAR_SOURCE" "$MESSENGER_JVM_CP"`. Folosiți arhiva indicată în BRAMBLE_NOTICE.md și clasele JVM ale aplicației, cu Kotlin stdlib și Bouncy Castle. Scriptul compilează separat codec-urile upstream BDF și BSP. Testele folosesc fabrica de mesaje și stratul de recorduri din Messenger. Nu rulează un client complet Briar.
+- CheckBriarSync a transmis o ofertă de 1536 ID-uri, a verificat un ACK și o cerere pentru exact cele 1535 lipsă. A verificat și continuarea sincronizării după un text cu expirare, fără ACK pentru acesta. CheckBriarWire a verificat semnăturile sintetice în ambele roluri și patru dimensiuni de text.
+- PeerRoutesTest a inclus o rafală de 40 de texte, trei reconectări locale, cererea textului lipsă, ACK fără copie pentru cel existent și respingerea unei oferte cu alt conținut. Testul Flutter cu MethodChannel simulat verifică filtrarea istoricului, confirmarea și expirarea acordului.
+- BLOCKED pentru două telefoane. ADB nu listează dispozitive. Nu există emulator, imagini Android sau KVM. Nu există valori măsurate pentru timpii de reconectare Tor.
+
+#### Verificare rămasă pe dispozitive
+
+Folosiți identități de test și un contact verificat. Pe un telefon, Messenger în Maximum Privacy cu Tor Onion. Pe celălalt, Briar oficial cu Tor permis. Schimbați linkurile autentificat și comparați textele sintetice numerotate în ambele sensuri. Opriți temporar conexiunea, puneți texte în coadă, redeschideți Messenger și restabiliți internetul. Repetați cu celălalt telefon offline și după schimbarea Wi-Fi/date mobile. Notați versiunea fiecărui client, timpul până la primul text recepționat, lipsurile, duplicatele și confirmările. Verificați separat un mesaj cu expirare și unul normal ulterior. Nu exportați chei, adrese onion sau identificatori de contact. Oferirea repetată nu obligă aplicația oficială să restaureze mesaje pe care le-a șters sau pe care nu le mai partajează.
+
+#### Validare locală după integrarea ofertelor BSP
+
+Flutter analyze fără probleme, 35 teste Flutter selectate și 287 teste JVM Gradle în 52 de suite, fără erori sau omisiuni. Gradle assembleFullRelease a produs local APK ARM64 nesemnat org.meshchat.messenger 0.66.114+6714 cu SHA-256 `9bc8897a48848a9d092021514146086ebd685c1b0c6577aff80dccabd97f3f6e`. Verificate sursele copiate, CRC, alinierea ZIP și ELF, amprentele JNI selectate și prezența briarOffer în DEX. Nu a fost instalat sau publicat.

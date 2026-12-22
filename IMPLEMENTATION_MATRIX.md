@@ -76,3 +76,4 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | 05, 10 | Briar ContactExchange v1, BDF, negociere și sincronizare text în sesiunea inițială | PARTIAL. Probe JVM cu două instanțe locale, BDF upstream, verificare JDK. Fără client oficial pe telefon sau reconectare persistentă |
 | 05, 35 | Distribuție automată TLS Session pe nod real | BLOCKED. HTTP 503 la seed1–3 și lipsa unei surse de rotație semnate de operator |
 | 05, 10, 32 | Reluare Briar, istoric și coadă offline | PARTIAL. Test local de reconectare pe socket și simulare Flutter. Android Keystore și Tor real necesită validare |
+| 05, 10, 34 | Oferte BSP și recuperare texte eligibile | PARTIAL. Test local cu codec-uri oficiale, probe cu două telefoane prin Tor blocate de lipsa dispozitivelor |

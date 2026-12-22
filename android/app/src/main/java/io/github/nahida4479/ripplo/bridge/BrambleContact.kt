@@ -93,6 +93,7 @@ internal class BrambleContact(
         val record = RecordReaderImpl(input).readRecord()
         require(record.protocolVersion.toInt()==1 && record.recordType.toInt()==0)
         val remote = parse(record.payload)
+        resume?.checkAuthor(Hex.toHexString(remote.id))
         if (!alice) send()
         output.sendEndOfStream()
         check(input.read()==-1)

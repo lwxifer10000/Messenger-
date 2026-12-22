@@ -167,3 +167,4 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 - Mod separat cu semnături ContactExchange, negociere de versiuni și text privat bidirecțional pe fluxul inițial. Urmează negociere cu clientul Android oficial și teste reale prin Tor.
 - Session rămâne blocat la validarea externă. Directorul public a întors 503 din mediu. Nu a fost furnizat un document emis de un operator real împreună cu identitatea publică verificată.
 - Reluare Briar experimentală prin Tor, istoric offline și retransmitere cu ID BSP stabil. De validat pe Android după oprirea procesului, cu clientul oficial și după schimbarea rețelei.
+- Resincronizare explicită a textelor BSP confirmate. Verificarea cu codec-urile upstream este separată de proba necesară între telefoane prin Tor.

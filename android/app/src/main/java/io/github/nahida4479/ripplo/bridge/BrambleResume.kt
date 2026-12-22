@@ -34,8 +34,10 @@ internal class BrambleResume(
     val address get() = BramblePending.onion(Ed25519PrivateKeyParameters(seed,0).generatePublicKey().encoded)
 
     @Volatile var cancelled = false
+    fun checkAuthor(id: String) = require(expected.isEmpty() || expected == id)
+
     fun install(s: State) {
-        require(expected.isEmpty() || expected == s.author)
+        checkAuthor(s.author)
         synchronized(lock) {
             check(!cancelled)
             last = load()

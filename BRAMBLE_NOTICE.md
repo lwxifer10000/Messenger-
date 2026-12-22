@@ -43,3 +43,5 @@ CheckBriarWire uses upstream BDF classes in the test environment only.
 BrambleResume integrates the existing Bramble transport stream classes,
 transport rotation labels and stream numbering for local session recovery.
 The encrypted persistence format and retry policy are Messenger-specific.
+
+CheckBriarSync exercises the upstream SyncRecordReaderImpl and SyncRecordWriterImpl in a separate package during JVM tests. The test script removes annotation dependencies in a temporary directory. No additional upstream code is bundled in the APK.

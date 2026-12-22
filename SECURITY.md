@@ -78,3 +78,5 @@ Testul Briar prin Tor folosește un link temporar. Nu îl publicați și nu îl 
 Conversația Briar experimentală este separată de testul de handshake. Verificați linkurile printr-un canal independent înaintea schimbului. Un pseudonim semnat nu certifică identitatea civilă sau legătura cu un contact Messenger. Nu utilizați această integrare pentru date sensibile înainte de validarea cu un client Briar oficial și de auditul independent. Nu trimiteți linkurile, amprentele personale sau textele în rapoarte publice.
 
 O conversație Briar compatibilă poate fi reluată după repornire. Adresa onion asociată poate fi recunoscută de contact. Opriți sincronizarea în profil pentru a suspenda reconectarea. Nu copiați manual fișierele de stare între dispozitive. O identitate neconcordantă trebuie verificată pe un canal independent.
+
+Ofertele BSP dezvăluie contactului identificatorii mesajelor eligibile. Confirmați resincronizarea numai dacă acceptați ca partenerul să poată recupera și texte pe care le-a șters. Nu retrimiteți istoricul ca metodă de verificare a identității.

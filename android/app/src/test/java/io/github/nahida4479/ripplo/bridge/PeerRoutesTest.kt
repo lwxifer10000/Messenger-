@@ -374,6 +374,12 @@ class PeerRoutesTest {
                     assertEquals("",x.poll(right)["mid"])
                     assertEquals("",y.poll(left)["mid"])
                 }
+                val burst = (1..40).map { x.submit("burst $it") }
+                for (id in burst) {
+                    until { y.poll("")["mid"]==id }
+                    y.poll(id)
+                }
+                until { (x.poll("")["acks"] as List<*>).containsAll(burst) }
                 val stamp = System.currentTimeMillis()
                 val original = x.submit("offline",stamp)
                 until { y.poll("")["mid"]==original }
@@ -388,7 +394,7 @@ class PeerRoutesTest {
                     val rs = right.restore()
                     assertEquals(1,listOf(ls,rs).count { it.onion.isNotEmpty() })
                     val tx = BrambleLive("one",x.key,left)
-                    val rx = BrambleLive("two",y.key,right)
+                    val rx = BrambleLive("two",y.key,right,if (round==2) listOf(original) else emptyList())
                     val now = stamp + (if(round>0) 86430000L else 0L)
                     fun launch(c: BrambleLive, r: BrambleResume, listen: Boolean) = pool.submit<Boolean> {
                         val sock = if(listen) srv.accept() else java.net.Socket(InetAddress.getLoopbackAddress(),srv.localPort)
@@ -405,11 +411,18 @@ class PeerRoutesTest {
                             jobs.filter { it.isDone }.forEach { it.get() }
                             tx.poll("")["ready"]==true && rx.poll("")["ready"]==true
                         }
-                        assertEquals(original,tx.submit("offline",stamp))
-                        until { rx.poll("")["mid"]==original }
-                        assertEquals("offline",rx.poll("")["text"])
-                        rx.poll(original)
+                        assertThrows(IllegalArgumentException::class.java) {
+                            tx.offer("different",stamp,original)
+                        }
+                        if (round == 0) assertEquals(original,tx.submit("offline",stamp))
+                        else assertEquals(original,tx.offer("offline",stamp,original))
+                        if (round != 2) {
+                            until { rx.poll("")["mid"]==original }
+                            assertEquals("offline",rx.poll("")["text"])
+                            rx.poll(original)
+                        }
                         until { original in (tx.poll("")["acks"] as List<*>) }
+                        assertEquals("",rx.poll("")["mid"])
                         assertEquals(first(pins[0]).restore().outgoing,second(pins[1]).restore().incoming)
                     } finally { tx.close(); rx.close() }
                 }

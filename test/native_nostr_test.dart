@@ -250,6 +250,77 @@ void main() {
     },
   );
 
+  test(
+    'BSP sync offers only consented, reproducible sent texts and forgets consent on disconnect',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      final rows = [
+        {'mid': slot, 'out': false, 'text': 'theirs'},
+        {'mid': 'e' * 64, 'out': true, 'text': 'legacy'},
+        {
+          'mid': own,
+          'stamp': 123,
+          'out': true,
+          'pending': false,
+          'text': 'ours',
+        },
+      ];
+      var offered = 0, online = true, ack = false;
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        switch (call.method) {
+          case 'briarStart':
+            expect(call.arguments['known'], [slot]);
+            return 'handle';
+          case 'briarPoll':
+            return {
+              'ready': true,
+              'author': peer,
+              'mid': '',
+              'acks': [if (ack) own],
+            };
+          case 'briarOffer':
+            expect(call.arguments['text'], 'ours');
+            expect(call.arguments['stamp'], 123);
+            expect(call.arguments['mid'], own);
+            offered++;
+            return own;
+          case 'briarClose':
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      final live = BriarWindow(
+        slot,
+        () => true,
+        () async => {'author': peer, 'auto': true, 'entries': rows},
+        (value) async => fail('history changed'),
+      )..network = () => online;
+      await live.restore();
+      expect(live.offerHistory, throwsStateError);
+      await live.tick();
+      expect(offered, 0);
+      expect(live.shareable, 1);
+      live.offerHistory();
+      await live.tick();
+      expect(offered, 1);
+      await live.tick();
+      expect(offered, 1);
+      ack = true;
+      await live.tick();
+      expect(live.offersLeft, 0);
+      live.offerHistory();
+      online = false;
+      await live.tick();
+      online = true;
+      await live.tick();
+      expect(offered, 1);
+      expect(live.offersLeft, 0);
+      await live.close();
+    },
+  );
+
   test('native peer fallback, receipt route and cancellation', () async {
     const peerChannel = MethodChannel('messenger/peerRoutes');
     binary.setMockMethodCallHandler(peerChannel, (message) async {

@@ -404,6 +404,7 @@ class _BriarCheckState extends State<_BriarCheck> {
   List<Map> rows = [];
   String? issue;
   int page = 0;
+  bool reviewHistory = false;
   Timer? refresh;
   Object? snapshot;
   @override
@@ -425,6 +426,8 @@ class _BriarCheckState extends State<_BriarCheck> {
       final state = (
         session,
         session.revision,
+        session.offersLeft,
+        session.unsupported,
         session.ready,
         session.automatic,
         session.connected,
@@ -433,6 +436,7 @@ class _BriarCheckState extends State<_BriarCheck> {
       if (snapshot == state) return;
       snapshot = state;
       setState(() {
+        if (!session.ready) reviewHistory = false;
         fingerprint = session.author;
         rows = List.of(session.entries);
         if (session.issue != null) {
@@ -706,6 +710,51 @@ class _BriarCheckState extends State<_BriarCheck> {
                         ? 'Conectare și negociere Briar…'
                         : 'Connecting and negotiating Briar…'),
             ),
+          if (live!.unsupported)
+            RHint(
+              ro
+                  ? 'Unele mesaje Briar nu au fost importate. Sunt acceptate doar texte fără atașamente sau expirare.'
+                  : 'Some Briar messages were skipped. Only plain text without attachments or expiry is supported.',
+            ),
+          if (live!.ready && live!.shareable > 0) ...[
+            if (live!.offersLeft > 0)
+              RHint(
+                ro
+                    ? 'Mesaje în curs de sincronizare · ${live!.offersLeft}'
+                    : 'Messages syncing · ${live!.offersLeft}',
+              )
+            else if (reviewHistory) ...[
+              RHint(
+                ro
+                    ? 'Oferă din nou contactului ${live!.shareable} texte Briar trimise și confirmate. Acesta poate recupera inclusiv mesaje șterse pe telefonul său.'
+                    : 'Offer ${live!.shareable} acknowledged Briar texts to this contact again. They may restore messages they deleted.',
+              ),
+              RBtn(
+                sm: true,
+                text: ro ? 'Confirmă resincronizarea' : 'Confirm resync',
+                onTap: () {
+                  try {
+                    live!.offerHistory();
+                  } on StateError {
+                    issue = 'failed';
+                  }
+                  setState(() => reviewHistory = false);
+                },
+              ),
+              RBtn(
+                sm: true,
+                kind: RBtnKind.ghost,
+                text: ro ? 'Anulează' : 'Cancel',
+                onTap: () => setState(() => reviewHistory = false),
+              ),
+            ] else
+              RBtn(
+                sm: true,
+                kind: RBtnKind.ghost,
+                text: ro ? 'Resincronizează textele mele' : 'Resync my texts',
+                onTap: () => setState(() => reviewHistory = true),
+              ),
+          ],
           RBtn(
             sm: true,
             kind: RBtnKind.ghost,
