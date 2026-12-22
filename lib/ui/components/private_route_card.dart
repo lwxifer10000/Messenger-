@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../../routing/private_routes.dart' show BriarWindow;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../../core/messenger_core.dart' show MobileFallback;
@@ -395,20 +397,113 @@ class _BriarCheckState extends State<_BriarCheck> {
   String? own;
   bool busy = false;
   bool? verified;
+  final draft = TextEditingController();
+  bool signed = false, sending = false;
+  BriarWindow? live;
+  String fingerprint = '';
+  List<Map> rows = [];
+  String? issue;
+  int page = 0;
+  Future<void> history() async {
+    try {
+      final data = await widget.mobile.briarHistory(widget.id);
+      if (mounted) {
+        setState(() {
+          fingerprint = data['author'] as String? ?? '';
+          rows = (data['entries'] as List? ?? []).cast<Map>();
+          page = 0;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => issue = 'failed');
+    }
+  }
+
+  Future<void> runLive(bool listen) async {
+    final session = await widget.mobile.startBriar(
+      widget.id,
+      own!,
+      peer.text.trim(),
+      listen,
+    );
+    if (!mounted) {
+      await session.close();
+      return;
+    }
+    setState(() {
+      live = session;
+      own = null;
+      peer.clear();
+      busy = false;
+    });
+    try {
+      while (mounted && !session.closed) {
+        await session.poll();
+        if (!mounted) break;
+        if (fingerprint != session.author ||
+            rows.length != session.entries.length ||
+            busy != !session.ready) {
+          setState(() {
+            fingerprint = session.author;
+            rows = List.of(session.entries);
+            page = 0;
+            busy = !session.ready;
+          });
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+      }
+    } finally {
+      await session.close();
+      if (mounted) {
+        setState(() {
+          live = null;
+          busy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> transmit() async {
+    final current = live;
+    if (current == null || sending) return;
+    setState(() => sending = true);
+    try {
+      if (await current.send(draft.text) && mounted) {
+        draft.clear();
+        setState(() {
+          rows = List.of(current.entries);
+          page = 0;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => issue = 'send');
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
   @override
   void dispose() {
+    unawaited(live?.close());
+    draft.dispose();
     peer.dispose();
     super.dispose();
   }
 
-  Future<void> check({bool listen = false}) async {
+  Future<void> check({bool listen = false, bool conversation = false}) async {
     if (busy) return;
     final start = own == null;
     setState(() {
       busy = true;
       verified = null;
+      issue = null;
+      if (start) signed = conversation;
     });
     try {
+      if (signed && !start) {
+        await runLive(listen);
+        return;
+      }
       final result = await widget.mobile.briarProbe(
         widget.id,
         listen: listen,
@@ -418,8 +513,9 @@ class _BriarCheckState extends State<_BriarCheck> {
       if (!mounted) return;
       own = start ? result : null;
       if (!start) verified = true;
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
+      if (signed) issue = e is StateError ? e.message : 'failed';
       verified = false;
       own = null;
     } finally {
@@ -438,22 +534,47 @@ class _BriarCheckState extends State<_BriarCheck> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RBtn(
-          sm: true,
-          kind: RBtnKind.ghost,
-          text: busy
-              ? (ro ? 'Se verifică…' : 'Checking…')
-              : own == null
-              ? (ro ? 'Test Briar prin Tor' : 'Test Briar over Tor')
-              : (ro ? 'Verifică linkul Briar' : 'Check Briar link'),
-          onTap: busy ? null : check,
-        ),
-        if (own != null) ...[
-          RHint(
-            ro
-                ? 'Doar test de handshake. Schimbați linkurile Briar printr-un canal verificat și introduceți linkul celuilalt telefon în 5 minute. Nu se adaugă contacte și nu se trimit mesaje.'
-                : 'Handshake test only. Exchange Briar links over a verified channel and enter the other phone’s link within 5 minutes. No contacts are added or messages sent.',
+        if (live == null && own == null) ...[
+          RBtn(
+            sm: true,
+            text: ro
+                ? 'Conversație Briar · experimental'
+                : 'Briar conversation · experimental',
+            onTap: busy ? null : () => check(conversation: true),
           ),
+          RBtn(
+            sm: true,
+            kind: RBtnKind.ghost,
+            text: ro ? 'Istoric Briar local' : 'Local Briar history',
+            onTap: busy ? null : history,
+          ),
+        ],
+        if (live == null)
+          RBtn(
+            sm: true,
+            kind: RBtnKind.ghost,
+            text: busy
+                ? (ro ? 'Se verifică…' : 'Checking…')
+                : own == null
+                ? (ro ? 'Test Briar prin Tor' : 'Test Briar over Tor')
+                : signed
+                ? (ro ? 'Asociază și conectează' : 'Pair and connect')
+                : (ro ? 'Verifică linkul Briar' : 'Check Briar link'),
+            onTap: busy ? null : check,
+          ),
+        if (own != null) ...[
+          if (signed)
+            RHint(
+              ro
+                  ? 'Schimbați linkurile pe un canal verificat. La conectare se transmite un pseudonim semnat. Briar poate salva contactul. Numai text nou în sesiunea curentă, fără istoricul Messenger. Prima identitate Briar se păstrează local.'
+                  : 'Exchange links over a verified channel. Connecting sends a signed pseudonym. Briar may save the contact. Only new text in this session, without Messenger history. The first Briar identity is pinned locally.',
+            )
+          else
+            RHint(
+              ro
+                  ? 'Doar test de handshake. Schimbați linkurile Briar printr-un canal verificat și introduceți linkul celuilalt telefon în 5 minute. Nu se adaugă contacte și nu se trimit mesaje.'
+                  : 'Handshake test only. Exchange Briar links over a verified channel and enter the other phone’s link within 5 minutes. No contacts are added or messages sent.',
+            ),
           RHint(own!),
           RBtn(
             sm: true,
@@ -491,13 +612,78 @@ class _BriarCheckState extends State<_BriarCheck> {
             onTap: busy ? null : () => check(listen: true),
           ),
         ],
+        if (fingerprint.isNotEmpty) ...[
+          RHint('Briar ID · $fingerprint'),
+          if (rows.isEmpty)
+            RHint(
+              ro ? 'Niciun mesaj Briar salvat.' : 'No saved Briar messages.',
+            ),
+          if (rows.length > (page + 1) * 10)
+            RBtn(
+              sm: true,
+              text: ro ? 'Mai vechi' : 'Older',
+              onTap: () => setState(() => page++),
+            ),
+          for (final row
+              in rows.reversed.skip(page * 10).take(10).toList().reversed)
+            RHint(
+              "${row['out'] == true ? (ro ? 'Eu' : 'Me') : 'Briar'} · ${row['text']}",
+            ),
+          if (page > 0)
+            RBtn(
+              sm: true,
+              text: ro ? 'Mai noi' : 'Newer',
+              onTap: () => setState(() => page--),
+            ),
+        ],
+        if (live != null) ...[
+          if (live!.ready && rows.length < 256) ...[
+            RField(
+              controller: draft,
+              enabled: !sending,
+              privateInput: true,
+              hint: ro ? 'Mesaj Briar' : 'Briar message',
+              maxLength: 2000,
+            ),
+            RBtn(
+              sm: true,
+              text: ro ? 'Trimite prin Briar' : 'Send over Briar',
+              onTap: sending ? null : transmit,
+            ),
+          ] else
+            RHint(
+              rows.length >= 256
+                  ? (ro
+                        ? 'Limita locală de 256 mesaje a fost atinsă.'
+                        : 'Local limit of 256 messages reached.')
+                  : (ro
+                        ? 'Conectare și negociere Briar…'
+                        : 'Connecting and negotiating Briar…'),
+            ),
+          RBtn(
+            sm: true,
+            kind: RBtnKind.ghost,
+            text: ro ? 'Închide conexiunea Briar' : 'End Briar connection',
+            onTap: () => live?.close(),
+          ),
+        ],
+        if (issue != null)
+          RHint(
+            issue == 'identity'
+                ? (ro
+                      ? 'Identitatea Briar s-a schimbat. Sincronizare oprită.'
+                      : 'Briar identity changed. Sync stopped.')
+                : (ro
+                      ? 'Operațiunea Briar nu s-a încheiat. Verifică istoricul înainte de retrimitere.'
+                      : 'Briar operation incomplete. Check history before retrying.'),
+          ),
         if (verified == true)
           RHint(
             ro
                 ? 'Handshake Bramble reușit. Contactul nu a fost adăugat.'
                 : 'Bramble handshake succeeded. No contact added.',
           ),
-        if (verified == false)
+        if (verified == false && issue == null)
           RHint(
             ro
                 ? 'Test nereușit. Verificați Tor și generați un link nou.'

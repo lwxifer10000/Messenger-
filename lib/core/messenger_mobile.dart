@@ -1,7 +1,7 @@
 part of 'messenger_core.dart';
 
-/// The native engine is only a store-and-forward transport. User messages
-/// cross it as authenticated Messenger packets, never as plaintext.
+/// Messenger fallback transports use sealed packets. BriarWindow is an
+/// explicit, separately authenticated conversation outside fallback.
 class MobileFallback {
   MobileFallback._(this._core, this._open);
   final _Base _core;
@@ -34,7 +34,12 @@ class MobileFallback {
   String privateIssues(String id) => _private[id]?.issues ?? '';
   String? privateRoutes(String id) =>
       _private[id]?.link.routes.map((r) => r.name).join(' · ');
+  final _briarWindows = <String, BriarWindow>{};
   void clearPrivateRoutes([String? id]) {
+    for (final key in id == null ? _briarWindows.keys.toList() : [id]) {
+      final window = _briarWindows.remove(key);
+      if (window != null) fire(window.close());
+    }
     for (final key in id == null ? _private.keys.toList() : [id]) {
       _private.remove(key)?.link.close();
     }
@@ -44,10 +49,54 @@ class MobileFallback {
   bool get briarTor => _tor && _core.state.settings.torOnion;
   String _nostrSlot(String id, {bool tor = false}) {
     if (!_eligiblePrivate(id, tor: tor)) throw StateError('unavailable');
+    return _contactSlot(id);
+  }
+
+  String _contactSlot(String id) {
     final peer = _core.contactOf(id)!;
     return c.sha256
         .convert(utf8(jsonEncode(['nostr-v1', _core.me.id, id, peer.ik])))
         .toString();
+  }
+
+  Future<Map> briarHistory(String id) async {
+    final slot = _nostrSlot(id, tor: true);
+    final data = await _core.db.get('kv', 'briar-chat-v1/$slot');
+    if (slot != _nostrSlot(id, tor: true)) throw StateError('changed');
+    return data as Map? ?? {};
+  }
+
+  Future<BriarWindow> startBriar(
+    String id,
+    String own,
+    String peer,
+    bool listen,
+  ) async {
+    final slot = _nostrSlot(id, tor: true);
+    final epoch = _epoch;
+    if (_briarWindows[id]?.closed == false) throw StateError('busy');
+    final window = BriarWindow(
+      slot,
+      () =>
+          epoch == _epoch &&
+          _eligiblePrivate(id, tor: true) &&
+          _nostrSlot(id, tor: true) == slot,
+      () => briarHistory(id),
+      (value) => _core.db.put('kv', 'briar-chat-v1/$slot', value),
+    );
+    window.onClose = () {
+      if (identical(_briarWindows[id], window)) {
+        _briarWindows.remove(id);
+      }
+    };
+    _briarWindows[id] = window;
+    try {
+      await window.start(own, peer, listen);
+      return window;
+    } catch (_) {
+      await window.close();
+      rethrow;
+    }
   }
 
   Future<String> briarProbe(
@@ -1085,6 +1134,9 @@ class MobileFallback {
   Future<void> _forget(String id) async {
     _onion?.forget(id);
     clearPrivateRoutes(id);
+    if (_core.contactOf(id)?.ik != null) {
+      await _core.db.del('kv', 'briar-chat-v1/${_contactSlot(id)}');
+    }
     _resetHealth();
     _ready.remove(id);
     _pendingInbox.removeWhere((k, _) => k.$1 == id);

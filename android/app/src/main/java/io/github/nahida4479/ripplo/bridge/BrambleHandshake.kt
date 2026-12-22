@@ -48,7 +48,7 @@ internal class BrambleHandshake(
         } finally { shared.forEach { it.fill(0) } }
     }
 
-    fun run(input: InputStream, output: OutputStream): Pair<SecretKey,SecretKey> {
+    fun run(input: InputStream, output: OutputStream, completed: ((ByteArray,Pair<SecretKey,SecretKey>) -> Unit)? = null): Pair<SecretKey,SecretKey> {
         val reader = RecordReaderImpl(input)
         val writer = RecordWriterImpl(output)
         fun send(type: Byte, bytes: ByteArray) {
@@ -78,7 +78,9 @@ internal class BrambleHandshake(
             if (!alice) send(1,proof(false))
             fun header(a: Boolean) = SecretKey(calculate(key,
                 "org.briarproject.bramble.contact/${side(a)}_HEADER_KEY",byteArrayOf(1)))
-            return header(!alice) to header(alice)
+            val keys = header(!alice) to header(alice)
+            completed?.invoke(key,keys)
+            return keys
         } finally { key.fill(0) }
     }
 }

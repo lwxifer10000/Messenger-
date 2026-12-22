@@ -73,3 +73,5 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | 05, 08, 10 | Bramble 0.1, TLS reciproc, SOCKS5 și onion per contact, izolare în Maximum Privacy | PARTIAL, tunel local simulat, fără pereche oficială Briar sau Tor public |
 | 05, 10 | Test Bramble pending-contact pe Tor, link Briar, port 80 și taguri | PARTIAL. Loopback și verificare independentă a 64 de adrese. Telefon și client oficial BLOCKED. Sincronizare Briar neimplementată |
 | 05, 35 | Actualizare la cerere din sursă TLS semnată de nodul Session | PARTIAL. Verificator și utilitar testate local, furnizor public UNTESTED |
+| 05, 10 | Briar ContactExchange v1, BDF, negociere și sincronizare text în sesiunea inițială | PARTIAL. Probe JVM cu două instanțe locale, BDF upstream, verificare JDK. Fără client oficial pe telefon sau reconectare persistentă |
+| 05, 35 | Distribuție automată TLS Session pe nod real | BLOCKED. HTTP 503 la seed1–3 și lipsa unei surse de rotație semnate de operator |

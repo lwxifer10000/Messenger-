@@ -326,4 +326,67 @@ class PeerRoutesTest {
             }
         } finally { pool.shutdownNow() }
     }
+
+    private fun author() = org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(java.security.SecureRandom())
+
+    @Test fun signedBriarContactAndDuplexText() {
+        val a = BramblePending()
+        val b = BramblePending()
+        val x = BrambleLive("one",author())
+        val y = BrambleLive("two",author())
+        val pool = Executors.newFixedThreadPool(2)
+        fun until(f: () -> Boolean) {
+            repeat(400) { if(f()) return; Thread.sleep(10) }
+            fail("Duplex timeout")
+        }
+        try {
+            java.net.ServerSocket(0,1,InetAddress.getLoopbackAddress()).use { srv ->
+                srv.soTimeout = 5000
+                val incoming = pool.submit<Boolean> {
+                    srv.accept().use { socket ->
+                        socket.soTimeout = 5000
+                        b.begin(a.link).use { it.verify(socket,System.currentTimeMillis(),true,y) }
+                    }
+                    true
+                }
+                val outgoing = pool.submit<Boolean> {
+                    java.net.Socket(InetAddress.getLoopbackAddress(),srv.localPort).use { socket ->
+                        socket.soTimeout = 5000
+                        a.begin(b.link).use { it.verify(socket,System.currentTimeMillis(),false,x) }
+                    }
+                    true
+                }
+                until {
+                    for (f in listOf(incoming,outgoing)) if(f.isDone) f.get()
+                    x.poll("")["ready"]==true && y.poll("")["ready"]==true
+                }
+                assertNotEquals(x.poll("")["author"],y.poll("")["author"])
+                repeat(12) { n ->
+                    val left = x.submit("Bună 👋 $n")
+                    val right = y.submit("Hi $n")
+                    until { y.poll("")["mid"]==left && x.poll("")["mid"]==right }
+                    assertEquals("Bună 👋 $n",y.poll("")["text"])
+                    assertEquals("Hi $n",x.poll("")["text"])
+                    assertEquals("",x.poll(right)["mid"])
+                    assertEquals("",y.poll(left)["mid"])
+                }
+            }
+        } finally { x.close(); y.close(); pool.shutdownNow() }
+    }
+
+    @Test fun authorSignatureCannotCrossSessionsOrRoles() {
+        fun k() = org.bouncycastle.crypto.params.X25519PrivateKeyParameters(java.security.SecureRandom())
+        val h = BrambleHandshake(k(),k().generatePublicKey().encoded)
+        val secret = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
+        val t = System.currentTimeMillis()
+        val raw = BrambleContact(h,secret,true,author()).payload(t)
+        val recv = BrambleContact(h,secret,false,author())
+        assertEquals(t,recv.parse(raw).timestamp)
+        assertThrows(IllegalStateException::class.java) { BrambleContact(h,secret,true,author()).parse(raw) }
+        assertThrows(IllegalStateException::class.java) { BrambleContact(h,ByteArray(32),false,author()).parse(raw) }
+        raw[raw.lastIndex-12] = (raw[raw.lastIndex-12].toInt() xor 1).toByte()
+        assertThrows(IllegalStateException::class.java) { recv.parse(raw) }
+        assertThrows(IllegalArgumentException::class.java) { BrambleBdf.decode(ByteArray(500){96}) }
+        assertThrows(IllegalArgumentException::class.java) { BrambleChat.text(BrambleBdf.encode(0,"secret",emptyList<String>(),10)) }
+    }
 }

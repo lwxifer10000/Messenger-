@@ -161,3 +161,8 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 
 - Test pending-contact Bramble peste Tor cu link de unică folosință, port 80, rendezvous derivat și taguri. Verificarea cu aplicația oficială pe dispozitive este blocată de lipsa telefoanelor. Urmează schimbul semnat de autori, stocarea contactelor și sincronizarea clienților Briar. Nu asociați automat identități pe baza probei de handshake.
 - Session poate prelua și verifica automat documente de rotație semnate de nod. Depinde de suportul operatorului și de configurarea unei surse de încredere. Fără catalog implicit. Procedura, testele și limitele sunt în docs/ULTRA_PRIVATE_ROUTES.md.
+
+### Schimbul de autori și prima sesiune Briar
+
+- Mod separat cu semnături ContactExchange, negociere de versiuni și text privat bidirecțional pe fluxul inițial. Urmează conexiuni după închiderea fluxului, proprietăți persistente, negociere cu clientul Android oficial și teste reale prin Tor.
+- Session rămâne blocat la validarea externă. Directorul public a întors 503 din mediu. Nu a fost furnizat un document emis de un operator real împreună cu identitatea publică verificată.

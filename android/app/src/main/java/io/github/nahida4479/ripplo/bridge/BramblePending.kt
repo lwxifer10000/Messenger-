@@ -62,7 +62,7 @@ internal class BramblePending {
         private val used = AtomicBoolean()
         override fun close() { used.set(true); root.fill(0); seed.fill(0) }
         val localHost = onion(Ed25519PrivateKeyParameters(seed,0).generatePublicKey().encoded)
-        fun listen(torService: BrambleTor) {
+        fun listen(torService: BrambleTor, live: BrambleLive? = null) {
             check(!used.get())
             val blob = MessageDigest.getInstance("SHA-512").digest(seed)
             try {
@@ -70,13 +70,20 @@ internal class BramblePending {
                 blob[0] = (blob[0].toInt() and 248).toByte()
                 blob[31] = ((blob[31].toInt() and 63) or 64).toByte()
                 java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1")).use { srv ->
-                    srv.soTimeout = 90000
+                    srv.soTimeout = if (live==null) 90000 else 1000
                     val address = torService.publishPending(srv.localPort,blob)
                     try {
                         check(address == localHost)
-                        srv.accept().use { socket ->
+                        val deadline = System.nanoTime()+90000000000L
+                        var incoming: Socket? = null
+                        while (incoming == null) {
+                            check(live?.ended != true && System.nanoTime()<deadline)
+                            try { incoming = srv.accept() }
+                            catch (e: java.net.SocketTimeoutException) { if (live == null) throw e }
+                        }
+                        incoming.use { socket ->
                             socket.soTimeout = 15000
-                            verify(socket,System.currentTimeMillis(),true)
+                            verify(socket,System.currentTimeMillis(),true,live)
                         }
                     } finally { torService.removeBriar(address) }
                 }
@@ -90,14 +97,7 @@ internal class BramblePending {
             return handshake.calculate(root,label,tor,ByteBuffer.allocate(8).putLong(period).array())
         }
 
-        private fun tag(key: ByteArray, number: Long): ByteArray {
-            val data = ByteBuffer.allocate(10).putShort(PROTOCOL_VERSION.toShort()).putLong(number).array()
-            val hash = Blake2bDigest(key,32,null,null)
-            hash.update(data,0,data.size)
-            return ByteArray(32).also { hash.doFinal(it,0) }.copyOf(TAG_LENGTH)
-        }
-
-        fun verify(socket: Socket, now: Long, incomingConnection: Boolean = false) {
+        fun verify(socket: Socket, now: Long, incomingConnection: Boolean = false, live: BrambleLive? = null) {
             check(used.compareAndSet(false,true))
             val period = now / (MAX_CLOCK_DIFFERENCE + 30000L)
             val rng = SecureRandom()
@@ -115,11 +115,22 @@ internal class BramblePending {
                 if (incomingConnection) writer.flush()
                 val reader = StreamReaderImpl(StreamDecrypterImpl(input,
                     XSalsa20Poly1305AuthenticatedCipher(),n,SecretKey(derive(!alice,p,false))))
-                val keys = handshake.run(reader,writer)
-                keys.first.bytes.fill(0)
-                keys.second.bytes.fill(0)
-                writer.sendEndOfStream()
-                check(reader.read() == -1)
+                var chat: BrambleChat? = null
+                handshake.run(reader,writer) { master,keys ->
+                    try {
+                        writer.sendEndOfStream()
+                        check(reader.read() == -1)
+                        if (live != null) {
+                            live.attach(socket)
+                            chat = BrambleContact(handshake,master,alice,live.key)
+                                .exchange(socket,keys,System.currentTimeMillis())
+                        }
+                    } finally {
+                        keys.first.bytes.fill(0)
+                        keys.second.bytes.fill(0)
+                    }
+                }
+                if (live != null) live.run(checkNotNull(chat))
                 return
             }
             error("Unrecognised handshake stream")
@@ -127,6 +138,14 @@ internal class BramblePending {
     }
 
     companion object {
+        fun tag(key: ByteArray, number: Long): ByteArray {
+            val data = ByteBuffer.allocate(10).putShort(PROTOCOL_VERSION.toShort()).putLong(number).array()
+            val hash = Blake2bDigest(key,32,null,null)
+            hash.update(data,0,data.size)
+            return ByteArray(32).also { hash.doFinal(it,0) }.copyOf(TAG_LENGTH)
+        }
+
+
         private val tor = "org.briarproject.bramble.tor".encodeToByteArray()
         private fun encode(raw: ByteArray) = String(Base32.encode(raw),Charsets.US_ASCII).trimEnd('=').lowercase()
         fun decode(link: String): ByteArray {

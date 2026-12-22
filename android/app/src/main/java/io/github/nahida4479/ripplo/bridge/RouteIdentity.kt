@@ -21,6 +21,12 @@ internal object RouteIdentity {
         return try { ED25519.generate(secret) } finally { secret.fill(0) }
     }
 
+    fun author(dir: File,slot: String): org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters {
+        val secret = seed(dir,"briar-author-$slot")
+        return try { org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(secret,0) }
+        finally { secret.fill(0) }
+    }
+
     fun handshake(dir: File, slot: String): org.bouncycastle.crypto.params.X25519PrivateKeyParameters {
         val secret = seed(dir,"bramble-$slot")
         return try { org.bouncycastle.crypto.params.X25519PrivateKeyParameters(secret,0) }

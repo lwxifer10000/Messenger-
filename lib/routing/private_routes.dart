@@ -402,3 +402,126 @@ class NativeRouteSet extends PrivateRoutes {
     _links.clear();
   }
 }
+
+/// Dedicated foreground conversation. Its plaintext is never passed to the
+/// Messenger fallback queue and the handle is valid for one Tor stream only.
+class BriarWindow {
+  BriarWindow(this.slot, this.current, this.load, this.persist);
+  final String slot;
+  final bool Function() current;
+  final Future<Map> Function() load;
+  final Future<void> Function(Map value) persist;
+  static const _channel = MethodChannel('messenger/peerRoutes');
+  String? _handle;
+  bool closed = false, ready = false;
+  String author = '', _saved = '';
+  final entries = <Map>[];
+  bool _writing = false;
+
+  Future<T> _call<T>(String method, Map<String, Object?> options) async {
+    if (closed || !current()) throw StateError('inactive');
+    final value = await _channel.invokeMethod<T>(method, {
+      'slot': slot,
+      'route': 'briar',
+      'tor': true,
+      'handle': _handle,
+      ...options,
+    });
+    if (value == null) throw StateError('no result');
+    return value;
+  }
+
+  Future<void> start(String own, String peer, bool listen) async {
+    final prior = await load();
+    author = prior['author'] as String? ?? '';
+    entries.addAll((prior['entries'] as List? ?? []).cast<Map>());
+    _handle = await _call<String>('briarStart', {
+      'own': own,
+      'peer': peer,
+      'listen': listen,
+    });
+    if (closed || !current()) {
+      await close();
+      throw StateError('changed');
+    }
+  }
+
+  void Function()? onClose;
+  Future<void> close() async {
+    closed = true;
+    onClose?.call();
+    onClose = null;
+    ready = false;
+    final id = _handle;
+    _handle = null;
+    if (id != null) {
+      await _channel.invokeMethod<void>('briarClose', {
+        'route': 'briar',
+        'handle': id,
+      });
+    }
+  }
+
+  Future<void> _record(String mid, String text, bool sent) async {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(mid) ||
+        author.isEmpty ||
+        !current() ||
+        closed) {
+      throw StateError('invalid');
+    }
+    if (entries.any((e) => e['mid'] == mid)) return;
+    if (entries.length >= 256) throw StateError('full');
+    final row = {'mid': mid, 'text': text, 'out': sent};
+    await persist({
+      'author': author,
+      'entries': [...entries, row],
+    });
+    entries.add(row);
+  }
+
+  Future<void> poll() async {
+    if (_writing || closed) return;
+    _writing = true;
+    try {
+      final state = await _call<Map>('briarPoll', {'saved': _saved});
+      _saved = '';
+      if (!current() || closed) throw StateError('changed');
+      final id = state['author'] as String;
+      if (id.isNotEmpty) {
+        if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(id) ||
+            (author.isNotEmpty && author != id)) {
+          throw StateError('identity');
+        }
+        if (author.isEmpty) {
+          await persist({'author': id, 'entries': entries});
+          author = id;
+        }
+      }
+      ready = id.isNotEmpty && state['ready'] == true;
+      final mid = state['mid'] as String;
+      if (mid.isNotEmpty) {
+        await _record(mid, state['text'] as String, false);
+        _saved = mid;
+      } else if (state['ended'] == true) {
+        await close();
+        if (state['failure'] != '' || id.isEmpty) throw StateError('failed');
+      }
+    } finally {
+      _writing = false;
+    }
+  }
+
+  Future<bool> send(String text) async {
+    if (_writing || !ready || entries.length >= 256 || text.trim().isEmpty) {
+      return false;
+    }
+    _writing = true;
+    try {
+      final mid = await _call<String>('briarText', {'text': text});
+      await _record(mid, text, true);
+      return true;
+    } finally {
+      _writing = false;
+    }
+  }
+}

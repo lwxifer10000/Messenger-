@@ -18,6 +18,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
     private lateinit var channel: MethodChannel
     private lateinit var scope: CoroutineScope
     private val prepared = ConcurrentHashMap<String,BrambleOnion>()
+    private val chats = ConcurrentHashMap<String,BrambleLive>()
     private val probes = ConcurrentHashMap<String,BramblePending>()
     private val handles = ConcurrentHashMap<String, Link>()
 
@@ -82,6 +83,9 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
         channel.setMethodCallHandler(null)
         scope.cancel()
         probes.clear()
+        val active = chats.values.toList()
+        chats.clear()
+        CoroutineScope(Dispatchers.IO).launch { active.forEach { it.close() } }
         val abandoned = handles.values.toList()
         val pending = prepared.values.toList()
         prepared.clear()
@@ -118,7 +122,18 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                 val route = arg("route")
                 require(route == "session" || route == "briar")
                 val answer: Any = withContext(Dispatchers.IO) {
-                    if (call.method == "briarLink" || call.method == "briarCheck") {
+                    if (call.method == "briarClose") {
+                        chats.remove(id)?.close()
+                        return@withContext true
+                    }
+                    if (call.method == "briarPoll" || call.method == "briarText") {
+                        val live = checkNotNull(chats[id])
+                        require(route=="briar" && live.slot == arg("slot"))
+                        if (!live.ended) tor.briarSocks()
+                        if (call.method == "briarPoll") return@withContext live.poll(arg("saved"))
+                        return@withContext live.submit(arg("text"))
+                    }
+                    if (call.method == "briarStart" || call.method == "briarLink" || call.method == "briarCheck") {
                         val slot = arg("slot")
                         require(route=="briar" && call.argument<Boolean>("tor")==true &&
                             slot.matches(Regex("[a-f0-9]{64}")))
@@ -134,6 +149,39 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                         }
                         val pendingPeer = checkNotNull(probes.remove(slot))
                         require(pendingPeer.link == arg("own"))
+                        if (call.method == "briarStart") {
+                            check(root.isDirectory || root.mkdirs())
+                            val live = BrambleLive(slot,RouteIdentity.author(root,slot))
+                            val token = UUID.randomUUID().toString()
+                            val listen = call.argument<Boolean>("listen")==true
+                            val peer = arg("peer")
+                            synchronized(chats) {
+                                check(chats.size < 4 && chats.values.none { it.slot == slot })
+                                chats[token] = live
+                            }
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    pendingPeer.begin(peer).use { attempt ->
+                                        if (listen) attempt.listen(tor,live)
+                                        else BrambleOnion.dial(port,attempt.host,80).use { socket ->
+                                            ensureActive()
+                                            check(port == tor.briarSocks() && !live.ended)
+                                            socket.soTimeout = 15000
+                                            attempt.verify(socket,System.currentTimeMillis(),false,live)
+                                        }
+                                    }
+                                } catch (e: CancellationException) { throw e }
+                                catch (e: Exception) { live.failure = e.javaClass.simpleName }
+                                finally { live.close() }
+                            }
+                            scope.launch(Dispatchers.IO) {
+                                while (!live.ended && live.recent()) delay(10000)
+                                live.close()
+                                delay(60000)
+                                chats.remove(token,live)
+                            }
+                            return@withContext token
+                        }
                         pendingPeer.begin(arg("peer")).use { attempt ->
                             if (call.argument<Boolean>("listen")==true) attempt.listen(tor)
                             else BrambleOnion.dial(port,attempt.host,80).use { socket ->

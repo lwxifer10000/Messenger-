@@ -32,3 +32,10 @@ logic in PendingContactFactoryImpl, TransportCryptoImpl, RendezvousCryptoImpl,
 KeyMaterialSourceImpl, TorRendezvousCryptoImpl, TorPlugin, IncomingHandshakeConnection
 and OutgoingHandshakeConnection from the same GPL-3.0-or-later archive.
 The probe deliberately stops before author exchange and sync.
+
+BrambleBdf, BrambleContact and BrambleChat implement the contact and text
+subset based on Bramble ContactExchangeManagerImpl, ContactExchangeCryptoImpl,
+AuthorFactoryImpl, ContactGroupFactoryImpl, GroupFactoryImpl, TransportCryptoImpl,
+ClientVersioningManagerImpl, Types, BdfReaderImpl, BdfWriterImpl, Briar
+PrivateMessageFactoryImpl and PrivateMessageValidator in the archive above.
+CheckBriarWire uses upstream BDF classes in the test environment only.

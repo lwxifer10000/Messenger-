@@ -113,6 +113,52 @@ void main() {
     },
   );
 
+  test(
+    'Briar persists before ACK, deduplicates and stops on author change',
+    () async {
+      const channel = MethodChannel('messenger/peerRoutes');
+      final events = <String>[];
+      Map history = {};
+      var author = peer;
+      var fail = true;
+      binary.setMockMethodCallHandler(channel, (request) async {
+        if (request.method == 'briarStart') return 'handle';
+        if (request.method == 'briarPoll') {
+          events.add(request.arguments['saved'] as String);
+          return {
+            'ready': true,
+            'author': author,
+            'mid': own,
+            'text': 'Bună',
+            'ended': false,
+          };
+        }
+        return null;
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(channel, null));
+      final live = BriarWindow(slot, () => true, () async => history, (
+        value,
+      ) async {
+        if (fail && (value['entries'] as List).isNotEmpty) {
+          throw StateError('disk');
+        }
+        history = value;
+      });
+      await live.start('mine', 'other', false);
+      await expectLater(live.poll(), throwsStateError);
+      expect(events, ['']);
+      fail = false;
+      await live.poll();
+      await live.poll();
+      expect(events, ['', '', own]);
+      expect(history['entries'], hasLength(1));
+      author = slot;
+      await expectLater(live.poll(), throwsStateError);
+      expect(history['author'], peer);
+      await live.close();
+    },
+  );
+
   test('native peer fallback, receipt route and cancellation', () async {
     const peerChannel = MethodChannel('messenger/peerRoutes');
     binary.setMockMethodCallHandler(peerChannel, (message) async {
