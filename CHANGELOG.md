@@ -1,5 +1,13 @@
 # Istoric Messenger
 
+## 0.66.110 · Android ARM64 · 6710
+
+- **Apeluri de grup experimentale.** În antetul grupului, alege audio sau video, apoi Wi-Fi local sau Internet. Pot participa 3–4 persoane. Pentru internet, fiecare pereche are nevoie de contacte acceptate, asociere SimpleX și WebRTC permis. Conexiunile directe pot dezvălui adresa IP participanților.
+- **Participanți și reconectare.** Într-un apel cu trei persoane, inițiatorul poate propune a patra persoană. Ceilalți aprobă înainte de invitație. Messenger încearcă să refacă legăturile WebRTC întrerupte, păstrând starea microfonului și a camerei. Picture-in-Picture se activează manual pe telefoanele compatibile.
+- **Înregistrări de grup.** Inițiatorul poate salva local o înregistrare criptată numai după acordul tuturor. Oricine poate retrage acordul. În fila Apeluri, lacătul deschide arhiva după autentificare. Păstrarea implicită este de 7 zile, cu alternative de 1, 14 sau 30 de zile.
+- **Apeluri recente.** Fila Apeluri oferă filtre și reapelare pentru apelurile individuale noi. Radarul rămâne în Contacte.
+- **Mesagerie și restaurare.** Messenger reia procesarea mesajelor SimpleX după erori temporare, verifică salvarea înainte de recuperarea confirmărilor și retrage asocierile vechi la restaurarea unei copii.
+
 ## 0.66.109 · Android ARM64 · 6709
 
 - **Bluetooth și Wi-Fi local.** Dacă se pierd atât confirmarea transmisiei directe, cât și confirmarea salvării, Messenger poate cere din nou dovada salvării textului pe dispozitivul destinatarului. Citirea rămâne o confirmare separată.
