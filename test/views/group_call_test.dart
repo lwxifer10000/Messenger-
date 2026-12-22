@@ -126,6 +126,15 @@ void main() {
       vote('go');
       expect(calls.requested, isFalse);
       expect(find.text('● REC'), findsNothing);
+      final pending = {...next, 'days': 7, 'vote': 'b' * 32};
+      calls.signal(b.id, {...pending, 'a': 'ask'});
+      calls.agree();
+      expect(calls.approved, isTrue);
+      await tester.pump(const Duration(seconds: 31));
+      expect(calls.live, isTrue);
+      expect(calls.requested, isFalse);
+      calls.signal(b.id, {...pending, 'a': 'go'});
+      expect(calls.recording, isFalse);
       calls.leave();
       await tester.pumpWidget(const SizedBox.shrink());
       for (final u in [core, b.core, c.core]) {

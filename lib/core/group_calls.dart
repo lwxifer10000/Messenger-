@@ -399,7 +399,8 @@ class GroupCalls extends ChangeNotifier {
   void _ask(_Room r, String token) {
     r.request = token;
     r.deadline = Timer(const Duration(seconds: 30), () {
-      if (r.request == token && !approved) stopRecording();
+      // Even a local yes must expire if the host's decision never arrives.
+      if (_room == r && r.request == token && !r.announced) stopRecording();
     });
     notifyListeners();
   }
@@ -421,10 +422,6 @@ class GroupCalls extends ChangeNotifier {
     r.keep = days;
     r.votes.add(r.self);
     _ask(r, token);
-    r.deadline?.cancel();
-    r.deadline = Timer(const Duration(seconds: 30), () {
-      if (r.request == token && !recording) stopRecording();
-    });
     _all(r, 'ask', {'vote': token, 'days': days});
   }
 
