@@ -21,7 +21,9 @@ import 'support/fixtures.dart' show fixturePng;
 
 import 'package:ripplo/simplex/rtc.dart';
 import 'package:ripplo/simplex/chat.dart';
-import 'simplex_test.dart' show Mailbox;
+import 'simplex_test.dart' show Mailbox, LocalEngine;
+import 'package:ripplo/simplex/native.dart';
+import 'package:ripplo/util/byte_encoding.dart' show random, hex;
 
 class _LoopRtc implements RtcLink {
   late _LoopRtc other;
@@ -221,6 +223,99 @@ void main() {
       () =>
           a.state.call?.status == 'active' && b.state.call?.status == 'active',
       3000,
+    );
+  }
+
+  if (Platform.environment['TEST_CALL_SMP'] == '1') {
+    test(
+      'recent calls with native SMP signaling and simulated media',
+      () async {
+        final env = Platform.environment;
+        final address = File(env['TEST_SMP_FILE']!).readAsStringSync().trim();
+        if (!RegExp(r'^smp://[^@]+@127\.0\.0\.1:[0-9]+$').hasMatch(address)) {
+          fail('Private loopback only');
+        }
+        final dir = await Directory.systemTemp.createTemp('calls-smp');
+        addTearDown(() async {
+          for (final core in cores) {
+            await core.close();
+          }
+          cores.clear();
+          await dir.delete(recursive: true);
+        });
+        Future<LocalEngine> open(String name) async => LocalEngine(
+          await NativeSimplex.open(
+            '${dir.path}/$name',
+            hex(random(32)),
+            library: env['TEST_SIMPLEX_LIB']!,
+          ),
+          address,
+        );
+        final left = _LoopRtc(), right = _LoopRtc();
+        left.other = right;
+        right.other = left;
+        a = await make(
+          'Mara',
+          voiceA,
+          cameraA,
+          client: await open('a'),
+          rtc: () => left,
+        );
+        b = await make(
+          'Ana',
+          voiceB,
+          cameraB,
+          client: await open('b'),
+          rtc: () => right,
+        );
+        network(a, 'wifi', 1);
+        network(b, 'wifi', 1);
+        await a.core.addContactFromLink(b.link);
+        await unlock(a, b);
+        connect(a.mesh, b.mesh);
+        await waitFor(() => a.state.neighbors.any((n) => n['card'] != null));
+        for (final u in ([a, b]..sort((x, y) => y.id.compareTo(x.id)))) {
+          await u.core.mobile.enable(await u.core.mobile.policy());
+        }
+        await waitFor(
+          () => a.core.mobile.available(b.id) && b.core.mobile.available(a.id),
+          18000,
+        );
+        for (final (u, peer) in [(a, b), (b, a)]) {
+          u.mesh.offline = true;
+          u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
+        }
+        await waitFor(
+          () =>
+              a.state.neighbors.isEmpty &&
+              b.state.neighbors.isEmpty &&
+              a.core.rtc.available(b.id) &&
+              b.core.rtc.available(a.id),
+        );
+        await call();
+        expect(a.state.call!['simplexCall'], isTrue);
+        expect(b.state.call!['simplexCall'], isTrue);
+        voiceA.say(7);
+        voiceB.say(8);
+        await waitFor(
+          () => voiceA.played.contains(8) && voiceB.played.contains(7),
+        );
+        a.core.calls.video!.toggle();
+        await waitFor(() => b.core.calls.video!.remote.value != null);
+        expect(cameraB.starts, 0);
+        a.core.hangUp();
+        await waitFor(() => b.state.call?.status == 'ended', 6000);
+        for (final (u, peer, dir) in [(a, b, 'out'), (b, a, 'in')]) {
+          await u.core.db.waitForMessage(u.state.msgs(peer.id)!.last.id);
+          final row = (await u.core.db.recentCalls()).single;
+          expect(row['chatId'], peer.id);
+          final entry = row['callRecord'] as Map;
+          expect(entry['dir'], dir);
+          expect(entry['video'], true);
+          expect(entry['reason'], 'ended');
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 1)),
     );
   }
 
