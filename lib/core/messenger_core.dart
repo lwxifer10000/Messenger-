@@ -1158,6 +1158,7 @@ abstract class _Base {
         for (final id in state.contacts.keys) {
           await db.put('kv', 'resetPeer/$id', true);
         }
+        await _resetRestoredActions();
         await rtc._restore(true);
         await mobile._restore(true);
         await db.del('kv', 'needsSessionReset');
@@ -1174,14 +1175,6 @@ abstract class _Base {
       // local sessions are either renewed or blocked for a later retry.
       final renewed = await _retryRestoredSessions();
       if (!restored) enqueue(_recoverTransfers);
-      if (restored) {
-        for (final chat in state.chats) {
-          if (chat.remove('pendingRoster') != null) {
-            chat.remove('rosterPacket');
-            await persistChat(chat);
-          }
-        }
-      }
       await start();
       if (!restored) {
         for (final id in state.contacts.keys.toList()) {
@@ -1203,6 +1196,37 @@ abstract class _Base {
       }
     }
     state.ready = true;
+  }
+
+  // A backup may predate a token redemption or a successful reply. Finish
+  // all idempotent cleanup before clearing needsSessionReset, so a failed
+  // write cannot turn the next startup into an ordinary retry of old actions.
+  Future<void> _resetRestoredActions() async {
+    if (tokenPending.isNotEmpty) {
+      tokenPending.clear();
+      await persistTokens();
+    }
+    for (final id in state.contacts.keys) {
+      final peer = contactOf(id);
+      if (peer == null || !peer.containsKey('acceptUntil')) continue;
+      peer.remove('acceptUntil');
+      // Keep the correlation ID for an unanswered incoming invitation.
+      if (peer.request != 'in') peer.remove('replyInviteId');
+      await persistContact(peer);
+    }
+    for (final chat in state.chats) {
+      var changed = false;
+      for (final key in const [
+        'pendingReads',
+        'pendingRoster',
+        'rosterPacket',
+      ]) {
+        if (!chat.containsKey(key)) continue;
+        chat.remove(key);
+        changed = true;
+      }
+      if (changed) await persistChat(chat);
+    }
   }
 
   // Compare only durable reactions. A later tap may still be writing to the
