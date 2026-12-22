@@ -1,0 +1,44 @@
+name: Verify and attach Messenger 0.66.112 APK
+on:
+  push:
+    branches:
+      - distribution/attach-0.66.112
+permissions: {}
+jobs:
+  attach:
+    if: github.repository == 'lwxifer10000/Messenger-'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    env:
+      APK: Messenger-v0.66.112-arm64-v8a.apk
+      SUMS: SHA256SUMS-0.66.112.txt
+      ENDPOINT: repos/lwxifer10000/Messenger-/releases/493124377
+    steps:
+      - name: Fetch immutable public files and verify both digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://raw.githubusercontent.com/lwxifer10000/Messenger-/84906a0ad33f76ac47189e42579902f0846b131b/0.66.112
+          for file in "$APK" "$SUMS"; do
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 "$base/$file" -o "$file"
+          done
+          echo "a709d8be8e9c0b6917fbee6f62f2bab0634c4572733d977fb013db8cdd7fb10d  $SUMS" | sha256sum -c -
+          echo "aed00c80059efe33912a2f28af1174c7523742794fd2c2464e02009035f54178  $APK" | sha256sum -c -
+      - name: Attach verified files only to the matching draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "$ENDPOINT" | jq -e '
+            .draft and (.prerelease == false) and .tag_name == "v0.66.112"
+            and .target_commitish == "6c7601939ab760467e1f5bfdf69bf948b4c6f1a4"
+            and (.assets | length == 0)' >/dev/null
+          gh release upload v0.66.112 "$APK" "$SUMS" --repo lwxifer10000/Messenger-
+          gh api "$ENDPOINT" | jq -e '
+            .draft and (.assets | length == 2)
+            and all(.assets[]; .state == "uploaded")
+            and any(.assets[]; .name == env.APK and .digest == "sha256:aed00c80059efe33912a2f28af1174c7523742794fd2c2464e02009035f54178")
+            and any(.assets[]; .name == env.SUMS and .digest == "sha256:a709d8be8e9c0b6917fbee6f62f2bab0634c4572733d977fb013db8cdd7fb10d")' >/dev/null
