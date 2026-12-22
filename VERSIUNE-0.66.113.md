@@ -13,3 +13,15 @@ Din **0.66.112**, intră la **Setări → Sistem → Actualizări și informați
 - Maximum Privacy păstrează implicit mesageria locală. Rutele locale directe rămân permise. Apelurile, transferurile XFTP noi și actualizările automate rămân suspendate. Verificarea manuală a actualizărilor nu trece prin Tor.
 
 Versiune de test. Tor nu garantează anonimatul. Circuitul Tor și schimbarea rețelei pe dispozitive fizice necesită validare. Nu folosi această versiune pentru conversații sensibile.
+
+## Verificări
+
+- [Compilare ARM64 și teste JVM](https://github.com/lwxifer10000/Messenger-/actions/runs/51109912297) și [regresii Flutter](https://github.com/lwxifer10000/Messenger-/actions/runs/51109912563).
+- Pachetul Android org.meshchat.messenger și certificatul APK corespund versiunii 0.66.112. Instalarea și actualizarea pe telefon, traficul Tor real și funcționarea în fundal necesită verificări pe Android și GrapheneOS.
+- [Activare și limite](docs/ULTRA_TOR.md). În laborator am folosit două instanțe SimpleX și un proxy SOCKS5 controlat. Mesajul a rămas în coadă la refuzul proxy-ului și a fost livrat o singură dată după reconectare.
+
+## SHA-256 al APK-ului
+
+```text
+c8c3c5df4e84074ad41e71ccd43ef455148e6066bc20422a9faca582fa8ee3c8  Messenger-v0.66.113-arm64-v8a.apk
+```
