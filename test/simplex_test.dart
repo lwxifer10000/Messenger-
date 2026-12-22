@@ -363,9 +363,10 @@ Future<(User, User)> pair(
   SimplexChat one,
   SimplexChat two, {
   TorGateway? gateway,
+  TorGateway? secondGateway,
 }) async {
   final a = await phone('Ana', one, gateway: gateway);
-  final b = await phone('Ion', two);
+  final b = await phone('Ion', two, gateway: secondGateway);
   await a.core.addContactFromLink(b.link);
   await unlock(a, b);
   connect(a.mesh, b.mesh);

@@ -1,3 +1,4 @@
+import '../simplex/onion.dart';
 import '../simplex/tor.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
@@ -2150,12 +2151,29 @@ abstract class _Base {
   Future<void> changeSecurityProfile(
     SecurityProfile profile, {
     bool useTor = false,
+    bool bridges = false,
+    bool onion = false,
+    String webTunnel = '',
   }) async {
     final tor = profile == SecurityProfile.maximum && useTor;
+    bridges = tor && bridges;
+    onion = tor && onion;
+    webTunnel = bridges ? webTunnel.trim() : '';
+    if ((bridges || onion) && torGateway is! TorExtensions) {
+      throw StateError('Tor extensions unavailable');
+    }
+    if (webTunnel.isNotEmpty && !validWebTunnel(webTunnel)) {
+      throw const FormatException('WebTunnel');
+    }
     if (tor && torGateway == null) throw StateError('tor unavailable');
     final prefs = state.settings;
     if (profileBusy || _delivery.closed) throw RipploError('privacyBusy');
-    if (profile == prefs.profile && tor == prefs.torSmp && !profileIncomplete) {
+    if (profile == prefs.profile &&
+        tor == prefs.torSmp &&
+        prefs.torBridges == bridges &&
+        prefs.torOnion == onion &&
+        mobile.webTunnel == webTunnel &&
+        !profileIncomplete) {
       return;
     }
     _changingProfile = true;
@@ -2175,6 +2193,9 @@ abstract class _Base {
       }
       prefs['securityProfile'] = profile.name;
       prefs['torSmp'] = tor;
+      prefs['torBridges'] = bridges;
+      prefs['torOnion'] = onion;
+      mobile._webTunnel = webTunnel;
       if (prefs.maximum) {
         _visibilityTimer?.cancel();
         prefs.hidden = true;
@@ -2452,3 +2473,9 @@ class Core extends _Base with _Msgs, _Contacts {
     super.rtcFactory,
   });
 }
+
+bool validWebTunnel(String value) =>
+    value.length <= 1024 &&
+    RegExp(
+      r'^webtunnel [0-9a-fA-F.:\[\]]+:[0-9]{1,5} [A-Fa-f0-9]{40} url=https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~/-]+( ver=[0-9.]+)?$',
+    ).hasMatch(value);

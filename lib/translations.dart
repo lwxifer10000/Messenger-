@@ -36,6 +36,15 @@ const Map<String, String> _en = {
   'monitor_maximum':
       'Direct local messaging. Internet messages require Tor and SimpleX. Calls, XFTP, automatic updates, discovery, read receipts and automatic previews are disabled. Alerts are private.',
   'torLabel': 'SimpleX via Tor',
+  'monitorReadyOnion': 'Local service ready',
+  'bridgeLabel': 'Automatic Tor bridges',
+  'bridgeHint':
+      'Try obfs4 and Snowflake without a direct Tor fallback. Snowflake uses WebRTC. Volunteers and STUN servers may see your IP. Connection can take several minutes.',
+  'webHint':
+      'Optional WebTunnel line from Tor Project. Tried first for this session. Re-enter after restarting.',
+  'badBridge': 'Invalid WebTunnel line.',
+  'onionHint':
+      'Experimental. Share a temporary onion address inside encrypted messages with paired contacts. Active peers can send text directly via Tor. Otherwise SimpleX via Tor is used.',
   'torConsent':
       'Use the built-in Tor client for SimpleX, including queued messages. Your provider may see Tor use. Connections can take longer and use more battery. No direct internet fallback.',
   'torHint':
@@ -1415,6 +1424,15 @@ const Map<String, String> _ro = {
   'monitor_maximum':
       'Mesagerie locală directă. Mesajele prin internet necesită Tor și SimpleX. Apelurile, XFTP, actualizările automate, vizibilitatea, confirmările de citire și previzualizările automate sunt oprite. Alertele sunt private.',
   'torLabel': 'SimpleX prin Tor',
+  'monitorReadyOnion': 'Serviciu local pregătit',
+  'bridgeLabel': 'Punți Tor automate',
+  'bridgeHint':
+      'Încearcă obfs4 și Snowflake fără revenire la Tor direct. Snowflake folosește WebRTC. Voluntarii și serverele STUN pot vedea IP-ul tău. Conectarea poate dura câteva minute.',
+  'webHint':
+      'Opțional, introdu linia WebTunnel de la Tor Project. Are prioritate în această sesiune. Reintrodu-o după repornire.',
+  'badBridge': 'Linie WebTunnel nevalidă.',
+  'onionHint':
+      'Experimental. Partajează o adresă onion temporară în mesaje criptate cu contactele asociate. Telefoanele active pot trimite text direct prin Tor. Altfel se folosește SimpleX prin Tor.',
   'torConsent':
       'Folosește Tor integrat pentru SimpleX, inclusiv pentru mesajele din coadă. Operatorul poate observa folosirea Tor. Conectarea poate dura mai mult și consumă baterie. Fără trecere la internet direct.',
   'torHint':

@@ -23,6 +23,8 @@ extension _Internet on _Base {
     bool Function() active, {
     int? lane,
     SxFile? xfile,
+    void Function(String)? onionSaved,
+    String? onionReceipt,
   }) async {
     bool accepted = false;
     final session = _delivery;
@@ -63,6 +65,16 @@ extension _Internet on _Base {
       }
       final decoded = jsonDecode(unutf8(r.plaintext));
       if (decoded is! Map<String, dynamic>) return;
+      if (onionSaved != null && decoded['t'] != 'msg') return;
+      if (onionReceipt != null &&
+          (decoded['t'] != 'smpReceipt' || decoded['id'] != onionReceipt)) {
+        return;
+      }
+      if (enabled() &&
+          state.settings.torOnion &&
+          (decoded['t'] == 'msg' || decoded['t'] == 'smpReceipt')) {
+        mobile._onion?.learn(id, decoded['onionV1']);
+      }
       final body = decoded['t'] == 'groupPart1' && xfile == null
           ? session.frames.accept(id, decoded, now())
           : decoded;
@@ -182,7 +194,11 @@ extension _Internet on _Base {
         return;
       }
       if (body['t'] == 'smpReceipt') {
-        await mobile._delivered(id, body['id'] as String);
+        await mobile._delivered(
+          id,
+          body['id'] as String,
+          onion: onionReceipt != null,
+        );
         accepted = true;
         return;
       }
@@ -236,7 +252,14 @@ extension _Internet on _Base {
           await db.put('kv', key, row);
         }
         if (!stillAuthorized()) return;
-        accepted = await _commitInbox(id, r, body, chat, lane);
+        accepted = await _commitInbox(
+          id,
+          r,
+          body,
+          chat,
+          lane,
+          onionSaved: onionSaved,
+        );
         await db.del('kv', key);
         mobile._pendingInbox.remove((id, mid));
       } catch (error) {
@@ -254,8 +277,9 @@ extension _Internet on _Base {
     Opened r,
     Map body,
     String chat,
-    int? lane,
-  ) async {
+    int? lane, {
+    void Function(String)? onionSaved,
+  }) async {
     final session = _delivery;
     final local = '$id.${body['id']}';
     final text = body['text'];
@@ -278,7 +302,11 @@ extension _Internet on _Base {
                 saved['re']['who'] == body['re']['who']));
     if (accepted) {
       mobile._lastSaved = now();
-      await mobile._ack(id, body['id'] as String, lane);
+      if (onionSaved != null) {
+        onionSaved(body['id'] as String);
+      } else {
+        await mobile._ack(id, body['id'] as String, lane);
+      }
     }
     return accepted;
   }

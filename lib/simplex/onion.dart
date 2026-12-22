@@ -1,0 +1,209 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+/// One ephemeral Tor service. No contact IDs or message text in the preamble.
+/// Tokens only select a contact. The core must still authenticate each packet.
+class OnionLink {
+  OnionLink(this.receive);
+  final Future<Uint8List?> Function(String, Uint8List) receive;
+  final _local = <String, String>{};
+  final _remote = <String, String>{};
+  final _connections = <Socket>{};
+  final _random = Random.secure();
+  ServerSocket? _server;
+  String? _address;
+  bool get ready => !_closed && _address != null;
+  bool _closed = false;
+  static const _limit = 65536;
+  static final _offer = RegExp(r'^[a-z2-7]{56}:[a-f0-9]{64}$');
+
+  Future<void> start(Future<String?> Function(int) publish) async {
+    if (_closed || _address != null) return;
+    if (_server == null) {
+      final listener = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+        shared: false,
+      );
+      if (_closed) {
+        await listener.close();
+        return;
+      }
+      _server = listener;
+      listener.listen(
+        _accept,
+        onError: (Object error) {
+          close();
+        },
+      );
+    }
+    final address = await publish(_server!.port);
+    if (!_closed &&
+        address != null &&
+        RegExp(r'^[a-z2-7]{56}$').hasMatch(address)) {
+      _address = address;
+    }
+  }
+
+  String? offer(String peer) {
+    if (_address == null || _closed) return null;
+    final token = _local.putIfAbsent(
+      peer,
+      () => List.generate(
+        32,
+        (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join(),
+    );
+    return '$_address:$token';
+  }
+
+  void learn(String peer, Object? value) {
+    if (!_closed &&
+        value is String &&
+        value.length == 121 &&
+        _offer.hasMatch(value)) {
+      _remote[peer] = value;
+    }
+  }
+
+  bool hasRoute(String peer) => !_closed && _remote.containsKey(peer);
+  void forget(String peer) {
+    _remote.remove(peer);
+    _local.remove(peer);
+  }
+
+  void close() {
+    _closed = true;
+    _server?.close();
+    _local.clear();
+    _remote.clear();
+    for (final socket in _connections) {
+      socket.destroy();
+    }
+    _connections.clear();
+  }
+
+  Future<Uint8List?> exchange(String peer, int port, Uint8List packet) async {
+    final dest = _remote[peer];
+    if (_closed ||
+        dest == null ||
+        packet.isEmpty ||
+        packet.length > _limit ||
+        _connections.length >= 6) {
+      return null;
+    }
+    final socket = await Socket.connect(
+      InternetAddress.loopbackIPv4,
+      port,
+      timeout: const Duration(seconds: 2),
+    );
+    if (_closed || _connections.length >= 6 || _remote[peer] != dest) {
+      socket.destroy();
+      return null;
+    }
+    return _run(socket, (reader) async {
+      socket.add([5, 1, 0]);
+      final hello = await reader.take(2);
+      if (hello[0] != 5 || hello[1] != 0) {
+        throw const FormatException('SOCKS negotiation');
+      }
+      final host = ascii.encode('${dest.substring(0, 56)}.onion');
+      socket.add([5, 1, 0, 3, host.length, ...host, 1, 187]);
+      final reply = await reader.take(4);
+      if (reply[0] != 5 || reply[1] != 0 || reply[2] != 0) {
+        throw const FormatException('SOCKS refused');
+      }
+      final size = switch (reply[3]) {
+        1 => 4,
+        4 => 16,
+        3 => (await reader.take(1)).first,
+        _ => throw const FormatException('SOCKS address'),
+      };
+      await reader.take(size + 2);
+      if (_closed || _remote[peer] != dest) return null;
+      socket.add(ascii.encode(dest.substring(57)));
+      _write(socket, packet);
+      return reader.packet();
+    });
+  }
+
+  Future<void> _accept(Socket socket) async {
+    if (_closed || _connections.length >= 6) {
+      socket.destroy();
+      return;
+    }
+    await _run(socket, (reader) async {
+      final token = ascii.decode(await reader.take(64));
+      final peer = _local.entries
+          .where((e) => e.value == token)
+          .firstOrNull
+          ?.key;
+      if (peer == null) return null;
+      final data = await reader.packet();
+      if (_closed || _local[peer] != token) return null;
+      final reply = await receive(peer, data);
+      if (!_closed &&
+          reply != null &&
+          reply.isNotEmpty &&
+          reply.length <= _limit) {
+        _write(socket, reply);
+        await socket.flush();
+      }
+      return null;
+    });
+  }
+
+  static void _write(Socket socket, Uint8List bytes) {
+    socket.add((ByteData(4)..setUint32(0, bytes.length)).buffer.asUint8List());
+    socket.add(bytes);
+  }
+
+  Future<Uint8List?> _run(
+    Socket socket,
+    Future<Uint8List?> Function(_Reader) task,
+  ) async {
+    _connections.add(socket);
+    final reader = _Reader(socket);
+    try {
+      return await task(reader).timeout(const Duration(seconds: 12));
+    } on Exception {
+      return null;
+    } finally {
+      _connections.remove(socket);
+      socket.destroy();
+      await reader.stream.cancel();
+    }
+  }
+}
+
+class _Reader {
+  _Reader(Socket socket) : stream = StreamIterator(socket);
+  final StreamIterator<Uint8List> stream;
+  Uint8List rest = Uint8List(0);
+  Future<Uint8List> take(int count) async {
+    final bytes = Uint8List(count);
+    var offset = 0;
+    while (offset < count) {
+      if (rest.isEmpty) {
+        if (!await stream.moveNext()) throw const FormatException('truncated');
+        rest = stream.current;
+      }
+      final n = min(rest.length, count - offset);
+      bytes.setRange(offset, offset + n, rest);
+      rest = Uint8List.sublistView(rest, n);
+      offset += n;
+    }
+    return bytes;
+  }
+
+  Future<Uint8List> packet() async {
+    final size = ByteData.sublistView(await take(4)).getUint32(0);
+    if (size < 1 || size > OnionLink._limit) {
+      throw const FormatException('packet size');
+    }
+    return take(size);
+  }
+}

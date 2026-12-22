@@ -221,6 +221,14 @@ void main() {
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(find.text(t('torConsent')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tor-onion')), findsOneWidget);
+    final bridges = find.byKey(const ValueKey('tor-bridges'));
+    await tester.ensureVisible(bridges);
+    await tester.pumpAndSettle();
+    await tester.tap(bridges);
+    await tester.pumpAndSettle();
+    expect(find.text(t('webHint')), findsOneWidget);
+    expect(core.state.settings.torBridges, false);
     expect(core.state.settings.torSmp, false);
     expect(tester.takeException(), isNull);
   });

@@ -17,7 +17,18 @@ class _ProfilesState extends State<SecurityProfiles> {
   SecurityProfile? selection;
   String? error;
   bool saving = false;
-  bool? torChoice;
+  bool? torChoice, bridgeChoice, onionChoice;
+  bool get bridges => bridgeChoice ?? widget.core.state.settings.torBridges;
+  bool get onion => onionChoice ?? widget.core.state.settings.torOnion;
+  String get savedBridge =>
+      widget.core.dbOrNull == null ? '' : widget.core.mobile.webTunnel;
+  late final web = TextEditingController(text: savedBridge);
+  @override
+  void dispose() {
+    web.dispose();
+    super.dispose();
+  }
+
   bool get useTor => torChoice ?? widget.core.state.settings.torSmp;
   Future<void> apply(SecurityProfile choice) async {
     if (saving) return;
@@ -31,11 +42,28 @@ class _ProfilesState extends State<SecurityProfiles> {
       error = null;
     });
     try {
-      await core.changeSecurityProfile(choice, useTor: useTor);
+      if (choice == SecurityProfile.maximum &&
+          useTor &&
+          bridges &&
+          web.text.trim().isNotEmpty &&
+          !validWebTunnel(web.text.trim())) {
+        setState(() => error = 'badBridge');
+        return;
+      }
+      await core.changeSecurityProfile(
+        choice,
+        useTor: useTor,
+        bridges: bridges,
+        onion: onion,
+        webTunnel: web.text,
+      );
       if (mounted) {
         setState(() {
           selection = null;
           torChoice = null;
+          bridgeChoice = null;
+          onionChoice = null;
+          web.text = savedBridge;
         });
       }
     } catch (_) {
@@ -138,7 +166,49 @@ class _ProfilesState extends State<SecurityProfiles> {
               },
             ),
           ),
-          if (useTor) RHint(t('torConsent')),
+          if (useTor) ...[
+            RHint(t('torConsent')),
+            REntry(
+              LucideIcons.messageCircle,
+              'Tor Onion P2P',
+              trailing: RSwitch(
+                key: const ValueKey('tor-onion'),
+                value: onion,
+                label: 'Tor Onion P2P',
+                onChanged: (v) {
+                  if (!saving) setState(() => onionChoice = v);
+                },
+              ),
+            ),
+            RHint(t('onionHint')),
+            REntry(
+              LucideIcons.lock,
+              t('bridgeLabel'),
+              trailing: RSwitch(
+                key: const ValueKey('tor-bridges'),
+                value: bridges,
+                label: t('bridgeLabel'),
+                onChanged: (v) {
+                  if (!saving) setState(() => bridgeChoice = v);
+                },
+              ),
+            ),
+            RHint(t('bridgeHint')),
+            if (bridges) ...[
+              RField(
+                controller: web,
+                enabled: !saving,
+                obscure: true,
+                hint: 'webtunnel …',
+                maxLength: 1024,
+                onChanged: (_) => setState(() => error = null),
+              ),
+              RHint(t('webHint')),
+            ],
+            if (widget.core.dbOrNull != null &&
+                widget.core.mobile.activeBridge != null)
+              RHint('Tor · ${widget.core.mobile.activeBridge}'),
+          ],
           if (current == choice &&
               widget.core.state.settings.torSmp &&
               widget.core.dbOrNull != null)
@@ -150,7 +220,12 @@ class _ProfilesState extends State<SecurityProfiles> {
         if (choice != current ||
             widget.core.profileIncomplete ||
             (choice == SecurityProfile.maximum &&
-                useTor != widget.core.state.settings.torSmp)) ...[
+                (useTor != widget.core.state.settings.torSmp ||
+                    (useTor &&
+                        (bridges != widget.core.state.settings.torBridges ||
+                            onion != widget.core.state.settings.torOnion ||
+                            (bridges &&
+                                web.text.trim() != savedBridge)))))) ...[
           if (current == SecurityProfile.maximum && choice != current)
             RHint(t('monitorResume'), color: c.warn),
           RBtn(
@@ -417,10 +492,24 @@ class _Monitor extends StatelessWidget {
             if (prefs.torSmp && online)
               row(
                 LucideIcons.lock,
-                'Tor',
+                core.mobile.activeBridge == null
+                    ? 'Tor'
+                    : 'Tor · ${core.mobile.activeBridge}',
                 t(core.mobile.torReady ? 'torReady' : 'monitorOff'),
                 t('torHint'),
                 core.mobile.torReady ? c.actionText : c.warn,
+              ),
+            if (prefs.torOnion && online)
+              row(
+                LucideIcons.messageCircle,
+                'Tor Onion P2P',
+                t(
+                  core.mobile.onionAvailable
+                      ? 'monitorReadyOnion'
+                      : 'monitorWait',
+                ),
+                t('onionHint'),
+                core.mobile.onionAvailable ? c.actionText : c.warn,
               ),
             row(
               LucideIcons.wifi,

@@ -11,7 +11,17 @@ import 'simplex_test.dart' show LocalEngine, pair, path;
 
 // A rejecting SOCKS endpoint, never a public relay. Any direct connection
 // to the working lab SMP server would violate the selected policy.
-class _Gate implements TorGateway {
+class _Gate implements TorExtensions {
+  final services = <String, int>{};
+  @override
+  Future<int?> bridge(String kind, String line) async => port;
+  @override
+  Future<String?> publish(int port) async {
+    final host = String.fromCharCode(97 + services.length) * 56;
+    services['$host.onion'] = port;
+    return host;
+  }
+
   int? port;
   int stops = 0;
   @override
@@ -28,6 +38,7 @@ Future<void> _forward(
   Socket client,
   int labPort,
   void Function() connected,
+  Map<String, int> services,
 ) async {
   // SimpleX tears down TCP immediately when we switch profiles.
   void checkClose(Object error) {
@@ -63,16 +74,26 @@ Future<void> _forward(
     }
     expect(await read(3), [5, 1, 0]);
     final type = await byte();
+    int? onion;
     if (type == 3) {
-      expect(String.fromCharCodes(await read(await byte())), '127.0.0.1');
+      final host = String.fromCharCodes(await read(await byte()));
+      if (host != '127.0.0.1') {
+        onion = services[host];
+        if (onion == null && services.isEmpty && host.endsWith('.onion')) {
+          client.add([5, 4, 0, 1, 0, 0, 0, 0, 0, 0]);
+          await client.flush();
+          return;
+        }
+        expect(onion, isNotNull);
+      }
     } else {
       expect(type, 1);
       expect(await read(4), [127, 0, 0, 1]);
     }
-    expect((await byte()) * 256 + await byte(), labPort);
+    expect((await byte()) * 256 + await byte(), onion == null ? labPort : 443);
     final server = upstream = await Socket.connect(
       InternetAddress.loopbackIPv4,
-      labPort,
+      onion ?? labPort,
     );
     server.done.then<void>((_) {}, onError: checkClose);
     connected();
@@ -134,7 +155,7 @@ void main() {
         await s.close();
       });
       final x = await make('one'), y = await make('two');
-      final (a, b) = await pair(x, y, gateway: gate);
+      final (a, b) = await pair(x, y, gateway: gate, secondGateway: gate);
       for (final (u, peer) in [(a, b), (b, a)]) {
         u.mesh.offline = true;
         u.mesh.emit('neighbor', {'node': peer.mesh.node, 'up': false});
@@ -165,8 +186,12 @@ void main() {
       addTearDown(bridge.close);
       var forwarded = 0;
       bridge.listen(
-        (client) =>
-            _forward(client, int.parse(smp.split(':').last), () => forwarded++),
+        (client) => _forward(
+          client,
+          int.parse(smp.split(':').last),
+          () => forwarded++,
+          gate.services,
+        ),
       );
       gate.port = bridge.port;
       path(a, 'mobile', 4);
@@ -185,12 +210,46 @@ void main() {
         a.state.msgs(b.id)!.where((m) => m.text == 'reply through proxy'),
         hasLength(1),
       );
+      await b.core.changeSecurityProfile(
+        SecurityProfile.maximum,
+        useTor: true,
+        onion: true,
+        bridges: true,
+      );
+      await a.core.changeSecurityProfile(
+        SecurityProfile.maximum,
+        useTor: true,
+        onion: true,
+        bridges: true,
+      );
+      await waitFor(
+        () => a.core.mobile.torReady && b.core.mobile.torReady,
+        18000,
+      );
+      final hello = await a.core.sendText(b.id, 'authenticated address');
+      await waitFor(() => hello.status == 'delivered', 18000);
+      final direct = await b.core.sendText(a.id, 'direct onion');
+      await waitFor(() => direct.status == 'delivered', 18000);
+      expect(direct['deliveryRoute'], 'onion');
+      expect(
+        a.state.msgs(b.id)!.where((m) => m.text == 'direct onion'),
+        hasLength(1),
+      );
+      gate.services.clear();
+      final retry = await b.core.sendText(a.id, 'onion unavailable');
+      await waitFor(() => retry.status == 'delivered', 22000);
+      expect(retry['deliveryRoute'], 'smp');
+      expect(
+        a.state.msgs(b.id)!.where((m) => m.text == 'onion unavailable'),
+        hasLength(1),
+      );
+      await b.core.changeSecurityProfile(SecurityProfile.balanced);
       await a.core.changeSecurityProfile(SecurityProfile.balanced);
       expect(gate.stops, greaterThan(0));
       final after = await a.core.sendText(b.id, 'after opt-out');
       await waitFor(() => after.status == 'delivered', 22000);
       expect(received(), 1);
     },
-    timeout: const Timeout(Duration(seconds: 90)),
+    timeout: const Timeout(Duration(seconds: 150)),
   );
 }

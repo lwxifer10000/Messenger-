@@ -349,6 +349,49 @@ class MobileFallback {
       _reported == _epoch &&
       !offline &&
       !failed;
+  String _webTunnel = '';
+  String get webTunnel => _webTunnel;
+  BridgeCycle _cycle = BridgeCycle();
+  String? get activeBridge => torReady ? _cycle.active : null;
+  bool get onionAvailable => torReady && _onion?.ready == true;
+  OnionLink? _onion;
+  void _closeOnion() {
+    _onion?.close();
+    _onion = null;
+  }
+
+  Future<void> _listenOnion(TorExtensions gateway) async {
+    late final OnionLink link;
+    link = _onion ??= OnionLink((id, payload) async {
+      bool current() =>
+          identical(link, _onion) &&
+          available(id) &&
+          _known(id) &&
+          _core.state.settings.torOnion;
+      if (!current()) return null;
+      String? saved;
+      final ok = await _core._relayInput(
+        id,
+        payload,
+        current,
+        onionSaved: (mid) => saved = mid,
+      );
+      final peer = _core.contactOf(id);
+      if (!ok || saved == null || peer == null || !current()) return null;
+      final ack = await _core.buildPacket(peer, {
+        't': 'smpReceipt',
+        'id': saved,
+      }, true);
+      return current() ? decodePacket(ack).payload : null;
+    });
+    try {
+      await link.start(gateway.publish);
+    } on Exception catch (error) {
+      diagLog('onion listener unavailable ${error.runtimeType}');
+      if (identical(_onion, link)) _closeOnion();
+    }
+  }
+
   int? _torPort;
   bool _requestedTor = false;
   int _nextTorCheck = 0;
@@ -358,9 +401,20 @@ class MobileFallback {
     final stamp = _retryClock.elapsedMilliseconds;
     if (_torPort != null && stamp < _nextTorCheck) return _torPort;
     _requestedTor = true;
-    final port = await _core.torGateway!.poll();
+    final gateway = _core.torGateway!;
+    final port = _core.state.settings.torBridges
+        ? await _cycle.poll(
+            gateway as TorExtensions,
+            stamp,
+            _webTunnel,
+            network: _transport,
+          )
+        : await gateway.poll();
     if (port == null || port <= 0 || port > 65535) {
       throw StateError('Tor unavailable');
+    }
+    if (_allowed && _core.state.settings.torOnion && gateway is TorExtensions) {
+      await _listenOnion(gateway);
     }
     _nextTorCheck = _retryClock.elapsedMilliseconds + 10000;
     return port;
@@ -833,6 +887,7 @@ class MobileFallback {
     try {
       await _shutdownClient();
     } finally {
+      _cycle = BridgeCycle();
       if (_requestedTor) {
         await _core.torGateway!.stop();
         _requestedTor = false;
@@ -841,6 +896,7 @@ class MobileFallback {
   }
 
   Future<void> _shutdownClient() async {
+    _closeOnion();
     final starting = _starting;
     if (starting != null) {
       try {
@@ -879,6 +935,7 @@ class MobileFallback {
   }
 
   Future<void> _forget(String id) async {
+    _onion?.forget(id);
     _resetHealth();
     _ready.remove(id);
     _pendingInbox.removeWhere((k, _) => k.$1 == id);
@@ -1800,8 +1857,48 @@ class MobileFallback {
         return;
       }
     }
-    final packet = await _core.buildPacket(peer, body, true);
-    if (!current()) return;
+    final link = _onion;
+    final port = _torPort;
+    final onionEpoch = _epoch;
+    final offer =
+        (body['t'] == 'msg' || body['t'] == 'smpReceipt') && _known(id)
+        ? link?.offer(id)
+        : null;
+    final envelope = offer == null ? body : {...body, 'onionV1': offer};
+    var packet = await _core.buildPacket(peer, envelope, true);
+    bool same() => onionEpoch == _epoch && current();
+    if (!same()) return;
+    if (link != null &&
+        port != null &&
+        offer != null &&
+        message != null &&
+        body['t'] == 'msg' &&
+        link.hasRoute(id)) {
+      try {
+        final reply = await link.exchange(
+          id,
+          port,
+          decodePacket(packet).payload,
+        );
+        if (!same()) return;
+        if (reply != null &&
+            await _core._relayInput(
+              id,
+              reply,
+              same,
+              onionReceipt: message.id,
+            )) {
+          return;
+        }
+      } on Exception catch (error) {
+        diagLog('onion delivery unavailable ${error.runtimeType}');
+      }
+      if (!same()) return;
+      // The receiver may already have consumed this Signal envelope. Keep
+      // the message ID for deduplication but seal a fresh SMP retry.
+      packet = await _core.buildPacket(peer, envelope, true);
+      if (!same()) return;
+    }
     int? item, via;
     final sendingEpoch = _epoch;
     final frame = 'M1.${b64(decodePacket(packet).payload)}';
@@ -1963,7 +2060,7 @@ class MobileFallback {
     }
   }
 
-  Future<void> _delivered(String id, String mid) async {
+  Future<void> _delivered(String id, String mid, {bool onion = false}) async {
     final m = _core.state.outbox[mid];
     if (m == null) {
       await _core.xftp._delivered(id, mid);
@@ -1976,12 +2073,12 @@ class MobileFallback {
     }
     final via = _value(m, 'smpVia', id);
     final sentAt = _value(m, 'smpAt', id);
-    if (via != null && sentAt != null) _confirmed(id, via, sentAt);
+    if (!onion && via != null && sentAt != null) _confirmed(id, via, sentAt);
     m.undelivered = m.undelivered!.where((x) => x != id).toList();
     m.delivered = m.total - m.undelivered!.length;
     _localChecks.remove((id, mid));
     _askedReceipt.remove((id, mid));
-    m['deliveryRoute'] = 'smp';
+    m['deliveryRoute'] = onion ? 'onion' : 'smp';
     m['viaInternet'] = true;
     if (m.undelivered!.isEmpty) {
       m.status = 'delivered';
