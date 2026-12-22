@@ -39,7 +39,9 @@ const Map<String, String> _en = {
   'monitorReadyOnion': 'Local service ready',
   'bridgeLabel': 'Automatic Tor bridges',
   'bridgeHint':
-      'Try obfs4 and Snowflake without a direct Tor fallback. Snowflake uses WebRTC. Volunteers and STUN servers may see your IP. Connection can take several minutes.',
+      'Try obfs4 and any other enabled bridges. No direct Tor fallback. Connecting can take several minutes.',
+  'snowConsent':
+      'Allow Snowflake as a fallback. It uses WebRTC. Volunteers and STUN servers may see your IP.',
   'webHint':
       'Optional WebTunnel line from Tor Project. Tried first for this session. Re-enter after restarting.',
   'badBridge': 'Invalid WebTunnel line.',
@@ -208,12 +210,18 @@ const Map<String, String> _en = {
   'askVideo': 'Ask before loading online video',
   'askVideoHint':
       'Ask before contacting YouTube or TikTok. Automatic previews pause while this is enabled.',
+  'guardExternal':
+      'Maximum Privacy · This link or preview can connect outside Messenger’s Tor route and reveal your IP. Continue?',
   'guardCheck': 'Threat Guard · Check the destination before continuing.',
   'guardHttp': 'The link uses HTTP without encryption.',
   'guardIdn': 'This internationalized address may resemble another domain.',
   'guardHost':
       'The address contains a service name but leads to a different domain.',
   'guardHidden': 'The address contains hidden or unreadable characters.',
+  'guardRedirect':
+      'The link contains a redirect to another destination or protocol.',
+  'guardExecutable':
+      'The link points to a file that may install or run software.',
   'guardDownload': 'The file name has a double extension and may run software.',
   'videoNotice':
       'The video platform can see your IP address, the video identifier and the time of this request.',
@@ -1427,7 +1435,9 @@ const Map<String, String> _ro = {
   'monitorReadyOnion': 'Serviciu local pregătit',
   'bridgeLabel': 'Punți Tor automate',
   'bridgeHint':
-      'Încearcă obfs4 și Snowflake fără revenire la Tor direct. Snowflake folosește WebRTC. Voluntarii și serverele STUN pot vedea IP-ul tău. Conectarea poate dura câteva minute.',
+      'Încearcă obfs4 și celelalte punți activate, fără revenire la Tor direct. Conectarea poate dura câteva minute.',
+  'snowConsent':
+      'Permite Snowflake ca rezervă. Folosește WebRTC. Voluntarii și serverele STUN pot vedea IP-ul tău.',
   'webHint':
       'Opțional, introdu linia WebTunnel de la Tor Project. Are prioritate în această sesiune. Reintrodu-o după repornire.',
   'badBridge': 'Linie WebTunnel nevalidă.',
@@ -1597,11 +1607,17 @@ const Map<String, String> _ro = {
   'askVideo': 'Confirmă videoclipurile externe',
   'askVideoHint':
       'Cere acordul înainte de accesarea YouTube sau TikTok. Previzualizările automate sunt suspendate între timp.',
+  'guardExternal':
+      'Maximum Privacy · Linkul sau previzualizarea poate folosi o conexiune în afara rutei Tor din Messenger și îți poate dezvălui adresa IP. Continui?',
   'guardCheck': 'Threat Guard · Verifică destinația înainte de a continua.',
   'guardHttp': 'Linkul folosește HTTP fără criptare.',
   'guardIdn': 'Această adresă internaționalizată poate semăna cu alt domeniu.',
   'guardHost': 'Adresa conține numele unui serviciu, dar duce la alt domeniu.',
   'guardHidden': 'Adresa conține caractere ascunse sau ilizibile.',
+  'guardRedirect':
+      'Linkul conține o redirecționare către altă destinație sau alt protocol.',
+  'guardExecutable':
+      'Linkul indică un fișier care poate instala sau executa programe.',
   'guardDownload': 'Fișierul are extensie dublă și poate executa programe.',
   'videoNotice':
       'Platforma video poate vedea IP-ul tău, identificatorul clipului și ora accesării.',

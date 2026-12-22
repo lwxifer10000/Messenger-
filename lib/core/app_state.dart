@@ -279,6 +279,7 @@ extension type Settings(ObsMap m) implements ObsMap {
     _ => SecurityProfile.maximum,
   };
   bool get maximum => profile == SecurityProfile.maximum;
+  bool get torSnowflake => torBridges && m['torSnowflake'] == true;
   bool get torBridges => torSmp && m['torBridges'] == true;
   bool get torOnion => torSmp && m['torOnion'] == true;
   bool get torSmp => maximum && m['torSmp'] == true;

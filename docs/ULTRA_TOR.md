@@ -41,10 +41,18 @@ Primul schimb necesită o rută SimpleX asociată. După schimb, aplicația poat
 
 Cu punțile activate Tor folosește UseBridges și un singur client IPtProxy local. Sunt incluse lista publică [Orbot](https://github.com/guardianproject/orbot/blob/f7de56a76c579bafd2a38816f9b70c6a807f5512/app/src/main/assets/builtin-bridges.json) pentru obfs4 și Snowflake și suport pentru o linie WebTunnel furnizată de utilizator prin [Tor Project](https://bridges.torproject.org/). Lista inclusă nu conține WebTunnel. Nu se solicită automat o punte privată. Acceptăm sintaxa cu adresă numerică, amprentă, URL HTTPS cu cale simplă și versiune opțională. Reintrodu linia după repornire. Aceasta trece prin torrc privat în timpul pornirii. O întrerupere brutală poate lăsa configurația pe disc.
 
-Ordinea inițială este WebTunnel dacă există, obfs4, Snowflake. După cel puțin 90 de secunde fără circuit se încearcă alt transport. Între runde pauza crește de la 30 de secunde până la 8 minute. Doze și ritmul de verificare pot prelungi așteptarea. Se păstrează în memorie metoda funcțională pe tip de rețea, fără numele Wi-Fi. Eșecul inițializării nu dovedește cenzura. Nu se trece automat la Tor fără punte. Un voluntar Snowflake sau un serviciu STUN poate afla IP-ul. Punțile pot încetini conexiunea sau pot fi indisponibile.
+Ordinea inițială este WebTunnel dacă există, obfs4, apoi Snowflake numai cu acord separat. Snowflake este oprit implicit. Dezactivarea punților revocă și opțiunea Snowflake la aplicare. După cel puțin 90 de secunde fără circuit se încearcă alt transport. Între runde pauza crește de la 30 de secunde până la 8 minute. Doze și ritmul de verificare pot prelungi așteptarea. Se păstrează în memorie metoda funcțională pe tip de rețea, fără numele Wi-Fi. Eșecul inițializării nu dovedește cenzura. Nu se trece automat la Tor fără punte. Un voluntar Snowflake sau un serviciu STUN poate afla IP-ul. Punțile pot încetini conexiunea sau pot fi indisponibile.
 
 ### Reproducere și distribuție
 
 - Rulează `bash tool/simplex/tor.sh` și apoi `python3 tool/simplex/check_tor_offline.py /usr/bin/tor android/app/tor-generated/assets/tor-bridges.json` pe Linux. Comenzile de control și cele trei configurații se testează cu rețeaua dezactivată și cu un exemplu WebTunnel rezervat.
 - `flutter test test/tor_extensions_test.dart test/tor_policy_test.dart test/session_key_badge_test.dart` verifică rotația, limitele de protocol, politica și interfața. Testul nativ de mai sus include acum două instanțe Core, publicare onion simulată, SOCKS local, confirmare și revenire la SMP la refuz.
 - [IPtProxy 5.10.0](https://github.com/tladesignz/IPtProxy/tree/5.10.0) include Lyrebird, Snowflake și WebTunnel. Licențele sunt incluse în android/app/src/main/assets. Verifică obligațiile de redistribuire, sursele corespunzătoare, actualitatea punților, semnătura și dimensiunea APK înainte de publicare. libgojni.so adaugă aproximativ 24 MiB necomprimați. Dacă APK depășește 100 MiB, mecanismul de oglindire prin Git trebuie adaptat.
+
+### Recuperare și diagnosticare
+
+O singură încercare Onion poate aștepta confirmarea unui contact. Mesajele suplimentare pot folosi SimpleX prin Tor. După o încercare fără confirmare, pauza pornește de la 10 secunde și se dublează până la 160 de secunde, cu încă 0–2 secunde aleatorii. O nouă ofertă autentificată resetează pauza. Repetarea aceleiași adrese și a aceluiași identificator nu o scurtează. Confirmările întârziate nu pot reseta pauza altei oferte.
+
+Raportul local conține starea serviciului, tipul punții active și contoare agregate pentru încercări, confirmări, treceri către SMP și contacte în pauză. Nu include adrese onion, linii WebTunnel, identificatori de contacte sau conținut. Contoarele descriu sesiunea locală.
+
+Maximum Privacy cere confirmare pentru linkurile din chat și previzualizările manuale. Un acord permite o conexiune externă care poate expune IP-ul. Verificarea locală a linkului nu stabilește reputația destinației.

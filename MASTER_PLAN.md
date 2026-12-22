@@ -106,3 +106,9 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 - Laborator separat cu două instanțe Core, SimpleX nativ Linux, SMP local, SOCKS controlat, Signal și serviciu onion simulate. Au trecut confirmarea după salvare și refuzul rutei cu recuperare prin SMP. Nu sunt teste între telefoane.
 - Tor Debian 0.4.9.15 cu DisableNetwork a confirmat configurațiile celor trei transporturi și crearea și retragerea serviciului efemer. Pachetul Android folosește Tor Android 0.4.9.18.1. Nu am probat un circuit extern.
 - Spațiul local disponibil de circa 20 MiB nu permite compilarea completă Gradle aici. Fără emulator sau telefon conectat. Înainte de distribuție trebuie verificate JNI, punțile, DNS, rotația la schimbarea rețelei, oprirea serviciului și semnătura APK.
+
+## Extensii de confidențialitate și livrare înainte de compilarea APK
+
+- Acord Snowflake separat și implicit oprit, pauze Onion per contact, diagnosticare agregată. Vezi docs/ULTRA_TOR.md.
+- Threat Guard verifică local redirecționări din parametri cunoscuți, nume executabile și ascunderea extensiilor prin codificare dublă. Maximum Privacy blochează previzualizările automate și avertizează înainte de accesul manual la resurse externe.
+- Flutter analyze fără probleme. 76 de teste țintite trecute și o a doua rulare cu 54 de teste după ajustarea linkurilor, cu suprapunere. Simulare BLE și L2CAP cu 80 de confirmări pierdute intenționat și recuperate. Laboratorul cu două instanțe SimpleX și SOCKS local a trecut separat. Fără APK, publicare, validare hardware ori circuit Tor extern.

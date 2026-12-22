@@ -46,6 +46,7 @@ class BridgeCycle {
     int time,
     String web, {
     String network = 'other',
+    bool snowflake = false,
   }) async {
     // Only coarse transport types are remembered, until the profile stops.
     if (_network != network) {
@@ -56,7 +57,18 @@ class BridgeCycle {
       _since = null;
     }
     if (time < _resume) return null;
-    final kinds = [if (web.isNotEmpty) 'webtunnel', 'obfs4', 'snowflake'];
+    final kinds = [
+      if (web.isNotEmpty) 'webtunnel',
+      'obfs4',
+      if (snowflake) 'snowflake',
+    ];
+    if (_kind != null && !kinds.contains(_kind)) {
+      await gateway.stop();
+      _kind = null;
+      active = null;
+      _since = null;
+    }
+    if (!kinds.contains(_preferred[network])) _preferred.remove(network);
     _kind ??= _preferred[network] ?? kinds.first;
     _since ??= time;
     if (time - _since! >= 90000) {

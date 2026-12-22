@@ -7,7 +7,13 @@ import 'dart:typed_data';
 /// One ephemeral Tor service. No contact IDs or message text in the preamble.
 /// Tokens only select a contact. The core must still authenticate each packet.
 class OnionLink {
-  OnionLink(this.receive);
+  OnionLink(this.receive, {int Function()? clock}) : _clock = clock ?? _elapsed;
+  static final _watch = Stopwatch()..start();
+  static int _elapsed() => _watch.elapsedMilliseconds;
+  final int Function() _clock;
+  final _retry = <String, ({int failures, int until})>{};
+  final _busy = <String, Object>{};
+  int get cooling => _retry.values.where((r) => r.until > _clock()).length;
   final Future<Uint8List?> Function(String, Uint8List) receive;
   final _local = <String, String>{};
   final _remote = <String, String>{};
@@ -65,12 +71,49 @@ class OnionLink {
         value is String &&
         value.length == 121 &&
         _offer.hasMatch(value)) {
-      _remote[peer] = value;
+      if (_remote[peer] != value) {
+        _retry.remove(peer);
+        _busy.remove(peer);
+        _remote[peer] = value;
+      }
     }
   }
 
-  bool hasRoute(String peer) => !_closed && _remote.containsKey(peer);
+  bool hasRoute(String peer) =>
+      !_closed &&
+      _remote.containsKey(peer) &&
+      !_busy.containsKey(peer) &&
+      (_retry[peer]?.until ?? 0) <= _clock();
+
+  // A socket write is insufficient. Only an authenticated saved receipt
+  // resets the penalty for this exact offer.
+  Future<bool> attempt(String peer, Future<bool> Function() deliver) async {
+    if (!hasRoute(peer)) return false;
+    final token = Object();
+    _busy[peer] = token;
+    var confirmed = false;
+    try {
+      confirmed = await deliver();
+      return confirmed;
+    } finally {
+      if (identical(_busy[peer], token)) {
+        _busy.remove(peer);
+        if (confirmed) {
+          _retry.remove(peer);
+        } else {
+          final n = min(5, (_retry[peer]?.failures ?? 0) + 1);
+          _retry[peer] = (
+            failures: n,
+            until: _clock() + (10000 << (n - 1)) + _random.nextInt(2001),
+          );
+        }
+      }
+    }
+  }
+
   void forget(String peer) {
+    _busy.remove(peer);
+    _retry.remove(peer);
     _remote.remove(peer);
     _local.remove(peer);
   }
@@ -79,6 +122,8 @@ class OnionLink {
     _closed = true;
     _server?.close();
     _local.clear();
+    _busy.clear();
+    _retry.clear();
     _remote.clear();
     for (final socket in _connections) {
       socket.destroy();

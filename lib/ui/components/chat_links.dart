@@ -27,11 +27,12 @@ Future<bool> _allowDestination(
 }) async {
   if (!webAddress(link.uri)) return false;
   final warnings = inspectChatLink(link.uri);
-  if (warnings.isEmpty) return true;
+  final maximum = api.state.settings.maximum;
+  if (warnings.isEmpty && !maximum) return true;
   if (automatic) return false;
   return confirmPrivacy(
     context,
-    'guardCheck',
+    maximum ? 'guardExternal' : 'guardCheck',
     details: [link.uri.host, for (final warning in warnings) t(warning.label)],
   );
 }

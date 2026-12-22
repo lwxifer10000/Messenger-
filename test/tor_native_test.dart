@@ -243,6 +243,11 @@ void main() {
         a.state.msgs(b.id)!.where((m) => m.text == 'onion unavailable'),
         hasLength(1),
       );
+      final report = b.core.mobile.deliveryReport();
+      expect(report, contains('onionConfirmed=1'));
+      expect(report, contains('onionFallbacks=1'));
+      expect(report, isNot(contains('.onion')));
+      expect(report, isNot(contains(a.id)));
       await b.core.changeSecurityProfile(SecurityProfile.balanced);
       await a.core.changeSecurityProfile(SecurityProfile.balanced);
       expect(gate.stops, greaterThan(0));

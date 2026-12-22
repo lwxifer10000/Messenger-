@@ -355,6 +355,7 @@ class MobileFallback {
   String? get activeBridge => torReady ? _cycle.active : null;
   bool get onionAvailable => torReady && _onion?.ready == true;
   OnionLink? _onion;
+  int _onionAttempts = 0, _onionConfirmed = 0, _onionFallbacks = 0;
   void _closeOnion() {
     _onion?.close();
     _onion = null;
@@ -408,6 +409,7 @@ class MobileFallback {
             stamp,
             _webTunnel,
             network: _transport,
+            snowflake: _core.state.settings.torSnowflake,
           )
         : await gateway.poll();
     if (port == null || port <= 0 || port > 65535) {
@@ -478,6 +480,8 @@ class MobileFallback {
     return [
       'transport=${_core.internet.path.name} validated=${_core.internet.validated} background=$_background',
       'simplex=$enabled running=${_client?.running == true} radioOnly=${_core.internet.radioOnly} failed=$failed',
+      'torReady=$torReady bridge=${activeBridge ?? "none"} onionService=$onionAvailable',
+      'onionAttempts=$_onionAttempts onionConfirmed=$_onionConfirmed onionFallbacks=$_onionFallbacks onionCooling=${_onion?.cooling ?? 0}',
       'paired=$count unpaired=$unpaired lanes=$lanes subscribed=$subscribed pendingSubscription=$suspended',
       'bleLinks=${_core.state.neighbors.where((n) => const {"ble", "l2cap"}.contains(n.medium)).length} savedWaiters=${_core._delivery.saved.length} localChecks=${_core._delivery.localChecks} savedReceipts=${_core._delivery.savedReceipts}',
       'outbox=${_core.state.outbox.length} pendingReceipts=${_receipts.length} pendingInbox=${_pendingInbox.length} proofChecks=$_retryChecks',
@@ -1875,25 +1879,31 @@ class MobileFallback {
         body['t'] == 'msg' &&
         link.hasRoute(id)) {
       try {
-        final reply = await link.exchange(
-          id,
-          port,
-          decodePacket(packet).payload,
-        );
-        if (!same()) return;
-        if (reply != null &&
-            await _core._relayInput(
-              id,
-              reply,
-              same,
-              onionReceipt: message.id,
-            )) {
+        final delivered = await link.attempt(id, () async {
+          _onionAttempts++;
+          final reply = await link.exchange(
+            id,
+            port,
+            decodePacket(packet).payload,
+          );
+          return same() &&
+              reply != null &&
+              await _core._relayInput(
+                id,
+                reply,
+                same,
+                onionReceipt: message.id,
+              );
+        });
+        if (delivered) {
+          _onionConfirmed++;
           return;
         }
       } on Exception catch (error) {
         diagLog('onion delivery unavailable ${error.runtimeType}');
       }
       if (!same()) return;
+      _onionFallbacks++;
       // The receiver may already have consumed this Signal envelope. Keep
       // the message ID for deduplication but seal a fresh SMP retry.
       packet = await _core.buildPacket(peer, envelope, true);

@@ -50,3 +50,5 @@ Pentru apelurile de grup prin internet testați atât clienți cu TURN exclusiv 
 Înainte de distribuirea integrării [SimpleX prin Tor](docs/ULTRA_TOR.md), reverifică versiunea Tor Android, buletinele Tor și OpenSSL, licențele componentelor, hash-urile fixate și serviciul neexportat. Confirmă pe telefon că nu există conexiuni directe la releele SMP ori rezoluții DNS locale pentru acele relee când Maximum Privacy folosește Tor. Nu publica jurnale Tor brute.
 
 Pentru Onion P2P și punți, nu include adrese onion, identificatori de sesiune, linii WebTunnel sau jurnale brute în rapoarte. Verifică separat IPtProxy, Lyrebird, Snowflake, WebTunnel și lista Orbot fixată înaintea distribuției. Confirmă pe telefon că la indisponibilitatea punților nu există o conexiune Tor fără punte și că adresele onion nu ajung la DNS.
+
+Snowflake necesită acord separat pentru utilizarea WebRTC. Inspecția locală a linkurilor este euristică și nu accesează destinația. Parametrii necunoscuți, redirecționările la server și fișierele fără extensie pot să nu declanșeze avertismente. Deschiderea manuală a unui link poate expune IP-ul chiar în Maximum Privacy.

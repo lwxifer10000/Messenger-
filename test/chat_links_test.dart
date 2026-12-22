@@ -80,6 +80,14 @@ void main() {
   const tt = '7331234567890123456';
   test('offline warnings use the destination and decoded filename', () {
     for (final (url, warning) in [
+      (
+        'https://example.org/?next=%252F%252Fother.example%252Flogin',
+        LinkWarning.redirect,
+      ),
+      ('https://example.org/?url=https://other.example/', LinkWarning.redirect),
+      ('https://example.org/?filename=patch.APK', LinkWarning.executable),
+      ('https://example.org/photo.jpg%252Eapk', LinkWarning.disguisedDownload),
+      ('https://example.org/a%25E2%2580%25AEb', LinkWarning.hiddenCharacters),
       ('http://example.org/', LinkWarning.insecure),
       ('https://xn--bcher-kva.example/', LinkWarning.international),
       ('https://www.youtube.com.other.example/', LinkWarning.disguisedHost),
@@ -94,6 +102,8 @@ void main() {
     for (final url in [
       'https://m.youtube.com/',
       'https://example.org/a.pdf?x=paypal.com.tld',
+      'https://example.org/?next=/settings',
+      'https://example.org/?next=https://example.org/login',
     ]) {
       expect(inspectChatLink(Uri.parse(url)), isEmpty);
     }
@@ -127,6 +137,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text([t('guardCheck'), 'youtu.be', t('guardHidden')].join('\n\n')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(t('cancel')));
+      await tester.pumpAndSettle();
+      expect(loads, 0);
+    },
+  );
+
+  testWidgets(
+    'Maximum Privacy stops external previews even after prior video consent',
+    (tester) async {
+      final settings = api.state.settings;
+      final previous = settings['securityProfile'];
+      settings['securityProfile'] = 'maximum';
+      addTearDown(() => settings.put('securityProfile', previous));
+      const raw = 'https://youtu.be/dQw4w9WgXcQ';
+      var loads = 0;
+      final pool = VideoPreviewPool((link) async {
+        loads++;
+        throw const FormatException();
+      });
+      await pumpScreen(tester, const SizedBox.shrink(), theme: Brightness.dark);
+      await pumpScreen(
+        tester,
+        LinkedMessage(
+          raw,
+          const Color(0xffffffff),
+          autoVideo: true,
+          pool: pool,
+        ),
+        theme: Brightness.dark,
+        settle: false,
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(loads, 0);
+      await tester.tap(find.text(t('linkLoad')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text([t('guardExternal'), 'youtu.be'].join('\n\n')),
         findsOneWidget,
       );
       await tester.tap(find.text(t('cancel')));

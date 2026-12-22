@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,54 @@ class _Gateway implements TorExtensions {
 }
 
 void main() {
+  test(
+    'no Snowflake connections without separate consent across repeated timeouts',
+    () async {
+      final gate = _Gateway();
+      final cycle = BridgeCycle();
+      for (var i = 0; i < 60; i++) {
+        await cycle.poll(gate, i * 100000, '');
+      }
+      expect(gate.stops, greaterThan(3));
+      expect(gate.attempts, everyElement('obfs4'));
+    },
+  );
+  test(
+    'onion retries are bounded, isolated, and reset by a fresh offer',
+    () async {
+      int time = 0;
+      final link = OnionLink((_, _) async => null, clock: () => time);
+      addTearDown(link.close);
+      String offer(String c) => '${c * 56}:${'a' * 64}';
+      link.learn('A', offer('a'));
+      link.learn('B', offer('b'));
+      final pending = Completer<bool>();
+      final first = link.attempt('A', () => pending.future);
+      expect(link.hasRoute('A'), false);
+      expect(link.hasRoute('B'), true);
+      pending.complete(false);
+      expect(await first, false);
+      link.learn('A', offer('a'));
+      expect(link.cooling, 1);
+      expect(await link.attempt('A', () async => fail('too early')), false);
+      time = 12001;
+      expect(link.hasRoute('A'), true);
+      expect(await link.attempt('A', () async => false), false);
+      time += 15000;
+      expect(link.hasRoute('A'), false);
+      link.learn('A', offer('c'));
+      expect(link.cooling, 0);
+      final old = Completer<bool>();
+      final previous = link.attempt('A', () => old.future);
+      link.learn('A', offer('d'));
+      old.complete(false);
+      await previous;
+      expect(await link.attempt('A', () async => true), true);
+      expect(link.hasRoute('A'), true);
+      link.forget('A');
+      expect(link.hasRoute('A'), false);
+    },
+  );
   final web =
       'webtunnel [2001:db8::1]:443 ${'A' * 40} url=https://example.org/path ver=0.0.1';
   test('WebTunnel accepts one HTTPS bridge line only', () {
@@ -56,13 +105,16 @@ void main() {
         276000,
         305999,
       ]) {
-        await cycle.poll(gate, time, web);
+        await cycle.poll(gate, time, web, snowflake: true);
       }
       expect(gate.attempts, ['webtunnel', 'obfs4', 'snowflake']);
       expect(gate.stops, 3);
       gate.port = 1234;
       for (var i = 0; i < 20; i++) {
-        expect(await cycle.poll(gate, 306000 + i * 10000, web), 1234);
+        expect(
+          await cycle.poll(gate, 306000 + i * 10000, web, snowflake: true),
+          1234,
+        );
         expect(cycle.active, 'webtunnel');
       }
       expect(gate.stops, 3);
@@ -72,7 +124,7 @@ void main() {
     final gate = _Gateway();
     final cycle = BridgeCycle();
     for (final time in [0, 90000, 94000]) {
-      await cycle.poll(gate, time, '');
+      await cycle.poll(gate, time, '', snowflake: true);
     }
     expect(gate.attempts, ['obfs4', 'snowflake']);
   });

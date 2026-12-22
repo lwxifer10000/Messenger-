@@ -2152,11 +2152,13 @@ abstract class _Base {
     SecurityProfile profile, {
     bool useTor = false,
     bool bridges = false,
+    bool snowflake = false,
     bool onion = false,
     String webTunnel = '',
   }) async {
     final tor = profile == SecurityProfile.maximum && useTor;
     bridges = tor && bridges;
+    snowflake = bridges && snowflake;
     onion = tor && onion;
     webTunnel = bridges ? webTunnel.trim() : '';
     if ((bridges || onion) && torGateway is! TorExtensions) {
@@ -2171,6 +2173,7 @@ abstract class _Base {
     if (profile == prefs.profile &&
         tor == prefs.torSmp &&
         prefs.torBridges == bridges &&
+        prefs.torSnowflake == snowflake &&
         prefs.torOnion == onion &&
         mobile.webTunnel == webTunnel &&
         !profileIncomplete) {
@@ -2194,6 +2197,7 @@ abstract class _Base {
       prefs['securityProfile'] = profile.name;
       prefs['torSmp'] = tor;
       prefs['torBridges'] = bridges;
+      prefs['torSnowflake'] = snowflake;
       prefs['torOnion'] = onion;
       mobile._webTunnel = webTunnel;
       if (prefs.maximum) {

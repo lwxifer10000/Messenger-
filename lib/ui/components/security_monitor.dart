@@ -17,7 +17,8 @@ class _ProfilesState extends State<SecurityProfiles> {
   SecurityProfile? selection;
   String? error;
   bool saving = false;
-  bool? torChoice, bridgeChoice, onionChoice;
+  bool? torChoice, bridgeChoice, onionChoice, snowChoice;
+  bool get snowflake => snowChoice ?? widget.core.state.settings.torSnowflake;
   bool get bridges => bridgeChoice ?? widget.core.state.settings.torBridges;
   bool get onion => onionChoice ?? widget.core.state.settings.torOnion;
   String get savedBridge =>
@@ -54,6 +55,7 @@ class _ProfilesState extends State<SecurityProfiles> {
         choice,
         useTor: useTor,
         bridges: bridges,
+        snowflake: snowflake,
         onion: onion,
         webTunnel: web.text,
       );
@@ -62,6 +64,7 @@ class _ProfilesState extends State<SecurityProfiles> {
           selection = null;
           torChoice = null;
           bridgeChoice = null;
+          snowChoice = null;
           onionChoice = null;
           web.text = savedBridge;
         });
@@ -195,6 +198,19 @@ class _ProfilesState extends State<SecurityProfiles> {
             ),
             RHint(t('bridgeHint')),
             if (bridges) ...[
+              REntry(
+                LucideIcons.radioTower,
+                'Snowflake',
+                trailing: RSwitch(
+                  key: const ValueKey('tor-snowflake'),
+                  value: snowflake,
+                  label: 'Snowflake',
+                  onChanged: (v) {
+                    if (!saving) setState(() => snowChoice = v);
+                  },
+                ),
+              ),
+              RHint(t('snowConsent')),
               RField(
                 controller: web,
                 enabled: !saving,
@@ -224,6 +240,9 @@ class _ProfilesState extends State<SecurityProfiles> {
                     (useTor &&
                         (bridges != widget.core.state.settings.torBridges ||
                             onion != widget.core.state.settings.torOnion ||
+                            (bridges &&
+                                snowflake !=
+                                    widget.core.state.settings.torSnowflake) ||
                             (bridges &&
                                 web.text.trim() != savedBridge)))))) ...[
           if (current == SecurityProfile.maximum && choice != current)
