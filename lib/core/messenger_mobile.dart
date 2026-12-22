@@ -130,6 +130,26 @@ class MobileFallback {
       <(String, String), ({int tries, int next, String? proof})>{};
   final _checking = <(String, String)>{};
   int _lastInbox = 0;
+  int _drainAfter = 0, _drainFailures = 0, _wakeErrors = 0;
+
+  // Native activity is a wakeup hint. A failed drain must not prevent
+  // reading persisted chat items, checking subscriptions or sending receipts.
+  Future<bool> _drainActivity(SimplexChat engine) async {
+    if (_retryClock.elapsedMilliseconds < _drainAfter) return false;
+    try {
+      final changed = await engine.changed();
+      _drainFailures = _drainAfter = 0;
+      return changed;
+    } catch (error) {
+      _wakeErrors++;
+      final delay = 1000 << min(_drainFailures, 5);
+      if (_drainFailures < 5) _drainFailures++;
+      _drainAfter =
+          _retryClock.elapsedMilliseconds + delay + _jitter.nextInt(delay ~/ 4);
+      diagLog('simplex activity unavailable ${error.runtimeType}');
+      return false;
+    }
+  }
 
   int routeCount(String id) => selected(id) ? (_lanes[id]?.length ?? 0) : 0;
   bool _healthy(int lane) => (_penaltyUntil[lane] ?? 0) <= now();
@@ -350,7 +370,7 @@ class MobileFallback {
       'paired=$count unpaired=$unpaired lanes=$lanes subscribed=$subscribed pendingSubscription=$suspended',
       'bleLinks=${_core.state.neighbors.where((n) => const {"ble", "l2cap"}.contains(n.medium)).length} savedWaiters=${_core._delivery.saved.length} localChecks=${_core._delivery.localChecks} savedReceipts=${_core._delivery.savedReceipts}',
       'outbox=${_core.state.outbox.length} pendingReceipts=${_receipts.length} pendingInbox=${_pendingInbox.length} proofChecks=$_retryChecks',
-      'syncFailures=$_syncFailures pageErrors=$_pageErrors openErrors=$_openErrors storageErrors=$_storageErrors',
+      'syncFailures=$_syncFailures wakeErrors=$_wakeErrors pageErrors=$_pageErrors openErrors=$_openErrors storageErrors=$_storageErrors',
       'rebinds=$_rebinds lastReconnectRequestSeconds=${age(_lastReconnect)} lastSavedSeconds=${age(_lastSaved)}',
     ].join('\n');
   }
@@ -657,19 +677,26 @@ class MobileFallback {
     if (_receiver != null || _receiverFailed) return;
     final activity = engine.activity;
     if (activity == null) return;
+    void fallback() {
+      _receiver = null;
+      _receiverFailed = true;
+      _lastSync = 0;
+      if (_allowed) _watch();
+    }
+
     _receiver = activity.listen(
       (_) {
         if (!_allowed || _receiver == null) return;
         _notified = true;
         if (!_polling) fire(sync());
       },
-      onDone: () {
-        // Fall back to the original drain loop if a worker fails.
-        _receiver = null;
-        _receiverFailed = true;
-        _lastSync = 0;
-        if (_allowed) _watch();
+      cancelOnError: true,
+      onError: (Object error) {
+        _wakeErrors++;
+        diagLog('simplex activity stream failed ${error.runtimeType}');
+        fallback();
       },
+      onDone: fallback,
     );
     _watch();
   }
@@ -741,6 +768,7 @@ class MobileFallback {
     final receiver = _receiver;
     _receiver = null;
     _receiverFailed = _notified = false;
+    _drainFailures = _drainAfter = 0;
     await receiver?.cancel();
     final client = _client;
     if (client == null || !client.running) return;
@@ -926,7 +954,7 @@ class MobileFallback {
       if (!current()) return;
       _listen(engine);
       final changed =
-          (_receiver == null && await engine.changed()) || _notified;
+          (_receiver == null && await _drainActivity(engine)) || _notified;
       _notified = false;
       if (!current() || offline) return;
       final time = now();
@@ -989,9 +1017,7 @@ class MobileFallback {
       // Poll the local encrypted inbox if a native activity signal was lost.
       // This is independent of route maintenance and sends no presence ping.
       final checkInbox =
-          _receiver != null &&
-          (time < _lastInbox ||
-              time - _lastInbox >= (_background ? 4000 : 2000));
+          time < _lastInbox || time - _lastInbox >= (_background ? 4000 : 2000);
       if (!probe && !changed && !review && !checkInbox) return;
       if (probe) _lastProbeScan = time;
       for (final id

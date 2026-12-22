@@ -52,3 +52,7 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 |36|Versiune, cod, semnătură originală, Actions, ARM64, upgrade, SHA-256, reproductibilitate, SBOM, README, changelog și GitHub Release|Parțial. ARM64 nesemnat și teste JVM în CI, SBOM al versiunii de bază. Lansarea este blocată până la validarea fizică și de securitate|
 |37|Ordine de implementare, jurnal, decizii și porți de acceptare|Parțial. MASTER_PLAN.md și matricea curentă|
 |38|Raport final cu rezultate, limitări și link verificat|Parțial. Fără lansare Ultra|
+
+### Recepție după 0.66.109 · 02, 05, 32, 34
+
+SIMULATED în test/delivery_recovery_test.dart. Semnal absent, citire de evenimente eșuată și eroare de flux în fundal cu trecere la verificarea periodică. Sunt verificate salvarea locală, o singură notificare, confirmarea și oprirea verificărilor la dezactivare. Restricțiile producătorilor și comportamentul pe dispozitive nu sunt validate.

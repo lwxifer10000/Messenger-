@@ -24,3 +24,7 @@ Folosește Flutter 3.50.1, JDK 21, fusul orar Europe/Warsaw pentru imaginile de 
 ### Punct de reluare
 
 [CI Flutter și stres](https://github.com/lwxifer10000/Messenger-/actions/runs/50929317951) și [compilarea Android ARM64](https://github.com/lwxifer10000/Messenger-/actions/runs/50923747555) au trecut pentru aceleași surse de aplicație. Fluxul de regresii folosește Debian 13 cu instrumentele native și fonturile necesare. [Matricea pentru telefoane](docs/ULTRA_DEVICE_MATRIX.md) rămâne blocată fără dispozitive. Versiunea de test [0.66.109](VERSIUNE-0.66.109.md) include remedierile din etapa 1 și avertismentele locale pentru linkuri. Restul modulelor rămân în stadiile din matrice.
+
+## După 0.66.109 · recepția fără evenimente native
+
+În ramura ultra/receipt-recovery, două simulări au depășit limita de 4,5 secunde înainte de corecție. O a treia a produs o excepție asincronă la eroarea fluxului în fundal. După corecție, verificarea periodică a inboxului funcționează și fără ascultător. Eșecurile citirii evenimentelor au reîncercări separate și un contor local wakeErrors. Cele trei teste au trecut individual. Sunt necesare în continuare probe Android în Doze și pe telefoanele afectate.

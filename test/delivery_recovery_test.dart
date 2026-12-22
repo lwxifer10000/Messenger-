@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'dart:convert';
 import 'package:ripplo/mesh/mesh_packet.dart';
@@ -32,6 +33,19 @@ class _Storage extends MemoryRawStore {
 }
 
 class _Route extends DualMailbox {
+  bool silent = false;
+  bool drainError = false;
+  int drainErrors = 0;
+  @override
+  Future<bool> changed() async {
+    if (drainError) {
+      drainErrors++;
+      throw const SxException('sxRequestFailed');
+    }
+    if (silent) return false;
+    return super.changed();
+  }
+
   bool subscribed = true;
   bool broken = false;
   int checks = 0;
@@ -76,10 +90,10 @@ void main() {
   late User a, b;
   late _Storage disk;
   late List<Notice> alerts;
-  Future<void> setup({bool spare = false}) async {
+  Future<void> setup({bool spare = false, Stream<void>? activity}) async {
     nodes.clear();
     x = _Route();
-    y = _Route();
+    y = _Route()..activity = activity;
     x.other = y;
     y.other = x;
     disk = _Storage();
@@ -128,6 +142,62 @@ void main() {
       await waitFor(() => u.core.mobile.available(peer.id));
     }
   }
+
+  for (final broken in [false, true]) {
+    test(
+      'inbox without event worker recovers when drain is ${broken ? "failing" : "silent"}',
+      () async {
+        await setup();
+        b.core.timing['smpReview'] = 60000;
+        a.core.timing['smpReceiptCheck'] = 60000;
+        y.silent = true;
+        y.drainError = broken;
+        await pause(250);
+        final m = await a.core.sendText(b.id, 'missed wakeup');
+        await waitFor(() => y.frames.isNotEmpty);
+        await waitFor(() => m.status == 'delivered', 4500);
+        expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isTrue);
+        expect(alerts.where((e) => e.body == m.text), hasLength(1));
+        expect(
+          b.state.msgs(a.id)!.where((e) => e.text == m.text),
+          hasLength(1),
+        );
+        if (broken) {
+          expect(y.drainErrors, inInclusiveRange(1, 4));
+        }
+      },
+    );
+  }
+
+  test(
+    'background receiver survives worker stream error and failed drain',
+    () async {
+      final events = StreamController<void>.broadcast();
+      addTearDown(events.close);
+      await setup(activity: events.stream);
+      expect(events.hasListener, isTrue);
+      a.core.timing['smpReceiptCheck'] = 60000;
+      b.core.timing['smpReview'] = 60000;
+      b.core.timing['smpBackground'] = 200;
+      b.mesh.emit('relayVisibility', {'background': true});
+      y.drainError = true;
+      events.addError(StateError('synthetic worker failure'));
+      await waitFor(() => !events.hasListener && y.drainErrors > 0, 1700);
+      await pause(250);
+      final m = await a.core.sendText(b.id, 'background recovery');
+      await waitFor(() => m.status == 'delivered', 5500);
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isTrue);
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+      expect(y.drainErrors, inInclusiveRange(1, 4));
+      final report = b.core.mobile.deliveryReport();
+      expect(report, contains('wakeErrors=${y.drainErrors + 1}'));
+      expect(report, isNot(contains('synthetic worker failure')));
+      await b.core.mobile.disable();
+      final count = y.drainErrors;
+      await pause(500);
+      expect(y.drainErrors, count);
+    },
+  );
 
   test(
     'ready contact but stalled receiver resubscribes without a network event',
