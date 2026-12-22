@@ -1,0 +1,44 @@
+name: Verify and attach Messenger 0.66.110 APK
+on:
+  push:
+    branches:
+      - distribution/attach-0.66.110
+permissions: {}
+jobs:
+  attach:
+    if: github.repository == 'lwxifer10000/Messenger-'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    env:
+      APK: Messenger-v0.66.110-arm64-v8a.apk
+      SUMS: SHA256SUMS-0.66.110.txt
+      ENDPOINT: repos/lwxifer10000/Messenger-/releases/492697814
+    steps:
+      - name: Fetch immutable public files and verify both digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://raw.githubusercontent.com/lwxifer10000/Messenger-/ab4f20ad51c02250673160c5077a8ff4e2f99b4e/0.66.110
+          for file in "$APK" "$SUMS"; do
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 "$base/$file" -o "$file"
+          done
+          echo "c40b776b37db582e1632b447908f1758bbfaa72dd97f94e91034f597dc538403  $SUMS" | sha256sum -c -
+          echo "4acb993b222ae8ccef0b6acd3b1d0950c26c040b1c9bc6ee88a23ebc134261cc  $APK" | sha256sum -c -
+      - name: Attach verified files only to the matching draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "$ENDPOINT" | jq -e '
+            .draft and (.prerelease == false) and .tag_name == "v0.66.110"
+            and .target_commitish == "2da4b20ebd43c87ec77caaf83d0a49bb5599a55a"
+            and (.assets | length == 0)' >/dev/null
+          gh release upload v0.66.110 "$APK" "$SUMS" --repo lwxifer10000/Messenger-
+          gh api "$ENDPOINT" | jq -e '
+            .draft and (.assets | length == 2)
+            and all(.assets[]; .state == "uploaded")
+            and any(.assets[]; .name == env.APK and .digest == "sha256:4acb993b222ae8ccef0b6acd3b1d0950c26c040b1c9bc6ee88a23ebc134261cc")
+            and any(.assets[]; .name == env.SUMS and .digest == "sha256:c40b776b37db582e1632b447908f1758bbfaa72dd97f94e91034f597dc538403")' >/dev/null
