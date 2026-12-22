@@ -1,0 +1,23 @@
+name: Verify and stage unsigned 0.66.111 for offline signing
+on:
+  push:
+    branches: [build/retrieve-066111]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify original CI zip before staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api repos/lwxifer10000/Messenger-/actions/artifacts/17558988851/zip > compiled.zip
+          echo "8691e55c50665ee93acc4248df06fd61c52a5c7fe3016ba6590e188e51660c05  compiled.zip" | sha256sum -c -
+          git init -b build/unsigned-066111
+          git add compiled.zip
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m 'Stage verified unsigned 0.66.111 build for offline signing'
+          gh auth setup-git
+          git push https://github.com/lwxifer10000/Messenger-.git HEAD:refs/heads/build/unsigned-066111
