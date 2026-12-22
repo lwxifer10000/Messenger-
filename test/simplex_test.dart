@@ -1,3 +1,4 @@
+import 'package:ripplo/simplex/tor.dart';
 import 'dart:async' show StreamController;
 import 'dart:convert';
 import 'dart:io';
@@ -331,11 +332,13 @@ Future<User> phone(
   String name,
   SimplexChat client, {
   StableMesh? device,
+  TorGateway? gateway,
   MemoryRawStore? storage,
 }) async {
   final mesh = device ?? StableMesh();
   final core = Core(
     mesh: mesh,
+    torGateway: gateway,
     raw: storage ?? MemoryRawStore(),
     timing: {
       ...timing,
@@ -356,8 +359,12 @@ Future<User> phone(
   return u;
 }
 
-Future<(User, User)> pair(SimplexChat one, SimplexChat two) async {
-  final a = await phone('Ana', one);
+Future<(User, User)> pair(
+  SimplexChat one,
+  SimplexChat two, {
+  TorGateway? gateway,
+}) async {
+  final a = await phone('Ana', one, gateway: gateway);
   final b = await phone('Ion', two);
   await a.core.addContactFromLink(b.link);
   await unlock(a, b);

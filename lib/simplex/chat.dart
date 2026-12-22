@@ -388,3 +388,38 @@ class SimplexChat {
     }
   }
 }
+
+/// Configure SimpleX before /_start. Never assume a command acknowledgment
+/// means the effective transport matches the requested proxy policy.
+extension SimplexProxy on SimplexChat {
+  Future<void> configureProxy(int? port) async {
+    if (running || (port != null && (port < 1 || port > 65535))) {
+      throw StateError('invalid proxy transition');
+    }
+    Future<Map> read() async {
+      final result = await _ask('/network', {'networkConfig'});
+      return result['networkConfig'] as Map;
+    }
+
+    final config = Map<String, dynamic>.from(await read());
+    final address = port == null ? null : '127.0.0.1:$port';
+    final fallback = port == null ? 'allow' : 'prohibit';
+    config.remove('socksProxy');
+    config.addAll({
+      'socksProxy': ?address,
+      'socksMode': 'always',
+      'hostMode': 'onionViaSocks',
+      'smpProxyMode': 'never',
+      'smpProxyFallback': fallback,
+    });
+    await _ask('/_network ${jsonEncode(config)}', {'cmdOk'});
+    final actual = await read();
+    if (actual['socksProxy'] != address ||
+        actual['socksMode'] != 'always' ||
+        actual['hostMode'] != 'onionViaSocks' ||
+        actual['smpProxyMode'] != 'never' ||
+        actual['smpProxyFallback'] != fallback) {
+      throw StateError('unconfirmed proxy policy');
+    }
+  }
+}

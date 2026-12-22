@@ -335,9 +335,48 @@ class MobileFallback {
     _ => 'other',
   };
 
-  bool get enabled =>
-      _enabled && !_core.profileIncomplete && !_core.state.settings.maximum;
-  bool get pausedByProfile => _enabled && _core.state.settings.maximum;
+  bool get _tor => _core.state.settings.torSmp;
+  bool get _blocked =>
+      _core.state.settings.maximum && (!_tor || _core.torGateway == null);
+  bool get enabled => _enabled && !_core.profileIncomplete && !_blocked;
+  bool get pausedByProfile => _enabled && _blocked;
+  bool get torReady =>
+      _tor &&
+      enabled &&
+      _torPort != null &&
+      _retryClock.elapsedMilliseconds < _nextTorCheck + 6000 &&
+      _client?.running == true &&
+      _reported == _epoch &&
+      !offline &&
+      !failed;
+  int? _torPort;
+  bool _requestedTor = false;
+  int _nextTorCheck = 0;
+  Future<void>? _starting;
+  Future<int?> _checkTor() async {
+    if (!_tor) return null;
+    final stamp = _retryClock.elapsedMilliseconds;
+    if (_torPort != null && stamp < _nextTorCheck) return _torPort;
+    _requestedTor = true;
+    final port = await _core.torGateway!.poll();
+    if (port == null || port <= 0 || port > 65535) {
+      throw StateError('Tor unavailable');
+    }
+    _nextTorCheck = _retryClock.elapsedMilliseconds + 10000;
+    return port;
+  }
+
+  Future<void> _startClient(
+    SimplexChat engine,
+    int? port,
+    bool Function() current,
+  ) async {
+    if (_core.torGateway != null) await engine.configureProxy(port);
+    if (!current() || _tor != (port != null)) return;
+    await engine.start();
+    _torPort = port;
+  }
+
   Future<void> _pauseForPrivacy() async {
     _epoch++;
     _timer?.cancel();
@@ -471,6 +510,7 @@ class MobileFallback {
 
   bool get _allowed =>
       enabled &&
+      !_core._changingProfile &&
       !_closed &&
       !_core.internet.radioOnly &&
       _core.internet.path != InternetPath.none;
@@ -487,6 +527,7 @@ class MobileFallback {
 
   bool available(String id) =>
       _allowed &&
+      (!_tor || _torPort != null) &&
       _client?.running == true &&
       _reported == _epoch &&
       !offline &&
@@ -495,10 +536,7 @@ class MobileFallback {
   String _key(String id) => '$_setting/$id';
 
   Future<SimplexChat> _engine() async {
-    if (_open == null ||
-        _closed ||
-        _core.profileIncomplete ||
-        _core.state.settings.maximum) {
+    if (_open == null || _closed || _core.profileIncomplete || _blocked) {
       throw StateError('unavailable');
     }
     try {
@@ -519,13 +557,13 @@ class MobileFallback {
     if (only != null && _core.contactOf(only) == null) {
       throw StateError('contact');
     }
-    if (_closed || _core.internet.radioOnly || _core.state.settings.maximum) {
+    if (_closed || _core.internet.radioOnly || _blocked) {
       throw StateError('radio');
     }
     final engine = await _engine();
     if (engine.name == null) await engine.create('M${hex(random(8))}');
     await engine.accept(policy);
-    if (_closed || _core.state.settings.maximum) throw StateError('disabled');
+    if (_closed || _blocked) throw StateError('disabled');
     await _saveSelection(only == null && !invitation, {?only});
     _enabled = true;
     await _loadInbox();
@@ -746,7 +784,9 @@ class MobileFallback {
         _core.state.outbox.isEmpty &&
         _invites.isEmpty &&
         _retryReply.isEmpty;
-    final interval = _background
+    final interval = _tor && _torPort == null
+        ? 2000
+        : _background
         ? _core.tm('smpBackground') * (idle ? 2 : 1)
         : _receiver == null
         ? _core.tm('smpPoll')
@@ -790,6 +830,29 @@ class MobileFallback {
       _stopping ??= _stopClient().whenComplete(() => _stopping = null);
 
   Future<void> _stopClient() async {
+    try {
+      await _shutdownClient();
+    } finally {
+      if (_requestedTor) {
+        await _core.torGateway!.stop();
+        _requestedTor = false;
+      }
+    }
+  }
+
+  Future<void> _shutdownClient() async {
+    final starting = _starting;
+    if (starting != null) {
+      try {
+        await starting;
+      } finally {
+        _torPort = null;
+      }
+    }
+    _torPort = null;
+    _nextTorCheck = 0;
+    _reported = -1;
+
     _deferredRebind = false;
     _rebindAfter = null;
     final receiver = _receiver;
@@ -856,6 +919,7 @@ class MobileFallback {
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
     if (!enabled || _closed) return;
+    _nextTorCheck = 0;
     _resetHealth();
     _epoch++;
     _syncFailures = _retryAt = 0;
@@ -910,18 +974,40 @@ class MobileFallback {
       if (!current()) return;
       final engine = await _engine();
       if (!current()) return;
+      int? port;
+      if (_tor) {
+        try {
+          port = await _checkTor();
+        } catch (_) {
+          if (current() && engine.running) await _shutdownClient();
+          rethrow;
+        }
+        if (!current()) return;
+        if (port == null) throw StateError('Tor required');
+      }
+      if (engine.running && _torPort != port) {
+        await _shutdownClient();
+        if (!current()) return;
+        // Shutdown invalidates the previous listener check. Reconfirm the
+        // new endpoint before using it, even on a same-network rebind.
+        if (_tor) {
+          port = await _checkTor();
+          if (!current()) return;
+        }
+      }
       final wasRunning = engine.running;
       if (!engine.running) {
         final rules = await engine.prepare();
         if (rules.requiredIds.isNotEmpty || engine.name == null) {
           throw StateError('consent');
         }
-        if (!_allowed) return;
-        await engine.start();
-        if (!_allowed) {
-          await engine.stop();
-          return;
+        if (!current()) return;
+        try {
+          await (_starting = _startClient(engine, port, current));
+        } finally {
+          _starting = null;
         }
+        if (!current()) return;
         _lastSync = 0;
       }
       if (!current()) return;
@@ -1257,7 +1343,7 @@ class MobileFallback {
       }
     } catch (_) {
       if (!current()) return;
-      final delay = 500 << min(_syncFailures, 6);
+      final delay = max(_tor ? 3000 : 0, 500 << min(_syncFailures, 6));
       if (_syncFailures < 6) _syncFailures++;
       _retryAt =
           _retryClock.elapsedMilliseconds + delay + _jitter.nextInt(delay ~/ 4);

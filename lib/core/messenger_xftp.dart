@@ -11,6 +11,7 @@ class XftpTransfers {
   MobileFallback get _mobile => _core.mobile;
   SimplexChat? get _engine => _mobile._client;
   bool available(String peer) =>
+      !_core.state.settings.maximum &&
       _mobile.available(peer) &&
       _core._filePeer(peer) &&
       _engine?.filesReady == true;

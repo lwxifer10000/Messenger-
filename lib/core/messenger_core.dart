@@ -1,3 +1,4 @@
+import '../simplex/tor.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
 import 'package:path_provider/path_provider.dart';
@@ -238,6 +239,7 @@ abstract class _Base {
     CallCamera? camera,
     this.raw,
     this.mobileFactory,
+    this.torGateway,
     this.rtcFactory,
   }) : state = state ?? RipploState(),
        timing = {...defaultTiming, ...timing} {
@@ -453,6 +455,7 @@ abstract class _Base {
     );
   }
 
+  final TorGateway? torGateway;
   final Future<SimplexChat> Function()? mobileFactory;
   late MobileFallback mobile;
   final RtcLink Function()? rtcFactory;
@@ -2144,24 +2147,34 @@ abstract class _Base {
     }
   }
 
-  Future<void> changeSecurityProfile(SecurityProfile profile) async {
+  Future<void> changeSecurityProfile(
+    SecurityProfile profile, {
+    bool useTor = false,
+  }) async {
+    final tor = profile == SecurityProfile.maximum && useTor;
+    if (tor && torGateway == null) throw StateError('tor unavailable');
     final prefs = state.settings;
     if (profileBusy || _delivery.closed) throw RipploError('privacyBusy');
-    if (profile == prefs.profile && !profileIncomplete) return;
+    if (profile == prefs.profile && tor == prefs.torSmp && !profileIncomplete) {
+      return;
+    }
     _changingProfile = true;
     final wasMaximum = prefs.maximum;
     final recovering = profileIncomplete;
     final previous = prefs['securityProfile'];
     try {
+      if (wasMaximum) await mobile._pauseForPrivacy();
       // Do not reopen an online path before the less restrictive choice is durable.
       if (wasMaximum && profile != SecurityProfile.maximum) {
         await db.put('kv', 'settings', {
           ...prefs,
           'securityProfile': profile.name,
+          'torSmp': false,
           'hidden': true,
         });
       }
       prefs['securityProfile'] = profile.name;
+      prefs['torSmp'] = tor;
       if (prefs.maximum) {
         _visibilityTimer?.cancel();
         prefs.hidden = true;
@@ -2176,7 +2189,7 @@ abstract class _Base {
             'autoVideoPreview': false,
           });
         } finally {
-          await mobile._pauseForPrivacy();
+          if (!wasMaximum) await mobile._pauseForPrivacy();
         }
         await saveSettings({
           'hidden': true,
@@ -2201,8 +2214,13 @@ abstract class _Base {
       rethrow;
     } finally {
       _changingProfile = false;
-      if (!profileIncomplete && (wasMaximum || recovering) && !prefs.maximum) {
+      if (!profileIncomplete &&
+          (wasMaximum || recovering || tor) &&
+          (!prefs.maximum || prefs.torSmp)) {
         mobile._resumeAfterPrivacy();
+      } else if (mobile.enabled) {
+        // A maintenance tick may have observed the transition and stopped.
+        mobile._scheduleMaintenance();
       }
       state.touch();
     }
@@ -2430,6 +2448,7 @@ class Core extends _Base with _Msgs, _Contacts {
     super.camera,
     super.raw,
     super.mobileFactory,
+    super.torGateway,
     super.rtcFactory,
   });
 }
