@@ -32,6 +32,8 @@ Future<void> groupDialog(
   final self = core.me.id;
   final admin = g['owner'] == self;
   final revision = g.revision;
+  final ticket = g.handoff?['ticket'];
+  final phase = g.handoff?['phase'];
   var role = g.baseRole(target);
   var minutes = 5;
   var value = msg?.text ?? '';
@@ -71,7 +73,7 @@ Future<void> groupDialog(
                 message: msg?.id.split('.').last,
               );
               if (ctx.mounted) Navigator.pop(ctx);
-              if (!admin) toast(t('modRequested'));
+              if (!admin && action != 'authority') toast(t('modRequested'));
             } catch (_) {
               if (ctx.mounted) {
                 update(() {
@@ -113,7 +115,10 @@ Future<void> groupDialog(
                   button(
                     'log_$confirm',
                     () => run(confirm!),
-                    danger: confirm == 'ban' || confirm == 'remove',
+                    danger:
+                        confirm == 'transfer' ||
+                        confirm == 'ban' ||
+                        confirm == 'remove',
                   ),
                   RBtn(
                     text: t('cancel'),
@@ -125,6 +130,27 @@ Future<void> groupDialog(
                             selected = null;
                           }),
                   ),
+                ] else if (action == 'authority') ...[
+                  if (g.recoveringAuthority) ...[
+                    RSheetText(t('recoverHint')),
+                    button('checkOwner', () => run('checkOwner')),
+                  ] else if (phase == 'invited') ...[
+                    RSheetText(t('offerHint', {'name': name})),
+                    button('acceptOwner', () => run('acceptOwner', ticket)),
+                    button(
+                      'rejectOwner',
+                      () => run('rejectOwner', ticket),
+                      danger: true,
+                    ),
+                  ] else ...[
+                    RSheetText(t('transferWait')),
+                    if (phase == 'offer' || phase == 'prepare')
+                      button(
+                        'cancelOwner',
+                        () => run('cancelOwner', ticket),
+                        danger: true,
+                      ),
+                  ],
                 ] else if (action == 'invite') ...[
                   if ((g.members?.length ?? maxGroup) >= maxGroup - 1)
                     RHint(t('groupFullUltra'))
@@ -242,6 +268,12 @@ Future<void> groupDialog(
                     ),
                     button('modApply', () => run('mute', minutes)),
                   ],
+                  if (admin && g.role(target) != 'visitor')
+                    button(
+                      'log_transfer',
+                      () => update(() => confirm = 'transfer'),
+                      danger: true,
+                    ),
                   if (g.canRemove(self, target))
                     button(
                       'log_remove',
@@ -255,7 +287,8 @@ Future<void> groupDialog(
                       danger: true,
                     ),
                 ],
-                if (!admin && action != 'log') RHint(t('modReview')),
+                if (!admin && action != 'log' && action != 'authority')
+                  RHint(t('modReview')),
                 if (error != null) RHint(error!),
               ],
             ),

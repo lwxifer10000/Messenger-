@@ -4,7 +4,7 @@ Implementare experimentală pe baza 0.66.110. Toți participanții trebuie să f
 
 ## Utilizare
 
-Atinge numele grupului. Administratorul poate alege cine scrie și poate deschide meniul unui membru pentru a-i atribui rolul de Moderator, Utilizator sau Vizitator. Grupurile păstrează administratorul inițial. Un grup vechi fără proprietar identificat nu permite atribuirea privilegiilor.
+Atinge numele grupului. Administratorul poate alege cine scrie și poate deschide meniul unui membru pentru a-i atribui rolul de Moderator, Utilizator sau Vizitator. Administratorul poate propune un succesor din meniul membrului. Un grup vechi fără proprietar identificat nu permite atribuirea privilegiilor.
 
 | Acțiune | Administrator | Moderator | Utilizator | Vizitator |
 |---|---|---|---|---|
@@ -22,11 +22,11 @@ Apelurile rămân indisponibile în grupurile existente de anunțuri. Restricți
 
 ## Încredere și limite
 
-Telefonul administratorului primește propunerile moderatorilor pe canalul autentificat al contactului, identifică solicitantul după expeditor, verifică rolurile, grupul și mesajul original disponibil local și ordonează deciziile. Destinatarii acceptă decizii numai de la proprietarul inițial, reverifică drepturile în succesiunea locală și confirmă după salvare. Atribuirea către moderator este atestată de administrator. Nu există semnătură independentă a moderatorului verificabilă de terți. Jurnalul din stocarea locală criptată păstrează cel mult 100 de evenimente fără text și dispare la pierderea privilegiilor. Nu este un registru imuabil.
+Telefonul administratorului primește propunerile moderatorilor pe canalul autentificat al contactului, identifică solicitantul după expeditor, verifică rolurile, grupul și mesajul original disponibil local și ordonează deciziile. Destinatarii acceptă decizii numai de la administratorul curent, reverifică drepturile în succesiunea locală și confirmă după salvare. Atribuirea către moderator este atestată de administrator. Nu există semnătură independentă a moderatorului verificabilă de terți. Jurnalul din stocarea locală criptată păstrează cel mult 100 de evenimente fără text și dispare la pierderea privilegiilor. Nu este un registru imuabil.
 
 O cerere de moderator poate rămâne în așteptare dacă administratorul este offline. O decizie concurentă invalidează o cerere pe o revizie veche. Administratorul reia livrarea în ordine per contact, la reconectare și periodic. La 256 de intrări neconfirmate se suspendă modificările noi, cu excepția eliminărilor și interdicțiilor. Participanții vechi sau permanent offline pot împiedica alte modificări la atingerea limitei. Un participant deconectat aplică ultima politică primită. Schimbările nu sunt simultane și nu pot controla un client modificat. Un grup restaurat dintr-o copie veche poate necesita resincronizare suplimentară.
 
-Transferul proprietății, ștergerea distribuită definitivă și recuperarea unui decalaj de revizii după restaurare rămân deschise. Verificarea pe telefoane Android și GrapheneOS, inclusiv repornirea procesului și suspendarea în fundal, rămâne necesară.
+Ștergerea distribuită definitivă rămâne deschisă. Verificarea pe telefoane Android și GrapheneOS, inclusiv repornirea procesului și suspendarea în fundal, rămâne necesară.
 
 ## Gestionarea membrilor
 
@@ -53,3 +53,31 @@ Testele folosesc date sintetice. Scenariul extins din group_internet_test.dart d
 ## Rezultate locale
 
 Analiza Flutter a încheiat fără observații. Cele 124 de teste din comanda de mai sus au trecut. Rularea suplimentară de laborator a trecut toate cele trei teste din group_internet_test.dart, inclusiv cele două scenarii media cu patru instanțe, SMP local și WebRTC pe gazdă. Aceste trei teste se suprapun cu suita de 124. Testele de stocare folosesc un suport în memorie și verifică rândurile salvate. Nu s-a produs un APK pentru această etapă. Nu au fost testate grupuri de 20 de telefoane, actualizări între versiuni sau sisteme radio reale.
+
+## Transferul administrării
+
+În profilul grupului, administratorul deschide meniul unui utilizator sau moderator fără restricții, alege **Transferă administrarea** și confirmă. La destinatar, oferta apare în profilul grupului la **Invitație de administrare**. Toți trebuie să aibă o versiune compatibilă și contacte acceptate pentru legăturile necesare. Așteaptă confirmarea deciziilor anterioare înainte de a începe.
+
+1. Administratorul verifică disponibilitatea protocolului la fiecare membru pe canalul autentificat. Grupul, revizia, lista ordonată a identităților, candidatul și identificatorul aleatoriu de 128 de biți delimitează operația. Confirmarea pregătirii nu constituie acceptare.
+2. Candidatul acceptă sau refuză explicit. Administratorul poate anula înainte să proceseze acceptarea. Dacă oferta a plecat, anularea așteaptă confirmarea candidatului. Comenzile de moderare sunt suspendate pe durata tranziției.
+3. Administratorul salvează renunțarea și lista confirmărilor lipsă. Devine membru obișnuit. Ceilalți membri salvează schimbarea înainte să confirme. Succesorul primește decizia finală și interdicțiile doar după aceste confirmări. Nu există revenire automată la administratorul anterior.
+4. Fazele persistă la repornire normală. La reconectare și periodic se reiau pașii neconfirmați. Pierderea definitivă a unui dispozitiv după acceptare poate lăsa grupul fără administrator activ. Protocolul presupune clienți conformi și identități necompromise, fără garanție de consens împotriva dispozitivelor clonate sau a unui administrator care distribuie decizii contradictorii.
+
+## Recuperarea permisiunilor
+
+La import, înaintea pornirii transporturilor, aplicația elimină comenzile vechi, transferurile neîncheiate și jurnalul privilegiat. Blochează participarea la conversațiile cu administrator cunoscut până la verificare. În profilul grupului, **Se verifică permisiunile** permite reluarea manuală. O provocare nouă expiră în două minute. Răspunsurile rămân în memorie și nu supraviețuiesc repornirii.
+
+- Pentru un membru cu administrator neschimbat, acesta confirmă politica actuală. Pentru restaurarea administratorului sau schimbarea lui sunt necesare răspunsuri identice de la toți ceilalți membri, minimum doi. Nu se acordă local o promovare absentă din copie pe baza declarațiilor altora.
+- Se verifică identitățile din listă, revizia, rolurile, dreptul de invitare, politica de scriere, restricțiile și reviziile de intrare. Interdicțiile sunt comunicate la recuperare numai administratorului recunoscut. După salvare, acesta poate retrimite comenzile restante prin circuitul obișnuit de confirmări.
+- Liste diferite, răspunsuri contradictorii, lipsa martorilor sau restaurarea simultană a tuturor dispozitivelor pot menține blocarea. Asocierea SimpleX și sesiunile de transport se refac separat conform regulilor existente. Verificarea nu recuperează istoricul lipsă, modificările textelor sau mesajele din perioada blocată. Nu este o recuperare dintr-un dispozitiv compromis.
+
+### Verificarea transferului și recuperării
+
+```sh
+flutter analyze --no-pub
+TZ=Europe/Warsaw flutter test --no-pub -j 2 test/{group_authority,privacy_restore,restore_continuity,core_profile,group_frames,membership_ui,group_membership,group_roles_ui,i18n,group_internet,group_roles,group_calls,core_msgs,messenger_features,message_actions,proximity,message_receipt,services/backup,components/backup_card}_test.dart
+```
+
+174 teste trecute, analiză fără observații. Un test inițial a depășit 15 secunde deoarece prima comandă restantă ajungea în perioada de verificare. Semnalul de revenire declanșează acum retransmisia. Testele acoperă repornirea în timpul transferului, un participant offline, anularea, refuzul, acceptarea veche, restricțiile după import și trimiterea ulterioară. Se folosesc stocare în memorie, marcajul de restaurare și Signal de test.
+
+În rularea suplimentară cu SMP nativ local și WebRTC pe gazdă au trecut cele trei teste din group_internet_test.dart. Scenariul video a transferat grupul către membrul readmis, apoi a simulat o stare veche pe fostul administrator și a obținut confirmările prin SMP. Aceste teste se suprapun cu suita de 174. Nu s-au verificat importul fizic, Signal pe Android sau actualizarea prin APK.

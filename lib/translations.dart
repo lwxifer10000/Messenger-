@@ -23,6 +23,21 @@ const Map<String, String> _en = {
       'Add {name} and share the member list and contact cards? Earlier messages stay private.',
   'confirm_remove':
       'Remove {name}? Each device stops sending after it receives the decision. Earlier copies remain.',
+  'log_transfer': 'Transfer administration',
+  'confirm_transfer':
+      'Make {name} the only administrator? Once accepted, you become a member. All members must confirm the change online.',
+  'offerOwner': 'Invitation to administer',
+  'offerHint':
+      '{name} invited you to become the only administrator. Permissions change after synchronization.',
+  'acceptOwner': 'Accept administration',
+  'rejectOwner': 'Decline invitation',
+  'cancelOwner': 'Cancel transfer',
+  'transferWait':
+      'Waiting for confirmation. Group management is paused until synchronization completes.',
+  'recoverOwner': 'Confirming permissions',
+  'recoverHint':
+      'After restore, the group stays read-only until trusted devices confirm permissions. Changes to the member list can prevent recovery.',
+  'checkOwner': 'Retry verification',
   'confirm_ban':
       'Remove {name} and prevent readmission until you lift the ban? Offline devices need to reconnect.',
   'confirm_unban':
@@ -1341,6 +1356,21 @@ const Map<String, String> _ro = {
       'Adaugi persoana {name} și distribui lista membrilor și cărțile de contact? Mesajele anterioare rămân private.',
   'confirm_remove':
       'Elimini persoana {name}? Fiecare telefon oprește trimiterea când primește decizia. Copiile anterioare rămân.',
+  'log_transfer': 'Transferă administrarea',
+  'confirm_transfer':
+      'Îi transferi lui {name} administrarea exclusivă? După acceptare devii membru. Toate dispozitivele membrilor trebuie să confirme schimbarea.',
+  'offerOwner': 'Invitație de administrare',
+  'offerHint':
+      '{name} te invită să devii unicul administrator. Drepturile se schimbă după sincronizare.',
+  'acceptOwner': 'Acceptă administrarea',
+  'rejectOwner': 'Refuză invitația',
+  'cancelOwner': 'Anulează transferul',
+  'transferWait':
+      'Se așteaptă confirmarea. Administrarea este suspendată până la finalizarea sincronizării.',
+  'recoverOwner': 'Se verifică permisiunile',
+  'recoverHint':
+      'După restaurare, poți doar citi până când dispozitivele de încredere confirmă permisiunile. Schimbarea listei de membri poate împiedica recuperarea.',
+  'checkOwner': 'Reîncearcă verificarea',
   'confirm_ban':
       'Elimini persoana {name} și blochezi readmiterea până la ridicarea interdicției? Telefoanele offline trebuie să se reconecteze.',
   'confirm_unban':

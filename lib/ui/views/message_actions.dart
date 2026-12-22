@@ -713,6 +713,7 @@ extension _MessageActions on ChatViewState {
         m.att == null &&
         m.text != null &&
         meshPixels(m.text) == null &&
+        !chat!.frozen &&
         chat!.canModerate(st.profile?.ripploId, target);
     final emoji = _reactions[m.id]?['me']?.text;
     final side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;

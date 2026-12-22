@@ -411,6 +411,11 @@ class GroupOptions extends StatelessWidget {
       ...members,
     ], context.rc);
     final owner = group['owner'];
+    final pending = group.handoff;
+    final other = pending?['phase'] == 'invited' ? owner : pending?['target'];
+    final transferName = other is String
+        ? core?.contactOf(other)?.name ?? group.name
+        : group.name;
     final selfId = state.profile?.ripploId;
     final readOnly = !group.canPost(selfId);
     void mention(String target) {
@@ -432,7 +437,30 @@ class GroupOptions extends StatelessWidget {
         if (group['description'] case final String about when about.isNotEmpty)
           RSheetText(about),
         if (group['announcements'] == true) RSheetText(t('ownerPosts')),
-        if (core != null && group.canInvite(selfId))
+        if (core != null && group.frozen && owner is String)
+          REntry(
+            LucideIcons.users,
+            t(
+              group.recoveringAuthority
+                  ? 'recoverOwner'
+                  : group.handoff?['phase'] == 'invited'
+                  ? 'offerOwner'
+                  : 'log_transfer',
+            ),
+            subtitle: RHint(
+              group.handoff == null ? t('checkOwner') : transferName,
+            ),
+            opens: true,
+            onTap: () => groupDialog(
+              context,
+              core!,
+              group,
+              owner,
+              group.recoveringAuthority ? t('recoverOwner') : transferName,
+              action: 'authority',
+            ),
+          ),
+        if (core != null && !group.frozen && group.canInvite(selfId))
           REntry(
             LucideIcons.plus,
             t('log_add'),
@@ -447,6 +475,7 @@ class GroupOptions extends StatelessWidget {
             ),
           ),
         if (core != null &&
+            !group.frozen &&
             selfId == owner &&
             (group['bans'] as List? ?? []).isNotEmpty)
           REntry(
@@ -462,7 +491,7 @@ class GroupOptions extends StatelessWidget {
               action: 'bans',
             ),
           ),
-        if (core != null && selfId == owner)
+        if (core != null && !group.frozen && selfId == owner)
           REntry(
             LucideIcons.users,
             t('modPosting'),
@@ -561,7 +590,7 @@ class GroupOptions extends StatelessWidget {
                                       ) ??
                                       (group.revision == 0 ? colors[id] : null),
                                 ),
-                                if (owner != null)
+                                if (!group.recoveringAuthority && owner != null)
                                   RHint(
                                     owner == id
                                         ? t('creator')
@@ -573,7 +602,9 @@ class GroupOptions extends StatelessWidget {
                               ],
                             ),
                           ),
-                          if (core != null && group.canRemove(selfId, id))
+                          if (core != null &&
+                              !group.frozen &&
+                              group.canRemove(selfId, id))
                             RIconBtn(
                               label: t('modManage'),
                               icon: groupMenuIcon,

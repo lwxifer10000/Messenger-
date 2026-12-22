@@ -2139,7 +2139,13 @@ class ChatViewState extends State<ChatView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           RLabel(
-                            t(chat!.excluded ? 'memberExited' : 'modVisitor'),
+                            t(
+                              chat!.excluded
+                                  ? 'memberExited'
+                                  : chat!.recoveringAuthority
+                                  ? 'recoverOwner'
+                                  : 'modVisitor',
+                            ),
                           ),
                           RHint(t('modRead')),
                           if (chat!.mutedUntil(st.profile?.ripploId) >

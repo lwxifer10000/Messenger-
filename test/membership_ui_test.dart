@@ -31,7 +31,7 @@ void main() {
     );
     await tester.tap(find.text('Bob'));
     await tester.pumpAndSettle();
-    for (final op in ['remove', 'ban']) {
+    for (final op in ['remove', 'ban', 'transfer']) {
       final button = find.text(t('log_$op'));
       await tester.ensureVisible(button);
       await tester.tap(button);
