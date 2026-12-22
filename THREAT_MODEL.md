@@ -50,3 +50,9 @@ Un serviciu onion efemer poate corela contactele care compară adresele. Identif
 Un contact asociat poate iniția camere private și poate consuma capacitatea disponibilă. Limitele per dispozitiv reduc volumul, dar nu asigură echitate între contacte. Un proces compromis poate citi baza de date deschisă. Un PIN previzibil rămâne expus încercărilor offline dacă datele și cheia bazei sunt compromise. Ceasul local, tastatura și clientul destinatar sunt limite de încredere. [Detalii](docs/ULTRA_VAULT.md).
 
 Ascunderea unui fir existent este un control de acces la interfață, dependent de versiunea clientului. Contactele și apelurile pot rămâne observabile. Profilul alternativ folosește altă bază SimpleX în același proces Android. Accesul direct la relee poate expune adresa IP. Biblioteca nativă poate păstra controlerul după oprire. Revocarea unui membru într-o cameră de grup devine efectivă la recepția reviziei pe fiecare dispozitiv.
+
+### Profil alternativ, apeluri și seif
+
+Alertele opționale țin controlerul SimpleX alternativ deschis în proces după blocarea interfeței. Canalul Android, activitatea de rețea și existența bazei pot dezvălui profilul. Blocarea nu garantează ștergerea fizică a memoriei. Nu activa alertele dacă acest risc este inacceptabil.
+
+Semnalizarea Messenger-AV1 circulă în istoricul SimpleX individual. Clienții incompatibili pot afișa textul tehnic. După acceptare, datele SDP pot include adrese de rețea. Conexiunea directă poate expune IP-ul interlocutorului și serviciului STUN. Nu se folosește pentru politica exclusiv TURN, Maximum Privacy sau radio exclusiv. Media folosește canalul WebRTC DTLS. Nu sunt aplicate sesiunile Signal ale contului principal.

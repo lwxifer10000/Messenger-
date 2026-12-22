@@ -30,9 +30,9 @@ La backup, NativeStore parcurge conversațiile, mesajele și restul înregistră
 
 ## Profilul alternativ
 
-Din ecranul blocat deschide PIN → Mesaje SimpleX. Citește condițiile furnizorilor înainte de conectare. Folosește o invitație SimpleX, distinctă de asocierea obișnuită Messenger. Profilul utilizează SimpleX nativ, cu director separat, parolă aleatoare protejată de cheia PIN-ului, identitate, contacte și istoric proprii. Poate crea sau accepta o invitație și schimba mesaje text. Afișează ultimele 100 de elemente și numărul de necitite raportat de motor. Verifică mesajele la cinci secunde cât timp ecranul de mesagerie este deschis. Nu activează profilul principal.
+Din ecranul blocat deschide PIN → Mesaje SimpleX. Citește condițiile furnizorilor înainte de conectare. Folosește o invitație SimpleX, distinctă de asocierea obișnuită Messenger. Profilul utilizează SimpleX nativ, cu director separat, parolă aleatoare protejată de cheia PIN-ului, identitate, contacte și istoric proprii. Poate crea sau accepta o invitație și schimba mesaje text. Afișează ultimele 100 de elemente și numărul de necitite raportat de motor. Verifică mesajele la patru secunde cât timp ecranul de mesagerie este deschis. Nu activează profilul principal.
 
-Conexiunea directă la releele SimpleX este opțională și indisponibilă în Maximum Privacy sau în modul radio exclusiv. Acest profil are criptarea SimpleX. Nu utilizează sesiunile Signal ale profilului principal, iar invitațiile incognito pot prezenta aliasuri diferite. Nu oferă încă apeluri, grupuri, notificări Android separate în fundal sau toate funcțiile Messenger. La blocare aplicația cere oprirea motorului. Biblioteca poate păstra controlerul în memoria procesului. Baza separată și butonul PIN pot fi observate.
+Conexiunea directă la releele SimpleX este opțională și indisponibilă în Maximum Privacy sau în modul radio exclusiv. Acest profil are criptarea SimpleX. Nu utilizează sesiunile Signal ale profilului principal, iar invitațiile incognito pot prezenta aliasuri diferite. Profilul permite crearea de grupuri SimpleX, aderarea prin link și schimbul de mesaje text. Aceste grupuri sunt separate de grupurile Messenger. La blocare aplicația cere oprirea motorului dacă nu ai activat alertele temporare. Biblioteca poate păstra controlerul în memoria procesului. Baza separată și butonul PIN pot fi observate.
 
 ## Camere de grup
 
@@ -40,7 +40,7 @@ Selectează conversație privată nouă și o durată. Sunt afișate grupurile e
 
 ## Fișiere
 
-Setări → Confidențialitate → Importă în seif folosește selectorul de documente Android. Importul păstrează originalul și conținutul exact, inclusiv metadatele. Sunt acceptate fotografii, video și documente de până la 20 MiB per fișier. Fișierele trec prin memorie. Numele este normalizat. Conținutul și metadatele se salvează în înregistrări criptate separate sub ultraVault/. În seif poți exporta explicit o copie sau confirma ștergerea. Nu există deschidere automată, scanare antivirus sau player dedicat în seif. O întrerupere între cele două scrieri poate lăsa un blob criptat orfan.
+Setări → Confidențialitate → Importă în seif folosește selectorul de documente Android. Importul păstrează originalul și conținutul exact, inclusiv metadatele. Sunt acceptate fotografii, video și documente de până la 20 MiB per fișier. Fișierele trec prin memorie. Numele este normalizat. Conținutul și metadatele se salvează în înregistrări criptate separate sub ultraVault/. În seif poți exporta explicit o copie sau confirma ștergerea. Poți deschide fișierele compatibile direct în seif. Nu există deschidere automată sau scanare antivirus. O întrerupere între cele două scrieri poate lăsa un blob criptat orfan.
 
 ## Verificări locale
 
@@ -52,3 +52,12 @@ Setări → Confidențialitate → Importă în seif folosește selectorul de do
 ```sh
 flutter test --no-pub -j 3 -r expanded test/private_flow_test.dart test/private_vault_test.dart test/chat_visibility_test.dart test/outbox*test.dart test/privacy*test.dart test/chat_migration_test.dart test/group_{roles,authority,membership,frames}_test.dart test/components/lock_overlay_golden_test.dart test/views/chats_view_golden_test.dart test/delivery_recovery_test.dart test/inbox_recovery_test.dart
 ```
+
+## Extensie locală pentru profilul alternativ și previzualizare
+
+- Din Mesaje SimpleX creează un grup cu un nume, apoi comunică linkul doar persoanelor invitate. Pe al doilea profil folosește aderarea prin link. Linkurile acordă acces și trebuie protejate.
+- Pentru apel deschide un contact individual compatibil pe ambele dispozitive. Permite microfonul în Android. Destinatarul poate accepta sau refuza din profilul deschis. După acceptare, camera se pornește separat. Apelul se încheie când ieși din profil. Fără apeluri de grup sau sonerie garantată în fundal în acest profil.
+- Activează alertele pentru sesiunea curentă înainte de trecerea în fundal. Motorul separat verifică numărul de necitite și identificatorul ultimului element la 15 secunde. Canalul Android separat emite o alertă generică pentru schimbări, inclusiv posibile semnale de apel. Nu garantează câte o alertă per mesaj. Închiderea manuală a profilului sau deblocarea profilului principal oprește monitorizarea. După 30 de minute aplicația cere oprirea la următoarea verificare. Doze poate întârzia atât alertele cât și oprirea. Fără repornire automată după terminarea procesului.
+- În seif selectează previzualizarea. Fotografiile au zoom, PDF are navigare pe pagini, video are redare, pauză și deplasare în timp. Decodarea depinde de Android. Pentru DOCX, XLSX și EPUB se extrage doar text, fără execuția formulelor sau scripturilor și fără garanția ordinii ori a formatării. TXT, MD, JSON, LOG și CSV necesită UTF-8 și cel mult 1.000.000 de octeți. DOC și XLS vechi nu sunt acceptate.
+- Testul nativ local cu două identități a acoperit grupul în ambele direcții, primirea în profil blocat a unui mesaj individual și a unuia în grup, două apeluri către funcția de alertare și regăsirea mesajelor după reautentificare. Nu testează sistemul Android. Testele Flutter de apel substituie captura și transportul media. Testele JVM verifică citirea din memorie și extragerea textului, fără codec Android.
+- De verificat pe două telefoane cu date de test. Testează acceptare, refuz, oprire microfon și cameră, pierdere de rețea și blocare. Compară canalele Android cu notificări permise și refuzate. Verifică Doze, expirarea, închiderea profilului și eliberarea playerului inclusiv la blocarea ecranului în timpul încărcării.

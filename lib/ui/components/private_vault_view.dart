@@ -1,5 +1,10 @@
 import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as graphics;
+import 'dart:convert' as convert;
 import '../../core/alternate_chat.dart';
+import '../../core/alternate_call.dart';
+import '../../core/call_audio_engine.dart';
 import '../../simplex/chat.dart';
 import '../../core/diagnostic_log.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,8 +18,17 @@ import 'recovery_window.dart';
 import 'chat_document.dart';
 import '../views/conversation_view.dart';
 
+part 'vault_preview.dart';
+
 String _l(String en, String ro) => locale.value == 'ro' ? ro : en;
 
+bool _networkAllowed() =>
+    !api.state.settings.maximum &&
+    !api.core.internet.radioOnly &&
+    api.state.settings.appLock;
+Future<bool> _alert(String action) async =>
+    await ChatDocuments.channel.invokeMethod<bool>('secondaryAlert', action) ==
+    true;
 bool _opening = false;
 Future<void> showPrivateVault(BuildContext context, {bool pick = false}) async {
   if (_opening) return;
@@ -87,12 +101,28 @@ class VaultPage extends StatefulWidget {
 
 class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
   final text = TextEditingController(), repeat = TextEditingController();
+  final _cursor = <int, int>{};
+  bool _mediaAllowed() =>
+      !closed &&
+      account?.valid == true &&
+      api.state.call == null &&
+      !api.core.groupCalls.busy &&
+      !api.state.settings.relayOnly &&
+      audioSupported();
+  late final av = AlternateCall(
+    permitted: _mediaAllowed,
+    signal: (id, body) => account!.send(id, body),
+    audio: () => createAudio(),
+    changed: () {
+      if (mounted && !closed) setState(() {});
+    },
+  );
   AlternateChat? account;
   List<SxContact> people = [];
   List<SxText> recent = [];
   SxContact? contact;
   String? invitation;
-  bool networkBusy = false;
+  bool networkBusy = false, monitor = false, leaving = false;
   bool get allowed =>
       !api.state.settings.maximum &&
       !api.core.internet.radioOnly &&
@@ -101,6 +131,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
   List<VaultFile> files = [];
   String? openedChat;
   bool confirmRemoval = false;
+  VaultFile? preview;
   VaultFile? target;
   List<String> notes = [];
   List<Map<String, dynamic>> rooms = [];
@@ -129,11 +160,12 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
         _exit();
         return;
       }
+      if (av.active && !_mediaAllowed()) av.end();
       if (account?.running == true &&
-          selected == 'inbox' &&
+          (selected == 'inbox' || av.active) &&
           !networkBusy &&
           !busy &&
-          pulse!.tick % 5 == 0) {
+          (av.active || pulse!.tick % 4 == 0)) {
         unawaited(_refresh());
       }
       if (!main) return;
@@ -160,17 +192,27 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
 
   void _reset() {
     idle?.cancel();
-    idle = Timer(const Duration(minutes: 2), _exit);
+    idle = Timer(const Duration(minutes: 2), () {
+      if (av.stage == SecondaryStage.live) {
+        _reset();
+      } else {
+        _exit();
+      }
+    });
   }
 
   void _clear() {
+    if (av.active) av.end();
+    av.dispose();
     final old = account;
     account = null;
+    final retained =
+        leaving && monitor && old != null && old.retain(people, _alert);
     people = [];
     recent = [];
     contact = null;
     invitation = null;
-    if (old != null) {
+    if (old != null && !retained) {
       unawaited(
         old.close().catchError((Object error) {
           diagLog('alternate session stop failed ${error.runtimeType}');
@@ -198,7 +240,10 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) _exit();
+    if (state != AppLifecycleState.resumed) {
+      leaving = state != AppLifecycleState.detached;
+      _exit();
+    }
   }
 
   @override
@@ -349,7 +394,28 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     if (current == null || networkBusy) return;
     networkBusy = true;
     try {
-      final contacts = await current.contacts();
+      final contacts = [...await current.contacts(), ...await current.groups()];
+      for (final c in contacts) {
+        if (c.id <= 0 ||
+            c.latest == 0 ||
+            _cursor[c.id] == c.latest ||
+            !_mediaAllowed()) {
+          continue;
+        }
+        final last = _cursor[c.id] ?? 0;
+        if (last == 0 && c.unread == 0) {
+          _cursor[c.id] = c.latest;
+          continue;
+        }
+        final items = await current.history(c.id);
+        for (final m in items) {
+          if (closed || !mounted) return;
+          if (m.id > last && m.body.startsWith(AlternateCall.prefix)) {
+            await av.input(c.id, m);
+          }
+        }
+        _cursor[c.id] = c.latest;
+      }
       final messages = peer == null
           ? <SxText>[]
           : await current.history(peer.id);
@@ -365,6 +431,75 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     } finally {
       networkBusy = false;
     }
+  }
+
+  Future<void> _callAction([bool? video]) async {
+    final permissions = await api.core.mesh.checkPermissions();
+    if (!mounted || closed || !_mediaAllowed()) return;
+    if (permissions['microphone'] != 'granted') {
+      error = _l(
+        'Allow microphone access in Android settings first.',
+        'Permite întâi microfonul în setările Android.',
+      );
+      return;
+    }
+    if (video == null) {
+      await av.accept();
+    } else {
+      await av.dial(contact!.id, video);
+    }
+  }
+
+  String get disclosure => _l(
+    'Direct WebRTC can reveal your IP to the peer and STUN service. Compatible Messenger profiles only. Camera starts off.',
+    'WebRTC direct poate dezvălui IP-ul interlocutorului și serviciului STUN. Doar profiluri Messenger compatibile. Camera pornește oprită.',
+  );
+  List<Widget> _callView() {
+    final peer = people.where((c) => c.id == av.peer).firstOrNull;
+    final frame = av.frame;
+    return [
+      RLabel(peer?.name ?? 'SimpleX'),
+      RHint(switch (av.stage) {
+        SecondaryStage.incoming =>
+          av.video
+              ? _l('Incoming video call', 'Apel video primit')
+              : _l('Incoming audio call', 'Apel audio primit'),
+        SecondaryStage.outgoing => _l('Calling…', 'Se apelează…'),
+        SecondaryStage.connecting => _l('Connecting…', 'Conectare…'),
+        SecondaryStage.live => _l(
+          'WebRTC channel connected',
+          'Canal WebRTC conectat',
+        ),
+        _ => '',
+      }),
+      if (av.stage == SecondaryStage.incoming) ...[
+        RHint(disclosure),
+        _button(_l('Accept', 'Acceptă'), () => _callAction()),
+      ],
+      if (av.stage == SecondaryStage.live) ...[
+        if (frame != null) _PrivateFrame(frame),
+        _button(
+          av.muted
+              ? _l('Unmute', 'Pornește microfonul')
+              : _l('Mute', 'Oprește microfonul'),
+          () async => av.mute(),
+        ),
+        if (av.video)
+          _button(
+            av.showCamera
+                ? _l('Stop camera', 'Oprește camera')
+                : _l('Start camera', 'Pornește camera'),
+            av.toggleCamera,
+          ),
+      ],
+      RBtn(
+        text: av.stage == SecondaryStage.incoming
+            ? _l('Decline', 'Respinge')
+            : _l('End call', 'Închide apelul'),
+        kind: RBtnKind.danger,
+        onTap: () => av.end(),
+      ),
+    ];
   }
 
   List<Widget> _inbox() {
@@ -406,7 +541,29 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     }
     return [
       RLabel(peer?.name ?? client.name ?? 'SimpleX'),
+      if (av.failed) RHint(_l('Call interrupted', 'Apel întrerupt')),
       if (peer == null) ...[
+        RHint(
+          _l(
+            'Optional generic Android alerts for up to 30 minutes after backgrounding. Keeps this account connected in memory. Closing manually stops alerts.',
+            'Alerte Android generice opționale până la 30 min în fundal. Contul rămâne conectat în memorie. Închiderea manuală oprește alertele.',
+          ),
+        ),
+        _button(
+          monitor
+              ? _l('Disable alerts', 'Oprește alertele')
+              : _l('Enable alerts', 'Activează alertele'),
+          () async {
+            if (!monitor && !await _alert('check')) {
+              error = _l(
+                'Allow notifications in Android settings.',
+                'Permite notificările în setările Android.',
+              );
+              return;
+            }
+            monitor = !monitor;
+          },
+        ),
         _button(_l('Create invitation', 'Creează invitație'), () async {
           invitation = await client.invite();
         }),
@@ -415,19 +572,38 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           privateInput: true,
           controller: text,
           maxLength: 4096,
-          hint: _l('SimpleX invitation', 'Invitație SimpleX'),
+          hint: _l(
+            'SimpleX invitation or group name',
+            'Invitație SimpleX sau nume de grup',
+          ),
         ),
         _button(_l('Connect', 'Conectează-te'), () async {
-          await client.join(text.text);
+          if (text.text.trim().startsWith('simplex:/contact#')) {
+            await client.joinGroup(text.text);
+          } else {
+            await client.join(text.text);
+          }
           if (!mounted || closed) return;
           text.clear();
           invitation = null;
           await _refresh();
         }),
+        _button(
+          _l(
+            'Create group using the name above',
+            'Creează grup cu numele de mai sus',
+          ),
+          () async {
+            invitation = await client.createGroup(text.text);
+            if (!mounted || closed) return;
+            text.clear();
+            await _refresh();
+          },
+        ),
         for (final c in people)
           REntry(
             LucideIcons.messageCircle,
-            c.name,
+            c.id < 0 ? '# ${c.name}' : c.name,
             subtitle: c.unread > 0
                 ? RHint('${_l('Unread', 'Necitite')} · ${c.unread}')
                 : null,
@@ -442,9 +618,46 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                   }),
           ),
       ] else ...[
+        if (peer.id > 0 && _mediaAllowed()) ...[
+          RHint(disclosure),
+          Row(
+            children: [
+              Expanded(
+                child: _button(
+                  _l('Audio call', 'Apel audio'),
+                  () => _callAction(false),
+                ),
+              ),
+              Expanded(
+                child: _button(
+                  _l('Video call', 'Apel video'),
+                  () => _callAction(true),
+                ),
+              ),
+            ],
+          ),
+        ] else if (peer.id > 0)
+          RHint(
+            _l(
+              'Direct calls unavailable under current settings.',
+              'Apelurile directe nu sunt disponibile cu setările actuale.',
+            ),
+          ),
+        if (peer.id < 0) ...[
+          RHint(
+            _l(
+              'Only share the group link with intended members.',
+              'Trimite linkul grupului doar membrilor doriți.',
+            ),
+          ),
+          _button(_l('Group invitation', 'Invitația grupului'), () async {
+            invitation = await client.groupLink(peer.id);
+          }),
+          if (invitation != null) SelectableText(invitation!),
+        ],
         RHint(_l('Latest 100 items', 'Ultimele 100 de elemente')),
         for (final m in recent)
-          if (m.body.isNotEmpty)
+          if (m.body.isNotEmpty && !m.body.startsWith(AlternateCall.prefix))
             RCard(
               pad: true,
               children: [
@@ -474,7 +687,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     if (!main && book?.alternate == true) ...[
       if (allowed)
         _button(_l('SimpleX messages', 'Mesaje SimpleX'), () async {
-          final client = account ??= AlternateChat(book!, () => allowed);
+          final client = account ??= AlternateChat(book!, _networkAllowed);
           if (!client.running) await client.prepare();
           if (!mounted || closed) return;
           _select('inbox');
@@ -537,6 +750,11 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           children: [
             Text(f.name),
             RHint(fileSizeLabel(f.size)),
+            RBtn(
+              text: _l('View', 'Vizualizează'),
+              sm: true,
+              onTap: busy ? null : () => setState(() => preview = f),
+            ),
             if (target == f) ...[
               RHint(
                 _l(
@@ -764,6 +982,17 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (!closed && main && preview != null) {
+      final file = preview!;
+      return Listener(
+        onPointerDown: (_) => _reset(),
+        child: VaultPreview(
+          file: file,
+          read: () => widget.vault.readFile(book!, file),
+          back: () => setState(() => preview = null),
+        ),
+      );
+    }
     if (!closed && main && openedChat != null) {
       final id = openedChat!;
       return Listener(
@@ -809,7 +1038,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                     ),
                   ],
                 ),
-                if (selected != null || setup)
+                if (!av.active && (selected != null || setup))
                   RBtn(
                     text: _l('Back', 'Înapoi'),
                     kind: RBtnKind.ghost,
@@ -822,6 +1051,8 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                 if (error != null) RHint(error!, color: context.rc.danger),
                 if (book == null || setup)
                   ..._pin()
+                else if (!main && av.active)
+                  ..._callView()
                 else if (!main && selected == 'inbox')
                   ..._inbox()
                 else if (main && selected == 'manage') ...[

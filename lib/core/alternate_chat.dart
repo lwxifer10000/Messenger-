@@ -8,7 +8,7 @@ import 'private_vault.dart';
 import 'diagnostic_log.dart';
 
 /// No Messenger identifiers, address book, network selection or Signal store
-/// are passed to this foreground-only SimpleX account.
+/// are passed to this separate SimpleX account.
 class AlternateChat {
   AlternateChat(this.book, this.allowed, {this.open = _native});
   final Notebook book;
@@ -48,6 +48,11 @@ class AlternateChat {
 
   Future<void> prepare() => _queue(() async {
     _check();
+    final previous = _active;
+    if (previous != null && previous._closed) {
+      await previous._stopNow();
+      _check();
+    }
     if (_active != null && _active != this) throw StateError('profile busy');
     _active = this;
     final engine = _engine ??= await open(book);
@@ -77,21 +82,108 @@ class AlternateChat {
     return result;
   });
   Future<List<SxContact>> contacts() => _use((c) => c.contacts());
+  Future<List<SxContact>> groups() => _use((c) => c.alternateGroups());
+  Future<String> createGroup(String name) => _use((c) async {
+    final id = await c.createAlternateGroup(name);
+    _check();
+    return c.alternateGroupLink(id, create: true);
+  });
+  Future<String> groupLink(int id, {bool create = false}) =>
+      _use((c) => c.alternateGroupLink(id, create: create));
+  Future<void> joinGroup(String link) =>
+      _use((c) => c.joinAlternateGroup(link));
   Future<String> invite() => _use((c) async => (await c.invite()).link);
   Future<int> join(String link) => _use((c) => c.join(link));
   Future<List<SxText>> history(int id) => _use((c) => c.history(id));
   Future<int> send(int id, String body) => _use((c) => c.send(id, body));
+  Timer? _background;
+  DateTime? _end;
+  final _elapsed = Stopwatch();
+  bool _checking = false;
+  final _seen = <int, int>{};
+  Future<bool> Function(String)? _alert;
+
+  // The PIN session is revoked before a background check can run. Only
+  // counters are inspected. No notification contains a peer or a chat ID.
+  bool retain(List<SxContact> baseline, Future<bool> Function(String) alert) {
+    if (!running || !valid || _active != this) return false;
+    _alert = alert;
+    for (final c in baseline) {
+      _seen[c.id] = c.latest;
+    }
+    _closed = true;
+    _elapsed.start();
+    _end = DateTime.now().add(const Duration(minutes: 30));
+    _background = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => unawaited(checkAlerts()),
+    );
+    return true;
+  }
+
+  bool get _eligible =>
+      _background != null &&
+      _elapsed.elapsed < const Duration(minutes: 30) &&
+      allowed() &&
+      DateTime.now().isBefore(_end!);
+  Future<void> checkAlerts() async {
+    if (_checking || _background == null) return;
+    _checking = true;
+    try {
+      await _queue(() async {
+        if (_active != this) return;
+        if (!_eligible) {
+          await _stopNow();
+          return;
+        }
+        final rows = [
+          ...await _engine!.contacts(),
+          ...await _engine!.alternateGroups(),
+        ];
+        if (!_eligible) {
+          await _stopNow();
+          return;
+        }
+        final changed = rows.any(
+          (c) => c.unread > 0 && c.latest > (_seen[c.id] ?? 0),
+        );
+        if (changed && !await _alert!('notify')) {
+          await _stopNow();
+          return;
+        }
+        for (final c in rows) {
+          _seen[c.id] = c.latest;
+        }
+      });
+    } catch (error) {
+      diagLog('secondary monitor ${error.runtimeType}');
+    } finally {
+      _checking = false;
+    }
+  }
+
+  static Future<void> stopBackground() async {
+    final current = _active;
+    if (current?._background != null) await current!.close();
+  }
+
+  Future<void> _stopNow() async {
+    if (_active != this) return;
+    _background?.cancel();
+    _background = null;
+    try {
+      await _engine?.stop();
+      _active = null;
+    } finally {
+      _elapsed.stop();
+      if (_alert != null) await _alert!('clear');
+      _seen.clear();
+    }
+  }
+
   Future<void> close() {
     _closed = true;
-    return _queue(() async {
-      if (_active != this) return;
-      try {
-        await _engine?.stop();
-        _active = null;
-      } catch (error) {
-        diagLog('alternate stop failed ${error.runtimeType}');
-        rethrow;
-      }
-    });
+    _end = DateTime.fromMillisecondsSinceEpoch(0);
+    return _queue(_stopNow);
   }
 }

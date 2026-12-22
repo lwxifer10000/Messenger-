@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../core/alternate_chat.dart';
+import '../core/diagnostic_log.dart';
 
 import 'package:flutter/widgets.dart';
 
@@ -66,6 +68,13 @@ class AppLock extends ChangeNotifier {
       if (await _authenticate(profile) &&
           profile == _profile &&
           _hiddenAt == null) {
+        // Notification cleanup must not lock the owner out on an Android error.
+        unawaited(
+          AlternateChat.stopBackground().catchError((Object error) {
+            diagLog('secondary stop ${error.runtimeType}');
+          }),
+        );
+        if (profile != _profile || _hiddenAt != null) return;
         _set(locked: false);
       }
     } catch (_) {

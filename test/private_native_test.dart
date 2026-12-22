@@ -79,8 +79,48 @@ void main() {
         () async =>
             (await a.history(peer)).any((m) => !m.mine && m.body == 'test two'),
       );
-      await a.close();
+      final invitation = await a.createGroup('Example');
+      await b.joinAlternateGroup(invitation);
+      await until(() async => (await b.alternateGroups()).isNotEmpty);
+      final localGroup = (await a.groups()).single.id;
+      final otherGroup = (await b.alternateGroups()).single.id;
+      expect((await a.groupLink(localGroup)).isNotEmpty, true);
+      await a.send(localGroup, 'group A');
+      await until(
+        () async => (await b.history(
+          otherGroup,
+        )).any((m) => !m.mine && m.body.endsWith('group A')),
+      );
+      await b.send(otherGroup, 'group B');
+      await until(
+        () async => (await a.history(
+          localGroup,
+        )).any((m) => !m.mine && m.body.endsWith('group B')),
+      );
+      final alerts = <String>[];
+      expect(
+        a.retain([...await a.contacts(), ...await a.groups()], (action) async {
+          alerts.add(action);
+          return true;
+        }),
+        true,
+      );
       book.lock();
+      await b.send(remote, 'while locked');
+      await until(() async {
+        await a.checkAlerts();
+        return alerts.contains('notify');
+      });
+      await a.checkAlerts();
+      expect(alerts, ['notify']);
+      await b.send(otherGroup, 'group while locked');
+      await until(() async {
+        await a.checkAlerts();
+        return alerts.length >= 2;
+      });
+      expect(alerts, ['notify', 'notify']);
+      await AlternateChat.stopBackground();
+      expect(alerts.last, 'clear');
       await expectLater(a.history(peer), throwsStateError);
       final resumed = (await vault.enter('328293748'))!;
       late NativeSimplex transport;
@@ -113,6 +153,16 @@ void main() {
       expect((await next.contacts()).single.id, peer);
       expect(
         (await next.history(peer)).where((m) => m.body == 'test two'),
+        hasLength(1),
+      );
+      expect(
+        (await next.history(peer)).where((m) => m.body == 'while locked'),
+        hasLength(1),
+      );
+      expect(
+        (await next.history(
+          localGroup,
+        )).where((m) => m.body.endsWith('group while locked')),
         hasLength(1),
       );
       expect(await vault.db.all('messages'), isEmpty);

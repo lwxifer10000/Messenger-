@@ -1,0 +1,347 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import '../crypto/call_frame_encryption.dart' show packFrames, unpackFrames;
+import '../simplex/chat.dart';
+import '../simplex/rtc.dart';
+import '../util/byte_encoding.dart' show hex, random;
+import 'call_audio_engine.dart';
+import 'call_video.dart' show isVideoImage;
+import 'diagnostic_log.dart';
+import 'group_media.dart';
+
+enum SecondaryStage { idle, outgoing, incoming, connecting, live }
+
+/// Signalling travels inside the alternate SimpleX direct conversation.
+/// Both parties must accept before either endpoint publishes ICE candidates.
+/// Media stays on the DTLS-protected WebRTC data channel.
+class AlternateCall {
+  AlternateCall({
+    required this.permitted,
+    required this.signal,
+    required this.audio,
+    required this.changed,
+    this.create = AndroidRtcLink.group,
+    GroupCamera? camera,
+  }) : camera = camera ?? GroupCamera();
+  final bool Function() permitted;
+  final Future<int> Function(int, String) signal;
+  final Future<CallAudio> Function() audio;
+  final RtcLink Function() create;
+  final GroupCamera camera;
+  final void Function() changed;
+  static const prefix = 'Messenger-AV1:';
+  SecondaryStage stage = SecondaryStage.idle;
+  bool get active => stage != SecondaryStage.idle;
+  bool video = false,
+      muted = false,
+      showCamera = false,
+      front = true,
+      failed = false;
+  int peer = 0;
+  Uint8List? frame;
+  String _id = '';
+  bool _caller = false,
+      _responded = false,
+      _closed = false,
+      _cameraBusy = false;
+  final _seen = <String>{};
+  Timer? _timeout, _capture;
+  RtcLink? _link;
+  CallAudio? _mic;
+  bool _current(String token) =>
+      !_closed && active && token == _id && permitted();
+  void _begin(int contact, String token, bool withVideo, bool caller) {
+    if (contact <= 0 || active || _closed || !permitted()) {
+      throw StateError('unavailable');
+    }
+    peer = contact;
+    _id = token;
+    video = withVideo;
+    _caller = caller;
+    failed = false;
+    muted = false;
+    front = true;
+    _responded = false;
+    _seen.add(token);
+    stage = caller ? SecondaryStage.outgoing : SecondaryStage.incoming;
+    _timeout = Timer(const Duration(seconds: 60), () => end());
+    changed();
+  }
+
+  Future<void> _send(String kind, [String? sdp]) async {
+    final token = _id;
+    if (!_current(token)) return;
+    try {
+      if (sdp != null && !validRtcSdp(sdp)) throw const FormatException();
+      await signal(
+        peer,
+        prefix +
+            jsonEncode({
+              'id': token,
+              'k': kind,
+              'v': video,
+              'ts': DateTime.now().millisecondsSinceEpoch,
+              'sdp': ?sdp,
+            }),
+      );
+    } catch (e) {
+      if (kind == 'end') {
+        diagLog('secondary hangup ${e.runtimeType}');
+      } else if (token == _id) {
+        _fail(e);
+      }
+    }
+  }
+
+  Future<void> dial(int contact, bool withVideo) async {
+    _begin(contact, hex(random(16)), withVideo, true);
+    await _send('ring');
+  }
+
+  Future<void> accept() async {
+    if (stage != SecondaryStage.incoming || !permitted()) return;
+    stage = SecondaryStage.connecting;
+    changed();
+    await _send('accept');
+  }
+
+  Future<void> input(int from, SxText item) async {
+    if (item.mine ||
+        from <= 0 ||
+        _closed ||
+        !permitted() ||
+        !item.body.startsWith(prefix) ||
+        item.body.length > 12000) {
+      return;
+    }
+    final age = DateTime.now().difference(item.time).inSeconds;
+    if (age > 60 || age < -15) return;
+    Object? raw;
+    try {
+      raw = jsonDecode(item.body.substring(prefix.length));
+    } on FormatException {
+      return;
+    }
+    if (raw is! Map) return;
+    final token = raw['id'], kind = raw['k'], v = raw['v'], ts = raw['ts'];
+    if (token is! String ||
+        !RegExp(r'^[a-f0-9]{32}$').hasMatch(token) ||
+        v is! bool ||
+        ts is! int ||
+        (DateTime.now().millisecondsSinceEpoch - ts).abs() > 60000) {
+      return;
+    }
+    if (kind == 'ring') {
+      if (!active && !_seen.contains(token)) _begin(from, token, v, false);
+      return;
+    }
+    if (!active || token != _id || from != peer || v != video) return;
+    if (kind == 'end') {
+      end(remote: true);
+      return;
+    }
+    try {
+      if (kind == 'accept' && stage == SecondaryStage.outgoing) {
+        stage = SecondaryStage.connecting;
+        changed();
+        await _start(token, null);
+      } else if (stage == SecondaryStage.connecting &&
+          validRtcSdp(raw['sdp'])) {
+        if (kind == 'offer' && !_caller && _link == null) {
+          await _start(token, raw['sdp']);
+        } else if (kind == 'answer' &&
+            _caller &&
+            _link != null &&
+            !_responded) {
+          _responded = true;
+          await _link!.answer(raw['sdp']);
+        }
+      }
+    } catch (e) {
+      if (_id == token) _fail(e);
+    }
+  }
+
+  Future<void> _start(String token, String? offer) async {
+    final link = _link = create();
+    final sdp = await link
+        .start(
+          const RtcOptions.direct(),
+          offer,
+          (bytes) {
+            if (!_current(token) ||
+                stage != SecondaryStage.live ||
+                bytes.length < 2 ||
+                bytes.length > 61000) {
+              return;
+            }
+            final payload = Uint8List.sublistView(bytes, 1);
+            if (bytes[0] == 0) {
+              try {
+                _mic?.play(unpackFrames(payload));
+              } catch (e) {
+                _fail(e);
+              }
+            } else if (bytes[0] == 1 && video && isVideoImage(payload)) {
+              frame = payload;
+              changed();
+            } else if (bytes[0] == 2) {
+              frame = null;
+              changed();
+            }
+          },
+          (up) {
+            if (!_current(token)) return;
+            if (!up) {
+              _fail(StateError('disconnected'));
+              return;
+            }
+            if (stage == SecondaryStage.connecting && _mic == null) {
+              unawaited(_openMic(token));
+            }
+          },
+        )
+        .timeout(const Duration(seconds: 15));
+    if (_current(token)) await _send(offer == null ? 'offer' : 'answer', sdp);
+  }
+
+  Future<void> _openMic(String token) async {
+    try {
+      final source = await audio();
+      if (!_current(token) || _mic != null) {
+        source.stop();
+        return;
+      }
+      _mic = source;
+      if (source is OpusCallAudio) {
+        source.onSystemEnd = () {
+          if (_current(token)) end();
+        };
+      }
+      await source.start((frames) {
+        if (!muted && _current(token) && stage == SecondaryStage.live) {
+          _media(0, packFrames(frames));
+        }
+      });
+      if (!_current(token)) {
+        source.stop();
+        return;
+      }
+      _timeout?.cancel();
+      stage = SecondaryStage.live;
+      changed();
+    } catch (e) {
+      if (token == _id) _fail(e);
+    }
+  }
+
+  void _media(int type, Uint8List data) {
+    final token = _id;
+    final link = _link;
+    if (link == null || !_current(token)) return;
+    final bytes = Uint8List(data.length + 1)
+      ..[0] = type
+      ..setRange(1, data.length + 1, data);
+    unawaited(
+      link.send(bytes).catchError((Object error) {
+        if (token == _id) _fail(error);
+        return false;
+      }),
+    );
+  }
+
+  void mute() {
+    muted = !muted;
+    _mic?.setMuted(muted);
+    changed();
+  }
+
+  Future<void> toggleCamera() async {
+    if (!video || stage != SecondaryStage.live || _cameraBusy || !permitted()) {
+      return;
+    }
+    final token = _id;
+    _cameraBusy = true;
+    try {
+      if (showCamera) {
+        _capture?.cancel();
+        showCamera = false;
+        _media(2, Uint8List(1));
+        await camera.stop();
+      } else {
+        if (!await camera.start(front)) throw StateError('camera');
+        if (!_current(token)) {
+          await camera.stop();
+          return;
+        }
+        showCamera = true;
+        var reading = false;
+        _capture = Timer.periodic(const Duration(milliseconds: 125), (
+          timer,
+        ) async {
+          if (reading || !_current(token)) return;
+          reading = true;
+          try {
+            final image = await camera.next();
+            if (timer.isActive &&
+                image != null &&
+                isVideoImage(image) &&
+                _current(token)) {
+              _media(1, image);
+            }
+          } catch (e) {
+            if (_id == token) _fail(e);
+          } finally {
+            reading = false;
+          }
+        });
+      }
+    } catch (e) {
+      if (_id == token) _fail(e);
+    } finally {
+      _cameraBusy = false;
+      if (_current(token)) changed();
+    }
+  }
+
+  void _fail(Object error) {
+    diagLog('secondary call ${error.runtimeType}');
+    failed = true;
+    end();
+  }
+
+  void end({bool remote = false}) {
+    if (!active) return;
+    final token = _id;
+    if (!remote && permitted()) unawaited(_send('end'));
+    if (_id != token) return;
+    _id = '';
+    stage = SecondaryStage.idle;
+    _timeout?.cancel();
+    _capture?.cancel();
+    _mic?.stop();
+    _mic = null;
+    frame = null;
+    final link = _link;
+    _link = null;
+    if (link != null) unawaited(_release(link.close()));
+    if (showCamera) unawaited(_release(camera.stop()));
+    showCamera = false;
+    if (!_closed) changed();
+  }
+
+  Future<void> _release(Future<void> operation) async {
+    try {
+      await operation;
+    } catch (e) {
+      diagLog('secondary release ${e.runtimeType}');
+    }
+  }
+
+  void dispose() {
+    _closed = true;
+    end(remote: true);
+  }
+}

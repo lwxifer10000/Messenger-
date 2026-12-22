@@ -283,9 +283,75 @@ class SimplexChat {
     return out;
   }
 
+  // Only the alternate account uses negative UI IDs for group chats.
+  Future<List<SxContact>> alternateGroups() async {
+    final r = await _ask('/_get chats $_uid pcc=on', {'apiChats'});
+    final groups = <SxContact>[];
+    for (final item in r['chats'] as List) {
+      final info = item['chatInfo'];
+      if (info['type'] != 'group') continue;
+      final g = info['groupInfo'];
+      if (!{
+        'connected',
+        'creator',
+        'complete',
+      }.contains(g['membership']['memberStatus'])) {
+        continue;
+      }
+      final id = g['groupId'] as int;
+      if (id <= 0) continue;
+      final items = item['chatItems'] as List;
+      groups.add((
+        id: -id,
+        connection: 0,
+        latest: items.isEmpty ? 0 : items.last['meta']['itemId'] as int,
+        name: g['localDisplayName'] as String,
+        unread: item['chatStats']['unreadCount'] as int,
+      ));
+    }
+    return groups;
+  }
+
+  Future<int> createAlternateGroup(String name) async {
+    if (name.trim().isEmpty ||
+        name.length > 40 ||
+        name.contains(RegExp(r'[\x00-\x1f]'))) {
+      throw const FormatException();
+    }
+    final data = jsonEncode({'displayName': name.trim(), 'fullName': ''});
+    final r = await _ask('/_group $_uid incognito=on $data', {'groupCreated'});
+    return -(r['groupInfo']['groupId'] as int);
+  }
+
+  Future<String> alternateGroupLink(int id, {bool create = false}) async {
+    if (id >= 0) throw const FormatException();
+    final r = await _ask(
+      create ? '/_create link #${-id} member' : '/_get link #${-id}',
+      {'groupLinkCreated', 'groupLink'},
+    );
+    return r['groupLink']['connLinkContact']['connFullLink'] as String;
+  }
+
+  Future<void> joinAlternateGroup(String raw) async {
+    final link = raw.trim();
+    if (link.length > 4096 ||
+        !RegExp(r'^simplex:/contact#[!-~]+$').hasMatch(link)) {
+      throw const FormatException();
+    }
+    final r = await _ask('/_connect plan $_uid $link', {'connectionPlan'});
+    final plan = r['connectionPlan'];
+    if (plan['type'] != 'groupLink' || plan['groupLinkPlan']['type'] != 'ok') {
+      throw const FormatException();
+    }
+    await _ask('/_connect $_uid incognito=on $link', {'sentInvitation'});
+  }
+
+  static String _destination(int id) => id < 0 ? '#${-id}' : '@$id';
   Future<List<SxText>> history(int id, {int? after}) async {
     final page = after == null ? '' : 'after=$after ';
-    final r = await _ask('/_get chat @$id ${page}count=100', {'apiChat'});
+    final r = await _ask('/_get chat ${_destination(id)} ${page}count=100', {
+      'apiChat',
+    });
     final items = r['chat']['chatItems'] as List;
     final texts = <SxText>[];
     for (final item in items) {
@@ -299,7 +365,11 @@ class SimplexChat {
       texts.add((
         id: meta['itemId'] as int,
         mine: content['type'] == 'sndMsgContent',
-        body: text['type'] == 'text' ? text['text'] as String : '',
+        body: text['type'] != 'text'
+            ? ''
+            : id < 0 && content['type'] == 'rcvMsgContent'
+            ? '${item['chatDir']?['groupMember']?['localDisplayName'] ?? '…'} · ${text['text']}'
+            : text['text'] as String,
         status: meta['itemStatus']['type'] as String,
         time: DateTime.parse(meta['itemTs'] as String).toLocal(),
       ));
@@ -373,7 +443,7 @@ class SimplexChat {
       },
     ]);
     final result = await _ask(
-      '/_send @$id live=off ttl=default sign=off json $msg',
+      '/_send ${_destination(id)} live=off ttl=default sign=off json $msg',
       {'newChatItems'},
     );
     return result['chatItems'].single['chatItem']['meta']['itemId'] as int;

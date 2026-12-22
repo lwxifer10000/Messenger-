@@ -58,3 +58,7 @@ Snowflake necesită acord separat pentru utilizarea WebRTC. Inspecția locală a
 Nu include conținutul seifului sau PIN-ul în raportări. RestorePolicy exclude prefixul ultraVault/ la export și import. Verificarea Android a arhivei rămâne obligatorie înainte de publicare. [Acces și limite](docs/ULTRA_VAULT.md).
 
 Verifică separat profilul SimpleX alternativ și profilul Messenger. Nu atribui profilului alternativ indicatori Signal. Înainte de distribuire verifică pe dispozitive fizice oprirea sesiunii, ferestrele, notificările și absența istoricului ascuns din arhive. Fișierele importate rămân și în locația originală.
+
+### Deschidere în Secure Vault
+
+Previzualizările nu lansează aplicații externe. Video folosește MediaDataSource în memorie. Pentru PDF se elimină numele fișierului privat înainte de a scrie datele în descriptorul folosit de PdfRenderer. Decodoarele platformei și memoria grafică procesează date clare. Curățarea bufferelor controlate de aplicație nu garantează eliminarea tuturor copiilor. Importul nu șterge originalul. Consultă [limitele profilului alternativ](docs/ULTRA_VAULT.md) și modelul de amenințări înainte de activarea alertelor sau apelurilor directe.

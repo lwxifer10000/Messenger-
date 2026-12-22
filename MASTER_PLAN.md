@@ -120,3 +120,10 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 ### Etapa a doua · ultra/vault-rooms
 
 [Rezultate și limite](docs/ULTRA_VAULT.md) pentru conversații existente, identitatea SimpleX alternativă, camere temporare în grupuri și fișiere private. Urmează validarea fizică Android, izolarea notificărilor în fundal și verificarea arhivelor restaurate. Fără publicare.
+
+## Extensie locală Decoy PIN și Secure Vault
+
+- Grupuri SimpleX verificate cu două identități și releu local. Alertele opționale de fundal sunt separate și limitate la sesiunea curentă. Necesită verificare Android inclusiv sub Doze.
+- Apeluri audio și video individuale experimentale în prim-plan. Teste cu transport și captură simulate pentru acceptare, refuz, audio bidirecțional, mute, cameră și închidere.
+- Vizualizare internă foto, video, PDF și documente text. Testul de închidere în timpul citirii a reprodus păstrarea octetului 97 în buffer și a verificat înlocuirea lui cu 0 după remediere.
+- Analiză Flutter curată, 224 teste Flutter de regresie și 11 teste JVM trecute. Compilare incrementală Kotlin și Dart AOT ARM64. Fără APK, schimbare de versiune sau publicare. Rămân verificările fizice din [ghid](docs/ULTRA_VAULT.md).
