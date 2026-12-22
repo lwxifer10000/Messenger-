@@ -121,6 +121,8 @@ dependencies {
     testImplementation "junit:junit:4.13.2"
     // The local Android SDK stub returns null from JSONObject.put.
     // Exercise JSON serialization on the JVM without shipping a second implementation.
+    // Android's JVM stub has no XML pull parser. Keep the provider test-only.
+    testRuntimeOnly "net.sf.kxml:kxml2:2.3.0"
     testRuntimeOnly "org.json:json:20260719"
     testImplementation "org.signal:libsignal-client:0.108.5"
 }

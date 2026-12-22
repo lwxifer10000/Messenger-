@@ -41,6 +41,17 @@ class VaultViewerTest {
         val text = VaultText.extract(sheet,"xlsx")
         assertTrue(text.contains("Name") && text.contains("35") && !text.contains("ignore"))
     }
+    @Test fun rejectsDocumentDeclarationsAndNonXmlWorksheets() {
+        val epub = archive("chapter.xhtml" to "<!DOCTYPE html><html><p>Chapter</p></html>")
+        assertThrows(IllegalArgumentException::class.java) {
+            VaultText.extract(epub, "epub")
+        }
+        val invalid = archive("xl/worksheets/sheet1Xxml" to "<sheet>Ignored</sheet>")
+        assertThrows(IllegalArgumentException::class.java) {
+            VaultText.extract(invalid, "xlsx")
+        }
+    }
+
     @Test fun refusesOversizedArchives() {
         assertThrows(IllegalArgumentException::class.java) {
             VaultText.extract(archive("unused" to "a".repeat(13*1024*1024)),"docx")

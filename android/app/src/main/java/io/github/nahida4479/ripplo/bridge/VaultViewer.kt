@@ -118,7 +118,7 @@ internal object VaultText {
                 require(++count <= 2048)
                 val keep = when (kind) {
                     "docx" -> name == "word/document.xml"
-                    "xlsx" -> name == "xl/sharedStrings.xml" || name.matches(Regex("xl/worksheets/sheet[0-9]+.xml"))
+                    "xlsx" -> name == "xl/sharedStrings.xml" || name.matches(Regex("xl/worksheets/sheet[0-9]+[.]xml"))
                     "epub" -> name.endsWith(".xhtml") || name.endsWith(".html")
                     else -> false
                 }
@@ -139,7 +139,10 @@ internal object VaultText {
         for ((path, bytes) in parts) {
             val strings = path == "xl/sharedStrings.xml"
             val parser = org.xmlpull.v1.XmlPullParserFactory.newInstance().newPullParser()
-            parser.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_DOCDECL,false)
+            // Some providers never support DTDs and reject even an explicit false.
+            val docDecl = org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_DOCDECL
+            if (parser.getFeature(docDecl)) parser.setFeature(docDecl, false)
+            require(!parser.getFeature(docDecl))
             parser.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_NAMESPACES,true)
             parser.setInput(bytes.inputStream(),"UTF-8")
             var reference = false
