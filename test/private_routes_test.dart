@@ -33,14 +33,39 @@ void main() {
       expect(ready(port: port), isFalse);
     }
   });
-  test('only Briar is enabled as an extra native Messenger transport', () {
-    expect(enabledMessengerRoutes([PrivateRoute.briar]), isTrue);
-    for (final route in [PrivateRoute.session, PrivateRoute.nostr]) {
-      expect(enabledMessengerRoutes([route]), isFalse);
-      expect(enabledMessengerRoutes([PrivateRoute.briar, route]), isFalse);
+  test('Briar and Nostr only, without duplicates', () {
+    for (final route in [PrivateRoute.briar, PrivateRoute.nostr]) {
+      expect(enabledMessengerRoutes([route]), isTrue);
+      expect(enabledMessengerRoutes([route, route]), isFalse);
+      expect(enabledMessengerRoutes([route, PrivateRoute.session]), isFalse);
     }
+    expect(
+      enabledMessengerRoutes([PrivateRoute.briar, PrivateRoute.nostr]),
+      isTrue,
+    );
+    expect(enabledMessengerRoutes([PrivateRoute.session]), isFalse);
     expect(enabledMessengerRoutes([]), isFalse);
   });
+  test(
+    'idle Nostr checks slow down, traffic and reconnection wake reception',
+    () {
+      for (final background in [true, false]) {
+        final inbox = NostrInboxSchedule();
+        var now = 0;
+        for (final delay
+            in background ? [120, 240, 300, 300] : [30, 60, 60, 60]) {
+          expect(inbox.ready(now), isTrue);
+          inbox.complete(now, background: background, active: false);
+          now += delay * 1000;
+          expect(inbox.ready(now - 1), isFalse);
+        }
+        inbox.complete(now, background: background, active: true);
+        expect(inbox.ready(now + (background ? 60000 : 15000)), isTrue);
+        inbox.wake();
+        expect(inbox.ready(now), isTrue);
+      }
+    },
+  );
   test(
     'idle scan bounds negative lookups and invalidates on identity change',
     () {

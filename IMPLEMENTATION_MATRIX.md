@@ -1,6 +1,6 @@
 # Messenger Ultra — matrice de implementare
 
-**Actualizare locală după 0.66.114** — Secțiunile 05 și 06.1 privind Session și Nostr sunt suspendate. Testele bibliotecilor rămân pentru laborator. Produsul oferă doar Briar ca rută privată suplimentară. Validările hardware rămân deschise.
+**Actualizare locală după 0.66.114** — 05, 06.1, 10, 32 · PARTIAL. SDK-ul Session și rutarea Session au fost eliminate din APK. Bramble și Nostr pot fi configurate și deconectate separat. Nostr este o rezervă WSS pentru text individual în Performance și Balanced. Testele locale folosesc un releu Nostr pe loopback și un motor Signal simulat. Testele pe telefoane și măsurătorile bateriei rămân deschise.
 
 Numerotarea urmărește cerințele originale. **Parțial** indică implementare limitată sau validare incompletă. **Audit** indică lucru rămas, fără garanție de implementare. **Experimental** indică laborator. **Blocat** indică o dependență lipsă. Rezultatele verificărilor punctuale sunt separate în MESSAGE_DELIVERY_AUDIT.md.
 
@@ -91,7 +91,7 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 
 ### Simplificare locală, fără distribuție
 
-- 05, 10, 32 · PARTIAL. Android nu înregistrează pluginul Nostr și respinge Session în PeerRoutesPlugin. Asocierea Bramble rămâne accesibilă. Nu s-au modificat schema, identitățile sau versiunea.
+- Etapă anterioară, înlocuită de actualizarea de mai sus. Android nu înregistra pluginul Nostr și respinge Session în PeerRoutesPlugin. Asocierea Bramble rămâne accesibilă. Nu s-au modificat schema, identitățile sau versiunea.
 - 02, 34 · SIMULATED. În delivery_recovery_test, 4 serii × 20 de confirmări BLE/L2CAP recuperate cu 80 de transmisii originale și 80 de verificări. În private_routes_test, pentru 100 de contacte fără asociere, 400 de consultări solicitate în 60 de cicluri în loc de 6.000. Fără măsurare fizică a bateriei.
 - flutter analyze fără probleme. 107 teste Flutter în 9 suite și 292 teste Gradle testFullReleaseUnitTest fără eșecuri. Tor public, schimbarea rețelelor pe telefoane, Doze și consumul pe dispozitiv rămân de verificat.
 | 02, 10, 32 | Recepție persistentă cu MeshService, BOOT_COMPLETED și inbox criptat | PARTIAL. InboxTest și PersistentInboxPolicyTest pe JVM, 297 teste Gradle și 83 Flutter. Fără ADB, Doze sau test real după restart. După pornirea la rece, recepția automată acoperă transporturile locale eligibile. |

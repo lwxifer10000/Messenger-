@@ -243,6 +243,48 @@ class MobileFallback {
     }
   }
 
+  Future<String> nostrPublicKey(String id) async {
+    final slot = _verifiedSlot(id);
+    final key = await NativeNostr.publicKey(slot);
+    if (_verifiedSlot(id) != slot) throw StateError('changed');
+    return key;
+  }
+
+  Future<void> connectNostr(
+    String id,
+    String own,
+    String relay,
+    String peer,
+    bool auth,
+    bool Function() visible,
+  ) async {
+    final slot = _verifiedSlot(id);
+    final epoch = _epoch;
+    final link = await NativeNostr.open(slot, own, relay, peer, auth);
+    try {
+      if (!visible() || epoch != _epoch || _verifiedSlot(id) != slot) {
+        throw StateError('changed');
+      }
+      setPrivateRoutes(id, link);
+    } catch (_) {
+      link.close();
+      rethrow;
+    }
+  }
+
+  void disconnectRoute(String id, PrivateRoute route) {
+    final link = _private[id]?.link;
+    if (link is! NativeRouteSet) return;
+    link.remove(route);
+    if (link.routes.isEmpty) {
+      setPrivateRoutes(id, null);
+    } else {
+      _private[id]!.next.clear();
+      _core.state.touch();
+      _core.resendFor(id);
+    }
+  }
+
   void setPrivateRoutes(String id, PrivateRoutes? link) {
     if (link != null) {
       if (link is NativeRouteSet ||
@@ -251,16 +293,30 @@ class MobileFallback {
         throw StateError('unavailable');
       }
       if (_private.entries.any(
-        (e) => e.key != id && link.sameMailbox(e.value.link),
+        (e) => e.key != id && e.value.link.sameMailbox(link),
       )) {
         throw const FormatException('duplicate');
       }
     }
     // A LAN/TLS connection and the signed BSP chat have separate lifetimes.
+    final active = _private[id]?.link;
+    if (active is NativeRouteSet &&
+        link is NativeNostr &&
+        _configuredPrivate(id)) {
+      active.add(link);
+      _private[id]!.next.clear();
+      _readPrivate();
+      _core.resendFor(id);
+      _core.state.touch();
+      return;
+    }
     final previous = _private.remove(id);
     if (!identical(previous?.link, link)) previous?.link.close();
     if (link != null) {
-      _private[id] = _PrivateBinding(_core.contactOf(id)!.ik!, link);
+      _private[id] = _PrivateBinding(
+        _core.contactOf(id)!.ik!,
+        link is NativeNostr ? NativeRouteSet(link) : link,
+      );
       _readPrivate();
       _core.resendFor(id);
     }
@@ -1022,6 +1078,11 @@ class MobileFallback {
     final background = event['background'];
     if (background is! bool || background == _background || _closed) return;
     _background = background;
+    if (!background) {
+      for (final binding in _private.values) {
+        binding.link.wakeNostr();
+      }
+    }
     if (!enabled) return;
     _watch();
     if (background) return;
@@ -1233,6 +1294,9 @@ class MobileFallback {
     }
     _nextTorCheck = 0;
     _resetHealth();
+    for (final binding in _private.values) {
+      binding.link.wakeNostr();
+    }
     _epoch++;
     _syncFailures = _retryAt = 0;
     for (final m in _core.state.outbox.values) {

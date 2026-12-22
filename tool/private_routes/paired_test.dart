@@ -99,7 +99,7 @@ void main() {
           () => a.core.mobile.available(b.id) && b.core.mobile.available(a.id),
         );
         a.mesh.offline = b.mesh.offline = true;
-        x.reject = y.reject = true;
+
         a.state.contact(b.id)!.verification = 'none';
         expect(
           () => a.core.mobile.setPrivateRoutes(
@@ -112,8 +112,18 @@ void main() {
         b.state.contact(a.id)!.verification = 'manual';
         a.core.mobile.setPrivateRoutes(
           b.id,
-          LaboratoryRoutes.parse(code('a', 'session,briar,nostr')),
+          LaboratoryRoutes.parse(
+            code('a', round == 3 ? 'nostr' : 'session,briar,nostr'),
+          ),
         );
+        final first = await a.core.sendText(b.id, 'primary');
+        await waitFor(() => first.status == 'delivered', 20000);
+        expect(first.privateSubmitted, isFalse);
+        expect(
+          b.state.msgs(a.id)!.where((v) => v.text == 'primary'),
+          hasLength(1),
+        );
+        x.reject = y.reject = true;
         final m = await a.core.sendText(b.id, 'transport test');
         await waitFor(() => m.waiting);
         expect(m.delivered, 0);

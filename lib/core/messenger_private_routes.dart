@@ -60,7 +60,7 @@ extension _PrivateDelivery on MobileFallback {
         r.ik == _core.contactOf(id)?.ik &&
         _eligiblePrivate(
           id,
-          tor: r.link is NativeNostr && (r.link as NativeNostr).viaTor,
+          tor: r.link is NativeRouteSet && (r.link as NativeRouteSet).viaTor,
         );
   }
 
@@ -109,6 +109,8 @@ extension _PrivateDelivery on MobileFallback {
     if (binding == null ||
         message.chatId != id ||
         body['t'] != 'msg' ||
+        body['g'] != null ||
+        !_core._canRelay(message) ||
         !_configuredPrivate(id)) {
       return false;
     }
@@ -173,6 +175,10 @@ extension _PrivateDelivery on MobileFallback {
     try {
       for (final route in link.routes) {
         if (!current()) return;
+        if (!link.due(route)) {
+          if (binding.issues.contains(route.name)) failed.add(route.name);
+          continue;
+        }
         try {
           await link.read(route, current, (bytes) async {
             String? saved;
@@ -201,6 +207,8 @@ extension _PrivateDelivery on MobileFallback {
           });
           online = true;
         } on Exception catch (error) {
+          if (!current()) return;
+          link.readFailed(route);
           failed.add(route.name);
           diagLog(
             'private route ${route.name} unavailable ${error.runtimeType}',

@@ -2,7 +2,7 @@
 
 ## Prioritate actuală · simplificare după 0.66.114
 
-Transporturile păstrate sunt SimpleX SMP/XFTP, Tor, Briar/Bramble, Wi-Fi, Bluetooth și Meshtastic/LoRa. WebRTC rămâne pentru apeluri. Se suspendă integrarea Session și Nostr în aplicația Android. Păstrăm sursele experimentale, cheile și interpretarea chitanțelor istorice. Planurile mai vechi de extindere a transporturilor sunt amânate.
+Transporturile păstrate sunt SimpleX SMP/XFTP, Tor, Briar/Bramble, Wi-Fi, Bluetooth și Meshtastic/LoRa. WebRTC rămâne pentru apeluri. Session este scos din APK. Păstrăm testele izolate, cheile deja stocate și interpretarea chitanțelor istorice. Nostr este o rezervă opțională pentru texte individuale după eșecul SimpleX și al rutelor locale eligibile. Configurarea este manuală, pe sesiune și contact verificat. Maximum Privacy exclude această conexiune directă. Planurile mai vechi de extindere a transporturilor sunt amânate.
 
 Validarea prioritară urmărește recepția pe telefon blocat, pierderea confirmărilor, indisponibilitatea releelor, autonomia și schimbarea rețelei pe două telefoane. Fără publicare în această etapă.
 

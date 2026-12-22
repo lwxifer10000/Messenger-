@@ -5,7 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../util/briar_photo.dart';
 import 'chat_document.dart';
 import 'dart:async';
-import '../../routing/private_routes.dart' show BriarWindow;
+import '../../routing/private_routes.dart' show BriarWindow, PrivateRoute;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../../core/messenger_core.dart' show MobileFallback;
@@ -32,11 +32,184 @@ class PrivateRouteCard extends StatelessWidget {
         _PeerCard(
           id,
           mobile,
-          mobile.privateRoutes(id) == 'briar',
+          mobile.privateRoutes(id)?.contains('briar') == true,
           mobile.privateIssues(id).contains('briar'),
           key: ValueKey((id, mobile.briarTor)),
         ),
+        if (!mobile.privateTorRequired)
+          _NostrBackupCard(mobile, id, key: ValueKey(id)),
         if (mobile.briarTor) _BriarCheck(mobile, id, key: ValueKey(id)),
+      ],
+    );
+  }
+}
+
+class _NostrBackupCard extends StatefulWidget {
+  const _NostrBackupCard(this.mobile, this.id, {super.key});
+  final MobileFallback mobile;
+  final String id;
+  @override
+  State<_NostrBackupCard> createState() => _NostrBackupCardState();
+}
+
+class _NostrBackupCardState extends State<_NostrBackupCard> {
+  final relay = TextEditingController(), peer = TextEditingController();
+  bool expanded = false,
+      busy = false,
+      auth = false,
+      failed = false,
+      copied = false;
+  String? own;
+  int revision = 0;
+  bool get ro => locale.value == 'ro';
+  @override
+  void dispose() {
+    relay.dispose();
+    peer.dispose();
+    super.dispose();
+  }
+
+  Future<void> run(Future<void> Function(bool Function()) action) async {
+    if (busy) return;
+    final request = ++revision;
+    bool valid() => mounted && expanded && revision == request;
+    setState(() {
+      busy = true;
+      failed = false;
+    });
+    try {
+      await action(valid);
+    } catch (_) {
+      if (valid()) setState(() => failed = true);
+    } finally {
+      if (valid()) setState(() => busy = false);
+    }
+  }
+
+  void generate() {
+    run((valid) async {
+      final key = await widget.mobile.nostrPublicKey(widget.id);
+      if (valid()) setState(() => own = key);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mobile = widget.mobile;
+    final selected = mobile.privateRoutes(widget.id);
+    final issues = mobile.privateIssues(widget.id);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RBtn(
+          sm: true,
+          kind: RBtnKind.ghost,
+          text: ro ? 'Rezervă SimpleX · Nostr' : 'SimpleX backup · Nostr',
+          onTap: () {
+            setState(() {
+              expanded = !expanded;
+              revision++;
+              busy = failed = copied = false;
+              own = null;
+              auth = false;
+              relay.clear();
+              peer.clear();
+            });
+            if (expanded) generate();
+          },
+        ),
+        if (expanded) ...[
+          RHint(
+            ro
+                ? 'Doar text individual când SimpleX nu preia mesajul. Recepția verifică periodic releul. Releul poate vedea IP-ul și metadatele. Schimbă cheia publică de mai jos printr-un canal verificat. Folosește un releu WSS autorizat de ambele persoane. Configurația se pierde la repornire, cheia rămâne pe telefon.'
+                : 'Direct text only when SimpleX cannot take the message. Incoming messages require periodic relay checks. The relay can see your IP and metadata. Exchange the public key below over a verified channel. Use a WSS relay authorized by both parties. Restarting clears the configuration and keeps the key on this phone.',
+          ),
+          if (own != null) ...[
+            RHint(own!),
+            RBtn(
+              sm: true,
+              kind: RBtnKind.ghost,
+              text: copied
+                  ? (ro ? 'Copiat' : 'Copied')
+                  : (ro ? 'Copiază cheia publică' : 'Copy public key'),
+              onTap: busy
+                  ? null
+                  : () => run((valid) async {
+                      await Clipboard.setData(ClipboardData(text: own!));
+                      if (valid()) setState(() => copied = true);
+                    }),
+            ),
+          ] else if (!busy)
+            RBtn(sm: true, text: ro ? 'Reîncearcă' : 'Retry', onTap: generate),
+          if (selected?.contains('nostr') != true && own != null) ...[
+            RField(
+              controller: relay,
+              enabled: !busy,
+              hint: 'wss://…',
+              keyboardType: TextInputType.url,
+              maxLength: 512,
+            ),
+            RField(
+              controller: peer,
+              enabled: !busy,
+              hint: ro
+                  ? 'Cheia publică a contactului (hex)'
+                  : 'Contact public key (hex)',
+              maxLength: 64,
+            ),
+            RRow(
+              children: [
+                Expanded(
+                  child: RHint(
+                    ro
+                        ? 'NIP-42 · dezvăluie releului cheia publică'
+                        : 'NIP-42 · shares your public key with the relay',
+                  ),
+                ),
+                RSwitch(
+                  label: 'NIP-42',
+                  value: auth,
+                  onChanged: busy
+                      ? null
+                      : (value) => setState(() => auth = value),
+                ),
+              ],
+            ),
+            RBtn(
+              sm: true,
+              text: ro ? 'Activează ruta' : 'Enable route',
+              onTap: busy
+                  ? null
+                  : () => run(
+                      (valid) => mobile.connectNostr(
+                        widget.id,
+                        own!,
+                        relay.text.trim(),
+                        peer.text.trim().toLowerCase(),
+                        auth,
+                        valid,
+                      ),
+                    ),
+            ),
+          ],
+          if (selected?.contains('nostr') == true) ...[
+            RHint(ro ? 'Rută configurată · Nostr' : 'Configured route · Nostr'),
+            if (issues.contains('nostr'))
+              RHint(ro ? 'Recepție indisponibilă' : 'Receive check failed'),
+            RBtn(
+              sm: true,
+              text: ro ? 'Deconectează Nostr' : 'Disconnect Nostr',
+              onTap: () =>
+                  mobile.disconnectRoute(widget.id, PrivateRoute.nostr),
+            ),
+          ],
+          if (failed)
+            RHint(
+              ro
+                  ? 'Verifică releul, cheile și conexiunea.'
+                  : 'Check the relay, keys and connection.',
+            ),
+        ],
       ],
     );
   }
@@ -177,7 +350,8 @@ class _PeerCardState extends State<_PeerCard> {
               text: ro
                   ? 'Deconectează ruta Bramble'
                   : 'Disconnect Bramble route',
-              onTap: () => widget.mobile.setPrivateRoutes(widget.id, null),
+              onTap: () =>
+                  widget.mobile.disconnectRoute(widget.id, PrivateRoute.briar),
             ),
           ],
           if (error)

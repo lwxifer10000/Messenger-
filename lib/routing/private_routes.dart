@@ -11,7 +11,30 @@ enum PrivateRoute { session, briar, nostr }
 
 // Retain the old route identifiers to read historical delivery receipts.
 bool enabledMessengerRoutes(List<PrivateRoute> routes) =>
-    routes.length == 1 && routes.single == PrivateRoute.briar;
+    routes.isNotEmpty &&
+    routes.toSet().length == routes.length &&
+    routes.every(
+      (route) => route == PrivateRoute.briar || route == PrivateRoute.nostr,
+    );
+
+class NostrInboxSchedule {
+  int _empty = 0;
+  int _due = 0;
+  bool ready(int now) => now >= _due;
+  void wake() {
+    _empty = _due = 0;
+  }
+
+  void complete(int now, {required bool background, required bool active}) {
+    _empty = active ? 0 : min(3, _empty + 1);
+    _due =
+        now +
+        min(
+          background ? 300000 : 60000,
+          (background ? 60000 : 15000) << _empty,
+        );
+  }
+}
 
 /// Only cache confirmed absences. Direct pairing and manual recovery bypass this.
 class BriarScanCache {
@@ -90,6 +113,27 @@ abstract class PrivateRoutes {
   final _retry = <PrivateRoute, ({int failures, int due})>{};
   final _busy = <PrivateRoute>{};
   final _random = Random.secure();
+  final _inbox = NostrInboxSchedule();
+  bool _background = false;
+  bool due(PrivateRoute route) =>
+      route != PrivateRoute.nostr || _inbox.ready(_clock.elapsedMilliseconds);
+
+  void readFailed(PrivateRoute route) {
+    if (route == PrivateRoute.nostr) {
+      _inbox.complete(
+        _clock.elapsedMilliseconds,
+        background: _background,
+        active: false,
+      );
+    }
+  }
+
+  void wakeNostr() {
+    if (!routes.contains(PrivateRoute.nostr)) return;
+    _inbox.wake();
+    if (_readFailures == 0) pollAt = 0;
+  }
+
   bool polling = false;
   int _readFailures = 0;
   void endPoll(bool online) {
@@ -110,6 +154,8 @@ abstract class PrivateRoutes {
   int pollAt = 0;
   bool beginPoll(bool background) {
     if (_closed || polling || _clock.elapsedMilliseconds < pollAt) return false;
+    if (!routes.any(due)) return false;
+    _background = background;
     polling = true;
     pollAt = _clock.elapsedMilliseconds + (background ? 60000 : 15000);
     return true;
@@ -138,6 +184,7 @@ abstract class PrivateRoutes {
       try {
         await exchange(route, 'send', base64Encode(packet), current);
         _retry.remove(route);
+        if (route == PrivateRoute.nostr && reply == null) wakeNostr();
         return route; // Transport submission only. Never a delivery receipt.
       } on Exception {
         final failures = min(6, (retry?.failures ?? 0) + 1);
@@ -164,6 +211,13 @@ abstract class PrivateRoutes {
     final packets = result['packets'];
     if (packets is! List || packets.length > 8) {
       throw const FormatException('batch');
+    }
+    if (route == PrivateRoute.nostr && current()) {
+      _inbox.complete(
+        _clock.elapsedMilliseconds,
+        background: _background,
+        active: packets.isNotEmpty,
+      );
     }
     for (final item in packets) {
       if (!current() || _closed) return;
@@ -240,7 +294,7 @@ class NativeNostr extends PrivateRoutes {
     PrivateRoute route, {
     bool tor = false,
   }) async {
-    if (tor && route != PrivateRoute.briar) {
+    if (route == PrivateRoute.session || (tor && route != PrivateRoute.briar)) {
       throw const FormatException('route');
     }
     if (route == PrivateRoute.nostr) return publicKey(slot);
@@ -249,20 +303,17 @@ class NativeNostr extends PrivateRoutes {
       'route': route.name,
       'tor': tor,
     });
-    if (value == null || !_validPeer(route, value, tor)) {
+    if (value == null || !_validBriarPeer(value, tor)) {
       throw const FormatException('identity');
     }
     return value;
   }
 
-  static bool _validPeer(PrivateRoute route, String value, bool tor) =>
-      route == PrivateRoute.session
-      ? RegExp(r'^05[a-f0-9]{64}$').hasMatch(value)
-      : RegExp(
-          tor
-              ? r'^[0-9a-f]{64}[.][0-9a-f]{64}[.][a-z2-7]{56}$'
-              : r'^[0-9a-f]{64}[.][0-9a-f]{64}$',
-        ).hasMatch(value);
+  static bool _validBriarPeer(String value, bool tor) => RegExp(
+    tor
+        ? r'^[0-9a-f]{64}[.][0-9a-f]{64}[.][a-z2-7]{56}$'
+        : r'^[0-9a-f]{64}[.][0-9a-f]{64}$',
+  ).hasMatch(value);
 
   static Future<NativeNostr> pair(
     String slot,
@@ -272,14 +323,10 @@ class NativeNostr extends PrivateRoutes {
     String ip, {
     bool tor = false,
   }) async {
-    if (route == PrivateRoute.nostr ||
-        (tor && (ip.isNotEmpty || route != PrivateRoute.briar)) ||
-        (route == PrivateRoute.session &&
-            ip.isNotEmpty &&
-            !RegExp(r'^[a-f0-9]{64}:[a-f0-9]{64}$').hasMatch(ip) &&
-            !RegExp(r'^https://[^?#@ ]+#[a-f0-9]{64}$').hasMatch(ip)) ||
-        !_validPeer(route, own, tor) ||
-        !_validPeer(route, peer, tor) ||
+    if (route != PrivateRoute.briar ||
+        (tor && ip.isNotEmpty) ||
+        !_validBriarPeer(own, tor) ||
+        !_validBriarPeer(peer, tor) ||
         peer.split('.').first == own.split('.').first ||
         peer == own) {
       throw const FormatException('peer');
@@ -290,7 +337,7 @@ class NativeNostr extends PrivateRoutes {
       'tor': tor,
       'own': own,
       'peer': peer,
-      if (route == PrivateRoute.session) 'guard': ip else 'ip': ip,
+      'ip': ip,
     });
     if (handle == null || handle.isEmpty) throw StateError('unavailable');
     return NativeNostr._(handle, peer, route, tor);
@@ -378,9 +425,7 @@ class NativeNostr extends PrivateRoutes {
           if (action == 'send') 'frame': base64Decode(data),
           if (action == 'consume' || action == 'defer') 'digest': data,
         })
-        .timeout(
-          Duration(seconds: viaTor || kind == PrivateRoute.session ? 60 : 20),
-        );
+        .timeout(Duration(seconds: viaTor ? 60 : 20));
     if (closed || !current()) throw const FormatException('expired');
     if (action == 'read' && result is List && result.length <= 8) {
       final packets = <String>[];
@@ -418,12 +463,17 @@ class NativeRouteSet extends PrivateRoutes {
       throw StateError('already configured');
     }
     _links[link.kind] = link;
+    wakeNostr();
+  }
+
+  void remove(PrivateRoute kind) {
+    _links.remove(kind)?.close();
+    _retry.remove(kind);
   }
 
   @override
   List<PrivateRoute> get routes => [
     PrivateRoute.briar,
-    PrivateRoute.session,
     PrivateRoute.nostr,
   ].where(_links.containsKey).toList();
   @override

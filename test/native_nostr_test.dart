@@ -757,14 +757,23 @@ void main() {
     );
     expect(calls.last.arguments['tor'], true);
     expect(isolated.viaTor, true);
-    final direct = await NativeNostr.pair(
-      slot,
-      PrivateRoute.session,
-      '05$own',
-      '05$peer',
-      '$peer:$own',
+    await expectLater(
+      NativeNostr.pair(
+        slot,
+        PrivateRoute.session,
+        '05$own',
+        '05$peer',
+        '$peer:$own',
+      ),
+      throwsFormatException,
     );
-    expect(calls.last.arguments['guard'], '$peer:$own');
+    final direct = await NativeNostr.open(
+      slot,
+      own,
+      'wss://relay.invalid',
+      peer,
+      false,
+    );
     expect(() => isolated.add(direct), throwsStateError);
     direct.close();
     isolated.close();
@@ -779,28 +788,25 @@ void main() {
       ),
     );
     link.add(
-      await NativeNostr.pair(
-        slot,
-        PrivateRoute.session,
-        '05$own',
-        '05$peer',
-        '',
-      ),
-    );
-    link.add(
       await NativeNostr.open(slot, own, 'wss://relay.invalid', peer, false),
     );
-    expect(await link.submit(frame, () => true), PrivateRoute.session);
+    expect(await link.submit(frame, () => true), PrivateRoute.nostr);
     expect(
       calls.where((m) => m.method == 'send').map((m) => m.arguments['route']),
-      ['briar', 'session'],
+      ['briar', null],
     );
     expect(
       await link.submit(frame, () => true, reply: PrivateRoute.nostr),
       PrivateRoute.nostr,
     );
+    link.remove(PrivateRoute.nostr);
+    expect(link.routes, [PrivateRoute.briar]);
+    expect(
+      await link.submit(frame, () => true, reply: PrivateRoute.nostr),
+      isNull,
+    );
     link.close();
     expect(await link.submit(frame, () => true), isNull);
-    expect(calls.where((m) => m.method == 'close'), hasLength(3));
+    expect(calls.where((m) => m.method == 'close'), hasLength(2));
   });
 }

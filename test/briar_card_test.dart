@@ -16,6 +16,13 @@ class _Routes extends Fake implements MobileFallback {
   @override
   String privateIssues(String id) => '';
   final restored = <String>[];
+  final keys = <String>[];
+  @override
+  Future<String> nostrPublicKey(String id) async {
+    keys.add(id);
+    return 'a' * 64;
+  }
+
   @override
   Future<BriarWindow?> recoverBriar(String id) async {
     restored.add(id);
@@ -25,6 +32,28 @@ class _Routes extends Fake implements MobileFallback {
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets(
+    'Nostr key is requested only after expansion and stays scoped to contact',
+    (tester) async {
+      final routes = _Routes(false, false);
+      Future<void> show(String id) => pumpScreen(
+        tester,
+        SingleChildScrollView(child: PrivateRouteCard(routes, id)),
+        theme: Brightness.light,
+      );
+      await show('a');
+      expect(routes.keys, isEmpty);
+      await tester.tap(find.textContaining('Nostr'));
+      await tester.pumpAndSettle();
+      expect(routes.keys, ['a']);
+      expect(find.textContaining('a' * 64), findsOneWidget);
+      await show('b');
+      expect(routes.keys, ['a']);
+      expect(find.textContaining('a' * 64), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('Briar panel follows policy and rebinds when contact changes', (
     tester,
   ) async {
@@ -35,7 +64,10 @@ void main() {
         PrivateRouteCard(routes, id),
         theme: Brightness.dark,
       );
-      expect(find.textContaining('Nostr'), findsNothing);
+      expect(
+        find.textContaining('Nostr'),
+        routes.privateTorRequired ? findsNothing : findsOneWidget,
+      );
       expect(find.textContaining('Session'), findsNothing);
     }
 

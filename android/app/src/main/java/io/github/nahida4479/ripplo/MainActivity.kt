@@ -224,6 +224,7 @@ class MainActivity : FlutterFragmentActivity() {
         flutterEngine.plugins.add(mesh)
         val torPlugin = io.github.nahida4479.ripplo.bridge.TorPlugin()
         flutterEngine.plugins.add(torPlugin)
+        flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.NostrPlugin())
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.PeerRoutesPlugin(torPlugin))
         flutterEngine.plugins.add(io.github.nahida4479.ripplo.calls.RtcBridge())
         flutterEngine.plugins.add(ChatLocationPlugin())
