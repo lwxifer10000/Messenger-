@@ -28,6 +28,7 @@ class SecondaryInboxService : Service() {
 
     override fun onDestroy() {
         running = false
+        getSystemService(android.app.NotificationManager::class.java)?.cancel(4184)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }

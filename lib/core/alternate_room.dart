@@ -60,7 +60,8 @@ extension AlternateRooms on AlternateCall {
           !members.toSet().containsAll(roster.names.keys)) {
         return;
       }
-      _begin(id, token, v, false);
+      incomingItem = m.id;
+      _begin(id, token, v, false, sentAt: ts);
       _room = _Room(this, roster, sender);
       return;
     }
@@ -81,6 +82,10 @@ extension AlternateRooms on AlternateCall {
       return;
     }
     if (room.left.contains(sender)) return;
+    if (raw['to'] == roster.self && raw.containsKey('epoch')) {
+      await room.links[sender]?.input(raw);
+      return;
+    }
     if (kind == 'join') {
       room.joined.add(sender);
       await room.connect();
@@ -116,7 +121,7 @@ class _Room {
   final RoomRoster roster;
   final String host, token;
   final GroupPlayout player;
-  final links = <String, RtcLink>{};
+  final links = <String, _RecoveringLink>{};
   final joined = <String>{},
       up = <String>{},
       left = <String>{},
@@ -131,7 +136,12 @@ class _Room {
       roster.self == host ||
       (remote != host && roster.self.compareTo(remote) < 0);
 
-  Future<void> post(String kind, {String? to, String? description}) async {
+  Future<void> post(
+    String kind, {
+    String? to,
+    String? description,
+    int? epoch,
+  }) async {
     if (!current) return;
     try {
       if (description != null && !validRtcSdp(description)) {
@@ -146,12 +156,13 @@ class _Room {
               'v': call.video,
               'ts': DateTime.now().millisecondsSinceEpoch,
               if (kind == 'ring') 'members': roster.names.keys.toList(),
+              'epoch': ?epoch,
               'to': ?to,
               'sdp': ?description,
             }),
       );
     } catch (e) {
-      if (current && kind != 'end') {
+      if (current && kind != 'end' && epoch == null) {
         call._fail(e);
       } else {
         diagLog('room signal ${e.runtimeType}');
@@ -189,7 +200,11 @@ class _Room {
   Future<void> start(String id, String? offer) async {
     if (!current) return;
     try {
-      final link = links[id] = call.create();
+      final link = links[id] = _RecoveringLink(
+        call,
+        (kind, epoch, sdp) =>
+            post(kind, to: id, epoch: epoch, description: sdp),
+      );
       bool valid() => current && links[id] == link;
       deadlines[id] = Timer(const Duration(seconds: 30), () {
         if (valid()) drop(id);

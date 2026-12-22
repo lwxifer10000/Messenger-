@@ -183,6 +183,8 @@ class Notebook {
   final int _epoch;
   final Uint8List? _key;
   bool get alternate => _key != null;
+  bool sameAlternate(Notebook other) =>
+      alternate && other.alternate && identical(_owner, other._owner);
   bool get valid => !_owner.closed && _epoch == _owner._epoch;
   void check() {
     if (!valid) throw StateError('vault locked');

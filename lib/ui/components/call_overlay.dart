@@ -18,6 +18,7 @@ import 'app_icon.dart';
 import 'call_controls.dart';
 import '../../util/js_compat.dart' as js;
 
+bool Function(String, Object?)? secondaryPipAction;
 bool Function(String, Object?)? groupPipAction;
 final callInPip = ValueNotifier<bool>(false);
 
@@ -242,6 +243,9 @@ class _CallOverlayState extends State<CallOverlay> {
     );
     _pip.setMethodCallHandler((action) async {
       if (!mounted) return;
+      if (secondaryPipAction?.call(action.method, action.arguments) == true) {
+        return;
+      }
       if (groupPipAction?.call(action.method, action.arguments) == true) return;
       if (action.method == 'entered') {
         final call = _state.call;

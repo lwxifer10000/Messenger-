@@ -187,9 +187,10 @@ void main() {
       );
       expect(alice.active || bob.active, false);
       final alerts = <String>[];
+      a.watchService((_) async => true, allowCalls: () => true);
       expect(
         a.retain([...await a.contacts(), ...await a.groups()], (action) async {
-          alerts.add(action);
+          if (action != 'running') alerts.add(action);
           return true;
         }),
         true,
@@ -208,6 +209,43 @@ void main() {
         return alerts.length >= 2;
       });
       expect(alerts, ['notify', 'notify']);
+      final direct = endpoint(b.send);
+      await direct.dial(remote, false);
+      await until(() async {
+        await a.checkAlerts();
+        return a.ringingPeer == peer;
+      });
+      await a.checkAlerts();
+      expect(alerts.where((e) => e.startsWith('ring:')), hasLength(1));
+      direct.end();
+      await until(() async {
+        await a.checkAlerts();
+        return a.ringingPeer == null;
+      });
+      expect(alerts.last, 'silence');
+      await initiator.dialRoom(third, roster, true);
+      await until(() async {
+        await a.checkAlerts();
+        return a.ringingPeer == localGroup;
+      });
+      expect(alerts.where((e) => e.startsWith('ring:')), hasLength(2));
+      await expectLater(a.history(peer), throwsStateError);
+      expect(await AlternateChat.resume(book), isNull);
+      final again = (await vault.enter('328293748'))!;
+      expect(await AlternateChat.resume(again), same(a));
+      expect(alerts.last, 'silence');
+      final pending = (await a.signals(localGroup)).last;
+      await alice.inputRoom(localGroup, await a.roster(localGroup), pending);
+      expect(alice.stage, SecondaryStage.incoming);
+      initiator.end();
+      expect(
+        a.retain([...await a.contacts(), ...await a.groups()], (action) async {
+          alerts.add(action);
+          return true;
+        }),
+        true,
+      );
+      again.lock();
       await AlternateChat.stopBackground();
       expect(alerts.last, 'clear');
       await expectLater(a.history(peer), throwsStateError);

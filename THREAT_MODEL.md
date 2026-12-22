@@ -62,3 +62,7 @@ Semnalizarea Messenger-AV1 circulă în istoricul SimpleX individual. Clienții 
 Messenger-GroupAV1 folosește identitatea membrului din chatDir SimpleX și lista locală de membri eligibili. Ofertele și răspunsurile sunt adresate logic unei perechi, dar sunt citibile în istoricul grupului. Adresele ICE pot deveni vizibile inclusiv membrilor neparticipanți. Nu există izolare a semnalizării în cadrul grupului. Politicile care interzic legăturile directe blochează apelurile. Verificarea locală a componenței nu garantează revocare instantanee când dispozitivul este deconectat.
 
 Menținerea profilului în memorie continuă cât timp serviciul opțional funcționează, fără termen fix. Notificarea vizibilă și canalele Android pot divulga existența monitorizării. Serviciul nu păstrează PIN-ul pentru relansare și nu pornește microfonul sau camera.
+
+### Recepție Decoy PIN și Picture-in-Picture
+
+Când alertele sunt activate, motorul alternativ poate citi textele recente în memorie pentru recunoașterea semnalizării în conversațiile schimbate. Mesajele și identitățile nu trec în notificarea de apel. Canalul public poate dezvălui existența aplicației și momentul apelului. Accesul la conversații necesită PIN-ul. PiP expune imaginile primite oricui privește ecranul și poate menține captura activată de utilizator. Închide apelul înainte de a preda telefonul. Reconectarea folosește sesiunea acceptată, cu generații distincte pentru înlocuirea canalelor și fără acceptare automată a unei noi invitații.

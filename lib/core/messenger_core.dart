@@ -1,4 +1,5 @@
 import 'private_vault.dart';
+import 'alternate_chat.dart';
 import '../simplex/onion.dart';
 import '../simplex/tor.dart';
 import 'dart:async';
@@ -1439,7 +1440,13 @@ abstract class _Base {
       mesh.on('networkRoute', (event) {
         final previous = internet.generation;
         internet.networkChanged(event);
-        if (previous != internet.generation) mobile._network();
+        if (previous != internet.generation) {
+          mobile._network();
+          AlternateChat.networkChanged(
+            mobile._transport,
+            internet.validated && internet.path != InternetPath.none,
+          );
+        }
       }),
     );
     unsubs.add(

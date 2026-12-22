@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:flutter/services.dart' show MethodChannel;
+import 'call_overlay.dart' show secondaryPipAction;
 import 'dart:typed_data';
 import 'dart:ui' as graphics;
 import 'dart:convert' as convert;
@@ -19,6 +21,7 @@ import 'chat_document.dart';
 import '../views/conversation_view.dart';
 
 part 'vault_preview.dart';
+part 'alternate_pip.dart';
 
 String _l(String en, String ro) => locale.value == 'ro' ? ro : en;
 
@@ -26,6 +29,11 @@ bool _networkAllowed() =>
     !api.state.settings.maximum &&
     !api.core.internet.radioOnly &&
     api.state.settings.appLock;
+bool _incomingAllowed() =>
+    _networkAllowed() &&
+    !api.state.settings.relayOnly &&
+    api.state.call == null &&
+    !api.core.groupCalls.busy;
 Future<bool> _alert(String action) async =>
     await ChatDocuments.channel.invokeMethod<bool>('secondaryAlert', action) ==
     true;
@@ -100,6 +108,12 @@ class VaultPage extends StatefulWidget {
 }
 
 class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
+  void _redraw() {
+    if (mounted && !closed) setState(() {});
+  }
+
+  String? _mini;
+  bool _callOnly = false;
   final text = TextEditingController(), repeat = TextEditingController();
   final _cursor = <int, int>{};
   bool _mediaAllowed() =>
@@ -109,12 +123,15 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
       !api.core.groupCalls.busy &&
       !api.state.settings.relayOnly &&
       audioSupported();
-  late final av = AlternateCall(
+  late final AlternateCall av = AlternateCall(
     permitted: _mediaAllowed,
     signal: (id, body) => account!.send(id, body),
     audio: () => createAudio(),
     changed: () {
-      if (mounted && !closed) setState(() {});
+      if (mounted && !closed) {
+        setState(() {});
+        if (_callOnly && !av.active) scheduleMicrotask(_exit);
+      }
     },
   );
   AlternateChat? account;
@@ -202,12 +219,23 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
   }
 
   void _clear() {
-    if (av.active) av.end();
+    _finishMini();
+    final incoming =
+        leaving &&
+            monitor &&
+            av.stage == SecondaryStage.incoming &&
+            av.incomingItem != null
+        ? (peer: av.peer, item: av.incomingItem!)
+        : null;
+    if (av.active && incoming == null) av.end();
     av.dispose();
     final old = account;
     account = null;
     final retained =
-        leaving && monitor && old != null && old.retain(people, _alert);
+        leaving &&
+        monitor &&
+        old != null &&
+        old.retain(people, _alert, incoming: incoming);
     people = [];
     recent = [];
     contact = null;
@@ -240,6 +268,12 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_mini != null &&
+        av.active &&
+        (state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.resumed)) {
+      return;
+    }
     if (state != AppLifecycleState.resumed) {
       leaving = state != AppLifecycleState.detached;
       _exit();
@@ -384,6 +418,18 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           return;
         }
         book = opened;
+        final resumed = await AlternateChat.resume(opened);
+        if (resumed != null) {
+          if (closed || !mounted) {
+            await resumed.close();
+            return;
+          }
+          account = resumed;
+          monitor = true;
+          _select('inbox');
+          _cursor.addAll(resumed.resumeCursors);
+          await _refresh();
+        }
       }
     }),
   ];
@@ -414,7 +460,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           continue;
         }
         final last = _cursor[c.id] ?? 0;
-        if (last == 0 && c.unread == 0) {
+        if (last == 0 && c.unread == 0 && current.ringingPeer != c.id) {
           _cursor[c.id] = c.latest;
           continue;
         }
@@ -513,10 +559,10 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
               : _l('Incoming audio call', 'Apel audio primit'),
         SecondaryStage.outgoing => _l('Calling…', 'Se apelează…'),
         SecondaryStage.connecting => _l('Connecting…', 'Conectare…'),
-        SecondaryStage.live => _l(
-          'WebRTC channel connected',
-          'Canal WebRTC conectat',
-        ),
+        SecondaryStage.live =>
+          av.reconnecting
+              ? ''
+              : _l('WebRTC channel connected', 'Canal WebRTC conectat'),
         _ => '',
       }),
       if (av.stage == SecondaryStage.incoming) ...[
@@ -524,6 +570,8 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
         _button(_l('Accept', 'Acceptă'), () => _callAction()),
       ],
       if (av.stage == SecondaryStage.live) ...[
+        if (av.reconnecting) RHint(_l('Reconnecting…', 'Reconectare…')),
+        _button(t('callPip'), _enterMini),
         if (frame != null) _PrivateFrame(frame),
         for (final member in av.participants.entries) ...[
           RLabel(member.value),
@@ -596,8 +644,8 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
       if (peer == null) ...[
         RHint(
           _l(
-            'Optional alerts keep this account in memory with a visible Android service until you close it or unlock the main profile. Android may suspend or stop it.',
-            'Alertele opționale mențin contul în memorie cu serviciu Android vizibil până la închidere sau deblocarea profilului principal. Android îl poate suspenda sau opri.',
+            'Generic incoming call alerts may appear on the lock screen. Enter PIN to answer. Optional alerts keep this account in memory with a visible Android service until you close it or unlock the main profile. Android may suspend or stop it.',
+            'Apelurile pot apărea anonim pe ecranul blocat. Introdu PIN-ul pentru a răspunde. Alertele opționale mențin contul în memorie cu serviciu Android vizibil până la închidere sau deblocarea profilului principal. Android îl poate suspenda sau opri.',
           ),
         ),
         _button(
@@ -636,7 +684,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
               );
               return;
             }
-            client.watchService(_alert);
+            client.watchService(_alert, allowCalls: _incomingAllowed);
             monitor = true;
           },
         ),
@@ -1059,6 +1107,18 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (_mini != null) return AlternatePipView(av);
+    if (_callOnly) {
+      return ColoredBox(
+        color: context.rc.bg,
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: av.active ? _callView() : [],
+          ),
+        ),
+      );
+    }
     if (!closed && main && preview != null) {
       final file = preview!;
       return Listener(

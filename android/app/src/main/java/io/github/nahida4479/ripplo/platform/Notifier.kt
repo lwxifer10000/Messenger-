@@ -70,6 +70,9 @@ internal object Notifier {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         val channel = "messages_secondary"
         val id = 4182
+        val ringing = 4184
+        if (action == "clear" || action == "silence") nm.cancel(ringing)
+        if (action == "silence") return true
         if (action == "clear") {
             ctx.stopService(Intent(ctx, SecondaryInboxService::class.java))
             nm.cancel(id)
@@ -82,6 +85,28 @@ internal object Notifier {
             setShowBadge(false)
         })
         if (nm.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        if (action.startsWith("ring:")) {
+            val remaining = action.substringAfter(':').toLongOrNull() ?: return false
+            if (remaining !in 1L..60000L || !SecondaryInboxService.running) return false
+            val calls = "calls_secondary"
+            nm.createNotificationChannel(NotificationChannel(calls,
+                ctx.getString(R.string.channel_calls) + " II", NotificationManager.IMPORTANCE_HIGH).apply {
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setSound(android.provider.Settings.System.DEFAULT_RINGTONE_URI,
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
+            })
+            if (nm.getNotificationChannel(calls)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+            nm.notify(ringing, builder(ctx, calls)
+                .setContentTitle(ctx.getString(R.string.app_name))
+                .setContentText(ctx.getString(R.string.incoming_call))
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setContentIntent(open(ctx)).setAutoCancel(true)
+                .setTimeoutAfter(remaining).build())
+            return true
+        }
         if (action == "start") {
             ContextCompat.startForegroundService(ctx, Intent(ctx, SecondaryInboxService::class.java))
             return true

@@ -35,6 +35,13 @@ void main() {
       expect(chat.retain(await chat.contacts(), service), true);
       chat.book.lock();
       await tester.pump(const Duration(minutes: 61));
+      AlternateChat.networkChanged('none', false);
+      await tester.pump(const Duration(seconds: 1));
+      AlternateChat.networkChanged('wifi', true);
+      AlternateChat.networkChanged('cellular', true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(engine.networks, ['none/false', 'cellular/true']);
+      expect(engine.reconnects, 1);
       engine.last++;
       await tester.pump(const Duration(seconds: 16));
       expect(events, ['notify']);

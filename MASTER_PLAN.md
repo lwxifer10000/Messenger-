@@ -133,3 +133,9 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 - Implementare locală experimentală pentru grupuri de 2–4 membri, canale WebRTC per pereche și verificarea listei de membri. Serviciul Android pornește la cerere și păstrează receptorul în același proces.
 - Test SimpleX nativ separat pe Linux, trei identități pe releu local. Invitația video și anularea au ajuns la ambii destinatari. Media audio și video s-a testat cu transport și captură simulate la trei participanți. Alertă după 61 minute simulate și oprire când serviciul devine indisponibil.
 - 227 teste Flutter în selecția de regresie, 24 în reluarea selectivă cu suprapunere, analiză fără probleme, 11 teste JVM. Kotlin incremental, AAPT2 pe declarația serviciului și Dart AOT ARM64. Fără APK, schimbare de versiune sau publicare. Rămân verificările pe telefoane din docs/ULTRA_VAULT.md.
+
+## Decoy PIN — primire în fundal, recuperare și PiP
+
+- Implementare locală experimentală. Alerte de apel separate pe ecranul blocat, verificarea profilului la revenire prin PIN, actualizarea rețelei SimpleX și renegocierea perechii WebRTC afectate. PiP manual cu acțiuni legate de identitatea apelului.
+- SimpleX Linux cu trei identități și releu local. Primire individuală audio, anulare, primire video de grup și reluare din profil blocat. Verificarea alertelor a folosit callback-uri de test. Testele media și întreruperile au folosit canale simulate. Expirarea după 58 secunde de așteptare și limita de trei încercări au fost verificate cu timp simulat.
+- 345 teste de regresie înaintea ultimelor ajustări, apoi 26 teste Flutter selectate cu suprapunere, testul nativ separat și analiză Flutter curată. Compilare Kotlin incrementală și 11 teste JVM. Dart AOT ARM64 compilat. Fără APK, schimbare de versiune sau publicare. Verificarea pe dispozitive rămâne deschisă conform docs/ULTRA_VAULT.md.

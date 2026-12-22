@@ -12,6 +12,7 @@ import 'diagnostic_log.dart';
 import 'group_media.dart';
 
 part 'alternate_room.dart';
+part 'alternate_recovery.dart';
 
 enum SecondaryStage { idle, outgoing, incoming, connecting, live }
 
@@ -61,11 +62,22 @@ class AlternateCall {
       _cameraBusy = false;
   final _seen = <String>{};
   Timer? _timeout, _capture;
-  RtcLink? _link;
+  _RecoveringLink? _link;
+  bool get reconnecting =>
+      _link?.retrying == true ||
+      (_room?.links.values.any((l) => l.retrying) ?? false);
+  int? incomingItem;
+  String get pipId => 'secondary-$_id';
   CallAudio? _mic;
   bool _current(String token) =>
       !_closed && active && token == _id && permitted();
-  void _begin(int contact, String token, bool withVideo, bool caller) {
+  void _begin(
+    int contact,
+    String token,
+    bool withVideo,
+    bool caller, {
+    int? sentAt,
+  }) {
     if (contact == 0 || active || _closed || !permitted()) {
       throw StateError('unavailable');
     }
@@ -79,7 +91,10 @@ class AlternateCall {
     _responded = false;
     _seen.add(token);
     stage = caller ? SecondaryStage.outgoing : SecondaryStage.incoming;
-    _timeout = Timer(const Duration(seconds: 60), () => end());
+    final age = sentAt == null
+        ? 0
+        : (DateTime.now().millisecondsSinceEpoch - sentAt).clamp(0, 60000);
+    _timeout = Timer(Duration(milliseconds: 60000 - age), () => end());
     changed();
   }
 
@@ -154,12 +169,19 @@ class AlternateCall {
       return;
     }
     if (kind == 'ring') {
-      if (!active && !_seen.contains(token)) _begin(from, token, v, false);
+      if (!active && !_seen.contains(token)) {
+        incomingItem = item.id;
+        _begin(from, token, v, false, sentAt: ts);
+      }
       return;
     }
     if (!active || token != _id || from != peer || v != video) return;
     if (kind == 'end') {
       end(remote: true);
+      return;
+    }
+    if (stage == SecondaryStage.live) {
+      await _link?.input(raw);
       return;
     }
     try {
@@ -185,7 +207,21 @@ class AlternateCall {
   }
 
   Future<void> _start(String token, String? offer) async {
-    final link = _link = create();
+    final link = _link = _RecoveringLink(this, (kind, epoch, sdp) async {
+      if (!_current(token)) return;
+      await signal(
+        peer,
+        prefix +
+            jsonEncode({
+              'id': token,
+              'k': kind,
+              'v': video,
+              'ts': DateTime.now().millisecondsSinceEpoch,
+              'epoch': epoch,
+              'sdp': ?sdp,
+            }),
+      );
+    });
     final sdp = await link
         .start(
           const RtcOptions.direct(),
@@ -347,6 +383,7 @@ class AlternateCall {
     if (!remote && permitted()) unawaited(_send('end'));
     if (_id != token) return;
     _id = '';
+    incomingItem = null;
     _opening = false;
     _room?.close();
     _room = null;

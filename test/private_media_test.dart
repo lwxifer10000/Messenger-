@@ -85,6 +85,68 @@ class _Mixer extends GroupPlayout {
 }
 
 void main() {
+  testWidgets('unlocking late cannot extend a pending call invitation', (
+    tester,
+  ) async {
+    final call = AlternateCall(
+      permitted: () => true,
+      signal: (_, _) async => 1,
+      audio: () async => fail('no microphone'),
+      changed: () {},
+    );
+    addTearDown(call.dispose);
+    final when = DateTime.now().subtract(const Duration(seconds: 58));
+    await call.input(2, (
+      mine: false,
+      id: 3,
+      time: when,
+      status: '',
+      body:
+          '${AlternateCall.prefix}{"id":"0123456789abcdef0123456789abcdef","ts":${when.millisecondsSinceEpoch},"k":"ring","v":false}',
+    ));
+    expect(call.stage, SecondaryStage.incoming);
+    await tester.pump(const Duration(seconds: 3));
+    expect(call.active, false);
+  });
+
+  testWidgets(
+    'PiP shows no peer details and unsuccessful recovery is bounded',
+    (tester) async {
+      final wire = _Wire();
+      final sent = <String>[];
+      final call = AlternateCall(
+        permitted: () => true,
+        signal: (_, s) async {
+          sent.add(s);
+          return 1;
+        },
+        audio: () async => GroupTestAudio(),
+        changed: () {},
+        create: () => sent.length == 1 ? wire : _Wire(),
+      );
+      addTearDown(call.dispose);
+      await call.dial(87654321, false);
+      await call.input(87654321, (
+        id: 2,
+        mine: false,
+        status: '',
+        body: sent.first.replaceFirst('"ring"', '"accept"'),
+        time: DateTime.now(),
+      ));
+      wire.connected(true);
+      await tester.pump();
+      expect(call.stage, SecondaryStage.live);
+      await pumpScreen(tester, AlternatePipView(call), theme: Brightness.dark);
+      expect(find.text('Messenger'), findsOneWidget);
+      expect(find.textContaining('87654321'), findsNothing);
+      wire.connected(false);
+      await tester.pump(const Duration(seconds: 44));
+      expect(call.active, false);
+      expect(call.failed, true);
+      expect(sent.where((s) => s.contains('"reoffer"')), hasLength(3));
+    },
+  );
+
   for (final video in [false, true]) {
     test(
       'three participants share independent channels, video=$video',
@@ -101,6 +163,7 @@ void main() {
           wires[u].add(x);
           wires[v].add(y);
         }
+        final firstWire = wires[0].first;
         final calls = [
           for (var i = 0; i < 3; i++)
             AlternateCall(
@@ -185,6 +248,21 @@ void main() {
           await calls.first.toggleCamera();
           expect(calls.last.images, isEmpty);
         }
+        final replacement = _Wire(), remote = _Wire();
+        replacement.other = remote;
+        remote.other = replacement;
+        wires[0].add(replacement);
+        wires[1].add(remote);
+        firstWire.connected(false);
+        expect(calls.first.reconnecting, true);
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        await drain();
+        expect(calls.first.reconnecting, false);
+        expect(calls.last.muted, true);
+        expect(calls.first.participants, hasLength(2));
+        final count = players[1].sources.length;
+        mics.first.say(3);
+        expect(players[1].sources, hasLength(count + 1));
         calls.last.end();
         await drain();
         expect(calls.first.participants.values, ['b']);
@@ -199,6 +277,10 @@ void main() {
       final x = _Wire(), y = _Wire();
       x.other = y;
       y.other = x;
+      final x2 = _Wire(), y2 = _Wire();
+      x2.other = y2;
+      y2.other = x2;
+      final xs = [x, x2], ys = [y, y2];
       final camera = _Cam(), a = GroupTestAudio(), b = GroupTestAudio();
       final left = <String>[], right = <String>[];
       SxText item(String text) =>
@@ -211,7 +293,7 @@ void main() {
         },
         audio: () async => a,
         changed: () {},
-        create: () => x,
+        create: () => xs.removeAt(0),
         camera: camera,
       );
       final bob = AlternateCall(
@@ -222,7 +304,7 @@ void main() {
         },
         audio: () async => b,
         changed: () {},
-        create: () => y,
+        create: () => ys.removeAt(0),
       );
       addTearDown(alice.dispose);
       addTearDown(bob.dispose);
@@ -253,6 +335,21 @@ void main() {
       expect(bob.frame, isNotNull);
       await alice.toggleCamera();
       expect(bob.frame, isNull);
+      final previousId = alice.pipId;
+      x.connected(false);
+      expect(alice.reconnecting, true);
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      await bob.input(1, item(left.last));
+      await alice.input(2, item(right.last));
+      expect(alice.reconnecting, false);
+      expect(bob.reconnecting, false);
+      expect(alice.pipId, previousId);
+      expect(alice.muted, true);
+      expect(camera.running, false);
+      b.say(9);
+      expect(a.played, [6, 9]);
+      x.connected(false);
+      expect(alice.reconnecting, false);
       alice.end();
       await bob.input(1, item(left.last));
       await bob.input(1, invite);
