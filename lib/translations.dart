@@ -1234,7 +1234,8 @@ const Map<String, String> _en = {
   'power_saver_desc':
       'Relays other people\'s packets only while the screen is on or the phone is charging, and scans rarely.',
   'backgroundRelay': 'Background relay',
-  'relayHint': 'Relayed messages are never shown',
+  'relayHint':
+      'Receive messages with the screen locked. Nearby delivery can resume after the first unlock following a restart.',
   'security': 'Privacy & security',
   'integrity': 'App integrity',
   'integrityOk': 'Official build',
@@ -2664,7 +2665,8 @@ const Map<String, String> _ro = {
   'power_saver_desc':
       'Retransmite pachetele altora doar când ecranul este aprins sau telefonul se încarcă. Caută rar dispozitive.',
   'backgroundRelay': 'Retransmitere în fundal',
-  'relayHint': 'Mesajele retransmise nu sunt afișate niciodată',
+  'relayHint':
+      'Primești mesaje și cu ecranul blocat. După repornire, recepția de la dispozitive apropiate se poate relua la prima deblocare.',
   'security': 'Confidențialitate și securitate',
   'integrity': 'Integritatea aplicației',
   'integrityOk': 'Versiune oficială',

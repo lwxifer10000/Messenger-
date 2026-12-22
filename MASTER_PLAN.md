@@ -201,3 +201,7 @@ Baza publică verificată în pubspec este 0.66.114+6714. Ramura ultra/native-ro
 - Operațiile de creator pentru grup privat sunt disponibile în motorul Kotlin pentru un contact asociat. Interfața de creare și grupurile cu mai multe identități rămân în lucru.
 
 Validare locală a extensiei BSP pe baza 0.66.114. flutter analyze fără probleme, 76 teste Flutter selectate, 292 teste Gradle fără eșecuri sau omisiuni. APK fullRelease ARM64 nesemnat, zipalign 16 KiB și unzip -t reușite, SHA-256 54a9cdd642c709c04f907949e78831868b2a325c6b35b5665876c5cdfa665fc3. Fără dispozitiv ADB sau semnătură de distribuție. Nu publica acest artefact.
+
+### Recepție P2P persistentă
+- Extinderea serviciului Android existent, păstrarea motorului sesiunii deschise și repornirea locală după prima deblocare. Vezi [PERSISTENT_INBOX.md](PERSISTENT_INBOX.md).
+- Rămân probele pe dispozitive și reluarea autonomă a serviciilor prin internet după terminarea completă a procesului. Fără publicare.

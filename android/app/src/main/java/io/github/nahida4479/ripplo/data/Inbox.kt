@@ -120,6 +120,17 @@ internal class Inbox(private val file: File) {
         return append(sealedPacket, from, MAX)
     }
 
+    // Append and acquire the delivery lease atomically. No history ACK is
+    // possible until the encrypted bytes have reached durable storage.
+    @Synchronized
+    fun storeLeased(sealed: ByteArray): Item? {
+        val token = UUID.randomUUID().toString()
+        val item = Item(sealed, RETAINED + token)
+        if (!append(sealed, item.from, MAX)) return null
+        leased.add(token)
+        return item
+    }
+
     @Synchronized
     fun removeCall(callId: String?) {
         if (callId.isNullOrEmpty()) return
@@ -134,12 +145,16 @@ internal class Inbox(private val file: File) {
         if (!load() || count >= limit || packet.size !in Packet.HEADER..MAX_ITEM) return false
         if (discarded >= 128 && !replace(readAll() ?: return false)) return false
         return try {
-            DataOutputStream(FileOutputStream(file, true)).use { out ->
+            val start = file.length()
+            FileOutputStream(file, true).use { stream ->
+                val out = DataOutputStream(stream)
                 out.writeUTF(from)
                 out.writeInt(packet.size)
                 out.write(packet)
                 out.flush()
+                if (from.startsWith(RETAINED)) stream.fd.sync()
             }
+            if (from.startsWith(RETAINED)) pending[from.substring(RETAINED.length)] = start + 3
             count++
             true
         } catch (_: IOException) {

@@ -48,6 +48,8 @@ import io.github.nahida4479.ripplo.data.BackupFormat
 import io.github.nahida4479.ripplo.data.Inbox
 import io.github.nahida4479.ripplo.data.NativeStore
 import io.github.nahida4479.ripplo.mesh.MeshEngine
+import io.github.nahida4479.ripplo.mesh.MeshService
+import io.github.nahida4479.ripplo.mesh.PersistentInboxPolicy
 import io.github.nahida4479.ripplo.mesh.Packet
 import io.github.nahida4479.ripplo.mesh.Shared
 import io.github.nahida4479.ripplo.platform.AppLock
@@ -75,7 +77,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-class RipploMeshPlugin :
+internal class RipploMeshPlugin :
     FlutterPlugin,
     ActivityAware,
     MethodChannel.MethodCallHandler,
@@ -560,6 +562,10 @@ class RipploMeshPlugin :
 
     @Volatile private var visiblePip = false
 
+    internal fun keepsInbox() = ::engine.isInitialized && PersistentInboxPolicy.retain(
+        engine.background(), MeshService.active, engine.isRunning(), live === this && drained && sink != null
+    )
+
     fun hasLiveVoice() = voiceActive && live === this
 
     fun stopPipVideo() {
@@ -708,10 +714,10 @@ class RipploMeshPlugin :
         JSONObject().put("packet", enc(packet)).put("from", from)
 
     // Pause/cancel can occur between the router dispatch and this main-thread post.
-    private fun postMessage(event: String, data: JSONObject, fallback: () -> Unit) {
+    private fun postMessage(event: String, data: JSONObject, stored: Boolean = false, fallback: () -> Unit) {
         Call.post {
             val target = sink
-            if (target == null || !canDeliver()) {
+            if (target == null || !(canDeliver() || (stored && keepsInbox()))) {
                 fallback()
             } else {
                 try {
@@ -723,6 +729,26 @@ class RipploMeshPlugin :
                 }
             }
         }
+    }
+
+    // While paused, native Signal processing and notification happen first.
+    // Only durable message records may cross to the existing Dart isolate.
+    override fun onStored(item: Inbox.Item): Boolean {
+        if (!keepsInbox()) return false
+        drainExec.execute {
+            fun retry() {
+                engine.requeue(item)
+                live?.deliverInbox()
+            }
+            val key = keyOrNull()
+            if (key == null) {
+                engine.requeue(item)
+                return@execute
+            }
+            val record = openedJson(item, key) ?: return@execute
+            postMessage("opened", record, stored = true) { drainExec.execute { retry() } }
+        }
+        return true
     }
 
     override fun onPacket(packet: ByteArray, from: String) {

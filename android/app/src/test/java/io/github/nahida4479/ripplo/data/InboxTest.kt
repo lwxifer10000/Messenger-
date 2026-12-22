@@ -15,6 +15,48 @@ class InboxTest {
     private fun bytes(n: Int) = ByteArray(80) { n.toByte() }
     private fun text(n: Int) = assertTrue(inbox.addOpened(bytes(n), null, retain = true))
 
+    @Test fun lockedReceiverStoresBeforeCallbackAndRecoversAfterProcessDeath() {
+        val batch = (0 until 40).map { inbox.storeLeased(bytes(it))!! }
+        assertTrue(inbox.drain().isEmpty())
+        for (item in batch.take(20)) assertTrue(inbox.confirm(item.receipt!!))
+        val recovered = Inbox(file)
+        val pending = recovered.drain()
+        assertEquals(batch.drop(20).map { it.receipt },pending.map { it.receipt })
+        pending.forEachIndexed { index,item ->
+            assertArrayEquals(bytes(index+20),item.packet)
+            assertTrue(recovered.confirm(item.receipt!!))
+        }
+        assertTrue(Inbox(file).drain().isEmpty())
+    }
+
+    @Test fun pausedDeliveryReturnsOriginalRecordWithoutDuplicate() {
+        assertNull(inbox.storeLeased(ByteArray(0)))
+        val event = inbox.storeLeased(bytes(7))!!
+        assertTrue(inbox.requeue(event))
+        val row = inbox.drain().single()
+        assertEquals(event.receipt,row.receipt)
+        assertTrue(inbox.confirm(row.receipt!!))
+        assertFalse(inbox.confirm(row.receipt!!))
+        assertTrue(Inbox(file).drain().isEmpty())
+    }
+
+    @Test fun parallelBackgroundSubmissionsAreConfirmedWithoutDraining() {
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val tasks = (0 until 160).map { n ->
+                executor.submit<String> {
+                    val item = inbox.storeLeased(bytes(n))!!
+                    assertTrue(inbox.confirm(item.receipt!!))
+                    item.receipt
+                }
+            }
+            assertEquals(160,tasks.map { it.get() }.toSet().size)
+            assertTrue(Inbox(file).drain().isEmpty())
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
     @Test fun killedAfterDrainBeforeHistoryCommit() {
         text(1)
         val item = inbox.drain().single()

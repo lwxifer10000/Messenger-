@@ -21,11 +21,18 @@ class MeshService : Service() {
         }
         active = true
         val engine = MeshEngine.get(this)
-        Diag.i("service started engineRunning=${engine.isRunning()}")
-        if (!engine.isRunning() && !engine.resumeFromPrefs()) {
-            Diag.w("service stopped: engine could not resume (no saved identity or background off)")
-            stopSelf()
-            return START_NOT_STICKY
+        if (!engine.isRunning()) {
+            // Keystore access and transport startup can block after boot.
+            engine.rx.execute {
+                if (!active) return@execute
+                val resumed = try {
+                    engine.resumeFromPrefs()
+                } catch (e: Exception) {
+                    Diag.w("mesh resume failed " + e.javaClass.simpleName)
+                    false
+                }
+                if (!resumed && !engine.isRunning()) stopSelf(startId)
+            }
         }
         return START_STICKY
     }
@@ -41,12 +48,16 @@ class MeshService : Service() {
     override fun onDestroy() {
         Diag.w("service destroyed")
         active = false
+        val release = onInboxStopped
+        onInboxStopped = null
+        release?.invoke()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        internal var onInboxStopped: (() -> Unit)? = null
         @Volatile
         var active = false
             private set
@@ -55,7 +66,8 @@ class MeshService : Service() {
             if (active) return
             try {
                 ContextCompat.startForegroundService(ctx, Intent(ctx, MeshService::class.java))
-            } catch (ignored: RuntimeException) {
+            } catch (e: RuntimeException) {
+                Diag.w("mesh service launch refused " + e.javaClass.simpleName)
             }
         }
     }

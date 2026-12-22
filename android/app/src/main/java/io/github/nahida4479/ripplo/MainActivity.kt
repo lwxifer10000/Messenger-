@@ -19,20 +19,21 @@ import android.os.Looper
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.android.FlutterFragment
 import io.github.nahida4479.ripplo.calls.VoiceService
+import io.github.nahida4479.ripplo.mesh.MeshService
 import io.github.nahida4479.ripplo.data.LegacyCleanup
 import io.flutter.embedding.engine.FlutterEngine
 import io.github.nahida4479.ripplo.bridge.RipploMeshPlugin
 import java.lang.ref.WeakReference
 
-// Keep the existing isolate and media channels only when a PiP task is
-// destroyed during a live foreground call. Never cache the Activity.
+// Keep one authenticated isolate for a live call or the foreground inbox.
+// Never retain the Activity or start a competing database owner.
 class CallHostFragment : FlutterFragment() {
     override fun shouldDestroyEngineWithHost(): Boolean =
-        (activity as? MainActivity)?.keepingVoice != true && super.shouldDestroyEngineWithHost()
+        (activity as? MainActivity)?.keepingEngine != true && super.shouldDestroyEngineWithHost()
 }
 
 class MainActivity : FlutterFragmentActivity() {
-    internal var keepingVoice = false
+    internal var keepingEngine = false
         private set
     private var mesh = RipploMeshPlugin()
 
@@ -44,11 +45,12 @@ class MainActivity : FlutterFragmentActivity() {
     override fun provideFlutterEngine(context: Context): FlutterEngine? = retained?.engine
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        if (pipId != null && retained == null) {
-            val host = VoiceHost(flutterEngine, mesh)
-            if (VoiceService.retainHost { releaseLater(host) }) {
+        if (retained == null && !isChangingConfigurations) {
+            val host = EngineHost(flutterEngine, mesh)
+            val voice = pipId != null && VoiceService.retainHost { releaseLater(host) }
+            if (voice || holdInbox(host)) {
                 retained = host
-                keepingVoice = true
+                keepingEngine = true
             }
         }
         super.cleanUpFlutterEngine(flutterEngine)
@@ -141,14 +143,25 @@ class MainActivity : FlutterFragmentActivity() {
         pip?.invokeMethod("exit", id)
     }
 
-    private class VoiceHost(val engine: FlutterEngine, val mesh: RipploMeshPlugin)
+    private class EngineHost(val engine: FlutterEngine, val mesh: RipploMeshPlugin)
 
     companion object {
-        private var retained: VoiceHost? = null
-        private fun releaseLater(host: VoiceHost) {
+        private var retained: EngineHost? = null
+        private fun holdInbox(host: EngineHost): Boolean {
+            if (!host.mesh.keepsInbox()) return false
+            MeshService.onInboxStopped = {
+                if (retained === host) {
+                    retained = null
+                    host.engine.destroy()
+                }
+            }
+            return true
+        }
+
+        private fun releaseLater(host: EngineHost) {
             // Let the audioStop reply and final call signalling finish first.
             ui.postDelayed({
-                if (retained === host) {
+                if (retained === host && !holdInbox(host)) {
                     retained = null
                     host.engine.destroy()
                 }
@@ -200,6 +213,7 @@ class MainActivity : FlutterFragmentActivity() {
         val host = retained
         if (host != null && host.engine === flutterEngine) {
             retained = null
+            MeshService.onInboxStopped = null
             mesh = host.mesh
             VoiceService.returned()
             bindPip(flutterEngine)

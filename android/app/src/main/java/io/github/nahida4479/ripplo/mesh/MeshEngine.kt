@@ -31,6 +31,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     interface Listener {
         fun onPacket(packet: ByteArray, from: String)
         fun onNeighbor(node: String, up: Boolean, medium: String, kbps: Long)
+        fun onStored(item: Inbox.Item): Boolean = false
         fun onLora() {}
         fun onLoraReach(dest: String) {}
     }
@@ -169,8 +170,9 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     @Synchronized
     fun resumeFromPrefs(): Boolean {
-        if (!background() || nearbyOff) return false
+        if (running) return background()
         val saved = prefs.getString("sealedTag", null) ?: return false
+        if (!PersistentInboxPolicy.resume(background(), nearbyOff, saved)) return false
         val self = runCatching {
             Shared.open(Shared.metadataKey(ctx), android.util.Base64.decode(saved, android.util.Base64.NO_WRAP), "mesh/resume-v1")
         }.getOrNull() ?: return false
@@ -671,7 +673,15 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         if (p.payload.isNotEmpty() && p.payload[0].toInt() == 1) {
             if (!inbox.hasRoom()) return false
             val r = Opener.process(ctx, p.payload, ::visibleNow)
-            if (r != null) return inbox.addOpened(r.sealed, r.callId, r.retain)
+            if (r != null) {
+                val receiver = listener
+                if (!r.retain || receiver == null || !background()) {
+                    return inbox.addOpened(r.sealed, r.callId, r.retain)
+                }
+                val item = inbox.storeLeased(r.sealed) ?: return false
+                if (!receiver.onStored(item)) inbox.requeue(item)
+                return true
+            }
         }
         if (!inbox.add(p.encode(), from)) return false
         if (p.payload.isNotEmpty() && p.payload[0].toInt() == 1) Notifier.newMessage(ctx)
