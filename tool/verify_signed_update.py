@@ -16,7 +16,7 @@ from release_inventory import digest
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "org.meshchat.messenger"
-LIBS = {"libapp.so", "libflutter.so", "libsimplex.so", "libsignal_jni.so",
+LIBS = {"libapp.so", "libflutter.so", "libsimplex.so", "libtor.so", "libsignal_jni.so",
         "liblkjingle_peerconnection_so.so"}
 
 
@@ -89,6 +89,10 @@ def verify(previous, candidate):
         pinned = re.search(r'([a-f0-9]{64})  \$tmp/libsimplex\.so', script)[1]
         with z.open("lib/arm64-v8a/libsimplex.so") as f:
             require(digest(f) == pinned, "Unexpected SimpleX library")
+        tor = (ROOT / "tool/simplex/tor.sh").read_text()
+        tor_hash = re.search(r'([a-f0-9]{64})  \$tmp/libtor\.so', tor)[1]
+        with z.open("lib/arm64-v8a/libtor.so") as f:
+            require(digest(f) == tor_hash, "Unexpected Tor library")
     check_apk(candidate)
     print(f"{APP} {version}+{build} upgrades {old_build}")
     print(f"Signer SHA-256 {signer}")

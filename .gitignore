@@ -34,3 +34,4 @@ linux/
 docs/
 
 /android/app/src/main/jniLibs/*/libsimplex.so
+/android/app/tor-generated/

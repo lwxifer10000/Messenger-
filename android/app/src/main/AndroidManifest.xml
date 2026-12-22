@@ -98,6 +98,7 @@
 
         </activity>
 
+        <service android:name="org.torproject.jni.TorService" android:exported="false" />
         <service
             android:name="io.github.nahida4479.ripplo.calls.DirectMediaService"
             android:exported="false"
