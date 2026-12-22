@@ -335,7 +335,25 @@ class MobileFallback {
     _ => 'other',
   };
 
-  bool get enabled => _enabled;
+  bool get enabled =>
+      _enabled && !_core.profileIncomplete && !_core.state.settings.maximum;
+  bool get pausedByProfile => _enabled && _core.state.settings.maximum;
+  Future<void> _pauseForPrivacy() async {
+    _epoch++;
+    _timer?.cancel();
+    _inboxTimer?.cancel();
+    _inboxTimer = null;
+    _resetHealth();
+    await _stop();
+  }
+
+  void _resumeAfterPrivacy() {
+    if (!enabled || _closed) return;
+    _watch();
+    _resumeInbox();
+    _network();
+  }
+
   bool get supported => _open != null;
   Future<String> createInvite() => _createInvite();
   int get pendingInvites => _unusedInvites.length;
@@ -477,7 +495,12 @@ class MobileFallback {
   String _key(String id) => '$_setting/$id';
 
   Future<SimplexChat> _engine() async {
-    if (_open == null || _closed) throw StateError('unavailable');
+    if (_open == null ||
+        _closed ||
+        _core.profileIncomplete ||
+        _core.state.settings.maximum) {
+      throw StateError('unavailable');
+    }
     try {
       return _client ??= await (_opening ??= _open());
     } finally {
@@ -496,11 +519,13 @@ class MobileFallback {
     if (only != null && _core.contactOf(only) == null) {
       throw StateError('contact');
     }
-    if (_closed || _core.internet.radioOnly) throw StateError('radio');
+    if (_closed || _core.internet.radioOnly || _core.state.settings.maximum) {
+      throw StateError('radio');
+    }
     final engine = await _engine();
     if (engine.name == null) await engine.create('M${hex(random(8))}');
     await engine.accept(policy);
-    if (_closed) return;
+    if (_closed || _core.state.settings.maximum) throw StateError('disabled');
     await _saveSelection(only == null && !invitation, {?only});
     _enabled = true;
     await _loadInbox();

@@ -858,7 +858,11 @@ abstract class _Base {
       !truthy(c.request) &&
       (c.addedVia != 'incoming' || truthy(c['cardSent']));
 
-  bool canCall(Contact? c) => consented(c);
+  bool canCall(Contact? c) =>
+      !_suspendTraffic &&
+      !state.settings.maximum &&
+      consented(c) &&
+      c?.conflict != true;
 
   Neighbor? neighborOf(String id, String? node) {
     final ns = state.neighbors;
@@ -975,8 +979,17 @@ abstract class _Base {
     }
     if (chat == null) throw RipploError('no_chat');
     if (!chat.canPost(me.id) ||
-        chat.type == 'group' && chat.members?.isEmpty == true) {
+        chat.type == 'group' &&
+            (chat.members?.isEmpty != false ||
+                chat.members!.any((m) => m is! String))) {
       throw RipploError('read_only');
+    }
+    if (peer?.conflict == true ||
+        (chat.type == 'group' &&
+            chat.members!.whereType<String>().any(
+              (id) => contactOf(id)?.conflict == true,
+            ))) {
+      throw RipploError('conflict');
     }
     return chat.type == 'group'
         ? [for (final x in chat.members ?? const []) x as String]
@@ -1659,7 +1672,9 @@ abstract class _Base {
     String? via,
     void Function()? onAckTimeout,
   ]) {
-    if (state.settings.nearbyOff) return Future.value(txFail);
+    if (_suspendTraffic || state.settings.nearbyOff) {
+      return Future.value(txFail);
+    }
     if (state.settings.directMesh && pkt[1] == PacketType.data) {
       via = _privateHop(pkt);
       if (via == null || mesh is! RoutedMesh) return Future.value(txFail);
@@ -1955,6 +1970,7 @@ abstract class _Base {
     if (session.closed || !identical(session, _delivery)) {
       throw RipploError('no_session');
     }
+    if (c.conflict) throw RipploError('conflict');
     return mesh.signalSeal(hex(tagOf(c)), body);
   }
 
@@ -2097,7 +2113,124 @@ abstract class _Base {
     }
   }
 
+  bool _changingProfile = false;
+  bool _profileIncomplete = false;
+  bool get profileIncomplete => _profileIncomplete;
+  bool get _suspendTraffic => _changingProfile || _profileIncomplete;
+  bool get profileBusy =>
+      _changingProfile ||
+      state.call != null ||
+      groupCalls.busy ||
+      documents.busy ||
+      xftp._active.isNotEmpty ||
+      _delivery.sending.isNotEmpty ||
+      _delivery.checks.isNotEmpty;
+  bool recentRadioPeer(String id) {
+    final peer = contactOf(id);
+    return !state.settings.directMesh &&
+        !state.settings.nearbyOff &&
+        _hasRadio &&
+        peer != null &&
+        !peer.conflict &&
+        _recent(peer);
+  }
+
+  String? localMedium(String id) {
+    if (state.settings.nearbyOff) return null;
+    try {
+      return _localLink(id)?.medium;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> changeSecurityProfile(SecurityProfile profile) async {
+    final prefs = state.settings;
+    if (profileBusy || _delivery.closed) throw RipploError('privacyBusy');
+    if (profile == prefs.profile && !profileIncomplete) return;
+    _changingProfile = true;
+    final wasMaximum = prefs.maximum;
+    final recovering = profileIncomplete;
+    final previous = prefs['securityProfile'];
+    try {
+      // Do not reopen an online path before the less restrictive choice is durable.
+      if (wasMaximum && profile != SecurityProfile.maximum) {
+        await db.put('kv', 'settings', {
+          ...prefs,
+          'securityProfile': profile.name,
+          'hidden': true,
+        });
+      }
+      prefs['securityProfile'] = profile.name;
+      if (prefs.maximum) {
+        _visibilityTimer?.cancel();
+        prefs.hidden = true;
+        rtc._cancel();
+        // Persist the restriction even if native shutdown or discovery
+        // reconfiguration fails. Always attempt shutdown on a write failure.
+        try {
+          await db.put('kv', 'settings', {
+            ...prefs,
+            'privateAlerts': true,
+            'readReceipts': false,
+            'autoVideoPreview': false,
+          });
+        } finally {
+          await mobile._pauseForPrivacy();
+        }
+        await saveSettings({
+          'hidden': true,
+          'privateAlerts': true,
+          'readReceipts': false,
+          'autoVideoPreview': false,
+        });
+      } else if (!wasMaximum) {
+        try {
+          await saveSettings({});
+        } catch (_) {
+          prefs.put('securityProfile', previous);
+          rethrow;
+        }
+      }
+      if (wasMaximum || prefs.maximum || profileIncomplete) {
+        if (mesh is MeshBridge) await _startTransport();
+      }
+      _profileIncomplete = false;
+    } catch (_) {
+      if (prefs.maximum || wasMaximum) _profileIncomplete = true;
+      rethrow;
+    } finally {
+      _changingProfile = false;
+      if (!profileIncomplete && (wasMaximum || recovering) && !prefs.maximum) {
+        mobile._resumeAfterPrivacy();
+      }
+      state.touch();
+    }
+  }
+
   Future<void> saveSettings(Map<String, Object?> patch) async {
+    if (state.settings.maximum) {
+      for (final key in [
+        'hidden',
+        'privateAlerts',
+        'readReceipts',
+        'autoVideoPreview',
+        'autoUpdate',
+        'relayOnly',
+        'directMesh',
+      ]) {
+        if (patch.containsKey(key) &&
+            patch[key] !=
+                const {
+                  'hidden',
+                  'privateAlerts',
+                  'relayOnly',
+                  'directMesh',
+                }.contains(key)) {
+          throw RipploError('privacyBusy');
+        }
+      }
+    }
     if (patch['nearbyOff'] == true) patch = {...patch, 'hidden': true};
     if (patch['hidden'] == false && state.settings.nearbyOff) return;
     if (patch['relayOnly'] == true && !state.settings.relayOnly) {

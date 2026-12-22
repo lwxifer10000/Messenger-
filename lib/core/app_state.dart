@@ -270,25 +270,33 @@ extension type Integrity(ObsMap m) implements ObsMap {
   set checkedAt(int v) => m['checkedAt'] = v;
 }
 
+enum SecurityProfile { performance, balanced, maximum }
+
 extension type Settings(ObsMap m) implements ObsMap {
-  bool get autoUpdate => m['autoUpdate'] == true;
+  SecurityProfile get profile => switch (m['securityProfile']) {
+    null || 'balanced' => SecurityProfile.balanced,
+    'performance' => SecurityProfile.performance,
+    _ => SecurityProfile.maximum,
+  };
+  bool get maximum => profile == SecurityProfile.maximum;
+  bool get autoUpdate => !maximum && m['autoUpdate'] == true;
   set autoUpdate(bool v) => m['autoUpdate'] = v;
   bool get backgroundRelay => m['backgroundRelay'] == true;
   set backgroundRelay(bool v) => m['backgroundRelay'] = v;
-  bool get readReceipts => m['readReceipts'] == true;
-  bool get autoVideoPreview => m['autoVideoPreview'] == true;
-  bool get privateAlerts => m['privateAlerts'] != false;
+  bool get readReceipts => !maximum && m['readReceipts'] == true;
+  bool get autoVideoPreview => !maximum && m['autoVideoPreview'] == true;
+  bool get privateAlerts => maximum || m['privateAlerts'] != false;
   bool get lockNow => m['lockNow'] == true;
-  bool get relayOnly => m['relayOnly'] == true;
+  bool get relayOnly => maximum || m['relayOnly'] == true;
   bool get nearbyOff => m['nearbyOff'] == true;
-  bool get directMesh => m['directMesh'] == true;
+  bool get directMesh => maximum || m['directMesh'] == true;
   bool get askVideo => m['askVideo'] != false;
   bool get fullGallery => m['fullGallery'] == true;
   bool get appLock => m['appLock'] == true;
   set appLock(bool? v) => m.put('appLock', v);
   bool get dev => m['dev'] == true;
   set dev(bool? v) => m.put('dev', v);
-  bool get hidden => m['hidden'] == true;
+  bool get hidden => maximum || m['hidden'] == true;
   set hidden(bool? v) => m.put('hidden', v);
 }
 

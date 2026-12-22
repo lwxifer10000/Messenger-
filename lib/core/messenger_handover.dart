@@ -104,7 +104,7 @@ extension _Handover on _Base {
   }) async {
     final session = _delivery;
     final peer = contactOf(rid);
-    if (peer == null) return txFail;
+    if (peer == null || peer.conflict) return txFail;
     bool active() =>
         !m.unsent &&
         _currentRecipient(m, rid) &&
@@ -120,7 +120,12 @@ extension _Handover on _Base {
         : body;
     Uint8List? compact;
     Future<TxResult> byRadio() async {
-      if (!active() || !text || (!relay && automatic)) return txFail;
+      if (state.settings.maximum ||
+          !active() ||
+          !text ||
+          (!relay && automatic)) {
+        return txFail;
+      }
       if (automatic &&
           (!peer.cardAck || m.retryPaused || m['manualRetryOnly'] == true)) {
         return txFail;
@@ -178,6 +183,27 @@ extension _Handover on _Base {
           m['manualRetryOnly'] != true &&
           (m.undelivered?.contains(rid) ?? false);
       if (mobile.pending(m, rid) && !mobile.offline) return txFail;
+      final tried = <String>{};
+      // A paired Performance chat may use a known direct hop first. Keep
+      // the original id and never race an outstanding relay submission.
+      if (state.settings.profile == SecurityProfile.performance &&
+          valid() &&
+          !mobile.pending(m, rid) &&
+          !state.settings.nearbyOff) {
+        final n = _localLink(rid);
+        if (n != null) {
+          tried.add('${n.node}/${n.medium}');
+          final packet = await buildPacket(peer, body);
+          if (!valid()) return txFail;
+          final sent = await direct(packet, tm('localAck'), n.node);
+          if (sent.ok) {
+            m['deliveryRoute'] = const {'ble', 'l2cap'}.contains(n.medium)
+                ? 'bluetooth'
+                : 'localWifi';
+            return sent;
+          }
+        }
+      }
       if (valid() && mobile.available(rid)) {
         try {
           await mobile._post(rid, body, message: m, needed: valid);
@@ -187,7 +213,6 @@ extension _Handover on _Base {
         }
       }
       if (!valid() || internet.radioOnly) return txFail;
-      final tried = <String>{};
       for (var i = 0; i < 2 && valid(); i++) {
         final n = _localLink(rid);
         if (n == null || !tried.add('${n.node}/${n.medium}')) break;
