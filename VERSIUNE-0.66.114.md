@@ -13,3 +13,15 @@ Din **0.66.113** deschide **Setări → Sistem → Actualizări și informații 
 **Versiune de test.** Profilul alternativ folosește criptarea SimpleX. Apelurile directe pot dezvălui adresa IP inclusiv membrilor grupului care nu răspund. Android poate suspenda activitatea în fundal. Apelurile pe dispozitive fizice și conectivitatea Tor reală necesită validare. Nu folosi această versiune pentru conversații sensibile.
 
 [Configurarea și limitele profilului alternativ](https://github.com/lwxifer10000/Messenger-/blob/v0.66.114/docs/ULTRA_VAULT.md)
+
+## Verificări
+
+- [Compilare ARM64 și teste JVM](https://github.com/lwxifer10000/Messenger-/actions/runs/51140432618) și [regresii Flutter](https://github.com/lwxifer10000/Messenger-/actions/runs/51140433033).
+- Identificatorul org.meshchat.messenger și certificatul APK corespund versiunii 0.66.113. Cele două permisiuni de serviciu adăugate sunt pentru alertele opționale de fundal și pentru menținerea camerei la cerere. Nu acordă singure acces la cameră sau microfon.
+- Instalarea pe telefon și apelurile pe dispozitive fizice rămân de verificat. Păstrează aplicația instalată și nu șterge datele.
+
+## SHA-256 al APK-ului
+
+```text
+aae3d385be8f685ad013ed00c1328bf86ae17ac84447d5a9113ed5fc998c24bc  Messenger-v0.66.114-arm64-v8a.apk
+```
