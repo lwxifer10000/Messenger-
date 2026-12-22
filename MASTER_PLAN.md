@@ -63,4 +63,8 @@ Ramura ultra/group-internet continuă 1580f9f. Commitul 4f30d9d adaugă negocier
 
 ## Etapa rolurilor de grup
 
-Ramura ultra/group-roles extinde 0.66.110 cu decizii ordonate de administrator, cereri de la moderatori, restricții cu termen, verificări la recepție și moderare atribuită a textelor. [Raportul](docs/ULTRA_GROUP_ROLES.md) descrie limitele și pașii de test. Rămân de proiectat transferul autorității, actualizarea autentificată a componenței și recuperarea după restaurarea unei stări vechi.
+Ramura ultra/group-roles extinde 0.66.110 cu decizii ordonate de administrator, cereri de la moderatori, restricții cu termen, verificări la recepție și moderare atribuită a textelor. [Raportul](docs/ULTRA_GROUP_ROLES.md) descrie limitele și pașii de test. Rămân de proiectat transferul autorității și recuperarea după restaurarea unei stări vechi.
+
+## Etapa gestionării membrilor
+
+Adăugarea și eliminarea membrilor, interdicțiile și readmiterea folosesc același flux de decizii autentificate. [Raportul etapelor de grup](docs/ULTRA_GROUP_ROLES.md) descrie întârzierile de sincronizare, invitațiile fragmentate și limitările privind clienții vechi. Continuarea necesită transferul explicit al autorității cu recuperare după întrerupere, fără doi administratori activi, și probe pe dispozitive fizice.

@@ -13,6 +13,22 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'log_add',
+      'log_remove',
+      'log_ban',
+      'log_unban',
+      'log_staffInvite',
+      'staffInvite',
+      'memberBans',
+      'memberSync',
+      'memberExited',
+      'groupFullUltra',
+      'noEligibleUltra',
+      'memberPrivacy',
+      'confirm_add',
+      'confirm_remove',
+      'confirm_ban',
+      'confirm_unban',
       'role_member',
       'role_visitor',
       'modVisitor',

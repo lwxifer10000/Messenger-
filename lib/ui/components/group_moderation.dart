@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
-import '../../core/messenger_core.dart' show Core, maxText;
+import '../../core/messenger_core.dart' show Core, maxText, maxGroup;
 import '../../translations.dart';
 import '../shared_widgets.dart';
 import '../ui_request_state.dart' show toast;
@@ -36,6 +36,19 @@ Future<void> groupDialog(
   var minutes = 5;
   var value = msg?.text ?? '';
   var busy = false;
+  String? confirm;
+  String? selected;
+  final candidates = [
+    for (final id in core.state.contacts.keys)
+      if (action == 'invite' &&
+          g.members?.contains(id) == false &&
+          id != self &&
+          !g.banned(id))
+        if (core.contactOf(id) case final c?
+            when c.request == null && !c.conflict && c.card != null)
+          c,
+  ]..sort((a, b) => a.name.compareTo(b.name));
+
   String? error;
   await showDialog<void>(
     context: context,
@@ -53,7 +66,7 @@ Future<void> groupDialog(
               await core.moderate(
                 g.id,
                 op,
-                target,
+                selected ?? target,
                 value: v,
                 message: msg?.id.split('.').last,
               );
@@ -89,13 +102,78 @@ Future<void> groupDialog(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 RActionHeader(name, () => Navigator.pop(ctx), t('close')),
-                if (action == 'edit') ...[
+                if (confirm != null) ...[
+                  RSheetText(
+                    t('confirm_$confirm', {
+                      'name': selected == null
+                          ? name
+                          : core.contactOf(selected!)?.name ?? selected!,
+                    }),
+                  ),
+                  button(
+                    'log_$confirm',
+                    () => run(confirm!),
+                    danger: confirm == 'ban' || confirm == 'remove',
+                  ),
+                  RBtn(
+                    text: t('cancel'),
+                    kind: RBtnKind.ghost,
+                    onTap: busy
+                        ? null
+                        : () => update(() {
+                            confirm = null;
+                            selected = null;
+                          }),
+                  ),
+                ] else if (action == 'invite') ...[
+                  if ((g.members?.length ?? maxGroup) >= maxGroup - 1)
+                    RHint(t('groupFullUltra'))
+                  else if (candidates.isEmpty)
+                    RHint(t('noEligibleUltra'))
+                  else ...[
+                    RHint(t('memberPrivacy')),
+                    for (final c in candidates)
+                      RRow(
+                        onTap: () => update(() {
+                          selected = c.id;
+                          confirm = 'add';
+                        }),
+                        children: [
+                          Expanded(child: RLabel(c.name)),
+                          const Lucide(LucideIcons.plus),
+                        ],
+                      ),
+                  ],
+                ] else if (action == 'bans') ...[
+                  for (final id in g['bans'] as List)
+                    RRow(
+                      onTap: () => update(() {
+                        selected = id;
+                        confirm = 'unban';
+                      }),
+                      children: [
+                        Expanded(child: RLabel(core.contactOf(id)?.name ?? id)),
+                        RHint(t('log_unban')),
+                      ],
+                    ),
+                ] else if (action == 'edit') ...[
                   _EditField(initial: value, onChanged: (v) => value = v),
                   button('modEdit', () => run('edit', value.trim())),
                 ] else if (action == 'hide') ...[
                   RHint(t('modConfirm')),
                   button('modHide', () => run('hide'), danger: true),
                 ] else if (action == 'posting') ...[
+                  RRow(
+                    children: [
+                      Expanded(child: RLabel(t('staffInvite'))),
+                      RSwitch(
+                        value: g['staffInvite'] == true,
+                        label: t('staffInvite'),
+                        onChanged: (v) => run('staffInvite', v),
+                      ),
+                    ],
+                  ),
+                  RSection(t('modPosting')),
                   for (final mode in ['all', 'staff', 'admin'])
                     RRow(
                       onTap: () => run('posting', mode),
@@ -138,30 +216,44 @@ Future<void> groupDialog(
                     if (role != g.baseRole(target))
                       button('modRole', () => run('role', role)),
                   ],
-                  if (g.mutedUntil(target) >
-                      DateTime.now().millisecondsSinceEpoch) ...[
-                    RHint(
-                      '${t("modExpires")} ${restrictionTime(g.mutedUntil(target))}',
-                    ),
-                    if (admin) button('modLift', () => run('mute', 0)),
-                  ],
-                  RSection(t('modMute')),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final m in muteMinutes)
-                        RBtn(
-                          sm: true,
-                          text: t('mute_$m'),
-                          kind: minutes == m
-                              ? RBtnKind.primary
-                              : RBtnKind.ghost,
-                          onTap: () => update(() => minutes = m),
-                        ),
+                  if (g.canManage(self, target)) ...[
+                    if (g.mutedUntil(target) >
+                        DateTime.now().millisecondsSinceEpoch) ...[
+                      RHint(
+                        '${t("modExpires")} ${restrictionTime(g.mutedUntil(target))}',
+                      ),
+                      if (admin) button('modLift', () => run('mute', 0)),
                     ],
-                  ),
-                  button('modApply', () => run('mute', minutes)),
+                    RSection(t('modMute')),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final m in muteMinutes)
+                          RBtn(
+                            sm: true,
+                            text: t('mute_$m'),
+                            kind: minutes == m
+                                ? RBtnKind.primary
+                                : RBtnKind.ghost,
+                            onTap: () => update(() => minutes = m),
+                          ),
+                      ],
+                    ),
+                    button('modApply', () => run('mute', minutes)),
+                  ],
+                  if (g.canRemove(self, target))
+                    button(
+                      'log_remove',
+                      () => update(() => confirm = 'remove'),
+                      danger: true,
+                    ),
+                  if (admin)
+                    button(
+                      'log_ban',
+                      () => update(() => confirm = 'ban'),
+                      danger: true,
+                    ),
                 ],
                 if (!admin && action != 'log') RHint(t('modReview')),
                 if (error != null) RHint(error!),

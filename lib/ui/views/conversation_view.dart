@@ -2138,7 +2138,9 @@ class ChatViewState extends State<ChatView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          RLabel(t('modVisitor')),
+                          RLabel(
+                            t(chat!.excluded ? 'memberExited' : 'modVisitor'),
+                          ),
                           RHint(t('modRead')),
                           if (chat!.mutedUntil(st.profile?.ripploId) >
                               DateTime.now().millisecondsSinceEpoch)

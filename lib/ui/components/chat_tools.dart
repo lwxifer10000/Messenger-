@@ -432,6 +432,36 @@ class GroupOptions extends StatelessWidget {
         if (group['description'] case final String about when about.isNotEmpty)
           RSheetText(about),
         if (group['announcements'] == true) RSheetText(t('ownerPosts')),
+        if (core != null && group.canInvite(selfId))
+          REntry(
+            LucideIcons.plus,
+            t('log_add'),
+            opens: true,
+            onTap: () => groupDialog(
+              context,
+              core!,
+              group,
+              selfId!,
+              t('log_add'),
+              action: 'invite',
+            ),
+          ),
+        if (core != null &&
+            selfId == owner &&
+            (group['bans'] as List? ?? []).isNotEmpty)
+          REntry(
+            LucideIcons.users,
+            t('memberBans'),
+            opens: true,
+            onTap: () => groupDialog(
+              context,
+              core!,
+              group,
+              selfId!,
+              t('memberBans'),
+              action: 'bans',
+            ),
+          ),
         if (core != null && selfId == owner)
           REntry(
             LucideIcons.users,
@@ -461,6 +491,16 @@ class GroupOptions extends StatelessWidget {
               action: 'log',
             ),
           ),
+        if (selfId == owner &&
+            (group['pendingMod'] as List? ?? const []).isNotEmpty)
+          RSheetText(
+            t('memberSync', {
+              'count': {
+                for (final item in group['pendingMod'] as List)
+                  ...item['to'] as List,
+              }.length,
+            }),
+          ),
         if (group['modRefused'] == true) RSheetText(t('modFailed')),
         if (group['requestMod'] != null) RSheetText(t('modRequested')),
         ChatActions(group, onToggle, search: onSearch, shared: onShared),
@@ -474,83 +514,88 @@ class GroupOptions extends StatelessWidget {
           value: group['alerts'] as String? ?? 'all',
           onChanged: onAlerts,
         ),
-        RSection(t('members', {'n': members.length + 1})),
-        RCard(
-          marginBottom: 0,
-          children: [
-            if (!readOnly)
-              REntry(
-                LucideIcons.users,
-                t('mentionAll'),
-                onTap: () => mention('all'),
-              ),
-            for (final id in [state.profile?.ripploId, ...members])
-              if (id != null)
-                Builder(
-                  builder: (context) {
-                    final self = id == state.profile?.ripploId;
-                    final name = self
-                        ? state.profile!.name
-                        : groupMemberName(state, group, id);
-                    final target = state.contact(id)?.name.trim() ?? '';
-                    final canMention = !self && !readOnly && target.isNotEmpty;
-                    return RRow(
-                      onTap: canMention ? () => mention(target) : null,
-                      children: [
-                        Avatar(
-                          name: name,
-                          photo: self
-                              ? state.profile?.avatar
-                              : state.contact(id)?.avatar,
-                          size: 34,
-                        ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              RListName(
-                                name,
-                                color:
-                                    rankColor(
-                                      group.role(id),
-                                      context.rc.light,
-                                    ) ??
-                                    (group.revision == 0 ? colors[id] : null),
-                              ),
-                              if (owner != null)
-                                RHint(
-                                  owner == id
-                                      ? t('creator')
-                                      : t('role_${group.role(id)}'),
+        if (group.excluded)
+          RSheetText(t('memberExited'))
+        else ...[
+          RSection(t('members', {'n': members.length + 1})),
+          RCard(
+            marginBottom: 0,
+            children: [
+              if (!readOnly)
+                REntry(
+                  LucideIcons.users,
+                  t('mentionAll'),
+                  onTap: () => mention('all'),
+                ),
+              for (final id in [state.profile?.ripploId, ...members])
+                if (id != null)
+                  Builder(
+                    builder: (context) {
+                      final self = id == state.profile?.ripploId;
+                      final name = self
+                          ? state.profile!.name
+                          : groupMemberName(state, group, id);
+                      final target = state.contact(id)?.name.trim() ?? '';
+                      final canMention =
+                          !self && !readOnly && target.isNotEmpty;
+                      return RRow(
+                        onTap: canMention ? () => mention(target) : null,
+                        children: [
+                          Avatar(
+                            name: name,
+                            photo: self
+                                ? state.profile?.avatar
+                                : state.contact(id)?.avatar,
+                            size: 34,
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                RListName(
+                                  name,
+                                  color:
+                                      rankColor(
+                                        group.role(id),
+                                        context.rc.light,
+                                      ) ??
+                                      (group.revision == 0 ? colors[id] : null),
                                 ),
-                              if (group.mutedUntil(id) >
-                                  DateTime.now().millisecondsSinceEpoch)
-                                RHint(restrictionTime(group.mutedUntil(id))),
-                            ],
-                          ),
-                        ),
-                        if (core != null && group.canManage(selfId, id))
-                          RIconBtn(
-                            label: t('modManage'),
-                            icon: groupMenuIcon,
-                            onTap: () =>
-                                groupDialog(context, core!, group, id, name),
-                          ),
-                        if (canMention)
-                          Text(
-                            '@',
-                            style: rs(
-                              context,
-                              RipploText.body,
-                              context.rc.text2,
+                                if (owner != null)
+                                  RHint(
+                                    owner == id
+                                        ? t('creator')
+                                        : t('role_${group.role(id)}'),
+                                  ),
+                                if (group.mutedUntil(id) >
+                                    DateTime.now().millisecondsSinceEpoch)
+                                  RHint(restrictionTime(group.mutedUntil(id))),
+                              ],
                             ),
                           ),
-                      ],
-                    );
-                  },
-                ),
-          ],
-        ),
+                          if (core != null && group.canRemove(selfId, id))
+                            RIconBtn(
+                              label: t('modManage'),
+                              icon: groupMenuIcon,
+                              onTap: () =>
+                                  groupDialog(context, core!, group, id, name),
+                            ),
+                          if (canMention)
+                            Text(
+                              '@',
+                              style: rs(
+                                context,
+                                RipploText.body,
+                                context.rc.text2,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+            ],
+          ),
+        ],
       ],
     );
   }

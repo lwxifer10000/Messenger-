@@ -5,6 +5,28 @@ import 'package:flutter/foundation.dart';
 import 'data/theme_language_prefs.dart';
 
 const Map<String, String> _en = {
+  'log_add': 'Add member',
+  'log_remove': 'Remove member',
+  'log_ban': 'Ban member',
+  'log_unban': 'Lift ban',
+  'log_staffInvite': 'Moderator invitations changed',
+  'staffInvite': 'Allow moderators to add members',
+  'memberSync':
+      'Members yet to confirm changes: {count}. Offline devices still use their last member list.',
+  'memberBans': 'Banned members',
+  'memberExited': 'You are no longer in this group',
+  'groupFullUltra': 'The group already has 20 members.',
+  'noEligibleUltra': 'No eligible contacts available.',
+  'memberPrivacy':
+      'Only add trusted contacts known to the administrator. All members need the new version.',
+  'confirm_add':
+      'Add {name} and share the member list and contact cards? Earlier messages stay private.',
+  'confirm_remove':
+      'Remove {name}? Each device stops sending after it receives the decision. Earlier copies remain.',
+  'confirm_ban':
+      'Remove {name} and prevent readmission until you lift the ban? Offline devices need to reconnect.',
+  'confirm_unban':
+      'Lift the ban for {name}? Readmission requires a separate invitation.',
   'gcAdmission':
       'Allow {name} to join? They will hear audio and see shared video. Direct internet connections may reveal your IP.',
   'gcAllow': 'Allow participant',
@@ -1301,6 +1323,28 @@ const Map<String, String> _en = {
   'githubProfile': 'GitHub profile',
 };
 const Map<String, String> _ro = {
+  'log_add': 'Adaugă membru',
+  'log_remove': 'Elimină membrul',
+  'log_ban': 'Interzice accesul',
+  'log_unban': 'Ridică interdicția',
+  'log_staffInvite': 'Invitațiile moderatorilor au fost modificate',
+  'staffInvite': 'Moderatorii pot adăuga membri',
+  'memberSync':
+      'Membri care nu au confirmat modificările: {count}. Telefoanele offline folosesc ultima listă primită.',
+  'memberBans': 'Membri cu interdicție',
+  'memberExited': 'Nu mai faci parte din acest grup',
+  'groupFullUltra': 'Grupul are deja 20 de membri.',
+  'noEligibleUltra': 'Nu există contacte eligibile.',
+  'memberPrivacy':
+      'Adaugă doar contacte de încredere cunoscute de administrator. Toți membrii au nevoie de noua versiune.',
+  'confirm_add':
+      'Adaugi persoana {name} și distribui lista membrilor și cărțile de contact? Mesajele anterioare rămân private.',
+  'confirm_remove':
+      'Elimini persoana {name}? Fiecare telefon oprește trimiterea când primește decizia. Copiile anterioare rămân.',
+  'confirm_ban':
+      'Elimini persoana {name} și blochezi readmiterea până la ridicarea interdicției? Telefoanele offline trebuie să se reconecteze.',
+  'confirm_unban':
+      'Ridici interdicția pentru {name}? Readmiterea necesită o invitație separată.',
   'gcAdmission':
       'Permiți intrarea lui {name}? Va auzi sunetul și va vedea imaginile partajate. Conexiunile directe prin internet pot dezvălui adresa ta IP.',
   'gcAllow': 'Permite intrarea',
