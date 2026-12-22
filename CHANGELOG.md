@@ -1,5 +1,13 @@
 # Istoric Messenger
 
+## 0.66.113 · Android ARM64 · 6713
+
+- **Tor nativ pe Android ARM64**, fără aplicație Tor separată. Din scutul conversației sau din Setări → Confidențialitate, selectează Maximum Privacy, activează SimpleX prin Tor și aplică profilul tuturor conversațiilor. SimpleX necesită activare separată și o rută asociată.
+- **Rutare experimentală.** Messenger verifică circuitul și configurația proxy înainte de pornirea SimpleX. Când Tor nu este disponibil, mesajele fără rută permisă rămân în coadă. La reconectare, expedierea lor poate fi reluată automat.
+- Maximum Privacy păstrează implicit mesageria locală. Rutele locale directe rămân permise. Apelurile, transferurile XFTP noi și actualizările automate rămân suspendate. Verificarea manuală a actualizărilor nu trece prin Tor.
+
+Versiune de test. Tor nu garantează anonimatul. Circuitul Tor și schimbarea rețelei pe dispozitive fizice necesită validare. Nu folosi această versiune pentru conversații sensibile.
+
 ## 0.66.112 · Android ARM64 · 6712
 
 - **Security Status Monitor Premium.** Atinge scutul din antetul conversației pentru a vedea verificarea identității, sesiunea Signal, starea Triple Ratchet și dovada folosirii unei prechei postcuantice de unică folosință. În grup sunt evaluate doar sesiunile acestui telefon cu fiecare membru.
