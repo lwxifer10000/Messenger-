@@ -563,12 +563,13 @@ class RipploMeshPlugin :
     fun hasLiveVoice() = voiceActive && live === this
 
     fun stopPipVideo() {
+        videoCamera?.pauseGroup()
         visiblePip = false
         directHost?.pauseCamera()
     }
 
     fun onHostPause(inPip: Boolean) {
-        videoCamera?.pauseGroup()
+        if (!inPip) videoCamera?.pauseGroup()
         proximity?.stop()
         visiblePip = inPip
         foreground = false

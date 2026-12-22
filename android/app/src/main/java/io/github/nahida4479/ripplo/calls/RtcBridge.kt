@@ -90,10 +90,15 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
                         pipe == null && call.argument<String>("offer") == null)
                 }
                 // A local relay check must never replace a call or file session.
-                sessions.values.firstOrNull { it.probe == probe && (it.pipe == null) == (pipe == null) }?.close()
+                val group = call.argument<Boolean>("group") == true
+                if (group) {
+                    require(!probe && pipe == null && sessions.values.count { it.group } < 3)
+                } else {
+                    sessions.values.firstOrNull { !it.group && it.probe == probe && (it.pipe == null) == (pipe == null) }?.close()
+                }
                 val engine = factory()
                 val config = DirectIce.configuration(policy)
-                val next = Session(token, policy, pipe, probe)
+                val next = Session(token, policy, pipe, probe, group)
                 sessions[token] = next
                 next.start(engine, config, call.argument("offer"))
                 reply.success(true)
@@ -123,11 +128,13 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     // WebRTC callbacks can arrive on the signaling thread. Serialize lifecycle
     // and channel access on the UI looper and ignore obsolete callbacks.
-    private inner class Session(val token: String, val policy: IcePolicy, val pipe: FilePipe?, val probe: Boolean) :
+    private inner class Session(val token: String, val policy: IcePolicy, val pipe: FilePipe?, val probe: Boolean, val group: Boolean) :
         PeerConnection.Observer, DataChannel.Observer {
         private var pc: PeerConnection? = null
         private var dc: DataChannel? = null
         private val video = RtcVideoSlot()
+        // The group envelope includes a per-request recording token.
+        private val frameLimit = if (group) 61000 else 60030
         private var described = false
         private val localIce = LocalIce()
         private var localSet = false
@@ -237,7 +244,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
         fun submit(data: ByteArray, reply: MethodChannel.Result) {
             val channel = dc ?: return reply.success(false)
-            if (pipe != null || !opened || data.size !in 1..60030) return reply.success(false)
+            if (pipe != null || !opened || data.size !in 1..frameLimit) return reply.success(false)
             if (data[0].toInt() == 4) {
                 if (data.size == 31) video.cancel()
                 if (video.waiting) return reply.success(false)
@@ -260,7 +267,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
 
         private fun send(data: ByteArray): Boolean {
             val channel = dc ?: return false
-            if (pipe != null || !opened || data.size !in 1..60030) return false
+            if (pipe != null || !opened || data.size !in 1..frameLimit) return false
             val limit = if (data[0].toInt() == 4) RtcVideoSlot.LIMIT else 131072L
             // Include this frame in the budget. Audio keeps its own headroom.
             if (channel.bufferedAmount() + data.size > limit) return false
@@ -286,7 +293,7 @@ class RtcBridge : FlutterPlugin, MethodChannel.MethodCallHandler {
             }
         }
         override fun onMessage(buffer: DataChannel.Buffer) {
-            val max = if (pipe == null) 60030 else FilePipe.MAX_FRAME
+            val max = if (pipe == null) frameLimit else FilePipe.MAX_FRAME
             if (!buffer.binary || buffer.data.remaining() !in 1..max) return
             val data = ByteArray(buffer.data.remaining())
             buffer.data.get(data)

@@ -3,12 +3,26 @@ part of 'messenger_core.dart';
 const _groupTag = 7;
 
 class _Room {
-  _Room(this.group, this.id, this.members, this.video, this.self)
+  _Room(this.group, this.id, this.members, this.video, this.self, this.online)
     : peers = members.where((id) => id != self).toSet();
   final String group, id, self;
   final List<String> members;
   final Set<String> peers;
-  final bool video;
+  final bool video, online;
+  final links = <String, _GroupLink>{};
+  final configs = <String, RtcOptions?>{};
+  int? addedAt;
+  bool ready(String p) =>
+      received.containsKey(p) && (!online || links[p]?.open == true);
+  bool get complete => peers.every(ready);
+  void drop(String p) {
+    links.remove(p)?.close();
+    peers.remove(p);
+    frames.remove(p);
+    received.remove(p);
+    sent.remove(p);
+  }
+
   final identities = <String, String?>{};
   bool announced = false;
   final sent = <String, Uint8List>{};
@@ -21,6 +35,9 @@ class _Room {
   final pending = <int>{};
   Timer? timer, deadline, cameraTimer;
   CallAudio? audio;
+  String? candidate, proposal, extensionId;
+  final approvals = <String>{};
+  Timer? proposalTimer;
   String? request;
   RecordingWriter? writer;
   bool joined = false,
@@ -33,7 +50,7 @@ class _Room {
   int serial = 0, keep = 7;
   int? started;
   bool get host => members.first == self;
-  bool get live => joined && peers.every(received.containsKey);
+  bool get live => joined && (started != null || complete);
 }
 
 class GroupCalls extends ChangeNotifier {
@@ -43,9 +60,24 @@ class GroupCalls extends ChangeNotifier {
   final _camera = GroupCamera();
   _Room? _room;
   String get initiator => _room!.members.first;
-  bool get canRequest =>
+  String? get sessionId => _room?.id;
+  bool get online => _room?.online == true;
+  bool get recovering => live && !_room!.complete;
+  String? get candidate => _room?.candidate;
+  bool get approvedAddition => _room?.approvals.contains(_room?.self) == true;
+  bool get canAdd =>
+      candidate == null &&
       host &&
       live &&
+      !recovering &&
+      !requested &&
+      _room!.members.length == 3 &&
+      _room!.peers.length == 2;
+  bool get canRequest =>
+      candidate == null &&
+      host &&
+      live &&
+      !recovering &&
       !requested &&
       archive != null &&
       _room!.peers.length == _room!.members.length - 1;
@@ -64,9 +96,8 @@ class GroupCalls extends ChangeNotifier {
   String? get group => _room?.group;
   List<String> get participants =>
       _room == null ? [] : [_room!.self, ..._room!.peers];
-  bool connected(String peer) => peer == _room?.self
-      ? _room!.joined
-      : _room?.received.containsKey(peer) == true;
+  bool connected(String peer) =>
+      peer == _room?.self ? _room!.joined : _room?.ready(peer) == true;
   Uint8List? image(String id) => _room?.frames[id];
   CallArchive? archive;
   Timer? _expiry;
@@ -97,25 +128,36 @@ class GroupCalls extends ChangeNotifier {
     }
   }
 
-  bool eligible(String group, String peer) {
+  bool eligible(
+    String group,
+    String peer, {
+    bool online = false,
+    bool ongoing = false,
+  }) {
     final chat = _core.chatOf(group), c = _core.contactOf(peer);
     return !_core._delivery.closed &&
         !_core.internet.radioOnly &&
-        !_core.state.settings.relayOnly &&
-        !_core.state.settings.nearbyOff &&
         chat?.type == 'group' &&
         chat?.members?.contains(peer) == true &&
         chat?['announcements'] != true &&
         _core.canCall(c) &&
         !c!.conflict &&
-        isCallWifi(_core.neighborOf(peer, null)?.medium);
+        (online
+            ? _core.rtc.allowed(peer) &&
+                  _core.mobile.paired(peer) &&
+                  (ongoing || _core.rtc.available(peer))
+            : !_core.state.settings.relayOnly &&
+                  !_core.state.settings.nearbyOff &&
+                  isCallWifi(_core.neighborOf(peer, null)?.medium));
   }
 
   bool _valid(_Room r) =>
       identical(r, _room) &&
       r.peers.every(
         (p) =>
-            eligible(r.group, p) && _core.contactOf(p)?.ik == r.identities[p],
+            eligible(r.group, p, online: r.online, ongoing: true) &&
+            (!r.online || identical(_core.rtc.options(p), r.configs[p])) &&
+            _core.contactOf(p)?.ik == r.identities[p],
       );
   void _report(String code) {
     problem = code;
@@ -128,22 +170,34 @@ class GroupCalls extends ChangeNotifier {
     String action, [
     Map<String, Object?> data = const {},
   ]) async {
-    if (!eligible(r.group, peer) ||
+    if (!eligible(r.group, peer, online: r.online) ||
         _core.contactOf(peer)?.ik != r.identities[peer]) {
       return;
     }
     final c = _core.contactOf(peer)!;
     try {
       final body = {
-        't': 'gc1',
+        't': r.online ? 'gcNet1' : 'gc1',
         'a': action,
         'g': r.group,
         'id': r.id,
         'ts': now(),
-        'members': r.members,
+        'members': [...r.members],
         'video': r.video,
         ...data,
       };
+      if (r.online) {
+        await _core.mobile._post(
+          peer,
+          body,
+          needed: () =>
+              identical(_core.contactOf(peer), c) &&
+              identical(_core.rtc.options(peer), r.configs[peer]) &&
+              (const {'leave', 'no', 'stop', 'remove'}.contains(action) ||
+                  (_valid(r) && r.peers.contains(peer))),
+        );
+        return;
+      }
       final sealed = await _core._sealFor(c, utf8(jsonEncode(body)));
       if (!identical(_core.contactOf(peer), c) ||
           !eligible(r.group, peer) ||
@@ -179,22 +233,54 @@ class GroupCalls extends ChangeNotifier {
   void _open(_Room r) {
     problem = null;
     for (final peer in r.peers) {
+      r.configs[peer] = _core.rtc.options(peer);
       r.identities[peer] = _core.contactOf(peer)?.ik;
     }
     _room = r;
     r.timer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (!identical(_room, r)) return;
+      if (r.addedAt != null && r.ready(r.members.last)) r.addedAt = null;
+      if (r.addedAt != null &&
+          r.host &&
+          r.peers.contains(r.members.last) &&
+          r.clock.elapsedMilliseconds - r.addedAt! > 40000) {
+        removeParticipant(r.members.last);
+      }
       if (!_valid(r) ||
           (!r.live && r.clock.elapsed.inSeconds >= 40) ||
           (r.live &&
               r.peers.any(
-                (p) => r.clock.elapsedMilliseconds - (r.last[p] ?? 0) > 12000,
+                (p) =>
+                    (r.addedAt == null ||
+                        p != r.members.last ||
+                        r.clock.elapsedMilliseconds - r.addedAt! > 45000) &&
+                    r.clock.elapsedMilliseconds - (r.last[p] ?? 0) >
+                        (r.online ? 65000 : 12000),
               ))) {
         leave();
         _report('gcDisconnected');
         return;
       }
       if (!r.joined) return;
+      if (r.online) {
+        for (final peer in r.peers.toList()) {
+          if (r.received.containsKey(peer)) _checkLink(r, peer);
+        }
+      }
+      if (r.addedAt != null &&
+          r.host &&
+          r.peers.contains(r.members.last) &&
+          !r.ready(r.members.last)) {
+        fire(_send(r, r.members.last, 'invite'));
+        for (final p in r.peers.where((p) => p != r.members.last)) {
+          fire(_send(r, p, 'expand', {'proposal': r.extensionId}));
+        }
+      }
+      if (r.live && r.members.length == 4 && !r.complete) {
+        for (final peer in r.peers.where((p) => !r.received.containsKey(p))) {
+          _joinKey(r, peer, retry: true);
+        }
+      }
       if (r.live) {
         if (r.host && r.announced) {
           // Heartbeats confirm the current recording epoch if a control was lost.
@@ -214,18 +300,23 @@ class GroupCalls extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> start(String group, List<String> others, bool video) async {
+  Future<void> start(
+    String group,
+    List<String> others,
+    bool video, {
+    bool online = false,
+  }) async {
     if (busy ||
         _core.state.call != null ||
         !_core.audio.supported() ||
         others.length < 2 ||
         others.length > 3 ||
         others.toSet().length != others.length ||
-        !others.every((p) => eligible(group, p))) {
+        !others.every((p) => eligible(group, p, online: online))) {
       throw RipploError('gcUnavailable');
     }
     final me = _core.me.id;
-    final r = _Room(group, hex(random(8)), [me, ...others], video, me);
+    final r = _Room(group, hex(random(8)), [me, ...others], video, me, online);
     _open(r);
     await accept();
   }
@@ -285,7 +376,7 @@ class GroupCalls extends ChangeNotifier {
     notifyListeners();
   }
 
-  void signal(String from, Map m) {
+  void signal(String from, Map m, {bool online = false}) {
     final group = m['g'], id = m['id'], members = m['members'], ts = m['ts'];
     var action = m['a'];
     final self = _core.me.id;
@@ -301,7 +392,7 @@ class GroupCalls extends ChangeNotifier {
         !members.contains(self) ||
         !members.contains(from) ||
         !members.every((v) => v is String) ||
-        !eligible(group, from)) {
+        !eligible(group, from, online: online, ongoing: _room != null)) {
       return;
     }
     final r = _room;
@@ -312,10 +403,45 @@ class GroupCalls extends ChangeNotifier {
           busy ||
           _core.state.call != null ||
           !_core.audio.supported() ||
-          !members.every((p) => p == self || eligible(group, p as String))) {
+          !members.every(
+            (p) => p == self || eligible(group, p as String, online: online),
+          )) {
         return;
       }
-      _open(_Room(group, id, members.cast<String>(), m['video'] == true, self));
+      _open(
+        _Room(
+          group,
+          id,
+          List<String>.from(members),
+          m['video'] == true,
+          self,
+          online,
+        ),
+      );
+      return;
+    }
+    if (r.online != online) return;
+    if (action == 'expand' &&
+        r.id == id &&
+        group == r.group &&
+        from == r.members.first &&
+        r.members.length == 3 &&
+        members.length == 4 &&
+        listEquals(members.take(3).toList(), r.members) &&
+        r.joined &&
+        r.peers.length == 2 &&
+        (m['video'] == true) == r.video) {
+      final extra = members.last as String;
+      if (!approvedAddition ||
+          extra != candidate ||
+          r.proposal != m['proposal']) {
+        return;
+      }
+      if (!eligible(r.group, extra, online: online)) {
+        leave();
+        return;
+      }
+      _append(r, extra);
       return;
     }
     if (id != r.id ||
@@ -323,6 +449,10 @@ class GroupCalls extends ChangeNotifier {
         !r.peers.contains(from) ||
         !listEquals(members, r.members) ||
         r.video != (m['video'] == true)) {
+      return;
+    }
+    if (action == 'propose' || action == 'admit' || action == 'refuse') {
+      _admission(r, from, m);
       return;
     }
     if (action == 'remove' && from == r.members.first && m['peer'] is String) {
@@ -337,10 +467,8 @@ class GroupCalls extends ChangeNotifier {
     }
     if (action == 'leave') {
       stopRecording();
-      r.peers.remove(from);
-      r.frames.remove(from);
-      r.received.remove(from);
-      r.sent.remove(from);
+      _clearProposal(r);
+      r.drop(from);
       if (!r.joined || r.peers.isEmpty) {
         leave();
       } else {
@@ -349,6 +477,10 @@ class GroupCalls extends ChangeNotifier {
       return;
     }
     if (!r.joined || !_valid(r)) return;
+    if (online && action == 'ice') {
+      _ice(r, from, m);
+      return;
+    }
     if (action == 'join') {
       if (r.received.containsKey(from)) {
         if (m['retry'] == true) _joinKey(r, from);
@@ -362,6 +494,7 @@ class GroupCalls extends ChangeNotifier {
         return;
       }
       _joinKey(r, from);
+      if (online) _checkLink(r, from);
       _changed(r);
       return;
     }
@@ -376,6 +509,8 @@ class GroupCalls extends ChangeNotifier {
       r.finished.add(token);
       if (r.request == token) stopRecording();
     } else if (action == 'ask' &&
+        candidate == null &&
+        r.complete &&
         from == r.members.first &&
         r.request == null &&
         r.peers.length == r.members.length - 1 &&
@@ -411,6 +546,7 @@ class GroupCalls extends ChangeNotifier {
     if (r == null ||
         !r.live ||
         !r.host ||
+        !r.complete ||
         requested ||
         archive == null ||
         !CallArchive.days.contains(days) ||
@@ -504,7 +640,7 @@ class GroupCalls extends ChangeNotifier {
     _save(r, r.self, kind, data);
     fire(
       Future.wait([
-        for (final p in r.peers) _frame(r, p, id, seq, plain),
+        for (final p in r.peers.where(r.ready)) _frame(r, p, id, seq, plain),
       ]).whenComplete(() => r.pending.remove(kind)),
     );
   }
@@ -525,6 +661,20 @@ class GroupCalls extends ChangeNotifier {
         data,
       );
       if (!_valid(r) || !r.peers.contains(peer)) return;
+      if (r.online) {
+        final link = r.links[peer];
+        if (link != null && link.open) {
+          await link.rtc!
+              .send(
+                concat([
+                  Uint8List.fromList([_groupTag]),
+                  bytes,
+                ]),
+              )
+              .timeout(const Duration(seconds: 2));
+        }
+        return;
+      }
       await _core.mesh
           .sendApp(
             _core.neighborOf(peer, null)!.node,
@@ -539,18 +689,27 @@ class GroupCalls extends ChangeNotifier {
     }
   }
 
-  Future<void> media(String from, Uint8List bytes) async {
+  Future<void> media(
+    String from,
+    Uint8List bytes, {
+    bool online = false,
+  }) async {
     final r = _room;
     if (r == null ||
         !r.live ||
         !_valid(r) ||
+        r.online != online ||
+        bytes.isEmpty ||
+        bytes.first != _groupTag ||
         bytes.length < 47 ||
         bytes.length > 61000) {
       return;
     }
-    final peer = r.peers
-        .where((p) => _core.neighborOf(p, null)?.node == from)
-        .firstOrNull;
+    final peer = online
+        ? (r.peers.contains(from) ? from : null)
+        : r.peers
+              .where((p) => _core.neighborOf(p, null)?.node == from)
+              .firstOrNull;
     if (peer == null) return;
     try {
       final frame = await openFrame(
@@ -609,15 +768,40 @@ class GroupCalls extends ChangeNotifier {
     }
   }
 
+  void addParticipant(String id) {
+    final r = _room;
+    if (r == null ||
+        !canAdd ||
+        r.members.contains(id) ||
+        !eligible(r.group, id, online: r.online) ||
+        !_valid(r)) {
+      return;
+    }
+    _propose(r, id, hex(random(16)));
+    _all(r, 'propose', {'peer': id, 'proposal': r.proposal});
+  }
+
+  void answerAddition(bool yes) {
+    final r = _room;
+    if (r == null || r.proposal == null) return;
+    final data = {'peer': r.candidate, 'proposal': r.proposal};
+    if (!yes) {
+      _all(r, 'refuse', data);
+      _clearProposal(r);
+    } else if (!r.host && !approvedAddition) {
+      r.approvals.add(r.self);
+      fire(_send(r, r.members.first, 'admit', data));
+    }
+    notifyListeners();
+  }
+
   void removeParticipant(String id) {
     final r = _room;
     if (r == null || !r.host || !r.peers.contains(id)) return;
     stopRecording();
     _all(r, 'remove', {'peer': id});
-    r.peers.remove(id);
-    r.frames.remove(id);
-    r.received.remove(id);
-    r.sent.remove(id);
+    _clearProposal(r);
+    r.drop(id);
     if (r.peers.isEmpty) {
       leave();
     } else {
@@ -692,6 +876,7 @@ class GroupCalls extends ChangeNotifier {
     stopRecording();
     _old.add(r.id);
     if (_old.length > 128) _old.remove(_old.first);
+    _clearProposal(r);
     r.timer?.cancel();
     r.cameraTimer?.cancel();
     r.deadline?.cancel();
@@ -702,6 +887,9 @@ class GroupCalls extends ChangeNotifier {
       fire(r.player.close());
     }
     r.audio?.stop();
+    for (final link in r.links.values) {
+      link.close();
+    }
     r.sent.clear();
     r.received.clear();
     r.frames.clear();

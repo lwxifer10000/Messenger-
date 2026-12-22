@@ -128,6 +128,10 @@ class AndroidRtcLink implements RtcLink {
   final _token = hex(random(16));
   final _description = Completer<String>();
   bool _closed = false;
+  bool _group = false;
+  AndroidRtcLink.group() : file = null, _probe = false {
+    _group = true;
+  }
   AndroidRtcLink() : file = null, _probe = false;
   AndroidRtcLink.file(this.file) : _probe = false;
   AndroidRtcLink._probe() : file = null, _probe = true;
@@ -243,6 +247,7 @@ class AndroidRtcLink implements RtcLink {
       ...config.values,
       if (file != null) 'file': file,
       if (_probe) 'probe': true,
+      if (_group) 'group': true,
     });
     return _description.future.timeout(const Duration(seconds: 11));
   }
@@ -261,7 +266,9 @@ class AndroidRtcLink implements RtcLink {
 
   @override
   Future<bool> send(Uint8List frame) async {
-    if (_closed || frame.isEmpty || frame.length > 60030) return false;
+    if (_closed || frame.isEmpty || frame.length > (_group ? 61000 : 60030)) {
+      return false;
+    }
     try {
       return await _channel.invokeMethod<bool>('send', {
             'token': _token,

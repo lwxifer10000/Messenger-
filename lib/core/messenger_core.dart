@@ -42,6 +42,7 @@ import 'reactions.dart';
 
 part 'messenger_messages.dart';
 part 'group_calls.dart';
+part 'group_internet.dart';
 part 'messenger_saved.dart';
 part 'messenger_reads.dart';
 part 'messenger_session_upgrade.dart';
