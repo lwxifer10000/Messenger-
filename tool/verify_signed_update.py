@@ -64,6 +64,19 @@ def describe(apk):
     return signers[0], int(package[2]), package[3], permissions
 
 
+def review_permissions(old_build, build, previous, current):
+    added = current - previous
+    if (old_build, build) == (6713, 6714):
+        # Only the two declared foreground service types were reviewed.
+        # Neither grants runtime camera or microphone access.
+        expected = {"android.permission.FOREGROUND_SERVICE_CAMERA",
+                    "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"}
+        require(added == expected and previous <= current,
+                f"Unexpected 6714 permission delta: {sorted(current ^ previous)}")
+    else:
+        require(not added, f"Review added permissions: {sorted(added)}")
+
+
 def verify(previous, candidate):
     old_signer, old_build, _, old_permissions = describe(previous)
     signer, build, version, permissions = describe(candidate)
@@ -71,7 +84,8 @@ def verify(previous, candidate):
     require(build > old_build, "Not an upgrade")
     expected = re.search(r"^version: (\S+)$", (ROOT / "pubspec.yaml").read_text(), re.M)[1]
     require(f"{version}+{build}" == expected, "APK version differs from pubspec")
-    require(permissions <= old_permissions, f"Review added permissions: {sorted(permissions-old_permissions)}")
+    review_permissions(old_build, build, old_permissions, permissions)
+    print(f"Added permissions {sorted(permissions-old_permissions)}")
     subprocess.run(["zipalign", "-c", "-P", "16", "4", str(candidate)], check=True)
     with ZipFile(candidate) as z:
         names = set(z.namelist())

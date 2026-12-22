@@ -2,7 +2,7 @@ from io import BytesIO
 import struct
 import unittest
 
-from verify_signed_update import check_elf
+from verify_signed_update import check_elf, review_permissions
 
 
 def library(align=16384, address=0, arch=183, kind=1):
@@ -12,6 +12,18 @@ def library(align=16384, address=0, arch=183, kind=1):
     struct.pack_into("<Q", header, 32, len(header))
     struct.pack_into("<HH", header, 54, 56, 1)
     return header + struct.pack("<IIQQQQQQ", kind, 0, 0, address, 0, 0, 0, align)
+
+
+class PermissionReview(unittest.TestCase):
+    def test_scoped_service_types(self):
+        old = {"android.permission.CAMERA"}
+        current = old | {"android.permission.FOREGROUND_SERVICE_CAMERA",
+                         "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"}
+        review_permissions(6713, 6714, old, current)
+        for build, candidate in [(6714, current | {"android.permission.READ_CONTACTS"}),
+                                 (6714, current - old), (6714, old), (6715, current)]:
+            with self.assertRaises(ValueError):
+                review_permissions(6713, build, old, candidate)
 
 
 class ElfAlignment(unittest.TestCase):

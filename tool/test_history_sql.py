@@ -46,6 +46,12 @@ class HistorySQL(unittest.TestCase):
         chunk = int(re.search(r'const val CHUNK = (\d+)', src)[1])
         scan = re.search(r'fun forEachRow.*?"(SELECT [^"]+)"', src, re.S)[1]
         scan = scan.replace("$COLS", cols.replace("$CHUNK", str(chunk)))
+        # forEachRow uses an unfiltered cursor for restore and three
+        # successive queries in one transaction for backup.
+        ranges = re.search(r'val ranges = if \(backup\) listOf\((.*?)\) else listOf\(""\)', src, re.S)[1]
+        backup = [scan.replace("$range", r) for r in re.findall(r'"([^"]+)"', ranges)]
+        self.assertEqual(len(backup), 3)
+        scan = scan.replace("$range", "")
         page = re.search(r'"(SELECT substr[^"]+)"', src)[1]
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -70,6 +76,19 @@ class HistorySQL(unittest.TestCase):
         self.assertEqual([r[0] for r in cursor], ["first"])
         reader.commit()
         self.assertEqual([r[0] for r in reader.execute(scan)], ["file", "first", "late"])
+        writer.execute(self.upsert, ("chats", "thread", None, b"chat", b"meta"))
+        reader.execute("BEGIN")
+        rows = list(reader.execute(backup[0]))
+        writer.execute(self.upsert, ("messages", "during", "c", b"new", b"meta"))
+        writer.execute(self.upsert, ("blobs", "file", None, original, b"meta"))
+        for query in backup[1:]:
+            rows.extend(reader.execute(query))
+        self.assertEqual([(r[5], r[0]) for r in rows], [
+            ("chats", "thread"), ("messages", "first"),
+            ("messages", "late"), ("blobs", "file")])
+        self.assertEqual(rows[-1][2], bytes(chunk))
+        reader.commit()
+        self.assertIn("during", [r[0] for r in reader.execute(scan)])
         # API 31–34 uses a non-exclusive writer transaction. Another writer
         # can proceed after the local snapshot, before the provider upload.
         reader.execute("BEGIN IMMEDIATE")
