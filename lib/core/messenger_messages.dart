@@ -1117,7 +1117,10 @@ mixin _Msgs on _Base {
       '@toți',
       '@${me.name.toLowerCase()}',
     ].any(body.contains);
-    if (!silentNow && mode != 'off' && (mode != 'mentions' || mentioned)) {
+    if (chat?.vaultHidden != true &&
+        !silentNow &&
+        mode != 'off' &&
+        (mode != 'mentions' || mentioned)) {
       final who = contactOf(from)?.name ?? '';
       notifier((
         title: chat?.type == 'group' ? '${chat!.name}: $who' : who,

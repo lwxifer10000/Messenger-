@@ -102,7 +102,8 @@ class _FindFriendViewState extends State<FindFriendView>
 
   List<Chat> get _chats => [
     for (final chat in state.chats)
-      if (chat['archived'] != true &&
+      if (!chat.vaultHidden &&
+          chat['archived'] != true &&
           (chat.type == 'group' ||
               (chat.type == 'direct' && _accepted(chat.id))))
         chat,

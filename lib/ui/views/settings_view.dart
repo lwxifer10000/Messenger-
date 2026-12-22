@@ -2166,6 +2166,16 @@ class _SettingsViewState extends State<SettingsView> {
               opens: true,
               onTap: () => showPrivateVault(context),
             ),
+            REntry(
+              LucideIcons.lock,
+              locale.value == 'ro' ? 'Importă în seif' : 'Import to vault',
+              subtitle: RHint(
+                locale.value == 'ro'
+                    ? 'Fotografii, video, documente · max. 20 MiB. Originalul rămâne pe telefon.'
+                    : 'Photos, videos, documents · max 20 MiB. Original stays on device.',
+              ),
+              onTap: () => showPrivateVault(context, pick: true),
+            ),
           ],
         ),
       if (_mesh.isNative) ...[

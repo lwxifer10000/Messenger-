@@ -328,7 +328,8 @@ class _ChatsViewState extends State<ChatsView> {
       final list = [
         for (final pinned in [true, false])
           for (final c in s.chats)
-            if ((c['pinned'] == true) == pinned &&
+            if (!c.vaultHidden &&
+                (c['pinned'] == true) == pinned &&
                 (c['archived'] == true) == _archive &&
                 c.name.toLowerCase().contains(q))
               c,
@@ -340,7 +341,9 @@ class _ChatsViewState extends State<ChatsView> {
             c,
       ];
       final profile = s.profile;
-      final queued = s.outbox.values.where((m) => m.waiting).length;
+      final queued = s.outbox.values
+          .where((m) => m.waiting && !s.hidesChat(m.chatId))
+          .length;
       final mq = MediaQuery.of(context);
       final centerH =
           mq.size.height -
@@ -421,7 +424,10 @@ class _ChatsViewState extends State<ChatsView> {
                 widget.radioShortcut != null)
               widget.radioShortcut!,
             if (_selection.isEmpty &&
-                (_archive || s.chats.any((c) => c['archived'] == true)))
+                (_archive ||
+                    s.chats.any(
+                      (c) => !c.vaultHidden && c['archived'] == true,
+                    )))
               RBtn(
                 text: t(_archive ? 'chats' : 'archivedChats'),
                 kind: RBtnKind.ghost,
@@ -467,7 +473,7 @@ class _ChatsViewState extends State<ChatsView> {
                   ],
                 ),
               ),
-            if (s.chats.isEmpty && requests.isEmpty)
+            if (!s.chats.any((c) => !c.vaultHidden) && requests.isEmpty)
               SizedBox(
                 height: centerH,
                 child: DefaultTextStyle(

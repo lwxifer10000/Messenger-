@@ -61,7 +61,7 @@ class ShareSheet extends StatelessWidget {
       final s = ui.share;
       if (s == null) return const SizedBox.shrink();
       final chats = [
-        for (final c in _state.chats)
+        for (final c in _state.chats.where((c) => !c.vaultHidden))
           if (c.type == 'group'
               ? c.canPost(_state.profile?.ripploId)
               : (_state.contact(c.id)?.request == null &&

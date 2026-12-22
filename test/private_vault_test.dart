@@ -23,6 +23,77 @@ void main() {
   PrivateVault create(RawStore raw) =>
       PrivateVault(Db(raw, Vault(List.filled(32, 7))));
   test(
+    'private files round-trip, isolate names, require authentication and delete',
+    () async {
+      final raw = MemoryRawStore(), v = create(raw);
+      final owner = (await v.open(() async => true))!;
+      final bytes = Uint8List.fromList(List.generate(8192, (i) => i % 256));
+      for (final n in ['photo.jpg', 'clip.mp4', 'report.pdf']) {
+        await v.importFile(owner, '../$n', bytes);
+      }
+      final files = await v.files(owner);
+      expect(
+        files.map((f) => f.name),
+        unorderedEquals(['photo.jpg', 'clip.mp4', 'report.pdf']),
+      );
+      for (final f in files) {
+        expect(await v.readFile(owner, f), bytes);
+        expect(await raw.get('kv', 'ultraVault/content/${f.id}'), isNot(bytes));
+      }
+      await v.deleteFile(owner, files.first);
+      expect(await v.files(owner), hasLength(2));
+      await expectLater(v.readFile(owner, files.first), throwsFormatException);
+      owner.lock();
+      await expectLater(v.readFile(owner, files.last), throwsStateError);
+    },
+  );
+  test(
+    'burner group verifies membership, sender, revision and individual receipts',
+    () async {
+      final a = create(MemoryRawStore()), b = create(MemoryRawStore());
+      final session = (await a.open(() async => true))!;
+      final sent = <String, Map>{};
+      late Map receipt;
+      var revision = 3;
+      final left = PrivateRooms(a, (p, m, _) async {
+        sent[p] = m;
+      }, roster: (g, r, author, ack) => r == revision ? {'b', 'c'} : null);
+      final right = PrivateRooms(
+        b,
+        (p, m, _) async {
+          receipt = m;
+        },
+        roster: (g, r, author, ack) =>
+            g == 'g' && author == 'a' && r == 3 ? {'a', 'c'} : null,
+      );
+      addTearDown(left.close);
+      addTearDown(right.close);
+      final id = await left.create(session, 'g', duration: 900000, revision: 3);
+      await left.send(session, id, 'private group');
+      expect(sent.keys, unorderedEquals(['b', 'c']));
+      final packet = sent['b']!;
+      expect(await right.accept('c', packet, () => true), false);
+      expect(await right.accept('a', {...packet, 'rev': 2}, () => true), false);
+      expect(await right.accept('a', packet, () => true), true);
+      expect(await left.accept('x', receipt, () => true), false);
+      expect(await left.accept('b', receipt, () => true), true);
+      expect(
+        (await left.list(session)).single['messages'].single['saved'],
+        false,
+      );
+      sent.clear();
+      await left.retry(session, id, packet['mid']);
+      expect(sent.keys, ['c']);
+      expect(await left.accept('c', receipt, () => true), true);
+      expect(
+        (await left.list(session)).single['messages'].single['saved'],
+        true,
+      );
+      revision++;
+      await expectLater(left.send(session, id, 'later'), throwsStateError);
+    },
+  );
+  test(
     'vault denies cancellation, stale authentication and revoked sessions',
     () async {
       final v = create(MemoryRawStore());

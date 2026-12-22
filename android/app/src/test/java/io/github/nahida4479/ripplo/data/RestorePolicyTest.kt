@@ -10,6 +10,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RestorePolicyTest {
+    @Test fun hiddenHistoryAndLinkedFilesStayLocal() {
+        val secret = ByteArray(32) { it.toByte() }
+        val filter = VaultArchiveFilter(secret)
+        fun include(store: String, key: String, body: String = "{}") =
+            filter.include(store, key, io.github.nahida4479.ripplo.mesh.Shared.seal(
+                secret, body.toByteArray(), "$store/$key"))
+        assertFalse(include("chats", "hidden", """{"vaultHidden":true}"""))
+        assertTrue(include("chats", "ordinary"))
+        assertFalse(include("messages", "id1", """{"chatId":"hidden","att":{"attId":"file"}}"""))
+        assertTrue(include("messages", "id2", """{"chatId":"ordinary"}"""))
+        assertFalse(include("blobs", "file"))
+        assertFalse(include("kv", "ptr/file"))
+        assertFalse(include("kv", "outbox/id1"))
+        assertTrue(include("kv", "outbox/id2"))
+        assertTrue(include("blobs", "other"))
+    }
+
     private class Store(val records: MutableMap<String, ByteArray> = mutableMapOf()) : SignalCore.Storage {
         override fun get(key: String) = records[key]
         override fun put(key: String, value: ByteArray) { records[key] = value }

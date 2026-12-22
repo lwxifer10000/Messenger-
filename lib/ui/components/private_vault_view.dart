@@ -1,4 +1,7 @@
 import 'dart:async';
+import '../../core/alternate_chat.dart';
+import '../../simplex/chat.dart';
+import '../../core/diagnostic_log.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/private_vault.dart';
@@ -7,11 +10,13 @@ import '../../translations.dart';
 import '../shared_widgets.dart';
 import '../ui_request_state.dart';
 import 'recovery_window.dart';
+import 'chat_document.dart';
+import '../views/conversation_view.dart';
 
 String _l(String en, String ro) => locale.value == 'ro' ? ro : en;
 
 bool _opening = false;
-Future<void> showPrivateVault(BuildContext context) async {
+Future<void> showPrivateVault(BuildContext context, {bool pick = false}) async {
   if (_opening) return;
   final vault = api.core.privateVault;
   final device = api.core.mesh;
@@ -22,12 +27,22 @@ Future<void> showPrivateVault(BuildContext context) async {
   final previous = ui.hideTabs;
   try {
     await window.protect(device as RecoveryPrivacy);
+    final file = pick ? await ChatDocuments.pick() : null;
+    if ((pick && file == null) || !context.mounted) return;
     session = await vault.open(() => device.authenticate(t('unlockReason')));
     if (!context.mounted ||
         session == null ||
         !session.valid ||
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
+    }
+    if (file != null) {
+      await vault.importFile(session, file.name, file.bytes);
+      if (!context.mounted ||
+          !session.valid ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
     }
     ui.hideTabs = true;
     await showGeneralDialog<void>(
@@ -72,7 +87,21 @@ class VaultPage extends StatefulWidget {
 
 class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
   final text = TextEditingController(), repeat = TextEditingController();
+  AlternateChat? account;
+  List<SxContact> people = [];
+  List<SxText> recent = [];
+  SxContact? contact;
+  String? invitation;
+  bool networkBusy = false;
+  bool get allowed =>
+      !api.state.settings.maximum &&
+      !api.core.internet.radioOnly &&
+      api.state.settings.appLock;
   Notebook? book;
+  List<VaultFile> files = [];
+  String? openedChat;
+  bool confirmRemoval = false;
+  VaultFile? target;
   List<String> notes = [];
   List<Map<String, dynamic>> rooms = [];
   String? selected, error;
@@ -96,6 +125,17 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
         _exit();
         return;
       }
+      if (account != null && !account!.valid) {
+        _exit();
+        return;
+      }
+      if (account?.running == true &&
+          selected == 'inbox' &&
+          !networkBusy &&
+          !busy &&
+          pulse!.tick % 5 == 0) {
+        unawaited(_refresh());
+      }
       if (!main) return;
       final now = DateTime.now().millisecondsSinceEpoch;
       if (rooms.any((e) => e['end'] != 0 && e['end'] <= now)) {
@@ -103,6 +143,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           rooms.removeWhere((e) => e['end'] != 0 && e['end'] <= now);
           if (selected != null &&
               selected != 'new' &&
+              selected != 'manage' &&
               !rooms.any((e) => e['id'] == selected)) {
             _select(null);
           }
@@ -123,12 +164,27 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
   }
 
   void _clear() {
+    final old = account;
+    account = null;
+    people = [];
+    recent = [];
+    contact = null;
+    invitation = null;
+    if (old != null) {
+      unawaited(
+        old.close().catchError((Object error) {
+          diagLog('alternate session stop failed ${error.runtimeType}');
+        }),
+      );
+    }
     pulse?.cancel();
     idle?.cancel();
     if (book == null) widget.vault.lock();
     book?.lock();
     text.clear();
     repeat.clear();
+    files = [];
+    target = null;
     rooms = [];
     notes = [];
     closed = true;
@@ -165,11 +221,13 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
       if (!mounted || closed || book == null) return;
       final current = book!;
       final values = await current.notes();
+      final items = main ? await widget.vault.files(current) : <VaultFile>[];
       final store = service;
       final version = store?.revision ?? 0;
       final list = await store?.list(current, selected: selected ?? '');
       final exists = main && await widget.vault.configured;
       if (!mounted || closed || !current.valid) return;
+      files = items;
       notes = values;
       rooms = list ?? [];
       revision = version;
@@ -199,12 +257,19 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     repeat.clear();
     deleting = null;
     setup = false;
+    target = null;
+    contact = null;
+    recent = [];
+    invitation = null;
     selected = id;
     error = null;
   }
 
   String _name(String id) =>
       api.core.contactOf(id)?.name ?? _l('Unavailable', 'Indisponibil');
+  String _roomName(Map row) => row['rev'] == null
+      ? _name(row['peer'])
+      : api.core.chatOf(row['peer'])?.name ?? _l('Group', 'Grup');
   String _remaining(Map row) {
     final end = row['end'] as int;
     return end == 0
@@ -227,8 +292,8 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     RHint(
       setup
           ? _l(
-              '8–16 digits, different from your device PIN. Opens only a separate local notebook from App Lock. No recovery.',
-              '8–16 cifre, diferite de PIN-ul telefonului. Deschide doar un caiet local separat din ecranul de blocare. Fără recuperare.',
+              '8–16 digits, different from your device PIN. Opens a separate notebook and optional SimpleX account. No recovery.',
+              '8–16 cifre, diferite de PIN-ul telefonului. Deschide un caiet separat și un cont SimpleX opțional. Fără recuperare.',
             )
           : _l('Enter PIN', 'Introdu PIN-ul'),
     ),
@@ -278,12 +343,169 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     }),
   ];
 
+  Future<void> _refresh() async {
+    final current = account;
+    final peer = contact;
+    if (current == null || networkBusy) return;
+    networkBusy = true;
+    try {
+      final contacts = await current.contacts();
+      final messages = peer == null
+          ? <SxText>[]
+          : await current.history(peer.id);
+      if (!mounted || closed || current != account || peer != contact) return;
+      setState(() {
+        people = contacts;
+        recent = messages;
+      });
+    } catch (error) {
+      if (mounted && !closed) {
+        setState(() => this.error = _l('Refresh failed', 'Actualizare eșuată'));
+      }
+    } finally {
+      networkBusy = false;
+    }
+  }
+
+  List<Widget> _inbox() {
+    final client = account!;
+    final rules = client.policy;
+    final peer = contact;
+    if (!client.running) {
+      return [
+        RHint(
+          _l(
+            'Separate SimpleX account. Direct relay access while open. SimpleX encryption only. Messenger contacts and Signal sessions are separate.',
+            'Cont SimpleX separat. Acces direct la relee cât timp este deschis. Doar criptare SimpleX. Contactele și sesiunile Signal ale Messenger sunt separate.',
+          ),
+        ),
+        if (rules != null) ...[
+          Text(rules.providers),
+          Text(rules.text),
+          if (client.name == null)
+            RField(
+              privateInput: true,
+              controller: text,
+              maxLength: 40,
+              hint: _l('Display name', 'Nume afișat'),
+            ),
+          _button(
+            _l(
+              'Accept terms and connect',
+              'Acceptă condițiile și conectează-te',
+            ),
+            () async {
+              await client.connect(text.text);
+              if (!mounted || closed) return;
+              text.clear();
+              await _refresh();
+            },
+          ),
+        ],
+      ];
+    }
+    return [
+      RLabel(peer?.name ?? client.name ?? 'SimpleX'),
+      if (peer == null) ...[
+        _button(_l('Create invitation', 'Creează invitație'), () async {
+          invitation = await client.invite();
+        }),
+        if (invitation != null) SelectableText(invitation!),
+        RField(
+          privateInput: true,
+          controller: text,
+          maxLength: 4096,
+          hint: _l('SimpleX invitation', 'Invitație SimpleX'),
+        ),
+        _button(_l('Connect', 'Conectează-te'), () async {
+          await client.join(text.text);
+          if (!mounted || closed) return;
+          text.clear();
+          invitation = null;
+          await _refresh();
+        }),
+        for (final c in people)
+          REntry(
+            LucideIcons.messageCircle,
+            c.name,
+            subtitle: c.unread > 0
+                ? RHint('${_l('Unread', 'Necitite')} · ${c.unread}')
+                : null,
+            opens: true,
+            onTap: busy
+                ? null
+                : () => _run(() async {
+                    contact = c;
+                    invitation = null;
+                    text.clear();
+                    await _refresh();
+                  }),
+          ),
+      ] else ...[
+        RHint(_l('Latest 100 items', 'Ultimele 100 de elemente')),
+        for (final m in recent)
+          if (m.body.isNotEmpty)
+            RCard(
+              pad: true,
+              children: [
+                RHint(m.mine ? _l('You', 'Tu') : peer.name),
+                Text(m.body),
+              ],
+            ),
+        RField(
+          privateInput: true,
+          controller: text,
+          maxLength: 2000,
+          enabled: !busy,
+          hint: _l('Message', 'Mesaj'),
+        ),
+        _button(_l('Send', 'Trimite'), () async {
+          await client.send(peer.id, text.text);
+          if (!mounted || closed) return;
+          text.clear();
+          await _refresh();
+        }),
+      ],
+      _button(_l('Refresh', 'Reîmprospătează'), _refresh),
+    ];
+  }
+
   List<Widget> _home() => [
+    if (!main && book?.alternate == true) ...[
+      if (allowed)
+        _button(_l('SimpleX messages', 'Mesaje SimpleX'), () async {
+          final client = account ??= AlternateChat(book!, () => allowed);
+          if (!client.running) await client.prepare();
+          if (!mounted || closed) return;
+          _select('inbox');
+          if (client.running) await _refresh();
+        })
+      else
+        RHint(
+          _l(
+            'Network profile unavailable under current privacy rules.',
+            'Profilul online este indisponibil cu regulile actuale de confidențialitate.',
+          ),
+        ),
+    ],
     if (main) ...[
+      REntry(
+        LucideIcons.lock,
+        _l('Manage existing chats', 'Gestionează conversațiile existente'),
+        opens: true,
+        onTap: busy ? null : () => setState(() => _select('manage')),
+      ),
+      for (final c in api.state.chats.where((c) => c.vaultHidden))
+        REntry(
+          LucideIcons.messageCircle,
+          c.type == 'group' ? c.name : _name(c.id),
+          opens: true,
+          onTap: busy ? null : () => setState(() => openedChat = c.id),
+        ),
       RHint(
         _l(
-          'Device only. Excluded from ordinary backups. Existing chats are unchanged. Private messages require compatible apps and paired SimpleX.',
-          'Doar pe acest telefon. Exclus din copiile obișnuite. Conversațiile existente rămân neschimbate. Mesajele private necesită aplicații compatibile și asociere SimpleX.',
+          'Device only. Excluded from ordinary backups. Manage existing chats here. Private messages require compatible apps and paired SimpleX.',
+          'Doar pe acest telefon. Exclus din copiile obișnuite. Gestionează aici conversațiile existente. Mesajele private necesită aplicații compatibile și asociere SimpleX.',
         ),
       ),
       RCard(
@@ -291,7 +513,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           for (final row in rooms)
             REntry(
               LucideIcons.lock,
-              _name(row['peer']),
+              _roomName(row),
               subtitle: RHint(_remaining(row)),
               opens: true,
               onTap: busy
@@ -308,6 +530,55 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
           ),
         ],
       ),
+      if (files.isNotEmpty) RLabel(_l('Private files', 'Fișiere private')),
+      for (final f in files)
+        RCard(
+          pad: true,
+          children: [
+            Text(f.name),
+            RHint(fileSizeLabel(f.size)),
+            if (target == f) ...[
+              RHint(
+                _l(
+                  'Export creates a copy outside the vault.',
+                  'Exportul creează o copie în afara seifului.',
+                ),
+              ),
+              _button(_l('Export copy', 'Exportă copia'), () async {
+                final data = await widget.vault.readFile(book!, f);
+                if (mounted && !closed && book!.valid) {
+                  await ChatDocuments.saveBytes(f.name, data);
+                }
+              }),
+              if (!confirmRemoval)
+                RBtn(
+                  text: t('delete'),
+                  kind: RBtnKind.danger,
+                  onTap: busy
+                      ? null
+                      : () => setState(() => confirmRemoval = true),
+                )
+              else
+                _button(_l('Delete permanently', 'Șterge definitiv'), () async {
+                  await widget.vault.deleteFile(book!, f);
+                  target = null;
+                }, danger: true),
+              RBtn(
+                text: t('cancel'),
+                onTap: () => setState(() => target = null),
+              ),
+            ] else
+              RBtn(
+                text: _l('Manage', 'Gestionează'),
+                onTap: busy
+                    ? null
+                    : () => setState(() {
+                        confirmRemoval = false;
+                        target = f;
+                      }),
+              ),
+          ],
+        ),
       if (api.state.settings.appLock && !configured)
         REntry(
           LucideIcons.keyRound,
@@ -402,6 +673,23 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
             'Nu există contacte asociate prin SimpleX.',
           ),
         ),
+      if (duration > 0)
+        for (final g in api.state.chats)
+          if (g.type == 'group' &&
+              !g.excluded &&
+              !g.frozen &&
+              g.canPost(api.core.me.id) &&
+              g.members?.isNotEmpty == true &&
+              g.members!.every((p) => p is String && api.core.mobile.paired(p)))
+            _button(_l('Group · ', 'Grup · ') + g.name, () async {
+              final id = await service!.create(
+                book!,
+                g.id,
+                duration: duration,
+                revision: g.revision,
+              );
+              if (mounted && !closed) _select(id);
+            }),
       for (final id in ids)
         _button(_name(id), () async {
           final room = await service!.create(book!, id, duration: duration);
@@ -413,15 +701,36 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
   List<Widget> _thread() {
     final row = rooms.where((r) => r['id'] == selected).firstOrNull;
     if (row == null || row['messages'] == null) return [];
+    final writable =
+        row['rev'] == null ||
+        service?.roster
+                ?.call(row['peer'], row['rev'], null, false)
+                ?.isNotEmpty ==
+            true;
     return [
-      RLabel(_name(row['peer'])),
+      RLabel(_roomName(row)),
       RHint(_remaining(row)),
+      if (!writable)
+        RHint(
+          _l(
+            'Membership or permissions changed. Sending is locked for this room.',
+            'Componența sau permisiunile s-au schimbat. Trimiterea este blocată în această cameră.',
+          ),
+        ),
       for (final m in row['messages'] as List)
         RCard(
           pad: true,
           children: [
-            RHint(m['mine'] == true ? _l('You', 'Tu') : _name(row['peer'])),
+            RHint(
+              m['mine'] == true
+                  ? _l('You', 'Tu')
+                  : _name(m['author'] ?? row['peer']),
+            ),
             Text(m['text'] as String),
+            if (m['pending'] is List)
+              RHint(
+                '${_l('Awaiting confirmations', 'Confirmări în așteptare')} · ${(m['pending'] as List).length}',
+              ),
             if (m['mine'] == true)
               if (m['saved'] == true)
                 RHint(
@@ -430,29 +739,46 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                     'Salvat pe telefonul destinatarului',
                   ),
                 )
-              else
+              else if (writable)
                 _button(
                   _l('Unconfirmed · Retry', 'Neconfirmat · Reîncearcă'),
                   () => service!.retry(book!, selected!, m['id']),
                 ),
           ],
         ),
-      RField(
-        privateInput: true,
-        controller: text,
-        maxLength: 2000,
-        enabled: !busy,
-        hint: _l('Private message', 'Mesaj privat'),
-      ),
-      _button(_l('Send', 'Trimite'), () async {
-        await service!.send(book!, selected!, text.text);
-        if (mounted && !closed) text.clear();
-      }),
+      if (writable)
+        RField(
+          privateInput: true,
+          controller: text,
+          maxLength: 2000,
+          enabled: !busy,
+          hint: _l('Private message', 'Mesaj privat'),
+        ),
+      if (writable)
+        _button(_l('Send', 'Trimite'), () async {
+          await service!.send(book!, selected!, text.text);
+          if (mounted && !closed) text.clear();
+        }),
     ];
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!closed && main && openedChat != null) {
+      final id = openedChat!;
+      return Listener(
+        onPointerDown: (_) => _reset(),
+        child: Navigator(
+          key: ValueKey(id),
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => ChatView(
+              id: id,
+              onBack: () => setState(() => openedChat = null),
+            ),
+          ),
+        ),
+      );
+    }
     if (closed) return ColoredBox(color: context.rc.bg);
     return Listener(
       onPointerDown: (_) => _reset(),
@@ -470,7 +796,9 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                   children: [
                     Expanded(
                       child: RLabel(
-                        main ? 'Secure Vault' : _l('Notes', 'Notițe'),
+                        main
+                            ? 'Secure Vault'
+                            : (account?.name ?? _l('Profile', 'Profil')),
                       ),
                     ),
                     RBtn(
@@ -485,12 +813,42 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                   RBtn(
                     text: _l('Back', 'Înapoi'),
                     kind: RBtnKind.ghost,
-                    onTap: busy ? null : () => setState(() => _select(null)),
+                    onTap: busy
+                        ? null
+                        : () => setState(
+                            () => _select(contact == null ? null : 'inbox'),
+                          ),
                   ),
                 if (error != null) RHint(error!, color: context.rc.danger),
                 if (book == null || setup)
                   ..._pin()
-                else if (selected == 'new')
+                else if (!main && selected == 'inbox')
+                  ..._inbox()
+                else if (main && selected == 'manage') ...[
+                  RHint(
+                    _l(
+                      'Hiding removes a chat from the list and suppresses new message alerts. Contacts and calls stay visible. Old notifications and backup copies may remain.',
+                      'Ascunderea scoate conversația din listă și oprește alertele de mesaje noi. Contactele și apelurile rămân vizibile. Notificările și copiile anterioare pot rămâne.',
+                    ),
+                  ),
+                  for (final c in api.state.chats)
+                    RCard(
+                      pad: true,
+                      children: [
+                        Text(c.type == 'group' ? c.name : _name(c.id)),
+                        _button(
+                          c.vaultHidden
+                              ? _l('Show in chats', 'Afișează în conversații')
+                              : _l('Hide in vault', 'Ascunde în seif'),
+                          () => api.core.vaultVisibility(
+                            book!,
+                            c,
+                            !c.vaultHidden,
+                          ),
+                        ),
+                      ],
+                    ),
+                ] else if (selected == 'new')
                   ..._create()
                 else if (selected != null)
                   ..._thread()

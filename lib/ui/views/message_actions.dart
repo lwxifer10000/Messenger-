@@ -656,6 +656,7 @@ extension _MessageActions on ChatViewState {
     final targets = st.chats
         .where(
           (x) =>
+              !x.vaultHidden &&
               x.id != id &&
               (x.type == 'group'
                   ? x.canPost(st.profile?.ripploId)

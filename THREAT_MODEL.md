@@ -48,3 +48,5 @@ Un serviciu onion efemer poate corela contactele care compară adresele. Identif
 ## Camere private și PIN alternativ
 
 Un contact asociat poate iniția camere private și poate consuma capacitatea disponibilă. Limitele per dispozitiv reduc volumul, dar nu asigură echitate între contacte. Un proces compromis poate citi baza de date deschisă. Un PIN previzibil rămâne expus încercărilor offline dacă datele și cheia bazei sunt compromise. Ceasul local, tastatura și clientul destinatar sunt limite de încredere. [Detalii](docs/ULTRA_VAULT.md).
+
+Ascunderea unui fir existent este un control de acces la interfață, dependent de versiunea clientului. Contactele și apelurile pot rămâne observabile. Profilul alternativ folosește altă bază SimpleX în același proces Android. Accesul direct la relee poate expune adresa IP. Biblioteca nativă poate păstra controlerul după oprire. Revocarea unui membru într-o cameră de grup devine efectivă la recepția reviziei pe fiecare dispozitiv.

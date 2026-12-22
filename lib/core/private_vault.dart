@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../util/document_name.dart';
+import 'direct_document.dart' show inlineFileMax;
 import 'diagnostic_log.dart';
 import '../crypto/contact_card_codec.dart' show RipploError;
 import 'dart:convert' show jsonDecode, jsonEncode;
@@ -107,12 +109,73 @@ class PrivateVault {
     return Notebook._(this, epoch, null);
   }
 
+  void requireMain(Notebook session) {
+    session.check();
+    if (session.alternate || !identical(session._owner, this)) {
+      throw StateError('wrong vault');
+    }
+  }
+
+  static const _file = 'ultraVault/file', _content = 'ultraVault/content';
+  Future<void> importFile(Notebook session, String name, Uint8List bytes) =>
+      serial(() async {
+        requireMain(session);
+        if (bytes.isEmpty || bytes.length > inlineFileMax) {
+          throw const FormatException();
+        }
+        final id = hex(random(16));
+        await db.putBin('kv', '$_content/$id', bytes);
+        try {
+          requireMain(session);
+          await db.put('kv', '$_file/$id', {
+            'name': documentName(name),
+            'size': bytes.length,
+          });
+        } catch (_) {
+          await db.del('kv', '$_content/$id');
+          rethrow;
+        }
+      });
+  Future<List<VaultFile>> files(Notebook session) => serial(() async {
+    requireMain(session);
+    final items = <VaultFile>[];
+    for (final key in await db.keysByPrefix('kv', _file)) {
+      requireMain(session);
+      final meta = await db.get('kv', key) as Map;
+      items.add((
+        id: key.split('/').last,
+        name: documentName(meta['name']),
+        size: meta['size'] as int,
+      ));
+    }
+    requireMain(session);
+    return items;
+  });
+  Future<Uint8List> readFile(Notebook session, VaultFile item) =>
+      serial(() async {
+        requireMain(session);
+        if (!PrivateRooms._id.hasMatch(item.id)) throw const FormatException();
+        final data = await db.getBin('kv', '$_content/${item.id}');
+        if (data == null || data.length != item.size) {
+          throw const FormatException();
+        }
+        requireMain(session);
+        return data;
+      });
+  Future<void> deleteFile(Notebook session, VaultFile item) => serial(() async {
+    requireMain(session);
+    if (!PrivateRooms._id.hasMatch(item.id)) throw const FormatException();
+    await db.del('kv', '$_file/${item.id}');
+    await db.del('kv', '$_content/${item.id}');
+  });
   void lock() => _epoch++;
   void close() {
     closed = true;
     lock();
   }
 }
+
+typedef VaultFile = ({String id, String name, int size});
 
 class Notebook {
   Notebook._(this._owner, this._epoch, this._key);
@@ -130,6 +193,35 @@ class Notebook {
     _key?.fillRange(0, _key.length, 0);
   }
 
+  // Independent random database password, wrapped by the PIN notebook.
+  Future<({String scope, String password})> alternateAccount() =>
+      _owner.serial(() async {
+        check();
+        if (!alternate) throw StateError('wrong profile');
+        const slot = '${_root}account';
+        final stored = await _owner.db.getBin('kv', slot);
+        check();
+        final cipher = Vault(_key!);
+        final data = stored == null
+            ? random(48)
+            : await cipher.open(stored, utf8(slot));
+        try {
+          check();
+          if (data.length != 48) throw const FormatException();
+          if (stored == null) {
+            final sealed = await cipher.seal(data, utf8(slot));
+            check();
+            await _owner.db.putBin('kv', slot, sealed);
+          }
+          check();
+          return (
+            scope: hex(data.sublist(0, 16)),
+            password: hex(data.sublist(16)),
+          );
+        } finally {
+          data.fillRange(0, data.length, 0);
+        }
+      });
   Future<List<String>> notes() => _owner.serial(_read);
   Future<List<String>> _read() async {
     check();
@@ -183,7 +275,14 @@ typedef PrivatePost =
 /// Private text uses the same Signal identity as the paired contact. There
 /// are deliberately no rows in chats, messages, drafts, or the shared outbox.
 class PrivateRooms {
-  PrivateRooms(this.vault, this.post, {int Function()? clock})
+  final Set<String>? Function(
+    String group,
+    int revision,
+    String? author,
+    bool receipt,
+  )?
+  roster;
+  PrivateRooms(this.vault, this.post, {this.roster, int Function()? clock})
     : now = clock ?? _now;
   static int _now() => DateTime.now().millisecondsSinceEpoch;
   final int Function() now;
@@ -259,7 +358,9 @@ class PrivateRooms {
       revision++;
       return null;
     }
-    if (summary) return {'id': id, 'peer': value['peer'], 'end': end};
+    if (summary) {
+      return {'id': id, 'peer': value['peer'], 'end': end, 'rev': value['rev']};
+    }
     if (end != 0) {
       final key = unb64(value['key'] as String);
       try {
@@ -305,19 +406,34 @@ class PrivateRooms {
     revision++;
   }
 
-  Future<String> create(Notebook session, String peer, {int duration = 0}) =>
-      vault.serial(() async {
-        _auth(session);
-        if (peer.isEmpty || !durations.contains(duration)) {
-          throw const FormatException();
-        }
-        if ((await _keys()).length >= 64) throw StateError('full');
-        _auth(session);
-        final id = hex(random(16));
-        final end = duration == 0 ? 0 : now() + duration;
-        await _save({'id': id, 'peer': peer, 'end': end, 'messages': []});
-        return id;
-      });
+  Future<String> create(
+    Notebook session,
+    String peer, {
+    int duration = 0,
+    int? revision,
+  }) => vault.serial(() async {
+    _auth(session);
+    if (peer.isEmpty || !durations.contains(duration)) {
+      throw const FormatException();
+    }
+    if ((await _keys()).length >= 64) throw StateError('full');
+    _auth(session);
+    final id = hex(random(16));
+    final end = duration == 0 ? 0 : now() + duration;
+    if (revision != null &&
+        (duration == 0 ||
+            roster?.call(peer, revision, null, false)?.isNotEmpty != true)) {
+      throw StateError('group unavailable');
+    }
+    await _save({
+      'id': id,
+      'peer': peer,
+      'end': end,
+      'messages': [],
+      'rev': ?revision,
+    });
+    return id;
+  });
   Future<List<Map<String, dynamic>>> list(
     Notebook session, {
     String? selected,
@@ -347,7 +463,20 @@ class PrivateRooms {
       }
       final messages = row['messages'] as List;
       if (messages.length >= 250) throw StateError('full');
-      messages.add({'id': mid, 'mine': true, 'text': text, 'saved': false});
+      final rev = row['rev'] as int?;
+      final peers = rev == null
+          ? null
+          : roster?.call(row['peer'], rev, null, false);
+      if (rev != null && (peers == null || peers.isEmpty)) {
+        throw StateError('cannot post');
+      }
+      messages.add({
+        'id': mid,
+        if (peers != null) 'pending': peers.toList(),
+        'mine': true,
+        'text': text,
+        'saved': false,
+      });
       await _save(row);
     });
     // The local commit succeeded. Surface a retry on the existing message
@@ -368,14 +497,26 @@ class PrivateRooms {
     if (m['mine'] != true || m['saved'] == true) return;
     final end = row['end'] as int;
     bool valid() => session.valid && live && (end == 0 || end > now());
-    if (valid()) {
-      await post(row['peer'] as String, {
-        't': 'vaultText1',
-        'room': id,
-        'mid': mid,
-        'end': end,
-        'text': m['text'],
-      }, valid);
+    final rev = row['rev'] as int?;
+    final target = row['peer'] as String;
+    for (final peer in (m['pending'] as List? ?? [target]).cast<String>()) {
+      bool allowed() =>
+          valid() &&
+          (rev == null ||
+              roster?.call(target, rev, null, false)?.contains(peer) == true);
+      if (!allowed()) continue;
+      try {
+        await post(peer, {
+          't': rev == null ? 'vaultText1' : 'burnText1',
+          if (rev != null) ...{'group': target, 'rev': rev},
+          'room': id,
+          'mid': mid,
+          'end': end,
+          'text': m['text'],
+        }, allowed);
+      } catch (error) {
+        diagLog('private pending delivery ${error.runtimeType}');
+      }
     }
   }
 
@@ -385,7 +526,13 @@ class PrivateRooms {
         mid = body['mid'],
         end = body['end'],
         text = body['text'];
-    final ack = body['t'] == 'vaultSaved1';
+    final group = body['t'] == 'burnText1' || body['t'] == 'burnSaved1';
+    final ack = body['t'] == 'vaultSaved1' || body['t'] == 'burnSaved1';
+    final target = group ? body['group'] : peer;
+    final rev = group ? body['rev'] : null;
+    if (target is! String || (group && (rev is! int || rev < 0 || end == 0))) {
+      return false;
+    }
     if (!live ||
         !current() ||
         peer.isEmpty ||
@@ -396,36 +543,70 @@ class PrivateRooms {
         end is! int ||
         (end != 0 && (end <= now() || end > now() + durations.last + 60000)) ||
         (!ack &&
-            (body['t'] != 'vaultText1' ||
+            (body['t'] != (group ? 'burnText1' : 'vaultText1') ||
                 text is! String ||
                 text.trim().isEmpty ||
                 text.length > 2000))) {
       return false;
     }
-    bool valid() => live && current() && (end == 0 || end > now());
+    bool valid() =>
+        live &&
+        current() &&
+        (end == 0 || end > now()) &&
+        (!group ||
+            roster?.call(target, rev as int, peer, ack)?.contains(peer) ==
+                true);
+    if (!valid()) return false;
     final accepted = await vault.serial(() async {
       var row = await _get(id);
       if (row == null) {
         if (ack || (await _keys()).length >= 64) return false;
-        row = {'id': id, 'peer': peer, 'end': end, 'messages': []};
+        row = {
+          'id': id,
+          'peer': target,
+          'end': end,
+          'messages': [],
+          if (group) 'rev': rev,
+        };
       }
-      if (!valid() || row['peer'] != peer || row['end'] != end) return false;
+      if (!valid() ||
+          row['rev'] != rev ||
+          row['peer'] != target ||
+          row['end'] != end) {
+        return false;
+      }
       final messages = row['messages'] as List;
       final old = messages.where((m) => m['id'] == mid).firstOrNull;
       if (ack) {
         if (old == null || old['mine'] != true) return false;
-        old['saved'] = true;
+        if (group) {
+          final pending = old['pending'] as List;
+          if (!pending.remove(peer)) return true;
+          old['saved'] = pending.isEmpty;
+        } else {
+          old['saved'] = true;
+        }
       } else {
-        if (old != null) return old['mine'] == false && old['text'] == text;
+        if (old != null) {
+          return old['mine'] == false &&
+              old['text'] == text &&
+              (!group || old['author'] == peer);
+        }
         if (messages.length >= 250) return false;
-        messages.add({'id': mid, 'mine': false, 'text': text});
+        messages.add({
+          'id': mid,
+          'mine': false,
+          'text': text,
+          if (group) 'author': peer,
+        });
       }
       await _save(row);
       return true;
     });
     if (accepted && !ack && valid()) {
       await post(peer, {
-        't': 'vaultSaved1',
+        't': group ? 'burnSaved1' : 'vaultSaved1',
+        if (group) ...{'group': target, 'rev': rev},
         'room': id,
         'mid': mid,
         'end': end,

@@ -116,3 +116,7 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 ## 06.5–06.7 și 28 · ultra/vault-rooms
 
 [Prima etapă locală](docs/ULTRA_VAULT.md) include seiful de notițe, PIN alternativ, text privat și expirare individuală. Rămân de separat identitatea și notificările profilului alternativ, de proiectat migrarea conversațiilor existente și de verificat apartenența și distribuirea cheilor pentru camerele temporare de grup. Distribuirea rămâne suspendată.
+
+### Etapa a doua · ultra/vault-rooms
+
+[Rezultate și limite](docs/ULTRA_VAULT.md) pentru conversații existente, identitatea SimpleX alternativă, camere temporare în grupuri și fișiere private. Urmează validarea fizică Android, izolarea notificărilor în fundal și verificarea arhivelor restaurate. Fără publicare.

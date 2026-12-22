@@ -831,6 +831,23 @@ abstract class _Base {
     if (identical(contactOf(c.id), c)) await db.put('contacts', c.id, c);
   }
 
+  Future<void> vaultVisibility(Notebook session, Chat chat, bool hidden) async {
+    final vault = privateVault;
+    if (vault == null) throw StateError('unavailable');
+    await vault.serial(() async {
+      vault.requireMain(session);
+      if (!identical(chatOf(chat.id), chat)) throw StateError('chat changed');
+      final old = chat['vaultHidden'];
+      chat.put('vaultHidden', hidden ? true : null);
+      try {
+        await persistChat(chat);
+      } catch (_) {
+        chat.put('vaultHidden', old);
+        rethrow;
+      }
+    });
+  }
+
   Future<void> persistChat(Chat c) => db.put('chats', c.id, c);
 
   Future<void> persistMsg(Msg m) {
@@ -1113,14 +1130,32 @@ abstract class _Base {
     privateVault?.close();
     if (!vault.insecure) {
       final local = privateVault = PrivateVault(db);
-      privateRooms = PrivateRooms(local, (id, packet, valid) async {
-        if (!valid() || !mobile.available(id) || !mobile._known(id)) return;
-        await mobile._post(
-          id,
-          packet,
-          needed: () => valid() && mobile._known(id),
-        );
-      });
+      privateRooms = PrivateRooms(
+        local,
+        (id, packet, valid) async {
+          if (!valid() || !mobile.available(id) || !mobile._known(id)) return;
+          await mobile._post(
+            id,
+            packet,
+            needed: () => valid() && mobile._known(id),
+          );
+        },
+        roster: (id, revision, author, receipt) {
+          final g = chatOf(id);
+          if (g == null ||
+              g.type != 'group' ||
+              g.excluded ||
+              g.frozen ||
+              g.revision != revision ||
+              (!receipt && !g.canPost(author ?? me.id))) {
+            return null;
+          }
+          return g.members
+              ?.whereType<String>()
+              .where((p) => p != me.id)
+              .toSet();
+        },
+      );
     } else {
       privateRooms = null;
       privateVault = null;

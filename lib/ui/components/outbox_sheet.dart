@@ -149,8 +149,11 @@ class _OutboxSheetState extends State<OutboxSheet> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([widget.state, locale]),
     builder: (context, _) {
-      final rows = widget.state.outbox.values.toList()
-        ..sort((a, b) => a.ts.compareTo(b.ts));
+      final rows =
+          widget.state.outbox.values
+              .where((m) => !widget.state.hidesChat(m.chatId))
+              .toList()
+            ..sort((a, b) => a.ts.compareTo(b.ts));
       final chats = {for (final c in widget.state.chats) c.id: c};
       return RSheet(
         onDismiss: () => Navigator.pop(context),

@@ -262,14 +262,31 @@ Widget _view(RipploApp a, String location, Key key) {
   const chatPrefix = '/chat/';
   const contactPrefix = '/contact/';
   if (location.startsWith(chatPrefix) && location.length > chatPrefix.length) {
-    return ChatView(
-      key: key,
-      lock: a.lock,
-      id: location.substring(chatPrefix.length),
-      state: state,
-      live: a.live,
-      onBack: router.back,
-      onOpenContact: router.contact,
+    final id = location.substring(chatPrefix.length);
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) {
+        if (state.hidesChat(id)) {
+          return ColoredBox(
+            color: context.rc.bg,
+            child: Center(
+              child: RBtn(
+                onTap: router.back,
+                text: locale.value == 'ro' ? 'Înapoi' : 'Back',
+              ),
+            ),
+          );
+        }
+        return ChatView(
+          key: key,
+          lock: a.lock,
+          id: location.substring(chatPrefix.length),
+          state: state,
+          live: a.live,
+          onBack: router.back,
+          onOpenContact: router.contact,
+        );
+      },
     );
   }
   if (location.startsWith(contactPrefix) &&

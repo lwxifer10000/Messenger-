@@ -1,0 +1,122 @@
+import 'dart:io';
+import 'package:ripplo/simplex/chat.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/simplex/native.dart';
+import 'package:ripplo/core/alternate_chat.dart';
+import 'package:ripplo/core/private_vault.dart';
+import 'package:ripplo/crypto/database_vault.dart';
+import 'package:ripplo/data/app_database.dart';
+import 'package:ripplo/util/byte_encoding.dart' show random, hex;
+import 'simplex_test.dart' show LocalEngine;
+
+void main() {
+  final library = Platform.environment['TEST_SIMPLEX_LIB'];
+  if (library == null) return;
+  test(
+    'alternate identity exchanges text with independent loopback SMP peer',
+    () async {
+      final smp = File(
+        Platform.environment['TEST_SMP_FILE']!,
+      ).readAsStringSync().trim();
+      if (!RegExp(r'^smp://[^@]+@127\.0\.0\.1:[0-9]+$').hasMatch(smp)) {
+        throw StateError('local SMP only');
+      }
+      final dir = await Directory.systemTemp.createTemp('profile-local-');
+      addTearDown(() => dir.delete(recursive: true));
+      Future<LocalEngine> engine(String id, String password) async =>
+          LocalEngine(
+            await NativeSimplex.open(
+              '${dir.path}/$id',
+              password,
+              library: library,
+            ),
+            smp,
+          );
+      final vault = PrivateVault(Db(MemoryRawStore(), Vault(random(32))));
+      final main = (await vault.open(() async => true))!;
+      await vault.configure(main, '328293748');
+      main.lock();
+      final book = (await vault.enter('328293748'))!;
+      final a = AlternateChat(
+        book,
+        () => true,
+        open: (session) async {
+          final key = await session.alternateAccount();
+          return engine(key.scope, key.password);
+        },
+      );
+      addTearDown(a.close);
+      await a.prepare();
+      await a.connect('Alice');
+      final b = await engine('other', hex(random(32)));
+      addTearDown(b.stop);
+      await b.prepare();
+      await b.create('Bob');
+      await b.start();
+      await b.join(await a.invite());
+      Future<void> until(Future<bool> Function() check) async {
+        for (var i = 0; i < 80; i++) {
+          if (await check()) return;
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        fail('local SMP timeout');
+      }
+
+      await until(
+        () async =>
+            (await a.contacts()).isNotEmpty && (await b.contacts()).isNotEmpty,
+      );
+      final peer = (await a.contacts()).single.id;
+      final remote = (await b.contacts()).single.id;
+      await a.send(peer, 'test one');
+      await until(
+        () async => (await b.history(
+          remote,
+        )).any((m) => !m.mine && m.body == 'test one'),
+      );
+      await b.send(remote, 'test two');
+      await until(
+        () async =>
+            (await a.history(peer)).any((m) => !m.mine && m.body == 'test two'),
+      );
+      await a.close();
+      book.lock();
+      await expectLater(a.history(peer), throwsStateError);
+      final resumed = (await vault.enter('328293748'))!;
+      late NativeSimplex transport;
+      final next = AlternateChat(
+        resumed,
+        () => true,
+        open: (session) async {
+          final key = await session.alternateAccount();
+          // The server was already provisioned during first login.
+          // Re-open with the production adapter and check its saved configuration.
+          transport = (await engine(key.scope, key.password)).native;
+          return SimplexChat(transport);
+        },
+      );
+      addTearDown(next.close);
+      await next.prepare();
+      expect(next.name, 'Alice');
+      await next.connect('');
+      final groups =
+          (await transport.command('/_servers 1'))['result']['userServers']
+              as List;
+      final active = [
+        for (final g in groups)
+          for (final s in g['smpServers'])
+            if (s['enabled'] == true) s['server'],
+      ];
+      expect(active.length, 1);
+      expect(active.single == smp, true);
+
+      expect((await next.contacts()).single.id, peer);
+      expect(
+        (await next.history(peer)).where((m) => m.body == 'test two'),
+        hasLength(1),
+      );
+      expect(await vault.db.all('messages'), isEmpty);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+}

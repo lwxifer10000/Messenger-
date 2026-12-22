@@ -194,7 +194,7 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
     fun count(): Long = DatabaseUtils.queryNumEntries(readableDatabase, "rows")
 
     @Throws(Exception::class)
-    fun forEachRow(sink: RowSink) {
+    fun forEachRow(backup: Boolean = false, sink: RowSink) {
         val db = readableDatabase
         // A CursorWindow refill or a second substr() must see the same
         // snapshot. WAL permits concurrent writers on API 35+. On older
@@ -202,7 +202,10 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
         if (android.os.Build.VERSION.SDK_INT >= 35) db.beginTransactionReadOnly()
         else db.beginTransactionNonExclusive()
         try {
-            db.rawQuery("SELECT $COLS, store FROM rows ORDER BY store, key", null).use { c ->
+            // Process chats and messages before related blobs in the same snapshot.
+            val ranges = if (backup) listOf("WHERE store='chats'", "WHERE store='messages'",
+                "WHERE store NOT IN ('chats','messages')") else listOf("")
+            for (range in ranges) db.rawQuery("SELECT $COLS, store FROM rows $range ORDER BY store, key", null).use { c ->
                 while (c.moveToNext()) {
                     val store = c.getString(5)
                     val id = c.getString(0)

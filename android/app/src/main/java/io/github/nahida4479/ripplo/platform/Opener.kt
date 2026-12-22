@@ -159,7 +159,9 @@ internal object Opener {
             }
             if (!msg.has("g")) {
                 // A suppressed notification must stay suppressed on inbox replay.
-                val mode = Shared.readRow(ctx, key, "chats", id)?.optString("alerts").orEmpty()
+                val conversation = Shared.readRow(ctx, key, "chats", id)
+                if (conversation?.optBoolean("vaultHidden") == true) return arrayOf("1", null)
+                val mode = conversation?.optString("alerts").orEmpty()
                 if (!MessageAlerts.allowed(mode, msg.optString("text")) {
                         Shared.readRow(ctx, key, "kv", "profile")?.optString("name").orEmpty()
                     }) return arrayOf("1", null)
@@ -171,6 +173,7 @@ internal object Opener {
                 if (g.isEmpty()) return NONE
                 val chat = Shared.row(ctx, key, "chats", g)
                 if (chat == null || chat.optString("type") != "group" || !memberOf(chat, id)) return NONE
+                if (chat.optBoolean("vaultHidden")) return arrayOf("1", null)
                 if (chat.optBoolean("announcements") && chat.optString("owner") != id) return NONE
                 val text = (msg.opt("text") as? String)?.takeIf { it.length <= MAX_TEXT }.orEmpty()
                 val allowed = MessageAlerts.allowed(chat.optString("alerts"), text) {

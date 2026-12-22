@@ -63,6 +63,7 @@ extension type Contact(ObsMap m) implements ObsMap {
 
 const muteMinutes = [5, 30, 60, 1440, 10080, 43200];
 extension type Chat(ObsMap m) implements ObsMap {
+  bool get vaultHidden => m['vaultHidden'] == true;
   bool get recoveringAuthority => m['recoverAuthority'] == true;
   Map? get handoff => m['handoff'] as Map?;
   bool get frozen => recoveringAuthority || handoff != null;
@@ -401,6 +402,7 @@ class RipploState extends ChangeNotifier {
   ObsMap get typing => data['typing'] as ObsMap;
   set typing(Map<String, Object?> v) => data['typing'] = v;
 
+  bool hidesChat(String id) => chats.any((c) => c.id == id && c.vaultHidden);
   ObsList<Chat> get chats => data['chats'] as ObsList<Chat>;
   set chats(Iterable<Object?> v) =>
       data['chats'] = v is ObsList<Chat> ? v : list<Chat>(v);

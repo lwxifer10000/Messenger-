@@ -122,7 +122,10 @@ extension _Internet on _Base {
         }
         return;
       }
-      if (body['t'] == 'vaultText1' || body['t'] == 'vaultSaved1') {
+      if (body['t'] == 'vaultText1' ||
+          body['t'] == 'vaultSaved1' ||
+          body['t'] == 'burnText1' ||
+          body['t'] == 'burnSaved1') {
         final rooms = privateRooms;
         final identity = b64(r.ik);
         bool authorized() =>

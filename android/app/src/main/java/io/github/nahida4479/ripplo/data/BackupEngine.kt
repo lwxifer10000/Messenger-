@@ -121,7 +121,10 @@ internal class BackupEngine(ctx: Context) {
     fun write(out: OutputStream, meta: String, dbKey: ByteArray, s: Secrets, signal: SignalFileStore, rows: NativeStore) {
         BackupArchive.write(out, meta, dbKey, s.key, BackupFormat.header(ITERATIONS, s.salt),
             io.github.nahida4479.ripplo.crypto.SignalPreKeys.backup(signal)) { sink ->
-            rows.forEachRow { store, key, idx, bytes -> sink(store, key, idx, bytes) }
+            val filter = VaultArchiveFilter(dbKey)
+            rows.forEachRow(backup = true) { store, key, idx, bytes ->
+                if (filter.include(store, key, bytes)) sink(store, key, idx, bytes)
+            }
         }
     }
 
@@ -228,5 +231,38 @@ internal class BackupEngine(ctx: Context) {
             if (b.remaining() < 2) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
             return String(take(b, b.short.toInt() and 0xffff), StandardCharsets.UTF_8)
         }
+    }
+}
+
+
+// NativeStore reads chats, then messages, then all remaining rows inside
+// one snapshot. Keep only identifiers here, never decrypted message bodies.
+internal class VaultArchiveFilter(private val dbKey: ByteArray) {
+    private val hidden = mutableSetOf<String>()
+    private val omitted = mutableSetOf<String>()
+
+    fun include(store: String, key: String, bytes: ByteArray): Boolean {
+        fun json(): JSONObject {
+            val plain = Shared.open(dbKey, bytes, "$store/$key")
+            return try { JSONObject(String(plain, Charsets.UTF_8)) } finally { plain.fill(0) }
+        }
+        when (store) {
+            "chats" -> if (json().optBoolean("vaultHidden")) {
+                hidden.add(key)
+                return false
+            }
+            "messages" -> if (hidden.isNotEmpty()) {
+                val msg = json()
+                if (msg.getString("chatId") in hidden) {
+                    omitted.add("kv/outbox/$key")
+                    msg.optJSONObject("att")?.optString("attId")?.takeIf { it.isNotEmpty() }?.let {
+                        omitted.add("blobs/$it")
+                        omitted.add("kv/ptr/$it")
+                    }
+                    return false
+                }
+            }
+        }
+        return "$store/$key" !in omitted
     }
 }
