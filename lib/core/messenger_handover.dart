@@ -213,6 +213,12 @@ extension _Handover on _Base {
         }
       }
       if (!valid() || internet.radioOnly) return txFail;
+      if (state.settings.maximum) {
+        if (!mobile.pending(m, rid)) {
+          await mobile._tryPrivate(rid, m, body, valid);
+        }
+        return txFail;
+      }
       for (var i = 0; i < 2 && valid(); i++) {
         final n = _localLink(rid);
         if (n == null || !tried.add('${n.node}/${n.medium}')) break;

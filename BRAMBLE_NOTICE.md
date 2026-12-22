@@ -21,3 +21,8 @@ The Android build uses libsession-util-android 1.3.0 from
 https://github.com/session-foundation/libsession-util-android (GPLv3).
 See tool/simplex/session.sh for artifact origin and checksums. Distribution
 requires a review of corresponding source and notices for all native components.
+
+BrambleHandshake.kt adapts the version 0.1 record sequence, key agreement,
+ownership proofs and header derivation in HandshakeManagerImpl, HandshakeCryptoImpl,
+CryptoComponentImpl and ContactExchangeCryptoImpl from the archive above.
+It omits legacy v0.0 negotiation and uses a Messenger mutual TLS transport.

@@ -8,13 +8,13 @@ import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.*
 import org.bouncycastle.util.encoders.Hex
-import org.briarproject.bramble.api.crypto.SecretKey
 import org.briarproject.bramble.api.sync.GroupId
 
 /** Messenger-to-Messenger only. Pinned mutual TLS replaces discovery and supplies
  * fresh one-stream BSP keys. No listener until both sides opt in. */
-internal class BrambleLan(entry: KeyStore.PrivateKeyEntry, val peer: String, private val address: InetAddress, bindAddress: InetAddress?) : Closeable {
-    constructor(entry: KeyStore.PrivateKeyEntry, peer: String, ip: String) : this(entry, peer, localAddress(ip), null)
+internal class BrambleLan(entry: KeyStore.PrivateKeyEntry, val peer: String, private val address: InetAddress, bindAddress: InetAddress?,
+    private val handshake: BrambleHandshake, private val onion: BrambleOnion? = null,
+    private val remoteOnion: String? = null) : Closeable {
     init { require(address.isSiteLocalAddress || (address.isLoopbackAddress && address == bindAddress)) }
     private val random = SecureRandom()
     private val own = pin(entry.certificate as X509Certificate)
@@ -32,7 +32,7 @@ internal class BrambleLan(entry: KeyStore.PrivateKeyEntry, val peer: String, pri
         }
         init(arrayOf(manager), arrayOf(PeerTrust(peer)), random)
     }
-    private val server = (tls.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
+    private val server = onion?.server ?: (tls.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {
         try {
             enabledProtocols = arrayOf("TLSv1.3")
             needClientAuth = true
@@ -45,40 +45,49 @@ internal class BrambleLan(entry: KeyStore.PrivateKeyEntry, val peer: String, pri
             sockets.add(socket)
             try {
                 check(!closed)
-                if (send != null) socket.connect(InetSocketAddress(address,port(peer)), 3000)
+                if (send != null && onion == null) socket.connect(InetSocketAddress(address,port(peer)), 3000)
                 require(socket.inetAddress == address)
                 socket.enabledProtocols = arrayOf("TLSv1.3")
-                socket.soTimeout = 8000
+                socket.soTimeout = if (onion == null) 8000 else 20000
                 socket.startHandshake()
                 PeerTrust(peer).verify(socket.session.peerCertificates.first() as X509Certificate)
                 val input = DataInputStream(socket.inputStream)
                 val output = socket.outputStream
-                val material = ByteArray(96)
-                try {
-                    if (send != null) {
-                        random.nextBytes(material)
-                        output.write(material)
-                        output.flush()
-                    } else input.readFully(material)
-                    val a = BrambleExchange.Direction(0, SecretKey(material.copyOfRange(0,32)))
-                    val b = BrambleExchange.Direction(0, SecretKey(material.copyOfRange(32,64)))
-                    val group = GroupId(material.copyOfRange(64,96))
-                    if (send != null) {
-                        BrambleExchange(input,output,group,b,a).offer(send,System.currentTimeMillis())
-                    } else {
-                        BrambleExchange(input,output,group,a,b).receive({ false }) { _, frame -> save(frame) }
-                    }
-                } finally { material.fill(0) }
+                val (incoming,outgoing) = handshake.run(input,output)
+                val group = ByteArray(32)
+                if (send != null) {
+                    random.nextBytes(group)
+                    output.write(group)
+                    output.flush()
+                } else input.readFully(group)
+                val bsp = BrambleExchange(input,output,GroupId(group),
+                    BrambleExchange.Direction(0,incoming),BrambleExchange.Direction(0,outgoing))
+                if (send != null) bsp.offer(send,System.currentTimeMillis())
+                else bsp.receive({ false }) { _, frame -> save(frame) }
             } finally { sockets.remove(socket) }
         }
     }
 
-    fun send(bytes: ByteArray) = exchange(tls.socketFactory.createSocket() as SSLSocket, bytes) { false }
-    fun accept(save: (ByteArray) -> Boolean) = exchange(server.accept() as SSLSocket, null, save)
+    private fun transport(s: Socket, client: Boolean): SSLSocket {
+        if (s is SSLSocket) return s
+        try {
+            return (tls.socketFactory.createSocket(s,"127.0.0.1",s.port,true) as SSLSocket).apply {
+                useClientMode = client
+                if (!client) needClientAuth = true
+            }
+        } catch (e: Exception) { s.close(); throw e }
+    }
+
+    fun send(bytes: ByteArray) {
+        check(!closed)
+        val socket = onion?.connect(requireNotNull(remoteOnion)) ?: tls.socketFactory.createSocket()
+        exchange(transport(socket,true),bytes) { false }
+    }
+    fun accept(save: (ByteArray) -> Boolean) = exchange(transport(server.accept(),false),null,save)
 
     override fun close() {
         closed = true
-        server.close()
+        if (onion != null) onion.close() else server.close()
         sockets.forEach { it.close() }
     }
 

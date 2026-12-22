@@ -52,11 +52,26 @@ class PeerRoutesTest {
         assertThrows(java.security.cert.CertificateException::class.java) {
             BrambleLan.PeerTrust(pin(a)).verify(b.certificate as X509Certificate)
         }
+        val cert = a.certificate as X509Certificate
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+        val guard = SessionGuard("a".repeat(64)+":"+org.bouncycastle.util.encoders.Hex.toHexString(digest))
+        guard.verify(cert)
+        assertThrows(java.security.cert.CertificateException::class.java) {
+            guard.verify(b.certificate as X509Certificate)
+        }
+        assertThrows(IllegalArgumentException::class.java) { SessionGuard("bad") }
+        val ka = org.bouncycastle.crypto.params.X25519PrivateKeyParameters(java.security.SecureRandom())
+        val kb = org.bouncycastle.crypto.params.X25519PrivateKeyParameters(java.security.SecureRandom())
+        val ha = BrambleHandshake(ka,kb.generatePublicKey().encoded)
+        val hb = BrambleHandshake(kb,ka.generatePublicKey().encoded)
+        assertThrows(IllegalArgumentException::class.java) {
+            ha.run(byteArrayOf(0,2,0,1,0).inputStream(),java.io.ByteArrayOutputStream())
+        }
         val pool = Executors.newSingleThreadExecutor()
         try {
             val ip = InetAddress.getLoopbackAddress()
-            BrambleLan(a,pin(b),ip,ip).use { left ->
-                BrambleLan(b,pin(a),ip,ip).use { right ->
+            BrambleLan(a,pin(b),ip,ip,ha).use { left ->
+                BrambleLan(b,pin(a),ip,ip,hb).use { right ->
                     repeat(4) { i ->
                         val frame = byteArrayOf(1,i.toByte(),3)
                         val src = if (i%2==0) left else right
@@ -70,6 +85,151 @@ class PeerRoutesTest {
                         assertTrue(future.get(10,TimeUnit.SECONDS))
                     }
                 }
+            }
+        } finally { pool.shutdownNow() }
+    }
+
+    @Test fun brambleOverLoopbackSocksTunnel() {
+        val ip = InetAddress.getByName("127.0.0.1")
+        val pool = Executors.newCachedThreadPool()
+        val a = identity()
+        val b = identity()
+        fun key() = org.bouncycastle.crypto.params.X25519PrivateKeyParameters(java.security.SecureRandom())
+        val ka = key()
+        val kb = key()
+        val removed = mutableSetOf<String>()
+        val services = mutableMapOf<String,Int>()
+        try {
+            java.net.ServerSocket(0,1,ip).use { proxy ->
+                proxy.soTimeout = 8000
+                val controller = object : BrambleTor {
+                    override fun publishBriar(port: Int): String {
+                        val host = (if (services.isEmpty()) "a" else "b").repeat(56)
+                        services[host] = port
+                        return host
+                    }
+                    override fun removeBriar(host: String) { removed.add(host) }
+                    override fun briarSocks() = proxy.localPort
+                }
+                val x = BrambleOnion(controller)
+                val y = BrambleOnion(controller)
+                fun pin(entry: KeyStore.PrivateKeyEntry) = BrambleLan.pin(entry.certificate as X509Certificate)
+                BrambleLan(a,pin(b),ip,ip,BrambleHandshake(ka,kb.generatePublicKey().encoded),x,y.host).use { left ->
+                    BrambleLan(b,pin(a),ip,ip,BrambleHandshake(kb,ka.generatePublicKey().encoded),y,x.host).use { right ->
+                        val relay = pool.submit<Boolean> {
+                            proxy.accept().use { client ->
+                                client.soTimeout = 8000
+                                val input = java.io.DataInputStream(client.getInputStream())
+                                val out = client.getOutputStream()
+                                input.readFully(ByteArray(3))
+                                out.write(byteArrayOf(5,2))
+                                input.readFully(ByteArray(20))
+                                out.write(byteArrayOf(1,0))
+                                input.readFully(ByteArray(5))
+                                assertEquals(y.host+".onion",String(input.readNBytes(62)))
+                                assertEquals(443,input.readUnsignedShort())
+                                java.net.Socket(ip,services.getValue(y.host)).use { destination ->
+                                    destination.soTimeout = 8000
+                                    out.write(byteArrayOf(5,0,0,1,127,0,0,1,1,1))
+                                    val forward = pool.submit { input.copyTo(destination.getOutputStream()) }
+                                    destination.getInputStream().copyTo(out)
+                                    forward.get(8,TimeUnit.SECONDS)
+                                }
+                            }
+                            true
+                        }
+                        val frame = byteArrayOf(1,4,9)
+                        val received = pool.submit<Boolean> {
+                            var saved = false
+                            right.accept { saved = it.contentEquals(frame); saved }
+                            saved
+                        }
+                        left.send(frame)
+                        assertTrue(received.get(10,TimeUnit.SECONDS))
+                        assertTrue(relay.get(10,TimeUnit.SECONDS))
+                    }
+                }
+                assertEquals(services.keys,removed)
+            }
+        } finally { pool.shutdownNow() }
+    }
+
+    @Test fun onionOnlyViaAuthenticatedSocks() {
+        val host = "a".repeat(56)
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            java.net.ServerSocket(0,1,InetAddress.getByName("127.0.0.1")).use { srv ->
+                srv.soTimeout = 4000
+                for (allow in listOf(true,false)) {
+                    val result = pool.submit<Boolean> {
+                        srv.accept().use { socket ->
+                            socket.soTimeout = 4000
+                            val input = java.io.DataInputStream(socket.getInputStream())
+                            val out = socket.getOutputStream()
+                            assertArrayEquals(byteArrayOf(5,1,2),input.readNBytes(3))
+                            out.write(byteArrayOf(5,if(allow) 2 else 0))
+                            if (allow) {
+                                assertEquals(272,input.readUnsignedShort())
+                                input.readFully(ByteArray(18))
+                                out.write(byteArrayOf(1,0))
+                                assertArrayEquals(byteArrayOf(5,1,0,3,62),input.readNBytes(5))
+                                assertEquals("$host.onion",String(input.readNBytes(62)))
+                                assertEquals(443,input.readUnsignedShort())
+                                out.write(byteArrayOf(5,0,0,1,127,0,0,1,1,1))
+                            }
+                            true
+                        }
+                    }
+                    if (allow) BrambleOnion.dial(srv.localPort,host).close()
+                    else assertThrows(IllegalStateException::class.java) { BrambleOnion.dial(srv.localPort,host) }
+                    assertTrue(result.get(5,TimeUnit.SECONDS))
+                }
+            }
+        } finally { pool.shutdownNow() }
+    }
+
+    @Test fun sessionHttpsAuthenticatesOnlyBoundEndpoint() {
+        val entry = identity()
+        val password = "temporary".toCharArray()
+        val keys = KeyStore.getInstance("PKCS12").apply {
+            load(null,password)
+            setKeyEntry("test",entry.privateKey,password,entry.certificateChain)
+        }
+        val km = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm())
+        km.init(keys,password)
+        val context = javax.net.ssl.SSLContext.getInstance("TLS")
+        context.init(km.keyManagers,null,null)
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            context.serverSocketFactory.createServerSocket(0,1,InetAddress.getByName("127.0.0.1")).use { srv ->
+                srv.soTimeout = 5000
+                val ed = "a".repeat(64)
+                val node = SessionSwarm.Node("127.0.0.1",srv.localPort,ed,"c".repeat(64))
+                val sha = java.security.MessageDigest.getInstance("SHA-256").digest(entry.certificate.encoded)
+                val spec = SessionGuard(ed+":"+org.bouncycastle.util.encoders.Hex.toHexString(sha))
+                fun connection() = java.net.URL("https",node.ip,node.port,"/onion_req/v2")
+                    .openConnection(java.net.Proxy.NO_PROXY) as javax.net.ssl.HttpsURLConnection
+                val response = pool.submit<Boolean> {
+                    srv.accept().use { socket ->
+                        socket.soTimeout = 5000
+                        val reader = socket.getInputStream().bufferedReader()
+                        check(reader.readLine().startsWith("GET /onion_req/v2 "))
+                        while (!reader.readLine().isNullOrEmpty()) { /* skip request headers */ }
+                        socket.getOutputStream().write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nOK".toByteArray())
+                    }
+                    true
+                }
+                val c = connection()
+                try {
+                    assertThrows(IllegalArgumentException::class.java) {
+                        spec.configure(c,SessionSwarm.Node(node.ip,node.port,node.x,ed))
+                    }
+                    spec.configure(c,node)
+                    c.connectTimeout = 5000
+                    c.readTimeout = 5000
+                    assertEquals("OK",c.inputStream.bufferedReader().use { it.readText() })
+                    assertTrue(response.get(5,TimeUnit.SECONDS))
+                } finally { c.disconnect() }
             }
         } finally { pool.shutdownNow() }
     }

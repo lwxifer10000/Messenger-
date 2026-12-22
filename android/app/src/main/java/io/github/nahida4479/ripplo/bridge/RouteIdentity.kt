@@ -16,7 +16,18 @@ import network.loki.messenger.libsession_util.Curve25519
 internal object RouteIdentity {
     private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
-    @Synchronized fun session(dir: File, slot: String): network.loki.messenger.libsession_util.util.KeyPair {
+    fun session(dir: File, slot: String): network.loki.messenger.libsession_util.util.KeyPair {
+        val secret = seed(dir,slot)
+        return try { ED25519.generate(secret) } finally { secret.fill(0) }
+    }
+
+    fun handshake(dir: File, slot: String): org.bouncycastle.crypto.params.X25519PrivateKeyParameters {
+        val secret = seed(dir,"bramble-$slot")
+        return try { org.bouncycastle.crypto.params.X25519PrivateKeyParameters(secret,0) }
+        finally { secret.fill(0) }
+    }
+
+    @Synchronized private fun seed(dir: File, slot: String): ByteArray {
         val alias = "messenger.session.v1.$slot"
         val file = AtomicFile(File(dir, "$slot.identity"))
         val key = store().getKey(alias, null) as SecretKey? ?: run {
@@ -41,7 +52,7 @@ internal object RouteIdentity {
             write(file, aes.iv + aes.doFinal(fresh))
             fresh
         }
-        return try { ED25519.generate(seed) } finally { seed.fill(0) }
+        return seed
     }
 
     fun sessionId(dir: File, slot: String) = "05" + Hex.toHexString(

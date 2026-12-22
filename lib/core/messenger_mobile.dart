@@ -40,8 +40,10 @@ class MobileFallback {
     }
   }
 
-  String _nostrSlot(String id) {
-    if (!_eligiblePrivate(id)) throw StateError('unavailable');
+  bool get privateTorRequired => _tor;
+  bool get briarTor => _tor && _core.state.settings.torOnion;
+  String _nostrSlot(String id, {bool tor = false}) {
+    if (!_eligiblePrivate(id, tor: tor)) throw StateError('unavailable');
     final peer = _core.contactOf(id)!;
     return c.sha256
         .convert(utf8(jsonEncode(['nostr-v1', _core.me.id, id, peer.ik])))
@@ -49,12 +51,14 @@ class MobileFallback {
   }
 
   Future<String> peerKey(String id, String name) async {
-    final slot = _nostrSlot(id);
+    final tor = name == 'briar' && briarTor;
+    final slot = _nostrSlot(id, tor: tor);
     final key = await NativeNostr.identity(
       slot,
       PrivateRoute.values.byName(name),
+      tor: tor,
     );
-    if (_nostrSlot(id) != slot) throw StateError('changed');
+    if (_nostrSlot(id, tor: tor) != slot) throw StateError('changed');
     return key;
   }
 
@@ -66,7 +70,8 @@ class MobileFallback {
     String ip,
     bool Function() visible,
   ) async {
-    final slot = _nostrSlot(id);
+    final tor = name == 'briar' && briarTor;
+    final slot = _nostrSlot(id, tor: tor);
     final epoch = _epoch;
     final link = await NativeNostr.pair(
       slot,
@@ -74,9 +79,10 @@ class MobileFallback {
       own,
       peer,
       ip,
+      tor: tor,
     );
     try {
-      if (!visible() || epoch != _epoch || _nostrSlot(id) != slot) {
+      if (!visible() || epoch != _epoch || _nostrSlot(id, tor: tor) != slot) {
         throw StateError('changed');
       }
       setPrivateRoutes(id, link);
@@ -117,7 +123,9 @@ class MobileFallback {
 
   void setPrivateRoutes(String id, PrivateRoutes? link) {
     if (link != null) {
-      if (!_eligiblePrivate(id)) throw StateError('unavailable');
+      if (!_eligiblePrivate(id, tor: link is NativeNostr && link.viaTor)) {
+        throw StateError('unavailable');
+      }
       if (_private.entries.any(
         (e) => e.key != id && link.sameMailbox(e.value.link),
       )) {

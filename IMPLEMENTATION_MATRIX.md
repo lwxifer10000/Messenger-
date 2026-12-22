@@ -69,3 +69,5 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | 04, 06.10, 28, 29 | U-B01, U-B03, retragerea linkurilor importate, reluarea migrării la 9 întreruperi, fără retransmiterea automată a istoricului | SIMULATED |
 | 28, 29, 30 | U-B02, mascare, refuzul ferestrei nesecurizate și protecție comună a ecranelor | SIMULATED |
 | 34, 35 | [Audit și reproducere](NETWORK_HANDOVER_BACKUP_AUDIT.md), [limite](THREAT_MODEL.md), [instrucțiuni](SECURITY.md) | PARTIAL, lipsesc testele pe telefoane |
+| 05, 08 | Session, asocierea certificatului primului salt cu un nod din director, verificare HTTPS locală în PeerRoutesTest | PARTIAL, amprentă verificată separat, fără test public |
+| 05, 08, 10 | Bramble 0.1, TLS reciproc, SOCKS5 și onion per contact, izolare în Maximum Privacy | PARTIAL, tunel local simulat, fără pereche oficială Briar sau Tor public |

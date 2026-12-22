@@ -17,17 +17,53 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.plugin.common.MethodChannel;
 
 /** Bound to the Flutter engine, including during activity recreation. */
-public final class TorPlugin implements FlutterPlugin {
+public final class TorPlugin implements FlutterPlugin, BrambleTor {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private MethodChannel channel;
     private Context app;
-    private Connection binding;
+    private volatile Connection binding;
     private boolean preparing;
     private int generation;
     private final TorBridges bridges = new TorBridges();
     private String onion;
     private int onionPort;
+
+    // Called only on the peer routes IO dispatcher. Never start a second Tor instance.
+    private TorService activeBriarTor() {
+        Connection current = binding;
+        TorService service = current == null ? null : current.service;
+        if (service == null || service.getTorControlConnection() == null)
+            throw new IllegalStateException("Tor inactive");
+        return service;
+    }
+
+    @Override public int briarSocks() {
+        try {
+            TorService service = activeBriarTor();
+            var control = service.getTorControlConnection();
+            int port = service.getSocksPort();
+            if (!"1".equals(control.getInfo("status/circuit-established")) ||
+                !("\"127.0.0.1:" + port + "\"").equals(control.getInfo("net/listeners/socks")))
+                throw new IllegalStateException("Tor unavailable");
+            return port;
+        } catch (IOException e) { throw new IllegalStateException(e); }
+    }
+
+    @Override public String publishBriar(int port) {
+        try {
+            briarSocks();
+            return activeBriarTor().getTorControlConnection().addOnion(
+                java.util.Collections.singletonMap(443, "127.0.0.1:" + port), true, false).get("onionAddress");
+        } catch (IOException e) { throw new IllegalStateException(e); }
+    }
+
+    @Override public void removeBriar(String host) {
+        try { activeBriarTor().getTorControlConnection().delOnion(host); }
+        catch (IOException | IllegalStateException e) {
+            android.util.Log.w("Messenger", "Bramble onion control unavailable");
+        }
+    }
 
     private void publish(int port, MethodChannel.Result result) {
         final Connection current = binding;
@@ -55,7 +91,7 @@ public final class TorPlugin implements FlutterPlugin {
 
     private final class Connection implements ServiceConnection {
         final long since = SystemClock.elapsedRealtime();
-        TorService service;
+        volatile TorService service;
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (binding == this) service = ((TorService.LocalBinder) binder).getService();
         }

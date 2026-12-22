@@ -10,6 +10,21 @@ void main() {
   final slot = 'a' * 64, own = 'b' * 64, peer = 'c' * 64;
   final calls = <MethodCall>[];
   final frame = Uint8List.fromList([1, 4, 7]);
+  test('Maximum Privacy only admits a ready isolated onion transport', () {
+    for (var flags = 0; flags < 32; flags++) {
+      expect(
+        privateTransportAllowed(
+          maximum: flags & 1 != 0,
+          torSmp: flags & 2 != 0,
+          onion: flags & 4 != 0,
+          ready: flags & 8 != 0,
+          viaTor: flags & 16 != 0,
+        ),
+        [0, 4, 8, 12, 31].contains(flags),
+        reason: 'flags $flags',
+      );
+    }
+  });
   setUp(() {
     calls.clear();
     binary.setMockMethodCallHandler(channel, (message) async {
@@ -95,12 +110,52 @@ void main() {
       throwsFormatException,
     );
     expect(calls, isEmpty);
+    final onion = 'a' * 56;
+    await expectLater(
+      NativeNostr.pair(slot, PrivateRoute.briar, own, peer, '192.168.1.1'),
+      throwsFormatException,
+    );
+    await expectLater(
+      NativeNostr.pair(
+        slot,
+        PrivateRoute.briar,
+        '$own.$own.$onion',
+        '$peer.$peer.$onion',
+        '192.168.1.1',
+        tor: true,
+      ),
+      throwsFormatException,
+    );
+    final isolated = NativeRouteSet(
+      await NativeNostr.pair(
+        slot,
+        PrivateRoute.briar,
+        '$own.$own.$onion',
+        '$peer.$peer.${'b' * 56}',
+        '',
+        tor: true,
+      ),
+    );
+    expect(calls.last.arguments['tor'], true);
+    expect(isolated.viaTor, true);
+    final direct = await NativeNostr.pair(
+      slot,
+      PrivateRoute.session,
+      '05$own',
+      '05$peer',
+      '$peer:$own',
+    );
+    expect(calls.last.arguments['guard'], '$peer:$own');
+    expect(() => isolated.add(direct), throwsStateError);
+    direct.close();
+    isolated.close();
+    calls.clear();
     final link = NativeRouteSet(
       await NativeNostr.pair(
         slot,
         PrivateRoute.briar,
-        own,
-        peer,
+        '$own.$own',
+        '$peer.$peer',
         '192.168.1.1',
       ),
     );

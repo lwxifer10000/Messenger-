@@ -80,3 +80,9 @@ Un releu WSS ales manual vede adresa IP, cheia destinatarului, dimensiuni și ti
 ## Componente native Session și Bramble în evaluare
 
 Rutele necesită asociere manuală. Verificați amprentele printr-un canal autentificat. Bramble expune un port local și IP-ul. Session expune IP-ul serverelor de inițializare și primului nod. Directorul de noduri, ceasul rețelei, identitatea Session, cheia backend, asocierea Bramble, tagurile, cheile direcționale și numerele fluxurilor trebuie să provină din surse autentificate și să rămână distincte pentru fiecare identitate. Nu accepta un director primit într-un mesaj sau printr-un link. Nu reutiliza numere de flux după restaurare. O confirmare BSP sau un hash de stocare Session nu poate modifica starea de livrare în Messenger. Înainte de distribuție sunt obligatorii verificarea interoperabilității, termene de expirare pentru fluxuri, controlul consumului de resurse și o politică explicită pentru pachete invalide, fără avansarea prematură a cursorului.
+
+### Primul salt Session și Bramble prin Tor
+
+Un operator care furnizează amprente incorecte sau un canal de distribuție compromis pot submina autentificarea TLS. Fixarea primului salt facilitează corelarea conexiunilor. Un certificat expirat, schimbat sau absent din asocierea verificată trebuie să oprească ruta configurată. Nu se învață certificate la prima conectare.
+
+Adresa onion temporară permite încercări de conectare până la închidere. TLS reciproc și dovezile Bramble sunt necesare înainte de stocare. Un cod de asociere înlocuit poate direcționa conexiunea către un terț. Verificați întregul cod printr-un canal independent. Aceleași chei publice de contact pot corela asocierile LAN și Tor între participanți. Testul SOCKS local nu probează anonimatul, izolarea circuitelor ori disponibilitatea serviciilor onion publice.

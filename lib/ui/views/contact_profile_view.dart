@@ -379,7 +379,7 @@ class _ContactViewState extends State<ContactView> {
             api.core.chatOf(c.id)?.vaultHidden != true &&
             !_state.devCrypto &&
             !_state.insecureStorage &&
-            !_state.settings.maximum &&
+            (!_state.settings.maximum || api.core.mobile.briarTor) &&
             api.core.mobile.selected(c.id))
           PrivateRouteCard(
             api.core.mobile,

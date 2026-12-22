@@ -150,3 +150,9 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 
 - [Nostr Android](docs/ULTRA_PRIVATE_ROUTES.md) în motorul de livrare. Teste Flutter, Kotlin și releu SDK local. Rămân de validat două telefoane, Keystore, WSS și recuperarea unui istoric lung.
 - Session și Bramble au module native parțiale. Asociere manuală în profil, identități locale persistente și rutare experimentală. Vezi limitele TLS și interoperabilitatea în docs/ULTRA_PRIVATE_ROUTES.md. Conectorul a fost eliminat din aplicație. Fără publicare sau schimbare de versiune.
+
+### Rutare nativă experimentală după 0.66.114
+
+- Session permite selectarea unui prim nod prin identificator și amprentă TLS autentificate separat. Rămâne de obținut o sursă verificabilă pentru distribuția automată și rotația amprentelor.
+- Bramble 0.1 în TLS reciproc, cu chei de asociere persistente, și serviciu onion temporar per contact în Maximum Privacy. De continuat cu rendezvous și fluxuri de asociere oficiale, schimb de identități semnate și teste pe două dispozitive cu Tor. Nicio promisiune de interoperabilitate cu aplicația Briar.
+- [Activare și reproducere](docs/ULTRA_PRIVATE_ROUTES.md). Fără publicare.

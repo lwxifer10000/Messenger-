@@ -1,11 +1,16 @@
 part of 'messenger_core.dart';
 
 extension _PrivateDelivery on MobileFallback {
-  bool _eligiblePrivate(String id) =>
+  bool _eligiblePrivate(String id, {bool tor = false}) =>
       _allowed &&
       !offline &&
-      !_tor &&
-      !_core.state.settings.maximum &&
+      privateTransportAllowed(
+        maximum: _core.state.settings.maximum,
+        torSmp: _tor,
+        onion: briarTor,
+        ready: torReady,
+        viaTor: tor,
+      ) &&
       !_core.state.insecureStorage &&
       !_core.mesh.devCrypto &&
       _core.chatOf(id)?.vaultHidden != true &&
@@ -14,7 +19,12 @@ extension _PrivateDelivery on MobileFallback {
 
   bool _canUsePrivate(String id) {
     final r = _private[id];
-    return r != null && r.ik == _core.contactOf(id)?.ik && _eligiblePrivate(id);
+    return r != null &&
+        r.ik == _core.contactOf(id)?.ik &&
+        _eligiblePrivate(
+          id,
+          tor: r.link is NativeRouteSet && (r.link as NativeRouteSet).viaTor,
+        );
   }
 
   bool _privateWaiting(String id, String mid) =>

@@ -57,6 +57,22 @@ class _PrivateRouteCardState extends State<PrivateRouteCard> {
   Widget build(BuildContext context) {
     final mobile = widget.mobile;
     final selected = mobile.privateRoutes(widget.id);
+    if (mobile.privateTorRequired) {
+      if (!mobile.briarTor) {
+        return RHint(
+          ro
+              ? 'Activează Tor Onion pentru Bramble.'
+              : 'Enable Tor Onion for Bramble.',
+        );
+      }
+      return _PeerCard(
+        'briar',
+        widget.id,
+        mobile,
+        selected?.contains('briar') == true,
+        mobile.privateIssues(widget.id).contains('briar'),
+      );
+    }
     final issues = mobile.privateIssues(widget.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -232,14 +248,18 @@ class _PeerCardState extends State<_PeerCard> {
 
   @override
   Widget build(BuildContext context) {
-    final ro = locale.value == 'ro', lan = widget.name == 'briar';
+    final ro = locale.value == 'ro',
+        lan = widget.name == 'briar',
+        tor = widget.mobile.briarTor;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         RBtn(
           sm: true,
           kind: RBtnKind.ghost,
-          text: lan
+          text: tor
+              ? 'Briar · Bramble Tor · experimental'
+              : lan
               ? 'Briar · Bramble LAN · experimental'
               : 'Session · experimental',
           onTap: busy
@@ -252,12 +272,16 @@ class _PeerCardState extends State<_PeerCard> {
                     peer.clear();
                     ip.clear();
                   });
-                  if (expanded) run(false);
+                  if (expanded && !widget.active) run(false);
                 },
         ),
         if (expanded) ...[
           RHint(
-            lan
+            tor
+                ? (ro
+                      ? 'Serviciu Tor temporar între două aplicații Messenger. Schimbați codurile în 5 minute.'
+                      : 'Temporary Tor service between Messenger peers. Exchange codes within 5 minutes.')
+                : lan
                 ? (ro
                       ? 'Numai între două aplicații Messenger în aceeași rețea locală. Introdu IP-ul privat al celuilalt telefon. Activarea deschide un port local.'
                       : 'Only for Messenger peers on the same LAN. Enter the other phone’s private IP. Enabling opens a local port.')
@@ -288,9 +312,26 @@ class _PeerCardState extends State<_PeerCard> {
                 controller: peer,
                 enabled: !busy,
                 hint: ro ? 'Cheia contactului' : 'Peer public key',
-                maxLength: lan ? 64 : 66,
+                maxLength: tor
+                    ? 186
+                    : lan
+                    ? 129
+                    : 66,
               ),
-              if (lan)
+              if (!lan) ...[
+                RHint(
+                  ro
+                      ? 'Opțional, folosește doar amprenta certificatului primită de la operator printr-un canal autentificat. Fără ea se aplică validarea Android.'
+                      : 'Optional. Only use a certificate fingerprint verified with the operator over an authenticated channel. Otherwise Android validation applies.',
+                ),
+                RField(
+                  controller: ip,
+                  enabled: !busy,
+                  hint: 'Ed25519:SHA-256 DER (hex)',
+                  maxLength: 129,
+                ),
+              ],
+              if (lan && !tor)
                 RField(
                   controller: ip,
                   enabled: !busy,
@@ -303,7 +344,7 @@ class _PeerCardState extends State<_PeerCard> {
                 onTap: busy ? null : () => run(true),
               ),
             ],
-          ] else if (!busy)
+          ] else if (!busy && !widget.active)
             RBtn(
               sm: true,
               text: ro ? 'Reîncearcă' : 'Retry',

@@ -13,13 +13,14 @@ import network.loki.messenger.libsession_util.pro.BackendRequests
 import org.bouncycastle.util.encoders.Hex
 
 /** Only public pins and Signal ciphertext cross the Flutter boundary. */
-class PeerRoutesPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var root: File
     private lateinit var channel: MethodChannel
     private lateinit var scope: CoroutineScope
+    private val prepared = ConcurrentHashMap<String,BrambleOnion>()
     private val handles = ConcurrentHashMap<String, Link>()
 
-    private class Link(val dir: File, val slot: String, val session: String?, val lan: BrambleLan?) {
+    private class Link(val dir: File, val slot: String, val session: String?, val lan: BrambleLan?, val pin: SessionGuard?) {
         @Volatile var closed = false
         val reading = java.util.concurrent.atomic.AtomicBoolean()
         val deferred = ConcurrentHashMap<String,Long>()
@@ -35,7 +36,8 @@ class PeerRoutesPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
 
         fun mailbox(): SessionMailbox {
-            val directory = SessionDirectory.current()
+            val pool = SessionDirectory.current()
+            val directory = pin?.let(pool::pinned) ?: pool
             check(!closed)
             return SessionMailbox(directory, RouteIdentity.session(dir.parentFile!!, slot),
                 checkNotNull(session), Hex.decode(BackendRequests.proBackendPubKeyHex()))
@@ -78,12 +80,19 @@ class PeerRoutesPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
         scope.cancel()
-        handles.values.forEach { it.close() }
+        val abandoned = handles.values.toList()
+        val pending = prepared.values.toList()
+        prepared.clear()
+        CoroutineScope(Dispatchers.IO).launch {
+            abandoned.forEach { it.close() }
+            pending.forEach { it.close() }
+        }
         handles.clear()
     }
 
     private fun publicId(slot: String, route: String) = when(route) {
-        "briar" -> BrambleLan.pin(RouteIdentity.briar(slot).certificate as X509Certificate)
+        "briar" -> BrambleLan.pin(RouteIdentity.briar(slot).certificate as X509Certificate) + "." +
+            Hex.toHexString(RouteIdentity.handshake(root,slot).generatePublicKey().encoded)
         "session" -> RouteIdentity.sessionId(root,slot)
         else -> throw IllegalArgumentException()
     }
@@ -92,12 +101,17 @@ class PeerRoutesPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         fun arg(k: String) = call.argument<String>(k).orEmpty()
         val id = arg("handle")
         if (call.method == "close") {
-            handles.remove(id)?.close()
+            val old = handles.remove(id)
+            if (old != null) {
+                old.closed = true
+                CoroutineScope(Dispatchers.IO).launch { old.close() }
+            }
             result.success(null)
             return
         }
         scope.launch {
             var pending: Link? = null
+            var publishing: BrambleOnion? = null
             try {
                 val route = arg("route")
                 require(route == "session" || route == "briar")
@@ -106,15 +120,48 @@ class PeerRoutesPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         val slot = arg("slot")
                         require(slot.matches(Regex("[a-f0-9]{64}")))
                         check(root.isDirectory || root.mkdirs())
-                        val own = publicId(slot,route)
+                        val onionMode = route=="briar" && call.argument<Boolean>("tor")==true
+                        val base = publicId(slot,route)
+                        val key = "$slot:$route"
+                        val service = if (!onionMode) null else prepared[key] ?: run {
+                            check(call.method=="public" && prepared.size < 12)
+                            val fresh = BrambleOnion(tor)
+                            publishing = fresh
+                            val existing = prepared.putIfAbsent(key,fresh)
+                            if (existing != null) fresh.close()
+                            if (existing == null) {
+                                val expiry = scope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                                    try { delay(300000) }
+                                    finally { if (prepared.remove(key,fresh)) fresh.close() }
+                                }
+                                check(!expiry.isCancelled)
+                            }
+                            publishing = null
+                            existing ?: fresh
+                        }
+                        val own = if (service != null) "$base.${service.host}" else base
                         if (call.method == "public") return@withContext own
                         val peer = arg("peer")
                         require(own == arg("own") && peer != own)
-                        require(peer.matches(Regex(if (route=="session") "05[a-f0-9]{64}" else "[a-f0-9]{64}")))
-                        val dir = File(root,"$slot-$peer")
+                        val suffix = if (onionMode) "[.][a-z2-7]{56}" else ""
+                        require(peer.matches(Regex(if (route=="session") "05[a-f0-9]{64}" else "[a-f0-9]{64}[.][a-f0-9]{64}$suffix")))
+                        val dir = File(root,"$slot-${peer.take(129)}")
                         check(dir.isDirectory || dir.mkdirs())
-                        val lan = if (route=="briar") BrambleLan(RouteIdentity.briar(slot),peer,arg("ip")) else null
-                        pending = Link(dir,slot,peer.takeIf { lan == null },lan)
+                        val lan = if (route=="briar") {
+                            val parts = peer.split('.')
+                            val agreement = BrambleHandshake(RouteIdentity.handshake(root,slot),Hex.decode(parts[1]))
+                            val loop = java.net.InetAddress.getByName("127.0.0.1")
+                            val address = if (service!=null) loop else BrambleLan.localAddress(arg("ip"))
+                            if (service != null) {
+                                check(prepared.remove(key,service))
+                                publishing = service
+                            }
+                            BrambleLan(RouteIdentity.briar(slot),parts[0],address,if(service!=null) loop else null,
+                                agreement,service,parts.getOrNull(2))
+                        } else null
+                        val pin = if (route=="session" && arg("guard").isNotEmpty()) SessionGuard(arg("guard")) else null
+                        pending = Link(dir,slot,peer.takeIf { lan == null },lan,pin)
+                        publishing = null
                         return@withContext UUID.randomUUID().toString()
                     }
                     val h = requireNotNull(handles[id])
@@ -163,7 +210,14 @@ class PeerRoutesPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 result.error("sdkUnavailable",null,null)
             } catch (e: Exception) {
                 result.error("routeFailed",e.javaClass.simpleName,null)
-            } finally { pending?.close() }
+            } finally {
+                val leftover = publishing
+                val unused = pending
+                if (leftover!=null || unused!=null) withContext(NonCancellable + Dispatchers.IO) {
+                    leftover?.close()
+                    unused?.close()
+                }
+            }
         }
     }
 }

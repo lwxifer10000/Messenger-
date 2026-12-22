@@ -20,7 +20,8 @@ import org.json.JSONObject
  */
 internal class SessionSwarm(
     directory: List<Node>,
-    private val post: (Node, ByteArray) -> ByteArray = ::postGuard,
+    private val pin: SessionGuard? = null,
+    private val post: (Node, ByteArray) -> ByteArray = { n, b -> postGuard(n,b,pin) },
 ) {
     class Node(val ip: String, val port: Int, val ed: String, val x: String) {
         init {
@@ -38,16 +39,19 @@ internal class SessionSwarm(
         for (field in listOf(Node::ed, Node::x, Node::ip)) require(nodes.distinctBy(field).size == nodes.size)
     }
 
+    private val guard = pin?.let { spec -> nodes.single { it.ed == spec.ed } }
+    fun pinned(spec: SessionGuard) = SessionSwarm(nodes, spec)
+
     fun lookup(id: String): List<Node> {
         require(id.matches(Regex("05[0-9a-f]{64}")))
-        val response = rpc(nodes[random.nextInt(nodes.size)], "get_snodes_for_pubkey", JSONObject().put("pubkey", id))
+        val response = rpc(nodes.filterNot { it === guard }.shuffled(random).first(), "get_snodes_for_pubkey", JSONObject().put("pubkey", id))
         val entries = response.getJSONArray("snodes")
         require(entries.length() in 3..128)
         return (0 until entries.length()).mapNotNull { i ->
             val item = entries.getJSONObject(i)
             nodes.find { it.ed == item.getString("pubkey_ed25519") && it.x == item.getString("pubkey_x25519") &&
                 it.ip == item.getString("ip") && it.port == item.getInt("port") }
-        }.distinct().also { check(it.size >= 3) }
+        }.distinct().also { check(it.size >= 3) }.filterNot { it === guard }
     }
 
     private fun pack(data: ByteArray, metadata: JSONObject): ByteArray {
@@ -75,7 +79,8 @@ internal class SessionSwarm(
 
     fun rpc(target: Node, method: String, params: JSONObject): JSONObject {
         require(target in nodes && method in setOf("get_snodes_for_pubkey", "store", "retrieve"))
-        val path = nodes.filter { it !== target }.shuffled(random).take(3)
+        require(target !== guard)
+        val path = (listOfNotNull(guard) + nodes.filter { it !== target && it !== guard }.shuffled(random)).take(3)
         val request = JSONObject().put("method", method).put("params", params).toString().encodeToByteArray()
         require(request.size <= 64000)
         val core = wrap(target, pack(request, JSONObject().put("headers", "")))
@@ -101,10 +106,11 @@ internal class SessionSwarm(
 
     companion object {
         private const val MAX_RESPONSE = 2 * 1024 * 1024
-        private fun postGuard(node: Node, body: ByteArray): ByteArray {
+        private fun postGuard(node: Node, body: ByteArray, pin: SessionGuard?): ByteArray {
             val url = URL("https", node.ip, node.port, "/onion_req/v2")
             val c = url.openConnection() as HttpsURLConnection
             try {
+                pin?.configure(c,node)
                 c.connectTimeout = 6000
                 c.readTimeout = 10000
                 c.instanceFollowRedirects = false

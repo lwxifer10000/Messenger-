@@ -8,6 +8,16 @@ import 'package:crypto/crypto.dart';
 
 enum PrivateRoute { session, briar, nostr }
 
+/// Tor is opt-in and only available in Maximum Privacy. Never use a
+/// previously paired direct route while waiting for Tor to bootstrap.
+bool privateTransportAllowed({
+  required bool maximum,
+  required bool torSmp,
+  required bool onion,
+  required bool ready,
+  required bool viaTor,
+}) => viaTor ? maximum && torSmp && onion && ready : !maximum && !torSmp;
+
 /// Transport-independent scheduling for sealed Messenger frames.
 abstract class PrivateRoutes {
   List<PrivateRoute> get routes;
@@ -128,52 +138,77 @@ abstract class PrivateRoutes {
 
 /// Only public addressing data and Signal ciphertext are exchanged with Android.
 class NativeNostr extends PrivateRoutes {
-  NativeNostr._(this._handle, this._peer, [this.kind = PrivateRoute.nostr]);
+  NativeNostr._(
+    this._handle,
+    this._peer, [
+    this.kind = PrivateRoute.nostr,
+    this.viaTor = false,
+  ]);
+  final bool viaTor;
   final PrivateRoute kind;
   final String _handle, _peer;
   static const _nostr = MethodChannel('messenger/nativeRoutes');
   static const _peers = MethodChannel('messenger/peerRoutes');
   MethodChannel get _channel => kind == PrivateRoute.nostr ? _nostr : _peers;
 
-  static Future<String> identity(String slot, PrivateRoute route) async {
+  static Future<String> identity(
+    String slot,
+    PrivateRoute route, {
+    bool tor = false,
+  }) async {
+    if (tor && route != PrivateRoute.briar) {
+      throw const FormatException('route');
+    }
     if (route == PrivateRoute.nostr) return publicKey(slot);
     final value = await _peers.invokeMethod<String>('public', {
       'slot': slot,
       'route': route.name,
+      'tor': tor,
     });
-    if (value == null || !_validPeer(route, value)) {
+    if (value == null || !_validPeer(route, value, tor)) {
       throw const FormatException('identity');
     }
     return value;
   }
 
-  static bool _validPeer(PrivateRoute route, String value) =>
+  static bool _validPeer(PrivateRoute route, String value, bool tor) =>
       route == PrivateRoute.session
       ? RegExp(r'^05[a-f0-9]{64}$').hasMatch(value)
-      : _key.hasMatch(value);
+      : RegExp(
+          tor
+              ? r'^[0-9a-f]{64}[.][0-9a-f]{64}[.][a-z2-7]{56}$'
+              : r'^[0-9a-f]{64}[.][0-9a-f]{64}$',
+        ).hasMatch(value);
 
   static Future<NativeNostr> pair(
     String slot,
     PrivateRoute route,
     String own,
     String peer,
-    String ip,
-  ) async {
+    String ip, {
+    bool tor = false,
+  }) async {
     if (route == PrivateRoute.nostr ||
-        !_validPeer(route, own) ||
-        !_validPeer(route, peer) ||
+        (tor && (ip.isNotEmpty || route != PrivateRoute.briar)) ||
+        (route == PrivateRoute.session &&
+            ip.isNotEmpty &&
+            !RegExp(r'^[a-f0-9]{64}:[a-f0-9]{64}$').hasMatch(ip)) ||
+        !_validPeer(route, own, tor) ||
+        !_validPeer(route, peer, tor) ||
+        peer.split('.').first == own.split('.').first ||
         peer == own) {
       throw const FormatException('peer');
     }
     final handle = await _peers.invokeMethod<String>('open', {
       'slot': slot,
       'route': route.name,
+      'tor': tor,
       'own': own,
       'peer': peer,
-      'ip': ip,
+      if (route == PrivateRoute.session) 'guard': ip else 'ip': ip,
     });
     if (handle == null || handle.isEmpty) throw StateError('unavailable');
-    return NativeNostr._(handle, peer, route);
+    return NativeNostr._(handle, peer, route, tor);
   }
 
   static final _key = RegExp(r'^[0-9a-f]{64}$');
@@ -182,7 +217,9 @@ class NativeNostr extends PrivateRoutes {
   List<PrivateRoute> get routes => [kind];
   @override
   bool sameMailbox(PrivateRoutes other) =>
-      other is NativeNostr && other.kind == kind && other._peer == _peer;
+      other is NativeNostr &&
+      other.kind == kind &&
+      other._peer.split('.').first == _peer.split('.').first;
 
   static Future<String> publicKey(String slot) async {
     final key = await _nostr.invokeMethod<String>('public', {'slot': slot});
@@ -256,7 +293,9 @@ class NativeNostr extends PrivateRoutes {
           if (action == 'send') 'frame': base64Decode(data),
           if (action == 'consume' || action == 'defer') 'digest': data,
         })
-        .timeout(Duration(seconds: kind == PrivateRoute.session ? 60 : 20));
+        .timeout(
+          Duration(seconds: viaTor || kind == PrivateRoute.session ? 60 : 20),
+        );
     if (closed || !current()) throw const FormatException('expired');
     if (action == 'read' && result is List && result.length <= 8) {
       final packets = <String>[];
@@ -284,7 +323,12 @@ class NativeRouteSet extends PrivateRoutes {
   NativeRouteSet(NativeNostr first) {
     add(first);
   }
+  bool get viaTor =>
+      _links.length == 1 && _links[PrivateRoute.briar]?.viaTor == true;
   void add(NativeNostr link) {
+    if (_links.isNotEmpty && viaTor != link.viaTor) {
+      throw StateError('transport policy');
+    }
     if (closed || _links.containsKey(link.kind)) {
       throw StateError('already configured');
     }
