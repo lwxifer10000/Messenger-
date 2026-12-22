@@ -40,3 +40,8 @@ TZ=Europe/Warsaw flutter test --no-pub test/group_calls_test.dart test/views/gro
 În [invitație](../test/goldens/group-invite-dark.png), [cererea de acord](../test/goldens/group-consent-dark.png) și [înregistrarea activă](../test/goldens/group-recording-dark.png) apar date sintetice randate de Flutter. Există și referințe pentru tema luminoasă. După a2c07e1, textul REC apare numai pentru o înregistrare activă.
 
 Înaintea ultimelor retușuri vizuale au trecut 223 de teste locale de regresie, inclusiv recuperarea apelurilor individuale. Pe a2c07e1 au trecut analiza și 19 teste locale pentru grupuri, interfață, traduceri și piste Opus. Suitele se suprapun. Testul libopus din tool se execută separat de suita Flutter implicită.
+
+## Verificarea finală a codului a2c07e1
+
+- [GitHub Actions, regresii](https://github.com/lwxifer10000/Messenger-/actions/runs/51034149339) a trecut cu analiza fără probleme, 1.279 de teste Flutter, 23 de teste de stres și 9 teste Python pentru SQLite și distribuție.
+- [GitHub Actions, Android](https://github.com/lwxifer10000/Messenger-/actions/runs/51034149292) a compilat APK-ul full Release ARM64 de 87,4 MB fără credențiale de semnare și a trecut testele JVM. APK-ul de verificare nu este un pachet de actualizare. Nu există un release nou pentru această etapă.
