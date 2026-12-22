@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'dart:io';
 import 'dart:math' show min, max;
 import 'dart:typed_data';
@@ -258,6 +259,59 @@ class Db {
       m['undelivered'] is List &&
       (m['undelivered'] as List).isNotEmpty;
 
+  // Encrypted references only. The original system message remains the
+  // source of truth, so removing a conversation also removes its call rows.
+  static const _callIndex = 'recentCallsV1';
+  final _shownCalls = <String>{};
+  final callRevision = ValueNotifier<int>(0);
+
+  Future<List<String>> _callIds() async {
+    final ids = await get('kv', _callIndex);
+    if (ids == null) return [];
+    if (ids is! List) throw const FormatException('invalid call index');
+    return ids.cast<String>().take(200).toList();
+  }
+
+  Future<void> _indexCall(String id) => _record('index', _callIndex, () async {
+    final ids = await _callIds();
+    if (!ids.contains(id)) {
+      await put('kv', _callIndex, [id, ...ids.take(199)]);
+    }
+    callRevision.value++;
+  });
+
+  Future<List<HistoryRow>> recentCalls({bool Function()? current}) async {
+    final rows = <HistoryRow>[];
+    final ids = await _callIds();
+    if (current?.call() == false) return [];
+    _shownCalls
+      ..clear()
+      ..addAll(ids);
+    for (final id in ids) {
+      if (current?.call() == false) return [];
+      final row = await get('messages', id);
+      if (row is! HistoryRow ||
+          row['id'] != id ||
+          row['from'] != 'system' ||
+          row['chatId'] is! String ||
+          row['ts'] is! int ||
+          (row['ts'] as int).abs() > 8640000000000000) {
+        continue;
+      }
+      final call = row['callRecord'];
+      if (call is! Map ||
+          !const {'in', 'out'}.contains(call['dir']) ||
+          call['reason'] is! String ||
+          call['ms'] is! int ||
+          call['video'] is! bool) {
+        continue;
+      }
+      rows.add(row);
+    }
+    rows.sort((a, b) => (b['ts'] as int).compareTo(a['ts'] as int));
+    return rows;
+  }
+
   Future<void> putMsg(Map<String, Object?> m) {
     final id = m['id'] as String;
     final bytes = utf8(jsonEncode(m));
@@ -265,6 +319,9 @@ class Db {
     return _ordered(id, () async {
       if (pending) await put('kv', '$_prefix/$id', true);
       await putBin('messages', id, bytes, idx: m['chatId'] as String?);
+      if (m['from'] == 'system' && m['callRecord'] is Map) {
+        await _indexCall(id);
+      }
       if (_readers.isNotEmpty) {
         final saved = jsonDecode(unutf8(bytes)) as HistoryRow;
         for (final notify in _readers) {
@@ -394,6 +451,7 @@ class Db {
 
   Future<void> delMsg(String id) => _ordered(id, () async {
     await del('messages', id);
+    if (_shownCalls.remove(id)) callRevision.value++;
     for (final notify in _readers) {
       notify(id, null);
     }

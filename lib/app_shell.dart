@@ -25,6 +25,8 @@ import 'util/avatar_image_processing.dart';
 import 'util/js_compat.dart' as js;
 import 'ui/views/conversation_view.dart';
 import 'ui/views/chat_list_view.dart';
+import 'ui/views/calls_view.dart';
+import 'core/app_instances.dart' as api;
 import 'ui/views/contact_profile_view.dart';
 import 'ui/views/permissions_gate_view.dart';
 import 'ui/views/onboarding_view.dart';
@@ -282,6 +284,13 @@ Widget _view(RipploApp a, String location, Key key) {
   switch (location) {
     case '/radio':
       return RadioArrivalView(bridge.mesh, router.back, key: key);
+    case '/calls':
+      return CallsView(
+        key: key,
+        state: state,
+        core: a.live ? api.core : null,
+        openChat: router.chat,
+      );
     case '/people':
       return PeopleView(
         key: key,
@@ -371,7 +380,12 @@ class _ShellState extends State<_Shell> {
       onSelect: _router.push,
       items: [
         RTabItem(path: '/', icon: LucideIcons.messageCircle, label: t('chats')),
-        RTabItem(path: '/people', icon: LucideIcons.users, label: t('people')),
+        RTabItem(path: '/calls', icon: LucideIcons.phone, label: t('callsTab')),
+        RTabItem(
+          path: '/people',
+          icon: LucideIcons.users,
+          label: t('contactsTab'),
+        ),
         RTabItem(
           path: '/settings',
           icon: LucideIcons.settings,

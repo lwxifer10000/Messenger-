@@ -584,6 +584,15 @@ void main() {
       a.core.hangUp();
       await waitFor(() => b.state.call?.status == 'ended');
       expect(left.closed && right.closed, true);
+      for (final (u, dir) in [(a, 'out'), (b, 'in')]) {
+        final id = u.state.msgs(u == a ? b.id : a.id)!.last.id;
+        await u.core.db.waitForMessage(id);
+        final record =
+            (await u.core.db.recentCalls()).single['callRecord'] as Map;
+        expect(record['dir'], dir);
+        expect(record['video'], true);
+        expect(record['reason'], 'ended');
+      }
     });
     test('adaptive WebRTC reaches 720p and 48 kbps both ways', () async {
       network(b, 'wifi', 3);

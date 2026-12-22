@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' show min;
+import 'dart:math' show min, max;
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -63,6 +63,7 @@ class _Call {
 
   int videoSeq = 0;
   bool videoCapable = false;
+  bool hadVideo = false;
   bool hd = false;
   bool directCapable = false;
   bool movingMedia = false;
@@ -285,7 +286,8 @@ class Calls {
     onFinished?.call(c.peer, c.idB64);
     c.audio?.stop();
     final startedAt = state.call?.startedAt ?? 0;
-    log(c.peer, reason, startedAt != 0 ? js.now() - startedAt : 0);
+    _set({'usedVideo': c.hadVideo || c.video?.usedVideo == true});
+    log(c.peer, reason, startedAt != 0 ? max(0, js.now() - startedAt) : 0);
     _set({'status': 'ended', 'reason': reason});
     if (identical(_cur, c)) _cur = null;
     Timer(Duration(milliseconds: _t['hold']!), () {
@@ -463,6 +465,7 @@ class Calls {
         final id = old?.offerId;
         if (id != null && c.retiredOffers.length < 128) c.retiredOffers.add(id);
         c.video?.close();
+        c.hadVideo |= c.video?.usedVideo == true;
         c.video = null;
         c.media = null;
         c.videoCapable = false;

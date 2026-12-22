@@ -5,6 +5,18 @@ import 'package:flutter/foundation.dart';
 import 'data/theme_language_prefs.dart';
 
 const Map<String, String> _en = {
+  'callsTab': 'Calls',
+  'contactsTab': 'Contacts',
+  'callsAll': 'All',
+  'callsMissed': 'Missed',
+  'callsAudio': 'Voice',
+  'callsIn': 'Incoming',
+  'callsOut': 'Outgoing',
+  'callsEmpty': 'No recent calls here',
+  'callsRetry': 'Reload call history',
+  'callsError': 'Could not load calls',
+  'callsRedial': 'Call back',
+
   'identityConfirmed': 'Identity verified',
   'setPersonal': 'Personal',
   'setConnection': 'Connections',
@@ -1202,6 +1214,18 @@ const Map<String, String> _en = {
   'githubProfile': 'GitHub profile',
 };
 const Map<String, String> _ro = {
+  'callsTab': 'Apeluri',
+  'contactsTab': 'Contacte',
+  'callsAll': 'Toate',
+  'callsMissed': 'Pierdute',
+  'callsAudio': 'Audio',
+  'callsIn': 'Primit',
+  'callsOut': 'Efectuat',
+  'callsEmpty': 'Niciun apel recent în această listă',
+  'callsRetry': 'Reîncarcă istoricul apelurilor',
+  'callsError': 'Apelurile nu au putut fi încărcate',
+  'callsRedial': 'Reapelează',
+
   'identityConfirmed': 'Identitate verificată',
   'setPersonal': 'Personal',
   'setConnection': 'Conexiuni',

@@ -428,6 +428,12 @@ abstract class _Base {
           'id': hex(random(16)),
           'chatId': id,
           'from': 'system',
+          'callRecord': {
+            'dir': this.state.call?.dir,
+            'reason': reason,
+            'ms': ms,
+            'video': this.state.call?['usedVideo'] == true,
+          },
           'ts': now(),
           'status': 'received',
           'text': text,

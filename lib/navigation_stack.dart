@@ -19,8 +19,8 @@ class RipploRouter extends ChangeNotifier {
         : null;
   }
 
-  static const order = ['/', '/people', '/settings'];
-  static const tabs = {'/', '/people', '/settings'};
+  static const order = ['/', '/calls', '/people', '/settings'];
+  static const tabs = {'/', '/calls', '/people', '/settings'};
 
   void push(String to) {
     if (to == location) return;

@@ -13,6 +13,18 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'callsTab',
+      'contactsTab',
+      'callsAll',
+      'callsMissed',
+      'callsAudio',
+      'callsIn',
+      'callsOut',
+      'callsEmpty',
+      'callsRetry',
+      'callsError',
+      'callsRedial',
+
       'recoveryWindowFailed',
       'guardCheck',
       'guardHttp',

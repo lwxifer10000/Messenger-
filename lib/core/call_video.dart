@@ -288,11 +288,13 @@ class CallVideo {
     final frame = textureFrame(id, 3, turns, applied: turns);
     if (self) {
       _lastTx = js.now();
+      if (fps > 0) usedVideo = true;
       sentFps = fps;
       _present(local, frame);
     } else {
       _lastRx = js.now();
       receivedFps = fps;
+      usedVideo = true;
       _present(remote, frame);
     }
   }
@@ -335,6 +337,7 @@ class CallVideo {
   int level = 0;
   // Count complete media frames only. Never count previews or camera-off
   // markers, and do not add a timer or rebuild the view for each frame.
+  bool usedVideo = false;
   int _framesOut = 0, _framesIn = 0;
   int _sampleAt = js.now();
   int sentFps = 0, receivedFps = 0;
@@ -481,6 +484,7 @@ class CallVideo {
       _peerHold.stop();
     } else if (camera is FrameCamera && isVideoImage(plain)) {
       if (!_audioOnly && level > 0 && pathLevel() > 0) {
+        usedVideo = true;
         _framesIn++;
         remote.value = plain;
         _lastRx = js.now();
@@ -618,6 +622,7 @@ class CallVideo {
           if (token != generation) return;
           if (epoch != _streamEpoch) continue;
           if (accepted) {
+            usedVideo = true;
             _framesOut++;
           } else if (internet?.call() == null ||
               quality < 3 ||

@@ -127,7 +127,7 @@ void main() {
     final points = sharedPins(state, chat);
     expect(points.map((p) => p.time), [6, 2]);
     expect(points.last.point.lat, 46);
-    expect(RipploRouter.order, ['/', '/people', '/settings']);
+    expect(RipploRouter.order, ['/', '/calls', '/people', '/settings']);
   });
 
   testWidgets(
