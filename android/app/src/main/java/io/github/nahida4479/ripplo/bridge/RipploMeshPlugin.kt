@@ -568,6 +568,7 @@ class RipploMeshPlugin :
     }
 
     fun onHostPause(inPip: Boolean) {
+        videoCamera?.pauseGroup()
         proximity?.stop()
         visiblePip = inPip
         foreground = false

@@ -504,3 +504,5 @@ Future<CallAudio> createAudio([CallAudioBackend? backend]) async {
   if (!audioSupported()) throw StateError('unsupported');
   return OpusCallAudio(backend ?? MethodChannelCallAudio());
 }
+
+OpusDec groupDecoder() => _loaded!.decoder();

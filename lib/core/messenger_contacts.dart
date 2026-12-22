@@ -60,6 +60,10 @@ mixin _Contacts on _Base {
     if (pinned != null && !equal(unb64(pinned), r.ik)) return;
     final msg = jsonDecode(unutf8(r.plaintext));
     final m = msg is Map ? Map<String, Object?>.from(msg) : null;
+    if (m?['t'] == 'gc1') {
+      if (!fromLora && pinned == b64(r.ik)) groupCalls.signal(f, m!);
+      return;
+    }
     if (m?['t'] == 'pqUpgrade1') {
       if (!fromLora && pinned != null) _upgradeInput(f, m!);
       return;
@@ -626,6 +630,9 @@ mixin _Contacts on _Base {
 
   @override
   Future<void> onApp(Packet p, String from) async {
+    if (p.payload.isNotEmpty && p.payload.first == _groupTag) {
+      return groupCalls.media(from, p.payload);
+    }
     if (isFrame(p.payload)) return calls.onMedia(p.payload, from);
     if (p.payload.isNotEmpty && p.payload[0] == typingTag) {
       final inner = Uint8List.sublistView(p.payload, 1);

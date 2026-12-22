@@ -1,5 +1,7 @@
 import '../../services/private_clipboard.dart';
 import 'dart:async';
+import '../components/group_call.dart';
+import '../components/call_controls.dart';
 import '../components/privacy_prompt.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show compute;
@@ -2331,6 +2333,21 @@ class ChatViewState extends State<ChatView> {
                 showTool('search');
               },
             ),
+            if (isGroup &&
+                widget.live &&
+                chat?['announcements'] != true &&
+                (chat?.members?.length ?? 0) >= 2) ...[
+              RIconBtn(
+                icon: LucideIcons.phone,
+                label: t('gcVoice'),
+                onTap: () => pickParticipants(context, _callCore, id, false),
+              ),
+              RIconBtn(
+                label: t('gcVideo'),
+                onTap: () => pickParticipants(context, _callCore, id, true),
+                child: CallGlyph(CallSymbol.video, context.rc.text, size: 22),
+              ),
+            ],
             if (isGroup)
               RIconBtn(
                 icon: groupMenuIcon,

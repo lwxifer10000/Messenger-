@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
+import 'package:path_provider/path_provider.dart';
+import 'group_media.dart';
+import 'call_archive.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -37,6 +41,7 @@ import 'app_state.dart';
 import 'reactions.dart';
 
 part 'messenger_messages.dart';
+part 'group_calls.dart';
 part 'messenger_saved.dart';
 part 'messenger_reads.dart';
 part 'messenger_session_upgrade.dart';
@@ -342,7 +347,7 @@ abstract class _Base {
         }.entries)
           if (timing[e.value] != null) e.key: timing[e.value]!,
       },
-      supported: audio.supported,
+      supported: () => !groupCalls.busy && audio.supported(),
       newAudio: audio.create,
       ensureMic: audio.ensureMic ?? _ensureMic,
       hasNeighbor: (id, node) =>
@@ -576,6 +581,7 @@ abstract class _Base {
   }
 
   final Map<String, int> timing;
+  late final groupCalls = GroupCalls._(this);
   final CoreAudio audio;
   final RawStore? raw;
   late final Calls calls;
@@ -1072,6 +1078,7 @@ abstract class _Base {
     internet = InternetRoutes(changed: _routesChanged);
     final vault = await createVault(mesh);
     state.insecureStorage = vault.insecure;
+    await groupCalls.prepare(vault);
     state.devCrypto = mesh.devCrypto;
     own = await mesh.signalInit();
     _lastPreKeyCheck = now();
@@ -1398,6 +1405,7 @@ abstract class _Base {
   }
 
   Future<void> close() async {
+    groupCalls.close();
     calls.hangup();
     _visibilityTimer?.cancel();
     for (final timer in _acceptTimers.values) {
@@ -1777,6 +1785,7 @@ abstract class _Base {
   Future<void> startCall(String id) async {
     if (!canCall(contactOf(id))) throw RipploError('call_no_contact');
     if (needsCallConsent(id)) throw RipploError('call_no_link');
+    if (groupCalls.busy) throw RipploError('call_busy');
     return calls.start(id);
   }
 

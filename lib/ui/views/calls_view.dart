@@ -6,6 +6,7 @@ import '../../crypto/contact_card_codec.dart' show RipploError;
 import '../../data/app_database.dart';
 import '../../translations.dart';
 import '../components/privacy_prompt.dart';
+import '../components/group_call.dart';
 import '../shared_widgets.dart';
 import '../ui_request_state.dart';
 
@@ -177,7 +178,17 @@ class _CallsViewState extends State<CallsView> {
         lazy: true,
         keepClearOfBars: true,
         children: [
-          RHdr(children: [RHdrTitle(t('callsTab'))]),
+          RHdr(
+            children: [
+              RHdrTitle(t('callsTab')),
+              if (widget.core?.groupCalls.archive != null)
+                RIconBtn(
+                  icon: LucideIcons.lock,
+                  label: t('gcLibrary'),
+                  onTap: () => recordings(context, widget.core!),
+                ),
+            ],
+          ),
           RSeg<String>(
             options: [
               for (final k in [

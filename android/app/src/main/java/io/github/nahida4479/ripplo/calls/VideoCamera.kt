@@ -99,6 +99,8 @@ internal class VideoCamera(
         return true
     }
 
+    fun pauseGroup() { if (group.isInitialized()) group.value.stop() }
+
     fun resume() {
         if (grantPending) permissionResult(REQUEST, intArrayOf(PackageManager.PERMISSION_GRANTED))
     }

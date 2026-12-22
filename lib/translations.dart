@@ -5,6 +5,43 @@ import 'package:flutter/foundation.dart';
 import 'data/theme_language_prefs.dart';
 
 const Map<String, String> _en = {
+  'gcRemove': 'Disconnect',
+  'gcConfirm': 'Confirm',
+  'gcVoice': 'Group voice call',
+  'gcVideo': 'Group video call',
+  'gcInfo':
+      'Select 2 or 3 people. Everyone must be connected to each other on local Wi-Fi. Keep Messenger open. Leaving the app ends participation.',
+  'gcAll': 'Select all',
+  'gcStart': 'Call · {n} selected',
+  'gcUnavailable': 'Check Wi-Fi, group membership and call privacy settings.',
+  'gcDisconnected':
+      'Group call stopped. A participant or connection is unavailable.',
+  'gcCameraError': 'Camera unavailable',
+  'gcApproved': 'REC · Permission given',
+  'gcPending': 'Recording request',
+  'gcNotice':
+      '{name} wants to record audio and shared video on their device for {n} day(s). Recording requires everyone’s consent. Withdrawing stops further recording.',
+  'gcAgree': 'I agree to recording',
+  'gcStop': 'Stop recording and withdraw consent',
+  'gcInvitation':
+      '{name} invited you on local Wi-Fi. Joining enables your microphone. Your camera stays off until you turn it on.',
+  'gcConnecting': 'Waiting for participants on local Wi-Fi…',
+  'gcWaiting': 'Waiting',
+  'gcJoin': 'Join with microphone',
+  'gcLeave': 'Leave call',
+  'gcRecord': 'Record',
+  'gcExplain':
+      'Save audio and shared video encrypted on this device. Choose retention in days. Recording starts after everyone agrees.',
+  'gcDays': '{n} d',
+  'gcAsk': 'I agree · Ask everyone',
+  'gcLibrary': 'Private recordings',
+  'gcUnlock': 'Unlock private call recordings',
+  'gcPlay': 'Play recording',
+  'gcStopPlay': 'Stop playback',
+  'gcEmpty': 'No recordings',
+  'gcDelete': 'Delete this recording permanently?',
+  'gcArchiveError': 'Recording or playback failed. Check secure storage.',
+
   'callsTab': 'Calls',
   'contactsTab': 'Contacts',
   'callsAll': 'All',
@@ -1214,6 +1251,45 @@ const Map<String, String> _en = {
   'githubProfile': 'GitHub profile',
 };
 const Map<String, String> _ro = {
+  'gcRemove': 'Deconectează',
+  'gcConfirm': 'Confirmă',
+  'gcVoice': 'Apel audio de grup',
+  'gcVideo': 'Apel video de grup',
+  'gcInfo':
+      'Alege 2 sau 3 persoane. Toți trebuie să fie conectați între ei prin Wi-Fi local. Dacă treci aplicația în fundal, părăsești apelul.',
+  'gcAll': 'Selectează toți',
+  'gcStart': 'Apelează · {n} selectați',
+  'gcUnavailable':
+      'Verifică rețeaua Wi-Fi, membrii grupului și setările de confidențialitate ale apelurilor.',
+  'gcDisconnected':
+      'Apelul s-a oprit. Un participant sau o conexiune nu mai este disponibilă.',
+  'gcCameraError': 'Camera nu este disponibilă',
+  'gcApproved': 'REC · Acord dat',
+  'gcPending': 'Cerere de înregistrare',
+  'gcNotice':
+      '{name} dorește să înregistreze sunetul și imaginile transmise pe dispozitivul său pentru {n} zile. Este necesar acordul tuturor. Retragerea acordului oprește înregistrarea.',
+  'gcAgree': 'Accept înregistrarea',
+  'gcStop': 'Oprește înregistrarea și retrage acordul',
+  'gcInvitation':
+      '{name} te invită prin Wi-Fi local. Intrarea activează microfonul. Camera rămâne oprită până când o pornești.',
+  'gcConnecting': 'Se așteaptă participanții prin Wi-Fi local…',
+  'gcWaiting': 'În așteptare',
+  'gcJoin': 'Intră cu microfonul pornit',
+  'gcLeave': 'Părăsește apelul',
+  'gcRecord': 'Înregistrează',
+  'gcExplain':
+      'Salvează sunetul și imaginile transmise, criptate pe acest dispozitiv. Alege perioada în zile. Înregistrarea începe după acordul tuturor.',
+  'gcDays': '{n} z',
+  'gcAsk': 'Sunt de acord · Cere acordul tuturor',
+  'gcLibrary': 'Înregistrări private',
+  'gcUnlock': 'Deblochează înregistrările private',
+  'gcPlay': 'Redă înregistrarea',
+  'gcStopPlay': 'Oprește redarea',
+  'gcEmpty': 'Nu există înregistrări',
+  'gcDelete': 'Ștergi definitiv această înregistrare?',
+  'gcArchiveError':
+      'Înregistrarea sau redarea a eșuat. Verifică stocarea securizată.',
+
   'callsTab': 'Apeluri',
   'contactsTab': 'Contacte',
   'callsAll': 'Toate',

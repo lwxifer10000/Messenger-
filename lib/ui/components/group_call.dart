@@ -1,0 +1,492 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:material_ui/material_ui.dart';
+import '../../core/messenger_core.dart';
+import '../../core/call_archive.dart';
+import '../../core/group_media.dart';
+import '../../translations.dart';
+import '../shared_widgets.dart';
+import '../ui_request_state.dart';
+import 'call_controls.dart';
+
+Future<void> pickParticipants(
+  BuildContext context,
+  Core core,
+  String id,
+  bool video,
+) async {
+  final group = core.chatOf(id);
+  if (group == null) return;
+  final calls = core.groupCalls;
+  final selected = <String>{};
+  final choice = await showGeneralDialog<List<String>>(
+    context: context,
+    pageBuilder: (ctx, _, _) => StatefulBuilder(
+      builder: (ctx, refresh) {
+        final members = group.members?.whereType<String>().toList() ?? [];
+        final available = members.where((p) => calls.eligible(id, p)).toList();
+        return RSheet(
+          onDismiss: () => Navigator.pop(ctx),
+          children: [
+            RSheetTitle(t(video ? 'gcVideo' : 'gcVoice')),
+            RSheetText(t('gcInfo')),
+            if (available.length >= 2 && available.length <= 3)
+              RBtn(
+                kind: RBtnKind.ghost,
+                text: t('gcAll'),
+                onTap: () => refresh(() => selected.addAll(available)),
+              ),
+            for (final peer in members)
+              RListRow(
+                onTap: !available.contains(peer)
+                    ? null
+                    : () => refresh(() {
+                        if (!selected.remove(peer) && selected.length < 3) {
+                          selected.add(peer);
+                        }
+                      }),
+                children: [
+                  Avatar(
+                    name: core.contactOf(peer)?.name,
+                    photo: core.contactOf(peer)?.avatar,
+                  ),
+                  Expanded(
+                    child: RListName(core.contactOf(peer)?.name ?? peer),
+                  ),
+                  if (!available.contains(peer))
+                    Lucide(LucideIcons.phoneOff, color: ctx.rc.text2)
+                  else if (selected.contains(peer))
+                    Lucide(LucideIcons.selected, color: ctx.rc.actionText),
+                ],
+              ),
+            RBtn(
+              block: true,
+              text: t('gcStart', {'n': selected.length}),
+              onTap: selected.length >= 2
+                  ? () => Navigator.pop(ctx, selected.toList())
+                  : null,
+            ),
+            RBtn(
+              block: true,
+              kind: RBtnKind.ghost,
+              text: t('cancel'),
+              onTap: () => Navigator.pop(ctx),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  try {
+    await calls.start(id, choice, video);
+  } catch (_) {
+    toast(t('gcUnavailable'));
+  }
+}
+
+Widget _image(Uint8List frame) => RotatedBox(
+  quarterTurns: frame.first,
+  child: Image.memory(
+    Uint8List.sublistView(frame, 1),
+    fit: BoxFit.contain,
+    gaplessPlayback: true,
+    cacheWidth: 640,
+    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+  ),
+);
+
+class GroupOverlay extends StatefulWidget {
+  const GroupOverlay(this.core, {super.key});
+  final Core core;
+  @override
+  State<GroupOverlay> createState() => _GroupOverlayState();
+}
+
+class _GroupOverlayState extends State<GroupOverlay> {
+  GroupCalls get calls => widget.core.groupCalls;
+  late final AppLifecycleListener life;
+  int days = 7;
+  bool choosing = false;
+  String? removing;
+  @override
+  void initState() {
+    super.initState();
+    life = AppLifecycleListener(
+      onPause: () {
+        if (calls.group != null) calls.leave();
+      },
+    );
+    calls.addListener(changed);
+  }
+
+  void changed() {
+    if (calls.group == null) {
+      removing = null;
+      choosing = false;
+      days = 7;
+    }
+    if (calls.problem != null) {
+      toast(t(calls.problem!));
+      calls.problem = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    life.dispose();
+    calls.removeListener(changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: calls,
+    builder: (context, _) {
+      final group = calls.group;
+      if (group == null) return const SizedBox.shrink();
+      final core = widget.core;
+      final c = context.rc;
+      final host = core.contactOf(calls.initiator)?.name ?? 'Messenger';
+      return Material(
+        color: c.bg,
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(18),
+            children: [
+              RSheetTitle(core.chatOf(group)?.name ?? 'Messenger'),
+              RSheetText(t(calls.video ? 'gcVideo' : 'gcVoice')),
+              if (calls.requested) ...[
+                Text(
+                  calls.recording
+                      ? '● REC'
+                      : t(calls.approved ? 'gcApproved' : 'gcPending'),
+                  style: rs(context, RipploText.listName, c.danger),
+                ),
+                RSheetText(t('gcNotice', {'name': host, 'n': calls.retention})),
+                if (!calls.approved)
+                  RBtn(text: t('gcAgree'), onTap: calls.agree),
+                RBtn(
+                  text: t(calls.approved ? 'gcStop' : 'decline'),
+                  kind: RBtnKind.danger,
+                  onTap: calls.stopRecording,
+                ),
+              ],
+              if (calls.incoming) RSheetText(t('gcInvitation', {'name': host})),
+              if (!calls.live && !calls.incoming) RSheetText(t('gcConnecting')),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, b) => Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final peer in calls.participants)
+                      Container(
+                        width: (b.maxWidth - 8) / 2,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: c.surface2,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Column(
+                          children: [
+                            AspectRatio(
+                              aspectRatio: 1.3,
+                              child: Center(
+                                child: calls.image(peer) != null
+                                    ? _image(calls.image(peer)!)
+                                    : Avatar(
+                                        name: peer == core.me.id
+                                            ? core.me.name
+                                            : core.contactOf(peer)?.name,
+                                        photo: core.contactOf(peer)?.avatar,
+                                      ),
+                              ),
+                            ),
+                            RListName(
+                              peer == core.me.id
+                                  ? t('you')
+                                  : core.contactOf(peer)?.name ?? peer,
+                            ),
+                            if (calls.host && peer != core.me.id)
+                              RBtn(
+                                sm: true,
+                                kind: RBtnKind.danger,
+                                text: t(
+                                  removing == peer ? 'gcConfirm' : 'gcRemove',
+                                ),
+                                onTap: () {
+                                  if (removing == peer) {
+                                    calls.removeParticipant(peer);
+                                    setState(() => removing = null);
+                                  } else {
+                                    setState(() => removing = peer);
+                                  }
+                                },
+                              ),
+                            if (!calls.connected(peer))
+                              Text(
+                                t('gcWaiting'),
+                                style: rs(
+                                  context,
+                                  RipploText.listMeta,
+                                  c.text2,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (calls.incoming)
+                RBtn(block: true, text: t('gcJoin'), onTap: calls.accept),
+              if (calls.live)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    RIconBtn(
+                      label: t(calls.muted ? 'callUnmute' : 'callMute'),
+                      icon: calls.muted ? LucideIcons.micOff : LucideIcons.mic,
+                      onTap: calls.mute,
+                    ),
+                    if (calls.video)
+                      RIconBtn(
+                        label: t(
+                          calls.cameraOn ? 'callCameraOff' : 'callCameraOn',
+                        ),
+                        child: CallGlyph(
+                          calls.cameraOn
+                              ? CallSymbol.videoOff
+                              : CallSymbol.video,
+                          c.text,
+                          size: 24,
+                        ),
+                        onTap: () => calls.camera(),
+                      ),
+                    if (calls.cameraOn)
+                      RIconBtn(
+                        label: t('callCameraSwitch'),
+                        icon: LucideIcons.refreshCw,
+                        onTap: () => calls.camera(flip: true),
+                      ),
+                    if (calls.canRequest)
+                      RBtn(
+                        text: t('gcRecord'),
+                        sm: true,
+                        kind: RBtnKind.ghost,
+                        onTap: () => setState(() => choosing = !choosing),
+                      ),
+                  ],
+                ),
+              if (choosing && calls.canRequest) ...[
+                RSheetText(t('gcExplain')),
+                RSeg<int>(
+                  options: [
+                    for (final n in CallArchive.days)
+                      (n, t('gcDays', {'n': n})),
+                  ],
+                  value: days,
+                  onChanged: (n) => setState(() => days = n),
+                ),
+                RBtn(
+                  text: t('gcAsk'),
+                  onTap: () {
+                    setState(() => choosing = false);
+                    calls.requestRecording(days);
+                  },
+                ),
+              ],
+              const SizedBox(height: 12),
+              RBtn(
+                block: true,
+                text: t(calls.incoming ? 'decline' : 'gcLeave'),
+                kind: RBtnKind.danger,
+                onTap: calls.leave,
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+Future<void> recordings(BuildContext context, Core core) async {
+  final calls = core.groupCalls, store = calls.archive;
+  if (store == null || calls.busy || core.state.call != null) return;
+  try {
+    if (!await core.mesh.authenticate(t('gcUnlock')) ||
+        !context.mounted ||
+        calls.busy ||
+        store != calls.archive ||
+        core.state.call != null) {
+      return;
+    }
+    calls.playing = true;
+    try {
+      final files = await store.list();
+      if (context.mounted && store == calls.archive) {
+        await showGeneralDialog<void>(
+          context: context,
+          pageBuilder: (ctx, _, _) => _Library(core, store, files),
+        );
+      }
+    } finally {
+      calls.playing = false;
+    }
+  } catch (_) {
+    toast(t('gcArchiveError'));
+  }
+}
+
+class _Library extends StatefulWidget {
+  const _Library(this.core, this.store, this.files);
+  final Core core;
+  final CallArchive store;
+  final List<RecordingInfo> files;
+  @override
+  State<_Library> createState() => _LibraryState();
+}
+
+class _LibraryState extends State<_Library> {
+  late final AppLifecycleListener life;
+  final frames = <int, Uint8List>{};
+  GroupPlayout? player;
+  String? active, confirm;
+  @override
+  void initState() {
+    super.initState();
+    life = AppLifecycleListener(
+      onInactive: () {
+        stop();
+        if (mounted) Navigator.pop(context);
+      },
+    );
+  }
+
+  void stop() {
+    final old = player;
+    player = null;
+    active = null;
+    frames.clear();
+    if (old != null) {
+      unawaited(
+        old.close().catchError((Object e) => toast(t('gcArchiveError'))),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    life.dispose();
+    stop();
+    super.dispose();
+  }
+
+  Future<void> play(String id) async {
+    stop();
+    final current = GroupPlayout();
+    setState(() {
+      player = current;
+      active = id;
+      confirm = null;
+    });
+    final clock = Stopwatch()..start();
+    try {
+      await for (final f in widget.store.play(id)) {
+        if (current != player) break;
+        final wait = f.ms - clock.elapsedMilliseconds;
+        if (wait > 0) await Future<void>.delayed(Duration(milliseconds: wait));
+        if (current != player ||
+            widget.store != widget.core.groupCalls.archive) {
+          break;
+        }
+        if (f.video) {
+          setState(() => frames[f.source] = f.bytes);
+        } else {
+          await current.play(f.source, f.bytes);
+        }
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    } catch (_) {
+      if (mounted) toast(t('gcArchiveError'));
+    } finally {
+      if (mounted && player == current) setState(stop);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => RSheet(
+    onDismiss: () => Navigator.pop(context),
+    children: [
+      RSheetTitle(t('gcLibrary')),
+      if (widget.files.isEmpty) RSheetText(t('gcEmpty')),
+      if (frames.isNotEmpty)
+        Wrap(
+          children: [
+            for (final f in frames.values)
+              SizedBox(width: 135, height: 120, child: _image(f)),
+          ],
+        ),
+      for (final info in widget.files) ...[
+        RListRow(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RListName(
+                    widget.core.chatOf(info.group)?.name ?? t('gcLibrary'),
+                  ),
+                  Text(
+                    DateTime.fromMillisecondsSinceEpoch(
+                      info.created,
+                    ).toString().substring(0, 16),
+                  ),
+                ],
+              ),
+            ),
+            RIconBtn(
+              label: t(active == info.id ? 'gcStopPlay' : 'gcPlay'),
+              icon: active == info.id ? LucideIcons.x : LucideIcons.play,
+              onTap: () {
+                if (active == info.id) {
+                  setState(stop);
+                } else {
+                  play(info.id);
+                }
+              },
+            ),
+            RIconBtn(
+              label: t('delete'),
+              icon: LucideIcons.bin,
+              onTap: () =>
+                  setState(() => confirm = confirm == info.id ? null : info.id),
+            ),
+          ],
+        ),
+        if (confirm == info.id)
+          RBtn(
+            text: t('gcDelete'),
+            kind: RBtnKind.danger,
+            onTap: () async {
+              if (active == info.id) setState(stop);
+              try {
+                await widget.store.delete(info.id);
+                if (mounted) setState(() => widget.files.remove(info));
+              } catch (_) {
+                toast(t('gcArchiveError'));
+              }
+            },
+          ),
+      ],
+      RBtn(
+        text: t('close'),
+        kind: RBtnKind.ghost,
+        onTap: () => Navigator.pop(context),
+      ),
+    ],
+  );
+}

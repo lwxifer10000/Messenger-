@@ -767,6 +767,7 @@ class Calls {
       throw RipploError('call_mic');
     }
     if (_cur != null) throw RipploError('call_busy');
+    if (!supported()) throw RipploError('call_unsupported');
     if (!hasNeighbor(peer, null)) throw RipploError('call_no_link');
     final raw = random(_keyLen);
     final c = _Call(peer, 0, random(_idLen));
