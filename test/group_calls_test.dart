@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
+import 'package:ripplo/core/group_media.dart';
+import 'support/fixtures.dart' show fixturePng;
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
@@ -8,7 +12,7 @@ import 'package:ripplo/crypto/database_vault.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'core_msgs_test.dart' hide main;
 
-class _Audio implements CallAudio {
+class GroupTestAudio implements CallAudio {
   late void Function(List<Uint8List>) capture;
   final played = <int>[];
   @override
@@ -30,6 +34,7 @@ class _Audio implements CallAudio {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
   late CallArchive store;
   late int clock;
@@ -63,93 +68,200 @@ void main() {
       expect(file.existsSync(), false);
     },
   );
+  for (final days in CallArchive.days) {
+    test(
+      'retention $days, explicit deletion and refusal of wrong keys',
+      () async {
+        final w = await store.begin('team', days);
+        w.add(1, true, Uint8List.fromList([0, 255, 216, 255, 217]));
+        await w.finish();
+        final info = (await store.list()).single;
+        expect(info.expires - clock, Duration(days: days).inMilliseconds);
+        final other = CallArchive(dir, Vault(List.filled(32, 7)));
+        await expectLater(other.play(info.id).toList(), throwsA(anything));
+        await store.delete(info.id);
+        expect(await store.list(), isEmpty);
+      },
+    );
+  }
   test(
-    'three engines, media, consent, refusal, revocation and departure',
+    'unreadable header does not block other files or their expiry',
     () async {
-      final users = <User>[];
-      final voices = <_Audio>[];
-      for (final name in ['Ana', 'Dan', 'Ion']) {
-        final mesh = FakeMesh();
-        final voice = _Audio();
-        voices.add(voice);
-        final core = Core(
-          mesh: mesh,
-          raw: MemoryRawStore(),
-          timing: timing,
-          notifier: (_) {},
-          audio: CoreAudio(
-            supported: () => true,
-            ensureMic: () async {},
-            create: () async => voice,
-          ),
-        );
-        await core.init();
-        await core.createProfile(name);
-        users.add(User(mesh, core, core.me.id, core.myInviteLink()));
-        addTearDown(core.close);
-      }
-      for (int i = 0; i < 3; i++) {
-        for (final v in users.skip(i + 1)) {
-          final u = users[i];
-          await u.core.addContactFromLink(v.link);
-          await unlock(u, v);
-          connect(u.mesh, v.mesh);
-        }
-      }
-      final [a, b, c] = users;
-      final team = await a.core.createGroup('Team', [b.id, c.id]);
-      await waitFor(() => users.every((u) => u.core.chatOf(team.id) != null));
-      final [x, y, z] = users.map((u) => u.core.groupCalls).toList();
-      x.archive = store;
-      await waitFor(
-        () => users.every(
-          (u) => users.every(
-            (v) => u == v || u.core.groupCalls.eligible(team.id, v.id),
-          ),
-        ),
-      );
-      await x.start(team.id, [b.id, c.id], false);
-      await waitFor(() => y.incoming && z.incoming);
-      await y.accept();
-      expect(x.live, false);
-      await z.accept();
-      await waitFor(() => x.live && y.live && z.live, 5000);
-      voices[0].say(9);
-      await waitFor(
-        () => voices[1].played.contains(9) && voices[2].played.contains(9),
-      );
-      x.requestRecording(7);
-      await waitFor(() => y.requested && z.requested);
-      y.agree();
-      await pause(40);
-      expect(x.recording, false);
-      z.stopRecording();
-      await waitFor(() => !x.requested && !y.requested);
-      expect(dir.listSync(), isEmpty);
-      x.requestRecording(1);
-      await waitFor(() => y.requested && z.requested);
-      y.agree();
-      z.agree();
-      await waitFor(() => x.recording && y.recording && z.recording);
-      voices[1].say(8);
-      await waitFor(() => voices[0].played.contains(8));
-      y.stopRecording();
-      await waitFor(() => !x.recording && !z.requested);
-      await waitFor(() => dir.listSync().any((f) => f.path.endsWith('.rec')));
-      final info = (await store.list()).single;
-      expect(info.expires - clock, 86400000);
-      expect((await store.play(info.id).single).source, 1);
-      x.removeParticipant(c.id);
-      await waitFor(() => !z.busy);
-      await waitFor(
-        () => x.participants.length == 2 && y.participants.length == 2,
-      );
-      expect(x.live, true);
-      voices[0].say(6);
-      await waitFor(() => voices[1].played.contains(6));
-      expect(voices[2].played, isNot(contains(6)));
-      x.leave();
-      await waitFor(() => !y.busy);
+      final broken = File('${dir.path}/${'f' * 32}.rec');
+      await broken.writeAsBytes([1, 2]);
+      final w = await store.begin('team', 1);
+      w.add(0, false, Uint8List.fromList([1, 2, 3]));
+      await w.finish();
+      final errors = <Object>[];
+      expect((await store.list(onUnreadable: errors.add)).single.id, w.id);
+      expect(errors.single, isFormatException);
+      clock += 86400000;
+      expect(await store.list(onUnreadable: errors.add), isEmpty);
+      expect(dir.listSync().single.path, broken.path);
     },
   );
+  for (final size in [3, 4]) {
+    for (final video in [false, true]) {
+      test(
+        '$size engines, media, consent, refusal, revocation and departure video=$video',
+        () async {
+          final users = <User>[];
+          final voices = <GroupTestAudio>[];
+          for (final name in ['Ana', 'Dan', 'Ion', 'Mara'].take(size)) {
+            final mesh = FakeMesh();
+            final voice = GroupTestAudio();
+            voices.add(voice);
+            final core = Core(
+              mesh: mesh,
+              raw: MemoryRawStore(),
+              timing: timing,
+              notifier: (_) {},
+              audio: CoreAudio(
+                supported: () => true,
+                ensureMic: () async {},
+                create: () async => voice,
+              ),
+            );
+            await core.init();
+            await core.createProfile(name);
+            users.add(User(mesh, core, core.me.id, core.myInviteLink()));
+            addTearDown(core.close);
+          }
+          for (int i = 0; i < size; i++) {
+            for (final v in users.skip(i + 1)) {
+              final u = users[i];
+              await u.core.addContactFromLink(v.link);
+              await unlock(u, v);
+              connect(u.mesh, v.mesh);
+            }
+          }
+          final [a, b, c] = users.take(3).toList();
+          final ids = users.skip(1).map((u) => u.id).toList();
+          final team = await a.core.createGroup('Team', ids);
+          await waitFor(
+            () => users.every((u) => u.core.chatOf(team.id) != null),
+          );
+          final rooms = users.map((u) => u.core.groupCalls).toList();
+          final [x, y, z] = rooms.take(3).toList();
+          x.archive = store;
+          await waitFor(
+            () => users.every(
+              (u) => users.every(
+                (v) => u == v || u.core.groupCalls.eligible(team.id, v.id),
+              ),
+            ),
+          );
+          final jpeg = Uint8List.fromList([
+            0,
+            ...img.encodeJpg(img.decodePng(fixturePng(160, 120))!),
+          ]);
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          var starts = 0;
+          messenger.setMockMethodCallHandler(GroupPlayout.channel, (
+            call,
+          ) async {
+            switch (call.method) {
+              case 'permission':
+                return true;
+              case 'groupCamera':
+                starts++;
+                return true;
+              case 'groupImage':
+                return jpeg;
+              case 'groupCameraOff':
+                return null;
+              default:
+                throw StateError(call.method);
+            }
+          });
+          addTearDown(
+            () =>
+                messenger.setMockMethodCallHandler(GroupPlayout.channel, null),
+          );
+          a.state.settings['relayOnly'] = true;
+          expect(x.eligible(team.id, b.id), isFalse);
+          await expectLater(x.start(team.id, ids, video), throwsA(anything));
+          a.state.settings['relayOnly'] = false;
+          await x.start(team.id, ids, video);
+          await waitFor(() => rooms.skip(1).every((r) => r.incoming));
+          await y.accept();
+          expect(x.live, false);
+          await z.accept();
+          if (size == 4) await rooms.last.accept();
+          await waitFor(() => rooms.every((r) => r.live), 5000);
+          if (video) {
+            await waitFor(() => y.image(a.id) != null && z.image(a.id) != null);
+            expect(y.image(a.id), jpeg);
+            expect(z.image(a.id), jpeg);
+            expect(starts, 1);
+            expect(y.cameraOn || z.cameraOn, false);
+          }
+          x.mute();
+          voices[0].say(42);
+          await pause(40);
+          expect(voices[1].played, isNot(contains(42)));
+          x.mute();
+          voices[0].say(9);
+          await waitFor(
+            () => voices[1].played.contains(9) && voices[2].played.contains(9),
+          );
+          x.requestRecording(7);
+          await waitFor(() => rooms.skip(1).every((r) => r.requested));
+          y.agree();
+          await pause(40);
+          expect(x.recording, false);
+          z.stopRecording();
+          await waitFor(() => rooms.every((r) => !r.requested));
+          expect(dir.listSync(), isEmpty);
+          x.requestRecording(1);
+          await waitFor(() => rooms.skip(1).every((r) => r.requested));
+          y.agree();
+          z.agree();
+          if (size == 4) {
+            await pause(60);
+            expect(x.recording, false);
+            rooms.last.agree();
+          }
+          await waitFor(() => rooms.every((r) => r.recording));
+          voices[1].say(8);
+          await waitFor(() => voices[0].played.contains(8));
+          if (video) await pause(430);
+          y.stopRecording();
+          await waitFor(() => !x.recording && !z.requested);
+          await waitFor(
+            () => dir.listSync().any((f) => f.path.endsWith('.rec')),
+          );
+          final info = (await store.list()).single;
+          expect(info.expires - clock, 86400000);
+          final frames = await store.play(info.id).toList();
+          expect(frames.where((f) => !f.video).single.source, 1);
+          expect(frames.any((f) => f.video && f.source == 0), video);
+          if (video) {
+            expect(frames.firstWhere((f) => f.video).bytes, jpeg);
+            await x.camera();
+            await waitFor(() => y.image(a.id) == null);
+          }
+          if (size == 4) {
+            rooms.last.leave();
+            await waitFor(
+              () => x.participants.length == 3 && y.participants.length == 3,
+            );
+            expect(x.canRequest, false);
+          }
+          x.removeParticipant(c.id);
+          await waitFor(() => !z.busy);
+          await waitFor(
+            () => x.participants.length == 2 && y.participants.length == 2,
+          );
+          expect(x.live, true);
+          voices[0].say(6);
+          await waitFor(() => voices[1].played.contains(6));
+          expect(voices[2].played, isNot(contains(6)));
+          x.leave();
+          await waitFor(() => !y.busy);
+        },
+      );
+    }
+  }
 }

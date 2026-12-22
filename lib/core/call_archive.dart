@@ -90,7 +90,10 @@ class CallArchive {
     );
   }
 
-  Future<List<RecordingInfo>> list({bool startup = false}) async {
+  Future<List<RecordingInfo>> list({
+    bool startup = false,
+    void Function(Object)? onUnreadable,
+  }) async {
     final result = <RecordingInfo>[];
     if (!await root.exists()) return result;
     await for (final file in root.list(followLinks: false)) {
@@ -103,12 +106,18 @@ class CallArchive {
       if (!name.endsWith('.rec')) continue;
       final id = name.split('.').first;
       if (!_id.hasMatch(id) || name != '$id.rec') continue;
-      final f = await file.open();
       late RecordingInfo info;
       try {
-        info = (await _read(f, id)).$1;
-      } finally {
-        await f.close();
+        final f = await file.open();
+        try {
+          info = (await _read(f, id)).$1;
+        } finally {
+          await f.close();
+        }
+      } catch (e) {
+        if (onUnreadable == null) rethrow;
+        onUnreadable(e);
+        continue;
       }
       if (info.expires <= now()) {
         await file.delete();

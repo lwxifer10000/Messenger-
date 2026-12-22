@@ -151,159 +151,195 @@ class _GroupOverlayState extends State<GroupOverlay> {
       return Material(
         color: c.bg,
         child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(18),
+          child: Column(
             children: [
-              RSheetTitle(core.chatOf(group)?.name ?? 'Messenger'),
-              RSheetText(t(calls.video ? 'gcVideo' : 'gcVoice')),
-              if (calls.requested) ...[
-                Text(
-                  calls.recording
-                      ? '● REC'
-                      : t(calls.approved ? 'gcApproved' : 'gcPending'),
-                  style: rs(context, RipploText.listName, c.danger),
+              if (calls.recording)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Row(
+                    children: [
+                      Text(
+                        '● REC',
+                        style: rs(context, RipploText.listName, c.danger),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: RBtn(
+                          text: t('gcStop'),
+                          kind: RBtnKind.danger,
+                          onTap: calls.stopRecording,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                RSheetText(t('gcNotice', {'name': host, 'n': calls.retention})),
-                if (!calls.approved)
-                  RBtn(text: t('gcAgree'), onTap: calls.agree),
-                RBtn(
-                  text: t(calls.approved ? 'gcStop' : 'decline'),
-                  kind: RBtnKind.danger,
-                  onTap: calls.stopRecording,
-                ),
-              ],
-              if (calls.incoming) RSheetText(t('gcInvitation', {'name': host})),
-              if (!calls.live && !calls.incoming) RSheetText(t('gcConnecting')),
-              const SizedBox(height: 12),
-              LayoutBuilder(
-                builder: (context, b) => Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(18),
                   children: [
-                    for (final peer in calls.participants)
-                      Container(
-                        width: (b.maxWidth - 8) / 2,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: c.surface2,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Column(
-                          children: [
-                            AspectRatio(
-                              aspectRatio: 1.3,
-                              child: Center(
-                                child: calls.image(peer) != null
-                                    ? _image(calls.image(peer)!)
-                                    : Avatar(
-                                        name: peer == core.me.id
-                                            ? core.me.name
-                                            : core.contactOf(peer)?.name,
-                                        photo: core.contactOf(peer)?.avatar,
-                                      ),
-                              ),
-                            ),
-                            RListName(
-                              peer == core.me.id
-                                  ? t('you')
-                                  : core.contactOf(peer)?.name ?? peer,
-                            ),
-                            if (calls.host && peer != core.me.id)
-                              RBtn(
-                                sm: true,
-                                kind: RBtnKind.danger,
-                                text: t(
-                                  removing == peer ? 'gcConfirm' : 'gcRemove',
-                                ),
-                                onTap: () {
-                                  if (removing == peer) {
-                                    calls.removeParticipant(peer);
-                                    setState(() => removing = null);
-                                  } else {
-                                    setState(() => removing = peer);
-                                  }
-                                },
-                              ),
-                            if (!calls.connected(peer))
-                              Text(
-                                t('gcWaiting'),
-                                style: rs(
-                                  context,
-                                  RipploText.listMeta,
-                                  c.text2,
-                                ),
-                              ),
-                          ],
-                        ),
+                    RSheetTitle(core.chatOf(group)?.name ?? 'Messenger'),
+                    RSheetText(t(calls.video ? 'gcVideo' : 'gcVoice')),
+                    if (calls.requested && !calls.recording) ...[
+                      Text(
+                        t(calls.approved ? 'gcApproved' : 'gcPending'),
+                        style: rs(context, RipploText.listName, c.danger),
                       ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (calls.incoming)
-                RBtn(block: true, text: t('gcJoin'), onTap: calls.accept),
-              if (calls.live)
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  children: [
-                    RIconBtn(
-                      label: t(calls.muted ? 'callUnmute' : 'callMute'),
-                      icon: calls.muted ? LucideIcons.micOff : LucideIcons.mic,
-                      onTap: calls.mute,
-                    ),
-                    if (calls.video)
-                      RIconBtn(
-                        label: t(
-                          calls.cameraOn ? 'callCameraOff' : 'callCameraOn',
-                        ),
-                        child: CallGlyph(
-                          calls.cameraOn
-                              ? CallSymbol.videoOff
-                              : CallSymbol.video,
-                          c.text,
-                          size: 24,
-                        ),
-                        onTap: () => calls.camera(),
+                      RSheetText(
+                        t('gcNotice', {'name': host, 'n': calls.retention}),
                       ),
-                    if (calls.cameraOn)
-                      RIconBtn(
-                        label: t('callCameraSwitch'),
-                        icon: LucideIcons.refreshCw,
-                        onTap: () => calls.camera(flip: true),
-                      ),
-                    if (calls.canRequest)
+                      if (!calls.approved)
+                        RBtn(text: t('gcAgree'), onTap: calls.agree),
                       RBtn(
-                        text: t('gcRecord'),
-                        sm: true,
-                        kind: RBtnKind.ghost,
-                        onTap: () => setState(() => choosing = !choosing),
+                        text: t(calls.approved ? 'gcStop' : 'decline'),
+                        kind: RBtnKind.danger,
+                        onTap: calls.stopRecording,
                       ),
+                    ],
+                    if (calls.incoming)
+                      RSheetText(t('gcInvitation', {'name': host})),
+                    if (!calls.live && !calls.incoming)
+                      RSheetText(t('gcConnecting')),
+                    const SizedBox(height: 12),
+                    LayoutBuilder(
+                      builder: (context, b) => Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final peer in calls.participants)
+                            Container(
+                              width: (b.maxWidth - 8) / 2,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: c.surface2,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Column(
+                                children: [
+                                  AspectRatio(
+                                    aspectRatio: 1.3,
+                                    child: Center(
+                                      child: calls.image(peer) != null
+                                          ? _image(calls.image(peer)!)
+                                          : Avatar(
+                                              name: peer == core.me.id
+                                                  ? core.me.name
+                                                  : core.contactOf(peer)?.name,
+                                              photo: core
+                                                  .contactOf(peer)
+                                                  ?.avatar,
+                                            ),
+                                    ),
+                                  ),
+                                  RListName(
+                                    peer == core.me.id
+                                        ? t('you')
+                                        : core.contactOf(peer)?.name ?? peer,
+                                  ),
+                                  if (calls.host && peer != core.me.id)
+                                    RBtn(
+                                      sm: true,
+                                      kind: RBtnKind.danger,
+                                      text: t(
+                                        removing == peer
+                                            ? 'gcConfirm'
+                                            : 'gcRemove',
+                                      ),
+                                      onTap: () {
+                                        if (removing == peer) {
+                                          calls.removeParticipant(peer);
+                                          setState(() => removing = null);
+                                        } else {
+                                          setState(() => removing = peer);
+                                        }
+                                      },
+                                    ),
+                                  if (!calls.connected(peer))
+                                    Text(
+                                      t('gcWaiting'),
+                                      style: rs(
+                                        context,
+                                        RipploText.listMeta,
+                                        c.text2,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    if (calls.incoming)
+                      RBtn(block: true, text: t('gcJoin'), onTap: calls.accept),
+                    if (calls.live)
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        children: [
+                          RIconBtn(
+                            label: t(calls.muted ? 'callUnmute' : 'callMute'),
+                            icon: calls.muted
+                                ? LucideIcons.micOff
+                                : LucideIcons.mic,
+                            onTap: calls.mute,
+                          ),
+                          if (calls.video)
+                            RIconBtn(
+                              label: t(
+                                calls.cameraOn
+                                    ? 'callCameraOff'
+                                    : 'callCameraOn',
+                              ),
+                              child: CallGlyph(
+                                calls.cameraOn
+                                    ? CallSymbol.videoOff
+                                    : CallSymbol.video,
+                                c.text,
+                                size: 24,
+                              ),
+                              onTap: () => calls.camera(),
+                            ),
+                          if (calls.cameraOn)
+                            RIconBtn(
+                              label: t('callCameraSwitch'),
+                              icon: LucideIcons.refreshCw,
+                              onTap: () => calls.camera(flip: true),
+                            ),
+                          if (calls.canRequest)
+                            RBtn(
+                              text: t('gcRecord'),
+                              sm: true,
+                              kind: RBtnKind.ghost,
+                              onTap: () => setState(() => choosing = !choosing),
+                            ),
+                        ],
+                      ),
+                    if (choosing && calls.canRequest) ...[
+                      RSheetText(t('gcExplain')),
+                      RSeg<int>(
+                        options: [
+                          for (final n in CallArchive.days)
+                            (n, t('gcDays', {'n': n})),
+                        ],
+                        value: days,
+                        onChanged: (n) => setState(() => days = n),
+                      ),
+                      RBtn(
+                        text: t('gcAsk'),
+                        onTap: () {
+                          setState(() => choosing = false);
+                          calls.requestRecording(days);
+                        },
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    RBtn(
+                      block: true,
+                      text: t(calls.incoming ? 'decline' : 'gcLeave'),
+                      kind: RBtnKind.danger,
+                      onTap: calls.leave,
+                    ),
                   ],
                 ),
-              if (choosing && calls.canRequest) ...[
-                RSheetText(t('gcExplain')),
-                RSeg<int>(
-                  options: [
-                    for (final n in CallArchive.days)
-                      (n, t('gcDays', {'n': n})),
-                  ],
-                  value: days,
-                  onChanged: (n) => setState(() => days = n),
-                ),
-                RBtn(
-                  text: t('gcAsk'),
-                  onTap: () {
-                    setState(() => choosing = false);
-                    calls.requestRecording(days);
-                  },
-                ),
-              ],
-              const SizedBox(height: 12),
-              RBtn(
-                block: true,
-                text: t(calls.incoming ? 'decline' : 'gcLeave'),
-                kind: RBtnKind.danger,
-                onTap: calls.leave,
               ),
             ],
           ),
@@ -326,8 +362,10 @@ Future<void> recordings(BuildContext context, Core core) async {
     }
     calls.playing = true;
     try {
-      final files = await store.list();
+      var unreadable = false;
+      final files = await store.list(onUnreadable: (_) => unreadable = true);
       if (context.mounted && store == calls.archive) {
+        if (unreadable) toast(t('gcArchiveError'));
         await showGeneralDialog<void>(
           context: context,
           pageBuilder: (ctx, _, _) => _Library(core, store, files),

@@ -79,11 +79,13 @@ class GroupCalls extends ChangeNotifier {
         vault,
       );
       archive = store;
-      await store.list(startup: true);
+      void unreadable(Object e) =>
+          diagLog('recording unreadable ${e.runtimeType}');
+      await store.list(startup: true, onUnreadable: unreadable);
       if (archive == store) {
         _expiry = Timer.periodic(const Duration(hours: 1), (_) {
           fire(
-            store.list().catchError((Object e) {
+            store.list(onUnreadable: unreadable).catchError((Object e) {
               diagLog('recording expiry failed ${e.runtimeType}');
               return <RecordingInfo>[];
             }),
