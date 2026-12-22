@@ -1,5 +1,12 @@
 # Istoric Messenger
 
+## 0.66.115 · Android ARM64 · 6715
+
+- SimpleX rămâne ruta principală prin internet. Nostr este o rezervă opțională pentru texte individuale între contacte verificate. Configurați același releu WSS și verificați reciproc cheile publice. Configurarea trebuie refăcută după repornire. Releul poate vedea IP-ul și metadatele. Maximum Privacy blochează ruta directă Nostr.
+- Verificările Nostr se răresc în repaus. Serviciul de recepție poate relua activitatea după repornirea telefonului, în limitele Android. Confirmarea de livrare necesită salvarea mesajului de către destinatar.
+- Am eliminat SDK-ul Session și am păstrat Bramble, Tor, Wi-Fi, Bluetooth și LoRa. Integrarea Briar rămâne experimentală.
+- Am îmbunătățit recuperarea confirmărilor XFTP și verificările locale la exportul atașamentelor.
+
 ## 0.66.114 · Android ARM64 · 6714
 
 - Secure Vault permite importul și previzualizarea de fotografii, videoclipuri și documente de până la 20 MiB. Conversațiile existente se pot ascunde și reafișa. Burner Rooms acceptă și grupuri.
