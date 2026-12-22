@@ -142,8 +142,16 @@ class PrivateVault {
     for (final key in await db.keysByPrefix('kv', _file)) {
       requireMain(session);
       final meta = await db.get('kv', key) as Map;
+      final id = key.substring(_file.length + 1);
+      if (!PrivateRooms._id.hasMatch(id)) throw const FormatException();
+      if (meta['deleting'] == true) {
+        // Only finish an explicitly requested deletion authenticated by Db.
+        requireMain(session);
+        await _finishDelete(id);
+        continue;
+      }
       items.add((
-        id: key.split('/').last,
+        id: id,
         name: documentName(meta['name']),
         size: meta['size'] as int,
       ));
@@ -155,6 +163,14 @@ class PrivateVault {
       serial(() async {
         requireMain(session);
         if (!PrivateRooms._id.hasMatch(item.id)) throw const FormatException();
+        final meta = await db.get('kv', '$_file/${item.id}');
+        if (meta is! Map ||
+            meta['deleting'] == true ||
+            meta['size'] != item.size ||
+            documentName(meta['name']) != item.name) {
+          throw const FormatException();
+        }
+        requireMain(session);
         final data = await db.getBin('kv', '$_content/${item.id}');
         if (data == null || data.length != item.size) {
           throw const FormatException();
@@ -165,9 +181,25 @@ class PrivateVault {
   Future<void> deleteFile(Notebook session, VaultFile item) => serial(() async {
     requireMain(session);
     if (!PrivateRooms._id.hasMatch(item.id)) throw const FormatException();
-    await db.del('kv', '$_file/${item.id}');
-    await db.del('kv', '$_content/${item.id}');
+    final meta = await db.get('kv', '$_file/${item.id}');
+    if (meta == null) return;
+    if (meta is! Map) throw const FormatException();
+    requireMain(session);
+    if (meta['deleting'] != true) {
+      if (meta['size'] != item.size ||
+          documentName(meta['name']) != item.name) {
+        throw const FormatException();
+      }
+      await db.put('kv', '$_file/${item.id}', {'deleting': true});
+    }
+    await _finishDelete(item.id);
   });
+
+  Future<void> _finishDelete(String id) async {
+    await db.del('kv', '$_content/$id');
+    await db.del('kv', '$_file/$id');
+  }
+
   void lock() => _epoch++;
   void close() {
     closed = true;

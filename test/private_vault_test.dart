@@ -19,9 +19,45 @@ class _Full extends MemoryRawStore {
   }
 }
 
+class _Interrupted extends MemoryRawStore {
+  String? failOn;
+  @override
+  Future<void> del(String store, String key) async {
+    if (key == failOn) throw StateError('interrupted');
+    await super.del(store, key);
+  }
+}
+
 void main() {
   PrivateVault create(RawStore raw) =>
       PrivateVault(Db(raw, Vault(List.filled(32, 7))));
+  for (final prefix in ['content', 'file']) {
+    test(
+      'vault finishes only an authenticated deletion interrupted at $prefix',
+      () async {
+        final raw = _Interrupted();
+        final v = create(raw);
+        final user = (await v.open(() async => true))!;
+        final bytes = Uint8List.fromList([7, 9, 3]);
+        await v.importFile(user, 'keep.txt', bytes);
+        await v.importFile(user, 'remove.txt', bytes);
+        final files = await v.files(user);
+        final remove = files.singleWhere((f) => f.name == 'remove.txt');
+        raw.failOn = 'ultraVault/$prefix/${remove.id}';
+        await expectLater(v.deleteFile(user, remove), throwsStateError);
+        await expectLater(v.readFile(user, remove), throwsFormatException);
+        v.close();
+        raw.failOn = null;
+        final restored = create(raw);
+        final session = (await restored.open(() async => true))!;
+        final kept = (await restored.files(session)).single;
+        expect(kept.name, 'keep.txt');
+        expect(await restored.readFile(session, kept), bytes);
+        expect(await raw.has('kv', 'ultraVault/content/${remove.id}'), false);
+        expect(await raw.has('kv', 'ultraVault/file/${remove.id}'), false);
+      },
+    );
+  }
   test(
     'private files round-trip, isolate names, require authentication and delete',
     () async {
