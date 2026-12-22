@@ -17,6 +17,7 @@ internal class VideoCamera(
     private val checkPath: (String, Boolean) -> Unit,
     private val host: () -> Activity?,
 ) {
+    private val group = lazy { GroupMedia() }
     private val channel = MethodChannel(messenger, "messenger/callVideo")
     private var permission: MethodChannel.Result? = null
     private var grantPending = false
@@ -41,6 +42,14 @@ internal class VideoCamera(
             val activity = host()
             try {
                 when (call.method) {
+                    "groupCamera" -> {
+                        if (activity == null || !granted(activity)) result.success(false)
+                        else { group.value.start(activity, call.arguments == true); result.success(true) }
+                    }
+                    "groupCameraOff" -> { if (group.isInitialized()) group.value.stop(); result.success(null) }
+                    "groupImage" -> group.value.next(result)
+                    "groupPlay" -> group.value.play(call.argument<Int>("source")!!, call.argument<ByteArray>("pcm")!!, result)
+                    "groupSilence" -> { if (group.isInitialized()) group.value.silence(); result.success(null) }
                     "permission" -> when {
                         activity == null || permission != null -> result.success(false)
                         granted(activity) -> result.success(true)
@@ -96,6 +105,7 @@ internal class VideoCamera(
 
     fun detach() {
         detached = true
+        if (group.isInitialized()) group.value.close()
         channel.setMethodCallHandler(null)
         permissionResult(REQUEST, intArrayOf())
     }

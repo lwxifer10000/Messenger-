@@ -1,0 +1,169 @@
+package io.github.nahida4479.ripplo.calls
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.graphics.ImageFormat
+import android.hardware.camera2.*
+import android.media.*
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.view.Surface
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+/** One camera and bounded, independent voice tracks for a small Wi-Fi room. */
+internal class GroupMedia {
+    private val worker = HandlerThread("MessengerGroupMedia").apply { start() }
+    private val handler = Handler(worker.looper)
+    private val main = Handler(Looper.getMainLooper())
+    private val tracks = mutableMapOf<Int, AudioTrack>()
+    private val pending = AtomicInteger()
+    private val generation = AtomicInteger()
+    private val latest = AtomicReference<ByteArray?>()
+    @Volatile private var failed = false
+    private var device: CameraDevice? = null
+    private var reader: ImageReader? = null
+    private var session: CameraCaptureSession? = null
+
+    fun play(source: Int, bytes: ByteArray, result: MethodChannel.Result) {
+        if (source !in 0..3 || bytes.isEmpty() || bytes.size > 46080 || bytes.size % 2 != 0) {
+            result.error("pcm", null, null)
+            return
+        }
+        if (pending.incrementAndGet() > 12) {
+            pending.decrementAndGet()
+            result.error("audioBusy", null, null)
+            return
+        }
+        handler.post {
+            try {
+                val track = tracks.getOrPut(source) {
+                    AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                        .setAudioFormat(AudioFormat.Builder().setSampleRate(48000)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setBufferSizeInBytes(maxOf(24000, AudioTrack.getMinBufferSize(
+                            48000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)))
+                        .build().also {
+                            try { it.play() } catch (e: Exception) { it.release(); throw e }
+                        }
+                }
+                check(track.write(bytes, 0, bytes.size, AudioTrack.WRITE_NON_BLOCKING) == bytes.size)
+                main.post { result.success(null) }
+            } catch (_: Exception) {
+                main.post { result.error("groupAudio", null, null) }
+            } finally { pending.decrementAndGet() }
+        }
+    }
+
+    fun silence() {
+        handler.post {
+            tracks.values.forEach { it.release() }
+            tracks.clear()
+        }
+    }
+
+    private fun releaseCamera() {
+        session?.close()
+        session = null
+        device?.close()
+        device = null
+        reader?.close()
+        reader = null
+        latest.set(null)
+    }
+
+    fun stop() {
+        generation.incrementAndGet()
+        handler.post { releaseCamera() }
+    }
+
+    fun next(result: MethodChannel.Result) {
+        if (failed) result.error("groupCamera", null, null)
+        else result.success(latest.getAndSet(null))
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    fun start(activity: Activity, front: Boolean) {
+        val token = generation.incrementAndGet()
+        val manager = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val rotation = (activity.display?.rotation ?: Surface.ROTATION_0) * 90
+        failed = false
+        latest.set(null)
+        handler.post {
+            if (generation.get() != token) return@post
+            releaseCamera()
+            fun fail() {
+                if (generation.compareAndSet(token, token + 1)) {
+                    failed = true
+                    releaseCamera()
+                }
+            }
+            try {
+                val facing = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
+                val id = manager.cameraIdList.first { manager.getCameraCharacteristics(it)[CameraCharacteristics.LENS_FACING] == facing }
+                val props = manager.getCameraCharacteristics(id)
+                val size = props[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!
+                    .getOutputSizes(ImageFormat.JPEG).filter { it.width <= 640 && it.height <= 480 }
+                    .maxBy { it.width * it.height }
+                val turns = ((props[CameraCharacteristics.SENSOR_ORIENTATION]!! + (if (front) rotation else -rotation) + 360) % 360) / 90
+                val images = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 2)
+                reader = images
+                images.setOnImageAvailableListener({ source ->
+                    if (generation.get() != token) return@setOnImageAvailableListener
+                    try {
+                        source.acquireLatestImage()?.use { image ->
+                            val buf = image.planes[0].buffer
+                            val n = buf.remaining()
+                            if (n in 4..59999) {
+                                val data = ByteArray(n + 1)
+                                data[0] = turns.toByte()
+                                buf.get(data, 1, n)
+                                latest.set(data)
+                            }
+                        }
+                    } catch (_: Exception) { fail() }
+                }, handler)
+                manager.openCamera(id, object : CameraDevice.StateCallback() {
+                    override fun onOpened(cam: CameraDevice) {
+                        if (generation.get() != token) { cam.close(); return }
+                        device = cam
+                        try {
+                            cam.createCaptureSession(listOf(images.surface), object : CameraCaptureSession.StateCallback() {
+                                override fun onConfigured(s: CameraCaptureSession) {
+                                    if (generation.get() != token) { s.close(); return }
+                                    session = s
+                                    try {
+                                        val request = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                                            addTarget(images.surface)
+                                            set(CaptureRequest.JPEG_QUALITY, 45.toByte())
+                                        }.build()
+                                        fun capture() {
+                                            if (generation.get() != token) return
+                                            try {
+                                                s.capture(request, null, handler)
+                                                handler.postDelayed({ capture() }, 165)
+                                            } catch (_: Exception) { fail() }
+                                        }
+                                        capture()
+                                    } catch (_: Exception) { fail() }
+                                }
+                                override fun onConfigureFailed(s: CameraCaptureSession) { s.close(); fail() }
+                            }, handler)
+                        } catch (_: Exception) { fail() }
+                    }
+                    override fun onDisconnected(cam: CameraDevice) { cam.close(); fail() }
+                    override fun onError(cam: CameraDevice, error: Int) { cam.close(); fail() }
+                }, handler)
+            } catch (_: Exception) { fail() }
+        }
+    }
+
+    fun close() { stop(); silence(); worker.quitSafely() }
+}
