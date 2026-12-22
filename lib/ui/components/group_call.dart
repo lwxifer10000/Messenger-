@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:flutter/services.dart' show MethodChannel;
+import 'call_overlay.dart' show groupPipAction, callInPip;
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import '../../core/messenger_core.dart';
@@ -18,18 +20,29 @@ Future<void> pickParticipants(
   final group = core.chatOf(id);
   if (group == null) return;
   final calls = core.groupCalls;
+  var online = core.state.settings.relayOnly;
   final selected = <String>{};
   final choice = await showGeneralDialog<List<String>>(
     context: context,
     pageBuilder: (ctx, _, _) => StatefulBuilder(
       builder: (ctx, refresh) {
         final members = group.members?.whereType<String>().toList() ?? [];
-        final available = members.where((p) => calls.eligible(id, p)).toList();
+        final available = members
+            .where((p) => calls.eligible(id, p, online: online))
+            .toList();
         return RSheet(
           onDismiss: () => Navigator.pop(ctx),
           children: [
             RSheetTitle(t(video ? 'gcVideo' : 'gcVoice')),
-            RSheetText(t('gcInfo')),
+            RSeg<bool>(
+              options: [(false, t('gcLocal')), (true, 'Internet')],
+              value: online,
+              onChanged: (value) => refresh(() {
+                online = value;
+                selected.clear();
+              }),
+            ),
+            RSheetText(t(online ? 'gcNetInfo' : 'gcInfo')),
             if (available.length >= 2 && available.length <= 3)
               RBtn(
                 kind: RBtnKind.ghost,
@@ -79,7 +92,7 @@ Future<void> pickParticipants(
   );
   if (choice == null || !context.mounted) return;
   try {
-    await calls.start(id, choice, video);
+    await calls.start(id, choice, video, online: online);
   } catch (_) {
     toast(t('gcUnavailable'));
   }
@@ -109,19 +122,98 @@ class _GroupOverlayState extends State<GroupOverlay> {
   int days = 7;
   bool choosing = false;
   String? removing;
+  bool adding = false;
+  static const pip = MethodChannel('messenger/callPip');
+  String? mini;
+  bool lastMute = false, finishing = false;
+  Map<String, Object?> get params => {
+    'id': mini,
+    'muted': calls.muted,
+    'mic': t(calls.muted ? 'callUnmute' : 'callMute'),
+    'end': t('gcLeave'),
+  };
+  void restore() {
+    final id = mini;
+    if (id == null) return;
+    mini = null;
+    callInPip.value = false;
+    finishing = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<bool> updatePip(String method, Map<String, Object?> options) async {
+    try {
+      return await pip.invokeMethod<bool>(method, options) == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> minimize() async {
+    if (!calls.live ||
+        mini != null ||
+        calls.requested ||
+        widget.core.state.lockedCall) {
+      return;
+    }
+    final id = calls.sessionId;
+    lastMute = calls.muted;
+    setState(() => mini = id);
+    callInPip.value = true;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || mini != id) return;
+    if (!await updatePip('enter', params) && mounted && mini == id) {
+      restore();
+      toast(t('callPipError'));
+    }
+  }
+
+  bool action(String name, Object? id) {
+    if (mini == null || mini != id) return false;
+    switch (name) {
+      case 'exit':
+        restore();
+      case 'dismiss':
+      case 'end':
+        calls.leave();
+      case 'mute':
+      case 'unmute':
+        if (calls.muted != (name == 'mute')) calls.mute();
+    }
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
+    groupPipAction = action;
     life = AppLifecycleListener(
       onPause: () {
-        if (calls.group != null) calls.leave();
+        if (calls.group != null && mini == null) calls.leave();
       },
     );
     calls.addListener(changed);
   }
 
   void changed() {
+    if (mini != null) {
+      if (calls.sessionId != mini) {
+        // Keep the opaque group surface until Android has left PiP.
+        if (!finishing) {
+          finishing = true;
+          unawaited(updatePip('finish', {'id': mini}));
+        }
+      } else if (calls.candidate != null) {
+        calls.answerAddition(false);
+      } else if (calls.requested) {
+        calls.stopRecording();
+      } else if (lastMute != calls.muted) {
+        lastMute = calls.muted;
+        unawaited(updatePip('update', params));
+      }
+    }
     if (calls.group == null) {
+      adding = false;
       removing = null;
       choosing = false;
       days = 7;
@@ -134,6 +226,13 @@ class _GroupOverlayState extends State<GroupOverlay> {
 
   @override
   void dispose() {
+    if (groupPipAction == action) groupPipAction = null;
+    if (mini != null) {
+      unawaited(updatePip('finish', params));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        callInPip.value = false;
+      });
+    }
     life.dispose();
     calls.removeListener(changed);
     super.dispose();
@@ -144,9 +243,45 @@ class _GroupOverlayState extends State<GroupOverlay> {
     listenable: calls,
     builder: (context, _) {
       final group = calls.group;
-      if (group == null) return const SizedBox.shrink();
+      if (group == null) {
+        return mini == null
+            ? const SizedBox.shrink()
+            : ColoredBox(color: context.rc.bg, child: const SizedBox.expand());
+      }
       final core = widget.core;
       final c = context.rc;
+      if (mini != null) {
+        final peers = calls.participants.skip(1).toList();
+        return Material(
+          color: c.bg,
+          child: Row(
+            children: [
+              for (final p in peers)
+                Expanded(
+                  child: Center(
+                    child: calls.image(p) != null
+                        ? _image(calls.image(p)!)
+                        : FittedBox(
+                            child: Avatar(name: core.contactOf(p)?.name),
+                          ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      }
+      final candidates =
+          core
+              .chatOf(group)
+              ?.members
+              ?.whereType<String>()
+              .where(
+                (p) =>
+                    !calls.participants.contains(p) &&
+                    calls.eligible(group, p, online: calls.online),
+              )
+              .toList() ??
+          [];
       final host = core.contactOf(calls.initiator)?.name ?? 'Messenger';
       return Material(
         color: c.bg,
@@ -205,9 +340,41 @@ class _GroupOverlayState extends State<GroupOverlay> {
                       ),
                     ],
                     if (calls.incoming)
-                      RSheetText(t('gcInvitation', {'name': host})),
+                      RSheetText(
+                        t(calls.online ? 'gcNetInvite' : 'gcInvitation', {
+                          'name': host,
+                        }),
+                      ),
                     if (!calls.live && !calls.incoming)
-                      RSheetText(t('gcConnecting')),
+                      RSheetText(
+                        t(calls.online ? 'gcNetConnecting' : 'gcConnecting'),
+                      ),
+                    if (calls.recovering) RSheetText(t('gcRestoring')),
+                    if (calls.candidate case final String id) ...[
+                      RSheetText(
+                        t('gcAdmission', {
+                          'name': core.contactOf(id)?.name ?? 'Messenger',
+                        }),
+                      ),
+                      if (!calls.approvedAddition)
+                        RBtn(
+                          text: t('gcAllow'),
+                          onTap: () => calls.answerAddition(true),
+                        ),
+                      RBtn(
+                        text: t('cancel'),
+                        onTap: () => calls.answerAddition(false),
+                      ),
+                    ],
+                    if (calls.canAdd && adding)
+                      for (final p in candidates)
+                        RBtn(
+                          text: core.contactOf(p)!.name,
+                          onTap: () {
+                            setState(() => adding = false);
+                            calls.addParticipant(p);
+                          },
+                        ),
                     const SizedBox(height: 12),
                     LayoutBuilder(
                       builder: (context, b) => Wrap(
@@ -312,6 +479,22 @@ class _GroupOverlayState extends State<GroupOverlay> {
                               label: t('callCameraSwitch'),
                               icon: LucideIcons.refreshCw,
                               onTap: () => calls.camera(flip: true),
+                            ),
+                          if (!calls.requested && calls.candidate == null)
+                            RIconBtn(
+                              label: t('callPip'),
+                              onTap: minimize,
+                              child: CallGlyph(
+                                CallSymbol.pip,
+                                c.text,
+                                size: 24,
+                              ),
+                            ),
+                          if (calls.canAdd && candidates.isNotEmpty)
+                            RBtn(
+                              sm: true,
+                              text: t('gcAdd'),
+                              onTap: () => setState(() => adding = !adding),
                             ),
                           if (calls.canRequest)
                             RBtn(

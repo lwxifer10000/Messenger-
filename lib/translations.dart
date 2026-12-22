@@ -5,6 +5,17 @@ import 'package:flutter/foundation.dart';
 import 'data/theme_language_prefs.dart';
 
 const Map<String, String> _en = {
+  'gcAdmission':
+      'Allow {name} to join? They will hear audio and see shared video. Direct internet connections may reveal your IP.',
+  'gcAllow': 'Allow participant',
+  'gcLocal': 'Local Wi-Fi',
+  'gcNetInfo':
+      'Select 2 or 3 people. Each pair needs SimpleX and WebRTC. Direct connections may reveal your IP to participants. The host can invite another member up to four people.',
+  'gcNetInvite':
+      '{name} invited you over the internet. Joining enables your microphone. Your camera stays off. Direct connections may reveal your IP to participants, including later additions.',
+  'gcNetConnecting': 'Connecting via WebRTC…',
+  'gcRestoring': 'Connecting participants…',
+  'gcAdd': 'Add participant',
   'gcRemove': 'Disconnect',
   'gcConfirm': 'Confirm',
   'gcVoice': 'Group voice call',
@@ -13,7 +24,8 @@ const Map<String, String> _en = {
       'Select 2 or 3 people. Everyone must be connected to each other on local Wi-Fi. Keep Messenger open. Leaving the app ends participation.',
   'gcAll': 'Select all',
   'gcStart': 'Call · {n} selected',
-  'gcUnavailable': 'Check Wi-Fi, group membership and call privacy settings.',
+  'gcUnavailable':
+      'Check the selected network, contacts and call privacy settings.',
   'gcDisconnected':
       'Group call stopped. A participant or connection is unavailable.',
   'gcCameraError': 'Camera unavailable',
@@ -1251,6 +1263,17 @@ const Map<String, String> _en = {
   'githubProfile': 'GitHub profile',
 };
 const Map<String, String> _ro = {
+  'gcAdmission':
+      'Permiți intrarea lui {name}? Va auzi sunetul și va vedea imaginile partajate. Conexiunile directe prin internet pot dezvălui adresa ta IP.',
+  'gcAllow': 'Permite intrarea',
+  'gcLocal': 'Wi-Fi local',
+  'gcNetInfo':
+      'Alege 2 sau 3 persoane. Fiecare pereche are nevoie de SimpleX și WebRTC. Participanții pot vedea adresa IP în modul direct. Inițiatorul poate invita încă un membru până la limita de patru.',
+  'gcNetInvite':
+      '{name} te invită prin internet. Intrarea activează microfonul. Camera rămâne oprită. Conexiunile directe pot dezvălui adresa IP participanților, inclusiv celor adăugați ulterior.',
+  'gcNetConnecting': 'Se conectează prin WebRTC…',
+  'gcRestoring': 'Se conectează participanții…',
+  'gcAdd': 'Adaugă participant',
   'gcRemove': 'Deconectează',
   'gcConfirm': 'Confirmă',
   'gcVoice': 'Apel audio de grup',
@@ -1260,7 +1283,7 @@ const Map<String, String> _ro = {
   'gcAll': 'Selectează toți',
   'gcStart': 'Apelează · {n} selectați',
   'gcUnavailable':
-      'Verifică rețeaua Wi-Fi, membrii grupului și setările de confidențialitate ale apelurilor.',
+      'Verifică rețeaua selectată, contactele și setările de confidențialitate ale apelurilor.',
   'gcDisconnected':
       'Apelul s-a oprit. Un participant sau o conexiune nu mai este disponibilă.',
   'gcCameraError': 'Camera nu este disponibilă',

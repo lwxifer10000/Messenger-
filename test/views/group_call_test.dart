@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:ripplo/ui/components/call_overlay.dart'
+    show callInPip, groupPipAction;
+import 'package:ripplo/ui/shared_widgets.dart' show RIconBtn;
 import '../group_calls_test.dart' show GroupTestAudio;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -108,6 +112,34 @@ void main() {
           });
         }
         expect(calls.live, isTrue);
+        const channel = MethodChannel('messenger/callPip');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final actions = <String>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          actions.add(call.method);
+          return true;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) => w is RIconBtn && w.label == t('callPip'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(callInPip.value, true);
+        expect(actions, contains('enter'));
+        expect(groupPipAction!('mute', 'old'), false);
+        expect(calls.muted, false);
+        groupPipAction!('mute', calls.sessionId);
+        await tester.pump();
+        expect(calls.muted, true);
+        expect(actions, contains('update'));
+        groupPipAction!('unmute', calls.sessionId);
+        groupPipAction!('exit', calls.sessionId);
+        await tester.pumpAndSettle();
+        expect(callInPip.value, false);
+        expect(calls.live, true);
         void vote(String a) =>
             calls.signal(b.id, {...next, 'a': a, 'days': 7, 'vote': 'a' * 32});
         vote('ask');
