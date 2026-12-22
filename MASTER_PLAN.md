@@ -23,4 +23,4 @@ Folosește Flutter 3.50.1, JDK 21, fusul orar Europe/Warsaw pentru imaginile de 
 
 ### Punct de reluare
 
-[CI Flutter și stres](https://github.com/lwxifer10000/Messenger-/actions/runs/50929317951) și [compilarea Android ARM64](https://github.com/lwxifer10000/Messenger-/actions/runs/50923747555) au trecut pentru aceleași surse de aplicație. Fluxul de regresii folosește Debian 13 cu instrumentele native și fonturile necesare. [Matricea pentru telefoane](docs/ULTRA_DEVICE_MATRIX.md) rămâne blocată fără dispozitive. Nu există un release Ultra semnat și nu s-a modificat canalul de actualizare.
+[CI Flutter și stres](https://github.com/lwxifer10000/Messenger-/actions/runs/50929317951) și [compilarea Android ARM64](https://github.com/lwxifer10000/Messenger-/actions/runs/50923747555) au trecut pentru aceleași surse de aplicație. Fluxul de regresii folosește Debian 13 cu instrumentele native și fonturile necesare. [Matricea pentru telefoane](docs/ULTRA_DEVICE_MATRIX.md) rămâne blocată fără dispozitive. Versiunea de test [0.66.109](VERSIUNE-0.66.109.md) include remedierile din etapa 1 și avertismentele locale pentru linkuri. Restul modulelor rămân în stadiile din matrice.

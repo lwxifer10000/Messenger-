@@ -1,16 +1,22 @@
-# Messenger 0.66.108
+# Messenger 0.66.109
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.108 · Note și verificări](VERSIUNE-0.66.108.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.109 · Note și verificări](VERSIUNE-0.66.109.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.108 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.108) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.109 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.109) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este singurul serviciu de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.108 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.108/Messenger-v0.66.108-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.108.md)
+[APK public 0.66.109 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.109/Messenger-v0.66.109-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.109.md)
+
+## Ce se schimbă în 0.66.109
+
+Dacă mesajul a ajuns prin Bluetooth, dar s-au pierdut ambele confirmări, Messenger poate cere destinatarului să confirme salvarea. SimpleX reia mai repede operațiunile noi după o eroare de stocare. La deschiderea linkurilor, aplicația poate semnala local adrese înșelătoare.
+
+Actualizează ambele telefoane din **Setări → Sistem → Actualizări și informații → Verifică acum**. Păstrează aplicația instalată și confirmă actualizarea în Android. [Notele versiunii](VERSIUNE-0.66.109.md) descriu verificările și limitele testelor.
 
 ## Ce se schimbă în 0.66.108
 

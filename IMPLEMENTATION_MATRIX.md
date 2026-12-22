@@ -4,7 +4,7 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 
 | ID | Domeniu și criterii restante | Stare și dovezi |
 |---|---|---|
-|01|Aplicație Android existentă, identitate, date, compatibilitate și design|Parțial. Bază 0.66.108, fără schimbări de schemă|
+|01|Aplicație Android existentă, identitate, date, compatibilitate și design|Parțial. [0.66.109](VERSIUNE-0.66.109.md) peste 0.66.108, fără schimbări de schemă. Instalarea pe telefon rămâne de verificat|
 |02|Audit complet, recepție, backup, restricții de fundal, Doze, IPv4/6, NAT/CGNAT, IP, Wi-Fi, Bluetooth, offline, 2G–5G, restart, apeluri și fișiere|Parțial. delivery_recovery_test, FUNCTIONAL_AUDIT, verificări fizice restante|
 |03|Interfețe comune între cele 16 module, fără dublarea stării|Audit. Core, MobileFallback, AppDatabase, MeshBridge și CallManager sunt punctele de integrare|
 |04|PQXDH, Double/Triple Ratchet, SPQR, ML-KEM/Braid, ML-DSA-65, hibrid, FS/PCS, QR, rotație, replay, MITM, Keystore, MLS/OpenMLS, SFrame|Parțial. SignalCore existent, evaluare separată pentru noile suite, fără downgrade|

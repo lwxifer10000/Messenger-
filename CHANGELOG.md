@@ -1,5 +1,11 @@
 # Istoric Messenger
 
+## 0.66.109 · Android ARM64 · 6709
+
+- **Bluetooth și Wi-Fi local.** Dacă se pierd atât confirmarea transmisiei directe, cât și confirmarea salvării, Messenger poate cere din nou dovada salvării textului pe dispozitivul destinatarului. Citirea rămâne o confirmare separată.
+- **SimpleX.** Un mesaj nou care trebuie procesat din nou după o eroare locală își păstrează propriul termen de reîncercare. Dacă salvarea unei confirmări eșuează, coada criptată poate relua operațiunea.
+- **Linkuri.** Înainte de deschidere, Messenger poate avertiza asupra conexiunilor HTTP, adreselor internaționalizate, domeniilor înșelătoare, caracterelor ascunse și unor extensii duble. Verificarea se face local și nu garantează siguranța destinației.
+
 ## 0.66.108 · Android ARM64 · 6708
 
 - Dacă prima confirmare Bluetooth se pierde, expeditorul cere o nouă confirmare pentru același mesaj. Destinatarul o trimite doar dacă mesajul este salvat. Bifele de citire rămân separate.
