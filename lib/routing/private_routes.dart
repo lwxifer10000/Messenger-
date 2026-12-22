@@ -748,13 +748,42 @@ class BriarWindow {
     await _replace(index, row);
   }
 
+  /// Pause scheduling, while retaining late ACKs from the current socket.
+  Future<bool> pauseFile(String transfer, bool pause) async {
+    while (_writing && !closed) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    if (closed || !current()) return false;
+    final i = entries.indexWhere(
+      (e) => e['out'] == true && e['file'] == transfer,
+    );
+    if (i < 0) return false;
+    final row = entries[i];
+    if ((row['done'] as List).length == (row['pieces'] as List).length) {
+      return false;
+    }
+    if ((row['paused'] == true) == pause) return true;
+    _writing = true;
+    try {
+      await _replace(i, {...row, 'paused': pause});
+      if (pause) {
+        for (final mid in (row['ids'] as Map).values) {
+          _chunkFlight.remove(mid);
+        }
+      }
+      return true;
+    } finally {
+      _writing = false;
+    }
+  }
+
   Future<void> _sendPieces(Set<dynamic> acks) async {
+    // Commit acknowledgements for every file before any socket write can fail.
     for (var i = 0; i < entries.length; i++) {
       final row = entries[i];
       if (row['file'] == null || row['out'] != true) continue;
       final ids = Map<String, String>.from(row['ids'] as Map);
       final done = Set<int>.from(row['done'] as List);
-      final count = (row['pieces'] as List).length;
       final before = done.length;
       for (final entry in ids.entries) {
         if (acks.contains(entry.value)) {
@@ -765,7 +794,17 @@ class BriarWindow {
       if (done.length != before) {
         await _replace(i, {...row, 'done': done.toList()});
       }
-      if (!chunks || !ready || done.length == count) continue;
+    }
+    if (!chunks || !ready) return;
+    for (var i = 0; i < entries.length; i++) {
+      final row = entries[i];
+      if (row['file'] == null || row['out'] != true || row['paused'] == true) {
+        continue;
+      }
+      final count = (row['pieces'] as List).length;
+      final done = Set<int>.from(row['done'] as List);
+      if (done.length == count) continue;
+      final ids = Map<String, String>.from(row['ids'] as Map);
       if (_chunkFlight.values.any(
         (t) => _clock.elapsedMilliseconds - t > 120000,
       )) {

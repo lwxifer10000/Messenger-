@@ -129,80 +129,96 @@ void main() {
     },
   );
 
-  test(
-    'Briar chunk resume requires renewed support and skips persistent ACKs',
-    () async {
-      const bridge = MethodChannel('messenger/peerRoutes');
-      Map data = {'author': peer, 'auto': true, 'entries': []};
-      final sent = <int>[];
-      var allow = false;
-      var acks = <int>[];
-      String id(int i) => i.toRadixString(16).padLeft(64, '0');
-      binary.setMockMethodCallHandler(bridge, (call) async {
-        switch (call.method) {
-          case 'briarStart':
-            return 'handle';
-          case 'briarPoll':
-            return {
-              'ready': true,
-              'author': peer,
-              'minor': 3,
-              'chunks': allow,
-              'acks': acks.map(id).toList(),
-              'mid': '',
-            };
-          case 'briarChunk':
-            final i = ByteData.sublistView(
-              call.arguments['data'] as Uint8List,
-            ).getUint16(52);
-            sent.add(i);
-            return id(i);
-          case 'briarClose':
-            return true;
-          default:
-            fail(call.method);
-        }
-      });
-      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
-      Future<BriarWindow> boot() async {
-        final w = BriarWindow(slot, () => true, () async => data, (m) async {
-          data = jsonDecode(jsonEncode(m)) as Map;
+  for (final pause in [false, true]) {
+    test(
+      'Briar chunk resume requires renewed support and skips persistent ACKs pause=$pause',
+      () async {
+        const bridge = MethodChannel('messenger/peerRoutes');
+        Map data = {'author': peer, 'auto': true, 'entries': []};
+        final sent = <int>[];
+        var allow = false;
+        var acks = <int>[];
+        String id(int i) => i.toRadixString(16).padLeft(64, '0');
+        binary.setMockMethodCallHandler(bridge, (call) async {
+          switch (call.method) {
+            case 'briarStart':
+              return 'handle';
+            case 'briarPoll':
+              return {
+                'ready': true,
+                'author': peer,
+                'minor': 3,
+                'chunks': allow,
+                'acks': acks.map(id).toList(),
+                'mid': '',
+              };
+            case 'briarChunk':
+              final i = ByteData.sublistView(
+                call.arguments['data'] as Uint8List,
+              ).getUint16(52);
+              sent.add(i);
+              return id(i);
+            case 'briarClose':
+              return true;
+            default:
+              fail(call.method);
+          }
         });
-        await w.restore();
-        return w;
-      }
+        addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+        Future<BriarWindow> boot() async {
+          final w = BriarWindow(slot, () => true, () async => data, (m) async {
+            data = jsonDecode(jsonEncode(m)) as Map;
+          });
+          await w.restore();
+          return w;
+        }
 
-      var live = await boot();
-      await live.tick();
-      final bytes = Uint8List(200000);
-      expect(await live.send('', bytes: bytes), false);
-      allow = true;
-      await live.tick();
-      expect(await live.send('', bytes: bytes), true);
-      await live.tick();
-      expect(sent, [0, 1, 2, 3]);
-      acks = [0, 1];
-      await live.tick();
-      expect(sent, [0, 1, 2, 3, 4, 5]);
-      await live.close();
-      sent.clear();
-      allow = false;
-      acks = [];
-      live = await boot();
-      await live.tick();
-      expect(sent, isEmpty);
-      allow = true;
-      await live.tick();
-      expect(sent, [2, 3, 4, 5]);
-      acks = [2, 3, 4, 5];
-      await live.tick();
-      expect(sent, [2, 3, 4, 5, 6]);
-      acks = [6];
-      await live.tick();
-      expect(live.entries.single['done'], hasLength(7));
-      await live.close();
-    },
-  );
+        var live = await boot();
+        await live.tick();
+        final bytes = Uint8List(200000);
+        expect(await live.send('', bytes: bytes), false);
+        allow = true;
+        await live.tick();
+        expect(await live.send('', bytes: bytes), true);
+        await live.tick();
+        expect(sent, [0, 1, 2, 3]);
+        acks = [0, 1];
+        await live.tick();
+        expect(sent, [0, 1, 2, 3, 4, 5]);
+        final transfer = live.entries.single['file'] as String;
+        if (pause) {
+          expect(await live.pauseFile(transfer, true), true);
+          acks = [2];
+          await live.tick();
+          expect(sent, [0, 1, 2, 3, 4, 5]);
+        }
+        await live.close();
+        sent.clear();
+        allow = false;
+        acks = [];
+        live = await boot();
+        await live.tick();
+        expect(sent, isEmpty);
+        allow = true;
+        await live.tick();
+        if (pause) {
+          expect(sent, isEmpty);
+          expect(live.entries.single['paused'], true);
+          expect(await live.pauseFile(transfer, false), true);
+          await live.tick();
+        }
+        expect(sent, pause ? [3, 4, 5, 6] : [2, 3, 4, 5]);
+        acks = [2, 3, 4, 5];
+        await live.tick();
+        expect(sent, pause ? [3, 4, 5, 6] : [2, 3, 4, 5, 6]);
+        acks = [6];
+        await live.tick();
+        expect(live.entries.single['done'], hasLength(7));
+        expect(await live.pauseFile(transfer, true), false);
+        await live.close();
+      },
+    );
+  }
   test('Maximum Privacy only admits a ready isolated onion transport', () {
     for (var flags = 0; flags < 32; flags++) {
       expect(

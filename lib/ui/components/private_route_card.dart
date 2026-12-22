@@ -414,6 +414,26 @@ class _BriarCheckState extends State<_BriarCheck> {
   Uint8List? attachment;
   String mime = 'application/octet-stream';
   String? mediaError;
+  String transferLabel(Map row, bool ro) {
+    final sent = row['out'] == true;
+    final done = (row['done'] as List).length;
+    final count = (row['pieces'] as List).length;
+    final label = done == count
+        ? (sent
+              ? (ro ? 'Fragmente confirmate' : 'Chunks acknowledged')
+              : (ro ? 'Fișier verificat' : 'File verified'))
+        : row['paused'] == true
+        ? (ro ? 'În pauză' : 'Paused')
+        : live?.chunks != true
+        ? (ro
+              ? 'Așteaptă reconectarea compatibilă'
+              : 'Waiting for compatible connection')
+        : sent
+        ? (ro ? 'Trimitere' : 'Sending')
+        : (ro ? 'Primire' : 'Receiving');
+    return '$label · ${row['size']} B · $done/$count';
+  }
+
   Future<void> pickBriar(bool photo) async {
     if (sending) return;
     final session = live;
@@ -753,9 +773,27 @@ class _BriarCheckState extends State<_BriarCheck> {
                   .toList()
                   .reversed) ...[
             if (row['file'] != null) ...[
-              RHint(
-                "${row['out'] == true ? (ro ? 'Trimitere' : 'Sending') : (ro ? 'Primire' : 'Receiving')} · ${row['size']} B · ${row['done'].length}/${row['pieces'].length}",
-              ),
+              RHint(transferLabel(row, ro)),
+              if (live != null &&
+                  row['out'] == true &&
+                  row['done'].length != row['pieces'].length)
+                RBtn(
+                  sm: true,
+                  kind: RBtnKind.ghost,
+                  text: row['paused'] == true
+                      ? (ro ? 'Reia transferul' : 'Resume transfer')
+                      : (ro ? 'Pauză' : 'Pause'),
+                  onTap: () async {
+                    try {
+                      await live?.pauseFile(
+                        row['file'] as String,
+                        row['paused'] != true,
+                      );
+                    } catch (_) {
+                      if (mounted) setState(() => mediaError = 'save');
+                    }
+                  },
+                ),
               if (row['done'].length == row['pieces'].length)
                 RBtn(
                   sm: true,
