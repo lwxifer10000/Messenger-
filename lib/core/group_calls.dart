@@ -140,6 +140,8 @@ class GroupCalls extends ChangeNotifier {
         chat?.type == 'group' &&
         chat?.members?.contains(peer) == true &&
         chat?['announcements'] != true &&
+        chat!.role(peer) != 'visitor' &&
+        chat.role(_core.me.id) != 'visitor' &&
         _core.canCall(c) &&
         !c!.conflict &&
         (online

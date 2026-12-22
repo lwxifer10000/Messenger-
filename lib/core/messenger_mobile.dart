@@ -1577,9 +1577,7 @@ class MobileFallback {
       final chat = _core.chatOf(m.chatId);
       return chat != null &&
           (chat.type == 'group'
-              ? chat.members?.contains(id) == true &&
-                    (chat['announcements'] != true ||
-                        chat['owner'] == _core.me.id)
+              ? chat.members?.contains(id) == true && chat.canPost(_core.me.id)
               : m.chatId == id) &&
           available(id) &&
           identical(_core.state.outbox[mid], m) &&

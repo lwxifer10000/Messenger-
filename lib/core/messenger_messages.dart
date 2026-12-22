@@ -32,6 +32,8 @@ void _restoreMessagePreview(Chat chat, List<Map<String, Object?>> rows) {
 // One worker per reachable contact. Group messages additionally share an
 // in-flight future so two workers never mutate the same recipient list at once.
 class _DeliveryQueue {
+  Future<void> moderation = Future.value();
+  final syncing = <(String, String)>{};
   final active = <String>{};
   final pendingResets = <String>{};
   final repairing = <String, Future<bool>>{};
@@ -744,7 +746,10 @@ mixin _Msgs on _Base {
   @override
   void resendFor(String id, {bool radio = false}) {
     final q = _delivery;
-    if (!radio && !q.closed) _resumeRosters(id);
+    if (!radio && !q.closed) {
+      _resumeRosters(id);
+      _resumeModeration(id);
+    }
     if (!radio && state.settings.readReceipts) _wakeReads(id);
     if (!radio && q.radioAttempts.isNotEmpty) _resumeRadioAttempts();
     if (q.closed || !state.outbox.values.any((m) => _eligible(m, id, radio))) {
@@ -1026,6 +1031,8 @@ mixin _Msgs on _Base {
             for (final x in state.devLogs) {...x},
           ]),
         );
+      case 'groupMod1':
+        await _moderationInput(f, m);
       case 'group':
         await onGroup(f, m);
       case 'call':
@@ -1050,6 +1057,12 @@ mixin _Msgs on _Base {
     } catch (_) {
       state.msgs(chatId)?.removeWhere((item) => item.id == mid);
       rethrow;
+    }
+    final decision = chatOf(chatId)?.change(mid);
+    if (decision?['op'] == 'hide') return;
+    if (decision?['op'] == 'edit' && decision?['value'] is String) {
+      preview = decision!['value'] as String;
+      notifyBody = preview;
     }
     if (chatId == from &&
         chatOf(chatId) == null &&

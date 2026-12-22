@@ -41,6 +41,7 @@ import 'app_state.dart';
 import 'reactions.dart';
 
 part 'messenger_messages.dart';
+part 'moderation.dart';
 part 'group_calls.dart';
 part 'group_internet.dart';
 part 'messenger_saved.dart';
@@ -891,7 +892,7 @@ abstract class _Base {
     final chat = g is String ? chatOf(g) : null;
     return chat != null &&
             chat.type == 'group' &&
-            (chat['announcements'] != true || chat['owner'] == f) &&
+            chat.canPost(f) &&
             (chat.members ?? const []).contains(f)
         ? g as String
         : null;
@@ -968,9 +969,7 @@ abstract class _Base {
       chat = ensureChat(chatId, 'direct', peer.name);
     }
     if (chat == null) throw RipploError('no_chat');
-    if (chat.type == 'group' &&
-        chat['announcements'] == true &&
-        chat['owner'] != me.id) {
+    if (!chat.canPost(me.id)) {
       throw RipploError('read_only');
     }
     return chat.type == 'group'
@@ -1385,6 +1384,7 @@ abstract class _Base {
     fire(flushUnsends());
     logTimer?.cancel();
     logTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      _resumeModeration();
       fire(flushPendingLogs());
       fire(_refreshCard());
       if (_delivery.pendingResets.isNotEmpty) {
@@ -2259,6 +2259,13 @@ abstract class _Base {
 }
 
 class Core extends _Base with _Msgs, _Contacts {
+  Future<void> moderate(
+    String group,
+    String action,
+    String target, {
+    Object? value,
+    String? message,
+  }) => _moderate(group, action, target, value: value, message: message);
   Core({
     required super.mesh,
     super.dbName,

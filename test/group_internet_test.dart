@@ -373,6 +373,25 @@ void main() {
         }
         final rooms = users.map((u) => u.core.groupCalls).toList();
         final x = rooms.first;
+        // Only SimpleX remains. An authenticated restriction must block
+        // both ends of a call before the group can invite the fourth peer.
+        if (video) {
+          await a.core.moderate(team.id, 'role', ids.first, value: 'moderator');
+          Future<void> synced(int revision) => waitFor(
+            () => users.every(
+              (u) => u.core.chatOf(team.id)!.revision == revision,
+            ),
+            native ? 45000 : 10000,
+          );
+          await synced(1);
+          await users[1].core.moderate(team.id, 'mute', ids.last, value: 30);
+          await synced(2);
+          expect(x.eligible(team.id, ids.last, online: true), false);
+          expect(rooms.last.eligible(team.id, a.id, online: true), false);
+          await a.core.moderate(team.id, 'mute', ids.last, value: 0);
+          await synced(3);
+          expect(x.eligible(team.id, ids.last, online: true), true);
+        }
         a.state.settings['relayOnly'] = true;
         expect(x.eligible(team.id, ids.first, online: true), false);
         a.state.settings['relayOnly'] = false;

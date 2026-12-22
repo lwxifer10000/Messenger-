@@ -61,7 +61,38 @@ extension type Contact(ObsMap m) implements ObsMap {
   set peerVerified(Map<String, Object?>? v) => m.put('peerVerified', v);
 }
 
+const muteMinutes = [5, 30, 60, 1440, 10080, 43200];
 extension type Chat(ObsMap m) implements ObsMap {
+  int get revision => _int(m['groupRevision']);
+  int mutedUntil(String? id) => _int(_map(m['muteUntil'])?[id]);
+  String baseRole(String? id) => id != null && id == m['owner']
+      ? 'admin'
+      : _map(m['roles'])?[id] as String? ?? 'member';
+  String role(String? id, [int? at]) =>
+      mutedUntil(id) > (at ?? DateTime.now().millisecondsSinceEpoch)
+      ? 'visitor'
+      : baseRole(id);
+  String get posting =>
+      m['announcements'] == true ? 'admin' : m['posting'] as String? ?? 'all';
+  bool canPost(String? id, [int? at]) {
+    if (type != 'group') return true;
+    final r = role(id, at);
+    return id != null &&
+        (r == 'admin' ||
+            r != 'visitor' &&
+                (posting == 'all' || posting == 'staff' && r == 'moderator'));
+  }
+
+  bool canManage(String? actor, String target, [int? at]) =>
+      actor != target &&
+      (role(actor, at) == 'admin' ||
+          role(actor, at) == 'moderator' && baseRole(target) == 'member');
+  bool canModerate(String? actor, String target, [int? at]) =>
+      canPost(actor, at) &&
+      (role(actor, at) == 'admin' ||
+          role(actor, at) == 'moderator' && baseRole(target) != 'admin');
+  Map? change(String mid) => _map(m['groupChanges'])?[mid] as Map?;
+
   String get id => m['id'] as String;
   String get type => m['type'] as String? ?? 'direct';
   String get name => m['name'] as String? ?? '';

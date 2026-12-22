@@ -113,6 +113,11 @@ extension _Internet on _Base {
         accepted = true;
         return;
       }
+      if (body['t'] == 'groupMod1') {
+        await _moderationInput(id, body);
+        accepted = true;
+        return;
+      }
       if (body['t'] == 'gcNet1') {
         groupCalls.signal(id, body, online: true);
         accepted = true;

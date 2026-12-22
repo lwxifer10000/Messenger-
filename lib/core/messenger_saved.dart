@@ -284,6 +284,7 @@ extension _SavedDelivery on _Base {
                 chat.remove('rosterPacket');
               }
               await persistChat(chat);
+              _resumeModeration(id);
               return true;
             } catch (_) {
               return false;
