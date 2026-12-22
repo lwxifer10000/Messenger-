@@ -76,7 +76,9 @@ class SimplexCalls {
   // keysByPrefix inserts the slash on Android and in the in-memory store.
   String get _root => 'rtcCalls/${_core.me.id}';
   Future<void> _restore(bool reset) async {
-    if (!supported) return;
+    // A later build may support the transport. Retire restored device
+    // state even if the native engine is unavailable on this launch.
+    if (!supported && !reset) return;
     for (final k in await _core.db.keysByPrefix('kv', _root)) {
       final peer = k.substring(_root.length + 1);
       if (_core.contactOf(peer) == null) {

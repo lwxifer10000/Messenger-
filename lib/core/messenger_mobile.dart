@@ -511,7 +511,9 @@ class MobileFallback {
   }
 
   Future<void> _restore(bool restored) async {
-    if (!supported) return;
+    // A later build may support the transport. Retire restored device
+    // state even if the native engine is unavailable on this launch.
+    if (!supported && !restored) return;
     if (restored) {
       await _restoreReceipts(true);
       await _core.db.del('kv', _setting);

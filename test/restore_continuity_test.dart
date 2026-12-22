@@ -6,7 +6,13 @@ import 'package:ripplo/data/app_database.dart';
 import 'core_profile_test.dart' show nodes, PMesh, user, timing;
 
 class _Disk extends MemoryRawStore {
-  bool interrupt = false;
+  (String, String)? interrupt;
+  @override
+  Future<void> del(String store, String key) async {
+    if (interrupt == (store, key)) throw StateError('interrupted cleanup');
+    await super.del(store, key);
+  }
+
   @override
   Future<void> put(
     String store,
@@ -14,8 +20,8 @@ class _Disk extends MemoryRawStore {
     Uint8List value, {
     String? idx,
   }) async {
-    if (interrupt && store == 'chats' && key == 'team') {
-      throw StateError('interrupted group migration');
+    if (interrupt == (store, key)) {
+      throw StateError('interrupted migration');
     }
     await super.put(store, key, value, idx: idx);
   }
@@ -23,7 +29,18 @@ class _Disk extends MemoryRawStore {
 
 void main() {
   setUp(nodes.clear);
-  for (final scenario in ['restart', 'restore', 'interrupted']) {
+  for (final scenario in [
+    'restart',
+    'restore',
+    'tokens',
+    'accept',
+    'reads',
+    'roster',
+    'calls',
+    'receipts',
+    'pairing',
+    'marker',
+  ]) {
     test(
       'single-use invites, receipts and group state after $scenario',
       () async {
@@ -60,17 +77,36 @@ void main() {
         await before.persistTokens();
         final pending = before.tokenPending.single;
         final restore = scenario != 'restart';
+        // Android currently filters these at import. Simulate an older
+        // source that leaves local transport records in the restored vault.
+        final pairing = 'smpFallback/${before.me.id}';
+        final receipt = 'smpReceipts/${before.me.id}/${a.id}/${'d' * 16}';
+        final calls = 'rtcCalls/${before.me.id}/${a.id}';
+        await before.db.put('kv', pairing, true);
+        await before.db.put('kv', '$pairing/${a.id}', {'conn': 1});
+        await before.db.put('kv', receipt, true);
+        await before.db.put('kv', calls, {'v': 1, 'mode': 'direct'});
         if (restore) await before.restoreBackup('1' * 30);
         await before.close();
 
-        if (scenario == 'interrupted') {
-          raw.interrupt = true;
+        final fault = {
+          'tokens': ('kv', 'tokens'),
+          'accept': ('contacts', a.id),
+          'reads': ('chats', a.id),
+          'roster': ('chats', 'team'),
+          'calls': ('kv', calls),
+          'receipts': ('kv', receipt),
+          'pairing': ('kv', pairing),
+          'marker': ('kv', 'needsSessionReset'),
+        }[scenario];
+        if (fault != null) {
+          raw.interrupt = fault;
           final failed = start();
           try {
             await expectLater(failed.init(), throwsStateError);
             expect(await failed.db.get('kv', 'needsSessionReset'), isNotNull);
           } finally {
-            raw.interrupt = false;
+            raw.interrupt = null;
             await failed.close();
           }
         }
@@ -91,8 +127,18 @@ void main() {
               expect(chat['pendingReads'], isNull);
               expect(team['pendingRoster'], isNull);
               expect(team['rosterPacket'], isNull);
+              expect(await after.db.get('kv', pairing), isNull);
+              expect(await after.db.keysByPrefix('kv', pairing), isEmpty);
+              expect(await after.db.get('kv', receipt), isNull);
+              expect(await after.db.get('kv', calls), {'v': 1, 'mode': 'off'});
             } else {
               expect(after.tokenPending, contains(pending));
+              expect(await after.db.get('kv', pairing), true);
+              expect(await after.db.get('kv', receipt), true);
+              expect(await after.db.get('kv', calls), {
+                'v': 1,
+                'mode': 'direct',
+              });
               expect(team['pendingRoster'], [a.id]);
               expect(chat['pendingReads'], ['a' * 16]);
             }
