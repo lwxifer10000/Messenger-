@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'group_moderation.dart';
 import 'animated_symbol.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
+import '../../core/messenger_core.dart' show Core;
 import '../../translations.dart';
 import '../shared_widgets.dart';
 
@@ -302,24 +304,40 @@ Map<String, Color> groupAuthorColors(
 }
 
 class GroupAuthor extends StatelessWidget {
-  const GroupAuthor(this.name, this.color, {super.key});
+  const GroupAuthor(this.name, this.color, {super.key, this.glow = false});
+  final bool glow;
   final String name;
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 3),
-    child: Text(
-      name,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: rs(
-        context,
-        RipploText.labelMedium,
-        color,
-      ).copyWith(fontWeight: FontWeight.w600),
-    ),
-  );
+  Widget build(BuildContext context) {
+    Widget label(double radius) => Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: rs(context, RipploText.labelMedium, color).copyWith(
+          fontWeight: FontWeight.w600,
+          shadows: glow && color != null
+              ? [
+                  Shadow(
+                    color: color!.withValues(alpha: .42),
+                    blurRadius: radius,
+                  ),
+                ]
+              : null,
+        ),
+      ),
+    );
+    if (!glow || MediaQuery.disableAnimationsOf(context)) return label(7);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 1, end: 7),
+      duration: const Duration(milliseconds: 340),
+      curve: Curves.easeOut,
+      builder: (_, radius, child) => label(radius),
+    );
+  }
 }
 
 class ChatActions extends StatelessWidget {
@@ -370,12 +388,14 @@ class GroupOptions extends StatelessWidget {
     this.editor,
     this.close, {
     super.key,
+    this.core,
     this.decorateTitle,
     required this.onSearch,
     required this.onShared,
     required this.onToggle,
     required this.onAlerts,
   });
+  final Core? core;
   final Chat group;
   final Widget Function(Widget)? decorateTitle;
   final RipploState state;
@@ -391,8 +411,8 @@ class GroupOptions extends StatelessWidget {
       ...members,
     ], context.rc);
     final owner = group['owner'];
-    final readOnly =
-        group['announcements'] == true && owner != state.profile?.ripploId;
+    final selfId = state.profile?.ripploId;
+    final readOnly = !group.canPost(selfId);
     void mention(String target) {
       insertChatText(editor, '@$target ');
       close();
@@ -412,6 +432,37 @@ class GroupOptions extends StatelessWidget {
         if (group['description'] case final String about when about.isNotEmpty)
           RSheetText(about),
         if (group['announcements'] == true) RSheetText(t('ownerPosts')),
+        if (core != null && selfId == owner)
+          REntry(
+            LucideIcons.users,
+            t('modPosting'),
+            subtitle: RHint(t('post_${group.posting}')),
+            onTap: () => groupDialog(
+              context,
+              core!,
+              group,
+              selfId!,
+              t('modPosting'),
+              action: 'posting',
+            ),
+          ),
+        if (core != null &&
+            ['admin', 'moderator'].contains(group.role(selfId)) &&
+            group['modLog'] != null)
+          REntry(
+            LucideIcons.historyClock,
+            t('modLog'),
+            onTap: () => groupDialog(
+              context,
+              core!,
+              group,
+              selfId!,
+              t('modLog'),
+              action: 'log',
+            ),
+          ),
+        if (group['modRefused'] == true) RSheetText(t('modFailed')),
+        if (group['requestMod'] != null) RSheetText(t('modRequested')),
         ChatActions(group, onToggle, search: onSearch, shared: onShared),
         RSection(t('groupAlerts')),
         RSeg<String>(
@@ -453,8 +504,38 @@ class GroupOptions extends StatelessWidget {
                               : state.contact(id)?.avatar,
                           size: 34,
                         ),
-                        Expanded(child: RListName(name, color: colors[id])),
-                        if (owner == id) RChip(t('creator')),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              RListName(
+                                name,
+                                color:
+                                    rankColor(
+                                      group.role(id),
+                                      context.rc.light,
+                                    ) ??
+                                    (group.revision == 0 ? colors[id] : null),
+                              ),
+                              if (owner != null)
+                                RHint(
+                                  owner == id
+                                      ? t('creator')
+                                      : t('role_${group.role(id)}'),
+                                ),
+                              if (group.mutedUntil(id) >
+                                  DateTime.now().millisecondsSinceEpoch)
+                                RHint(restrictionTime(group.mutedUntil(id))),
+                            ],
+                          ),
+                        ),
+                        if (core != null && group.canManage(selfId, id))
+                          RIconBtn(
+                            label: t('modManage'),
+                            icon: groupMenuIcon,
+                            onTap: () =>
+                                groupDialog(context, core!, group, id, name),
+                          ),
                         if (canMention)
                           Text(
                             '@',

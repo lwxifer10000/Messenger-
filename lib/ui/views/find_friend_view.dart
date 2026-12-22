@@ -359,10 +359,7 @@ class _FindFriendViewState extends State<FindFriendView>
       : state.contact(chat.id)?.name ?? t('groupMember');
   String? _photo(String id) =>
       id == 'me' ? state.profile?.avatar : state.contact(id)?.avatar;
-  bool _canPost(Chat chat) =>
-      chat.type != 'group' ||
-      chat['announcements'] != true ||
-      chat['owner'] == state.profile?.ripploId;
+  bool _canPost(Chat chat) => chat.canPost(state.profile?.ripploId);
 
   Future<void> _share(Chat chat) async {
     if (!_enabled || !_canPost(chat)) return;

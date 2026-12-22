@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
+import '../components/group_moderation.dart';
 import 'package:record/record.dart';
 import 'package:video_player/video_player.dart';
 
@@ -364,7 +365,9 @@ class ChatViewState extends State<ChatView> {
     if (_results.isEmpty) return msgs;
     final byId = <String, Msg>{
       for (final m in _results)
-        if (_cursor?.contains(m.id) == true) m.id: m,
+        if (_cursor?.contains(m.id) == true &&
+            chat?.change(m.id)?['op'] != 'hide')
+          m.id: _display(m),
       for (final m in msgs) m.id: m,
     };
     return byId.values.toList()..sort((a, b) => a.ts.compareTo(b.ts));
@@ -388,7 +391,9 @@ class ChatViewState extends State<ChatView> {
           final rows = await cursor.matches(
             (r) {
               if (r['unsent'] == true || r['reaction'] != null) return false;
-              final text = r['text'] as String?;
+              final change = chat?.change(r['id'] as String);
+              if (change?['op'] == 'hide') return false;
+              final text = (change?['value'] ?? r['text']) as String?;
               if (radar) {
                 return r['att'] == null && ChatPoint.parse(text) != null;
               }
@@ -648,12 +653,58 @@ class ChatViewState extends State<ChatView> {
         (c.addedVia != 'incoming' || js.truthy(c.cardSent));
   }
 
-  List<Msg> get msgs => st.msgs(id) ?? const <Msg>[];
+  Timer? _muteTimer;
+  void _checkMute() {
+    _muteTimer?.cancel();
+    final g = chat;
+    if (g == null || g['muteUntil'] is! Map) return;
+    final time = DateTime.now().millisecondsSinceEpoch;
+    if ((g['muteUntil'] as Map).values.any((v) => v is int && v > time)) {
+      _muteTimer = Timer(const Duration(seconds: 1), () {
+        if (mounted) {
+          setState(() {});
+          _checkMute();
+        }
+      });
+    }
+  }
+
+  // Keep the original encrypted message intact for receipts and retransmission.
+  final _edits = Expando<Msg>();
+  Msg _display(Msg m) {
+    final e = chat?.change(m.id);
+    if (e == null ||
+        e['op'] != 'edit' ||
+        m.att != null ||
+        m['reaction'] != null) {
+      return m;
+    }
+    final old = _edits[m.m];
+    if (old != null &&
+        old.text == e['value'] &&
+        old.status == m.status &&
+        old.delivered == m.delivered) {
+      return old;
+    }
+    return _edits[m.m] = Msg(st.map({...m, 'text': e['value']}));
+  }
+
+  List<Msg> get msgs {
+    final rows = st.msgs(id) ?? const <Msg>[];
+    final g = chat;
+    if (g == null || g['groupChanges'] == null) return rows;
+    return [
+      for (final m in rows)
+        if (g.change(m.id)?['op'] != 'hide') _display(m),
+    ];
+  }
+
   List<Object?> get typers => (st.typing[id] as List<Object?>?) ?? const [];
 
   @override
   void initState() {
     super.initState();
+    _checkMute();
     lastDraft = chat?['draft'] as String? ?? '';
     text.text = widget.initialText.isEmpty ? lastDraft : widget.initialText;
     text.addListener(_onText);
@@ -853,6 +904,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   void _onState() {
+    _checkMute();
     if (_selected.isNotEmpty) _selected.retainAll(msgs.map((m) => m.id));
     if (_actionMessage != null &&
         (_actionMessage?.unsent != false || !msgs.contains(_actionMessage))) {
@@ -861,7 +913,11 @@ class ChatViewState extends State<ChatView> {
     }
     if (!mounted) return;
     if (viewer case final m? when m.unsent || m.att == null) viewer = null;
-    if (st.call != null || st.lockedCall) _interruptVoice();
+    if (st.call != null ||
+        st.lockedCall ||
+        (!_mayPost && (rec || _startingVoice))) {
+      _interruptVoice();
+    }
     if (_voice?.unsent == true) {
       fire(stopAudio());
     }
@@ -993,6 +1049,7 @@ class ChatViewState extends State<ChatView> {
 
   @override
   void dispose() {
+    _muteTimer?.cancel();
     _cancelXftp();
     for (final item in staged) {
       item.release();
@@ -2070,10 +2127,34 @@ class ChatViewState extends State<ChatView> {
         if (!shortPanel && staged.isNotEmpty) _stagedRow(context, c),
         if (_selected.isNotEmpty)
           const SafeArea(top: false, child: SizedBox(height: 8))
-        else if (isGroup &&
-            chat?['announcements'] == true &&
-            chat?['owner'] != st.profile?.ripploId)
-          SafeArea(top: false, child: RSection(t('ownerPosts')))
+        else if (isGroup && !_mayPost)
+          SafeArea(
+            top: false,
+            child: RCard(
+              children: [
+                RRow(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          RLabel(t('modVisitor')),
+                          RHint(t('modRead')),
+                          if (chat!.mutedUntil(st.profile?.ripploId) >
+                              DateTime.now().millisecondsSinceEpoch)
+                            RHint(
+                              '${t("modExpires")} ${restrictionTime(chat!.mutedUntil(st.profile?.ripploId))}',
+                            )
+                          else if (chat!.posting != 'all')
+                            RHint(t('post_${chat!.posting}')),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
         else
           _composer(context, c, shortPanel),
       ],
@@ -2176,6 +2257,7 @@ class ChatViewState extends State<ChatView> {
               st,
               text,
               () => showTool(null),
+              core: widget.live ? _callCore : null,
               decorateTitle: _sessionTitle,
               onSearch: () => showTool('search'),
               onShared: () => showTool('shared'),
@@ -2336,6 +2418,7 @@ class ChatViewState extends State<ChatView> {
             if (isGroup &&
                 widget.live &&
                 chat?['announcements'] != true &&
+                chat?.role(st.profile?.ripploId) != 'visitor' &&
                 (chat?.members?.length ?? 0) >= 2) ...[
               RIconBtn(
                 icon: LucideIcons.phone,
@@ -2626,7 +2709,9 @@ class ChatViewState extends State<ChatView> {
                 c,
                 m,
                 bc.maxWidth * .84,
-                authorColor: colors[m.from],
+                authorColor:
+                    rankColor(chat?.role(m.from) ?? 'member', c.light) ??
+                    (chat?.revision == 0 ? colors[m.from] : null),
                 above: i > start && adjacent(list[i - 1]),
                 belowSame: i + 1 < list.length && adjacent(list[i + 1]),
               ),
@@ -2845,7 +2930,23 @@ class ChatViewState extends State<ChatView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (isGroup && !out) GroupAuthor(authorOf(m), authorColor),
+                if (isGroup && !out)
+                  GroupAuthor(
+                    authorOf(m),
+                    authorColor,
+                    glow: ['admin', 'moderator'].contains(chat?.role(m.from)),
+                  ),
+                if (chat?.change(m.id) case final Map event)
+                  RHint(
+                    t('modEdited', {
+                      'rank': t(
+                        event['rank'] == 'admin' ? 'creator' : 'role_moderator',
+                      ),
+                      'name': event['actor'] == st.profile?.ripploId
+                          ? st.profile!.name
+                          : groupMemberName(st, chat!, event['actor']),
+                    }),
+                  ),
                 ..._bubbleKids(context, c, m, fg, out),
               ],
             ),
@@ -3195,7 +3296,9 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     }
-    final point = m.att == null ? ChatPoint.parse(m.text) : null;
+    final point = m.att == null && chat?.change(m.id) == null
+        ? ChatPoint.parse(m.text)
+        : null;
     if (point != null) {
       kids.add(
         LocationBubble(point, fg, radar: () => showTool('radar:${m.id}')),
@@ -3237,6 +3340,7 @@ class ChatViewState extends State<ChatView> {
           key: ValueKey(m.id),
           pool: widget.videoPreviews,
           autoVideo:
+              chat?.change(m.id) == null &&
               !out &&
               !st.settings.askVideo &&
               st.settings.autoVideoPreview &&

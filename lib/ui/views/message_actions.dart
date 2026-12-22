@@ -31,10 +31,7 @@ extension _MessageActions on ChatViewState {
         : msgs.where((m) => m.id == mid && !m.unsent).firstOrNull;
   }
 
-  bool get _mayPost =>
-      !isGroup ||
-      chat?['announcements'] != true ||
-      chat?['owner'] == st.profile?.ripploId;
+  bool get _mayPost => !isGroup || chat!.canPost(st.profile?.ripploId);
 
   void _showActions(Msg m) {
     if (!mounted || m.unsent || _selected.isNotEmpty || rec || viewer != null) {
@@ -661,8 +658,7 @@ extension _MessageActions on ChatViewState {
           (x) =>
               x.id != id &&
               (x.type == 'group'
-                  ? (x['announcements'] != true ||
-                        x['owner'] == st.profile?.ripploId)
+                  ? x.canPost(st.profile?.ripploId)
                   : (st.contact(x.id) != null &&
                         st.contact(x.id)?.request == null &&
                         st.contact(x.id)?.conflict == false)),
@@ -709,6 +705,15 @@ extension _MessageActions on ChatViewState {
     final c = context.rc;
     final pinned = chat?['pinnedMessage'] == m.id;
     final canReply = _mayPost && m['reaction'] == null;
+    final target = mine ? st.profile?.ripploId ?? '' : m.from;
+    final mod =
+        widget.live &&
+        isGroup &&
+        canReply &&
+        m.att == null &&
+        m.text != null &&
+        meshPixels(m.text) == null &&
+        chat!.canModerate(st.profile?.ripploId, target);
     final emoji = _reactions[m.id]?['me']?.text;
     final side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final align = mine ? Alignment.centerRight : Alignment.centerLeft;
@@ -717,6 +722,17 @@ extension _MessageActions on ChatViewState {
       run();
     }
 
+    void change(String op) => finish(
+      () => groupDialog(
+        context,
+        _callCore,
+        chat!,
+        target,
+        authorOf(m),
+        msg: m,
+        action: op,
+      ),
+    );
     Widget action(
       LucideData icon,
       String label,
@@ -893,6 +909,19 @@ extension _MessageActions on ChatViewState {
                               () => _editActions(() => _selected.add(m.id)),
                             ),
                           ),
+                          if (mod) ...[
+                            action(
+                              LucideIcons.pencil,
+                              'modEdit',
+                              () => change('edit'),
+                            ),
+                            action(
+                              LucideIcons.bin,
+                              'modHide',
+                              () => change('hide'),
+                              danger: true,
+                            ),
+                          ],
                           action(
                             LucideIcons.info,
                             'msgInfo',

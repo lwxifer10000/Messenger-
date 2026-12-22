@@ -63,8 +63,7 @@ class ShareSheet extends StatelessWidget {
       final chats = [
         for (final c in _state.chats)
           if (c.type == 'group'
-              ? c['announcements'] != true ||
-                    c['owner'] == _state.profile?.ripploId
+              ? c.canPost(_state.profile?.ripploId)
               : (_state.contact(c.id)?.request == null &&
                     _state.contact(c.id)?.conflict == false))
             c,

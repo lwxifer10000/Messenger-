@@ -13,6 +13,40 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'role_member',
+      'role_visitor',
+      'modVisitor',
+      'modRead',
+      'modExpires',
+      'modMute',
+      'modLift',
+      'modApply',
+      'modManage',
+      'modRole',
+      'modEdit',
+      'modEdited',
+      'modHide',
+      'modHidden',
+      'modConfirm',
+      'modRequested',
+      'modReview',
+      'modFailed',
+      'modPosting',
+      'post_all',
+      'post_staff',
+      'post_admin',
+      'modLog',
+      'log_role',
+      'log_mute',
+      'log_posting',
+      'log_edit',
+      'log_hide',
+      'mute_5',
+      'mute_30',
+      'mute_60',
+      'mute_1440',
+      'mute_10080',
+      'mute_43200',
       'gcAdmission',
       'gcAllow',
       'gcLocal',
@@ -114,8 +148,11 @@ void main() {
       'diagAlertsOff',
       'diagUnavailable',
     };
-    expect(en.length, 975 + newKeys.length);
-    expect(ro.length, 977 + newKeys.length);
+    // The title Moderator has the same spelling in both languages.
+    expect(en['role_moderator'], 'Moderator');
+    expect(ro['role_moderator'], 'Moderator');
+    expect(en.length, 975 + 1 + newKeys.length);
+    expect(ro.length, 977 + 1 + newKeys.length);
     for (final k in newKeys) {
       expect(en[k], isNotEmpty, reason: k);
       expect(ro[k], isNotEmpty, reason: k);

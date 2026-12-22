@@ -60,3 +60,7 @@ Pe ramura ultra/group-calls, după istoricul individual, 969e031 adaugă compone
 ## Etapa apelurilor de grup prin internet
 
 Ramura ultra/group-internet continuă 1580f9f. Commitul 4f30d9d adaugă negocierea Signal prin SimpleX, legături WebRTC separate, refacerea canalelor și admiterea celui de-al patrulea membru. Commitul 9c5e170 adaugă selectorul de rețea, votul în interfață și Picture-in-Picture. [Raportul etapei](docs/ULTRA_GROUP_INTERNET.md) completează limitele primei implementări locale. Pentru promovare sunt necesare probele HW15–HW17 și verificarea independentă a admiterii și a rutelor de rețea.
+
+## Etapa rolurilor de grup
+
+Ramura ultra/group-roles extinde 0.66.110 cu decizii ordonate de administrator, cereri de la moderatori, restricții cu termen, verificări la recepție și moderare atribuită a textelor. [Raportul](docs/ULTRA_GROUP_ROLES.md) descrie limitele și pașii de test. Rămân de proiectat transferul autorității, actualizarea autentificată a componenței și recuperarea după restaurarea unei stări vechi.
