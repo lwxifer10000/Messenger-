@@ -40,3 +40,7 @@ Manifestul sursă declară 29 de permisiuni, MainActivity exportată, furnizorul
 Generează linkuri noi pentru invitațiile nefolosite. Importul nu revocă linkurile de pe telefonul original. Mesajele netrimise din copia importată rămân pentru reîncercare manuală. Verifică asocierea SimpleX și setările apelurilor înainte să continui pe noul dispozitiv. La o repornire obișnuită, Messenger păstrează asocierile și poate relua confirmările restante.
 
 Dacă ecranul protejat pentru codul de recuperare nu poate fi activat, aplicația nu cere codul. Nu include codul în capturi sau rapoarte de diagnosticare.
+
+## Apeluri locale și arhivă privată
+
+Ramura ultra/group-calls este experimentală. Înainte de promovare sunt necesare probele HW12–HW14 și o revizuire independentă a acordului, schimbării participanților, criptării cadrelor, stocării cheilor și accesului după restaurare. Cheia fiecărei înregistrări este protejată de seiful existent al bazei de date. Autentificarea locală limitează accesul prin interfață. Cheia seifului poate face parte din backupul criptat al bazei de date, deși fișierele înregistrate sunt separate și nu fac parte din exportul normal. Protejează și backupul. Raportează incidentele doar cu date de test și fără fișiere media private.

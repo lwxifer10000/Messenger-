@@ -18,3 +18,9 @@ Nu se asumă anonimat, livrare universală sau ștergere fizică garantată. Ses
 O arhivă autentică poate preceda consumarea unei invitații, trimiterea unei confirmări sau actualizarea componenței unui grup. La import, Messenger invalidează local invitațiile emise încă în așteptare și elimină acțiunile restante de acceptare, citire și distribuire a listei de membri. Starea importată a rutelor SimpleX și permisiunile individuale de apel sunt resetate chiar dacă motorul nativ lipsește. Marcajul needsSessionReset rămâne până la terminarea acestor scrieri. Importul nu revocă starea dispozitivului sursă și nu certifică actualitatea componenței recuperate.
 
 Prima pornire și ecranul de backup folosesc împreună protecția ferestrei Android. FLAG_SECURE limitează capturile pe sisteme conforme. Nu protejează împotriva unei camere externe, a unei tastaturi compromise sau a unui sistem de operare compromis.
+
+## Apeluri de grup locale experimentale
+
+Participanții își pot observa adresele din rețeaua locală. Politica TURN exclusiv exclude această funcție. Controlul gc1 trece prin canalele Signal individuale ale contactelor. Verificările leagă apelul de grupul local, lista inițială, identități și inițiator. Cadrele au chei direcționale separate, număr de secvență și autentificare prin mecanismul de apel existent. Nu există consens distribuit asupra listei. O deconectare poate fi observată la momente diferite, iar pierderea mesajului de eliminare poate întârzia oprirea unor legături între participanți.
+
+Inițiatorul colectează acordurile. Fiecare client oficial verifică propriul acord înainte de a marca REC. Retragerea se propagă prin mesaje și semnale periodice, cu întârzierea rețelei. Conținutul deja înregistrat rămâne la inițiator. Un client modificat sau un dispozitiv extern poate copia media și poate ignora acordul. Expirarea depinde de ceasul dispozitivului și de rularea aplicației. Nu există garanție de ștergere fizică pe flash.
