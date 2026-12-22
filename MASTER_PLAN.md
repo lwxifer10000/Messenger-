@@ -56,3 +56,7 @@ Rămân HW11 pe două dispozitive, apelurile de grup și înregistrarea cu acord
 ## Etapa apelurilor locale de grup
 
 Pe ramura ultra/group-calls, după istoricul individual, 969e031 adaugă componentele Android, b47c488 leagă apelul de conversație, iar b3c429b și 63e8e86 acoperă retragerea, expirarea acordului și arhivele parțial ilizibile. [Specificația de laborator](docs/ULTRA_GROUP_CALLS.md) delimitează testele efectuate de probele HW12–HW14. Criteriul de promovare include verificarea pe telefoane, auditul independent al semnalizării și verificarea rutelor. Înainte de extinderea la internet, trebuie proiectată schimbarea autentificată a componenței, cu distribuție nouă de chei și acord nou la fiecare modificare. Înregistrarea nu se extinde implicit asupra apelurilor individuale.
+
+## Etapa apelurilor de grup prin internet
+
+Ramura ultra/group-internet continuă 1580f9f. Commitul 4f30d9d adaugă negocierea Signal prin SimpleX, legături WebRTC separate, refacerea canalelor și admiterea celui de-al patrulea membru. Commitul 9c5e170 adaugă selectorul de rețea, votul în interfață și Picture-in-Picture. [Raportul etapei](docs/ULTRA_GROUP_INTERNET.md) completează limitele primei implementări locale. Pentru promovare sunt necesare probele HW15–HW17 și verificarea independentă a admiterii și a rutelor de rețea.
