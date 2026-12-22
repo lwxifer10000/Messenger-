@@ -6,6 +6,9 @@ import '../shared_widgets.dart';
 String? routeName(Object? code) => switch (code) {
   'mobile' => t('routeMobile'),
   'smp' => 'SimpleX',
+  'session' => 'Session',
+  'briar' => 'Briar',
+  'nostr' => 'Nostr Private Relay',
   'onion' => 'Tor Onion P2P',
   'wifi' => t('routeWifi'),
   'vpn' => t('routeVpn'),

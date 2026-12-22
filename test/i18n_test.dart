@@ -214,6 +214,7 @@ void main() {
       'diagDelivery',
       'diagQueues',
       'diagCopyDelivery',
+      'privateSubmission',
       'diagPrivate',
       'diagBackground',
       'diagAlertsOff',

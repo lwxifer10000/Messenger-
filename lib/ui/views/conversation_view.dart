@@ -1279,6 +1279,11 @@ class ChatViewState extends State<ChatView> {
   String statusLabel(Msg m) {
     if (m.waiting && m.attachmentMissing) return t('mediaMissing');
     if (m.awaitingRelay) {
+      if (m.privateSubmitted) {
+        return t('privateSubmission', {
+          'path': routeName(m['privateSubmission'])!,
+        });
+      }
       return t(m.relaySubmitted ? 'mobileSubmitted' : 'mobilePending');
     }
     final g = groupLabel(m);

@@ -1,3 +1,4 @@
+import '../components/private_route_card.dart';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -371,6 +372,19 @@ class _ContactViewState extends State<ContactView> {
             onReconnect: api.core.mobile.reconnect,
             path: api.core.internet.path,
             radioOnly: api.core.internet.radioOnly,
+          ),
+        if (widget.live &&
+            Platform.isAndroid &&
+            verified &&
+            api.core.chatOf(c.id)?.vaultHidden != true &&
+            !_state.devCrypto &&
+            !_state.insecureStorage &&
+            !_state.settings.maximum &&
+            api.core.mobile.selected(c.id))
+          PrivateRouteCard(
+            api.core.mobile,
+            c.id,
+            key: ValueKey('routes-${c.id}'),
           ),
         _Sec(media.isEmpty ? t('media') : '${t('media')} · ${media.length}'),
         if (media.isEmpty)

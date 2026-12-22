@@ -30,6 +30,35 @@ class MobileFallback {
   bool _all = true;
   final _exceptions = <String>{};
 
+  final _private = <String, _PrivateBinding>{};
+  String privateIssues(String id) => _private[id]?.issues ?? '';
+  String? privateRoutes(String id) =>
+      _private[id]?.link.routes.map((r) => r.name).join(' · ');
+  void clearPrivateRoutes([String? id]) {
+    for (final key in id == null ? _private.keys.toList() : [id]) {
+      _private.remove(key)?.link.close();
+    }
+  }
+
+  void setPrivateRoutes(String id, String? code) {
+    if (code != null) {
+      if (!_eligiblePrivate(id)) throw StateError('unavailable');
+      final link = PrivateRoutes.parse(code);
+      if (_private.entries.any(
+        (e) => e.key != id && link.sameMailbox(e.value.link),
+      )) {
+        throw const FormatException('duplicate');
+      }
+      clearPrivateRoutes(id);
+      _private[id] = _PrivateBinding(_core.contactOf(id)!.ik!, link);
+      _readPrivate();
+      _core.resendFor(id);
+    } else {
+      clearPrivateRoutes(id);
+    }
+    _core.state.touch();
+  }
+
   bool selected(String id) => enabled && (_all != _exceptions.contains(id));
 
   Future<void> _saveSelection(bool all, Set<String> exceptions) async {
@@ -65,6 +94,7 @@ class MobileFallback {
     _lastSync = _lastProbeScan = 0;
     _core.state.touch();
     if (!use) {
+      clearPrivateRoutes(id);
       for (final entry in _invites.entries.toList()) {
         if (entry.value['peer'] == id) await _discardInvite(entry.key);
       }
@@ -861,6 +891,7 @@ class MobileFallback {
   }
 
   Future<void> disable() async {
+    clearPrivateRoutes();
     _core.rtc._cancel();
     _enabled = false;
     _inboxTimer?.cancel();
@@ -931,6 +962,7 @@ class MobileFallback {
 
   Future<void> _close() async {
     _closed = true;
+    clearPrivateRoutes();
     _inboxTimer?.cancel();
     _timer?.cancel();
     try {
@@ -940,6 +972,7 @@ class MobileFallback {
 
   Future<void> _forget(String id) async {
     _onion?.forget(id);
+    clearPrivateRoutes(id);
     _resetHealth();
     _ready.remove(id);
     _pendingInbox.removeWhere((k, _) => k.$1 == id);
@@ -1025,6 +1058,7 @@ class MobileFallback {
   }
 
   Future<void> sync() async {
+    _readPrivate();
     if (!_allowed) return;
     if (_polling || _retryClock.elapsedMilliseconds < _retryAt) return;
     _polling = true;
@@ -1935,6 +1969,7 @@ class MobileFallback {
         (message.undelivered?.contains(id) ?? false)) {
       _askedReceipt.remove((id, message.id));
       if (_epoch != sendingEpoch) _trackUpload(id, message, item);
+      message.remove('privateSubmission');
       final routes = message['smpVia'];
       message['smpVia'] = <String, Object?>{
         if (routes is Map) ...routes.cast<String, Object?>(),
@@ -2070,7 +2105,12 @@ class MobileFallback {
     }
   }
 
-  Future<void> _delivered(String id, String mid, {bool onion = false}) async {
+  Future<void> _delivered(
+    String id,
+    String mid, {
+    bool onion = false,
+    PrivateRoute? privateRoute,
+  }) async {
     final m = _core.state.outbox[mid];
     if (m == null) {
       await _core.xftp._delivered(id, mid);
@@ -2083,12 +2123,19 @@ class MobileFallback {
     }
     final via = _value(m, 'smpVia', id);
     final sentAt = _value(m, 'smpAt', id);
-    if (!onion && via != null && sentAt != null) _confirmed(id, via, sentAt);
+    if (privateRoute == null && !onion && via != null && sentAt != null) {
+      _confirmed(id, via, sentAt);
+    }
     m.undelivered = m.undelivered!.where((x) => x != id).toList();
     m.delivered = m.total - m.undelivered!.length;
     _localChecks.remove((id, mid));
     _askedReceipt.remove((id, mid));
-    m['deliveryRoute'] = onion ? 'onion' : 'smp';
+    _private[id]?.next.remove(mid);
+    final otherReceipt = privateRoute == null && !onion && m.privateSubmitted;
+    m.remove('privateSubmission');
+    m['deliveryRoute'] = otherReceipt
+        ? 'internet'
+        : privateRoute?.name ?? (onion ? 'onion' : 'smp');
     m['viaInternet'] = true;
     if (m.undelivered!.isEmpty) {
       m.status = 'delivered';

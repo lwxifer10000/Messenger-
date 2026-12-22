@@ -771,7 +771,7 @@ mixin _Msgs on _Base {
       }
       q.radioAt[id] = now();
     } else {
-      if (!_reachable(id)) return;
+      if (!_reachable(id) && !mobile._canUsePrivate(id)) return;
       // A fresh hello can arrive before an earlier send times out.
       q.timers.remove(id)?.cancel();
       if (q.active.contains(id)) {
@@ -809,7 +809,7 @@ mixin _Msgs on _Base {
       return !q.closed &&
           c != null &&
           !truthy(c.request) &&
-          (radio ? c.cardAck : _reachable(id));
+          (radio ? c.cardAck : _reachable(id) || mobile._canUsePrivate(id));
     }
 
     final batch =
@@ -817,7 +817,14 @@ mixin _Msgs on _Base {
           ..sort((a, b) => a.ts.compareTo(b.ts));
     for (final m in batch) {
       if (!reachable()) return;
+      if (!radio && !_reachable(id) && m.chatId != id) continue;
       if (!radio && !_direct(id) && !_canRelay(m)) continue;
+      if (!radio &&
+          !_direct(id) &&
+          !mobile.available(id) &&
+          mobile._privateWaiting(id, m.id)) {
+        continue;
+      }
       if (!await db.isQueued(m.id)) continue;
       if (!radio && mobile.pending(m, id)) {
         if (!_direct(id)) continue;

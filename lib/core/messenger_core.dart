@@ -1,3 +1,4 @@
+import '../routing/private_routes.dart';
 import 'private_vault.dart';
 import 'alternate_chat.dart';
 import '../simplex/onion.dart';
@@ -57,6 +58,7 @@ part 'messenger_session_upgrade.dart';
 part 'messenger_xftp.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
+part 'messenger_private_routes.dart';
 part 'messenger_invites.dart';
 part 'messenger_rtc.dart';
 part 'messenger_handover.dart';
@@ -840,6 +842,7 @@ abstract class _Base {
       if (!identical(chatOf(chat.id), chat)) throw StateError('chat changed');
       final old = chat['vaultHidden'];
       chat.put('vaultHidden', hidden ? true : null);
+      if (hidden) mobile.clearPrivateRoutes(chat.id);
       try {
         await persistChat(chat);
       } catch (_) {
@@ -2244,6 +2247,7 @@ abstract class _Base {
       return;
     }
     _changingProfile = true;
+    mobile.clearPrivateRoutes();
     final wasMaximum = prefs.maximum;
     final recovering = profileIncomplete;
     final previous = prefs['securityProfile'];

@@ -1,3 +1,4 @@
+import 'contact_internet.dart' show routeName;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_instances.dart' as api;
@@ -62,6 +63,8 @@ class _OutboxSheetState extends State<OutboxSheet> {
         ? t('outPaused')
         : m.waiting && m.attachmentMissing
         ? t('mediaMissing')
+        : m.awaitingRelay && m.privateSubmitted
+        ? t('privateSubmission', {'path': routeName(m['privateSubmission'])!})
         : m.awaitingRelay
         ? t(m.relaySubmitted ? 'mobileSubmitted' : 'mobilePending')
         : t('status_${m.status}');

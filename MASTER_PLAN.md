@@ -145,3 +145,9 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 - Implementare locală experimentală pentru apeluri individuale și grupuri. Blocarea păstrează semnalizarea apelului, dar revocă accesul la caiet și conversații. Revenirea la imagini și participanți necesită PIN. Transmiterea camerei în fundal se activează separat pe fiecare apel.
 - Analiză Flutter curată, 347 teste de regresie și 26 teste dedicate reluate cu suprapunere. Grup cu trei participanți simulați, reconectare, cameră refuzată sau revocată și încetarea apelului la modificarea componenței. Test nativ separat cu SimpleX Linux și releu local pentru semnalizare, acces la istoric refuzat, revenire după două minute simulate și închidere la distanță. Captura și transportul media au fost simulate.
 - 8 teste VoiceSession JVM, compilare Kotlin incrementală, AAPT2 pentru declarația serviciului și compilare Dart AOT ARM64. Fără APK, schimbare de versiune sau publicare. Blocarea fizică a ecranului și continuitatea fluxurilor Android rămân de verificat conform docs/ULTRA_VAULT.md.
+
+## După 0.66.114 · rutarea experimentală
+
+- [Ghidul conectorului local](docs/ULTRA_PRIVATE_ROUTES.md) descrie configurarea per contact, autorizarea, ordinea de reîncercare, efectele asupra confidențialității și procedura de test.
+- Implementare Dart în motorul de livrare existent, conector opțional separat pentru s05, Briar Headless și rust-nostr. Teste cu releu Nostr local, adaptoare Session și Briar simulate și două instanțe Core. Nu se modifică versiunea sau distribuția.
+- Urmează validarea separată a clienților reali cu identități și infrastructură de laborator autorizate, tratarea backlogurilor mari și o integrare autonomă pe Android. Maximum Privacy rămâne blocat pentru aceste transporturi.

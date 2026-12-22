@@ -174,13 +174,19 @@ extension type Msg(ObsMap m) implements ObsMap {
   set progress(num? v) => m.put('progress', v);
   bool get retryPaused => m['retryPaused'] == true;
   bool get attachmentMissing => m['attachmentMissing'] == true;
+  bool get privateSubmitted =>
+      const {'session', 'briar', 'nostr'}.contains(m['privateSubmission']);
   bool get relaySubmitted {
+    if (privateSubmitted && awaitingRelay) return true;
     final items = m['smpItems'];
     return awaitingRelay && items is Map && items[chatId] == 0;
   }
 
   bool get awaitingRelay =>
-      waiting && !retryPaused && total == 1 && m['smpAt'] is Map;
+      waiting &&
+      !retryPaused &&
+      total == 1 &&
+      (m['smpAt'] is Map || privateSubmitted);
   // Read-only historical copies must not be retried or recalled over Messenger.
   bool get externalCopy =>
       m['deliveryRoute'] == 'sms' ||

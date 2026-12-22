@@ -375,6 +375,7 @@ const Map<String, String> _en = {
   'mobilePairing': 'Send a private Messenger invitation or pair nearby.',
   'mobileCount': 'Paired contacts · {n}',
   'mobileReady': 'Paired for internet messaging',
+  'privateSubmission': 'Submitted to {path} · awaiting device confirmation',
   'mobilePending': 'Waiting for relay',
   'mobileSubmitted': 'Sent to relay · awaiting device confirmation',
   'mobileReconnect': 'Reconnect to relays',
@@ -1775,6 +1776,8 @@ const Map<String, String> _ro = {
       'Trimite o invitație privată sau asociați telefoanele în apropiere.',
   'mobileCount': 'Contacte asociate · {n}',
   'mobileReady': 'Asociere salvată',
+  'privateSubmission':
+      'Trimis către {path} · se așteaptă confirmarea telefonului',
   'mobilePending': 'Se așteaptă preluarea de către releu',
   'mobileSubmitted': 'Preluat de releu · se așteaptă confirmarea telefonului',
   'mobileReconnect': 'Reconectează releele',

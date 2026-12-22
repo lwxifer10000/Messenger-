@@ -25,6 +25,8 @@ extension _Internet on _Base {
     SxFile? xfile,
     void Function(String)? onionSaved,
     String? onionReceipt,
+    PrivateRoute? privateRoute,
+    void Function(String)? privateSaved,
   }) async {
     bool accepted = false;
     final session = _delivery;
@@ -65,6 +67,20 @@ extension _Internet on _Base {
       }
       final decoded = jsonDecode(unutf8(r.plaintext));
       if (decoded is! Map<String, dynamic>) return;
+      if (privateRoute != null) {
+        if (decoded['id'] is! String || decoded['g'] != null) return;
+        if (decoded['t'] == 'smpReceipt') {
+          final mid = decoded['id'] as String;
+          if (decoded['privateVia'] != privateRoute.name ||
+              state.outbox[mid]?.chatId != id) {
+            return;
+          }
+          await mobile._delivered(id, mid, privateRoute: privateRoute);
+          accepted = true;
+          return;
+        }
+        if (decoded['t'] != 'msg' || routeChat(id, decoded) != id) return;
+      }
       if (onionSaved != null && decoded['t'] != 'msg') return;
       if (onionReceipt != null &&
           (decoded['t'] != 'smpReceipt' || decoded['id'] != onionReceipt)) {
@@ -274,7 +290,7 @@ extension _Internet on _Base {
           body,
           chat,
           lane,
-          onionSaved: onionSaved,
+          onionSaved: onionSaved ?? privateSaved,
         );
         await db.del('kv', key);
         mobile._pendingInbox.remove((id, mid));

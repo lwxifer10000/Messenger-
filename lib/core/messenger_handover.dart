@@ -236,6 +236,11 @@ extension _Handover on _Base {
         if (sent.ok) return sent;
       }
       if (valid() &&
+          !mobile.pending(m, rid) &&
+          await mobile._tryPrivate(rid, m, body, valid)) {
+        return txFail;
+      }
+      if (valid() &&
           _hasRadio &&
           !mobile.pending(m, rid) &&
           (m['smpVia'] is! Map ||
