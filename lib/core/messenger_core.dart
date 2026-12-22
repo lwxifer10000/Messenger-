@@ -1,3 +1,4 @@
+import 'xftp_receipt.dart';
 import '../routing/private_routes.dart';
 import 'private_vault.dart';
 import 'alternate_chat.dart';

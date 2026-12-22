@@ -190,13 +190,53 @@ class XftpTransfers {
   void _resume(Iterable<Msg> messages) {
     for (final m in messages) {
       if (m.status == 'xftpUnknown') m.status = 'xftpSending';
-      if (m.status == 'xftpSending' || m['xfDownloading'] == true) _schedule(m);
+      if (m.status == 'xftpSending' ||
+          m['xfDownloading'] == true ||
+          m['xfReceiptPending'] == true) {
+        _schedule(m);
+      }
+    }
+  }
+
+  Future<void> _commitReceived(Msg m, bool Function() valid) async {
+    if (!valid() ||
+        m['deliveryRoute'] != 'xftp' ||
+        m.from != m.chatId ||
+        m.id != '${m.chatId}.${_id(m)}' ||
+        !xftpId.hasMatch(_id(m)) ||
+        m['xfLane'] is! int) {
+      return;
+    }
+    try {
+      await commitVerifiedXftp(
+        m,
+        persist: () => _core.persistMsg(m),
+        enqueue: () async {
+          final lane = m['xfLane'] as int;
+          if (!valid() ||
+              !available(m.chatId) ||
+              !_mobile._known(m.chatId) ||
+              !_mobile._routes(m.chatId).contains(lane)) {
+            throw const SxException('xftpOffline');
+          }
+          await _mobile._ack(m.chatId, _id(m), lane);
+        },
+      );
+      _failures.remove(m.id);
+    } catch (_) {
+      if (valid()) {
+        final failures = min(6, (_failures[m.id] ?? 0) + 1);
+        _failures[m.id] = failures;
+        _schedule(m, (4 << failures) + Random.secure().nextInt(5));
+      }
+      rethrow;
     }
   }
 
   Future<void> _poll(Msg m, {bool accept = false}) async {
     if (m.unsent || !_active.add(m.id)) return;
-    if (m.status == 'delivered' || m['xfSaved'] == true) {
+    if (m.status == 'delivered' ||
+        (m['xfSaved'] == true && m['xfReceiptPending'] != true)) {
       _active.remove(m.id);
       return;
     }
@@ -206,9 +246,17 @@ class XftpTransfers {
         !m.unsent &&
         _core.chatOf(m.chatId)?.type == 'direct' &&
         _core.state.msgs(m.chatId)?.contains(m) == true;
+    var committing = false;
     try {
+      if (m['xfSaved'] == true) {
+        committing = true;
+        await _commitReceived(m, valid);
+        return;
+      }
       final f = await _info(m);
-      _failures.remove(m.id);
+      if (f.status != 'rcvComplete') {
+        _failures.remove(m.id);
+      }
       if (!valid()) return;
       if (f.outgoing) {
         if (m.status != 'xftpSending') return;
@@ -230,11 +278,8 @@ class XftpTransfers {
         );
         if (!valid()) return;
         if (ok != true) throw const SxException('xftpError');
-        m.remove('xfFailed');
-        m.remove('xfDownloading');
-        m['xfSaved'] = true;
-        await _core.persistMsg(m);
-        if (valid()) await _mobile._ack(m.chatId, _id(m), m['xfLane'] as int);
+        committing = true;
+        await _commitReceived(m, valid);
         return;
       }
       if (f.status == 'rcvInvitation' && accept) {
@@ -253,6 +298,10 @@ class XftpTransfers {
       }
       _schedule(m, 3);
     } catch (_) {
+      if (committing) {
+        if (accept) rethrow;
+        return;
+      }
       if (valid() && !available(m.chatId) && !accept) {
         _schedule(m, 20);
       } else if (valid() && m['xfDownloading'] == true) {

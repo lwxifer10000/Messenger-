@@ -6,6 +6,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class XftpFileTest {
+    @Test fun damagedLastBlockNeverOpensExportDestination() {
+        val data = ByteArray(XftpFile.BLOCK + 13) { it.toByte() }
+        val size = data.size.toLong()
+        val file = File.createTempFile("xftp-test", ".mxf")
+        try {
+            val key = file.outputStream().use { XftpFile.seal(data.inputStream(), it, size) }
+            val copy = ByteArrayOutputStream()
+            XftpFile.export(file, key, size) { copy }
+            assertArrayEquals(data, copy.toByteArray())
+            file.writeBytes(file.readBytes().also { it[it.lastIndex] = (it.last() + 1).toByte() })
+            var opened = false
+            assertThrows(javax.crypto.AEADBadTagException::class.java) {
+                XftpFile.export(file, key, size) { opened = true; ByteArrayOutputStream() }
+            }
+            assertFalse(opened)
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun smallAndPartialRecordsRoundTripWithIndependentKeys() {
         for (size in listOf(1, XftpFile.BLOCK, XftpFile.BLOCK + 37)) {
             val data = ByteArray(size) { it.toByte() }

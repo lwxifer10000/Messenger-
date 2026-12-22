@@ -12,6 +12,7 @@ class _Ref {
       transfer =
           row['status'] == 'xftpSending' ||
           row['status'] == 'xftpUnknown' ||
+          row['xfReceiptPending'] == true ||
           row['xfDownloading'] == true;
   final String id;
   final int ts, sequence;

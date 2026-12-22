@@ -38,6 +38,16 @@ internal object XftpFile {
     fun open(source: InputStream, target: OutputStream?, key: ByteArray, size: Long) =
         transform(source, target, key, size, false)
 
+    // Re-check the stored file before opening the public destination.
+    // Rewind the same descriptor and authenticate each block again on export.
+    fun export(file: File, key: ByteArray, size: Long, destination: () -> OutputStream) {
+        file.inputStream().use { input ->
+            open(input, null, key, size)
+            input.channel.position(0)
+            destination().use { out -> open(input, out, key, size) }
+        }
+    }
+
     private fun transform(source: InputStream, target: OutputStream?, key: ByteArray, size: Long, seal: Boolean) {
         require(key.size == 32 && size in 1..MAX)
         val input = DataInputStream(source)

@@ -584,14 +584,13 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                     val key = requireNotNull(requestCall.argument<ByteArray>("key"))
                     val size = requireNotNull(requestCall.argument<Number>("size")).toLong()
                     check(file.length() == XftpFile.wireSize(size))
+                    var opened = false
                     try {
-                        file.inputStream().use { input ->
-                            requireNotNull(cr.openOutputStream(uri, "wt")).use { out ->
-                                XftpFile.open(input, out, key, size)
-                            }
+                        XftpFile.export(file, key, size) {
+                            requireNotNull(cr.openOutputStream(uri, "wt")).also { opened = true }
                         }
                     } catch (e: Exception) {
-                        runCatching { cr.delete(uri, null, null) }
+                        if (opened) runCatching { cr.delete(uri, null, null) }
                         throw e
                     }
                     request.result.success(true)

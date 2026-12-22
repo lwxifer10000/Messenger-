@@ -1394,6 +1394,7 @@ mixin _Msgs on _Base {
       state.outbox.containsKey(m.id) ||
       m.status == 'xftpSending' ||
       m.status == 'xftpUnknown' ||
+      m['xfReceiptPending'] == true ||
       m['xfDownloading'] == true ||
       m.status == 'sending' ||
       m.status == 'encrypting';
