@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../components/backup_card.dart';
+import '../components/session_key_badge.dart';
 import '../components/app_icon.dart' show AppIcon;
 import '../components/connection_diagnostics.dart';
 import '../components/relay_consent.dart';
@@ -1230,7 +1231,13 @@ class _SettingsViewState extends State<SettingsView> {
         : null;
     return RCard(
       children: [
-        if (relay != null)
+        if (s.settings.maximum)
+          REntry(
+            LucideIcons.lock,
+            t('mobileFallback'),
+            subtitle: RHint(t('monitorPaused')),
+          )
+        else if (relay != null)
           _toggle(
             t('mobileFallback'),
             _mobileBusy
@@ -1316,16 +1323,39 @@ class _SettingsViewState extends State<SettingsView> {
     String key,
     LucideData icon,
     bool value,
-  ) => _toggle(t(key), t('${key}Hint'), value, (on) async {
-    if (const {'nearbyOff', 'directMesh', 'relayOnly'}.contains(key) &&
-        (s.call != null || api.core.documents.busy)) {
-      toast(t('privacyBusy'));
-      return;
-    }
-    await _saveOption(key, on);
-  }, leading: RIconFrame(icon));
+  ) => _toggle(
+    t(key),
+    t(
+      s.settings.maximum && (key == 'directMesh' || key == 'relayOnly')
+          ? 'monitorPaused'
+          : '${key}Hint',
+    ),
+    value,
+    (on) async {
+      if (const {'nearbyOff', 'directMesh', 'relayOnly'}.contains(key) &&
+          (s.call != null || api.core.documents.busy)) {
+        toast(t('privacyBusy'));
+        return;
+      }
+      await _saveOption(key, on);
+    },
+    leading: RIconFrame(icon),
+  );
 
   Future<void> _saveOption(String key, bool on) async {
+    if (_state.settings.maximum &&
+        const {
+          'privateAlerts',
+          'readReceipts',
+          'autoVideoPreview',
+          'autoUpdate',
+          'hidden',
+          'relayOnly',
+          'directMesh',
+        }.contains(key)) {
+      toast(t('monitorLocked'));
+      return;
+    }
     try {
       await api.saveSettings({key: on});
     } catch (error) {
@@ -2123,6 +2153,7 @@ class _SettingsViewState extends State<SettingsView> {
     _Panel.profile => [_profile(s)],
     _Panel.appearance => [_appearance()],
     _Panel.privacy => [
+      if (identical(s, api.state)) SecurityProfiles(api.core),
       if (_mesh.isNative) ...[
         SectionHead(t('setDevice')),
         RCard(

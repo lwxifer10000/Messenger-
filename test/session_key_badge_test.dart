@@ -65,6 +65,7 @@ void main() {
     (w) =>
         w is Lucide &&
         w.icon == LucideIcons.keyRound &&
+        w.size == 17 &&
         (w.color == RipploColors.darkOk || w.color == RipploColors.lightOk),
   );
   void expectCleanList() {
@@ -93,15 +94,26 @@ void main() {
     opened = null;
   });
 
+  final monitor = find.byKey(const ValueKey('security-monitor'));
+  Future<void> details(WidgetTester tester) async {
+    expect(monitor, findsOneWidget);
+    expect(keyIcon, findsNothing);
+    await tester.tap(monitor);
+    await tester.pumpAndSettle();
+    expect(find.text(t('monitorTitle')), findsOneWidget);
+  }
+
   Future<void> chat(
     WidgetTester tester, {
     bool group = false,
     bool light = false,
+    bool expand = true,
     String name = 'Mara',
   }) async {
     sc = scene(group ? 'chat-group' : 'chat-empty');
     final state = sc.state;
     state.devCrypto = false;
+    state.insecureStorage = false;
     core = Core(mesh: mesh, state: state);
     if (!group) {
       final peer = state.contact(sc.id!)!;
@@ -123,6 +135,7 @@ void main() {
       scene: sc,
     );
     await tester.pump();
+    if (expand) await details(tester);
   }
 
   Future<void> flush(WidgetTester tester) async {
@@ -163,6 +176,28 @@ void main() {
     );
     await flush(tester);
   }
+
+  testWidgets(
+    'monitor explains evidence and previews a global policy without silently changing it',
+    (tester) async {
+      await chat(tester, group: true);
+      expect(find.text(t('monitorLocal')), findsOneWidget);
+      final tile = find.text('Signal E2EE');
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.text(t('monitorSignal')), findsOneWidget);
+      final choice = find.byKey(const ValueKey('profile-maximum'));
+      await tester.ensureVisible(choice);
+      await tester.pumpAndSettle();
+      await tester.tap(choice);
+      await tester.pumpAndSettle();
+      expect(find.text(t('monitor_maximum')), findsOneWidget);
+      expect(find.text(t('monitorApply')), findsOneWidget);
+      expect(core.state.settings.maximum, false);
+    },
+  );
 
   for (final theme in [Brightness.dark, Brightness.light]) {
     testWidgets('capsule colors, frame and live transitions on ${theme.name}', (
@@ -274,16 +309,23 @@ void main() {
   }
 
   testWidgets(
-    'header badges are independent, ordered, accessible and fail closed',
+    'monitor badges are independent, ordered, accessible and fail closed',
     (tester) async {
       final live = _Live();
       mesh = live;
-      await chat(tester, name: 'Mara Alexandra Dumitrescu');
+      await chat(tester, name: 'Mara Alexandra Dumitrescu', expand: false);
+      await expectGolden(
+        tester,
+        'messenger',
+        'header-security',
+        Brightness.dark,
+      );
+      await details(tester);
       final peer = sc.state.contact(sc.id!)!;
       final id = peer.ik!;
       final tick = icon(LucideIcons.check);
       final shield = icon(LucideIcons.shieldCheck);
-      expect(find.textContaining(t('verified')), findsNothing);
+      expect(find.text(t('verified')), findsNothing);
       expect(tick, findsOneWidget);
       expect(shield, findsNothing);
       expect(badge, findsNothing);
@@ -295,12 +337,6 @@ void main() {
       live.changed();
       await flush(tester);
       final all = [tick, shield, badge];
-      await expectGolden(
-        tester,
-        'messenger',
-        'header-security',
-        Brightness.dark,
-      );
       for (final f in all) {
         expect(f, findsOneWidget);
         expect(
@@ -334,7 +370,7 @@ void main() {
         peer.verification = value;
         await flush(tester);
         expect(tick, findsOneWidget);
-        expect(find.textContaining(t('verified')), findsNothing);
+        expect(find.text(t('verified')), findsNothing);
       }
       peer.conflict = true;
       await flush(tester);
@@ -378,6 +414,7 @@ void main() {
           scene: sc,
         );
         await flush(tester);
+        await details(tester);
       }
 
       await open(kBobId);
@@ -507,7 +544,7 @@ void main() {
       expect(badge, findsOneWidget);
       expect(
         tester.getTopLeft(badge).dx,
-        greaterThan(tester.getTopRight(find.text('Mara')).dx),
+        greaterThan(tester.getTopLeft(find.text('Mara')).dx),
       );
       expect(
         find.byTooltip("${t('pqActive')}\n${t('pqSingle')}"),
@@ -515,6 +552,8 @@ void main() {
       );
       await tester.tap(badge);
       expect(opened, sc.id);
+      await tester.pumpAndSettle();
+      await details(tester);
       locale.value = 'en';
       sc.state.contact(sc.id!)!.verification = 'none';
       await flush(tester);
@@ -752,8 +791,8 @@ void main() {
       expect(mesh.queries, before + maxGroup);
       expect(badge, findsOneWidget);
       expect(
-        tester.getTopRight(find.text(group.name)).dx,
-        lessThan(tester.getTopLeft(badge).dx),
+        tester.getRect(find.text(group.name)).overlaps(tester.getRect(monitor)),
+        isFalse,
       );
       group.members = [...ids, kBobId];
       await flush(tester);
@@ -766,13 +805,15 @@ void main() {
     tester,
   ) async {
     mesh.active = true;
-    await chat(tester, group: true);
+    await chat(tester, group: true, expand: false);
     final group = sc.state.chats.firstWhere((c) => c.id == kGroupId);
-    expect(badge, findsOneWidget);
+    expect(monitor, findsOneWidget);
+    expect(badge, findsNothing);
     await tester.tap(find.text(group.name).first);
     await tester.pumpAndSettle();
     expect(find.byType(SessionKeyBadge), findsNWidgets(2));
-    expect(badge, findsNWidgets(2));
+    expect(monitor, findsNWidgets(2));
+    expect(badge, findsNothing);
     expect(mesh.queries, 2);
     mesh.active = false;
     mesh.changed(core.nodeOf(kCarolId));
@@ -791,9 +832,9 @@ void main() {
     await flush(tester);
     expect(badge, findsOneWidget);
     final title = tester.getRect(find.text(name));
-    expect(title.overlaps(tester.getRect(badge)), isFalse);
+    expect(title.overlaps(tester.getRect(monitor)), isFalse);
     expect(title.width, greaterThan(60));
-    expect(tester.getRect(badge).right, lessThan(320));
+    expect(tester.getRect(monitor).right, lessThan(320));
     expect(tester.takeException(), isNull);
   });
 

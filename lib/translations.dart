@@ -23,6 +23,44 @@ const Map<String, String> _en = {
       'Add {name} and share the member list and contact cards? Earlier messages stay private.',
   'confirm_remove':
       'Remove {name}? Each device stops sending after it receives the decision. Earlier copies remain.',
+  'monitorFailed':
+      'Profile change incomplete. Reapply the profile before sending.',
+  'monitorTitle': 'Security monitor',
+  'monitorChecks': 'Session security',
+  'monitorIdentity': 'Verified identities',
+  'monitorProfile': 'Security profile · All chats',
+  'monitor_performance':
+      'Try a direct local link before SimpleX for eligible text messages. Your privacy settings still apply.',
+  'monitor_balanced':
+      'Prefer SimpleX for paired contacts. Use eligible local routes if the relay is unavailable. Existing call rules apply.',
+  'monitor_maximum':
+      'Direct local messages only. Without Tor, SimpleX, XFTP and calls are paused. Unreachable messages wait. Hides discovery and alerts, turns off read receipts and automatic video previews. Does not stop system traffic or manual updates.',
+  'monitorApply': 'Apply to all chats',
+  'monitorResume':
+      'Previously enabled routes can resume and send queued messages. Alerts stay private, visibility, read receipts and automatic previews stay off.',
+  'monitorPaused':
+      'Paused by Maximum Privacy. Only direct local messaging is permitted.',
+  'monitorLocked': 'This setting is controlled by Maximum Privacy.',
+  'monitorWarnings': 'Warnings · {n}',
+  'monitorGood': 'Local checks confirmed',
+  'monitorWait': 'Waiting for session evidence',
+  'monitorLocal':
+      'Only your sessions with other members are checked. Connections between them cannot be verified here.',
+  'monitorStorage': 'Secure device storage is unavailable.',
+  'monitorSignal':
+      'Local Signal sessions confirmed by the device. Missing evidence is not proof of plaintext delivery.',
+  'monitorTransport': 'Transport · Availability',
+  'monitorRadio':
+      'Contacts recently heard over a connected radio when radio routing is allowed. Delivery is not guaranteed.',
+  'monitorNearby':
+      'Direct links currently detected. This does not confirm delivery.',
+  'monitorSmp':
+      'Contacts with a paired route and a running relay client. Delivery needs a separate receipt.',
+  'monitorTurn':
+      'Contacts configured for relay-only WebRTC. This does not confirm an active call or a reachable relay.',
+  'monitorPrivacy': 'Privacy controls',
+  'monitorOn': 'On',
+  'monitorOff': 'Off',
   'log_transfer': 'Transfer administration',
   'confirm_transfer':
       'Make {name} the only administrator? Once accepted, you become a member. All members must confirm the change online.',
@@ -1356,6 +1394,43 @@ const Map<String, String> _ro = {
       'Adaugi persoana {name} și distribui lista membrilor și cărțile de contact? Mesajele anterioare rămân private.',
   'confirm_remove':
       'Elimini persoana {name}? Fiecare telefon oprește trimiterea când primește decizia. Copiile anterioare rămân.',
+  'monitorFailed':
+      'Schimbare incompletă. Aplică din nou profilul înainte de trimitere.',
+  'monitorTitle': 'Monitor de securitate',
+  'monitorChecks': 'Securitatea sesiunilor',
+  'monitorIdentity': 'Identități verificate',
+  'monitorProfile': 'Profil de securitate · Toate conversațiile',
+  'monitor_performance':
+      'Pentru textele eligibile, încearcă întâi legătura locală directă, apoi SimpleX. Se păstrează setările de confidențialitate.',
+  'monitor_balanced':
+      'Preferă SimpleX pentru contactele asociate. Dacă releul nu e disponibil, folosește rutele locale permise. Păstrează regulile actuale pentru apeluri.',
+  'monitor_maximum':
+      'Doar mesaje locale directe. În lipsa Tor, SimpleX, XFTP și apelurile sunt suspendate. Mesajele fără rută așteaptă. Ascunde profilul și conținutul alertelor, oprește confirmările de citire și previzualizările video automate. Traficul sistemului și actualizările manuale rămân posibile.',
+  'monitorApply': 'Aplică tuturor conversațiilor',
+  'monitorResume':
+      'Rutele activate anterior pot relua trimiterea mesajelor în așteptare. Alertele rămân private, iar vizibilitatea, confirmările de citire și previzualizările automate rămân oprite.',
+  'monitorPaused':
+      'Suspendat prin Maximum Privacy. Sunt permise doar mesajele locale directe.',
+  'monitorLocked': 'Această setare este controlată de Maximum Privacy.',
+  'monitorWarnings': 'Avertismente · {n}',
+  'monitorGood': 'Verificări locale confirmate',
+  'monitorWait': 'Se așteaptă dovezi din sesiuni',
+  'monitorLocal':
+      'Se verifică doar sesiunile tale cu ceilalți membri. Legăturile dintre ei nu pot fi verificate aici.',
+  'monitorStorage': 'Stocarea securizată a dispozitivului este indisponibilă.',
+  'monitorSignal':
+      'Sesiuni Signal confirmate local de dispozitiv. Lipsa dovezilor nu înseamnă că mesajele au fost trimise în clar.',
+  'monitorTransport': 'Transport · Disponibilitate',
+  'monitorRadio':
+      'Contacte auzite recent prin radio, cu stația conectată și rutarea radio permisă. Livrarea nu este garantată.',
+  'monitorNearby': 'Legături directe detectate acum. Nu confirmă livrarea.',
+  'monitorSmp':
+      'Contacte cu rută asociată și client de releu pornit. Livrarea necesită confirmare separată.',
+  'monitorTurn':
+      'Contacte configurate pentru WebRTC exclusiv prin releu. Nu confirmă un apel activ sau accesibilitatea releului.',
+  'monitorPrivacy': 'Controale de confidențialitate',
+  'monitorOn': 'Activ',
+  'monitorOff': 'Inactiv',
   'log_transfer': 'Transferă administrarea',
   'confirm_transfer':
       'Îi transferi lui {name} administrarea exclusivă? După acceptare devii membru. Toate dispozitivele membrilor trebuie să confirme schimbarea.',

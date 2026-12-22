@@ -1,7 +1,8 @@
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/app_state.dart' show Chat, Contact;
+import '../../core/app_state.dart' show Chat, Contact, SecurityProfile;
 import '../../core/messenger_core.dart';
 import '../../crypto/contact_card_codec.dart' show deriveIds;
 import '../../translations.dart';
@@ -9,8 +10,10 @@ import '../../util/byte_encoding.dart' show hex, unb64;
 import '../../util/js_compat.dart' as js;
 import '../shared_widgets.dart';
 
+part 'security_monitor.dart';
+
 // Pin the contact object as well as a snapshot of its mutable identity key.
-typedef _Member = ({String id, String ik, Contact contact});
+typedef _Member = ({String id, String ik, Contact contact, String roster});
 
 /// A group has one local Signal session per other member, never a shared
 /// session. The stored roster excludes this device's own user.
@@ -19,9 +22,12 @@ class SessionKeyBadge extends StatefulWidget {
     required super.key,
     required this.core,
     required this.contact,
+    required Widget Function(_SecurityCapsule, List<int>) render,
     required List<_Member> members,
-  }) : _members = members;
+  }) : _render = render,
+       _members = members;
 
+  final Widget Function(_SecurityCapsule, List<int>) _render;
   final Core core;
   final Contact? contact;
   final List<_Member> _members;
@@ -32,6 +38,9 @@ class SessionKeyBadge extends StatefulWidget {
     required Chat? chat,
     required Contact? contact,
     required Core? core,
+    VoidCallback? open,
+    VoidCallback? close,
+    VoidCallback? profile,
   }) {
     final group = chat?.type == 'group';
     if (!group &&
@@ -48,18 +57,36 @@ class SessionKeyBadge extends StatefulWidget {
         ? null
         : _participants(core, id, chat);
     // Never use a partial roster or a previous session after an identity change.
+    Widget render(_SecurityCapsule evidence, List<int> flags) {
+      if (core == null || (open == null && close == null)) return evidence;
+      return _Monitor(
+        core: core,
+        id: id,
+        chat: chat,
+        evidence: evidence,
+        flags: flags,
+        open: open,
+        close: close,
+        profile: profile,
+      );
+    }
+
     final indicator = members == null || core == null
-        ? _SecurityCapsule(contact: peer)
+        ? render(_SecurityCapsule(contact: peer), const [])
         : SessionKeyBadge._(
-            key: ValueKey(('session', id)),
+            key: ValueKey(('session', id, close != null)),
+            render: render,
             core: core,
             contact: peer,
             members: members,
           );
+    if (close != null) return indicator;
     return LayoutBuilder(
       builder: (context, constraints) {
         // Give a long or enlarged name its own line on very narrow screens.
-        final room = constraints.maxWidth - _SecurityCapsule.width(group);
+        final room =
+            constraints.maxWidth -
+            (open != null && core != null ? 84 : _SecurityCapsule.width(group));
         if (room < 8 + MediaQuery.textScalerOf(context).scale(40)) {
           return Column(
             mainAxisSize: MainAxisSize.min,
@@ -91,6 +118,9 @@ class SessionKeyBadge extends StatefulWidget {
     final ids = group ? chat!['members'] : [id];
     if (ids is! List || ids.isEmpty || ids.length >= maxGroup) return null;
     final members = <_Member>[];
+    // Two mounted views may overlap while the roster changes. Never share
+    // pending checks across different sets of recipients.
+    final roster = ids.whereType<String>().join('\u0000');
     final seen = <String>{};
     for (final other in ids) {
       if (other is! String ||
@@ -107,7 +137,7 @@ class SessionKeyBadge extends StatefulWidget {
           js.truthy(peer.request)) {
         return null;
       }
-      members.add((id: other, ik: ik, contact: peer));
+      members.add((id: other, ik: ik, contact: peer, roster: roster));
     }
     return members;
   }
@@ -234,11 +264,14 @@ class _SessionKeyBadgeState extends State<SessionKeyBadge> {
 
   @override
   Widget build(BuildContext context) {
-    return _SecurityCapsule(
-      contact: widget.contact,
-      single: _checks.isNotEmpty && _checks.every((c) => (c.value & 16) != 0),
-      both: _checks.isNotEmpty && _checks.every((c) => (c.value & 47) == 35),
-      missing: _checks.any((c) => (c.value & 12) != 0),
+    return widget._render(
+      _SecurityCapsule(
+        contact: widget.contact,
+        single: _checks.isNotEmpty && _checks.every((c) => (c.value & 16) != 0),
+        both: _checks.isNotEmpty && _checks.every((c) => (c.value & 47) == 35),
+        missing: _checks.any((c) => (c.value & 12) != 0),
+      ),
+      [for (final c in _checks) c.value],
     );
   }
 }

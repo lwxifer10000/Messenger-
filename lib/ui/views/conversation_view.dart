@@ -2259,6 +2259,22 @@ class ChatViewState extends State<ChatView> {
           if (tool == 'shared' && isGroup) _sharedSheet(),
           if (tool == 'search') _searchSheet(),
           if (tool == 'emoji') EmojiSheet(text, () => showTool(null)),
+          if (tool == 'security' &&
+              !st.lockedCall &&
+              !st.devCrypto &&
+              widget.lock?.locked != true)
+            SessionKeyBadge.beside(
+              const SizedBox.shrink(),
+              id: id,
+              chat: chat,
+              contact: contact,
+              core: _callCore,
+              close: () => showTool(null),
+              profile: () {
+                showTool(isGroup ? 'group' : null);
+                if (!isGroup) widget.onOpenContact?.call(id);
+              },
+            ),
           if (tool == 'group' && isGroup)
             GroupOptions(
               chat!,
@@ -2343,6 +2359,7 @@ class ChatViewState extends State<ChatView> {
       chat: chat,
       contact: contact,
       core: enabled ? _callCore : null,
+      open: enabled ? () => showTool('security') : null,
     );
   }
 
