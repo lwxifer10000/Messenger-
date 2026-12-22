@@ -34,3 +34,9 @@ Interogarea GitHub Security Advisories pentru proiectele libsignal și SimpleX C
 În cele 261 de fișiere selectate din lib, android/app/src/main, configurațiile Gradle, pubspec și workflows am căutat antete uzuale de chei private, prefixe OpenRouter, GitHub și Google, acceptarea certificatelor nevalidate și scrieri explicite în jurnal. Nu au apărut potriviri pentru tiparele de chei sau de ignorare TLS căutate. Aceasta este o verificare limitată la tipare. Backupul emite categorii de erori și tipuri de excepții. Fluxul USB din RipploMeshPlugin.kt:1121 scrie în logcat la cerere cu USB și ADB active. Cele două puncte Flutter din settings_view.dart folosesc privateDiagnostic. Filtrarea nu garantează anonimizarea textului arbitrar, deci tratează jurnalele ca date sensibile.
 
 Manifestul sursă declară 29 de permisiuni, MainActivity exportată, furnizorul de fișiere intern și allowBackup=false. Referința ModuleDependencies folosește tools:node="remove". Verificarea manifestului și pachetului final în CI nu a găsit componentele de telefonie sau agendă interzise. Nu au fost schimbate permisiunile. Rămâne necesară validarea individuală a scopului fiecărei permisiuni pe dispozitiv.
+
+### După importul unei copii de siguranță
+
+Generează linkuri noi pentru invitațiile nefolosite. Importul nu revocă linkurile de pe telefonul original. Mesajele netrimise din copia importată rămân pentru reîncercare manuală. Verifică asocierea SimpleX și setările apelurilor înainte să continui pe noul dispozitiv. La o repornire obișnuită, Messenger păstrează asocierile și poate relua confirmările restante.
+
+Dacă ecranul protejat pentru codul de recuperare nu poate fi activat, aplicația nu cere codul. Nu include codul în capturi sau rapoarte de diagnosticare.

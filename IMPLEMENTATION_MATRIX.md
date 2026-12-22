@@ -60,3 +60,12 @@ SIMULATED în test/delivery_recovery_test.dart. Semnal absent, citire de evenime
 PARTIAL pentru 02, 05 și 32. U-D06 și U-D07 au trecut testele cu stocare simulată. Proba cu SMP local și libsignal verifică eroarea tranzitorie la fiecare capăt. Stocarea fizică Android și GrapheneOS rămâne neverificată.
 
 PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simplex/inbox_wakeup_test.dart) a reprodus întârzierea pe v0.66.109 și a trecut de patru ori pe implementarea corectată. În [audit](MESSAGE_DELIVERY_AUDIT.md) sunt separate evenimentele simulate de transferul nativ și de verificările cu libsignal.
+
+### Continuitate · ultra/restore-continuity
+
+| Cerințe Ultra | Verificare | Stare |
+|---|---|---|
+| 02, 05, 32 | U-B04, două instanțe SimpleX și releu SMP local, confirmare blocată la destinatar, repornire Core cu istoric păstrat | PARTIAL, fără repornire Android |
+| 04, 06.10, 28, 29 | U-B01, U-B03, retragerea linkurilor importate, reluarea migrării la 9 întreruperi, fără retransmiterea automată a istoricului | SIMULATED |
+| 28, 29, 30 | U-B02, mascare, refuzul ferestrei nesecurizate și protecție comună a ecranelor | SIMULATED |
+| 34, 35 | [Audit și reproducere](NETWORK_HANDOVER_BACKUP_AUDIT.md), [limite](THREAT_MODEL.md), [instrucțiuni](SECURITY.md) | PARTIAL, lipsesc testele pe telefoane |

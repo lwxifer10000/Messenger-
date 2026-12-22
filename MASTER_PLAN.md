@@ -38,3 +38,11 @@ U-D04–U-D07 sunt documentate în [auditul livrării](MESSAGE_DELIVERY_AUDIT.md
 [CI Flutter](https://github.com/lwxifer10000/Messenger-/actions/runs/50936343447) a trecut pe 3ddfe9f cu analiza, 1.244 teste Flutter, 23 teste separate de stres și 9 teste Python. [CI Android](https://github.com/lwxifer10000/Messenger-/actions/runs/50936343539) a compilat varianta fullRelease ARM64 fără semnare și a trecut testele JVM. d6681ac adaugă exclusiv proba diferențială locală și documentație. Testul a eșuat pe v0.66.109 și a trecut de patru ori pe implementarea nouă. Nu există modificări de producție după compilarea 3ddfe9f.
 
 Versiunea distribuită rămâne 0.66.109. Probe necesare pe dispozitive în docs/ULTRA_DEVICE_MATRIX.md, în special HW02, HW03, HW05 și HW06. Pentru incidente noi se compară rapoartele voluntare de pe ambele telefoane, inclusiv wakeErrors, storageErrors, pendingInbox și pendingReceipts. Un contor nu dovedește singur cauza unei probleme.
+
+### Punct de reluare · ultra/restore-continuity
+
+U-B01–U-B04 în [auditul de restaurare](NETWORK_HANDOVER_BACKUP_AUDIT.md). Repornirea normală poate recupera confirmările restante. Importul unui istoric nu trebuie să retransmită acțiuni vechi. Verificarea locală acoperă nouă puncte de întrerupere și două scenarii SMP repetate de trei ori.
+
+Pe c7e58c5, [CI comunicații](https://github.com/lwxifer10000/Messenger-/actions/runs/50940581094) a trecut analiza, 1.258 de teste Flutter, 23 de teste de stres și 9 teste Python. [CI Android](https://github.com/lwxifer10000/Messenger-/actions/runs/50940581058) a trecut compilarea fullRelease ARM64 fără semnare și testele JVM. Ulterior s-au modificat numai teste și documentație. Testele suplimentare au rulat local, inclusiv 22 de teste Flutter de restaurare și ecrane de recuperare în configurația finală.
+
+Înainte de distribuție sunt necesare probele cu SAF, Keystore și migrarea între dispozitive de test, urmate de confirmările pe Bluetooth și rețea mobilă. Ramura nu schimbă versiunea, semnarea sau canalul de actualizare.

@@ -12,3 +12,9 @@ Activele protejate sunt identitatea, sesiunile, istoricul, atașamentele, locali
 | Schimbarea rețelei | Teste de failover pe SMP privat și stări WebRTC controlate. Modul exclusiv TURN nu trebuie relaxat | Doze, lipsa unui relay, oprirea forțată sau politici OEM pot întrerupe serviciul |
 
 Nu se asumă anonimat, livrare universală sau ștergere fizică garantată. Session, Tor, Nostr, profiluri noi, roluri extinse, seifuri alternative și acces extern AI necesită model separat înainte de activare. Nu transmite automat conținut către servicii de analiză.
+
+### Restaurarea unei stări mai vechi
+
+O arhivă autentică poate preceda consumarea unei invitații, trimiterea unei confirmări sau actualizarea componenței unui grup. La import, Messenger invalidează local invitațiile emise încă în așteptare și elimină acțiunile restante de acceptare, citire și distribuire a listei de membri. Starea importată a rutelor SimpleX și permisiunile individuale de apel sunt resetate chiar dacă motorul nativ lipsește. Marcajul needsSessionReset rămâne până la terminarea acestor scrieri. Importul nu revocă starea dispozitivului sursă și nu certifică actualitatea componenței recuperate.
+
+Prima pornire și ecranul de backup folosesc împreună protecția ferestrei Android. FLAG_SECURE limitează capturile pe sisteme conforme. Nu protejează împotriva unei camere externe, a unei tastaturi compromise sau a unui sistem de operare compromis.

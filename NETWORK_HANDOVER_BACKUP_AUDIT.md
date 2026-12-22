@@ -126,3 +126,20 @@ Rezumat mat3.log, 1.020 mesaje cu 0 pierdute și 0 duplicate observate. Mediana 
 ### Validare necesară pe telefoane
 
 Testați pe două dispozitive de laborator cu identități de test, versiunea Release și asociere SMP confirmată. Pentru fiecare rând și fiecare capăt, înregistrați separat ora la schimbarea rețelei, acceptarea la releu, rândul vizibil după repornire și citirea. Verificați apelurile în ambele sensuri, inclusiv anularea în timpul comutării, cu microfonul și camera oprite, căști și TURN exclusiv. Repetați cu ecran blocat și Doze. Pentru restaurare folosiți profiluri izolate, verificați SHA-256 al exportului și comparați identitatea, numărul și conținutul mesajelor și atașamentelor înainte și după. Restaurarea confirmată înlocuiește profilul curent. Nu folosiți un profil real ca destinație de test.
+
+## Continuitate după import · ultra/restore-continuity
+
+| ID | Înainte | Modificare | Verificare |
+|---|---|---|---|
+| U-B01 | Un link de unică folosință putea redeveni disponibil dintr-o copie veche. O scriere întreruptă la grup putea lăsa migrarea fără marcaj de reluare. | 15fa092 mută curățarea acțiunilor istorice înainte de ștergerea marcajului în messenger_core.dart. | FIXED în Core. Testele inițiale au reprodus tokenul păstrat și marcajul absent. |
+| U-B02 | Primul ecran de import nu solicita protecția folosită în Setări. | 9a2610d introduce RecoveryWindow comun. Cod mascat, golire la trecerea în fundal, blocare la refuzul protecției. | SIMULATED cu widgeturi și punte de test, inclusiv suprapunerea ecranelor. |
+| U-B03 | Fără motor nativ, datele vechi de transport puteau fi omise la curățare dacă ajungeau în baza importată. Android filtrează deja arhivele curente. | c7e58c5 separă curățarea de disponibilitatea SimpleX și WebRTC. | SIMULATED cu date reziduale în memorie. |
+| U-B04 | Trebuie diferențiate repornirea obișnuită și recuperarea unui istoric. | Test de regresie cu doi clienți SimpleX nativi și refuz temporar al confirmării. | PARTIAL pe Linux. |
+
+Rulare locală cu `flutter test --no-pub test/restore_continuity_test.dart test/components/backup_card_test.dart test/views/onboarding_recovery_test.dart`. Cele 12 cazuri din restore_continuity includ repornire, import pe motor nou și pe aceeași instanță, apoi întreruperi la mesaj, link, contact, citiri, grup, apeluri, confirmări, asociere și marcaj. După două deschideri verificăm contactul, membrii, mesajul restant păstrat pentru retrimitere manuală, contorul și ID-ul necitit. Importul este simulat în stocarea de test.
+
+Pentru proba nativă, porniți un releu SMP izolat pe 127.0.0.1. Configurați TEST_SMP_FILE cu calea fișierului care conține adresa SMP locală și TEST_SIMPLEX_LIB cu biblioteca Linux compatibilă, inclusiv dependențele în LD_LIBRARY_PATH. Rulați `flutter test --no-pub -r expanded tool/simplex/receipt_restart_test.dart`. Primirea este verificată în depozitul destinatarului înaintea opririi Core. La repornire se verifică livrarea prin SMP și golirea cozii. La importul simulat se verifică păstrarea mesajului necitit fără redeschiderea rutei importate. Clientul nativ rămâne în proces. Mesh și stocarea locală sunt de test.
+
+BLOCKED pe dispozitive. Mai trebuie verificate SAF, Android Keystore, capturile în aplicații recente, oprirea procesului Android, migrarea între două telefoane, reasocierea și traficul ulterior, inclusiv apelurile pe Android și GrapheneOS. Aceste rezultate nu stabilesc cauza incidentelor Bluetooth de pe telefoanele utilizatorilor.
+
+În testele finale încercăm și folosirea invitației vechi, apoi generăm una nouă și verificăm consumarea ei după redeschidere. Cele trei fișiere Flutter de mai sus au trecut împreună 22 de teste. Proba SMP a trecut de trei ori consecutiv, fiecare rulare cu câte un mesaj pentru fiecare scenariu. Toate cele șase mesaje au fost găsite după redeschidere. Trei confirmări recuperate la repornire, trei rute de import rămase închise. Nu am măsurat latența pe rețele mobile sau numărul de duplicate în această probă.
