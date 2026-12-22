@@ -99,7 +99,11 @@ extension _Membership on _Base {
     final name = cleanName(cmd['name']);
     if (name.isEmpty) return;
     for (final map in [roles, mute, joined]) {
-      if (map.keys.any((id) => id == from || !raw.containsKey(id))) return;
+      if (map.keys.any(
+        (id) => (id == from && !identical(map, joined)) || !raw.containsKey(id),
+      )) {
+        return;
+      }
     }
     if (roles.values.any(
           (r) => !const ['member', 'visitor', 'moderator'].contains(r),

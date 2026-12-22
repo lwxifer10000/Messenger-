@@ -33,6 +33,9 @@ void _restoreMessagePreview(Chat chat, List<Map<String, Object?>> rows) {
 // in-flight future so two workers never mutate the same recipient list at once.
 class _DeliveryQueue {
   final frames = GroupFrames();
+  final recoveryRounds = <String, _RecoveryRound>{};
+  final savingAuthority = <String>{};
+  final authoritySending = <(String, String, String, String)>{};
   Future<void> moderation = Future.value();
   final syncing = <(String, String)>{};
   final active = <String>{};

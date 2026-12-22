@@ -234,6 +234,7 @@ extension _SavedDelivery on _Base {
       !(chat['pendingRoster'] as List).contains(id);
 
   Future<bool> _sendRoster(Chat chat, String id) {
+    if (chat.recoveringAuthority) return Future.value(false);
     if (_rosterKnown(chat, id)) return Future.value(true);
     final q = _delivery;
     final key = (chat.id, id);

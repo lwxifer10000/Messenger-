@@ -1,6 +1,6 @@
 part of 'messenger_core.dart';
 
-// Pairwise Signal envelopes authenticate the sender. The original owner
+// Pairwise Signal envelopes authenticate the sender. The current owner
 // serializes moderator requests. No actor supplied by a requester is trusted.
 extension _GroupModeration on _Base {
   Future<void> _ordered(Future<void> Function() work) {
@@ -26,6 +26,16 @@ extension _GroupModeration on _Base {
     if (g == null || g.type != 'group' || g['owner'] is! String) {
       throw RipploError('no_chat');
     }
+    if (const [
+      'transfer',
+      'acceptOwner',
+      'rejectOwner',
+      'cancelOwner',
+      'checkOwner',
+    ].contains(action)) {
+      return _authorityAction(g, action, target, value);
+    }
+    if (g.frozen) throw RipploError('read_only');
     final cmd = <String, Object?>{
       'op': action,
       'target': target,
@@ -272,6 +282,11 @@ extension _GroupModeration on _Base {
   Future<void> _saveControl(Chat g, Chat next) async {
     if (!identical(chatOf(g.id), g) || _delivery.closed) return;
     const keys = [
+      'owner',
+      'recoverAuthority',
+      'handoff',
+      'lastHandoff',
+      'lastCancelled',
       'members',
       'excluded',
       'joined',
@@ -291,6 +306,7 @@ extension _GroupModeration on _Base {
       'modLog',
       'lastText',
     ];
+    final saving = _delivery.savingAuthority..add(g.id);
     final before = Chat(state.map(g));
     for (final k in keys) {
       g.put(k, next[k]);
@@ -302,6 +318,8 @@ extension _GroupModeration on _Base {
         g.put(k, before[k]);
       }
       rethrow;
+    } finally {
+      saving.remove(g.id);
     }
   }
 
@@ -310,6 +328,16 @@ extension _GroupModeration on _Base {
     if (id is! String || !_msgGroupRe.hasMatch(id)) return;
     final g = chatOf(id), peer = contactOf(from);
     if (peer == null || peer.request != null || peer.conflict) return;
+    if (body['authority'] case final Map authority) {
+      if (g != null &&
+          g.type == 'group' &&
+          !g.excluded &&
+          g.members?.contains(from) == true) {
+        await _authorityInput(g, from, authority);
+      }
+      return;
+    }
+    if (g?.recoveringAuthority == true) return;
     final cmd = body['event'];
     if (cmd is Map && cmd['op'] == 'welcome') {
       await _welcome(id, from, g, cmd);
@@ -330,6 +358,7 @@ extension _GroupModeration on _Base {
             !(owner == me.id && body['ack'] is int)) {
       return;
     }
+    if (g.handoff != null) return;
     if (me.id == owner) {
       final ack = body['ack'];
       if (ack is int) {
@@ -394,8 +423,9 @@ extension _GroupModeration on _Base {
   void _resumeModeration([String? only]) {
     final q = _delivery;
     if (q.closed) return;
+    _resumeAuthority(only);
     for (final g in state.chats) {
-      if (g.type != 'group' || g['owner'] == null) continue;
+      if (g.type != 'group' || g['owner'] == null || g.frozen) continue;
       final events = <String, Map>{};
       if (g['owner'] == me.id) {
         for (final item in g['pendingMod'] as List? ?? const []) {

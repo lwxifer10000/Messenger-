@@ -63,6 +63,9 @@ extension type Contact(ObsMap m) implements ObsMap {
 
 const muteMinutes = [5, 30, 60, 1440, 10080, 43200];
 extension type Chat(ObsMap m) implements ObsMap {
+  bool get recoveringAuthority => m['recoverAuthority'] == true;
+  Map? get handoff => m['handoff'] as Map?;
+  bool get frozen => recoveringAuthority || handoff != null;
   bool get excluded => m['excluded'] == true;
   int joined(String id) => _int(_map(m['joined'])?[id]);
   bool acceptsEpoch(String self, String peer, Object? stamp) {
@@ -90,14 +93,15 @@ extension type Chat(ObsMap m) implements ObsMap {
       ? 'admin'
       : _map(m['roles'])?[id] as String? ?? 'member';
   String role(String? id, [int? at]) =>
-      mutedUntil(id) > (at ?? DateTime.now().millisecondsSinceEpoch)
+      recoveringAuthority ||
+          mutedUntil(id) > (at ?? DateTime.now().millisecondsSinceEpoch)
       ? 'visitor'
       : baseRole(id);
   String get posting =>
       m['announcements'] == true ? 'admin' : m['posting'] as String? ?? 'all';
   bool canPost(String? id, [int? at]) {
     if (type != 'group') return true;
-    if (excluded) return false;
+    if (excluded || recoveringAuthority) return false;
     final r = role(id, at);
     return id != null &&
         (r == 'admin' ||

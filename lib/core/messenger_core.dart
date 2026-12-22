@@ -44,6 +44,7 @@ import 'reactions.dart';
 part 'messenger_messages.dart';
 part 'moderation.dart';
 part 'membership.dart';
+part 'authority.dart';
 part 'group_calls.dart';
 part 'group_internet.dart';
 part 'messenger_saved.dart';
@@ -1214,6 +1215,7 @@ abstract class _Base {
       }
     }
     state.ready = true;
+    _resumeAuthority();
   }
 
   // A backup may predate a token redemption or a successful reply. Finish
@@ -1234,6 +1236,20 @@ abstract class _Base {
     }
     for (final chat in state.chats) {
       var changed = false;
+      if (chat.type == 'group' && !chat.excluded && chat['owner'] is String) {
+        chat['recoverAuthority'] = true;
+        changed = true;
+        for (final key in [
+          'handoff',
+          'lastHandoff',
+          'pendingMod',
+          'requestMod',
+          'modLog',
+          'modRefused',
+        ]) {
+          chat.remove(key);
+        }
+      }
       for (final key in const [
         'pendingReads',
         'pendingRoster',

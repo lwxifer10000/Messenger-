@@ -65,6 +65,12 @@ void main() {
         final direct = before.ensureChat(a.id, 'direct', peer.name);
         final group = before.ensureChat('team', 'group', 'Team', [a.id]);
         group['owner'] = before.me.id;
+        group['handoff'] = {
+          'phase': 'offer',
+          'ticket': 'restored',
+          'target': a.id,
+          'base': 0,
+        };
         group['pendingRoster'] = [a.id];
         group['rosterPacket'] = {'t': 'group', 'g': 'team'};
         direct['pendingReads'] = ['a' * 16];
@@ -162,6 +168,9 @@ void main() {
               expect(after.contactOf(a.id)!['replyInviteId'], isNull);
               expect(chat['pendingReads'], isNull);
               expect(team['pendingRoster'], isNull);
+              expect(team.recoveringAuthority, isTrue);
+              expect(team.handoff, isNull);
+              expect(team.canPost(after.me.id), isFalse);
               expect(team['rosterPacket'], isNull);
               expect(await after.db.get('kv', pairing), isNull);
               expect(await after.db.keysByPrefix('kv', pairing), isEmpty);

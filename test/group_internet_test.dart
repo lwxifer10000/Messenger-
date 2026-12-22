@@ -494,6 +494,33 @@ void main() {
             18000,
           );
           expect(users.last.core.chatOf(team.id)!.excluded, false);
+          await a.core.moderate(team.id, 'transfer', ids.last);
+          final successor = users.last.core.chatOf(team.id)!;
+          await waitFor(() => successor.handoff?['phase'] == 'invited', 18000);
+          await users.last.core.moderate(
+            team.id,
+            'acceptOwner',
+            team['owner'] as String,
+            value: successor.handoff!['ticket'],
+          );
+          await waitFor(
+            () => users.every(
+              (u) =>
+                  u.core.chatOf(team.id)!['owner'] == ids.last &&
+                  !u.core.chatOf(team.id)!.frozen,
+            ),
+            18000,
+          );
+          // Simulate the former administrator reopening a pre-transfer row.
+          // All four clients are still isolated from local mesh transports.
+          team['owner'] = a.id;
+          team['groupRevision'] = 5;
+          team['recoverAuthority'] = true;
+          await a.core.moderate(team.id, 'checkOwner', a.id);
+          await waitFor(() => !team.frozen, 18000);
+          expect(team['owner'], ids.last);
+          expect(team.role(ids.first), 'moderator');
+          expect(team.role(a.id), 'member');
           expect(x.eligible(team.id, ids.last, online: true), true);
         }
       },
