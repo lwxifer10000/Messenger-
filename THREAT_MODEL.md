@@ -109,3 +109,9 @@ Resincronizarea voluntară oferă doar texte proprii confirmate pe asocierea act
 
 ### Grupuri Briar și fragmente
 Creatorul este contactul asociat. Aderarea altui membru necesită dovada creatorului și semnătura membrului. Numele afișat nu este o identitate unică. Creatorul poate omite mesaje. Verificarea lanțului nu garantează consens, disponibilitate sau detectarea tuturor bifurcațiilor. Coada de dependențe și istoricul sunt limitate. Un partener poate epuiza cota sau abandona fragmente incomplete. Transferurile dezvăluie dimensiunea și digestul partenerului. SHA-256 validează reasamblarea în canalul asociat, fără a garanta siguranța conținutului.
+
+### Limitele verificării locale a fișierelor
+
+Fișierele pot conține date active și când numele sau antetul par valide. Inspecția ZIP nu dezarhivează și nu execută conținut. Examinează cel mult 2 048 de intrări, 2 MiB de director central și impune limite pentru dimensiunile declarate. Nu validează recursiv elemente imbricate. Verificarea PDF caută un set limitat de marcaje în primii 256 KiB. Lipsa unui avertisment nu demonstrează că fișierul este sigur. Blocarea exportului păstrează datele în stocarea privată existentă. Nu izolează parserele altor aplicații.
+
+Exportul XFTP recitește fișierul criptat în două treceri folosind același descriptor. Prima validează conținutul înainte de deschiderea fluxului public, iar a doua autentifică fiecare bloc în timpul scrierii. Operația presupune mai mult I/O. Un furnizor de documente poate crea un fișier gol la selecție sau păstra date parțiale la o eroare ulterioară. Marcajul de ștergere din seif permite reluarea la listarea autentificată. Nu garantează ștergerea fizică sau eliminarea copiilor externe.

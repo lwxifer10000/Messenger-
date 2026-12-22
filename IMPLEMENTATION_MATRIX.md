@@ -79,3 +79,8 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | 05, 10, 34 | Oferte BSP și recuperare texte eligibile | PARTIAL. Test local cu codec-uri oficiale, probe cu două telefoane prin Tor blocate de lipsa dispozitivelor |
 | 05, 20, 32, 34 | Briar 0.3, media, expirare și reluare | PARTIAL. Probe locale BDF/BSP și SOCKS simulat. Sunt necesare dispozitive Android și Tor real |
 | 05, 20, 32, 34 | Grupuri private Briar și fișiere reluabile | PARTIAL. Rol invitat, BDF/BSP local, grupuri text. Fragmentare Messenger negociată, 1 MiB, reluare simulată după repornire. Probe Android și Tor cu clientul oficial în așteptare. |
+| 02, 05, 20 | Confirmare XFTP după salvare și recuperare după eșecul cozii | PARTIAL. xftp_receipt_test și XftpFileTest. Necesită probă cu releu real și relansare Android. |
+| 05, 20 | Pauză și reluare bilaterală Messenger peste Bramble | SIMULATED. native_nostr_test păstrează pauza după reinițializare și verifică ACK întârziat. 1 MiB, fără suport în clientul oficial. |
+| 21, 27 | Threat Guard pentru exporturi | PARTIAL. file_guard_test și document_view_test. Metadate ZIP limitate, semnături simple, avertizare pentru conținut activ. Fără analiză completă a fluxurilor mari sau reputație externă. |
+| 28, 32 | Finalizarea unei ștergeri confirmate în seif | SIMULATED. private_vault_test injectează erori de ștergere a conținutului și a metadatelor. |
+| 36 | Metadate GitHub ARM64, URL, canal și SHA-256 | PARTIAL. check_update_assets pe ciorna și răspunsul public arhivate pentru 0.66.114. Actualizarea versiunii viitoare rămâne netestată. |

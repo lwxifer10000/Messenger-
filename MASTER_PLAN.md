@@ -179,3 +179,13 @@ Ramura ultra/onion-bridges. a2a701b adaugă IPtProxy și serviciul onion tempora
 - Mesagerie Briar 0.3 experimentală cu atașamente, JPEG redus, durate și solicitarea unei reconectări la schimbarea rețelei. Compatibilitatea completă cu aplicația oficială și Tor pe dispozitive rămân de evaluat.
 
 - Briar experimental. Invitații de la creator, aderare, text semnat, recuperarea dependențelor și extensie bilaterală pentru documente de 1 MiB. Rămân testele cu APK-ul oficial, grupurile create local și sincronizarea completă între membri. Vezi docs/ULTRA_PRIVATE_ROUTES.md.
+
+## Continuare locală după f15b126
+
+Baza publică verificată în pubspec este 0.66.114+6714. Ramura ultra/native-routes rămâne experimentală. Vezi [raportul pe etape](ULTRA_RELIABILITY.md).
+
+- 86d465f. Confirmări XFTP reluabile la încărcarea istoricului, verificarea fișierului înainte de deschiderea destinației.
+- ba61f89. Pauză persistentă per fișier Briar, acceptarea confirmărilor întârziate și progres pe baza fragmentelor confirmate.
+- cdc61ac și 831b478. Ștergere reluabilă în seif și verificări locale la export. Datele rămân private când exportul este blocat.
+- 1c46f1d. Controlul metadatelor de actualizare în ciornă și după publicare. Se folosește împreună cu verificarea semnăturii.
+- Următoarele probe de acceptare sunt recepția pe perechea afectată, compatibilitatea Briar prin Tor, restaurarea și instalarea peste versiunea anterioară pe Android. Celelalte cerințe din matrice își păstrează starea. Nu activa automat protocoale experimentale.

@@ -85,3 +85,9 @@ Mesajele temporare Briar se curăță local după recepție sau confirmare, incl
 
 ### Briar experimental
 Grupurile acceptate din panoul Briar au propria identitate Bramble și propriile semnături. Indicatorii Signal ai conversației Messenger nu se aplică acestui flux. Fișierele mari necesită extensia bilaterală Messenger și se exportă numai manual. Compatibilitatea între APK-uri pe Tor rămâne de verificat. Limitele și pașii de test sunt în docs/ULTRA_PRIVATE_ROUTES.md.
+
+### Exporturi private și actualizări
+
+Threat Guard verifică local documentele încărcate în memorie înainte de exportul explicit din chat, panoul Briar și Secure Vault. Dacă avertismentul apare în timpul unei sesiuni private, autorizația se controlează din nou după confirmare. Verificarea numelui pentru transferuri directe mari și XFTP are acoperire redusă. Nu trimite fișiere, hash-uri sau URL-uri unui serviciu de reputație.
+
+Pentru lansare rulează separat verificarea semnăturii din tool/verify_signed_update.py și validarea metadatelor din tool/check_update_assets.py. Acceptarea unei ciorne cu URL temporar nu validează linkul final sau instalarea. Folosește o copie descărcată independent pentru proba publică.
