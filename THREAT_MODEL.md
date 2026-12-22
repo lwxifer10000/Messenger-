@@ -56,3 +56,9 @@ Ascunderea unui fir existent este un control de acces la interfață, dependent 
 Alertele opționale țin controlerul SimpleX alternativ deschis în proces după blocarea interfeței. Canalul Android, activitatea de rețea și existența bazei pot dezvălui profilul. Blocarea nu garantează ștergerea fizică a memoriei. Nu activa alertele dacă acest risc este inacceptabil.
 
 Semnalizarea Messenger-AV1 circulă în istoricul SimpleX individual. Clienții incompatibili pot afișa textul tehnic. După acceptare, datele SDP pot include adrese de rețea. Conexiunea directă poate expune IP-ul interlocutorului și serviciului STUN. Nu se folosește pentru politica exclusiv TURN, Maximum Privacy sau radio exclusiv. Media folosește canalul WebRTC DTLS. Nu sunt aplicate sesiunile Signal ale contului principal.
+
+### Grupuri și monitorizare Decoy PIN
+
+Messenger-GroupAV1 folosește identitatea membrului din chatDir SimpleX și lista locală de membri eligibili. Ofertele și răspunsurile sunt adresate logic unei perechi, dar sunt citibile în istoricul grupului. Adresele ICE pot deveni vizibile inclusiv membrilor neparticipanți. Nu există izolare a semnalizării în cadrul grupului. Politicile care interzic legăturile directe blochează apelurile. Verificarea locală a componenței nu garantează revocare instantanee când dispozitivul este deconectat.
+
+Menținerea profilului în memorie continuă cât timp serviciul opțional funcționează, fără termen fix. Notificarea vizibilă și canalele Android pot divulga existența monitorizării. Serviciul nu păstrează PIN-ul pentru relansare și nu pornește microfonul sau camera.

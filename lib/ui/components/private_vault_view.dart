@@ -395,8 +395,19 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     networkBusy = true;
     try {
       final contacts = [...await current.contacts(), ...await current.groups()];
+      if (av.group && !contacts.any((c) => c.id == av.peer)) {
+        av.end(remote: true);
+      }
       for (final c in contacts) {
-        if (c.id <= 0 ||
+        if (av.group && av.peer == c.id) {
+          try {
+            av.checkRoom(await current.roster(c.id));
+          } catch (e) {
+            av.end(remote: true);
+            rethrow;
+          }
+        }
+        if (c.id == 0 ||
             c.latest == 0 ||
             _cursor[c.id] == c.latest ||
             !_mediaAllowed()) {
@@ -404,6 +415,19 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
         }
         final last = _cursor[c.id] ?? 0;
         if (last == 0 && c.unread == 0) {
+          _cursor[c.id] = c.latest;
+          continue;
+        }
+        if (c.id < 0) {
+          final signals = await current.signals(c.id);
+          final next = signals.where((m) => m.item.id > last).toList();
+          if (next.isNotEmpty) {
+            final roster = await current.roster(c.id);
+            for (final e in next) {
+              if (closed || !mounted) return;
+              await av.inputRoom(c.id, roster, e);
+            }
+          }
           _cursor[c.id] = c.latest;
           continue;
         }
@@ -444,9 +468,26 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
       return;
     }
     if (video == null) {
+      if (av.group) {
+        av.checkRoom(await account!.roster(av.peer));
+        if (!av.group) return;
+      }
       await av.accept();
     } else {
-      await av.dial(contact!.id, video);
+      final id = contact!.id;
+      if (id < 0) {
+        final members = await account!.roster(id);
+        if (!AlternateRooms.supported(members)) {
+          error = _l(
+            'Calls require 2–4 active group members.',
+            'Apelurile necesită 2–4 membri activi în grup.',
+          );
+          return;
+        }
+        await av.dialRoom(id, members, video);
+      } else {
+        await av.dial(id, video);
+      }
     }
   }
 
@@ -454,11 +495,17 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
     'Direct WebRTC can reveal your IP to the peer and STUN service. Compatible Messenger profiles only. Camera starts off.',
     'WebRTC direct poate dezvălui IP-ul interlocutorului și serviciului STUN. Doar profiluri Messenger compatibile. Camera pornește oprită.',
   );
+  String get roomDisclosure => _l(
+    '2–4 members. Call invitations and connection details, including IP addresses, are visible to the entire group. The call ends when the initiator leaves.',
+    '2–4 membri. Invitațiile și datele de conexiune, inclusiv adresele IP, sunt vizibile întregului grup. Apelul se termină când inițiatorul pleacă.',
+  );
   List<Widget> _callView() {
     final peer = people.where((c) => c.id == av.peer).firstOrNull;
     final frame = av.frame;
     return [
       RLabel(peer?.name ?? 'SimpleX'),
+      if (av.group) RHint(roomDisclosure),
+      if (av.group && av.stage == SecondaryStage.incoming) RHint(av.initiator),
       RHint(switch (av.stage) {
         SecondaryStage.incoming =>
           av.video
@@ -478,6 +525,10 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
       ],
       if (av.stage == SecondaryStage.live) ...[
         if (frame != null) _PrivateFrame(frame),
+        for (final member in av.participants.entries) ...[
+          RLabel(member.value),
+          if (av.images[member.key] case final image?) _PrivateFrame(image),
+        ],
         _button(
           av.muted
               ? _l('Unmute', 'Pornește microfonul')
@@ -545,8 +596,8 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
       if (peer == null) ...[
         RHint(
           _l(
-            'Optional generic Android alerts for up to 30 minutes after backgrounding. Keeps this account connected in memory. Closing manually stops alerts.',
-            'Alerte Android generice opționale până la 30 min în fundal. Contul rămâne conectat în memorie. Închiderea manuală oprește alertele.',
+            'Optional alerts keep this account in memory with a visible Android service until you close it or unlock the main profile. Android may suspend or stop it.',
+            'Alertele opționale mențin contul în memorie cu serviciu Android vizibil până la închidere sau deblocarea profilului principal. Android îl poate suspenda sau opri.',
           ),
         ),
         _button(
@@ -554,14 +605,39 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
               ? _l('Disable alerts', 'Oprește alertele')
               : _l('Enable alerts', 'Activează alertele'),
           () async {
-            if (!monitor && !await _alert('check')) {
+            if (!monitor && !await _alert('start')) {
               error = _l(
                 'Allow notifications in Android settings.',
                 'Permite notificările în setările Android.',
               );
               return;
             }
-            monitor = !monitor;
+            if (monitor || closed || !mounted) {
+              await _alert('clear');
+              monitor = false;
+              return;
+            }
+            var ready = false;
+            try {
+              for (var i = 0; i < 20 && mounted && !closed; i++) {
+                if (await _alert('running')) {
+                  ready = mounted && !closed;
+                  break;
+                }
+                await Future<void>.delayed(const Duration(milliseconds: 100));
+              }
+            } finally {
+              if (!ready) await _alert('clear');
+            }
+            if (!ready) {
+              error = _l(
+                'Android did not start background alerts.',
+                'Android nu a pornit alertele în fundal.',
+              );
+              return;
+            }
+            client.watchService(_alert);
+            monitor = true;
           },
         ),
         _button(_l('Create invitation', 'Creează invitație'), () async {
@@ -618,7 +694,8 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                   }),
           ),
       ] else ...[
-        if (peer.id > 0 && _mediaAllowed()) ...[
+        if (_mediaAllowed()) ...[
+          if (peer.id < 0) RHint(roomDisclosure),
           RHint(disclosure),
           Row(
             children: [
@@ -636,7 +713,7 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
               ),
             ],
           ),
-        ] else if (peer.id > 0)
+        ] else
           RHint(
             _l(
               'Direct calls unavailable under current settings.',

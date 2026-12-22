@@ -54,11 +54,27 @@ internal object Notifier {
             .setLargeIcon(large(ctx))
             .setColor(ACCENT)
 
+    fun inboxStatus(ctx: Context): Notification {
+        val channel = "messages_secondary_listener"
+        ctx.getSystemService(NotificationManager::class.java)!!.createNotificationChannel(
+            NotificationChannel(channel, ctx.getString(R.string.relay_text), NotificationManager.IMPORTANCE_LOW)
+                .apply { setShowBadge(false) })
+        return builder(ctx, channel)
+            .setContentTitle(ctx.getString(R.string.app_name))
+            .setContentText(ctx.getString(R.string.relay_text))
+            .setContentIntent(open(ctx)).setOngoing(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET).build()
+    }
+
     fun secondary(ctx: Context, action: String): Boolean {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         val channel = "messages_secondary"
         val id = 4182
-        if (action == "clear") { nm.cancel(id); return true }
+        if (action == "clear") {
+            ctx.stopService(Intent(ctx, SecondaryInboxService::class.java))
+            nm.cancel(id)
+            return true
+        }
         if (!allowed(ctx) || !NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return false
         nm.createNotificationChannel(NotificationChannel(channel,
             ctx.getString(R.string.channel_messages) + " II", NotificationManager.IMPORTANCE_DEFAULT).apply {
@@ -66,11 +82,16 @@ internal object Notifier {
             setShowBadge(false)
         })
         if (nm.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        if (action == "start") {
+            ContextCompat.startForegroundService(ctx, Intent(ctx, SecondaryInboxService::class.java))
+            return true
+        }
+        if (action == "running") return SecondaryInboxService.running
         if (action == "notify") nm.notify(id, builder(ctx,channel)
             .setContentTitle(ctx.getString(R.string.app_name))
             .setContentText(ctx.getString(R.string.new_message))
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setContentIntent(open(ctx)).setAutoCancel(true).setTimeoutAfter(1800000L).build())
+            .setContentIntent(open(ctx)).setAutoCancel(true).build())
         return true
     }
 

@@ -94,17 +94,24 @@ class AlternateChat {
       _use((c) => c.joinAlternateGroup(link));
   Future<String> invite() => _use((c) async => (await c.invite()).link);
   Future<int> join(String link) => _use((c) => c.join(link));
+  Future<RoomRoster> roster(int id) => _use((c) => c.roomRoster(id));
+  Future<List<RoomSignal>> signals(int id) => _use((c) => c.roomSignals(id));
   Future<List<SxText>> history(int id) => _use((c) => c.history(id));
   Future<int> send(int id, String body) => _use((c) => c.send(id, body));
   Timer? _background;
-  DateTime? _end;
-  final _elapsed = Stopwatch();
+  bool _stopping = false;
   bool _checking = false;
   final _seen = <int, int>{};
   Future<bool> Function(String)? _alert;
 
   // The PIN session is revoked before a background check can run. Only
   // counters are inspected. No notification contains a peer or a chat ID.
+  bool _watchService = false;
+  void watchService(Future<bool> Function(String) alert) {
+    _alert = alert;
+    _watchService = true;
+  }
+
   bool retain(List<SxContact> baseline, Future<bool> Function(String) alert) {
     if (!running || !valid || _active != this) return false;
     _alert = alert;
@@ -112,8 +119,7 @@ class AlternateChat {
       _seen[c.id] = c.latest;
     }
     _closed = true;
-    _elapsed.start();
-    _end = DateTime.now().add(const Duration(minutes: 30));
+
     _background = Timer.periodic(
       const Duration(seconds: 15),
       (_) => unawaited(checkAlerts()),
@@ -121,11 +127,7 @@ class AlternateChat {
     return true;
   }
 
-  bool get _eligible =>
-      _background != null &&
-      _elapsed.elapsed < const Duration(minutes: 30) &&
-      allowed() &&
-      DateTime.now().isBefore(_end!);
+  bool get _eligible => _background != null && !_stopping && allowed();
   Future<void> checkAlerts() async {
     if (_checking || _background == null) return;
     _checking = true;
@@ -133,6 +135,10 @@ class AlternateChat {
       await _queue(() async {
         if (_active != this) return;
         if (!_eligible) {
+          await _stopNow();
+          return;
+        }
+        if (_watchService && !await _serviceRunning()) {
           await _stopNow();
           return;
         }
@@ -162,6 +168,15 @@ class AlternateChat {
     }
   }
 
+  Future<bool> _serviceRunning() async {
+    try {
+      return await _alert!('running');
+    } catch (error) {
+      diagLog('secondary service unavailable ${error.runtimeType}');
+      return false;
+    }
+  }
+
   static Future<void> stopBackground() async {
     final current = _active;
     if (current?._background != null) await current!.close();
@@ -175,7 +190,7 @@ class AlternateChat {
       await _engine?.stop();
       _active = null;
     } finally {
-      _elapsed.stop();
+      _stopping = true;
       if (_alert != null) await _alert!('clear');
       _seen.clear();
     }
@@ -183,7 +198,7 @@ class AlternateChat {
 
   Future<void> close() {
     _closed = true;
-    _end = DateTime.fromMillisecondsSinceEpoch(0);
+    _stopping = true;
     return _queue(_stopNow);
   }
 }

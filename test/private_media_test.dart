@@ -63,7 +63,7 @@ class _Cam extends GroupCamera {
   }
 }
 
-class _Mailbox extends Mailbox {
+class ServiceMailbox extends Mailbox {
   int last = 1;
   @override
   Future<List<SxContact>> contacts() async => [
@@ -73,7 +73,126 @@ class _Mailbox extends Mailbox {
   Future<List<SxContact>> alternateGroups() async => [];
 }
 
+class _Mixer extends GroupPlayout {
+  final sources = <int>[];
+  @override
+  Future<void> play(int source, Uint8List packed) async {
+    sources.add(source);
+  }
+
+  @override
+  Future<void> close() async {}
+}
+
 void main() {
+  for (final video in [false, true]) {
+    test(
+      'three participants share independent channels, video=$video',
+      () async {
+        final users = ['a', 'b', 'c'];
+        final pending = <(String, String)>[];
+        final mics = [for (final _ in users) GroupTestAudio()];
+        final players = [for (final _ in users) _Mixer()];
+        final wires = [for (final _ in users) <_Wire>[]];
+        for (final (u, v) in [(0, 1), (0, 2), (1, 2)]) {
+          final x = _Wire(), y = _Wire();
+          x.other = y;
+          y.other = x;
+          wires[u].add(x);
+          wires[v].add(y);
+        }
+        final calls = [
+          for (var i = 0; i < 3; i++)
+            AlternateCall(
+              permitted: () => true,
+              signal: (id, msg) async {
+                expect(id, -4);
+                pending.add((users[i], msg));
+                return 1;
+              },
+              audio: () async => mics[i],
+              playout: () => players[i],
+              create: () => wires[i].removeAt(0),
+              camera: _Cam(),
+              changed: () {},
+            ),
+        ];
+        for (final c in calls) {
+          addTearDown(c.dispose);
+        }
+        RoomRoster roster(int i) =>
+            (self: users[i], names: {for (final u in users) u: u});
+        Future<void> drain() async {
+          while (pending.isNotEmpty) {
+            final (from, body) = pending.removeAt(0);
+            for (var i = 0; i < 3; i++) {
+              if (from == users[i]) continue;
+              await calls[i].inputRoom(-4, roster(i), (
+                member: from,
+                item: (
+                  mine: false,
+                  id: 1,
+                  status: '',
+                  time: DateTime.now(),
+                  body: body,
+                ),
+              ));
+            }
+          }
+          await Future<void>.delayed(Duration.zero);
+        }
+
+        await calls.first.dialRoom(-4, roster(0), video);
+        final invite = pending.first.$2;
+        await calls[1].inputRoom(-4, roster(1), (
+          member: 'other',
+          item: (
+            mine: false,
+            id: 1,
+            status: '',
+            time: DateTime.now(),
+            body: invite,
+          ),
+        ));
+        expect(calls[1].active, false);
+        await drain();
+        expect(calls.last.stage, SecondaryStage.incoming);
+        await calls[1].accept();
+        await drain();
+        expect(calls.first.participants.values, ['b']);
+        expect(calls.last.participants, isEmpty);
+        await calls.last.accept();
+        await drain();
+        for (final call in calls) {
+          expect(call.stage, SecondaryStage.live);
+          expect(call.participants, hasLength(2));
+        }
+        for (final mic in mics) {
+          mic.say(4);
+        }
+        for (var i = 0; i < 3; i++) {
+          expect(players[i].sources, unorderedEquals([0, 1, 2]..remove(i)));
+        }
+        calls.last.mute();
+        mics.last.say(3);
+        expect(players.first.sources, hasLength(2));
+        if (video) {
+          await calls.first.toggleCamera();
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          for (final c in calls.skip(1)) {
+            expect(c.images.keys, ['a']);
+          }
+          await calls.first.toggleCamera();
+          expect(calls.last.images, isEmpty);
+        }
+        calls.last.end();
+        await drain();
+        expect(calls.first.participants.values, ['b']);
+        calls.first.checkRoom((self: 'a', names: {'a': 'a', 'b': 'b'}));
+        expect(calls.first.active, false);
+      },
+    );
+  }
   test(
     'AV requires acceptance, handles two directions, mute, camera off and hangup',
     () async {
@@ -169,7 +288,7 @@ void main() {
       main.lock();
       final guest = (await vault.enter('82736182'))!;
       var online = true;
-      final engine = _Mailbox();
+      final engine = ServiceMailbox();
       final chat = AlternateChat(
         guest,
         () => online,

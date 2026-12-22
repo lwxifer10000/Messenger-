@@ -11,9 +11,11 @@ import 'call_video.dart' show isVideoImage;
 import 'diagnostic_log.dart';
 import 'group_media.dart';
 
+part 'alternate_room.dart';
+
 enum SecondaryStage { idle, outgoing, incoming, connecting, live }
 
-/// Signalling travels inside the alternate SimpleX direct conversation.
+/// Signalling travels inside the alternate SimpleX contact or group chat.
 /// Both parties must accept before either endpoint publishes ICE candidates.
 /// Media stays on the DTLS-protected WebRTC data channel.
 class AlternateCall {
@@ -23,6 +25,7 @@ class AlternateCall {
     required this.audio,
     required this.changed,
     this.create = AndroidRtcLink.group,
+    this.playout = GroupPlayout.new,
     GroupCamera? camera,
   }) : camera = camera ?? GroupCamera();
   final bool Function() permitted;
@@ -30,6 +33,16 @@ class AlternateCall {
   final Future<CallAudio> Function() audio;
   final RtcLink Function() create;
   final GroupCamera camera;
+  final GroupPlayout Function() playout;
+  _Room? _room;
+  Map<String, String> get participants => {
+    if (_room case final r?)
+      for (final id in r.up) id: r.roster.names[id]!,
+  };
+  Map<String, Uint8List> get images => _room?.images ?? {};
+  String get initiator => _room?.roster.names[_room?.host] ?? '';
+  bool get group => _room != null;
+  bool _opening = false;
   final void Function() changed;
   static const prefix = 'Messenger-AV1:';
   SecondaryStage stage = SecondaryStage.idle;
@@ -53,7 +66,7 @@ class AlternateCall {
   bool _current(String token) =>
       !_closed && active && token == _id && permitted();
   void _begin(int contact, String token, bool withVideo, bool caller) {
-    if (contact <= 0 || active || _closed || !permitted()) {
+    if (contact == 0 || active || _closed || !permitted()) {
       throw StateError('unavailable');
     }
     peer = contact;
@@ -73,6 +86,10 @@ class AlternateCall {
   Future<void> _send(String kind, [String? sdp]) async {
     final token = _id;
     if (!_current(token)) return;
+    if (_room case final room?) {
+      await room.post(kind == 'accept' ? 'join' : kind);
+      return;
+    }
     try {
       if (sdp != null && !validRtcSdp(sdp)) throw const FormatException();
       await signal(
@@ -96,6 +113,7 @@ class AlternateCall {
   }
 
   Future<void> dial(int contact, bool withVideo) async {
+    if (contact <= 0) throw StateError('group requires roster');
     _begin(contact, hex(random(16)), withVideo, true);
     await _send('ring');
   }
@@ -104,7 +122,9 @@ class AlternateCall {
     if (stage != SecondaryStage.incoming || !permitted()) return;
     stage = SecondaryStage.connecting;
     changed();
+    final room = _room;
     await _send('accept');
+    if (room != null && identical(room, _room)) await room.connect();
   }
 
   Future<void> input(int from, SxText item) async {
@@ -208,6 +228,8 @@ class AlternateCall {
   }
 
   Future<void> _openMic(String token) async {
+    if (_opening || _mic != null) return;
+    _opening = true;
     try {
       final source = await audio();
       if (!_current(token) || _mic != null) {
@@ -234,16 +256,23 @@ class AlternateCall {
       changed();
     } catch (e) {
       if (token == _id) _fail(e);
+    } finally {
+      if (token == _id) _opening = false;
     }
   }
 
   void _media(int type, Uint8List data) {
     final token = _id;
     final link = _link;
-    if (link == null || !_current(token)) return;
+    if (!_current(token)) return;
     final bytes = Uint8List(data.length + 1)
       ..[0] = type
       ..setRange(1, data.length + 1, data);
+    if (_room case final room?) {
+      room.broadcast(bytes);
+      return;
+    }
+    if (link == null) return;
     unawaited(
       link.send(bytes).catchError((Object error) {
         if (token == _id) _fail(error);
@@ -318,6 +347,9 @@ class AlternateCall {
     if (!remote && permitted()) unawaited(_send('end'));
     if (_id != token) return;
     _id = '';
+    _opening = false;
+    _room?.close();
+    _room = null;
     stage = SecondaryStage.idle;
     _timeout?.cancel();
     _capture?.cancel();

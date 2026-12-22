@@ -13,6 +13,9 @@ typedef SxContact = ({
   String name,
   int unread,
 });
+typedef RoomRoster = ({String self, Map<String, String> names});
+typedef RoomSignal = ({String member, SxText item});
+const roomPrefix = 'Messenger-GroupAV1:';
 typedef SxText = ({
   int id,
   bool mine,
@@ -347,6 +350,56 @@ class SimplexChat {
   }
 
   static String _destination(int id) => id < 0 ? '#${-id}' : '@$id';
+  Future<RoomRoster> roomRoster(int id) async {
+    if (id >= 0) throw ArgumentError();
+    final group = (await _ask('/_members #${-id}', {'groupMembers'}))['group'];
+    final own = group['groupInfo']['membership'];
+    final names = <String, String>{};
+    for (final m in [own, ...group['members']]) {
+      if (!{'connected', 'creator', 'complete'}.contains(m['memberStatus'])) {
+        continue;
+      }
+      if (m['memberRole'] == 'observer') continue;
+      names[m['memberId'] as String] = m['localDisplayName'] as String;
+    }
+    final self = own['memberId'] as String;
+    if (!names.containsKey(self)) throw const SxException('inactiveMember');
+    return (self: self, names: names);
+  }
+
+  Future<List<RoomSignal>> roomSignals(int id) async {
+    if (id >= 0) throw ArgumentError();
+    final r = await _ask('/_get chat #${-id} count=100', {'apiChat'});
+    final signals = <RoomSignal>[];
+    for (final row in r['chat']['chatItems']) {
+      final sender = row['chatDir']?['groupMember']?['memberId'];
+      final meta = row['meta'], content = row['content'];
+      if (sender is! String ||
+          meta['itemDeleted'] != null ||
+          content['type'] != 'rcvMsgContent') {
+        continue;
+      }
+      final msg = content['msgContent'];
+      final body = msg['text'];
+      if (msg['type'] != 'text' ||
+          body is! String ||
+          !body.startsWith(roomPrefix)) {
+        continue;
+      }
+      signals.add((
+        member: sender,
+        item: (
+          id: meta['itemId'] as int,
+          mine: false,
+          body: body,
+          status: '',
+          time: DateTime.parse(meta['itemTs']).toLocal(),
+        ),
+      ));
+    }
+    return signals;
+  }
+
   Future<List<SxText>> history(int id, {int? after}) async {
     final page = after == null ? '' : 'after=$after ';
     final r = await _ask('/_get chat ${_destination(id)} ${page}count=100', {
@@ -362,6 +415,11 @@ class SimplexChat {
         continue;
       }
       final text = content['msgContent'];
+      if (id < 0 &&
+          text['type'] == 'text' &&
+          (text['text'] as String).startsWith(roomPrefix)) {
+        continue;
+      }
       texts.add((
         id: meta['itemId'] as int,
         mine: content['type'] == 'sndMsgContent',

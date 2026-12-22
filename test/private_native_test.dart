@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:ripplo/core/alternate_call.dart';
 import 'package:ripplo/simplex/chat.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/simplex/native.dart';
@@ -97,6 +98,94 @@ void main() {
           localGroup,
         )).any((m) => !m.mine && m.body.endsWith('group B')),
       );
+      final ra = await a.roster(localGroup);
+      final rb = await b.roomRoster(otherGroup);
+      expect(ra.names.keys, unorderedEquals(rb.names.keys));
+      expect(ra.names, hasLength(2));
+      expect(ra.self, isNot(rb.self));
+      await b.send(otherGroup, '${roomPrefix}test');
+      await until(() async => (await a.signals(localGroup)).isNotEmpty);
+      expect((await a.signals(localGroup)).single.member, rb.self);
+      final c = await engine('third', hex(random(32)));
+      addTearDown(c.stop);
+      await c.prepare();
+      await c.create('Carol');
+      await c.start();
+      await c.joinAlternateGroup(invitation);
+      await until(() async => (await c.alternateGroups()).isNotEmpty);
+      final third = (await c.alternateGroups()).single.id;
+      await until(
+        () async =>
+            (await a.roster(localGroup)).names.length == 3 &&
+            (await b.roomRoster(otherGroup)).names.length == 3 &&
+            (await c.roomRoster(third)).names.length == 3,
+      );
+      final roster = await c.roomRoster(third);
+      expect(
+        roster.names.keys,
+        unorderedEquals((await a.roster(localGroup)).names.keys),
+      );
+      AlternateCall endpoint(Future<int> Function(int, String) send) {
+        final endpoint = AlternateCall(
+          permitted: () => true,
+          signal: send,
+          audio: () async => fail('no microphone before acceptance'),
+          changed: () {},
+        );
+        addTearDown(endpoint.dispose);
+        return endpoint;
+      }
+
+      final initiator = endpoint(c.send);
+      final alice = endpoint(a.send);
+      final bob = endpoint(b.send);
+      await initiator.dialRoom(third, roster, true);
+      await until(
+        () async =>
+            (await a.signals(localGroup)).any((e) => e.member == roster.self) &&
+            (await b.roomSignals(
+              otherGroup,
+            )).any((e) => e.member == roster.self),
+      );
+      await alice.inputRoom(
+        localGroup,
+        await a.roster(localGroup),
+        (await a.signals(localGroup)).lastWhere((e) => e.member == roster.self),
+      );
+      await bob.inputRoom(
+        otherGroup,
+        await b.roomRoster(otherGroup),
+        (await b.roomSignals(
+          otherGroup,
+        )).lastWhere((e) => e.member == roster.self),
+      );
+      for (final receiver in [alice, bob]) {
+        expect(receiver.stage, SecondaryStage.incoming);
+        expect(receiver.video, true);
+      }
+      initiator.end();
+      await until(
+        () async =>
+            (await a.signals(
+                  localGroup,
+                )).where((e) => e.member == roster.self).length ==
+                2 &&
+            (await b.roomSignals(
+                  otherGroup,
+                )).where((e) => e.member == roster.self).length ==
+                2,
+      );
+      await alice.inputRoom(
+        localGroup,
+        await a.roster(localGroup),
+        (await a.signals(localGroup)).last,
+      );
+      await bob.inputRoom(
+        otherGroup,
+        await b.roomRoster(otherGroup),
+        (await b.roomSignals(otherGroup)).last,
+      );
+      expect(alice.active || bob.active, false);
       final alerts = <String>[];
       expect(
         a.retain([...await a.contacts(), ...await a.groups()], (action) async {

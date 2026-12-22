@@ -190,6 +190,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        application.stopService(Intent(application, io.github.nahida4479.ripplo.platform.SecondaryInboxService::class.java))
         channel?.setMethodCallHandler(null)
         channel = null
         savedVideo = null
