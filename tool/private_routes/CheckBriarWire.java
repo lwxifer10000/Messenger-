@@ -19,7 +19,24 @@ public class CheckBriarWire {
         new BdfWriterImpl(out).writeList(body);
         return out.toByteArray();
     }
+    public static byte[] photoPart(byte[] bytes) throws Exception {
+        var out = new ByteArrayOutputStream();
+        new BdfWriterImpl(out).writeList(BdfList.of(1, "image/jpeg"));
+        out.write(bytes);
+        return out.toByteArray();
+    }
+    public static byte[] photoHeader(byte[] id) throws Exception {
+        var out = new ByteArrayOutputStream();
+        var refs = BdfList.of(BdfList.of(id, "image/jpeg"));
+        new BdfWriterImpl(out).writeList(BdfList.of(0, "photo", refs, 3600000L));
+        return out.toByteArray();
+    }
     public static void main(String[] args) throws Exception {
+        for (long timer : new long[]{60000L, 3600000L, 86400000L, 31536000000L}) {
+            byte[] body = BrambleBdf.INSTANCE.encode(0, "message", List.of(), timer);
+            var reader = new BdfReaderImpl(new ByteArrayInputStream(body),8,65535,true);
+            if (reader.readList().getLong(3) != timer || !reader.eof()) throw new IOException("timer");
+        }
         var random = new SecureRandom();
         var local = new X25519PrivateKeyParameters(random);
         var other = new X25519PrivateKeyParameters(random);

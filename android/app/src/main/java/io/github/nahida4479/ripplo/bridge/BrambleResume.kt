@@ -25,7 +25,7 @@ internal class BrambleResume(
 ) {
     class State(val author: String, val versions: GroupId, val messages: GroupId,
         val onion: String, val seed: ByteArray, var period: Long,
-        var outgoing: Long, var incoming: Long, val keys: Array<ByteArray>, var ready: Boolean)
+        var outgoing: Long, var incoming: Long, val keys: Array<ByteArray>, var ready: Boolean, var minor: Int=0)
     private var state: State? = null
     private var last: ByteArray? = null
     private var pendingNumber = -1L
@@ -62,6 +62,7 @@ internal class BrambleResume(
             out.writeLong(s.incoming)
             s.keys.forEach { out.write(it) }
             out.writeBoolean(s.ready)
+            out.writeByte(s.minor)
         }
         val data = bytes.toByteArray()
         store(data)
@@ -73,6 +74,7 @@ internal class BrambleResume(
         require(input.readInt()==1)
         State(input.readUTF(),GroupId(bytes()),GroupId(bytes()),input.readUTF(),bytes(),
             input.readLong(),input.readLong(),input.readLong(),Array(4){bytes()},input.readBoolean()).also {
+            if(input.available()==1) it.minor=input.readUnsignedByte().also { n -> require(n in 0..3) }
             check(input.available()==0 && it.incoming>=0 && it.outgoing>=0)
         }
     }
@@ -95,9 +97,9 @@ internal class BrambleResume(
         }
     }
 
-    fun negotiated(ready: Boolean) {
+    fun negotiated(ready: Boolean, minor: Int) {
         val s = state ?: return
-        if (s.ready != ready) { s.ready = ready; commit(s) }
+        if (s.ready != ready || s.minor!=minor) { s.ready = ready; s.minor=minor; commit(s) }
     }
 
     fun open(socket: Socket, now: Long, incomingConnection: Boolean): BrambleChat {
@@ -135,7 +137,7 @@ internal class BrambleResume(
         pendingNumber = number
         val reader = StreamReaderImpl(StreamDecrypterImpl(socket.getInputStream(),
             XSalsa20Poly1305AuthenticatedCipher(),number,SecretKey(s.keys[3].clone())))
-        return BrambleChat(reader,writer ?: start(),s.author,s.versions,s.messages,s.ready)
+        return BrambleChat(reader,writer ?: start(),s.author,s.versions,s.messages,s.ready).also { it.minor=s.minor }
     }
 
     fun connect(tor: BrambleTor, live: BrambleLive) {

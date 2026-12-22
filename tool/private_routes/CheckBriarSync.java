@@ -29,6 +29,11 @@ public final class CheckBriarSync {
         var group = new GroupId(ids.get(1).getBytes());
         sender.writeMessage(factory.createMessage(group, 123, CheckBriarWire.modern("expire", true)));
         sender.writeMessage(factory.createMessage(group, 124, CheckBriarWire.modern("salut", false)));
+        byte[] binary = new byte[32668];
+        new Random(715).nextBytes(binary);
+        var part = factory.createMessage(group, 125, CheckBriarWire.photoPart(binary));
+        sender.writeMessage(factory.createMessage(group, 125, CheckBriarWire.photoHeader(part.getId().getBytes())));
+        sender.writeMessage(part);
         sender.flush();
         var chat = new BrambleChat(new ByteArrayInputStream(input.toByteArray()),
             output, "fixture", new GroupId(new byte[32]), new GroupId(ids.get(1).getBytes()), true);
@@ -37,10 +42,18 @@ public final class CheckBriarSync {
         chat.next((id, text) -> { throw new AssertionError("Unexpected text"); });
         var texts = new ArrayList<String>();
         for (int i=0; i<2; i++) chat.next((id, text) -> {
-            texts.add(text);
+            texts.add(text.getText() + "/" + text.getTimer());
             return kotlin.Unit.INSTANCE;
         });
-        if (!chat.getUnsupported() || !texts.equals(List.of("salut"))) throw new AssertionError("mixed history");
+        if (chat.getUnsupported() || !texts.equals(List.of("expire/60000", "salut/0"))) throw new AssertionError("mixed history");
+        chat.next((id, body) -> { throw new AssertionError("Premature delivery"); });
+        if (!chat.next((id, body) -> {
+            var received = body.getParts().get(part.getId());
+            if (body.getTimer()!=3600000L || !body.getText().equals("photo") ||
+                received==null || !Arrays.equals(received.getData(), binary)) throw new AssertionError("photo");
+            texts.add(body.getText());
+            return kotlin.Unit.INSTANCE;
+        }) || texts.size()!=3) throw new AssertionError("Incomplete photo");
         var receiver = new SyncRecordReaderImpl(factory,
             new RecordReaderImpl(new ByteArrayInputStream(output.toByteArray())));
         if (!receiver.hasVersions()) throw new AssertionError("versions");
@@ -52,6 +65,6 @@ public final class CheckBriarSync {
         if (!receiver.hasRequest() || !List.copyOf(receiver.readRequest().getMessageIds()).equals(ids.subList(1,ids.size())))
             throw new AssertionError("request");
         if (!receiver.eof()) throw new AssertionError("extra records");
-        System.out.println("PASS upstream BSP offer, one ACK, " + (ids.size()-1) + " requested");
+        System.out.println("PASS upstream BSP offer, one ACK, " + (ids.size()-1) + " requested, timed media joined");
     }
 }

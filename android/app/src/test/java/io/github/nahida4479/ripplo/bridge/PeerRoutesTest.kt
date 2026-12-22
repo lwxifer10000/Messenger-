@@ -374,6 +374,15 @@ class PeerRoutesTest {
                     assertEquals("",x.poll(right)["mid"])
                     assertEquals("",y.poll(left)["mid"])
                 }
+                val binary = ByteArray(32668){ it.toByte() }
+                val rich = x.submitRich("photo",System.currentTimeMillis(),60000L,"image/jpeg",binary)
+                until { y.poll("")["mid"]==rich }
+                val event = y.poll("")
+                assertEquals(60000L,event["timer"])
+                assertArrayEquals(binary,((event["parts"] as List<*>).single() as Map<*,*>)["data"] as ByteArray)
+                assertFalse(rich in (x.poll("")["acks"] as List<*>))
+                y.poll(rich)
+                until { rich in (x.poll("")["acks"] as List<*>) }
                 val burst = (1..40).map { x.submit("burst $it") }
                 for (id in burst) {
                     until { y.poll("")["mid"]==id }
@@ -387,6 +396,72 @@ class PeerRoutesTest {
                 x.close()
                 y.close()
                 assertThrows(IllegalArgumentException::class.java) { first(pins[1]).restore() }
+                // Recreate both roles from persisted state. Only the Tor
+                // controller and its SOCKS endpoint are local test doubles.
+                repeat(2) {
+                    val left = first(pins[0])
+                    val right = second(pins[1])
+                    val host = left.restore().onion.ifEmpty { right.restore().onion }
+                    val tx = BrambleLive("one",x.key,left)
+                    val rx = BrambleLive("two",y.key,right)
+                    val proxy = Executors.newFixedThreadPool(2)
+                    val endpoint = java.util.concurrent.CompletableFuture<Int>()
+                    val removed = java.util.concurrent.CountDownLatch(1)
+                    val loop = InetAddress.getByName("127.0.0.1")
+                    java.net.ServerSocket(0,1,loop).use { socks ->
+                        socks.soTimeout=5000
+                        val tor=object:BrambleTor {
+                            override fun publishBriar(port:Int):String=error("Unexpected transport")
+                            override fun briarSocks()=socks.localPort
+                            override fun publishPending(port:Int,blob:ByteArray):String {
+                                check(blob.size==64)
+                                endpoint.complete(port)
+                                return host
+                            }
+                            override fun removeBriar(host:String) { removed.countDown() }
+                        }
+                        val handler=proxy.submit<Boolean>{
+                            socks.accept().use { socket ->
+                                socket.soTimeout=5000
+                                val input=java.io.DataInputStream(socket.getInputStream())
+                                val output=socket.getOutputStream()
+                                fun bytes(n:Int)=ByteArray(n).also(input::readFully)
+                                check(bytes(3).contentEquals(byteArrayOf(5,1,2)))
+                                output.write(byteArrayOf(5,2))
+                                check(input.readUnsignedShort()==0x0110)
+                                bytes(16)
+                                check(input.readUnsignedShort()==0x0141)
+                                output.write(byteArrayOf(1,0))
+                                check(input.readInt()==0x05010003)
+                                check(String(bytes(input.readUnsignedByte()))==host+".onion")
+                                check(input.readUnsignedShort()==80)
+                                java.net.Socket(loop,endpoint.get(4,TimeUnit.SECONDS)).use { target ->
+                                    output.write(byteArrayOf(5,0,0,1,127,0,0,1,0,80))
+                                    proxy.submit { target.getInputStream().copyTo(output) }
+                                    input.copyTo(target.getOutputStream())
+                                }
+                            }
+                            true
+                        }
+                        val jobs=listOf(handler,pool.submit<Boolean>{left.connect(tor,tx);true},
+                            pool.submit<Boolean>{right.connect(tor,rx);true})
+                        try {
+                            until {
+                                jobs.filter { it.isDone }.forEach { it.get() }
+                                tx.poll("")["ready"]==true && rx.poll("")["ready"]==true
+                            }
+                            val key=tx.submitRich("recover",stamp+it,60000,"image/jpeg",binary)
+                            until {rx.poll("")["mid"]==key}
+                            rx.poll(key)
+                            until {key in (tx.poll("")["acks"] as List<*>)}
+                        } finally {
+                            tx.close()
+                            rx.close()
+                            proxy.shutdownNow()
+                        }
+                        assertTrue(removed.await(4,TimeUnit.SECONDS))
+                    }
+                }
                 repeat(3) { round ->
                     val left = first(pins[0])
                     val right = second(pins[1])
@@ -428,6 +503,30 @@ class PeerRoutesTest {
                 }
             }
         } finally { x.close(); y.close(); pool.shutdownNow() }
+    }
+
+    @Test fun canonicalBriarTimerWidths() {
+        for ((value,width) in listOf(60000L to 4,3600000L to 4,86400000L to 4,31536000000L to 8)) {
+            val encoded = BrambleBdf.encode(value)
+            assertEquals(32+width,encoded[1].toInt())
+            assertEquals(value,BrambleBdf.decode(encoded).single())
+        }
+    }
+
+    @Test fun mediaHeaderFirstAndBounds() {
+        val group=org.briarproject.bramble.api.sync.GroupId(ByteArray(32))
+        val f=org.briarproject.bramble.sync.MessageFactoryImpl()
+        val media=BrambleMedia()
+        val file=f.createMessage(group,1,BrambleMedia.descriptor("image/png")+byteArrayOf(1,2))
+        fun header(type:String,timer:Long)=f.createMessage(group,2,
+            BrambleBdf.encode(0,Unit,listOf(listOf(file.id.bytes,type)),timer))
+        val good=header("image/png",60000L)
+        assertTrue(media.receive(good).isEmpty())
+        assertEquals(60000L,media.receive(file).getValue(good.id).timer)
+        assertThrows(IllegalArgumentException::class.java){media.receive(header("image/png",59999L))}
+        assertThrows(IllegalArgumentException::class.java){media.receive(header("image/png",31536000001L))}
+        assertTrue(media.receive(file).isEmpty())
+        assertThrows(IllegalArgumentException::class.java){media.receive(header("image/jpeg",60000L))}
     }
 
     @Test fun authorSignatureCannotCrossSessionsOrRoles() {

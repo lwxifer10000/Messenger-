@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart' show compute, Uint8List;
+import 'package:image_picker/image_picker.dart';
+import '../../util/briar_photo.dart';
+import 'chat_document.dart';
 import 'dart:async';
 import '../../routing/private_routes.dart' show BriarWindow;
 import 'package:material_ui/material_ui.dart';
@@ -404,6 +409,59 @@ class _BriarCheckState extends State<_BriarCheck> {
   List<Map> rows = [];
   String? issue;
   int page = 0;
+  int ttl = 0;
+  Uint8List? attachment;
+  String mime = 'application/octet-stream';
+  String? mediaError;
+  Future<void> pickBriar(bool photo) async {
+    if (sending) return;
+    final session = live;
+    setState(() {
+      sending = true;
+      mediaError = null;
+    });
+    try {
+      Uint8List data;
+      if (photo) {
+        final file = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          requestFullMetadata: false,
+        );
+        if (file == null) return;
+        if (await file.length() > 10485760) throw const FormatException();
+        data = await compute(briarPhoto, await file.readAsBytes());
+      } else {
+        final file = await ChatDocuments.pick();
+        if (file == null) return;
+        data = file.bytes;
+      }
+      if (data.isEmpty || data.length > briarPartLimit) {
+        throw const FormatException();
+      }
+      if (mounted && session == live && session?.closed == false) {
+        setState(() {
+          attachment = data;
+          mime = photo ? 'image/jpeg' : 'application/octet-stream';
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => mediaError = photo ? 'photo' : 'size');
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> savePart(Map part) async {
+    try {
+      await ChatDocuments.saveBytes(
+        'Briar.bin',
+        base64Decode(part['data'] as String),
+      );
+    } catch (_) {
+      if (mounted) setState(() => mediaError = 'save');
+    }
+  }
+
   bool reviewHistory = false;
   Timer? refresh;
   Object? snapshot;
@@ -417,6 +475,8 @@ class _BriarCheckState extends State<_BriarCheck> {
       if (session.closed) {
         setState(() {
           live = null;
+          attachment = null;
+          ttl = 0;
           rows = [];
           fingerprint = '';
         });
@@ -426,6 +486,8 @@ class _BriarCheckState extends State<_BriarCheck> {
       final state = (
         session,
         session.revision,
+        session.minor,
+        session.entries.where(session.expired).length,
         session.offersLeft,
         session.unsupported,
         session.ready,
@@ -438,7 +500,8 @@ class _BriarCheckState extends State<_BriarCheck> {
       setState(() {
         if (!session.ready) reviewHistory = false;
         fingerprint = session.author;
-        rows = List.of(session.entries);
+        rows = session.entries.where((r) => !session.expired(r)).toList();
+        if (page * 10 >= rows.length) page = 0;
         if (session.issue != null) {
           issue = session.issue;
         } else if (session.ready) {
@@ -503,9 +566,17 @@ class _BriarCheckState extends State<_BriarCheck> {
     if (current == null || sending) return;
     setState(() => sending = true);
     try {
-      if (await current.send(draft.text) && mounted) {
+      if (await current.send(
+            draft.text,
+            timer: ttl,
+            bytes: attachment,
+            type: mime,
+          ) &&
+          mounted) {
         draft.clear();
         setState(() {
+          attachment = null;
+          mediaError = null;
           rows = List.of(current.entries);
           page = 0;
         });
@@ -663,7 +734,17 @@ class _BriarCheckState extends State<_BriarCheck> {
               onTap: () => setState(() => page++),
             ),
           for (final row
-              in rows.reversed.skip(page * 10).take(10).toList().reversed)
+              in rows.reversed.skip(page * 10).take(10).toList().reversed) ...[
+            if (row['timer'] is int)
+              RHint(
+                row['expires'] is int
+                    ? (ro
+                          ? 'Expiră la ${DateTime.fromMillisecondsSinceEpoch(row['expires'] as int)}'
+                          : 'Expires at ${DateTime.fromMillisecondsSinceEpoch(row['expires'] as int)}')
+                    : (ro
+                          ? 'Temporar · după confirmare'
+                          : 'Temporary · after acknowledgement'),
+              ),
             RHint(
               "${row['out'] == true ? (ro ? 'Eu' : 'Me') : 'Briar'} · ${row['text']}${row['pending'] == true
                   ? (ro ? ' · În așteptare' : ' · Queued')
@@ -671,6 +752,22 @@ class _BriarCheckState extends State<_BriarCheck> {
                   ? ' · BSP ACK'
                   : ''}",
             ),
+            for (final part in (row['parts'] as List? ?? []).cast<Map>()) ...[
+              if (const {'image/png', 'image/jpeg'}.contains(part['type']))
+                _BriarPhoto(part['data'] as String)
+              else
+                RHint(
+                  '${part['type']} · ${base64Decode(part['data'] as String).length} B',
+                ),
+              if (row['timer'] == null)
+                RBtn(
+                  sm: true,
+                  kind: RBtnKind.ghost,
+                  text: ro ? 'Salvează fișierul binar' : 'Save binary file',
+                  onTap: () => savePart(part),
+                ),
+            ],
+          ],
           if (page > 0)
             RBtn(
               sm: true,
@@ -687,7 +784,71 @@ class _BriarCheckState extends State<_BriarCheck> {
                         ? 'Offline · sincronizare automată la reconectare'
                         : 'Offline · automatic sync on reconnect'),
             ),
+          if (mediaError != null)
+            RHint(
+              mediaError == 'size'
+                  ? (ro
+                        ? 'Fișierul trebuie să aibă între 1 și 32.668 octeți.'
+                        : 'Choose a file of 1 to 32,668 bytes.')
+                  : mediaError == 'photo'
+                  ? (ro
+                        ? 'Alege o fotografie JPEG sau PNG de maximum 10 MiB.'
+                        : 'Choose a JPEG or PNG up to 10 MiB.')
+                  : (ro ? 'Salvarea a eșuat.' : 'Could not save.'),
+            ),
           if ((live!.ready || live!.automatic) && rows.length < 256) ...[
+            if (live!.minor >= 1)
+              Wrap(
+                spacing: 6,
+                children: [
+                  RBtn(
+                    sm: true,
+                    kind: RBtnKind.ghost,
+                    text: ro ? 'Foto redusă' : 'Reduced photo',
+                    onTap: sending ? null : () => pickBriar(true),
+                  ),
+                  RBtn(
+                    sm: true,
+                    kind: RBtnKind.ghost,
+                    text: ro ? 'Fișier mic' : 'Small file',
+                    onTap: sending ? null : () => pickBriar(false),
+                  ),
+                ],
+              ),
+            if (attachment != null) ...[
+              if (mime == 'image/jpeg') _BriarPhoto(base64Encode(attachment!)),
+              RBtn(
+                sm: true,
+                kind: RBtnKind.ghost,
+                text: '${attachment!.length} B · ${ro ? "Elimină" : "Remove"}',
+                onTap: sending ? null : () => setState(() => attachment = null),
+              ),
+            ],
+            if (live!.minor >= 3 || ttl > 0) ...[
+              RHint(
+                ro
+                    ? 'Expirare locală după primire sau confirmare. Copiile externe pot rămâne.'
+                    : 'Local expiry after receipt or acknowledgement. External copies may remain.',
+              ),
+              Wrap(
+                spacing: 4,
+                children: [
+                  for (final n in [0, 60000, 3600000, 86400000])
+                    RBtn(
+                      sm: true,
+                      kind: n == ttl ? RBtnKind.primary : RBtnKind.ghost,
+                      text: n == 0
+                          ? (ro ? 'Fără' : 'Off')
+                          : n == 60000
+                          ? '1 min'
+                          : n == 3600000
+                          ? '1 h'
+                          : '24 h',
+                      onTap: sending ? null : () => setState(() => ttl = n),
+                    ),
+                ],
+              ),
+            ],
             RField(
               controller: draft,
               enabled: !sending,
@@ -713,8 +874,8 @@ class _BriarCheckState extends State<_BriarCheck> {
           if (live!.unsupported)
             RHint(
               ro
-                  ? 'Unele mesaje Briar nu au fost importate. Sunt acceptate doar texte fără atașamente sau expirare.'
-                  : 'Some Briar messages were skipped. Only plain text without attachments or expiry is supported.',
+                  ? 'Unele mesaje Briar nu au fost importate. Verifică formatul și limitele atașamentelor.'
+                  : 'Some Briar messages were skipped. Check attachment formats and limits.',
             ),
           if (live!.ready && live!.shareable > 0) ...[
             if (live!.offersLeft > 0)
@@ -793,4 +954,57 @@ class _BriarCheckState extends State<_BriarCheck> {
       ],
     );
   }
+}
+
+class _BriarPhoto extends StatefulWidget {
+  const _BriarPhoto(this.encoded);
+  final String encoded;
+  @override
+  State<_BriarPhoto> createState() => _BriarPhotoState();
+}
+
+class _BriarPhotoState extends State<_BriarPhoto> {
+  MemoryImage? photo;
+  void load() {
+    try {
+      final bytes = base64Decode(widget.encoded);
+      if (bytes.length <= briarPartLimit && briarPreviewAllowed(bytes)) {
+        photo = MemoryImage(bytes);
+      }
+    } on FormatException {
+      photo = null;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  @override
+  void didUpdateWidget(_BriarPhoto old) {
+    super.didUpdateWidget(old);
+    if (old.encoded != widget.encoded) {
+      photo?.evict();
+      photo = null;
+      load();
+    }
+  }
+
+  @override
+  void dispose() {
+    photo?.evict();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => photo == null
+      ? const RHint('—')
+      : Image(
+          image: photo!,
+          height: 160,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => const RHint('—'),
+        );
 }

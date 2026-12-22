@@ -145,6 +145,10 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                         if (call.method == "briarPoll") return@withContext live.poll(arg("saved"))
                         if (call.method == "briarOffer") return@withContext live.offer(arg("text"),
                             checkNotNull(call.argument<Number>("stamp")).toLong(),arg("mid"))
+                        val ttl = call.argument<Number>("timer")?.toLong() ?: 0L
+                        val data = call.argument<ByteArray>("data")
+                        if(data!=null || ttl!=0L) return@withContext live.submitRich(arg("text"),
+                            checkNotNull(call.argument<Number>("stamp")).toLong(),ttl,arg("type"),data)
                         return@withContext live.submit(arg("text"),checkNotNull(call.argument<Number>("stamp")).toLong())
                     }
                     if (call.method == "briarStart" || call.method == "briarLink" || call.method == "briarCheck") {

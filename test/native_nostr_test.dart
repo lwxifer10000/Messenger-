@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:image/image.dart' as img;
+import 'package:ripplo/util/briar_photo.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/routing/private_routes.dart';
@@ -317,6 +320,107 @@ void main() {
       await live.tick();
       expect(offered, 1);
       expect(live.offersLeft, 0);
+      await live.close();
+    },
+  );
+
+  test('Briar reduced JPEG fits one BSP attachment', () {
+    final src = img.Image(width: 850, height: 800);
+    for (final p in src) {
+      p.setRgb(p.x % 251, p.y % 243, p.x * p.y % 255);
+    }
+    final bytes = briarPhoto(img.encodePng(src));
+    expect(bytes.length, lessThanOrEqualTo(briarPartLimit));
+    expect(briarPreviewAllowed(bytes), true);
+    expect(briarPreviewAllowed(Uint8List(35000)), false);
+    expect(briarPreviewAllowed(Uint8List.fromList([0, 1, 2])), false);
+  });
+
+  test(
+    'Briar media, restart, expiry and Tor handover never downgrade',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      Map data = {'author': peer, 'auto': true, 'entries': []};
+      var time = 1000000, starts = 0, sends = 0, version = 0;
+      var ack = false, inbound = false;
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        switch (call.method) {
+          case 'briarStart':
+            expect(call.arguments['tor'], true);
+            starts++;
+            return 'handle';
+          case 'briarPoll':
+            return {
+              'ready': true,
+              'author': peer,
+              'minor': version,
+              'mid': inbound ? slot : '',
+              'text': 'received',
+              'timer': 60000,
+              'parts': [
+                {'type': 'image/jpeg', 'data': bytes},
+              ],
+              'acks': [if (ack) own],
+            };
+          case 'briarText':
+            expect(call.arguments['timer'], 60000);
+            expect(call.arguments['data'], bytes);
+            sends++;
+            return own;
+          case 'briarClose':
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      Future<BriarWindow> boot() async {
+        final live = BriarWindow(slot, () => true, () async => data, (
+          value,
+        ) async {
+          data = jsonDecode(jsonEncode(value)) as Map;
+        })..now = () => time;
+        await live.restore();
+        return live;
+      }
+
+      var live = await boot();
+      await live.tick();
+      expect(await live.send('no downgrade', timer: 60000), false);
+      version = 3;
+      await live.tick();
+      expect(await live.send('', bytes: Uint8List(32669)), false);
+      expect(await live.send('timer', timer: 59999), false);
+      expect(
+        await live.send(
+          'photo',
+          bytes: bytes,
+          type: 'image/jpeg',
+          timer: 60000,
+        ),
+        true,
+      );
+      await live.tick();
+      expect(sends, 1);
+      expect(live.entries.first['expires'], null);
+      live.networkChanged();
+      await live.tick();
+      await live.tick();
+      expect(starts, 2);
+      expect(sends, 2);
+      inbound = ack = true;
+      await live.tick();
+      expect(live.entries.length, 2);
+      expect(live.entries.last['parts'][0]['data'], base64Encode(bytes));
+      expect(live.shareable, 0);
+      await live.close();
+      time += 60001;
+      live = await boot();
+      expect(live.entries, isEmpty);
+      expect(data['entries'], isEmpty);
+      await live.tick();
+      expect(live.entries, isEmpty);
       await live.close();
     },
   );

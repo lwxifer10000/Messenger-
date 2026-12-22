@@ -120,17 +120,14 @@ class MobileFallback {
     for (final window in _briarWindows.values.toList()) {
       fire(window.tick());
     }
-    if (_scanning ||
-        !briarTor ||
-        !torReady ||
-        _retryClock.elapsedMilliseconds < _nextScan) {
+    if (_scanning || !briarTor || _retryClock.elapsedMilliseconds < _nextScan) {
       return;
     }
     _scanning = true;
     _nextScan = _retryClock.elapsedMilliseconds + 60000;
     try {
       for (final id in _core.state.contacts.keys.toList()) {
-        if (_closed || !torReady) break;
+        if (_closed || !briarTor) break;
         if (_briarWindows.containsKey(id) || !_briarLocal(id)) continue;
         final window = await recoverBriar(id);
         if (window != null) fire(window.tick());
@@ -1243,6 +1240,9 @@ class MobileFallback {
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
     if (!enabled || _closed) return;
+    for (final window in _briarWindows.values) {
+      window.networkChanged();
+    }
     _nextTorCheck = 0;
     _resetHealth();
     _epoch++;

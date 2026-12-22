@@ -421,6 +421,64 @@ class BriarWindow {
   bool Function()? network;
   String? issue;
   int revision = 0;
+  int minor = 0;
+  int Function() now = () => DateTime.now().millisecondsSinceEpoch;
+  final _expired = <String>{};
+  bool _reconnect = false;
+  void networkChanged() {
+    _due = 0;
+    _tries = 0;
+    _reconnect = automatic && connected;
+  }
+
+  Timer? _cleanup;
+  bool expired(Map row) =>
+      (row['expires'] as int? ?? 0) > 0 && now() >= (row['expires'] as int);
+  void _schedule() {
+    _cleanup?.cancel();
+    if (closed) return;
+    final deadlines = entries.map((r) => r['expires']).whereType<int>();
+    if (deadlines.isEmpty) return;
+    _cleanup = Timer(
+      Duration(milliseconds: max(50, deadlines.reduce(min) - now())),
+      () async {
+        if (_writing) {
+          _schedule();
+          return;
+        }
+        try {
+          await purge();
+        } catch (e) {
+          issue = 'storage';
+          _cleanup?.cancel();
+          _cleanup = Timer(const Duration(seconds: 10), _schedule);
+        }
+      },
+    );
+  }
+
+  Future<void> purge() async {
+    if (closed || _writing || !entries.any(expired)) return;
+    _writing = true;
+    try {
+      final keep = <Map>[];
+      for (final r in entries) {
+        if (!expired(r)) {
+          keep.add(r);
+          continue;
+        }
+        if (r['out'] == false) _expired.add(r['mid'] as String);
+      }
+      await _save(keep);
+      entries
+        ..clear()
+        ..addAll(keep);
+    } finally {
+      _writing = false;
+      _schedule();
+    }
+  }
+
   bool get connected => _handle != null;
   final _inFlight = <int, int>{};
   final _clock = Stopwatch()..start();
@@ -428,7 +486,13 @@ class BriarWindow {
   bool get _online => network?.call() ?? true;
   Future<void> _save(List<Map> rows) async {
     if (closed || !current()) throw StateError('inactive');
-    await persist({'author': author, 'auto': automatic, 'entries': rows});
+    await persist({
+      'author': author,
+      'auto': automatic,
+      'entries': rows,
+      'expired': _expired.toList(),
+      'minor': minor,
+    });
     revision++;
   }
 
@@ -456,6 +520,10 @@ class BriarWindow {
     author = prior['author'] as String? ?? '';
     entries.addAll((prior['entries'] as List? ?? []).cast<Map>());
     automatic = author.isNotEmpty && prior['auto'] == true;
+    minor = prior['minor'] as int? ?? 0;
+    _expired.addAll((prior['expired'] as List? ?? []).cast<String>());
+    await purge();
+    _schedule();
   }
 
   Future<void> start(String own, String peer, bool listen) async {
@@ -476,6 +544,7 @@ class BriarWindow {
       'resume': resume,
       'expected': author,
       'known': [
+        ..._expired.take(256),
         if (author.isNotEmpty)
           for (final row in entries)
             if (row['out'] == false && row['mid'] is String) row['mid'],
@@ -517,6 +586,11 @@ class BriarWindow {
     if (closed || _writing) return;
     if (!current()) {
       await close();
+      return;
+    }
+    if (_reconnect) {
+      _reconnect = false;
+      await _drop();
       return;
     }
     if (!_online) {
@@ -571,6 +645,7 @@ class BriarWindow {
   void Function()? onClose;
   Future<void> close() async {
     closed = true;
+    _cleanup?.cancel();
     onClose?.call();
     onClose = null;
     await _drop();
@@ -584,6 +659,8 @@ class BriarWindow {
   bool _eligible(Map r) =>
       r['out'] == true &&
       r['pending'] == false &&
+      r['timer'] == null &&
+      r['parts'] == null &&
       r['stamp'] is int &&
       r['mid'] is String &&
       r['text'] is String;
@@ -636,18 +713,50 @@ class BriarWindow {
     }
   }
 
-  Future<void> _record(String mid, String text, bool sent) async {
+  bool _fits(Map row) {
+    if (row['parts'] == null) return true;
+    var total = 0;
+    for (final item in [...entries, row]) {
+      for (final part in item['parts'] as List? ?? []) {
+        total += (part['data'] as String).length;
+      }
+    }
+    return total <= 4 * 1024 * 1024;
+  }
+
+  Future<void> _record(String mid, String text, Map state) async {
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(mid) ||
         author.isEmpty ||
         !current() ||
         closed) {
       throw StateError('invalid');
     }
-    if (entries.any((e) => e['mid'] == mid)) return;
+    if (_expired.contains(mid) || entries.any((e) => e['mid'] == mid)) return;
     if (entries.length >= 256) throw StateError('full');
-    final row = {'mid': mid, 'text': text, 'out': sent};
+    final ttl = state['timer'] as int? ?? 0;
+    if (ttl != 0 && (ttl < 60000 || ttl > 31536000000)) {
+      throw StateError('timer');
+    }
+    final parts = (state['parts'] as List? ?? []).cast<Map>();
+    if (parts.length > 10) throw StateError('parts');
+    final row = {
+      'mid': mid,
+      'text': text,
+      'out': false,
+      if (ttl > 0) ...{'timer': ttl, 'expires': now() + ttl},
+      if (parts.isNotEmpty)
+        'parts': [
+          for (final part in parts)
+            {
+              'type': part['type'],
+              'data': base64Encode(part['data'] as Uint8List),
+            },
+        ],
+    };
+    if (!_fits(row)) throw StateError('full');
     await _save([...entries, row]);
     entries.add(row);
+    _schedule();
   }
 
   Future<void> poll() async {
@@ -658,6 +767,7 @@ class BriarWindow {
       _saved = '';
       if (!current() || closed) throw StateError('changed');
       unsupported = state['unsupported'] == true;
+      if (state['ready'] == true) minor = state['minor'] as int? ?? 0;
       final id = state['author'] as String;
       if (id.isNotEmpty) {
         if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(id) ||
@@ -680,7 +790,7 @@ class BriarWindow {
       ready = id.isNotEmpty && state['ready'] == true;
       final mid = state['mid'] as String;
       if (mid.isNotEmpty) {
-        await _record(mid, state['text'] as String, false);
+        await _record(mid, state['text'] as String, state);
         _saved = mid;
       }
       final acks = (state['acks'] as List? ?? []).toSet();
@@ -689,7 +799,11 @@ class BriarWindow {
         final rows = [
           for (final r in entries)
             if (r['pending'] == true && acks.contains(r['mid']))
-              {...r, 'pending': false}
+              {
+                ...r,
+                'pending': false,
+                if (r['timer'] is int) 'expires': now() + (r['timer'] as int),
+              }
             else
               r,
         ];
@@ -697,6 +811,7 @@ class BriarWindow {
         entries
           ..clear()
           ..addAll(rows);
+        _schedule();
       }
       for (final row in entries) {
         if (row['pending'] == false) _inFlight.remove(row['stamp']);
@@ -722,7 +837,17 @@ class BriarWindow {
             continue;
           }
           final stamp = row['stamp'] as int;
+          if ((row['timer'] != null && minor < 3) ||
+              (row['parts'] != null && minor < 1)) {
+            continue;
+          }
+          final part = (row['parts'] as List?)?.single as Map?;
           final key = await _call<String>('briarText', {
+            if (row['timer'] != null) 'timer': row['timer'],
+            if (part != null) ...{
+              'type': part['type'],
+              'data': base64Decode(part['data'] as String),
+            },
             'text': row['text'],
             'stamp': stamp,
           });
@@ -746,10 +871,26 @@ class BriarWindow {
     }
   }
 
-  Future<bool> send(String text) async {
+  Future<bool> send(
+    String text, {
+    int timer = 0,
+    Uint8List? bytes,
+    String type = 'application/octet-stream',
+  }) async {
+    if (timer != 0 && (timer < 60000 || timer > 31536000000 || minor < 3)) {
+      return false;
+    }
+    if (bytes != null &&
+        (minor < 1 ||
+            bytes.isEmpty ||
+            bytes.length > 32668 ||
+            type.length > 80 ||
+            !RegExp(r'^[a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+$').hasMatch(type))) {
+      return false;
+    }
     if (closed ||
         author.isEmpty ||
-        text.trim().isEmpty ||
+        (text.trim().isEmpty && bytes == null) ||
         utf8.encode(text).length > 30720) {
       return false;
     }
@@ -763,7 +904,18 @@ class BriarWindow {
       for (final r in entries) {
         stamp = max(stamp, (r['stamp'] as int? ?? 0) + 1);
       }
-      final row = {'stamp': stamp, 'text': text, 'out': true, 'pending': true};
+      final row = {
+        'stamp': stamp,
+        'text': text,
+        'out': true,
+        'pending': true,
+        if (timer > 0) 'timer': timer,
+        if (bytes != null)
+          'parts': [
+            {'type': type, 'data': base64Encode(bytes)},
+          ],
+      };
+      if (!_fits(row)) return false;
       await _save([...entries, row]);
       entries.add(row);
       return true;

@@ -27,13 +27,17 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
             return text
         }
     }
+    private val media = BrambleMedia()
+    @Volatile var minor = 0
+    private val dependencies = ConcurrentHashMap<String,String>()
+    private val receivedAcks = ConcurrentHashMap.newKeySet<String>()
     private val factory = MessageFactoryImpl()
     private val reader = SyncRecordReaderImpl(factory,RecordReaderImpl(input))
     private val writer = SyncRecordWriterImpl(factory,RecordWriterImpl(output))
     private val sent = ConcurrentHashMap<MessageId,Message>()
     private val saved = ConcurrentHashMap.newKeySet<MessageId>()
     fun remember(ids: List<String>) {
-        require(ids.size <= 256)
+        require(ids.size <= 2816)
         for (id in ids) {
             require(id.matches(Regex("[a-f0-9]{64}")))
             saved.add(MessageId(Hex.decode(id)))
@@ -47,6 +51,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         val message = factory.createMessage(group,stamp,BrambleBdf.encode(text))
         require(Hex.toHexString(message.id.bytes) == expected)
         confirmed.remove(expected)
+        receivedAcks.remove(expected)
         sent[message.id] = message
         writer.writeOffer(Offer(listOf(message.id)))
         writer.flush()
@@ -77,8 +82,29 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         return send(group,BrambleBdf.encode(value),stamp)
     }
 
+    @Synchronized fun submitRich(value: String, stamp: Long, ttl: Long, type: String, data: ByteArray?): String {
+        check(ready && stamp>0 && sent.size<=62)
+        require(value.isNotBlank() || data!=null)
+        require(value.encodeToByteArray().size<=30720)
+        if(ttl!=0L) { BrambleMedia.timer(ttl); check(minor>=3) }
+        val headers=mutableListOf<List<Any>>()
+        var part: String?=null
+        if(data!=null) {
+            check(minor>=1)
+            require(data.size in 1..BrambleMedia.LIMIT)
+            val bytes=BrambleMedia.descriptor(type)+data
+            part=send(group,bytes,stamp)
+            headers.add(listOf(Hex.decode(part),type))
+        }
+        val text: Any=if(value.isEmpty()) Unit else value
+        val body=if(ttl==0L) BrambleBdf.encode(0,text,headers) else BrambleBdf.encode(0,text,headers,ttl)
+        val id=send(group,body,stamp)
+        if(part!=null) dependencies[id]=part
+        return id
+    }
+
     private fun announce(active: Boolean) {
-        send(versions,BrambleBdf.encode(listOf(listOf(CLIENT,0,0,active)),if(active) 2 else 1))
+        send(versions,BrambleBdf.encode(listOf(listOf(CLIENT,0,3,active)),if(active) 4 else 3))
     }
 
     fun start() {
@@ -100,20 +126,21 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
             it
         }.singleOrNull { it[0] == CLIENT && it[1] == 0L }
         if (state != null && !announced) { announce(true); announced = true }
+        minor = (state?.get(2) as? Long ?: 0L).coerceIn(0L,3L).toInt()
         ready = state?.get(3) == true
         revision = version
     }
 
     @Synchronized fun ack(id: MessageId, durable: Boolean = true) {
         if (durable) {
-            check(saved.size < 256 || saved.contains(id))
+            check(saved.size < 2816 || saved.contains(id))
             saved.add(id)
         }
         writer.writeAck(Ack(listOf(id)))
         writer.flush()
     }
 
-    fun next(save: (MessageId,String) -> Unit): Boolean {
+    fun next(save: (MessageId,BrambleMedia.Body) -> Unit): Boolean {
         if (reader.eof()) return false
         when {
             reader.hasPriority() -> reader.readPriority()
@@ -135,8 +162,14 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                     writer.flush()
                 }
             }
-            reader.hasAck() -> for (id in reader.readAck().messageIds) {
-                if (sent.remove(id)?.groupId == group) confirmed.add(Hex.toHexString(id.bytes))
+            reader.hasAck() -> synchronized(this) {
+                for (id in reader.readAck().messageIds) {
+                    if (sent.remove(id)?.groupId == group) receivedAcks.add(Hex.toHexString(id.bytes))
+                }
+                for (id in receivedAcks) {
+                    val part = dependencies[id]
+                    if (part==null || part in receivedAcks) confirmed.add(id)
+                }
             }
             reader.hasMessage() -> {
                 val m = reader.readMessage()
@@ -147,14 +180,14 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                         check(announced)
                         // A media record or timed message must not prevent later
                         // plain texts from syncing. Never ACK an unreadable body.
-                        val body = try { text(m.body) } catch (e: Exception) {
+                        val bodies = try { media.receive(m) } catch (e: Exception) {
                             if (e !is IllegalArgumentException && e !is IllegalStateException &&
                                 e !is IndexOutOfBoundsException && e !is java.nio.BufferUnderflowException &&
                                 e !is ClassCastException && e !is java.nio.charset.CharacterCodingException) throw e
                             unsupported = true
                             return true
                         }
-                        save(m.id,body)
+                        for ((mid,body) in bodies) save(mid,body)
                     }
                     else -> Unit // Unsupported groups are never acknowledged.
                 }
@@ -173,7 +206,7 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
     @Volatile private var chat: BrambleChat? = null
     @Volatile var ended = false
         private set
-    private val queue = linkedMapOf<MessageId,String>()
+    private val queue = linkedMapOf<MessageId,BrambleMedia.Body>()
     private val room = java.lang.Object()
     @Synchronized fun attach(s: Socket) { check(!ended); socket = s; s.soTimeout = 90000 }
     fun run(c: BrambleChat) {
@@ -188,12 +221,16 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
                 while (!ended && queue.size >= 32 && id !in queue) room.wait()
                 if (!ended) queue.putIfAbsent(id,text)
             }
-        }) { resume?.negotiated(c.ready) }
+        }) { resume?.negotiated(c.ready,c.minor) }
     }
     fun submit(text: String,stamp: Long = 0): String { check(!ended); return checkNotNull(chat).submit(text,stamp) }
     fun offer(text: String, stamp: Long, expected: String): String {
         check(!ended)
         return checkNotNull(chat).offer(text,stamp,expected)
+    }
+    fun submitRich(text:String,stamp:Long,timer:Long,type:String,data:ByteArray?):String {
+        check(!ended)
+        return checkNotNull(chat).submitRich(text,stamp,timer,type,data)
     }
     fun poll(saved: String): Map<String,Any> {
         last = System.nanoTime()
@@ -204,12 +241,19 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
             val removed = synchronized(room) {
                 queue.remove(id).also { room.notifyAll() }
             }
-            if (removed != null && !ended) checkNotNull(c).ack(id)
+            if (removed != null && !ended) {
+                val active=checkNotNull(c)
+                for (part in removed.parts.keys) active.ack(part)
+                active.ack(id)
+            }
         }
         val entry = synchronized(room) { queue.entries.firstOrNull() }
         return mapOf("unsupported" to (c?.unsupported==true),"resumable" to (resume?.installed==true),"acks" to c?.confirmed?.toList().orEmpty(),"failure" to failure,"author" to c?.author.orEmpty(),"ready" to (!ended && c?.ready==true),
             "ended" to ended,"mid" to (entry?.let { Hex.toHexString(it.key.bytes) } ?: ""),
-            "text" to entry?.value.orEmpty())
+            "minor" to (c?.minor?:0), "timer" to (entry?.value?.timer?:0L),
+            "parts" to entry?.value?.parts?.map { (id,part) -> mapOf("id" to Hex.toHexString(id.bytes),
+                "type" to part.type,"data" to part.data) }.orEmpty(),
+            "text" to entry?.value?.text.orEmpty())
     }
     @Synchronized fun close() {
         ended = true

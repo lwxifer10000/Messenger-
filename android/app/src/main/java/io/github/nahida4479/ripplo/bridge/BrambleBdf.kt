@@ -18,11 +18,17 @@ internal object BrambleBdf {
         }
         fun item(v: Any) {
             when (v) {
+                Unit -> out.write(0)
                 is List<*> -> { out.write(96); v.forEach { item(checkNotNull(it)) }; out.write(128) }
                 is Map<*,*> -> { out.write(112); for ((k,x) in v) { item(k as String); item(checkNotNull(x)) }; out.write(128) }
                 is Boolean -> out.write(if(v) 17 else 16)
-                is Int -> { require(v in 0..127); out.write(33); out.write(v) }
-                is Long -> { out.write(40); out.writeLong(v) }
+                is Int -> item(v.toLong())
+                is Long -> when (v) {
+                    in -128L..127L -> { out.write(33); out.writeByte(v.toInt()) }
+                    in -32768L..32767L -> { out.write(34); out.writeShort(v.toInt()) }
+                    in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() -> { out.write(36); out.writeInt(v.toInt()) }
+                    else -> { out.write(40); out.writeLong(v) }
+                }
                 is ByteArray -> bytes(80,v)
                 is String -> bytes(64,v.encodeToByteArray(throwOnInvalidSequence=true))
                 else -> error("BDF type")
@@ -32,7 +38,9 @@ internal object BrambleBdf {
         return buf.toByteArray()
     }
 
-    fun decode(raw: ByteArray): List<*> {
+    fun decode(raw: ByteArray): List<*> = prefix(raw).also { require(it.second == raw.size) }.first
+
+    fun prefix(raw: ByteArray): Pair<List<*>,Int> {
         require(raw.size in 2..65535)
         val b = ByteBuffer.wrap(raw)
         var budget = 2048
@@ -75,6 +83,6 @@ internal object BrambleBdf {
                 else -> error("BDF tag")
             }
         }
-        return (item(0) as List<*>).also { require(!b.hasRemaining()) }
+        return (item(0) as List<*>) to b.position()
     }
 }

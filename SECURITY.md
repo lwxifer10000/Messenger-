@@ -80,3 +80,5 @@ Conversația Briar experimentală este separată de testul de handshake. Verific
 O conversație Briar compatibilă poate fi reluată după repornire. Adresa onion asociată poate fi recunoscută de contact. Opriți sincronizarea în profil pentru a suspenda reconectarea. Nu copiați manual fișierele de stare între dispozitive. O identitate neconcordantă trebuie verificată pe un canal independent.
 
 Ofertele BSP dezvăluie contactului identificatorii mesajelor eligibile. Confirmați resincronizarea numai dacă acceptați ca partenerul să poată recupera și texte pe care le-a șters. Nu retrimiteți istoricul ca metodă de verificare a identității.
+
+Mesajele temporare Briar se curăță local după recepție sau confirmare, inclusiv la următoarea încărcare a istoricului. Nu folosiți expirarea ca garanție împotriva copierii. Verificați sursa fișierelor înaintea exportului.
