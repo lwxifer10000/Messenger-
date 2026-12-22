@@ -875,6 +875,12 @@ class _BriarCheckState extends State<_BriarCheck> {
                         ? 'Offline · sincronizare automată la reconectare'
                         : 'Offline · automatic sync on reconnect'),
             ),
+          if (live!.canRelay)
+            RHint(
+              ro
+                  ? 'Briar este disponibil ca rută de rezervă pentru textele din chatul Messenger.'
+                  : 'Briar is available as a fallback for texts in your Messenger chat.',
+            ),
           if (mediaError != null)
             RHint(
               mediaError == 'size' && live!.chunks

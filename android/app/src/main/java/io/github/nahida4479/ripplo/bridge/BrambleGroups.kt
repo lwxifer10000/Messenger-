@@ -16,6 +16,7 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
     companion object {
         const val CLIENT = "org.briarproject.briar.privategroup"
         const val INVITATIONS = "$CLIENT.invitation"
+        const val SEALED = "org.meshchat.messenger.sealed"
         const val FILES = "org.meshchat.messenger.chunks"
         fun group(client:String, descriptor:ByteArray) = GroupId(BrambleHandshake.calculate(null,
             "org.briarproject.bramble/GROUP_ID",byteArrayOf(1),client.encodeToByteArray(),ByteArray(4),descriptor))
@@ -47,6 +48,7 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
     private val local=listOf(1,"Messenger-"+Hex.toHexString(pub).take(10),pub)
     val mine=author(local)
     val invites=contact(INVITATIONS,mine,Hex.decode(remote))
+    val sealedGroup=contact(SEALED,mine,Hex.decode(remote))
     val files=contact(FILES,mine,Hex.decode(remote))
     private val events=linkedMapOf<String,Map<String,Any>>()
     private fun sign(label:String,body:ByteArray):ByteArray {

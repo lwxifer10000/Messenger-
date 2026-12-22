@@ -175,3 +175,11 @@ Fișierele private de peste 32 668 octeți și până la 1 MiB necesită negocie
 - tool/private_routes/check_briar_sync.sh cu sursele din BRAMBLE_NOTICE.md. Invitație BDF semnată cu JDK Ed25519, răspuns în formatul așteptat, recodare canonică JOIN și POST. Testul reutilizează derivarea identificatorilor Messenger. Nu rulează motorul complet al aplicației oficiale.
 - flutter test pe native_nostr_test, private_routes_test, security_profiles_test, tor_native_test, delivery_recovery_test și tool/private_routes/paired_test. 39 teste trecute, apoi reluarea fișierului native_nostr_test cu un test suplimentar pentru grupuri. Simularea MethodChannel verifică persistența prin serializare JSON. Nu verifică oprirea reală a procesului Android.
 - Fără dispozitive ADB. Nu s-au efectuat instalare, transfer între APK-uri sau conectare la un serviciu onion real.
+
+## Chatul Messenger printr-o sesiune nativă Bramble
+
+În Maximum Privacy, cu Tor Onion activ, asociați o conversație Briar cu un contact Messenger verificat. Când ambele instanțe Messenger anunță clientul BSP org.meshchat.messenger.sealed 0.0, panoul indică disponibilitatea rutei. Această extensie Messenger folosește sesiunea Bramble existentă, separat de ruta TLS proprie și de formatul de mesagerie al aplicației oficiale Briar. Nu trimite pachete Messenger în istoricul text Briar.
+
+Dacă rutele prioritare nu au preluat mesajul, motorul poate folosi acest canal pentru text individual. Limita este de 14.000 de octeți pentru pachetul deja criptat. Se păstrează verificarea identității Signal, ID-ul și coada Messenger. Confirmarea BSP nu închide mesajul din coadă. Confirmarea Messenger se generează după salvare. Un pachet respins se scoate din coada de procesare nativă fără ACK. Nu se importă istoricul celuilalt profil.
+
+Test fizic rămas pe două telefoane de test cu asociere validă și fără rută SMP utilizabilă. Trimiteți în ambele sensuri din chatul normal, verificați ruta după confirmare, întrerupeți Tor înainte de confirmare și verificați reluarea fără duplicate. Repetați cu versiunea veche, fără clientul BSP suplimentar, și verificați că textele Messenger rămân în coadă dacă nu există altă rută.

@@ -10,8 +10,8 @@ import org.briarproject.bramble.api.sync.*
 import org.briarproject.bramble.record.*
 import org.briarproject.bramble.sync.*
 
-/** Initial duplex stream after a signed contact exchange. No Messenger
- * ciphertext, existing conversation history or private profile is bridged. */
+/** Duplex stream after signed contact exchange. Sealed Messenger packets
+ * use a separately negotiated BSP group, never the Briar text client. */
 internal class BrambleChat(input: InputStream, output: OutputStream, val author: String,
     private val versions: GroupId, private val group: GroupId, private val resumed: Boolean = false) {
     companion object {
@@ -28,6 +28,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         }
     }
     private var groups: BrambleGroups?=null
+    @Volatile var envelopes=false
     @Volatile var chunks=false
         private set
     fun configure(key: Ed25519PrivateKeyParameters, history:List<Map<String,Any>>){
@@ -121,11 +122,16 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         check(ready && chunks && stamp>0 && data.size in 1..32768)
         return send(checkNotNull(groups).files,data,stamp)
     }
+    @Synchronized fun envelope(data:ByteArray):String {
+        check(ready && envelopes && data.size in 1..14000 && data[0]==1.toByte())
+        return send(checkNotNull(groups).sealedGroup,data)
+    }
     private fun announce(active: Boolean) {
         val clients=listOf(listOf(CLIENT,0,3,active),
             listOf(BrambleGroups.CLIENT,0,0,active),listOf(BrambleGroups.INVITATIONS,0,0,active),
+            listOf(BrambleGroups.SEALED,0,0,active),
             listOf(BrambleGroups.FILES,0,0,active))
-        send(versions,BrambleBdf.encode(clients,if(active) 6 else 5))
+        send(versions,BrambleBdf.encode(clients,if(active) 8 else 7))
     }
 
     fun start() {
@@ -146,6 +152,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                 it[2] is Long && it[3] is Boolean)
             it
         }
+        envelopes=validated.any { it[0]==BrambleGroups.SEALED && it[1]==0L && it[3]==true }
         chunks=validated.any { it[0]==BrambleGroups.FILES && it[1]==0L && it[3]==true }
         val state=validated.singleOrNull { it[0] == CLIENT && it[1] == 0L }
         if (state != null && !announced) { announce(true); announced = true }
@@ -214,7 +221,10 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                     }
                     else -> {
                         val manager=groups ?: return true
-                        val extra=if(m.groupId==manager.files) {
+                        val extra=if(m.groupId==manager.sealedGroup) {
+                            if(!ready || !envelopes || m.body.size !in 1..14000 || m.body[0]!=1.toByte())return true
+                            mapOf("envelope" to m.body)
+                        } else if(m.groupId==manager.files) {
                             if(!chunks || !ready)return true
                             mapOf("chunk" to m.body)
                         } else {
@@ -275,7 +285,7 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
         return checkNotNull(chat).submitRich(text,stamp,timer,type,data)
     }
     fun active():BrambleChat {check(!ended);return checkNotNull(chat)}
-    fun poll(saved: String): Map<String,Any> {
+    fun poll(saved: String, rejected:Boolean=false): Map<String,Any> {
         last = System.nanoTime()
         val c = chat
         if (saved.isNotEmpty()) {
@@ -284,14 +294,14 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
             val removed = synchronized(room) {
                 queue.remove(id).also { room.notifyAll() }
             }
-            if (removed != null && !ended) {
+            if (removed != null && !ended && !rejected) {
                 val active=checkNotNull(c)
                 for (part in removed.parts.keys) active.ack(part)
                 active.ack(id)
             }
         }
         val entry = synchronized(room) { queue.entries.firstOrNull() }
-        return mapOf("unsupported" to (c?.unsupported==true),"resumable" to (resume?.installed==true),"acks" to c?.confirmed?.toList().orEmpty(),"failure" to failure,"author" to c?.author.orEmpty(),"ready" to (!ended && c?.ready==true),
+        return mapOf("envelopes" to (c?.envelopes==true),"unsupported" to (c?.unsupported==true),"resumable" to (resume?.installed==true),"acks" to c?.confirmed?.toList().orEmpty(),"failure" to failure,"author" to c?.author.orEmpty(),"ready" to (!ended && c?.ready==true),
             "ended" to ended,"mid" to (entry?.let { Hex.toHexString(it.key.bytes) } ?: ""),
             "minor" to (c?.minor?:0), "timer" to (entry?.value?.timer?:0L),
             "parts" to entry?.value?.parts?.map { (id,part) -> mapOf("id" to Hex.toHexString(id.bytes),

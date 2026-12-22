@@ -15,6 +15,80 @@ void main() {
   final calls = <MethodCall>[];
   final frame = Uint8List.fromList([1, 4, 7]);
   test(
+    'sealed Messenger fallback requires negotiated BSP and isolates chat history',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      bool support = false, accepted = false;
+      int delivered = 0, sent = 0, ready = 0;
+      Map? incoming;
+      Map? last;
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        switch (call.method) {
+          case 'briarStart':
+            return 'handle';
+          case 'briarPoll':
+            last = call.arguments as Map;
+            final packet = incoming;
+            incoming = null;
+            return {
+              'ready': true,
+              'author': peer,
+              'envelopes': support,
+              'mid': packet?['id'] ?? '',
+              'text': '',
+              'acks': [slot],
+              'envelope': ?packet?['bytes'],
+            };
+          case 'briarEnvelope':
+            sent++;
+            expect(call.arguments['data'], frame);
+            return slot;
+          case 'briarClose':
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      final w = BriarWindow(
+        slot,
+        () => true,
+        () async => {'author': peer, 'auto': true, 'entries': []},
+        (m) async {},
+      );
+      w.onEnvelope = (bytes) async {
+        expect(bytes, frame);
+        delivered++;
+        return accepted;
+      };
+      w.onRelayReady = () => ready++;
+      await w.restore();
+      await w.tick();
+      expect(await w.relay(frame), false);
+      support = true;
+      await w.tick();
+      expect(await w.relay(frame), true);
+      expect(await w.relay(Uint8List(20)), false);
+      incoming = {'id': own, 'bytes': frame};
+      await w.tick();
+      await w.tick();
+      expect(last!['rejected'], true);
+      accepted = true;
+      incoming = {'id': peer, 'bytes': frame};
+      await w.tick();
+      await w.tick();
+      expect(last!['saved'], peer);
+      expect(last!['rejected'], isNull);
+      expect(w.entries, isEmpty);
+      expect(ready, 1);
+      expect(delivered, 2);
+      expect(sent, 1);
+      w.network = () => false;
+      expect(await w.relay(frame), false);
+      await w.close();
+    },
+  );
+  test(
     'private group consent, membership ACK, isolated history and closure',
     () async {
       const bridge = MethodChannel('messenger/peerRoutes');

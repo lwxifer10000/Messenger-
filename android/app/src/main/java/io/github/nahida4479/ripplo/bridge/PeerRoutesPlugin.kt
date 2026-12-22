@@ -138,11 +138,13 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                         chats.remove(id)?.close()
                         return@withContext true
                     }
-                    if (call.method=="briarGroup" || call.method=="briarChunk" || call.method == "briarPoll" || call.method == "briarText" || call.method == "briarOffer") {
+                    if (call.method=="briarEnvelope" || call.method=="briarGroup" || call.method=="briarChunk" || call.method == "briarPoll" || call.method == "briarText" || call.method == "briarOffer") {
                         val live = checkNotNull(chats[id])
                         require(route=="briar" && live.slot == arg("slot"))
                         if (!live.ended) tor.briarSocks()
-                        if (call.method == "briarPoll") return@withContext live.poll(arg("saved"))
+                        if (call.method == "briarPoll") return@withContext live.poll(arg("saved"),call.argument<Boolean>("rejected")==true)
+                        if(call.method=="briarEnvelope")return@withContext live.active().envelope(
+                            checkNotNull(call.argument<ByteArray>("data")))
                         if (call.method == "briarOffer") return@withContext live.offer(arg("text"),
                             checkNotNull(call.argument<Number>("stamp")).toLong(),arg("mid"))
                         if(call.method=="briarGroup")return@withContext live.active().sendGroup(

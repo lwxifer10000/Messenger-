@@ -375,6 +375,16 @@ class PeerRoutesTest {
                     assertEquals("",y.poll(left)["mid"])
                 }
                 until { x.poll("")["chunks"]==true && y.poll("")["chunks"]==true }
+                until { x.poll("")["envelopes"]==true && y.poll("")["envelopes"]==true }
+                val sealedBytes=ByteArray(14000){ (it+1).toByte() }
+                check(runCatching { x.active().envelope(ByteArray(1)) }.isFailure)
+                check(runCatching { x.active().envelope(sealedBytes+1.toByte()) }.isFailure)
+                val envelope=x.active().envelope(sealedBytes)
+                until { y.poll("")["mid"]==envelope }
+                assertArrayEquals(sealedBytes,y.poll("")["envelope"] as ByteArray)
+                check(y.poll("")["text"]=="")
+                y.poll(envelope)
+                until { envelope in (x.poll("")["acks"] as List<*>) }
                 val packet=ByteArray(30774){ it.toByte() }
                 val piece=x.active().chunk(System.currentTimeMillis(),packet)
                 until { y.poll("")["mid"]==piece }

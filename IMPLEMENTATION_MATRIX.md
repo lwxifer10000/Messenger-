@@ -84,3 +84,5 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | 21, 27 | Threat Guard pentru exporturi | PARTIAL. file_guard_test și document_view_test. Metadate ZIP limitate, semnături simple, avertizare pentru conținut activ. Fără analiză completă a fluxurilor mari sau reputație externă. |
 | 28, 32 | Finalizarea unei ștergeri confirmate în seif | SIMULATED. private_vault_test injectează erori de ștergere a conținutului și a metadatelor. |
 | 36 | Metadate GitHub ARM64, URL, canal și SHA-256 | PARTIAL. check_update_assets pe ciorna și răspunsul public arhivate pentru 0.66.114. Actualizarea versiunii viitoare rămâne netestată. |
+| 5, 10 | Chat individual prin sesiunea Bramble nativă | PARTIAL. PeerRoutesTest verifică fluxul BSP între două sesiuni locale. native_nostr_test simulează canalul Flutter. Livrarea prin Tor între telefoane rămâne netestată. |
+| 15 | Creator grup privat Briar | PARTIAL. createBriarGroupRestartAndExchangePosts testează invitația, reluarea, acceptarea, refuzul și postările. Fără interfață de creare. |

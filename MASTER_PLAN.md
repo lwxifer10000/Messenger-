@@ -189,3 +189,9 @@ Baza publică verificată în pubspec este 0.66.114+6714. Ramura ultra/native-ro
 - cdc61ac și 831b478. Ștergere reluabilă în seif și verificări locale la export. Datele rămân private când exportul este blocat.
 - 1c46f1d. Controlul metadatelor de actualizare în ciornă și după publicare. Se folosește împreună cu verificarea semnăturii.
 - Următoarele probe de acceptare sunt recepția pe perechea afectată, compatibilitatea Briar prin Tor, restaurarea și instalarea peste versiunea anterioară pe Android. Celelalte cerințe din matrice își păstrează starea. Nu activa automat protocoale experimentale.
+
+### Rutare nativă din conversația obișnuită
+- Extensie BSP pentru text Messenger în sesiunea Bramble prin Tor, negociată separat de conversația oficială Briar. Urmează validarea între telefoane conform docs/ULTRA_PRIVATE_ROUTES.md.
+- Operațiile de creator pentru grup privat sunt disponibile în motorul Kotlin pentru un contact asociat. Interfața de creare și grupurile cu mai multe identități rămân în lucru.
+
+Validare locală a extensiei BSP pe baza 0.66.114. flutter analyze fără probleme, 76 teste Flutter selectate, 292 teste Gradle fără eșecuri sau omisiuni. APK fullRelease ARM64 nesemnat, zipalign 16 KiB și unzip -t reușite, SHA-256 54a9cdd642c709c04f907949e78831868b2a325c6b35b5665876c5cdfa665fc3. Fără dispozitiv ADB sau semnătură de distribuție. Nu publica acest artefact.

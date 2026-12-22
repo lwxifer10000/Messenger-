@@ -419,6 +419,33 @@ class BriarWindow {
   final entries = <Map>[];
   bool _writing = false;
   bool automatic = false;
+  bool _envelopes = false, _rejected = false;
+  bool get canRelay =>
+      ready && connected && !closed && _envelopes && current() && _online;
+  Future<bool> Function(Uint8List)? onEnvelope;
+  void Function()? onRelayReady;
+  final retries = <String, ({int at, int attempts})>{};
+  Future<bool> relay(Uint8List bytes) async {
+    if (!canRelay ||
+        bytes.isEmpty ||
+        bytes.length > 14000 ||
+        bytes.first != 1) {
+      return false;
+    }
+    final handle = _handle;
+    try {
+      final mid = await _call<String>('briarEnvelope', {'data': bytes});
+      return canRelay &&
+          handle == _handle &&
+          RegExp(r'^[a-f0-9]{64}$').hasMatch(mid);
+    } on PlatformException catch (e) {
+      issue = e.code;
+      return false;
+    } on StateError {
+      return false;
+    }
+  }
+
   bool Function()? network;
   String? issue;
   int revision = 0;
@@ -705,6 +732,9 @@ class BriarWindow {
   }
 
   Future<void> _drop() async {
+    _envelopes = false;
+    _rejected = false;
+    retries.clear();
     _chunkFlight.clear();
     chunks = false;
     _offers.clear();
@@ -969,7 +999,12 @@ class BriarWindow {
     if (_writing || closed) return;
     _writing = true;
     try {
-      final state = await _call<Map>('briarPoll', {'saved': _saved});
+      final wasActive = canRelay;
+      final state = await _call<Map>('briarPoll', {
+        'saved': _saved,
+        if (_rejected) 'rejected': true,
+      });
+      _rejected = false;
       _saved = '';
       if (!current() || closed) throw StateError('changed');
       unsupported = state['unsupported'] == true;
@@ -995,9 +1030,21 @@ class BriarWindow {
       }
       ready = id.isNotEmpty && state['ready'] == true;
       chunks = ready && state['chunks'] == true;
+      _envelopes = ready && state['envelopes'] == true;
+      if (!wasActive && canRelay) onRelayReady?.call();
       final mid = state['mid'] as String;
       if (mid.isNotEmpty) {
-        if (state['chunk'] case final Uint8List data) {
+        if (state['envelope'] case final Uint8List bytes) {
+          final receive = onEnvelope;
+          _rejected =
+              !canRelay ||
+              receive == null ||
+              bytes.isEmpty ||
+              bytes.length > 14000 ||
+              bytes.first != 1 ||
+              !await receive(bytes);
+          if (_rejected) unsupported = true;
+        } else if (state['chunk'] case final Uint8List data) {
           await _receiveChunk(mid, data);
         } else {
           await _record(mid, state['text'] as String, state);

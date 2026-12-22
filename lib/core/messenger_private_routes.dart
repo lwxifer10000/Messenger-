@@ -17,7 +17,44 @@ extension _PrivateDelivery on MobileFallback {
       _known(id) &&
       _core.contactOf(id)?.identityVerified == true;
 
-  bool _canUsePrivate(String id) {
+  BriarWindow? _nativeBriar(String id) {
+    final window = _briarWindows[id];
+    return window != null && window.canRelay ? window : null;
+  }
+
+  Future<bool> _receiveBriar(
+    String id,
+    BriarWindow window,
+    Uint8List bytes,
+  ) async {
+    final epoch = _epoch;
+    bool current() => epoch == _epoch && identical(_nativeBriar(id), window);
+    if (!current()) return false;
+    String? saved;
+    final ok = await _core._relayInput(
+      id,
+      bytes,
+      current,
+      privateRoute: PrivateRoute.briar,
+      privateSaved: (mid) => saved = mid,
+    );
+    if (!ok || saved == null || !current()) return ok;
+    final receipt = await _core.buildPacket(_core.contactOf(id)!, {
+      't': 'smpReceipt',
+      'id': saved,
+      'privateVia': PrivateRoute.briar.name,
+    }, true);
+    if (current() &&
+        !await window.relay(decodePacket(receipt).payload) &&
+        current()) {
+      await _ack(id, saved!, null);
+    }
+    return true;
+  }
+
+  bool _canUsePrivate(String id) =>
+      _nativeBriar(id) != null || _configuredPrivate(id);
+  bool _configuredPrivate(String id) {
     final r = _private[id];
     return r != null &&
         r.ik == _core.contactOf(id)?.ik &&
@@ -28,7 +65,8 @@ extension _PrivateDelivery on MobileFallback {
   }
 
   bool _privateWaiting(String id, String mid) =>
-      (_private[id]?.next[mid]?.at ?? 0) > _retryClock.elapsedMilliseconds;
+      (_nativeBriar(id)?.retries[mid]?.at ?? _private[id]?.next[mid]?.at ?? 0) >
+      _retryClock.elapsedMilliseconds;
 
   Future<bool> _tryPrivate(
     String id,
@@ -36,17 +74,48 @@ extension _PrivateDelivery on MobileFallback {
     Map<String, Object?> body,
     bool Function() valid,
   ) async {
+    final window = _nativeBriar(id);
+    if (window != null &&
+        message.chatId == id &&
+        body['t'] == 'msg' &&
+        body['g'] == null &&
+        _core._canRelay(message) &&
+        valid()) {
+      final epoch = _epoch;
+      final due = window.retries[message.id];
+      if (due != null && due.at > _retryClock.elapsedMilliseconds) return true;
+      final packet = await _core.buildPacket(_core.contactOf(id)!, body, true);
+      bool allowed() =>
+          epoch == _epoch && valid() && identical(window, _nativeBriar(id));
+      if (!allowed()) return false;
+      if (await window.relay(decodePacket(packet).payload)) {
+        if (!allowed()) return false;
+        if (window.retries.length >= 256) {
+          window.retries.remove(window.retries.keys.first);
+        }
+        final attempts = min(6, (due?.attempts ?? 0) + 1);
+        window.retries[message.id] = (
+          at:
+              _retryClock.elapsedMilliseconds +
+              (30000 << attempts) +
+              Random.secure().nextInt(10000),
+          attempts: attempts,
+        );
+        message['privateSubmission'] = PrivateRoute.briar.name;
+        return true;
+      }
+    }
     final binding = _private[id];
     if (binding == null ||
         message.chatId != id ||
         body['t'] != 'msg' ||
-        !_canUsePrivate(id)) {
+        !_configuredPrivate(id)) {
       return false;
     }
     final epoch = _epoch;
     bool current() =>
         epoch == _epoch &&
-        _canUsePrivate(id) &&
+        _configuredPrivate(id) &&
         identical(binding.link, _private[id]?.link) &&
         valid();
     if (!current()) return false;
@@ -82,7 +151,9 @@ extension _PrivateDelivery on MobileFallback {
   void _readPrivate() {
     for (final id in _private.keys.toList()) {
       final binding = _private[id]!;
-      if (!_canUsePrivate(id) || !binding.link.beginPoll(_background)) continue;
+      if (!_configuredPrivate(id) || !binding.link.beginPoll(_background)) {
+        continue;
+      }
       fire(_pollPrivate(id, binding, _epoch));
     }
   }
@@ -96,7 +167,7 @@ extension _PrivateDelivery on MobileFallback {
     bool current() =>
         epoch == _epoch &&
         identical(binding, _private[id]) &&
-        _canUsePrivate(id);
+        _configuredPrivate(id);
     final failed = <String>[];
     var online = false;
     try {

@@ -1,7 +1,6 @@
 part of 'messenger_core.dart';
 
-/// Messenger fallback transports use sealed packets. BriarWindow is an
-/// explicit, separately authenticated conversation outside fallback.
+/// Native Briar chat and sealed Messenger fallback use distinct BSP groups.
 class MobileFallback {
   MobileFallback._(this._core, this._open);
   final _Base _core;
@@ -77,6 +76,10 @@ class MobileFallback {
       () async => await _core.db.get('kv', 'briar-chat-v1/$slot') as Map? ?? {},
       (value) => _core.db.put('kv', 'briar-chat-v1/$slot', value),
     )..network = () => _eligiblePrivate(id, tor: true);
+    window.onRelayReady = () {
+      if (identical(_briarWindows[id], window)) _core.resendFor(id);
+    };
+    window.onEnvelope = (bytes) => _receiveBriar(id, window, bytes);
     window.onClose = () {
       if (identical(_briarWindows[id], window)) {
         _briarWindows.remove(id);
@@ -2362,6 +2365,7 @@ class MobileFallback {
     _localChecks.remove((id, mid));
     _askedReceipt.remove((id, mid));
     _private[id]?.next.remove(mid);
+    _briarWindows[id]?.retries.remove(mid);
     final otherReceipt = privateRoute == null && !onion && m.privateSubmitted;
     m.remove('privateSubmission');
     m['deliveryRoute'] = otherReceipt
