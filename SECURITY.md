@@ -82,3 +82,6 @@ O conversație Briar compatibilă poate fi reluată după repornire. Adresa onio
 Ofertele BSP dezvăluie contactului identificatorii mesajelor eligibile. Confirmați resincronizarea numai dacă acceptați ca partenerul să poată recupera și texte pe care le-a șters. Nu retrimiteți istoricul ca metodă de verificare a identității.
 
 Mesajele temporare Briar se curăță local după recepție sau confirmare, inclusiv la următoarea încărcare a istoricului. Nu folosiți expirarea ca garanție împotriva copierii. Verificați sursa fișierelor înaintea exportului.
+
+### Briar experimental
+Grupurile acceptate din panoul Briar au propria identitate Bramble și propriile semnături. Indicatorii Signal ai conversației Messenger nu se aplică acestui flux. Fișierele mari necesită extensia bilaterală Messenger și se exportă numai manual. Compatibilitatea între APK-uri pe Tor rămâne de verificat. Limitele și pașii de test sunt în docs/ULTRA_PRIVATE_ROUTES.md.

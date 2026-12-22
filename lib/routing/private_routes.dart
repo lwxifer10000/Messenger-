@@ -1,3 +1,4 @@
+import 'briar_chunks.dart';
 import 'package:flutter/foundation.dart' show FlutterError, FlutterErrorDetails;
 import 'dart:async';
 import 'dart:convert';
@@ -543,6 +544,10 @@ class BriarWindow {
       'listen': listen,
       'resume': resume,
       'expected': author,
+      'history': [
+        for (final row in entries)
+          if (row['event'] != null) row['event'],
+      ],
       'known': [
         ..._expired.take(256),
         if (author.isNotEmpty)
@@ -659,6 +664,8 @@ class BriarWindow {
   bool _eligible(Map r) =>
       r['out'] == true &&
       r['pending'] == false &&
+      r['room'] == null &&
+      r['file'] == null &&
       r['timer'] == null &&
       r['parts'] == null &&
       r['stamp'] is int &&
@@ -698,6 +705,8 @@ class BriarWindow {
   }
 
   Future<void> _drop() async {
+    _chunkFlight.clear();
+    chunks = false;
     _offers.clear();
     _offered.clear();
     _inFlight.clear();
@@ -713,10 +722,156 @@ class BriarWindow {
     }
   }
 
+  bool chunks = false;
+  final _chunkFlight = <String, int>{};
+
+  Future<void> _replace(int index, Map row) async {
+    final next = List<Map>.of(entries);
+    if (index < 0) {
+      if (next.length >= 256) throw StateError('full');
+      next.add(row);
+    } else {
+      next[index] = row;
+    }
+    await _save(next);
+    entries
+      ..clear()
+      ..addAll(next);
+  }
+
+  Future<void> _receiveChunk(String mid, Uint8List raw) async {
+    final row = BriarChunks.receive(entries, raw, mid);
+    final index = entries.indexWhere(
+      (r) => r['out'] == false && r['file'] == row['file'],
+    );
+    if (index < 0 && !_fits(row)) throw StateError('full');
+    await _replace(index, row);
+  }
+
+  Future<void> _sendPieces(Set<dynamic> acks) async {
+    for (var i = 0; i < entries.length; i++) {
+      final row = entries[i];
+      if (row['file'] == null || row['out'] != true) continue;
+      final ids = Map<String, String>.from(row['ids'] as Map);
+      final done = Set<int>.from(row['done'] as List);
+      final count = (row['pieces'] as List).length;
+      final before = done.length;
+      for (final entry in ids.entries) {
+        if (acks.contains(entry.value)) {
+          done.add(int.parse(entry.key));
+          _chunkFlight.remove(entry.value);
+        }
+      }
+      if (done.length != before) {
+        await _replace(i, {...row, 'done': done.toList()});
+      }
+      if (!chunks || !ready || done.length == count) continue;
+      if (_chunkFlight.values.any(
+        (t) => _clock.elapsedMilliseconds - t > 120000,
+      )) {
+        throw StateError('timeout');
+      }
+      var changed = false;
+      for (int n = 0; n < count && _chunkFlight.length < 4; n++) {
+        final key = n.toString();
+        if (done.contains(n) || _chunkFlight.containsKey(ids[key])) continue;
+        final mid = await _call<String>('briarChunk', {
+          'stamp': row['stamp'],
+          'data': BriarChunks.frame(row, n),
+        });
+        if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(mid) ||
+            (ids[key] != null && ids[key] != mid)) {
+          throw StateError('identity');
+        }
+        _chunkFlight[mid] = _clock.elapsedMilliseconds;
+        ids[key] = mid;
+        changed = true;
+      }
+      if (changed) await _replace(i, {...entries[i], 'ids': ids});
+    }
+  }
+
+  bool hasRoomEvent(String room, String kind) =>
+      entries.any((e) => e['room'] == room && e['kind'] == kind);
+  bool roomOpen(String room) =>
+      !hasRoomEvent(room, 'closed') && !hasRoomEvent(room, 'decline');
+
+  Future<bool> groupAction(String room, String kind, [String text = '']) async {
+    while (_writing && !closed) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    if (closed ||
+        !current() ||
+        !roomOpen(room) ||
+        !hasRoomEvent(room, 'invite') ||
+        entries.length >= 256) {
+      return false;
+    }
+    if (kind == 'post') {
+      if (!entries.any(
+            (e) =>
+                e['room'] == room &&
+                e['kind'] == 'joinLocal' &&
+                e['pending'] == false,
+          ) ||
+          text.trim().isEmpty ||
+          utf8.encode(text).length > 31744) {
+        return false;
+      }
+    } else if (!{'accept', 'decline'}.contains(kind) ||
+        hasRoomEvent(room, 'accept')) {
+      return false;
+    }
+    _writing = true;
+    try {
+      await _queueGroup(room, kind, text);
+      return true;
+    } finally {
+      _writing = false;
+    }
+  }
+
+  Future<void> _queueGroup(String room, String kind, String text) async {
+    var t = now();
+    for (final r in entries) {
+      t = max(t, (r['stamp'] as int? ?? 0) + 1);
+      t = max(t, (r['event']?['time'] as int? ?? 0) + 1);
+    }
+    await _replace(-1, {
+      'room': room,
+      'kind': kind,
+      'text': text,
+      'stamp': t,
+      'pending': true,
+      'out': true,
+    });
+  }
+
+  Future<void> _sendGroup(Map row) async {
+    final stamp = row['stamp'] as int;
+    final result = await _call<Map>('briarGroup', {
+      'room': row['room'],
+      'kind': row['kind'] == 'joinLocal' ? 'join' : row['kind'],
+      'stamp': stamp,
+      'text': row['text'],
+    });
+    if (result['room'] != row['room'] ||
+        (row['mid'] != null && result['id'] != row['mid'])) {
+      throw StateError('identity');
+    }
+    await _replace(entries.indexOf(row), {
+      ...row,
+      'mid': result['id'],
+      'event': result,
+    });
+    _inFlight[stamp] = _clock.elapsedMilliseconds;
+  }
+
   bool _fits(Map row) {
-    if (row['parts'] == null) return true;
+    if (row['parts'] == null && row['file'] == null) return true;
     var total = 0;
     for (final item in [...entries, row]) {
+      if (item['file'] != null) total += ((item['size'] as int) + 2) ~/ 3 * 4;
       for (final part in item['parts'] as List? ?? []) {
         total += (part['data'] as String).length;
       }
@@ -733,6 +888,18 @@ class BriarWindow {
     }
     if (_expired.contains(mid) || entries.any((e) => e['mid'] == mid)) return;
     if (entries.length >= 256) throw StateError('full');
+    if (state['event'] case final Map e) {
+      if (e['id'] != mid) throw StateError('invalid');
+      await _replace(-1, {
+        'room': e['room'],
+        'kind': e['kind'],
+        'event': e,
+        'text': e['text'] ?? '',
+        'mid': mid,
+        'out': false,
+      });
+      return;
+    }
     final ttl = state['timer'] as int? ?? 0;
     if (ttl != 0 && (ttl < 60000 || ttl > 31536000000)) {
       throw StateError('timer');
@@ -788,9 +955,14 @@ class BriarWindow {
         }
       }
       ready = id.isNotEmpty && state['ready'] == true;
+      chunks = ready && state['chunks'] == true;
       final mid = state['mid'] as String;
       if (mid.isNotEmpty) {
-        await _record(mid, state['text'] as String, state);
+        if (state['chunk'] case final Uint8List data) {
+          await _receiveChunk(mid, data);
+        } else {
+          await _record(mid, state['text'] as String, state);
+        }
         _saved = mid;
       }
       final acks = (state['acks'] as List? ?? []).toSet();
@@ -821,7 +993,20 @@ class BriarWindow {
       )) {
         throw StateError('timeout');
       }
+      if (state['ended'] == true) ready = false;
+      await _sendPieces(acks);
       if (state['ended'] == true && mid.isEmpty) throw StateError('failed');
+      if (ready) {
+        for (final e in entries.toList()) {
+          if (e['kind'] != 'shared') continue;
+          final room = e['room'] as String;
+          if (roomOpen(room) &&
+              hasRoomEvent(room, 'accept') &&
+              !hasRoomEvent(room, 'joinLocal')) {
+            await _queueGroup(room, 'joinLocal', '');
+          }
+        }
+      }
       if (_offers.isNotEmpty) await _syncHistory(acks);
       if (ready &&
           entries
@@ -840,6 +1025,11 @@ class BriarWindow {
           if ((row['timer'] != null && minor < 3) ||
               (row['parts'] != null && minor < 1)) {
             continue;
+          }
+          if (row['room'] case final String room) {
+            if (!roomOpen(room) && row['kind'] != 'decline') continue;
+            await _sendGroup(row);
+            break;
           }
           final part = (row['parts'] as List?)?.single as Map?;
           final key = await _call<String>('briarText', {
@@ -877,6 +1067,29 @@ class BriarWindow {
     Uint8List? bytes,
     String type = 'application/octet-stream',
   }) async {
+    if (bytes != null && bytes.length > 32668) {
+      if (!chunks ||
+          !ready ||
+          timer != 0 ||
+          text.isNotEmpty ||
+          type != 'application/octet-stream' ||
+          bytes.length > BriarChunks.limit) {
+        return false;
+      }
+      while (_writing && !closed) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      if (closed || !chunks || !ready || entries.length >= 256) return false;
+      _writing = true;
+      try {
+        final row = BriarChunks.outgoing(bytes, now());
+        if (!_fits(row)) return false;
+        await _replace(-1, row);
+        return true;
+      } finally {
+        _writing = false;
+      }
+    }
     if (timer != 0 && (timer < 60000 || timer > 31536000000 || minor < 3)) {
       return false;
     }

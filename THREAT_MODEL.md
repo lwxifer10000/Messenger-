@@ -106,3 +106,6 @@ Resincronizarea voluntară oferă doar texte proprii confirmate pe asocierea act
 ### Mesaje Briar cu durată și conținut binar
 
 Înregistrările BSP ale pieselor se corelează numai în fluxul autentificat al asocierii. Un antet cu alt tip MIME sau alt ID nu este suficient pentru salvare. MIME nu constituie o analiză antivirus. Atașamentele complete sunt salvate în istoricul local criptat, iar exportul voluntar al unui fișier permanent produce o copie în afara protecției aplicației. Nu se oferă export pentru mesaje temporare. Ștergerea logică depinde de ceas și de execuția procesului. Nu implică ștergerea fizică a paginilor SQLite, a tuturor copiilor din RAM sau a copiilor deținute de altă persoană.
+
+### Grupuri Briar și fragmente
+Creatorul este contactul asociat. Aderarea altui membru necesită dovada creatorului și semnătura membrului. Numele afișat nu este o identitate unică. Creatorul poate omite mesaje. Verificarea lanțului nu garantează consens, disponibilitate sau detectarea tuturor bifurcațiilor. Coada de dependențe și istoricul sunt limitate. Un partener poate epuiza cota sau abandona fragmente incomplete. Transferurile dezvăluie dimensiunea și digestul partenerului. SHA-256 validează reasamblarea în canalul asociat, fără a garanta siguranța conținutului.

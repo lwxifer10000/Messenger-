@@ -374,6 +374,13 @@ class PeerRoutesTest {
                     assertEquals("",x.poll(right)["mid"])
                     assertEquals("",y.poll(left)["mid"])
                 }
+                until { x.poll("")["chunks"]==true && y.poll("")["chunks"]==true }
+                val packet=ByteArray(30774){ it.toByte() }
+                val piece=x.active().chunk(System.currentTimeMillis(),packet)
+                until { y.poll("")["mid"]==piece }
+                assertArrayEquals(packet,y.poll("")["chunk"] as ByteArray)
+                y.poll(piece)
+                until { piece in (x.poll("")["acks"] as List<*>) }
                 val binary = ByteArray(32668){ it.toByte() }
                 val rich = x.submitRich("photo",System.currentTimeMillis(),60000L,"image/jpeg",binary)
                 until { y.poll("")["mid"]==rich }
@@ -503,6 +510,64 @@ class PeerRoutesTest {
                 }
             }
         } finally { x.close(); y.close(); pool.shutdownNow() }
+    }
+
+    @Test fun signedBriarInviteMembershipPostsAndClosure() {
+        val creator=author()
+        val user=author()
+        val identity=listOf(1,"Briar author",creator.generatePublicKey().encoded)
+        val remote=org.bouncycastle.util.encoders.Hex.toHexString(BrambleGroups.author(identity))
+        val session=BrambleGroups(user,remote)
+        fun sign(label:String,body:ByteArray):ByteArray {
+            val signer=org.bouncycastle.crypto.signers.Ed25519Signer()
+            signer.init(true,creator)
+            val bytes=BrambleGroups.signed(label,body)
+            signer.update(bytes,0,bytes.size)
+            return signer.generateSignature()
+        }
+        val salt=ByteArray(32){it.toByte()}
+        val gid=BrambleGroups.group(BrambleGroups.CLIENT,BrambleBdf.encode(identity,"Friends",salt))
+        val room=org.bouncycastle.util.encoders.Hex.toHexString(gid.bytes)
+        val f=org.briarproject.bramble.sync.MessageFactoryImpl()
+        val proof=sign(BrambleGroups.INVITATIONS+"/INVITE",BrambleBdf.encode(10,session.invites.bytes,gid.bytes))
+        val invite=f.createMessage(session.invites,10,BrambleBdf.encode(0,identity,"Friends",salt,Unit,proof))
+        val bad=f.createMessage(session.invites,10,BrambleBdf.encode(0,identity,"Other",salt,Unit,proof))
+        assertThrows(IllegalArgumentException::class.java){session.receive(bad)}
+        val accepted=checkNotNull(session.receive(invite))
+        assertEquals(accepted,session.receive(invite))
+        assertEquals("Friends",accepted["name"])
+        assertThrows(IllegalArgumentException::class.java){session.create(room,"join",11,"")}
+        val reject=BrambleGroups(user,remote).apply{restore(listOf(accepted))}
+        val decline=reject.create(room,"decline",12,"")
+        val retry=BrambleGroups(user,remote).apply{restore(listOf(accepted,decline.second))}
+        assertEquals(decline.first.id,retry.create(room,"decline",12,"").first.id)
+        assertThrows(IllegalArgumentException::class.java){retry.create(room,"accept",13,"")}
+        val response=session.create(room,"accept",12,"")
+        val shared=checkNotNull(session.receive(f.createMessage(session.invites,13,
+            BrambleBdf.encode(1,gid.bytes,invite.id.bytes))))
+        val local=session.create(room,"join",14,"")
+        val ownPost=session.create(room,"post",15,"Salut")
+        assertArrayEquals(local.first.id.bytes,BrambleBdf.decode(ownPost.first.body)[3] as ByteArray)
+        val join=f.createMessage(gid,11,BrambleBdf.encode(0,identity,Unit,sign(BrambleGroups.CLIENT+"/JOIN",
+            BrambleBdf.encode(gid.bytes,11,identity,Unit))))
+        val initial=checkNotNull(session.receive(join))
+        val resumed=BrambleGroups(user,remote)
+        resumed.restore(listOf(accepted,response.second,shared,local.second,ownPost.second,initial))
+        fun post(text:String,previous:ByteArray)=f.createMessage(gid,16,BrambleBdf.encode(
+            1,identity,Unit,previous,text,sign(BrambleGroups.CLIENT+"/POST",
+                BrambleBdf.encode(gid.bytes,16,identity,Unit,previous,"Hello"))))
+        val reordered=BrambleGroups(user,remote)
+        reordered.restore(listOf(accepted,response.second,shared))
+        assertTrue(reordered.incoming(post("Hello",join.id.bytes)).isEmpty())
+        assertTrue(reordered.incoming(post("Hello",join.id.bytes)).isEmpty())
+        assertEquals(listOf("join","post"),reordered.incoming(join).map{it.second["kind"]})
+        assertThrows(IllegalArgumentException::class.java){resumed.receive(post("altered",join.id.bytes))}
+        assertThrows(IllegalArgumentException::class.java){resumed.receive(post("Hello",local.first.id.bytes))}
+        assertEquals("Hello",resumed.receive(post("Hello",join.id.bytes))?.get("text"))
+        val closed=f.createMessage(session.invites,17,BrambleBdf.encode(2,gid.bytes,
+            org.bouncycastle.util.encoders.Hex.decode(shared["id"] as String)))
+        assertEquals("closed",resumed.receive(closed)?.get("kind"))
+        assertThrows(IllegalArgumentException::class.java){resumed.create(room,"post",18,"stop")}
     }
 
     @Test fun canonicalBriarTimerWidths() {

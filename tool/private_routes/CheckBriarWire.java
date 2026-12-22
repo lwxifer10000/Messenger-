@@ -12,6 +12,47 @@ import org.briarproject.bramble.api.data.BdfList;
 /** JVM harness, compile alongside upstream BdfReaderImpl and BdfWriterImpl.
  * Uses synthetic keys only and never connects to a service. */
 public class CheckBriarWire {
+    static byte[] encode(BdfList list) throws Exception {
+        var out = new ByteArrayOutputStream();
+        new BdfWriterImpl(out).writeList(list);
+        return out.toByteArray();
+    }
+    static void group() throws Exception {
+        var keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        byte[] pub = keys.getPublic().getEncoded();
+        var author = BdfList.of(1, "Creator", Arrays.copyOfRange(pub, pub.length-32, pub.length));
+        var api = BrambleGroups.Companion;
+        var hex = HexFormat.of();
+        var session = new BrambleGroups(new Ed25519PrivateKeyParameters(new SecureRandom()),
+                hex.formatHex(api.author(author)));
+        var salt = new byte[32];
+        var gid = api.group(BrambleGroups.CLIENT, encode(BdfList.of(author,"Friends",salt)));
+        var payload = encode(BdfList.of(100,session.getInvites().getBytes(),gid.getBytes()));
+        var label = "org.briarproject.briar.privategroup.invitation/INVITE".getBytes("UTF-8");
+        var sig = Signature.getInstance("Ed25519");
+        sig.initSign(keys.getPrivate());
+        sig.update(ByteBuffer.allocate(label.length+payload.length+8)
+                .putInt(label.length).put(label).putInt(payload.length).put(payload).array());
+        var factory = new org.briarproject.bramble.sync.MessageFactoryImpl();
+        var invite = factory.createMessage(session.getInvites(),100,
+                encode(BdfList.of(0,author,"Friends",salt,null,sig.sign())));
+        var room = hex.formatHex(gid.getBytes());
+        if (!room.equals(session.receive(invite).get("room"))) throw new IOException("invite");
+        var accept = session.create(room,"accept",101,"").getFirst();
+        if (!Arrays.equals(accept.getBody(),encode(BdfList.of(1,gid.getBytes(),null))))
+            throw new IOException("accept");
+        session.receive(factory.createMessage(session.getInvites(),102,
+                encode(BdfList.of(1,gid.getBytes(),invite.getId().getBytes()))));
+        var join = session.create(room,"join",103,"").getFirst();
+        var post = session.create(room,"post",104,"Hello").getFirst();
+        for (var message : List.of(join, post)) {
+            var reader = new BdfReaderImpl(new ByteArrayInputStream(message.getBody()),8,65535,true);
+            var list = reader.readList();
+            if (!reader.eof() || !Arrays.equals(encode(list), message.getBody()))
+                throw new IOException("group canonical");
+        }
+        System.out.println("PASS upstream BDF invite, JDK signature, accept, JOIN and POST encoding");
+    }
     public static byte[] modern(String text, boolean timed) throws Exception {
         var out = new ByteArrayOutputStream();
         var body = BdfList.of(0, text, new BdfList());
@@ -32,6 +73,7 @@ public class CheckBriarWire {
         return out.toByteArray();
     }
     public static void main(String[] args) throws Exception {
+        group();
         for (long timer : new long[]{60000L, 3600000L, 86400000L, 31536000000L}) {
             byte[] body = BrambleBdf.INSTANCE.encode(0, "message", List.of(), timer);
             var reader = new BdfReaderImpl(new ByteArrayInputStream(body),8,65535,true);

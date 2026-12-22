@@ -6,7 +6,7 @@ import org.briarproject.bramble.api.sync.MessageId
 /** Briar private messaging 0.1–0.3. Never persist an orphaned part. */
 internal class BrambleMedia {
     data class Part(val type: String, val data: ByteArray)
-    data class Body(val text: String, val timer: Long, val parts: Map<MessageId,Part>)
+    data class Body(val text: String, val timer: Long, val parts: Map<MessageId,Part>, val extra: Map<String,Any> = emptyMap())
     private data class Header(val text: String, val timer: Long, val refs: Map<MessageId,String>)
     private val waiting = linkedMapOf<MessageId,Header>()
     private val files = linkedMapOf<MessageId,Part>()

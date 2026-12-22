@@ -1,3 +1,4 @@
+import '../../routing/briar_chunks.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show compute, Uint8List;
 import 'package:image_picker/image_picker.dart';
@@ -435,7 +436,9 @@ class _BriarCheckState extends State<_BriarCheck> {
         if (file == null) return;
         data = file.bytes;
       }
-      if (data.isEmpty || data.length > briarPartLimit) {
+      if (data.isEmpty ||
+          data.length >
+              (session?.chunks == true ? BriarChunks.limit : briarPartLimit)) {
         throw const FormatException();
       }
       if (mounted && session == live && session?.closed == false) {
@@ -487,6 +490,7 @@ class _BriarCheckState extends State<_BriarCheck> {
         session,
         session.revision,
         session.minor,
+        session.chunks,
         session.entries.where(session.expired).length,
         session.offersLeft,
         session.unsupported,
@@ -638,6 +642,7 @@ class _BriarCheckState extends State<_BriarCheck> {
 
   @override
   Widget build(BuildContext context) {
+    final direct = rows.where((row) => row['room'] == null).toList();
     final canPair = live?.automatic != true && live?.connected != true;
     final ro = locale.value == 'ro';
     return Column(
@@ -723,18 +728,53 @@ class _BriarCheckState extends State<_BriarCheck> {
         ],
         if (fingerprint.isNotEmpty) ...[
           RHint('Briar ID · $fingerprint'),
-          if (rows.isEmpty)
+          if (live != null)
+            for (final invite in rows.where((r) => r['kind'] == 'invite'))
+              _BriarRoom(
+                key: ValueKey(invite['room']),
+                window: live!,
+                invite: invite,
+                ro: ro,
+              ),
+          if (direct.isEmpty)
             RHint(
               ro ? 'Niciun mesaj Briar salvat.' : 'No saved Briar messages.',
             ),
-          if (rows.length > (page + 1) * 10)
+          if (direct.length > (page + 1) * 10)
             RBtn(
               sm: true,
               text: ro ? 'Mai vechi' : 'Older',
               onTap: () => setState(() => page++),
             ),
           for (final row
-              in rows.reversed.skip(page * 10).take(10).toList().reversed) ...[
+              in direct.reversed
+                  .skip(page * 10)
+                  .take(10)
+                  .toList()
+                  .reversed) ...[
+            if (row['file'] != null) ...[
+              RHint(
+                "${row['out'] == true ? (ro ? 'Trimitere' : 'Sending') : (ro ? 'Primire' : 'Receiving')} · ${row['size']} B · ${row['done'].length}/${row['pieces'].length}",
+              ),
+              if (row['done'].length == row['pieces'].length)
+                RBtn(
+                  sm: true,
+                  kind: RBtnKind.ghost,
+                  text: ro
+                      ? 'Salvează fișierul verificat'
+                      : 'Save verified file',
+                  onTap: () async {
+                    try {
+                      await ChatDocuments.saveBytes(
+                        'Briar.bin',
+                        BriarChunks.assemble(row),
+                      );
+                    } catch (_) {
+                      if (mounted) setState(() => mediaError = 'save');
+                    }
+                  },
+                ),
+            ],
             if (row['timer'] is int)
               RHint(
                 row['expires'] is int
@@ -745,13 +785,14 @@ class _BriarCheckState extends State<_BriarCheck> {
                           ? 'Temporar · după confirmare'
                           : 'Temporary · after acknowledgement'),
               ),
-            RHint(
-              "${row['out'] == true ? (ro ? 'Eu' : 'Me') : 'Briar'} · ${row['text']}${row['pending'] == true
-                  ? (ro ? ' · În așteptare' : ' · Queued')
-                  : row['pending'] == false
-                  ? ' · BSP ACK'
-                  : ''}",
-            ),
+            if (row['file'] == null)
+              RHint(
+                "${row['out'] == true ? (ro ? 'Eu' : 'Me') : 'Briar'} · ${row['text']}${row['pending'] == true
+                    ? (ro ? ' · În așteptare' : ' · Queued')
+                    : row['pending'] == false
+                    ? ' · BSP ACK'
+                    : ''}",
+              ),
             for (final part in (row['parts'] as List? ?? []).cast<Map>()) ...[
               if (const {'image/png', 'image/jpeg'}.contains(part['type']))
                 _BriarPhoto(part['data'] as String)
@@ -786,7 +827,11 @@ class _BriarCheckState extends State<_BriarCheck> {
             ),
           if (mediaError != null)
             RHint(
-              mediaError == 'size'
+              mediaError == 'size' && live!.chunks
+                  ? (ro
+                        ? 'Fișierul trebuie să aibă între 1 octet și 1 MiB.'
+                        : 'Choose a file of 1 byte to 1 MiB.')
+                  : mediaError == 'size'
                   ? (ro
                         ? 'Fișierul trebuie să aibă între 1 și 32.668 octeți.'
                         : 'Choose a file of 1 to 32,668 bytes.')
@@ -810,10 +855,18 @@ class _BriarCheckState extends State<_BriarCheck> {
                   RBtn(
                     sm: true,
                     kind: RBtnKind.ghost,
-                    text: ro ? 'Fișier mic' : 'Small file',
+                    text: live!.chunks
+                        ? (ro ? 'Fișier · 1 MiB' : 'File · 1 MiB')
+                        : (ro ? 'Fișier mic' : 'Small file'),
                     onTap: sending ? null : () => pickBriar(false),
                   ),
                 ],
+              ),
+            if ((attachment?.length ?? 0) > briarPartLimit)
+              RHint(
+                ro
+                    ? 'Transfer fragmentat între aplicații Messenger. Trimite separat, fără text sau expirare.'
+                    : 'Chunked transfer between Messenger apps. Send separately without text or expiry.',
               ),
             if (attachment != null) ...[
               if (mime == 'image/jpeg') _BriarPhoto(base64Encode(attachment!)),
@@ -859,7 +912,12 @@ class _BriarCheckState extends State<_BriarCheck> {
             RBtn(
               sm: true,
               text: ro ? 'Trimite prin Briar' : 'Send over Briar',
-              onTap: sending ? null : transmit,
+              onTap:
+                  sending ||
+                      ((attachment?.length ?? 0) > briarPartLimit &&
+                          (ttl != 0 || !live!.chunks))
+                  ? null
+                  : transmit,
             ),
           ] else if (!canPair || rows.length >= 256)
             RHint(
@@ -1007,4 +1065,129 @@ class _BriarPhotoState extends State<_BriarPhoto> {
           fit: BoxFit.contain,
           errorBuilder: (_, _, _) => const RHint('—'),
         );
+}
+
+class _BriarRoom extends StatefulWidget {
+  const _BriarRoom({
+    super.key,
+    required this.window,
+    required this.invite,
+    required this.ro,
+  });
+  final BriarWindow window;
+  final Map invite;
+  final bool ro;
+  @override
+  State<_BriarRoom> createState() => _BriarRoomState();
+}
+
+class _BriarRoomState extends State<_BriarRoom> {
+  final draft = TextEditingController();
+  bool open = false, busy = false, error = false;
+  String get room => widget.invite['room'] as String;
+  @override
+  void dispose() {
+    draft.dispose();
+    super.dispose();
+  }
+
+  Future<void> act(String kind) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = false;
+    });
+    try {
+      final ok = await widget.window.groupAction(room, kind, draft.text);
+      if (!mounted) return;
+      if (ok && kind == 'post') draft.clear();
+      error = !ok;
+    } catch (_) {
+      error = true;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget.window, ro = widget.ro;
+    final joined = w.entries.any(
+      (e) =>
+          e['room'] == room &&
+          e['kind'] == 'joinLocal' &&
+          e['pending'] == false,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RBtn(
+          sm: true,
+          kind: RBtnKind.ghost,
+          text:
+              "${ro ? 'Grup Briar' : 'Briar group'} · ${widget.invite['event']['name']}",
+          onTap: () => setState(() => open = !open),
+        ),
+        if (open) ...[
+          if (!w.roomOpen(room))
+            RHint(
+              ro
+                  ? 'Grup închis sau invitație refuzată'
+                  : 'Group closed or invitation declined',
+            )
+          else if (!w.hasRoomEvent(room, 'accept')) ...[
+            RHint(
+              ro
+                  ? 'Invitație semnată de contact. Participanții vor vedea pseudonimul tău Briar.'
+                  : 'Signed invitation from this contact. Members will see your Briar pseudonym.',
+            ),
+            Wrap(
+              children: [
+                RBtn(
+                  sm: true,
+                  text: ro ? 'Acceptă' : 'Accept',
+                  onTap: busy ? null : () => act('accept'),
+                ),
+                RBtn(
+                  sm: true,
+                  kind: RBtnKind.ghost,
+                  text: ro ? 'Refuză' : 'Decline',
+                  onTap: busy ? null : () => act('decline'),
+                ),
+              ],
+            ),
+          ] else if (!joined)
+            RHint(
+              ro
+                  ? 'Se așteaptă confirmarea aderării'
+                  : 'Waiting for membership confirmation',
+            ),
+          for (final e in w.entries.where(
+            (e) => e['room'] == room && e['kind'] == 'post',
+          ))
+            RHint(
+              "${e['out'] == true ? (ro ? 'Eu' : 'Me') : e['event']['name']} · ${e['text']}${e['pending'] == true ? ' …' : ''}",
+            ),
+          if (joined && w.roomOpen(room)) ...[
+            RField(
+              controller: draft,
+              enabled: !busy,
+              privateInput: true,
+              hint: ro ? 'Mesaj în grup' : 'Group message',
+              maxLength: 2000,
+            ),
+            RBtn(
+              sm: true,
+              text: ro ? 'Trimite în grup' : 'Send to group',
+              onTap: busy ? null : () => act('post'),
+            ),
+          ],
+          if (error)
+            RHint(
+              ro ? 'Acțiunea nu a fost salvată.' : 'Action could not be saved.',
+            ),
+        ],
+      ],
+    );
+  }
 }

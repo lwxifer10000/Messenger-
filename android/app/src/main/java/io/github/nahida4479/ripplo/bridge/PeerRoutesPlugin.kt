@@ -138,13 +138,17 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                         chats.remove(id)?.close()
                         return@withContext true
                     }
-                    if (call.method == "briarPoll" || call.method == "briarText" || call.method == "briarOffer") {
+                    if (call.method=="briarGroup" || call.method=="briarChunk" || call.method == "briarPoll" || call.method == "briarText" || call.method == "briarOffer") {
                         val live = checkNotNull(chats[id])
                         require(route=="briar" && live.slot == arg("slot"))
                         if (!live.ended) tor.briarSocks()
                         if (call.method == "briarPoll") return@withContext live.poll(arg("saved"))
                         if (call.method == "briarOffer") return@withContext live.offer(arg("text"),
                             checkNotNull(call.argument<Number>("stamp")).toLong(),arg("mid"))
+                        if(call.method=="briarGroup")return@withContext live.active().sendGroup(
+                            arg("room"),arg("kind"),checkNotNull(call.argument<Number>("stamp")).toLong(),arg("text"))
+                        if(call.method=="briarChunk")return@withContext live.active().chunk(
+                            checkNotNull(call.argument<Number>("stamp")).toLong(),checkNotNull(call.argument<ByteArray>("data")))
                         val ttl = call.argument<Number>("timer")?.toLong() ?: 0L
                         val data = call.argument<ByteArray>("data")
                         if(data!=null || ttl!=0L) return@withContext live.submitRich(arg("text"),
@@ -175,7 +179,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                                 throw MissingPairing()
                             }
                             val live = BrambleLive(slot,RouteIdentity.author(root,slot),resume,
-                                call.argument<List<String>>("known").orEmpty())
+                                call.argument<List<String>>("known").orEmpty(),call.argument<List<Map<String,Any>>>("history").orEmpty())
                             val token = UUID.randomUUID().toString()
                             val listen = call.argument<Boolean>("listen")==true
                             val peer = arg("peer")

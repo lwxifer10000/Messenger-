@@ -47,3 +47,9 @@ The encrypted persistence format and retry policy are Messenger-specific.
 CheckBriarSync exercises the upstream SyncRecordReaderImpl and SyncRecordWriterImpl in a separate package during JVM tests. The test script removes annotation dependencies in a temporary directory. No additional upstream code is bundled in the APK.
 
 BrambleMedia follows the attachment and timer structures in Briar PrivateMessageFactoryImpl, PrivateMessageValidator, MessagingConstants, MediaConstants and AutoDeleteConstants in the upstream archive identified above.
+
+Private group interoperability work references the same archive, specifically
+briar-api privategroup constants, briar-core PrivateGroupFactoryImpl,
+GroupMessageFactoryImpl, GroupMessageValidator and invitation MessageEncoderImpl,
+GroupInvitationFactoryImpl and protocol engines. The separate Messenger chunk
+client is not an upstream Briar feature.

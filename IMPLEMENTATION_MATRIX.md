@@ -78,3 +78,4 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | 05, 10, 32 | Reluare Briar, istoric și coadă offline | PARTIAL. Test local de reconectare pe socket și simulare Flutter. Android Keystore și Tor real necesită validare |
 | 05, 10, 34 | Oferte BSP și recuperare texte eligibile | PARTIAL. Test local cu codec-uri oficiale, probe cu două telefoane prin Tor blocate de lipsa dispozitivelor |
 | 05, 20, 32, 34 | Briar 0.3, media, expirare și reluare | PARTIAL. Probe locale BDF/BSP și SOCKS simulat. Sunt necesare dispozitive Android și Tor real |
+| 05, 20, 32, 34 | Grupuri private Briar și fișiere reluabile | PARTIAL. Rol invitat, BDF/BSP local, grupuri text. Fragmentare Messenger negociată, 1 MiB, reluare simulată după repornire. Probe Android și Tor cu clientul oficial în așteptare. |

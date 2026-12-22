@@ -27,6 +27,12 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
             return text
         }
     }
+    private var groups: BrambleGroups?=null
+    @Volatile var chunks=false
+        private set
+    fun configure(key: Ed25519PrivateKeyParameters, history:List<Map<String,Any>>){
+        groups=BrambleGroups(key,author).also { it.restore(history) }
+    }
     private val media = BrambleMedia()
     @Volatile var minor = 0
     private val dependencies = ConcurrentHashMap<String,String>()
@@ -103,8 +109,23 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         return id
     }
 
+    @Synchronized fun sendGroup(room:String,kind:String,stamp:Long,text:String):Map<String,Any> {
+        check(ready && sent.size<64)
+        val (m,event)=checkNotNull(groups).create(room,kind,stamp,text)
+        sent[m.id]=m
+        writer.writeMessage(m)
+        writer.flush()
+        return event
+    }
+    @Synchronized fun chunk(stamp:Long,data:ByteArray):String {
+        check(ready && chunks && stamp>0 && data.size in 1..32768)
+        return send(checkNotNull(groups).files,data,stamp)
+    }
     private fun announce(active: Boolean) {
-        send(versions,BrambleBdf.encode(listOf(listOf(CLIENT,0,3,active)),if(active) 4 else 3))
+        val clients=listOf(listOf(CLIENT,0,3,active),
+            listOf(BrambleGroups.CLIENT,0,0,active),listOf(BrambleGroups.INVITATIONS,0,0,active),
+            listOf(BrambleGroups.FILES,0,0,active))
+        send(versions,BrambleBdf.encode(clients,if(active) 6 else 5))
     }
 
     fun start() {
@@ -120,11 +141,13 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         val version = fields[1] as Long
         if (version <= revision) return
         val states = fields[0] as List<*>
-        val state = states.map {
+        val validated = states.map {
             require(it is List<*> && it.size == 4 && it[0] is String && it[1] is Long &&
                 it[2] is Long && it[3] is Boolean)
             it
-        }.singleOrNull { it[0] == CLIENT && it[1] == 0L }
+        }
+        chunks=validated.any { it[0]==BrambleGroups.FILES && it[1]==0L && it[3]==true }
+        val state=validated.singleOrNull { it[0] == CLIENT && it[1] == 0L }
         if (state != null && !announced) { announce(true); announced = true }
         minor = (state?.get(2) as? Long ?: 0L).coerceIn(0L,3L).toInt()
         ready = state?.get(3) == true
@@ -164,7 +187,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
             }
             reader.hasAck() -> synchronized(this) {
                 for (id in reader.readAck().messageIds) {
-                    if (sent.remove(id)?.groupId == group) receivedAcks.add(Hex.toHexString(id.bytes))
+                    if (sent.remove(id)?.let { it.groupId!=versions }==true) receivedAcks.add(Hex.toHexString(id.bytes))
                 }
                 for (id in receivedAcks) {
                     val part = dependencies[id]
@@ -189,7 +212,25 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                         }
                         for ((mid,body) in bodies) save(mid,body)
                     }
-                    else -> Unit // Unsupported groups are never acknowledged.
+                    else -> {
+                        val manager=groups ?: return true
+                        val extra=if(m.groupId==manager.files) {
+                            if(!chunks || !ready)return true
+                            mapOf("chunk" to m.body)
+                        } else {
+                            val batch=try {manager.incoming(m)} catch(e:Exception) {
+                                if(e !is RuntimeException && e !is java.nio.charset.CharacterCodingException)throw e
+                                unsupported=true
+                                return true
+                            }
+                            if(manager.rejectedDependency)unsupported=true
+                            for((message,event) in batch) {
+                                save(message.id,BrambleMedia.Body("",0,emptyMap(),mapOf("event" to event)))
+                            }
+                            return true
+                        }
+                        save(m.id,BrambleMedia.Body("",0,emptyMap(),extra))
+                    }
                 }
             }
             else -> error("Unexpected BSP record")
@@ -198,7 +239,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
     }
 }
 
-internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameters, val resume: BrambleResume? = null, private val known: List<String> = emptyList()) {
+internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameters, val resume: BrambleResume? = null, private val known: List<String> = emptyList(), private val history: List<Map<String,Any>> = emptyList()) {
     @Volatile var failure = ""
     @Volatile private var last = System.nanoTime()
     fun recent() = System.nanoTime()-last < 30000000000L
@@ -211,6 +252,7 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
     @Synchronized fun attach(s: Socket) { check(!ended); socket = s; s.soTimeout = 90000 }
     fun run(c: BrambleChat) {
         check(!ended)
+        c.configure(key,history)
         c.remember(known)
         c.start()
         resume?.accepted()
@@ -232,6 +274,7 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
         check(!ended)
         return checkNotNull(chat).submitRich(text,stamp,timer,type,data)
     }
+    fun active():BrambleChat {check(!ended);return checkNotNull(chat)}
     fun poll(saved: String): Map<String,Any> {
         last = System.nanoTime()
         val c = chat
@@ -253,7 +296,7 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
             "minor" to (c?.minor?:0), "timer" to (entry?.value?.timer?:0L),
             "parts" to entry?.value?.parts?.map { (id,part) -> mapOf("id" to Hex.toHexString(id.bytes),
                 "type" to part.type,"data" to part.data) }.orEmpty(),
-            "text" to entry?.value?.text.orEmpty())
+            "text" to entry?.value?.text.orEmpty(),"chunks" to (c?.chunks==true)) + entry?.value?.extra.orEmpty()
     }
     @Synchronized fun close() {
         ended = true

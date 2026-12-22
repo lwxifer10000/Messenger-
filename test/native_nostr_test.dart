@@ -1,3 +1,4 @@
+import 'package:ripplo/routing/briar_chunks.dart';
 import 'dart:convert';
 import 'package:image/image.dart' as img;
 import 'package:ripplo/util/briar_photo.dart';
@@ -13,6 +14,195 @@ void main() {
   final slot = 'a' * 64, own = 'b' * 64, peer = 'c' * 64;
   final calls = <MethodCall>[];
   final frame = Uint8List.fromList([1, 4, 7]);
+  test(
+    'private group consent, membership ACK, isolated history and closure',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      Map data = {'author': peer, 'auto': true, 'entries': []};
+      final sent = <String>[];
+      final accept = '1' * 64,
+          shared = '2' * 64,
+          join = '3' * 64,
+          post = '4' * 64,
+          closed = '5' * 64;
+      final ids = {'accept': accept, 'join': join, 'post': post};
+      Map event(String id, String kind) => {
+        'id': id,
+        'kind': kind,
+        'room': own,
+        'time': 1,
+      };
+      Map? incoming = event(slot, 'invite');
+      var acks = <String>[];
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        switch (call.method) {
+          case 'briarStart':
+            if (sent.isNotEmpty) {
+              expect(call.arguments['history'], hasLength(5));
+            }
+            return 'handle';
+          case 'briarPoll':
+            final e = incoming;
+            incoming = null;
+            return {
+              'ready': true,
+              'author': peer,
+              'mid': e?['id'] ?? '',
+              'text': '',
+              'acks': acks,
+              'event': ?e,
+            };
+          case 'briarGroup':
+            final kind = call.arguments['kind'] as String;
+            sent.add(kind);
+            return event(ids[kind]!, kind);
+          case 'briarClose':
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      Future<BriarWindow> boot() async {
+        final w = BriarWindow(slot, () => true, () async => data, (m) async {
+          data = jsonDecode(jsonEncode(m)) as Map;
+        });
+        await w.restore();
+        return w;
+      }
+
+      var live = await boot();
+      await live.tick();
+      expect(sent, isEmpty);
+      expect(await live.groupAction(own, 'post', 'test'), false);
+      expect(await live.groupAction(own, 'accept'), true);
+      await live.tick();
+      expect(sent, ['accept']);
+      acks = [accept];
+      incoming = event(shared, 'shared');
+      await live.tick();
+      expect(sent, ['accept', 'join']);
+      expect(await live.groupAction(own, 'post', 'test'), false);
+      acks = [join];
+      await live.tick();
+      expect(await live.groupAction(own, 'post', 'test'), true);
+      await live.tick();
+      acks = [post];
+      await live.tick();
+      expect(sent, ['accept', 'join', 'post']);
+      expect(live.shareable, 0);
+      await live.close();
+      live = await boot();
+      incoming = event(closed, 'closed');
+      await live.tick();
+      expect(live.roomOpen(own), false);
+      expect(await live.groupAction(own, 'post', 'test'), false);
+      expect(sent, hasLength(3));
+      await live.close();
+    },
+  );
+  test(
+    'Briar 1 MiB reverse order, duplicate, restart and digest rejection',
+    () {
+      final bytes = Uint8List.fromList(
+        List.generate(BriarChunks.limit, (i) => i % 251),
+      );
+      final out = BriarChunks.outgoing(bytes, 1);
+      var row = BriarChunks.receive([], BriarChunks.frame(out, 34), slot);
+      expect(() => BriarChunks.assemble(row), throwsFormatException);
+      for (int i = 34; i > 0; i--) {
+        row = BriarChunks.receive(
+          [jsonDecode(jsonEncode(row)) as Map],
+          BriarChunks.frame(out, i),
+          peer,
+        );
+      }
+      expect(row['done'], hasLength(34));
+      final bad = BriarChunks.frame(out, 0)..[54] = 255;
+      expect(() => BriarChunks.receive([row], bad, own), throwsFormatException);
+      row = BriarChunks.receive([row], BriarChunks.frame(out, 0), own);
+      expect(BriarChunks.assemble(row), bytes);
+      expect(
+        () => BriarChunks.outgoing(Uint8List(BriarChunks.limit + 1), 1),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
+    'Briar chunk resume requires renewed support and skips persistent ACKs',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      Map data = {'author': peer, 'auto': true, 'entries': []};
+      final sent = <int>[];
+      var allow = false;
+      var acks = <int>[];
+      String id(int i) => i.toRadixString(16).padLeft(64, '0');
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        switch (call.method) {
+          case 'briarStart':
+            return 'handle';
+          case 'briarPoll':
+            return {
+              'ready': true,
+              'author': peer,
+              'minor': 3,
+              'chunks': allow,
+              'acks': acks.map(id).toList(),
+              'mid': '',
+            };
+          case 'briarChunk':
+            final i = ByteData.sublistView(
+              call.arguments['data'] as Uint8List,
+            ).getUint16(52);
+            sent.add(i);
+            return id(i);
+          case 'briarClose':
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      Future<BriarWindow> boot() async {
+        final w = BriarWindow(slot, () => true, () async => data, (m) async {
+          data = jsonDecode(jsonEncode(m)) as Map;
+        });
+        await w.restore();
+        return w;
+      }
+
+      var live = await boot();
+      await live.tick();
+      final bytes = Uint8List(200000);
+      expect(await live.send('', bytes: bytes), false);
+      allow = true;
+      await live.tick();
+      expect(await live.send('', bytes: bytes), true);
+      await live.tick();
+      expect(sent, [0, 1, 2, 3]);
+      acks = [0, 1];
+      await live.tick();
+      expect(sent, [0, 1, 2, 3, 4, 5]);
+      await live.close();
+      sent.clear();
+      allow = false;
+      acks = [];
+      live = await boot();
+      await live.tick();
+      expect(sent, isEmpty);
+      allow = true;
+      await live.tick();
+      expect(sent, [2, 3, 4, 5]);
+      acks = [2, 3, 4, 5];
+      await live.tick();
+      expect(sent, [2, 3, 4, 5, 6]);
+      acks = [6];
+      await live.tick();
+      expect(live.entries.single['done'], hasLength(7));
+      await live.close();
+    },
+  );
   test('Maximum Privacy only admits a ready isolated onion transport', () {
     for (var flags = 0; flags < 32; flags++) {
       expect(
