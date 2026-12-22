@@ -43,3 +43,11 @@ jobs:
       - name: JVM release tests
         working-directory: android
         run: ./gradlew --no-daemon -Ptarget-platform=android-arm64 :app:testFullReleaseUnitTest
+      - name: Retain the unsigned ARM64 binary for offline signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: messenger-0.66.111-unsigned-arm64
+          path: build/app/outputs/flutter-apk/app-full-release.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
