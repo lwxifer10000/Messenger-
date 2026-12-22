@@ -80,7 +80,7 @@ jobs:
           flutter test --no-pub -j 2 --reporter expanded \
             tool/network_handover_test.dart tool/reliability_soak_test.dart \
             tool/transfer_stress_test.dart tool/call_video_stress_test.dart \
-            tool/history_stress_test.dart
+            tool/history_stress_test.dart tool/simplex/xftp_receipt_recovery_test.dart
       - name: SQLite and release tooling
         if: success() || failure()
         run: python3 -m unittest discover -s tool -p 'test_*.py'
