@@ -1,5 +1,13 @@
 # Istoric Messenger
 
+## 0.66.117 · Android ARM64 · 6717
+
+- **Messenger Signature** aduce o bară de navigare cu patru destinații, contrast adaptat accentului și suprafețe mai întunecate în AMOLED.
+- Conversațiile au separatoare discrete, un antet adaptabil și comenzi de scriere mai ușor de atins. Monitorul de securitate păstrează verificările existente și separă culorile de stare de accentul personalizat.
+- Setările grupează aspectul și securitatea, apoi conversațiile, apelurile și notificările. Copiile de siguranță și opțiunile avansate rămân în secțiunea Sistem.
+- Actualizare din Setări → Avansate → Actualizări și informații → Verifică acum. Identificatorul Android, baza de date și protocoalele rămân neschimbate.
+- Rămâne o versiune de test. Capturile sunt realizate cu date sintetice în Flutter. Testarea pe dispozitive fizice, cu TalkBack și la 60–120 Hz rămâne necesară.
+
 ## 0.66.116 · Android ARM64 · 6716
 
 - **Înainte de actualizare**, salvează separat ce vrei să păstrezi din Decoy PIN. Profilul alternativ și serviciul său de fundal au fost eliminate. Datele lui rămân criptate, fără acces din noua interfață. Secure Vault și conversațiile ascunse rămân disponibile.

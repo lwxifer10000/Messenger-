@@ -156,7 +156,7 @@ class _CallOverlayState extends State<CallOverlay> {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: const Color(0xB0000000),
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(16),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -526,7 +526,7 @@ class _CallOverlayState extends State<CallOverlay> {
                     const SizedBox(height: 12),
                     Expanded(
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(20),
                         child: ValueListenableBuilder<Uint8List?>(
                           valueListenable: video.remote,
                           builder: (_, remote, _) => Stack(
@@ -581,7 +581,7 @@ class _CallOverlayState extends State<CallOverlay> {
                                               ),
                                               builder: (_, _) => ClipRRect(
                                                 borderRadius:
-                                                    BorderRadius.circular(14),
+                                                    BorderRadius.circular(16),
                                                 child: ColoredBox(
                                                   color: rc.surface2,
                                                   child: feed(!self, true),

@@ -41,10 +41,10 @@ class LockOverlay extends StatelessWidget {
                 final compact = short || large || bounds.maxHeight < 670;
                 final icon = AppIcon(
                   size: short
-                      ? 50
+                      ? 48
                       : compact
                       ? 64
-                      : 86,
+                      : 80,
                 );
                 final message = Text(
                   label,

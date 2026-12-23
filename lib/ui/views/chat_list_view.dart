@@ -387,9 +387,22 @@ class _ChatsViewState extends State<ChatsView> {
                     onTap: _add,
                   ),
                   RIconBtn(
-                    icon: LucideIcons.pencil,
                     label: t('newChat'),
                     onTap: widget.onNewChat ?? () => ui.newChat = 'chat',
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: context.rc.action,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Lucide(
+                        LucideIcons.pencil,
+                        size: 20,
+                        color: context.rc.onAction,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -487,9 +500,9 @@ class _ChatsViewState extends State<ChatsView> {
                         [
                           Lucide(
                             LucideIcons.waves,
-                            size: 72,
-                            strokeWidth: 1,
-                            color: context.rc.accent,
+                            size: 56,
+                            strokeWidth: 1.5,
+                            color: context.rc.actionText,
                           ),
                           RCenterText(t('emptyChats')),
                           Row(
@@ -507,17 +520,35 @@ class _ChatsViewState extends State<ChatsView> {
                 ),
               ),
             if (split) RSection(t('chatsPinned')),
-            for (final c in list.where((c) => c['pinned'] == true))
-              _row(context, s, c),
+            ..._rows(context, s, list.where((c) => c['pinned'] == true)),
             if (split && list.any((c) => c['pinned'] != true))
               RSection(t('chats')),
-            for (final c in list.where((c) => c['pinned'] != true))
-              _row(context, s, c),
+            ..._rows(context, s, list.where((c) => c['pinned'] != true)),
           ],
         ),
       );
     },
   );
+
+  Iterable<Widget> _rows(
+    BuildContext context,
+    RipploState s,
+    Iterable<Chat> chats,
+  ) sync* {
+    var first = true;
+    for (final chat in chats) {
+      if (!first) {
+        yield Divider(
+          indent: 48 + kListRowGap,
+          color: context.rc.divider,
+          height: .5,
+          thickness: .5,
+        );
+      }
+      first = false;
+      yield _row(context, s, chat);
+    }
+  }
 
   Widget _row(BuildContext context, RipploState s, Chat c) {
     final contact = s.contact(c.id);
@@ -571,6 +602,7 @@ class _ChatsViewState extends State<ChatsView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   RListName(c.name),
+                  const SizedBox(height: 2),
                   if (prev != null) RListPrev(children: prev),
                 ],
               ),

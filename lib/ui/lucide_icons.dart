@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'design_tokens.dart' show kIconSize, kIconStroke;
 
 @immutable
 class LucideData {
@@ -13,8 +14,8 @@ class Lucide extends StatelessWidget {
   const Lucide(
     this.icon, {
     super.key,
-    this.size = 24,
-    this.strokeWidth = 2,
+    this.size = kIconSize,
+    this.strokeWidth = kIconStroke,
     this.color,
     this.semanticLabel,
   });

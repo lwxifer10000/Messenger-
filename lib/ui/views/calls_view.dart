@@ -130,6 +130,7 @@ class _CallsViewState extends State<CallsView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               RListName(peer.name, color: missed ? context.rc.danger : null),
+              const SizedBox(height: 2),
               Text(
                 detail,
                 style: rs(

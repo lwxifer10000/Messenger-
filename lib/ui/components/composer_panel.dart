@@ -75,13 +75,15 @@ class ComposerButton extends StatelessWidget {
         label: label,
         radius: 22,
         onTap: tap,
-        builder: (_, pressed) => Container(
-          width: 40,
-          height: 44,
+        builder: (_, pressed) => AnimatedContainer(
+          duration: motion(context, kMotion),
+          curve: kMotionCurve,
+          width: 48,
+          height: 48,
           alignment: Alignment.center,
           child: Container(
-            width: 40,
-            height: 40,
+            width: circle ? 44 : 40,
+            height: circle ? 44 : 40,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: circle
@@ -241,7 +243,7 @@ class _ComposerPanelState extends State<ComposerPanel>
                       color: pressed ? c.accentSoft : bg,
                       borderRadius: BorderRadius.circular(sz * .32),
                     ),
-                    child: ComposerGlyph(icon, fg, size: compact ? 24 : 28),
+                    child: ComposerGlyph(icon, fg, size: compact ? 22 : 24),
                   ),
                   SizedBox(height: compact ? 4 : 10),
                   Padding(
@@ -379,7 +381,7 @@ class _RecentTileState extends State<_RecentTile> {
       onTap: widget.pick,
       label: item.video ? '${t("galleryVideo")} $duration' : t('recentPhoto'),
       builder: (context, pressed) => ClipRRect(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(12),
         child: Stack(
           fit: StackFit.expand,
           children: [

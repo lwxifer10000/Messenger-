@@ -35,12 +35,12 @@ class RadioSheet extends StatelessWidget {
               children: [
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: tint.withValues(alpha: .14),
-                    borderRadius: BorderRadius.circular(14),
+                    color: tint.withValues(alpha: .10),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Lucide(icon, size: 24, color: tint),
+                    padding: const EdgeInsets.all(8),
+                    child: Lucide(icon, size: 22, color: tint),
                   ),
                 ),
                 const SizedBox(width: 12),

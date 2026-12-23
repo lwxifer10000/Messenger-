@@ -368,7 +368,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     return Semantics(
       label: t('codeTitle'),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: c.surface2,

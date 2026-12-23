@@ -93,7 +93,7 @@ class CallButton extends StatelessWidget {
         ? 22.0
         : symbol == CallSymbol.swap
         ? 24.0
-        : 28.0;
+        : 26.0;
     return Pressable(
       label: label,
       toggled: toggled,
@@ -104,7 +104,7 @@ class CallButton extends StatelessWidget {
         child: Center(
           child: AnimatedScale(
             duration: motion(context, const Duration(milliseconds: 110)),
-            scale: pressed ? .91 : 1,
+            scale: pressed ? .96 : 1,
             curve: Curves.easeOut,
             child: Container(
               height: diameter,

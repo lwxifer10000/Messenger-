@@ -397,7 +397,13 @@ class RHdrTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
-    final h1 = Text(text, style: rs(context, RipploText.h1));
+    final h1 = Text(
+      text,
+      style: rs(
+        context,
+        RipploText.h1,
+      ).copyWith(fontWeight: FontWeight.w600, letterSpacing: -.6),
+    );
     return Expanded(
       child: sub == null
           ? h1
@@ -523,11 +529,11 @@ class RBtn extends StatelessWidget {
           duration: motion(context, kMotion),
           curve: kMotionCurve,
           // Keep the full hit target while giving stacked actions breathing room.
-          margin: EdgeInsets.symmetric(vertical: sm ? 2 : 3),
-          constraints: BoxConstraints(minHeight: sm ? kBtnSmMin : kBtnMin - 6),
+          margin: EdgeInsets.symmetric(vertical: sm ? 4 : 2),
+          constraints: BoxConstraints(minHeight: sm ? kBtnSmMin : kBtnMin - 4),
           padding: EdgeInsets.symmetric(
             horizontal: sm ? kBtnSmPadX : kBtnPadX,
-            vertical: sm ? 4 : 7,
+            vertical: sm ? 4 : 8,
           ),
           alignment: Alignment.center,
           decoration: BoxDecoration(
@@ -749,7 +755,6 @@ class RCard extends StatelessWidget implements Margined {
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
-    final settings = SettingsStyle.of(context);
     Widget body = RRows(
       children: [
         for (final child in children)
@@ -767,25 +772,7 @@ class RCard extends StatelessWidget implements Margined {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: c.surface,
-        gradient: settings
-            ? LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color.lerp(c.surface, c.text, c.light ? 0.012 : 0.018)!,
-                  c.surface,
-                ],
-              )
-            : null,
-        border: borderColor != null
-            ? Border.all(color: borderColor!)
-            : settings
-            ? Border.all(
-                color: c.text.withValues(alpha: .075),
-                width: .6,
-                strokeAlign: BorderSide.strokeAlignOutside,
-              )
-            : null,
+        border: borderColor == null ? null : Border.all(color: borderColor!),
         borderRadius: BorderRadius.circular(kRadiusCard),
       ),
       child: body,
@@ -823,9 +810,7 @@ class RRow extends StatelessWidget {
       decoration: BoxDecoration(
         border: first
             ? null
-            : Border(
-                top: BorderSide(color: c.divider, width: kBorderWidth),
-              ),
+            : Border(top: BorderSide(color: c.divider, width: .5)),
       ),
       child: DefaultTextStyle(
         style: rs(context, RipploText.body, color),
@@ -1026,7 +1011,9 @@ class RSeg<T> extends StatelessWidget {
                   final compact =
                       MediaQuery.sizeOf(context).width < 355 ||
                       MediaQuery.textScalerOf(context).scale(14) > 16;
-                  return Container(
+                  return AnimatedContainer(
+                    duration: motion(context, kMotion),
+                    curve: kMotionCurve,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 4,
                       vertical: 6,
@@ -1034,7 +1021,9 @@ class RSeg<T> extends StatelessWidget {
                     constraints: const BoxConstraints(minHeight: kSegBtnMin),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: on ? (tonal ? c.surface : c.action) : null,
+                      color: on
+                          ? (tonal ? c.surface : c.action)
+                          : const Color(0x00000000),
                       borderRadius: BorderRadius.circular(kRadiusPill),
                     ),
                     child: Row(
@@ -1250,7 +1239,7 @@ class RField extends StatefulWidget implements Margined {
   double get marginTop => search ? 4 : 0;
 
   @override
-  double get marginBottom => search ? 12 : 0;
+  double get marginBottom => search ? 8 : 0;
 
   @override
   State<RField> createState() => _RFieldState();
@@ -1302,9 +1291,7 @@ class _RFieldState extends State<RField> {
           color: _focused ? c.actionText : c.divider,
           width: kBorderWidth,
         ),
-        borderRadius: BorderRadius.circular(
-          widget.search ? kRadiusPill : kRadiusField,
-        ),
+        borderRadius: BorderRadius.circular(kRadiusField),
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -1405,7 +1392,11 @@ class RListName extends StatelessWidget {
     maxLines: 1,
     softWrap: false,
     overflow: TextOverflow.ellipsis,
-    style: rs(context, RipploText.listName, color),
+    style: rs(
+      context,
+      RipploText.listName,
+      color,
+    ).copyWith(fontWeight: FontWeight.w600, letterSpacing: -.15),
   );
 }
 
@@ -1509,7 +1500,7 @@ class RTabBar extends StatelessWidget {
               ),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: c.tabBg,
+                  color: Color.lerp(c.tabBg, c.surface, .5),
                   borderRadius: radius,
                   border: c.outline,
                 ),
@@ -1532,7 +1523,7 @@ class RTabBar extends StatelessWidget {
 
   Widget _tab(BuildContext context, RipploColors c, RTabItem it) {
     final on = it.path == current;
-    final fg = on ? c.actionText : c.text2;
+    final fg = on ? c.onAction : c.text2;
     final duration = motion(context, kMotion);
     final maxLabel =
         MediaQuery.sizeOf(context).width -
@@ -1550,7 +1541,11 @@ class RTabBar extends StatelessWidget {
             constraints: BoxConstraints(maxWidth: maxLabel),
             child: Text(
               it.label,
-              style: rs(context, RipploText.tab, fg),
+              style: rs(
+                context,
+                RipploText.tab,
+                fg,
+              ).copyWith(fontWeight: FontWeight.w600),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -1573,7 +1568,7 @@ class RTabBar extends StatelessWidget {
               vertical: kTabPadY,
             ),
             decoration: BoxDecoration(
-              color: on ? c.accentSoft : c.accentSoft.withValues(alpha: 0),
+              color: on ? c.action : c.action.withValues(alpha: 0),
               borderRadius: BorderRadius.circular(kRadiusPill),
             ),
             child: duration == Duration.zero
@@ -1670,10 +1665,10 @@ class RSheet extends StatelessWidget {
                           ),
                           child: SingleChildScrollView(
                             padding: EdgeInsets.fromLTRB(
-                              kSheetPad + kBorderWidth,
-                              10,
-                              kSheetPad + kBorderWidth,
-                              sab + kSheetPad + kBorderWidth,
+                              kSheetPad,
+                              8,
+                              kSheetPad,
+                              sab + kSheetPad,
                             ),
                             child: DefaultTextStyle(
                               style: rs(context, RipploText.body),

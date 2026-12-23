@@ -316,13 +316,14 @@ class _Monitor extends StatelessWidget {
     ].where((v) => v).length;
     final strong =
         !incomplete && warnings == 0 && evidence.single && evidence.both;
+    final info = c.light ? const Color(0xff195eb9) : const Color(0xff84baff);
     final color = critical
         ? c.danger
         : warnings > 0
         ? c.warn
         : strong
         ? c.ok
-        : c.actionText;
+        : info;
     final summary = core.profileIncomplete
         ? t('monitorFailed')
         : conflict
@@ -342,14 +343,19 @@ class _Monitor extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: open,
           child: SizedBox(
-            height: 44,
+            height: 48,
             child: Center(
               widthFactor: 1,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+              child: AnimatedContainer(
+                duration: motion(context, kMotion),
+                curve: kMotionCurve,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: .09),
-                  border: Border.all(color: color.withValues(alpha: .30)),
+                  border: Border.all(
+                    color: color.withValues(alpha: .23),
+                    width: .8,
+                  ),
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: Row(
@@ -435,7 +441,7 @@ class _Monitor extends StatelessWidget {
         if (chat?.recoveringAuthority == true)
           RHint(t('recoverHint'), color: c.warn),
         SecurityProfiles(core),
-        RLabel(t('monitorChecks')),
+        RSection(t('monitorChecks')),
         RCard(
           children: [
             row(
@@ -492,7 +498,7 @@ class _Monitor extends StatelessWidget {
             ),
           ],
         ),
-        RLabel(t('monitorTransport')),
+        RSection(t('monitorTransport')),
         RCard(
           children: [
             row(
@@ -506,7 +512,7 @@ class _Monitor extends StatelessWidget {
                     ? 'monitorPaused'
                     : 'monitorSmp',
               ),
-              ready > 0 ? c.actionText : c.text2,
+              ready > 0 ? info : c.text2,
             ),
             if (prefs.torSmp && online)
               row(
@@ -516,7 +522,7 @@ class _Monitor extends StatelessWidget {
                     : 'Tor · ${core.mobile.activeBridge}',
                 t(core.mobile.torReady ? 'torReady' : 'monitorOff'),
                 t('torHint'),
-                core.mobile.torReady ? c.actionText : c.warn,
+                core.mobile.torReady ? info : c.warn,
               ),
             if (prefs.torOnion && online)
               row(
@@ -528,39 +534,39 @@ class _Monitor extends StatelessWidget {
                       : 'monitorWait',
                 ),
                 t('onionHint'),
-                core.mobile.onionAvailable ? c.actionText : c.warn,
+                core.mobile.onionAvailable ? info : c.warn,
               ),
             row(
               LucideIcons.wifi,
               'Wi-Fi',
               count(wifi),
               t('monitorNearby'),
-              wifi > 0 ? c.actionText : c.text2,
+              wifi > 0 ? info : c.text2,
             ),
             row(
               LucideIcons.bluetooth,
               'Bluetooth',
               count(bluetooth),
               t('monitorNearby'),
-              bluetooth > 0 ? c.actionText : c.text2,
+              bluetooth > 0 ? info : c.text2,
             ),
             row(
               LucideIcons.radioTower,
               'LoRa',
               count(radio),
               t('monitorRadio'),
-              radio > 0 ? c.actionText : c.text2,
+              radio > 0 ? info : c.text2,
             ),
             row(
               LucideIcons.phone,
               'TURN',
               count(turn),
               t('monitorTurn'),
-              turn > 0 ? c.actionText : c.text2,
+              turn > 0 ? info : c.text2,
             ),
           ],
         ),
-        RLabel(t('monitorPrivacy')),
+        RSection(t('monitorPrivacy')),
         RCard(
           children: [
             for (final (icon, key, on) in [
@@ -578,7 +584,7 @@ class _Monitor extends StatelessWidget {
                       ? 'monitorPaused'
                       : '${key}Hint',
                 ),
-                on ? c.actionText : c.text2,
+                on ? info : c.text2,
               ),
           ],
         ),
@@ -660,7 +666,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
             child: Align(
               alignment: small ? Alignment.centerLeft : Alignment.center,
               child: Transform.scale(
-                scale: .96 + .07 * pulse,
+                scale: .98 + .04 * pulse,
                 child: Lucide(
                   widget.critical
                       ? LucideIcons.shieldAlert
@@ -688,7 +694,7 @@ class _Radar extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final p = Paint()
       ..color = color
-      ..strokeWidth = 1.5
+      ..strokeWidth = 1.6
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
     final angle = time * 2 * math.pi;
@@ -697,9 +703,10 @@ class _Radar extends CustomPainter {
         Path()
           ..moveTo(21, 10)
           ..lineTo(25, 10)
-          ..lineTo(28, 5 + 2 * math.sin(angle))
+          ..lineTo(28, 5 + 1.5 * math.sin(angle))
           ..lineTo(31, 15)
-          ..lineTo(34, 10)
+          ..lineTo(34, 8)
+          ..lineTo(36, 10)
           ..lineTo(38, 10),
         p,
       );
@@ -715,18 +722,16 @@ class _Radar extends CustomPainter {
         23,
         p
           ..style = PaintingStyle.fill
-          ..color = color.withValues(alpha: .11)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+          ..color = color.withValues(alpha: .11),
       );
       p
-        ..maskFilter = null
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1;
       for (final r in [23.0, 30.0, 37.0]) {
-        canvas.drawCircle(center, r, p..color = color.withValues(alpha: .22));
+        canvas.drawCircle(center, r, p..color = color.withValues(alpha: .15));
         canvas.drawArc(
           Rect.fromCircle(center: center, radius: r),
-          angle + r * .06,
+          angle + r * .14,
           .95,
           false,
           p..color = color.withValues(alpha: .75),

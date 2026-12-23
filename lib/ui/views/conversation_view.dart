@@ -2398,7 +2398,7 @@ class ChatViewState extends State<ChatView> {
             Avatar(
               name: name,
               photo: contact?.avatar,
-              size: 38,
+              size: 40,
               group: isGroup,
             ),
             const SizedBox(width: 10),
@@ -2412,7 +2412,10 @@ class ChatViewState extends State<ChatView> {
                     _sessionTitle(
                       Text(
                         name,
-                        style: rs(context, RipploText.titleMedium),
+                        style: rs(
+                          context,
+                          RipploText.titleMedium,
+                        ).copyWith(fontWeight: FontWeight.w600),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -2431,67 +2434,78 @@ class ChatViewState extends State<ChatView> {
         ),
       ),
     );
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: kHdrMin),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            RIconBtn(
-              icon: LucideIcons.chevronLeft,
-              size: 24,
-              stroke: 2,
-              label: t('back'),
-              onTap: _hasOverlay ? _dismissComposer : widget.onBack,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Align(alignment: Alignment.centerLeft, child: who),
-            ),
-            RIconBtn(
-              icon: LucideIcons.search,
-              size: 24,
-              label: t('search'),
-              onTap: () {
-                query = '';
-                showTool('search');
-              },
-            ),
-            if (isGroup &&
-                widget.live &&
-                chat?['announcements'] != true &&
-                chat?.role(st.profile?.ripploId) != 'visitor' &&
-                (chat?.members?.length ?? 0) >= 2) ...[
-              RIconBtn(
-                icon: LucideIcons.phone,
-                label: t('gcVoice'),
-                onTap: () => pickParticipants(context, _callCore, id, false),
-              ),
-              RIconBtn(
-                label: t('gcVideo'),
-                onTap: () => pickParticipants(context, _callCore, id, true),
-                child: CallGlyph(CallSymbol.video, context.rc.text, size: 22),
-              ),
-            ],
-            if (isGroup)
-              RIconBtn(
-                icon: groupMenuIcon,
-                label: t('groupMenu'),
-                onTap: () => showTool('group'),
-              ),
-            if (canCall) ...[
-              const SizedBox(width: 8),
-              RIconBtn(
-                icon: LucideIcons.phone,
-                size: 24,
-                stroke: 2,
-                label: t('callAction'),
-                onTap: st.call == null ? () => fire(call()) : null,
-              ),
-            ],
-          ],
+    final identity = <Widget>[
+      RIconBtn(
+        icon: LucideIcons.chevronLeft,
+        size: 24,
+        stroke: 2,
+        label: t('back'),
+        onTap: _hasOverlay ? _dismissComposer : widget.onBack,
+      ),
+
+      Expanded(
+        child: Align(alignment: Alignment.centerLeft, child: who),
+      ),
+    ];
+    final actions = <Widget>[
+      RIconBtn(
+        icon: LucideIcons.search,
+        size: 24,
+        label: t('search'),
+        onTap: () {
+          query = '';
+          showTool('search');
+        },
+      ),
+      if (isGroup &&
+          widget.live &&
+          chat?['announcements'] != true &&
+          chat?.role(st.profile?.ripploId) != 'visitor' &&
+          (chat?.members?.length ?? 0) >= 2) ...[
+        RIconBtn(
+          icon: LucideIcons.phone,
+          label: t('gcVoice'),
+          onTap: () => pickParticipants(context, _callCore, id, false),
         ),
+        RIconBtn(
+          label: t('gcVideo'),
+          onTap: () => pickParticipants(context, _callCore, id, true),
+          child: CallGlyph(CallSymbol.video, context.rc.text, size: 22),
+        ),
+      ],
+      if (isGroup)
+        RIconBtn(
+          icon: groupMenuIcon,
+          label: t('groupMenu'),
+          onTap: () => showTool('group'),
+        ),
+      if (canCall) ...[
+        RIconBtn(
+          icon: LucideIcons.phone,
+          size: 24,
+          stroke: 2,
+          label: t('callAction'),
+          onTap: st.call == null ? () => fire(call()) : null,
+        ),
+      ],
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final reserve = 104 + MediaQuery.textScalerOf(context).scale(64);
+          if (bounds.maxWidth - actions.length * kIconBtn < reserve) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: identity),
+                Wrap(alignment: WrapAlignment.end, children: actions),
+              ],
+            );
+          }
+          return Row(children: [...identity, ...actions]);
+        },
       ),
     );
   }
@@ -2937,8 +2951,8 @@ class ChatViewState extends State<ChatView> {
     } else {
       below = null;
     }
-    const end = Radius.circular(18);
-    const joined = Radius.circular(5);
+    const end = Radius.circular(20);
+    const joined = Radius.circular(8);
     final radius = BorderRadius.only(
       topLeft: !out && above ? joined : end,
       topRight: out && above ? joined : end,
@@ -2949,7 +2963,7 @@ class ChatViewState extends State<ChatView> {
       color: out ? c.action : c.surface2,
       radius: radius,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: DefaultTextStyle(
           style: rs(context, RipploText.chatBody, fg),
           child: IntrinsicWidth(
@@ -3623,7 +3637,7 @@ class ChatViewState extends State<ChatView> {
           ),
           Expanded(
             child: Container(
-              constraints: const BoxConstraints(minHeight: 44),
+              constraints: const BoxConstraints(minHeight: 48),
               alignment: Alignment.center,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -3782,8 +3796,8 @@ class ChatViewState extends State<ChatView> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 3),
       decoration: BoxDecoration(
-        color: c.light ? c.surface2 : const Color(0xff303133),
-        borderRadius: BorderRadius.circular(22),
+        color: c.surface2,
+        borderRadius: BorderRadius.circular(24),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -3792,7 +3806,7 @@ class ChatViewState extends State<ChatView> {
           const SizedBox(width: 5),
           Expanded(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 44),
+              constraints: const BoxConstraints(minHeight: 48),
               child: Material(
                 type: MaterialType.transparency,
                 child: TextField(

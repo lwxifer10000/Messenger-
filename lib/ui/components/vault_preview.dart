@@ -174,7 +174,7 @@ class _PreviewState extends State<VaultPreview> {
     color: context.rc.bg,
     child: SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           children: [
             Row(

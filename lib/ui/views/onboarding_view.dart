@@ -139,9 +139,9 @@ class _OnboardingViewState extends State<OnboardingView>
         children: [
           Lucide(
             LucideIcons.keyRound,
-            size: 48,
-            strokeWidth: 1.5,
-            color: c.accent,
+            size: 44,
+            strokeWidth: kIconStroke,
+            color: c.actionText,
           ),
           Text(t('welcome'), style: brandH1(context)),
           RCenterText(t('onboardHint')),

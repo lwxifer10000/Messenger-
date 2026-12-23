@@ -322,7 +322,7 @@ class GroupAuthor extends StatelessWidget {
           shadows: glow && color != null
               ? [
                   Shadow(
-                    color: color!.withValues(alpha: .42),
+                    color: color!.withValues(alpha: .24),
                     blurRadius: radius,
                   ),
                 ]
@@ -330,10 +330,10 @@ class GroupAuthor extends StatelessWidget {
         ),
       ),
     );
-    if (!glow || MediaQuery.disableAnimationsOf(context)) return label(7);
+    if (!glow || MediaQuery.disableAnimationsOf(context)) return label(4);
     return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 1, end: 7),
-      duration: const Duration(milliseconds: 340),
+      tween: Tween(begin: 1, end: 4),
+      duration: kMotion,
       curve: Curves.easeOut,
       builder: (_, radius, child) => label(radius),
     );

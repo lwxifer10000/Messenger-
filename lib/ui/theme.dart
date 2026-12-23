@@ -107,9 +107,23 @@ ThemeData buildTheme(RipploColors c) {
     useMaterial3: true,
     fontFamily: family,
     fontFamilyFallback: const ['Roboto'],
+    dividerTheme: DividerThemeData(color: c.divider, thickness: .5, space: 1),
+    dialogTheme: DialogThemeData(
+      backgroundColor: c.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: c.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(kRadiusSheet)),
+      ),
+    ),
     popupMenuTheme: PopupMenuThemeData(
       color: c.surface,
-      elevation: 3,
+      elevation: 1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(kRadiusCard),
       ),
@@ -118,8 +132,8 @@ ThemeData buildTheme(RipploColors c) {
     scaffoldBackgroundColor: c.bg,
     canvasColor: c.bg,
     splashFactory: NoSplash.splashFactory,
-    highlightColor: const Color(0x00000000),
-    hoverColor: const Color(0x00000000),
+    highlightColor: c.text.withValues(alpha: .065),
+    hoverColor: c.text.withValues(alpha: .04),
     colorScheme: ColorScheme(
       brightness: c.light ? Brightness.light : Brightness.dark,
       primary: c.action,

@@ -74,7 +74,7 @@ class ChatMediaViewer extends StatelessWidget {
                     ),
                     alignment: Alignment.center,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(12),
                       child: att.bytes == null
                           ? Image.file(
                               File(att.path!),

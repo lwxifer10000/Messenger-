@@ -196,7 +196,7 @@ class _RtcSettingsState extends State<RtcSettings> {
       ),
       if (hint != null)
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           child: RHint(t(hint)),
         ),
       ...children,
@@ -301,7 +301,7 @@ class _RtcSettingsState extends State<RtcSettings> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: gapped(

@@ -20,7 +20,12 @@ Widget chatsScreen(Scene s) => Stack(
           icon: LucideIcons.messageCircle,
           label: t('chats'),
         ),
-        RTabItem(path: 'people', icon: LucideIcons.users, label: t('people')),
+        RTabItem(path: 'calls', icon: LucideIcons.phone, label: t('callsTab')),
+        RTabItem(
+          path: 'people',
+          icon: LucideIcons.users,
+          label: t('contactsTab'),
+        ),
         RTabItem(
           path: 'settings',
           icon: LucideIcons.settings,
@@ -33,6 +38,17 @@ Widget chatsScreen(Scene s) => Stack(
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets('four tabs AMOLED', (tester) async {
+    final s = scene('chats-list');
+    await pumpScreen(
+      tester,
+      chatsScreen(s),
+      theme: Brightness.dark,
+      amoled: true,
+      scene: s,
+    );
+    await expectGolden(tester, 'chats', 'amoled', Brightness.dark);
+  });
   for (final name in const [
     'chats-empty',
     'chats-list',

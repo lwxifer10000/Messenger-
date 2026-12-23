@@ -2124,11 +2124,15 @@ class _SettingsViewState extends State<SettingsView> {
       SectionHead(t('setPersonal')),
       RCard(
         children: [
-          _menuItem(_Panel.privacy, t('setPrivacyHint'), first: true),
-          _menuItem(_Panel.chats, t('setChatsHint')),
+          _menuItem(_Panel.appearance, t('setLookHint'), first: true),
+          _menuItem(_Panel.privacy, t('setPrivacyHint')),
+        ],
+      ),
+      RCard(
+        children: [
+          _menuItem(_Panel.chats, t('setChatsHint'), first: true),
           _menuItem(_Panel.calls, t('relayOnly')),
           _menuItem(_Panel.alerts, t('privateAlerts')),
-          _menuItem(_Panel.appearance, t('setLookHint')),
         ],
       ),
       SectionHead(t('setSystem')),

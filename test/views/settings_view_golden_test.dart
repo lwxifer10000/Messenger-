@@ -69,7 +69,12 @@ Widget settingsScreen(
           icon: LucideIcons.messageCircle,
           label: t('chats'),
         ),
-        RTabItem(path: 'people', icon: LucideIcons.users, label: t('people')),
+        RTabItem(path: 'calls', icon: LucideIcons.phone, label: t('callsTab')),
+        RTabItem(
+          path: 'people',
+          icon: LucideIcons.users,
+          label: t('contactsTab'),
+        ),
         RTabItem(
           path: 'settings',
           icon: LucideIcons.settings,

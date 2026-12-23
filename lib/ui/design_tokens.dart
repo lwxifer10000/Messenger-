@@ -99,7 +99,11 @@ class RipploColors extends ThemeExtension<RipploColors> {
     Color accent = defaultAccent,
     Color? gradient,
   }) {
-    final surface = light ? lightSurface : darkSurface;
+    final surface = light
+        ? lightSurface
+        : amoled
+        ? const Color(0xff111215)
+        : darkSurface;
     return RipploColors(
       light: light,
       bg: light
@@ -108,7 +112,11 @@ class RipploColors extends ThemeExtension<RipploColors> {
           ? const Color(0xff000000)
           : darkBg,
       surface: surface,
-      surface2: light ? lightSurface2 : darkSurface2,
+      surface2: light
+          ? lightSurface2
+          : amoled
+          ? const Color(0xff202126)
+          : darkSurface2,
       border: light ? lightBorder : darkBorder,
       text: light ? lightText : darkText,
       text2: light ? lightText2 : darkText2,
@@ -128,7 +136,20 @@ class RipploColors extends ThemeExtension<RipploColors> {
   Color get action =>
       accent == defaultAccent ? const Color(0xff315cf5) : accent;
   Color get onAction => accent == defaultAccent ? kOnAccentWhite : onAccent;
-  Color get actionText => light && accent == defaultAccent ? action : accent;
+  // Preserve the selected fill. Adjust only foreground ink on neutral surfaces.
+  Color get actionText {
+    final ink = light && accent == defaultAccent ? action : accent;
+    final base = surface.computeLuminance();
+    for (var i = 0; i <= 10; i++) {
+      final candidate = Color.lerp(ink, text, i / 10)!;
+      final l = candidate.computeLuminance();
+      if ((math.max(l, base) + .05) / (math.min(l, base) + .05) >= 4.5) {
+        return candidate;
+      }
+    }
+    return text;
+  }
+
   Color get divider => border.withValues(alpha: .5);
   Border get outline => Border.all(color: divider, width: kBorderWidth);
 
@@ -217,11 +238,11 @@ extension RipploContext on BuildContext {
 const double kRadiusPill = 999;
 const double kRadiusSheet = 28;
 const double kRadiusToast = 20;
-const double kRadiusCard = 20;
-const double kRadiusField = 18;
-const double kRadiusListRow = 18;
+const double kRadiusCard = 18;
+const double kRadiusField = 16;
+const double kRadiusListRow = 16;
 
-const double kPagePadX = 14;
+const double kPagePadX = 16;
 const double kPageTop = 8;
 const double kPageBottomReserve = 110;
 const double kTabBarBottom = 12;
@@ -233,27 +254,27 @@ const double kToastMaxWidth = 420;
 const double kToastMaxWidthFraction = .92;
 const double kCenterTextMaxWidth = 340;
 const double kGlowHeight = 340;
-const double kTabBarBlur = 16;
+const double kTabBarBlur = 7;
 
 const double kHdrMin = 52;
-const double kIconBtn = 40;
-const double kRadiusButton = kRadiusPill;
+const double kIconBtn = 48;
+const double kRadiusButton = 16;
 const double kBtnMin = 48;
-const double kBtnPadX = 18;
-const double kBtnGap = 7;
-const double kBtnSmMin = 32;
+const double kBtnPadX = 16;
+const double kBtnGap = 8;
+const double kBtnSmMin = 40;
 const double kBtnSmPadX = 12;
-const double kCardMarginBottom = 10;
+const double kCardMarginBottom = 12;
 const double kRowMin = 48;
 const double kRowPadY = 6;
-const double kRowPadX = 14;
+const double kRowPadX = 12;
 const double kRowGap = 12;
-const double kPad = 13;
+const double kPad = 12;
 const double kChipPadX = 8;
 const double kChipPadY = 2;
 const double kChipGap = 4;
 const double kSegPad = 3;
-const double kSegBtnMin = 34;
+const double kSegBtnMin = 42;
 const double kSwatchGap = 16;
 const double kSwatchSize = 30;
 const double kSwatchRingInner = 3;
@@ -264,20 +285,20 @@ const double kSwitchKnob = 22;
 const double kSwitchInset = 3;
 const double kSwitchTravel = 20;
 const double kFieldMin = 48;
-const double kFieldPadX = 13;
-const double kListRowMin = 62;
-const double kListRowPadY = 6;
-const double kListRowPadX = 4;
-const double kListRowGap = 10;
+const double kFieldPadX = 16;
+const double kListRowMin = 68;
+const double kListRowPadY = 8;
+const double kListRowPadX = 0;
+const double kListRowGap = 12;
 const double kBadgeMin = 20;
 const double kBadgePadX = 6;
 const double kDotSize = 9;
 const double kDotTop = 4;
 const double kDotRight = 8;
-const double kTabBarPad = 5;
+const double kTabBarPad = 4;
 const double kTabBarGap = 4;
-const double kTabPadY = 9;
-const double kTabPadX = 14;
+const double kTabPadY = 12;
+const double kTabPadX = 12;
 const double kTabGap = 6;
 const double kToastPadY = 12;
 const double kToastPadX = 20;
@@ -287,9 +308,9 @@ const double kEmptyPadY = 32;
 const double kEmptyPadX = 16;
 const double kIconSize = 24;
 const double kIconStroke = 1.75;
-const double kIconFrameSize = 36;
-const double kIconFrameRadius = 18;
-const double kIconFrameGlyph = 23;
+const double kIconFrameSize = 32;
+const double kIconFrameRadius = 11;
+const double kIconFrameGlyph = 20;
 
 const double kBorderWidth = 1;
 const double kFocusOutline = 2;
@@ -318,7 +339,7 @@ const List<Color> kRainbow = [
 
 const Duration kSpinDuration = Duration(seconds: 1);
 const Curve kSpinCurve = Curves.linear;
-const Duration kMotion = Duration(milliseconds: 250);
+const Duration kMotion = Duration(milliseconds: 180);
 const Curve kMotionCurve = Curves.easeOutCubic;
 const double kMotionSlide = 0.04;
 const double kPressScale = 0.97;

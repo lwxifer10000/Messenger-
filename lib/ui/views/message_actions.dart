@@ -232,7 +232,7 @@ extension _MessageActions on ChatViewState {
           Transform.scale(scale: size, child: child),
       child: Container(
         constraints: const BoxConstraints(minHeight: 34, minWidth: 39),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: Color.alphaBlend(
             c.accent.withValues(
@@ -287,7 +287,7 @@ extension _MessageActions on ChatViewState {
           if (!message.unsent) jump(message.id);
         },
         builder: (_, pressed) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
             color: pressed ? c.surface2 : c.surface,
             borderRadius: BorderRadius.circular(16),

@@ -319,7 +319,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
                 ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.all(18),
+                  padding: const EdgeInsets.all(16),
                   children: [
                     RSheetTitle(core.chatOf(group)?.name ?? 'Messenger'),
                     RSheetText(t(calls.video ? 'gcVideo' : 'gcVoice')),
@@ -396,7 +396,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
                           for (final peer in calls.participants)
                             Container(
                               width: (b.maxWidth - 8) / 2,
-                              padding: const EdgeInsets.all(10),
+                              padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: c.surface2,
                                 borderRadius: BorderRadius.circular(20),

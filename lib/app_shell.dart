@@ -88,6 +88,11 @@ class _RipploAppState extends State<RipploApp> {
       listenable: theme,
       builder: (context, _) => MaterialApp.router(
         title: 'Messenger',
+        themeAnimationCurve: kMotionCurve,
+        themeAnimationDuration:
+            MediaQuery.maybeDisableAnimationsOf(context) == true
+            ? Duration.zero
+            : kMotion,
         debugShowCheckedModeBanner: false,
         theme: theme.themeData.copyWith(
           pageTransitionsTheme: const PageTransitionsTheme(

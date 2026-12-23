@@ -299,7 +299,7 @@ class _ContactViewState extends State<ContactView> {
           child: Column(
             children: gapped(
               [
-                Avatar(name: c.name, photo: c.avatar, size: 76),
+                Avatar(name: c.name, photo: c.avatar, size: 80),
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: _Up(
@@ -685,7 +685,7 @@ class _ContactViewState extends State<ContactView> {
       },
       label: t(a.kind == 'image' ? 'photoMessage' : 'videoMessage'),
       builder: (_, _) => ClipRRect(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         child: ColoredBox(
           color: rc.surface2,
           child: SizedBox.expand(child: inner),

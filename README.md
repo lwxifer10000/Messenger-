@@ -1,16 +1,24 @@
-# Messenger 0.66.116
+# Messenger 0.66.117
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.116 · Note și verificări](VERSIUNE-0.66.116.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.117 · Note și verificări](VERSIUNE-0.66.117.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.116 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.116) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.117 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.117) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.116 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.116/Messenger-v0.66.116-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.116.md)
+[APK public 0.66.117 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.117/Messenger-v0.66.117-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.117.md)
+
+## Ce se schimbă în 0.66.117
+
+- **Messenger Signature** aduce o bară de navigare cu patru destinații, contrast adaptat accentului și suprafețe mai întunecate în AMOLED.
+- Conversațiile au separatoare discrete, un antet adaptabil și comenzi de scriere mai ușor de atins. Monitorul de securitate păstrează verificările existente și separă culorile de stare de accentul personalizat.
+- Setările grupează aspectul și securitatea, apoi conversațiile, apelurile și notificările. Copiile de siguranță și opțiunile avansate rămân în secțiunea Sistem.
+- Actualizare din Setări → Avansate → Actualizări și informații → Verifică acum. Identificatorul Android, baza de date și protocoalele rămân neschimbate.
+- Rămâne o versiune de test. Capturile sunt realizate cu date sintetice în Flutter. Testarea pe dispozitive fizice, cu TalkBack și la 60–120 Hz rămâne necesară.
 
 ## Ce se schimbă în 0.66.116
 
