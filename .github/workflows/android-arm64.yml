@@ -44,6 +44,23 @@ jobs:
       - name: Check toolchain and prepare verified SimpleX library
         if: steps.previous.outputs.reused != 'true'
         run: |
+          # Use the Central mirror before the default endpoint on shared runners.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat >"$HOME/.gradle/init.d/messenger-central.gradle" <<'GROOVY'
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  google()
+                  maven { url = new URI('https://maven-central.storage-download.googleapis.com/maven2/') }
+                  gradlePluginPortal()
+              }
+          }
+          beforeProject { project ->
+              [project.buildscript.repositories, project.repositories].each { repos ->
+                  repos.google()
+                  repos.maven { url = project.uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+              }
+          }
+          GROOVY
           bash tool/verify_android.sh --check-tools
           bash tool/simplex/android.sh &
           native=$!

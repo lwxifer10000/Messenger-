@@ -6,9 +6,19 @@ out=android/app/tor-generated
 mkdir -p "$out/java"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-base=https://repo.maven.apache.org/maven2/info/guardianproject/tor-android/0.4.9.18.1/tor-android-0.4.9.18.1
+# Only the download host changes. All artifacts still require pinned hashes.
+fetch_central() {
+  local host
+  for host in repo.maven.apache.org/maven2 maven-central.storage-download.googleapis.com/maven2 repo1.maven.org/maven2; do
+    if curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 "https://$host/$1" -o "$2"; then
+      return 0
+    fi
+  done
+  return 1
+}
+base=info/guardianproject/tor-android/0.4.9.18.1/tor-android-0.4.9.18.1
 for suffix in .aar -sources.jar; do
-  curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 "$base$suffix" -o "$tmp/tor$suffix"
+  fetch_central "$base$suffix" "$tmp/tor$suffix"
 done
 echo "85083f2e4dcffdda46849b10cda81cbfaf7e484fb0fad3c23b91ee5f7c9ab061  $tmp/tor.aar" | sha256sum -c -
 echo "b86165ca7c0736e069532f3457708ba80e511dcbdf4a8a473fd519a55db50423  $tmp/tor-sources.jar" | sha256sum -c -
@@ -18,8 +28,7 @@ unzip -qo "$tmp/tor-sources.jar" '*.java' -d "$out/java"
 install -D -m644 "$tmp/libtor.so" "$out/jni/arm64-v8a/libtor.so"
 
 # IPtProxy exposes Lyrebird and the Snowflake client, not the volunteer proxy.
-curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 \
-  https://repo.maven.apache.org/maven2/com/netzarchitekten/IPtProxy/5.10.0/IPtProxy-5.10.0.aar -o "$tmp/pt.aar"
+fetch_central com/netzarchitekten/IPtProxy/5.10.0/IPtProxy-5.10.0.aar "$tmp/pt.aar"
 echo "b93f7af359b0d6cf01ecd469cc3db52562ee147afbb3a4e93ad15ee122126631  $tmp/pt.aar" | sha256sum -c -
 unzip -p "$tmp/pt.aar" jni/arm64-v8a/libgojni.so > "$tmp/libgojni.so"
 echo "f71ffd6231fa31e9a344e94c409e5776cb8a82087f438d4ee61bee5b2307cb83  $tmp/libgojni.so" | sha256sum -c -
