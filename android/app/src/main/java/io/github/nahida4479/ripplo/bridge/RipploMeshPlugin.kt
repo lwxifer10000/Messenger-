@@ -268,6 +268,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        alertHandler.removeCallbacks(nextDrain)
         alertHandler.removeCallbacksAndMessages(inboxRetryTag)
         alertHandler.removeCallbacks(idleCheck)
         routeWatch.stop()
@@ -663,8 +664,9 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         lateDrain()
     }
 
+    private val nextDrain = Runnable { drainExec.execute { deliverInbox() } }
     private fun lateDrain() {
-        Handler(Looper.getMainLooper()).postDelayed({ drainExec.execute { deliverInbox() } }, 1500)
+        if (!alertHandler.hasCallbacks(nextDrain)) alertHandler.postDelayed(nextDrain, 1500)
     }
 
     private fun keyOrNull(): ByteArray? =
@@ -677,6 +679,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private fun deliverInbox() {
         if (!canDeliver()) return
         val items = engine.drainInbox()
+        if (engine.needsInboxDrain()) lateDrain()
         if (items.isEmpty()) return
         val key = keyOrNull()
         for (item in items) {
@@ -1241,9 +1244,12 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         val receipt = call.getString("receipt") ?: return call.reject("receipt")
         if (call.getBoolean("release", false)) {
             if (engine.releaseInbox(receipt)) scheduleReleased(receipt)
+            if (engine.needsInboxDrain()) lateDrain()
             return call.resolve()
         }
-        if (engine.confirmInbox(receipt)) call.resolve() else call.reject("inbox")
+        if (!engine.confirmInbox(receipt)) return call.reject("inbox")
+        if (engine.needsInboxDrain()) lateDrain()
+        call.resolve()
     }
 
     private fun drainInbox(call: Call) {

@@ -64,8 +64,12 @@ internal class Inbox(private val file: File) {
 
     // A truncated final append must not hide every later message. A real I/O
     // error, unlike EOF, must never cause us to overwrite an unreadable file.
-    private fun readAll(): List<Item>? {
-        val rows = ArrayList<Item>()
+    private class Row(val from: String, val offset: Long, val size: Int) {
+        val receipt = if (from.startsWith(RETAINED)) from.substring(RETAINED.length) else null
+    }
+
+    private fun readAll(): List<Row>? {
+        val rows = ArrayList<Row>()
         val offsets = HashMap<String, Long>()
         var skipped = 0
         try {
@@ -79,13 +83,14 @@ internal class Inbox(private val file: File) {
                             isolateTail(input, start)
                             break
                         }
-                        val bytes = ByteArray(size)
-                        input.readFully(bytes)
+                        val offset = input.filePointer
+                        if (offset + size > input.length()) throw EOFException()
+                        input.seek(offset + size)
                         if (from.startsWith(DONE)) {
                             skipped++
                             continue
                         }
-                        val item = Item(bytes, from)
+                        val item = Row(from, offset, size)
                         rows.add(item)
                         // writeUTF writes two length bytes, followed by '~' and '!'.
                         item.receipt?.let { offsets[it] = start + 3 }
@@ -108,26 +113,37 @@ internal class Inbox(private val file: File) {
         return rows
     }
 
-    private fun replace(rows: List<Item>): Boolean {
-        val tmp = File(file.path + ".tmp")
+    // Rewrite in the same directory, retaining the original until sync + rename.
+    private fun replace(rows: List<Row>, alternate: Boolean = false): Boolean {
+        val tmp = File(file.path + if (alternate) ".compact" else ".tmp")
         val offsets = HashMap<String, Long>()
         try {
-            FileOutputStream(tmp).use { stream ->
-                val out = DataOutputStream(stream)
-                for (item in rows) {
-                    item.receipt?.let { offsets[it] = out.size().toLong() + 3 }
-                    out.writeUTF(item.from)
-                    out.writeInt(item.packet.size)
-                    out.write(item.packet)
+            RandomAccessFile(file, "r").use { input ->
+                FileOutputStream(tmp).use { stream ->
+                    val out = DataOutputStream(stream)
+                    val buffer = ByteArray(32768)
+                    for (row in rows) {
+                        row.receipt?.let { offsets[it] = out.size().toLong() + 3 }
+                        out.writeUTF(row.from)
+                        out.writeInt(row.size)
+                        input.seek(row.offset)
+                        var left = row.size
+                        while (left > 0) {
+                            val n = minOf(left, buffer.size)
+                            input.readFully(buffer, 0, n)
+                            out.write(buffer, 0, n)
+                            left -= n
+                        }
+                    }
+                    out.flush()
+                    stream.fd.sync()
                 }
-                out.flush()
-                stream.fd.sync()
             }
             if (!tmp.renameTo(file)) return false
         } catch (_: IOException) {
             return false
         } finally {
-            tmp.delete()
+            if (tmp.isFile) tmp.delete()
         }
         pending.clear()
         pending.putAll(offsets)
@@ -140,7 +156,7 @@ internal class Inbox(private val file: File) {
     @Synchronized
     fun requeue(item: Item): Boolean {
         // A retained record is already on disk. Only release the delivery lease.
-        item.receipt?.let { return leased.remove(it) }
+        item.receipt?.let { return release(it) }
         return append(item.packet, item.from, MAX)
     }
 
@@ -153,7 +169,7 @@ internal class Inbox(private val file: File) {
         val full = file.length() > byteLimit || discarded >= 256
         if (!full && discarded < compactAfter) return true
         val rows = readAll() ?: return false
-        if (replace(rows)) return file.length() <= byteLimit
+        if (replace(rows) || (full && replace(rows, alternate = true))) return file.length() <= byteLimit
         compactAfter = discarded + 16
         return file.length() <= byteLimit && discarded < 256
     }
@@ -207,35 +223,81 @@ internal class Inbox(private val file: File) {
         }
     }
 
+    private var retryRewrite = false
+    private var more = false
+    private val page = HashSet<String>()
+
+    @Synchronized
+    fun needsDrain() = more && page.isEmpty()
+
     @Synchronized
     fun drain(restart: Boolean = false): List<Item> {
         if (restart) {
             leased.clear()
             retried.clear()
+            page.clear()
         }
+        if (page.isNotEmpty()) return emptyList()
+        more = false
         if (count == 0) return emptyList()
         val rows = readAll() ?: return emptyList()
-        val retained = rows.filter { it.receipt != null }
-        if (rows.size != retained.size) {
-            // Untracked legacy packets may only be handed out after removal.
-            if (!replace(retained)) {
-                // Leave legacy records on disk. Deliver only independently
-                // acknowledged records, in journal order, at most once per lease.
-                return rows.takeWhile { it.receipt != null }.filter { leased.add(it.receipt!!) }
+        val selected = ArrayList<Row>()
+        var bytes = 0
+        for (row in rows) {
+            if (row.receipt in leased) continue
+            if (bytes + row.size > MAX_ITEM) {
+                more = true
+                break
             }
-        } else if (discarded > 0) {
-            // Compaction is optional here. On failure the original offsets
-            // are still valid and the leases prevent a second delivery.
-            replace(retained)
+            selected.add(row)
+            bytes += row.size
         }
-        return rows.filter { it.receipt == null || leased.add(it.receipt) }
+        if (selected.isEmpty()) return emptyList()
+        val items = try {
+            RandomAccessFile(file, "r").use { input ->
+                selected.map { row ->
+                    input.seek(row.offset)
+                    val data = ByteArray(row.size)
+                    input.readFully(data)
+                    Item(data, row.from)
+                }
+            }
+        } catch (_: IOException) {
+            return emptyList()
+        }
+        val consume = selected.filter { it.receipt == null }.toHashSet()
+        val result = if (consume.isNotEmpty()) {
+            val keep = rows.filterNot { it in consume }
+            // Only try alternate staging after a failed pass. Never consume a
+            // legacy record without atomically replacing its journal first.
+            if (replace(keep) || (retryRewrite && rows.first().receipt == null &&
+                        replace(keep, alternate = true))) {
+                retryRewrite = false
+                items
+            } else {
+                more = !retryRewrite
+                retryRewrite = true
+                items.takeWhile { it.receipt != null }
+            }
+        } else {
+            if (!more && discarded > 0) replace(rows)
+            items
+        }
+        for (item in result) item.receipt?.let {
+            leased.add(it)
+            if (more) page.add(it)
+        }
+        return result
     }
 
     // Mark one record in place instead of rewriting the full inbox per message.
     // Unconfirmed records survive process death. A replay after a history commit
     // is deduplicated by sender + message id in the encrypted Dart database.
     @Synchronized
-    fun release(receipt: String) = leased.remove(receipt)
+    fun release(receipt: String): Boolean {
+        page.remove(receipt)
+        return leased.remove(receipt)
+    }
 
     // One extra attempt per attachment after Dart exhausted its own retries.
     // Read only the original sealed row, never unrelated calls or legacy frames.
@@ -277,6 +339,7 @@ internal class Inbox(private val file: File) {
             return false
         }
         leased.remove(receipt)
+        page.remove(receipt)
         pending.remove(receipt)
         retried.remove(receipt)
         count--

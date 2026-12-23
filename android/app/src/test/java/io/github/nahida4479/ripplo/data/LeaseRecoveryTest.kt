@@ -41,6 +41,50 @@ class LeaseRecoveryTest {
   assertTrue(q.confirm(second))
  }
 
+ @Test fun largeJournalDrainsInOrderWithBoundedMemory() {
+  val file = folder.newFile()
+  val source = Inbox(file)
+  val ids = List(560) { n ->
+   source.storeLeased(ByteArray(60000) { n.toByte() })!!.receipt!!
+  }
+  val reader = Inbox(file)
+  var total = 0
+  do {
+   val rows = reader.drain()
+   assertTrue(rows.isNotEmpty())
+   assertTrue(rows.sumOf { it.packet.size } <= 1048576)
+   assertTrue(reader.drain().isEmpty())
+   for (row in rows) {
+    assertEquals(ids[total], row.receipt)
+    assertEquals(total.toByte(), row.packet.first())
+    assertTrue(reader.confirm(row.receipt!!))
+    total++
+   }
+  } while (reader.needsDrain())
+  assertEquals(ids.size, total)
+  assertTrue(Inbox(file).drain().isEmpty())
+ }
+
+ @Test fun alternateStagingRestoresLegacyPrefixAndCapacity() {
+  val file = folder.newFile()
+  val q = Inbox(file)
+  val blocker = java.io.File(file.path + ".tmp")
+  assertTrue(blocker.mkdir())
+  assertTrue(java.io.File(blocker, "keep").createNewFile())
+  assertTrue(q.add(ByteArray(80), "legacy"))
+  val t = q.storeLeased(ByteArray(80))!!.receipt!!
+  assertTrue(q.release(t))
+  assertTrue(q.drain().isEmpty())
+  assertTrue(q.needsDrain())
+  val batch = q.drain()
+  assertEquals("legacy", batch.first().from)
+  assertEquals(t, batch.last().receipt)
+  repeat(256) { assertTrue(q.confirm(q.storeLeased(ByteArray(80))!!.receipt!!)) }
+  assertTrue(q.hasRoom())
+  assertTrue(q.confirm(t))
+  assertTrue(Inbox(file).drain().isEmpty())
+ }
+
  @Test fun noConsumerResponse(){
   val file=folder.newFile()
   val q=Inbox(file)
