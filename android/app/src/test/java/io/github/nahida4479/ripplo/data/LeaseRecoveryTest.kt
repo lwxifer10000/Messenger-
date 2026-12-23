@@ -4,6 +4,43 @@ import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
 class LeaseRecoveryTest {
  @get:Rule val folder=TemporaryFolder()
+ @Test fun delayedRecoveryIsTargetedBoundedAndDurable() {
+  val file = folder.newFile()
+  val q = Inbox(file)
+  val payload = ByteArray(80) { it.toByte() }
+  val first = q.storeLeased(payload)!!.receipt!!
+  val other = q.storeLeased(ByteArray(80))!!.receipt!!
+  assertNull(q.retryReleased(first))
+  assertTrue(q.release(first))
+  assertNull(q.retryReleased("missing"))
+  assertArrayEquals(payload, q.retryReleased(first)!!.packet)
+  assertNull(q.retryReleased(first))
+  assertTrue(q.confirm(other))
+  assertTrue(q.release(first))
+  assertNull(q.retryReleased(first))
+  val restarted = Inbox(file)
+  assertEquals(first, restarted.drain().single().receipt)
+  assertTrue(restarted.confirm(first))
+  assertNull(restarted.retryReleased(first))
+  assertTrue(Inbox(file).drain().isEmpty())
+ }
+
+ @Test fun delayedRetryTracksCompactionAndLosesToForegroundDrain() {
+  val q = Inbox(folder.newFile())
+  assertTrue(q.addOpened(ByteArray(80), "oldCall"))
+  val payload = ByteArray(100) { 42 }
+  val token = q.storeLeased(payload)!!.receipt!!
+  assertTrue(q.release(token))
+  q.removeCall("oldCall")
+  assertArrayEquals(payload, q.retryReleased(token)!!.packet)
+  assertTrue(q.confirm(token))
+  val second = q.storeLeased(payload)!!.receipt!!
+  assertTrue(q.release(second))
+  assertEquals(second, q.drain().single().receipt)
+  assertNull(q.retryReleased(second))
+  assertTrue(q.confirm(second))
+ }
+
  @Test fun noConsumerResponse(){
   val file=folder.newFile()
   val q=Inbox(file)

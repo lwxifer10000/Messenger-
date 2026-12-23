@@ -225,7 +225,9 @@ void main() {
     await b.core.close();
     await b.core.init();
     await pause(500);
-    debugPrint('audit126 enabled=${b.core.mobile.enabled} running=${y.running}');
+    debugPrint(
+      'audit126 enabled=${b.core.mobile.enabled} running=${y.running}',
+    );
     expect(b.core.mobile.enabled, false);
     await b.core.mobile.enable(await b.core.mobile.policy());
     expect(b.core.mobile.enabled, true);
@@ -625,6 +627,38 @@ void main() {
       expect(alerts.where((e) => e.body == m.text), hasLength(1));
     },
   );
+
+  for (final background in [true, false]) {
+    test('audit128 unvalidated handovers, background=$background', () async {
+      await setup();
+      b.mesh.emit('relayVisibility', {'background': background});
+      void route(int generation, bool validated) {
+        b.mesh.emit('networkRoute', {
+          'kind': generation.isOdd ? 'wifi' : 'mobile',
+          'generation': generation,
+          'validated': validated,
+        });
+      }
+
+      route(2, false);
+      await waitFor(() => y.networks.last == 'cellular/false');
+      await pause(150);
+      final before = y.polls;
+      for (var i = 3; i < 23; i++) {
+        route(i, false);
+        await pause(60);
+      }
+      final extra = y.polls - before;
+      final m = await a.core.sendText(b.id, 'restored route');
+      await waitFor(() => y.frames.isNotEmpty);
+      expect(m.status, isNot('delivered'));
+      route(24, true);
+      await waitFor(() => m.status == 'delivered', 5000);
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isTrue);
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+      expect(extra, 0);
+    });
+  }
 
   test('quiet polling backs off but a network change wakes it', () async {
     await setup();

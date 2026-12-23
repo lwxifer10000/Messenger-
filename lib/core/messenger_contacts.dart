@@ -108,7 +108,7 @@ mixin _Contacts on _Base {
           }),
         );
       } else if (leased && bridge is MeshBridge && Platform.isAndroid) {
-        // Keep only the sealed copy. Native attach will lease it again.
+        // Keep only the sealed copy. Native retry or reattach can lease it.
         await bridge.releaseInbox(token);
       } else {
         _pausedInbox[key] = () => retry(0);

@@ -1,5 +1,10 @@
 # Istoric Messenger
 
+## 0.66.128 · Android ARM64 · 6728 · Test
+
+- După confirmarea stării offline de către motorul SimpleX, Messenger suspendă verificările periodice pe rețele fără internet validat. La validare, aplicația verifică imediat mesajele în așteptare.
+- Dacă salvarea unui mesaj din coada Android eșuează repetat, aplicația poate reîncerca o dată după cinci minute de activitate a sistemului, cât timp procesul rămâne disponibil. Mesajul rămâne criptat în coadă până la confirmarea procesării.
+
 ## 0.66.127 · Android ARM64 · 6727
 
 - Coada Android păstrează o copie privată a fragmentului incomplet înainte de trunchiere. Dacă rescrierea e blocată, permite adăugări limitate și livrează în ordine mesajele cu confirmare de la începutul cozii.
