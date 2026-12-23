@@ -1,6 +1,16 @@
 # Messenger Ultra — matrice de implementare
 
-**Actualizare locală după 0.66.114** — 05, 06.1, 10, 32 · PARTIAL. SDK-ul Session și rutarea Session au fost eliminate din APK. Bramble și Nostr pot fi configurate și deconectate separat. Nostr este o rezervă WSS pentru text individual în Performance și Balanced. Testele locale folosesc un releu Nostr pe loopback și un motor Signal simulat. Testele pe telefoane și măsurătorile bateriei rămân deschise.
+**Modificări locale după 0.66.115** — 05, 06.1, 06.5, 14, 30–32. Configurația WSS se păstrează local, exclusă din backup. Testul reserve_restore folosește un canal nativ simulat. În repaus fără evenimente native, intervalul de verificare în prim-plan crește după opt verificări fără activitate. Autonomia pe dispozitive rămâne de măsurat.
+
+Verificări locale pe ramura ultra/lean-delivery, înainte de publicare
+
+- Flutter analyze fără probleme. 281 de teste Flutter selectate și 297 de teste JVM Android au trecut. Sunt incluse verificări de compatibilitate pentru datele istorice, fără serviciul Decoy PIN în aplicație.
+- Gradle assembleFullRelease a produs local un APK nesemnat org.meshchat.messenger 0.66.115+6715 pentru arm64-v8a. Integritate ZIP și aliniere 16 KiB verificate. Manifestul păstrează MeshService și InboxBootReceiver, fără SecondaryInboxService sau permisiunea specialUse. SHA-256 `9ad46830e4aa8388b5a6a28ca20c4cd1f4a750db8b6527b2e9ded23a54a6c2d7`.
+- SIMULATED · delivery_recovery_test a recuperat 80 de confirmări în patru serii BLE/L2CAP cu pierderi simulate. Câte 20 de trimiteri inițiale și 20 de sondări pe serie. Testul de repaus a verificat reducerea frecvenței și revenirea la schimbarea rețelei.
+- SIMULATED · group_calls_test a verificat acordul unanim fără pornire automată, refuzul, retragerea, cererea veche, pornirea manuală dublă și redarea arhivei. Înregistrările vechi păstrează expirarea stabilită.
+- UNTESTED · Android fizic și GrapheneOS, consumul real de baterie, căderile de rețea la operatori mobili, actualizarea pe un telefon cu profil alternativ. Versiunea și semnarea rămân neschimbate.
+
+**Istoric după 0.66.114** — 05, 06.1, 10, 32 · PARTIAL. SDK-ul Session și rutarea Session au fost eliminate din APK. Bramble și Nostr pot fi configurate și deconectate separat. Nostr este o rezervă WSS pentru text individual în Performance și Balanced. Testele locale folosesc un releu Nostr pe loopback și un motor Signal simulat. Testele pe telefoane și măsurătorile bateriei rămân deschise.
 
 Numerotarea urmărește cerințele originale. **Parțial** indică implementare limitată sau validare incompletă. **Audit** indică lucru rămas, fără garanție de implementare. **Experimental** indică laborator. **Blocat** indică o dependență lipsă. Rezultatele verificărilor punctuale sunt separate în MESSAGE_DELIVERY_AUDIT.md.
 
@@ -16,7 +26,7 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 |06.2|Onion P2P cu fallback asincron autorizat|Experimental. Text prin SOCKS, serviciu efemer și confirmare Signal. Proxy de laborator, vezi docs/ULTRA_TOR.md|
 |06.3|obfs4, Snowflake, WebTunnel, bridges proprii, detectare, memorare și retestare|Parțial. Rotație automată, WebTunnel furnizat manual, verificare Tor offline. Conectivitate reală netestată|
 |06.4|Verificări adaptive după activitate, baterie, Doze și rețea, evaluare UnifiedPush|Parțial. Reprogramarea inboxului este independentă de push|
-|06.5|Decoy PIN, profil, notificări, chei și date separate|Parțial. Profil SimpleX separat și caiet, test SMP nativ local. Grupuri SimpleX, apeluri individuale și de grup experimentale cu alertă la blocare, reluare prin PIN, reconectare, PiP manual și menținerea apelului la blocare cu video local opțional pe apel, serviciu Android separat opțional fără limită internă de timp în procesul curent. Validarea pe telefoane rămâne deschisă. [Detalii](docs/ULTRA_VAULT.md)|
+|06.5|Decoy PIN|Retras local după 0.66.115, inclusiv serviciul Android. Datele vechi nu sunt importate în profilul principal. Formatul istoric este păstrat în teste.|
 |06.6|Hidden Chats, autentificare separată, eliminare din căutări, previzualizări, export și notificări|Parțial. Ascundere reversibilă, control acces, mesaje și fișiere legate filtrate la export. Verificarea Android completă restantă. [Detalii](docs/ULTRA_VAULT.md)|
 |06.7|Burner Rooms, chei, expirare și istoric separat pentru persoane și grupuri|Parțial. Camere individuale și grupuri SimpleX, controlul componenței și confirmări pe destinatar. Test de grup simulat. [Detalii](docs/ULTRA_VAULT.md)|
 |06.8|Emergency Wipe PIN local, implicit oprit, autentificat, prevenire accidente, numai date sintetice|Audit|
@@ -29,7 +39,7 @@ Numerotarea urmărește cerințele originale. **Parțial** indică implementare 
 |11|WebRTC, Trickle ICE, pooling, TURN, audio-first, bitrate, jitter, FEC, AEC, Opus, H.264, VP8/9, AV1, DTLS-SRTP, 1080p60/1440p condiționat, handover|Parțial. internet_calls_test, măsurători A/V pe hardware restante|
 |12|Apeluri grup, selecție și permisiuni, intrare/reconectare, grilă, speaker, focus, PiP, chat și indicatori|Experimental. [Apeluri locale](docs/ULTRA_GROUP_CALLS.md) și [internet](docs/ULTRA_GROUP_INTERNET.md) cu 3–4 participanți, intrarea celui de-al patrulea, reconectare WebRTC și PiP. Vorbitor activ, focus, chat simultan și probele HW12–HW17 restante|
 |13|Conversații, Apeluri, Contacte, Setări. Istoric filtrat, durată, reapelare și gestionare separată a înregistrărilor|Parțial. [Apeluri individuale](docs/ULTRA_CALL_HISTORY.md) implementate în 8626c60. Arhivă separată cu autentificare pentru grupuri. Istoricul apelurilor de grup și probele pe telefoane rămân deschise|
-|14|Recorder cu consimțământ, REC, seif, autentificare, redare, ștergere, fără backup, retenție 1/7 implicit/14/30 zile|Experimental. Grupuri mici, acord unanim pe cerere și oprire la retragere. Arhivă și Opus testate pe gazdă. HW13 și HW14 restante. Apelurile individuale nu au recorder|
+|14|Recorder cu consimțământ, REC, seif, autentificare, redare, ștergere, fără backup, retenție 1/7 implicit/14/30 zile|Experimental. Grupuri mici, acord unanim, pornire manuală separată de către gazdă și oprire la retragere. Arhivă și Opus testate pe gazdă. HW13 și HW14 restante. Apelurile individuale nu au recorder|
 |15|Administrator unic transferabil, Moderator, Utilizator, Vizitator. Politici de scriere, membri, interdicții, administrare și apeluri|[Experimental](docs/ULTRA_GROUP_ROLES.md). 4 roluri, 3 politici de scriere, adăugare, eliminare, interdicție și readmitere. Transfer cu acceptare și confirmări pe fiecare dispozitiv, în validare|
 |16|Mute 5/30 minute, oră, zi, săptămână, lună. Persistență, sincronizare, ridicare, expirare și panou vizitator|[Experimental](docs/ULTRA_GROUP_ROLES.md). 6 durate, ridicare anticipată, revenire și sincronizare. Repornirea pe dispozitiv rămâne de testat|
 |17|Editare/ștergere autentificată distinctă, autor original, atribuire, jurnal protejat, conflicte și permisiuni la recepție|[Experimental](docs/ULTRA_GROUP_ROLES.md). Editare și ascundere text, jurnal local. Administratorul atestă autorul moderării. Fără ștergere distribuită definitivă|

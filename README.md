@@ -2,6 +2,8 @@
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
+**Modificări locale nepublicate**. În această ramură, Decoy PIN și serviciul său Android au fost retrase. Datele vechi ale profilului alternativ rămân criptate, fără acces din noua interfață. Salvați separat ce doriți să păstrați înaintea actualizării. Înregistrarea apelurilor de grup cere pornire manuală după acordul tuturor. Rezerva Nostr configurată explicit se reia pe același dispozitiv, în profilurile compatibile. Folosiți „Deconectează Nostr” pentru a șterge configurarea.
+
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
 [0.66.115 · Note și verificări](VERSIUNE-0.66.115.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)

@@ -1,8 +1,12 @@
 # Messenger Ultra — registru de lucru
 
-## Prioritate actuală · simplificare după 0.66.114
+## Prioritate actuală · simplificare locală după 0.66.115
 
-Transporturile păstrate sunt SimpleX SMP/XFTP, Tor, Briar/Bramble, Wi-Fi, Bluetooth și Meshtastic/LoRa. WebRTC rămâne pentru apeluri. Session este scos din APK. Păstrăm testele izolate, cheile deja stocate și interpretarea chitanțelor istorice. Nostr este o rezervă opțională pentru texte individuale după eșecul SimpleX și al rutelor locale eligibile. Configurarea este manuală, pe sesiune și contact verificat. Maximum Privacy exclude această conexiune directă. Planurile mai vechi de extindere a transporturilor sunt amânate.
+Transporturile păstrate sunt SimpleX SMP/XFTP, Tor, Briar/Bramble, Wi-Fi, Bluetooth și Meshtastic/LoRa. WebRTC rămâne pentru apeluri. Session este scos din APK. Păstrăm testele izolate, cheile deja stocate și interpretarea chitanțelor istorice. Nostr este o rezervă opțională pentru texte individuale după eșecul SimpleX și al rutelor locale eligibile. Configurarea este manuală pentru fiecare contact verificat. Se reia local după repornire, cu verificarea identității și a politicii curente. Maximum Privacy exclude această conexiune directă. Planurile mai vechi de extindere a transporturilor sunt amânate.
+
+Decoy PIN este retras. Secțiunile anterioare despre acest profil descriu istoricul proiectului. Datele vechi rămân criptate, fără interfață de acces. Înainte de distribuire trebuie comunicat că informațiile necesare din acel profil trebuie salvate din versiunea veche. Secure Vault, conversațiile ascunse și camerele temporare rămân separate.
+
+Înregistrarea de grup necesită pornire manuală după acordul tuturor. Arhiva păstrează regulile de acces și expirare. În conversații, detaliile de livrare sunt disponibile la atingere și în informațiile mesajului. Setările tehnice sunt grupate în Avansate. Vizualizarea documentelor Office rămâne o extracție locală de text la cerere. Nu adăugăm un motor Office, servicii AI externe, scanări externe sau transporturi suplimentare.
 
 Validarea prioritară urmărește recepția pe telefon blocat, pierderea confirmărilor, indisponibilitatea releelor, autonomia și schimbarea rețelei pe două telefoane. Fără publicare în această etapă.
 
