@@ -45,6 +45,12 @@ class _Unavailable implements TorGateway {
 }
 
 void main() {
+  test('Tor maintenance respects backoff and route reset', () {
+    expect(MobileFallback.torPollDelay(38000, 3000), 35000);
+    expect(MobileFallback.torPollDelay(38000, 36001), 2000);
+    expect(MobileFallback.torPollDelay(0, 36001), 2000);
+  });
+
   test(
     'SimpleX proxy readback requires the requested loopback endpoint and policy',
     () async {

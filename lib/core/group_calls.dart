@@ -466,7 +466,9 @@ class GroupCalls extends ChangeNotifier {
           group,
           from,
           online: online,
-          ongoing: online && _room != null,
+          // A verified leave can arrive after the link-down event.
+          // Only waive reachability, never membership or identity checks.
+          ongoing: action == 'leave' || (online && _room != null),
         )) {
       return;
     }

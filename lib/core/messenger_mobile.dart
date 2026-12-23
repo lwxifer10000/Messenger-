@@ -1471,6 +1471,11 @@ class MobileFallback {
       _starting == null &&
       (_client?.running != true || _reportedOffline);
 
+  // Avoid periodic no-op polls during Tor startup backoff. A network
+  // change resets the retry deadline and reschedules independently.
+  static int torPollDelay(int retryAt, int elapsed) =>
+      max(2000, retryAt - elapsed);
+
   void _scheduleMaintenance() {
     if (!_allowed || _offlineIdle) {
       _timer?.cancel();
@@ -1488,7 +1493,7 @@ class MobileFallback {
     final interval = offline
         ? max(10000, _core.tm('smpBackground'))
         : _tor && _torPort == null
-        ? 2000
+        ? torPollDelay(_retryAt, _retryClock.elapsedMilliseconds)
         : _background
         ? idle && _receiver != null && !failed && suspended == 0
               ? _nextBackground(now())

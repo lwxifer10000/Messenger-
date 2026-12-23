@@ -718,6 +718,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     fun inboxDrainDelay() = inbox.drainDelay()
     fun stageInbox(sealed: ByteArray): String? = inbox.storeLeased(sealed)?.receipt
+    fun deferInboxOpen(receipt: String) = inbox.deferOpen(receipt)
     fun releaseInbox(receipt: String) = inbox.release(receipt)
     fun retryReleasedInbox(receipt: String) = inbox.retryReleased(receipt)
     fun confirmInbox(receipt: String): Boolean = inbox.confirm(receipt)

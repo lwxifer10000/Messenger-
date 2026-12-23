@@ -263,9 +263,13 @@ internal class Inbox(private val file: File) {
         deferredUntil.entries.removeAll { now - it.value >= 0L }
         for (row in rows) {
             if (row.receipt in leased || row.receipt in deferredUntil) continue
-            // While paused, stop at the first legacy/control record. It must
-            // remain on disk for foreground delivery, in journal order.
-            if (retainedOnly && row.receipt == null) break
+            // Call notifications have their own lifecycle. Leave them in
+            // place without stalling durable messages. Raw legacy frames and
+            // unclassified opened records remain ordering barriers.
+            if (retainedOnly && row.receipt == null) {
+                if (row.from.startsWith(OPENED) && row.from.length > OPENED.length) continue
+                break
+            }
             if (bytes + row.size > MAX_ITEM) {
                 more = true
                 break
@@ -323,6 +327,15 @@ internal class Inbox(private val file: File) {
             deferredUntil[receipt] = System.nanoTime() + 300_000_000_000L
         }
         return true
+    }
+
+    // A key/read failure is not a consumer detach. Move past this row
+    // and request at most one targeted retry until the next attachment.
+    @Synchronized
+    fun deferOpen(receipt: String): Boolean {
+        if (!release(receipt)) return false
+        deferredUntil[receipt] = System.nanoTime() + 300_000_000_000L
+        return receipt !in retried
     }
 
     // One extra attempt per attachment after Dart exhausted its own retries.

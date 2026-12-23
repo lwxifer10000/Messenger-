@@ -432,13 +432,23 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         call.resolve(r)
     }
 
+    private fun deferOpen(item: Inbox.Item) {
+        val token = item.receipt
+        if (token == null) {
+            engine.requeue(item)
+            return
+        }
+        if (engine.deferInboxOpen(token)) scheduleReleased(token, 15000L)
+        continueDrain()
+    }
+
     private fun openedJson(item: Inbox.Item, key: ByteArray): JSONObject? =
         try {
             JSONObject(String(Shared.open(key, item.packet, "inbox"), Charsets.UTF_8)).apply {
                 item.receipt?.let { put("inboxReceipt", it) }
             }
         } catch (e: Exception) {
-            if (item.receipt != null) engine.requeue(item)
+            if (item.receipt != null) deferOpen(item)
             null
         }
 
@@ -695,7 +705,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         val key = keyOrNull()
         for (item in items) {
             if (item.opened() && key == null) {
-                engine.requeue(item)
+                deferOpen(item)
                 continue
             }
             val data = if (item.opened()) openedJson(item, key!!) ?: continue
@@ -793,7 +803,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private fun deliverStored(item: Inbox.Item) {
         val key = keyOrNull()
         if (key == null) {
-            engine.requeue(item)
+            deferOpen(item)
             return
         }
         val record = openedJson(item, key) ?: return
@@ -1243,13 +1253,13 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     // No wake lock or alarm. While the existing consumer remains attached,
     // offer one delayed recovery from a prolonged database/storage failure.
-    private fun scheduleReleased(receipt: String) {
+    private fun scheduleReleased(receipt: String, delayMs: Long = 300000L) {
         alertHandler.postAtTime({
             if (live === this) drainExec.execute {
                 if (!canDeliver() && !keepsInbox()) return@execute
                 engine.retryReleasedInbox(receipt)?.let { deliverStored(it) }
             }
-        }, inboxRetryTag, android.os.SystemClock.uptimeMillis() + 300000L)
+        }, inboxRetryTag, android.os.SystemClock.uptimeMillis() + delayMs)
     }
 
     private fun confirmInbox(call: Call) {
@@ -1271,7 +1281,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             val o = JSONObject()
             if (item.opened()) {
                 if (key == null) {
-                    engine.requeue(item)
+                    deferOpen(item)
                     continue
                 }
                 val rec = openedJson(item, key) ?: continue
