@@ -33,26 +33,29 @@ class MobileFallback {
       !m.attachmentMissing;
   // Keep the normal sweep for new sends and pending uploads. A verified
   // upload waiting for its next proof need not poll the contact list at 2s.
-  bool _dueSoon(int time) {
+  int _nextBackground(int time) {
+    final tick = _core.tm('smpBackground');
+    var wait = 4 * tick;
     for (final m in _core.state.outbox.values) {
       if (!_automatic(m)) continue;
       for (final id in m.undelivered?.whereType<String>() ?? const <String>[]) {
         if (!selected(id)) continue;
         final at = _value(m, 'smpAt', id);
         if (at == null || at > time || _value(m, 'smpItems', id) != 0) {
-          return true;
+          return tick;
         }
         final check = _askedReceipt[(id, m.id)];
-        final horizon = time + 4 * _core.tm('smpBackground');
-        if (horizon >= at + 3600000 ||
-            (check == null
-                ? horizon >= at + _core.tm('smpReceiptCheck')
-                : check.tries < 5 && check.next < horizon)) {
-          return true;
-        }
+        final expiry = at + 3600000;
+        final due = check == null
+            ? at + _core.tm('smpReceiptCheck')
+            : check.tries < 5
+            ? min(check.next, expiry)
+            : expiry;
+        wait = min(wait, due - time);
+        if (wait <= tick) return tick;
       }
     }
-    return false;
+    return wait;
   }
 
   bool get _hasWork => _core.state.outbox.values.any(_automatic);
@@ -1411,7 +1414,7 @@ class MobileFallback {
     // maintenance need not wake up twice just to skip the inbox check.
     final idle =
         _receipts.isEmpty &&
-        !(_background ? _dueSoon(now()) : _hasWork) &&
+        (_background || !_hasWork) &&
         _invites.isEmpty &&
         _retryReply.isEmpty;
     // A captive or unvalidated default route cannot deliver an SMP upload.
@@ -1421,8 +1424,9 @@ class MobileFallback {
         : _tor && _torPort == null
         ? 2000
         : _background
-        ? _core.tm('smpBackground') *
-              (idle && _receiver != null && !failed && suspended == 0 ? 4 : 1)
+        ? idle && _receiver != null && !failed && suspended == 0
+              ? _nextBackground(now())
+              : _core.tm('smpBackground')
         : _receiver == null
         ? idle && _quietPolls >= 8
               ? max(_core.tm('smpPoll'), 1000)
