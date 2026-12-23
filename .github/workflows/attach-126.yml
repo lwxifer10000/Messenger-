@@ -1,0 +1,46 @@
+name: Verify and attach Messenger 0.66.126
+on:
+  push:
+    branches: ['distribution/attach-0.66.126']
+permissions: {}
+jobs:
+  attach:
+    if: github.repository == 'lwxifer10000/Messenger-'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    env:
+      APK: Messenger-v0.66.126-arm64-v8a.apk
+      SUMS: SHA256SUMS-0.66.126.txt
+      ENDPOINT: repos/lwxifer10000/Messenger-/releases/494967814
+    steps:
+      - name: Fetch parts concurrently and verify signed APK bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://raw.githubusercontent.com/lwxifer10000/Messenger-/99b3e50137e581efcd66e6458d24d7f0974d5c60/0.66.126
+          jobs=()
+          for f in 000.part 001.part "$SUMS"; do
+            curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$base/$f" -o "$f" &
+            jobs+=("$!")
+          done
+          for job in "${jobs[@]}"; do wait "$job"; done
+          cat 000.part 001.part > "$APK"
+          echo "e339af85045c37b19db661ebc138522aeedf79cbc2747b9a9caa6e4b25fb87db  $APK" | sha256sum -c -
+          echo "1293dc6b62deb42f5e0e1c4229223772b0beb634b3526c9016d4f845aae774c3  $SUMS" | sha256sum -c -
+      - name: Upload to the exact empty draft only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "$ENDPOINT" | jq -e '
+            .draft and (.prerelease == false) and .tag_name == "v0.66.126"
+            and .target_commitish == "bd9f047db3139928147d6fd3fd436b73f4459fc0" and (.assets | length == 0)' >/dev/null
+          gh release upload v0.66.126 "$APK" "$SUMS" --repo lwxifer10000/Messenger-
+          gh api "$ENDPOINT" | jq -e '
+            .draft and .tag_name == "v0.66.126" and .target_commitish == "bd9f047db3139928147d6fd3fd436b73f4459fc0"
+            and (.assets | length == 2) and all(.assets[]; .state == "uploaded")
+            and any(.assets[]; .name == env.APK and .digest == "sha256:e339af85045c37b19db661ebc138522aeedf79cbc2747b9a9caa6e4b25fb87db")
+            and any(.assets[]; .name == env.SUMS and .digest == "sha256:1293dc6b62deb42f5e0e1c4229223772b0beb634b3526c9016d4f845aae774c3")' >/dev/null
