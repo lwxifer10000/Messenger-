@@ -128,6 +128,43 @@ class LeaseRecoveryTest {
   assertTrue(Inbox(file).drain().isEmpty())
  }
 
+ @Test fun screenLockBetweenPagesContinuesOnlyRetainedMessages() {
+  val file = folder.newFile()
+  val q = Inbox(file)
+  val ids = List(40) { q.storeLeased(ByteArray(60000))!!.receipt!! }
+  assertTrue(q.add(ByteArray(80), "legacy"))
+  val after = q.storeLeased(ByteArray(80))!!.receipt!!
+  assertTrue(q.release(after))
+  val seen = mutableListOf<String>()
+  var batch = q.drain(restart = true)
+  assertEquals(17, batch.size)
+  while (batch.isNotEmpty()) {
+   for (row in batch) {
+    val receipt = requireNotNull(row.receipt)
+    seen.add(receipt)
+    assertTrue(q.confirm(receipt))
+   }
+   batch = q.drain(retainedOnly = true)
+  }
+  assertEquals(ids, seen)
+  assertNull(q.drainDelay())
+  val foreground = Inbox(file).drain()
+  assertEquals(2, foreground.size)
+  assertEquals("legacy", foreground.first().from)
+  assertEquals(after, foreground.last().receipt)
+ }
+
+ @Test fun pausedDrainCannotResetLeasesOrTakeCallRecords() {
+  val q = Inbox(folder.newFile())
+  val id = q.storeLeased(ByteArray(80))!!.receipt!!
+  assertTrue(q.addOpened(ByteArray(80), "call"))
+  assertTrue(q.drain(retainedOnly = true).isEmpty())
+  assertTrue(q.confirm(id))
+  assertTrue(q.drain(retainedOnly = true).isEmpty())
+  assertNull(q.drainDelay())
+  assertEquals("~call", q.drain().single().from)
+ }
+
  @Test fun noConsumerResponse(){
   val file=folder.newFile()
   val q=Inbox(file)

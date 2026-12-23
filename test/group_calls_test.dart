@@ -154,6 +154,16 @@ void main() {
       'video': false,
     };
     y.signal(c.id, {...msg, 'a': 'leave'});
+    b.mesh.neighbors.remove(c.mesh.node);
+    b.mesh.emit('neighbor', {
+      'node': c.mesh.node,
+      'up': false,
+      'medium': 'lan',
+    });
+    await waitFor(() => !y.eligible(team.id, c.id));
+    // A decline from a different session cannot make an unavailable guest eligible.
+    y.signal(a.id, {...msg, 'a': 'invite', 'id': '0123456789abcded'});
+    expect(y.incoming, isFalse);
     y.signal(a.id, {...msg, 'a': 'invite'});
     expect(y.participants, unorderedEquals([a.id, b.id]));
     await y.accept();
@@ -164,6 +174,8 @@ void main() {
     });
     expect(y.live, isTrue);
     y.leave();
+    connect(b.mesh, c.mesh);
+    await waitFor(() => y.eligible(team.id, c.id));
     y.signal(a.id, {...msg, 'a': 'invite', 'id': '0123456789abcded'});
     expect(y.participants, contains(c.id));
     y.leave();

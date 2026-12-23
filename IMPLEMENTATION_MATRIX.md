@@ -1,5 +1,15 @@
 # Messenger Ultra — matrice de implementare
 
+## Verificări locale după 0.66.130
+
+| Domeniu | Probă | Stare |
+|---|---|---|
+| 02, 32 · Recuperare | LeaseRecoveryTest pe JVM, loturi consecutive, înregistrări vechi, control și confirmări în curs | PASS pentru jurnal, BLOCKED pe telefon |
+| 12 · Apel de grup | group_calls_test, refuz urmat de deconectare înaintea invitației. Înainte lista era goală, după corecție rămân doi participanți. Refuzul nu se aplică altei sesiuni. | SIMULATED |
+| 34 · Regresii | 34 teste Kotlin pe JVM și 99 teste Flutter în group_calls, inbox_recovery, private_background, background_ui, radio_power, call_recovery. flutter analyze --no-pub fără probleme. | PASS pentru selecția rulată |
+
+Compilarea pluginului Android și a APK-ului, recepția în Doze, fluxurile media și consumul pe dispozitiv rămân neverificate. Testele JVM acoperă componente selectate, inclusiv Inbox.
+
 **Modificări locale după 0.66.115** — 05, 06.1, 06.5, 14, 30–32. Configurația WSS se păstrează local, exclusă din backup. Testul reserve_restore folosește un canal nativ simulat. În repaus fără evenimente native, intervalul de verificare în prim-plan crește după opt verificări fără activitate. Autonomia pe dispozitive rămâne de măsurat.
 
 Verificări locale pe ramura ultra/lean-delivery, înainte de publicare

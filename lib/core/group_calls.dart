@@ -490,6 +490,12 @@ class GroupCalls extends ChangeNotifier {
         return;
       }
       if (r != null) return;
+      // A guest may go offline immediately after declining. Still check
+      // membership, identity and consent, but require a live route only
+      // for participants who will actually join this exact invitation.
+      bool declined(String peer) =>
+          peer != from &&
+          _declined.containsKey((group, id, online, video, roster, peer));
       final budget = 40000 - max<int>(0, time - ts);
       if (action != 'invite' ||
           budget <= 0 ||
@@ -500,7 +506,10 @@ class GroupCalls extends ChangeNotifier {
           _core.state.call != null ||
           !_core.audio.supported() ||
           !members.every(
-            (p) => p == self || eligible(group, p as String, online: online),
+            (p) =>
+                p == self ||
+                (p is String &&
+                    eligible(group, p, online: online, ongoing: declined(p))),
           )) {
         return;
       }
@@ -513,7 +522,7 @@ class GroupCalls extends ChangeNotifier {
         online,
       )..invitationBudget = budget;
       for (final peer in room.peers.toList()) {
-        if (_declined.containsKey((group, id, online, video, roster, peer))) {
+        if (declined(peer)) {
           room.drop(peer);
         }
       }

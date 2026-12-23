@@ -713,7 +713,8 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         return true
     }
 
-    fun drainInbox(restart: Boolean = false): List<Inbox.Item> = inbox.drain(restart)
+    fun drainInbox(restart: Boolean = false, retainedOnly: Boolean = false): List<Inbox.Item> =
+        inbox.drain(restart, retainedOnly)
 
     fun inboxDrainDelay() = inbox.drainDelay()
     fun stageInbox(sealed: ByteArray): String? = inbox.storeLeased(sealed)?.receipt

@@ -1,5 +1,11 @@
 # Messenger Ultra — registru de lucru
 
+## Livrare și apeluri după 0.66.130 · local
+
+- 02, 32 · La trecerea în fundal între două loturi, continuăm recuperarea înregistrărilor cu confirmare cât timp politica serviciului o permite. Înregistrările vechi și de control așteaptă revenirea în prim-plan.
+- 12 · Un refuz deja primit pentru invitația exactă permite deconectarea invitatului fără blocarea celorlalți. Se verifică în continuare identitatea, apartenența și permisiunile.
+- 34 · De verificat pe Android cu două telefoane pentru coadă și trei pentru apel, cu ecran blocat, cu serviciul pornit și oprit și cu pierderea rețelei după refuz. Fără publicare.
+
 ## Prioritate actuală · simplificare locală după 0.66.115
 
 Transporturile păstrate sunt SimpleX SMP/XFTP, Tor, Briar/Bramble, Wi-Fi, Bluetooth și Meshtastic/LoRa. WebRTC rămâne pentru apeluri. Session este scos din APK. Păstrăm testele izolate, cheile deja stocate și interpretarea chitanțelor istorice. Nostr este o rezervă opțională pentru texte individuale după eșecul SimpleX și al rutelor locale eligibile. Configurarea este manuală pentru fiecare contact verificat. Se reia local după repornire, cu verificarea identității și a politicii curente. Maximum Privacy exclude această conexiune directă. Planurile mai vechi de extindere a transporturilor sunt amânate.
