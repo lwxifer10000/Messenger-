@@ -1,29 +1,26 @@
-# Messenger 0.66.115
+# Messenger 0.66.116
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
-**Modificări locale nepublicate**. În această ramură, Decoy PIN și serviciul său Android au fost retrase. Datele vechi ale profilului alternativ rămân criptate, fără acces din noua interfață. Salvați separat ce doriți să păstrați înaintea actualizării. Înregistrarea apelurilor de grup cere pornire manuală după acordul tuturor. Rezerva Nostr configurată explicit se reia pe același dispozitiv, în profilurile compatibile. Folosiți „Deconectează Nostr” pentru a șterge configurarea.
-
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.115 · Note și verificări](VERSIUNE-0.66.115.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.116 · Note și verificări](VERSIUNE-0.66.116.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.115 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.115) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.116 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.116) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.115 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.115/Messenger-v0.66.115-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.115.md)
+[APK public 0.66.116 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.116/Messenger-v0.66.116-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.116.md)
 
-## Ce se schimbă în 0.66.115
+## Ce se schimbă în 0.66.116
 
-- SimpleX rămâne ruta principală prin internet. Nostr este o rezervă opțională pentru texte individuale între contacte verificate. Configurați același releu WSS și verificați reciproc cheile publice. Configurarea trebuie refăcută după repornire. Releul poate vedea IP-ul și metadatele. Maximum Privacy blochează ruta directă Nostr.
-- Verificările Nostr se răresc în repaus. Serviciul de recepție poate relua activitatea după repornirea telefonului, în limitele Android. Confirmarea de livrare necesită salvarea mesajului de către destinatar.
-- Am eliminat SDK-ul Session și am păstrat Bramble, Tor, Wi-Fi, Bluetooth și LoRa. Integrarea Briar rămâne experimentală.
-- Am îmbunătățit recuperarea confirmărilor XFTP și verificările locale la exportul atașamentelor.
+- **Înainte de actualizare**, salvează separat ce vrei să păstrezi din Decoy PIN. Profilul alternativ și serviciul său de fundal au fost eliminate. Datele lui rămân criptate, fără acces din noua interfață. Secure Vault și conversațiile ascunse rămân disponibile.
+- Înregistrarea apelurilor de grup pornește numai la apăsarea butonului de către gazdă, după acordul tuturor. Înregistrările existente păstrează perioada de retenție.
+- SimpleX rămâne ruta principală. Rezerva Nostr configurată explicit se reia pe același dispozitiv pentru contacte verificate. Maximum Privacy blochează ruta directă. Releul poate vedea IP-ul și metadatele.
+- Verificările SimpleX se răresc în repaus când lipsesc evenimentele native. Detaliile livrării apar la atingerea mesajului sau în Informații.
+- Setări separate pentru apeluri și notificări. Rețelele, bateria și actualizările se găsesc în Avansate.
 
-**Versiune de test.** Profilul alternativ folosește criptarea SimpleX. Apelurile directe pot dezvălui adresa IP inclusiv membrilor grupului care nu răspund. Android poate suspenda activitatea în fundal. Apelurile pe dispozitive fizice și conectivitatea Tor reală necesită validare. Nu folosi această versiune pentru conversații sensibile.
-
-[Profilul alternativ, apelurile și limitele seifului](docs/ULTRA_VAULT.md)
+**Versiune de test.** Nu folosi pentru conversații sensibile.
 
 ## Ce se schimbă în 0.66.113
 

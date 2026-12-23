@@ -1,5 +1,13 @@
 # Istoric Messenger
 
+## 0.66.116 · Android ARM64 · 6716
+
+- **Înainte de actualizare**, salvează separat ce vrei să păstrezi din Decoy PIN. Profilul alternativ și serviciul său de fundal au fost eliminate. Datele lui rămân criptate, fără acces din noua interfață. Secure Vault și conversațiile ascunse rămân disponibile.
+- Înregistrarea apelurilor de grup pornește numai la apăsarea butonului de către gazdă, după acordul tuturor. Înregistrările existente păstrează perioada de retenție.
+- SimpleX rămâne ruta principală. Rezerva Nostr configurată explicit se reia pe același dispozitiv pentru contacte verificate. Maximum Privacy blochează ruta directă. Releul poate vedea IP-ul și metadatele.
+- Verificările SimpleX se răresc în repaus când lipsesc evenimentele native. Detaliile livrării apar la atingerea mesajului sau în Informații.
+- Setări separate pentru apeluri și notificări. Rețelele, bateria și actualizările se găsesc în Avansate.
+
 ## 0.66.115 · Android ARM64 · 6715
 
 - SimpleX rămâne ruta principală prin internet. Nostr este o rezervă opțională pentru texte individuale între contacte verificate. Configurați același releu WSS și verificați reciproc cheile publice. Configurarea trebuie refăcută după repornire. Releul poate vedea IP-ul și metadatele. Maximum Privacy blochează ruta directă Nostr.
