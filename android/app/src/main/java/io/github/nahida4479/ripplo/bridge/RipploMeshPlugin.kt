@@ -657,8 +657,8 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private fun canDeliver() = live === this && (foreground || voiceActive) && drained && sink != null
 
     private fun attachInbox() {
-        if (!canDeliver()) return
-        engine.setJsAttached(true)
+        if (canDeliver()) engine.setJsAttached(true)
+        else if (!keepsInbox()) return
         // Let any in-flight background decrypt/write finish before reading.
         engine.rx.execute { drainExec.execute { deliverInbox() } }
         lateDrain()
@@ -685,8 +685,11 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         }
 
     private fun deliverInbox() {
-        if (!canDeliver()) return
-        val items = engine.drainInbox()
+        // A screen lock between pages must not strand the rest of the journal.
+        // Leave live packet handling with native code during background delivery.
+        val retainedOnly = !canDeliver()
+        if (retainedOnly && !keepsInbox()) return
+        val items = engine.drainInbox(retainedOnly = retainedOnly)
         continueDrain()
         if (items.isEmpty()) return
         val key = keyOrNull()
@@ -697,7 +700,8 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             }
             val data = if (item.opened()) openedJson(item, key!!) ?: continue
                        else packetJson(item.packet, item.from)
-            postMessage(if (item.opened()) "opened" else "packet", data) {
+            postMessage(if (item.opened()) "opened" else "packet", data,
+                stored = item.receipt != null) {
                 // Retain the original sealed record, including its notification flag.
                 drainExec.execute {
                     engine.requeue(item)

@@ -245,7 +245,8 @@ internal class Inbox(private val file: File) {
     fun needsDrain() = more && page.isEmpty()
 
     @Synchronized
-    fun drain(restart: Boolean = false): List<Item> {
+    fun drain(restart: Boolean = false, retainedOnly: Boolean = false): List<Item> {
+        require(!restart || !retainedOnly)
         if (restart) {
             leased.clear()
             retried.clear()
@@ -262,6 +263,9 @@ internal class Inbox(private val file: File) {
         deferredUntil.entries.removeAll { now - it.value >= 0L }
         for (row in rows) {
             if (row.receipt in leased || row.receipt in deferredUntil) continue
+            // While paused, stop at the first legacy/control record. It must
+            // remain on disk for foreground delivery, in journal order.
+            if (retainedOnly && row.receipt == null) break
             if (bytes + row.size > MAX_ITEM) {
                 more = true
                 break
