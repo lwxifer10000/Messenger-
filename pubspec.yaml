@@ -1,7 +1,7 @@
 name: ripplo
 description: Offline-first, end-to-end encrypted mesh messenger.
 publish_to: none
-version: 0.66.131+6731
+version: 0.66.132+6732
 
 environment:
   sdk: ^3.9.0
