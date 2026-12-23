@@ -16,6 +16,15 @@ import 'simplex_test.dart' hide main;
 class _Storage extends MemoryRawStore {
   final failures = <String>[];
   bool block = false;
+  bool denyDisable = false;
+  @override
+  Future<void> del(String store, String key) async {
+    if (denyDisable && store == 'kv' && key.startsWith('smpFallback/')) {
+      throw StateError('disk');
+    }
+    return super.del(store, key);
+  }
+
   bool blockReceipts = false;
   int journalFailuresLeft = 0;
   @override
@@ -203,6 +212,18 @@ void main() {
     }
   }
 
+  test('audit125 disable storage failure', () async {
+    await setup();
+    disk.denyDisable = true;
+    await expectLater(b.core.mobile.disable(), throwsStateError);
+    await pause(500);
+    expect(b.core.mobile.enabled, false);
+    expect(y.running, false);
+    expect(await b.core.db.get('kv', 'smpFallback/${b.id}'), false);
+    disk.denyDisable = false;
+    await b.core.mobile.disable();
+    expect(y.running, false);
+  });
   test('disable during enable', () async {
     await setup();
     final policy = await b.core.mobile.policy();
@@ -232,11 +253,16 @@ void main() {
       await waitFor(() => y.submissions.containsValue('sndError'), 6000);
       b.mesh.emit('relayVisibility', {'background': true});
       final baseline = y.submissions.length;
+      final sn = y.snapshots;
       for (var i = 0; i < 20; i++) {
         if (churn) path(b, i.isEven ? 'mobile' : 'wifi', i + 2);
         await pause(250);
       }
       expect(y.submissions.length - baseline, lessThan(8));
+      expect(y.snapshots - sn, lessThan(9));
+      debugPrint(
+        'churn=$churn uploads=${y.submissions.length - baseline} snapshots=${y.snapshots - sn}',
+      );
       expect(m.status, isNot('delivered'));
       expect(b.state.msgs(a.id)!.where((v) => v.text == m.text), hasLength(1));
       y.failUpload = false;

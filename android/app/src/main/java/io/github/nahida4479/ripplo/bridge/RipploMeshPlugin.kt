@@ -549,11 +549,13 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             if (old?.peer == peer && old.id == id) return call.resolve()
             clearRelayOffer()
             val title = call.getString("title")?.takeIf { it.isNotBlank() } ?: context.getString(io.github.nahida4479.ripplo.R.string.app_name)
-            val offer = IncomingRing.Offer(peer, id, title, true, SystemClock.elapsedRealtime() + Notifier.RING_MS)
+            val remaining = ringBudget(call)
+            if (remaining <= 0L) return call.resolve()
+            val offer = IncomingRing.Offer(peer, id, title, true, SystemClock.elapsedRealtime() + remaining)
             relayOffer = offer
             relayTimeout = Runnable {
                 if (relayOffer === offer) clearRelayOffer(missed = true)
-            }.also { alertHandler.postDelayed(it, Notifier.RING_MS) }
+            }.also { alertHandler.postDelayed(it, remaining) }
             if (!foreground) Opener.present(context, offer)
         } else if (old?.peer == peer && old.id == id) {
             clearRelayOffer(missed = phase == "missed")
@@ -729,8 +731,12 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         call.resolve()
     }
 
+    private fun ringBudget(call: Call): Long =
+        call.getString("remaining", Notifier.RING_MS.toString()).toLongOrNull()?.coerceIn(0L, Notifier.RING_MS) ?: 0L
+
     private fun startRing(call: Call) {
-        if (foreground) Ringer.startFor(context, Notifier.RING_MS)
+        val remaining = ringBudget(call)
+        if (foreground && remaining > 0) Ringer.startFor(context, remaining)
         call.resolve()
     }
 

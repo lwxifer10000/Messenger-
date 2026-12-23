@@ -1,16 +1,24 @@
-# Messenger 0.66.125
+# Messenger 0.66.126
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.125 · Note și verificări](VERSIUNE-0.66.125.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.126 · Note și verificări](VERSIUNE-0.66.126.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.125 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.125) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.126 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.126) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.125 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.125/Messenger-v0.66.125-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.125.md)
+[APK public 0.66.126 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.126/Messenger-v0.66.126-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.126.md)
+
+## Ce se schimbă în 0.66.126
+
+- Confirmările de livrare și citire sunt salvate înainte de actualizarea cozii. Aplicația reîncearcă salvarea contorului de necitite după erori temporare.
+- La dezactivarea SimpleX, motorul primește comanda de oprire chiar dacă scrierea preferinței eșuează.
+- Coada locală păstrează separat porțiunea deteriorată și poate livra înregistrările valide precedente. Compactarea amânată nu blochează mesajele cu confirmare internă.
+- Apelurile individuale verifică data invitației și folosesc timpul rămas pentru sonerie. Ofertele vechi fără dată sunt respinse.
+- În fundal, schimbările rapide de rețea sunt verificate în loturi. Secure Vault explică diferențele dintre istoricul individual și apelurile de grup.
 
 ## Ce se schimbă în 0.66.125
 

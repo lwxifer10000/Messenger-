@@ -59,17 +59,8 @@ extension _SavedDelivery on _Base {
         !(msg.undelivered?.contains(peer) ?? false)) {
       return;
     }
+    await _commitReceipt(msg, peer);
     _delivery.savedReceipts++;
-    msg.undelivered = msg.undelivered!.where((x) => x != peer).toList();
-    msg.delivered = msg.total - msg.undelivered!.length;
-    if (msg.undelivered!.isEmpty) {
-      msg.status = 'delivered';
-      msg.remove('smpAt');
-      msg.remove('smpItems');
-      msg.remove('smpVia');
-    }
-    await persistMsg(msg);
-    state.touch();
   }
 
   Future<void> _confirmSaved(Contact peer, String key) async {

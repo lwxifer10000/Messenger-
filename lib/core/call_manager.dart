@@ -84,12 +84,7 @@ class _Call {
   int lastRx = 0;
   int liveAt = 0;
   Timer? ringTimer;
-  final ringClock = Stopwatch();
-  int? ringUntil;
-  int ringBudget = 0;
-  bool get expired =>
-      ringUntil != null &&
-      (js.now() >= ringUntil! || ringClock.elapsedMilliseconds >= ringBudget);
+  int ringUntil = 0;
   Timer? watch;
   int outQuiet = 0;
   int lastRecv = 0;
@@ -120,6 +115,7 @@ class Calls {
     this.sendVideo,
     this.checkVideoPath,
     this.relayAlert,
+    this.elapsedMs,
     this.beforeMedia,
     this.recoverRtc,
     this.allowWifiHandover,
@@ -222,12 +218,17 @@ class Calls {
   }
 
   final CallCamera? camera;
-  final void Function(String peer, String id, String phase)? relayAlert;
+  final void Function(String peer, String id, String phase, int remaining)?
+  relayAlert;
+  final int Function()? elapsedMs;
+  final _clock = Stopwatch()..start();
+  int get _elapsed => elapsedMs?.call() ?? _clock.elapsedMilliseconds;
+  int get ringRemaining => max(0, (_cur?.ringUntil ?? 0) - _elapsed);
 
   void _stopAlert(_Call c, String phase) {
     if (!c.relayRinging) return;
     c.relayRinging = false;
-    relayAlert?.call(c.peer, c.idB64, phase);
+    relayAlert?.call(c.peer, c.idB64, phase, 0);
   }
 
   void declineRelay(Object? peer, Object? id) {
@@ -833,7 +834,7 @@ class Calls {
     final raw = _decode(msg['key'], _keyLen);
     if (id == null || raw == null) return;
     final ts = msg['ts'];
-    if (ts != null &&
+    if (ts == null ||
         (!js.isFiniteNum(ts) ||
             (ts as num) > js.now() + 45000 ||
             js.now() - ts > _t['stale']!)) {
@@ -841,7 +842,7 @@ class Calls {
     }
     final cur = _cur;
     if (cur != null && msg['id'] == cur.idB64) return;
-    final age = ts is num && ts.isFinite ? max(0, js.now() - ts.toInt()) : 0;
+    final age = max(0, js.now() - ts.toInt());
     final remaining = _t['ring']! - age;
     if (remaining <= 0 || !_rememberOffer(f, id)) return;
     if (cur != null || !supported()) {
@@ -851,9 +852,7 @@ class Calls {
       return;
     }
     final c = _Call(f, 1, id);
-    c.ringBudget = remaining;
-    c.ringUntil = js.now() + remaining;
-    c.ringClock.start();
+    c.ringUntil = _elapsed + remaining;
     c.wifiHandover = !viaRelay && msg['wifiRtc'] == 1 && _offerHandover(f);
     if (viaRelay) c.preferRelayUntil = js.now() + 60000;
     c.directCapable =
@@ -877,7 +876,7 @@ class Calls {
     c.key = importCallKey(raw);
     if (viaRelay && relayAlert != null) {
       c.relayRinging = true;
-      relayAlert!(f, c.idB64, 'ringing');
+      relayAlert!(f, c.idB64, 'ringing', ringRemaining);
     } else {
       notify(f);
     }
@@ -935,7 +934,7 @@ class Calls {
   Future<void> accept() async {
     final c = _cur;
     if (c == null || c.role != 1 || !_ringing) return;
-    if (c.expired) {
+    if (ringRemaining == 0) {
       _finish(c, 'missed', null);
       return;
     }

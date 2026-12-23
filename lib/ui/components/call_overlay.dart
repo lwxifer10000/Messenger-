@@ -318,7 +318,12 @@ class _CallOverlayState extends State<CallOverlay> {
     if (f != null) {
       f(on);
     } else {
-      js.fire(on ? mesh.startRing() : mesh.stopRing());
+      final bridge = mesh;
+      if (on && bridge is MeshBridge) {
+        js.fire(bridge.startRingFor(api.core.calls.ringRemaining));
+      } else {
+        js.fire(on ? mesh.startRing() : mesh.stopRing());
+      }
     }
   }
 

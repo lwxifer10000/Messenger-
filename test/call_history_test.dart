@@ -89,6 +89,7 @@ void main() {
       await core.addContactFromLink(b.link);
       final offer = {
         'k': 'offer',
+        'ts': DateTime.now().millisecondsSinceEpoch,
         'id': b64(random(8)),
         'key': b64(random(32)),
         'video': 1,

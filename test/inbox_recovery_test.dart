@@ -12,6 +12,10 @@ import 'core_contacts_test.dart' as fixture;
 
 class _Mesh extends fixture.FakeMesh implements InboxReceipts {
   final confirmed = <String>[];
+  final key = Uint8List.fromList(List.generate(32, (i) => i));
+  @override
+  Future<({Uint8List key, bool insecure})> getDbKey() async =>
+      (key: key, insecure: false);
   bool fail = false;
   int opens = 0;
   late Map<String, Object?> rec;
@@ -38,6 +42,8 @@ class _Store extends MemoryRawStore {
   final writing = Completer<void>();
   Completer<void>? release;
   bool full = false;
+  bool rejectChat = false;
+  int rejected = 0;
   int writes = 0;
 
   @override
@@ -47,6 +53,10 @@ class _Store extends MemoryRawStore {
     Uint8List value, {
     String? idx,
   }) async {
+    if (rejectChat && store == 'chats') {
+      rejected++;
+      throw StateError('disk');
+    }
     if (store == 'messages') {
       writes++;
       if (!writing.isCompleted) writing.complete();
@@ -87,6 +97,68 @@ void main() {
     addTearDown(sender.core.close);
   });
 
+  for (final read in [false, true]) {
+    for (final leased in [false, true]) {
+      test('audit125 receipt read=$read leased=$leased', () async {
+        await core.addContactFromLink(sender.link);
+        await core.saveSettings({'readReceipts': true});
+        mesh.offline = true;
+        final m = await core.sendText(sender.id, 'synthetic');
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await core.queue;
+        final row = await core.db.get('messages', m.id) as Map;
+        expect(row['status'], 'out_of_range');
+        expect(core.state.outbox.containsKey(m.id), true);
+        final rec = {
+          ...fixture.record(
+            sender,
+            read
+                ? {
+                    't': 'readV1',
+                    'ids': [m.id],
+                  }
+                : {'t': 'savedV1', 'key': 'm/${m.id}'},
+            false,
+          ),
+          if (leased) 'inboxReceipt': 'test125',
+        };
+        store.full = true;
+        final count = store.writes;
+        await expectLater(core.handleOpened(rec), throwsStateError);
+        store.full = false;
+        await Future<void>.delayed(const Duration(milliseconds: 1650));
+        await core.queue;
+        final after = await core.db.get('messages', m.id) as Map;
+        expect(m.status, 'delivered');
+        expect(after['status'], 'delivered');
+        expect(after['readByPeer'] == true, read);
+        expect(store.writes - count, 2);
+        expect(mesh.confirmed.length, leased ? 1 : 0);
+        expect(
+          (await core.db.pendingMessages()).any((row) => row['id'] == m.id),
+          false,
+        );
+        await core.close();
+        await core.init();
+        expect(core.state.outbox.containsKey(m.id), false);
+      });
+    }
+  }
+  test('audit125 chat metadata', () async {
+    await core.addContactFromLink(sender.link);
+    final chat = core.chatOf(sender.id)!;
+    await core.persistChat(chat);
+    store.rejectChat = true;
+    await core.handleOpened(envelope);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    store.rejectChat = false;
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    final disk = await core.db.get('chats', sender.id) as Map;
+    expect(store.rejected, 1);
+    expect(mesh.confirmed, ['local-token']);
+    expect(chat.unread, 1);
+    expect(disk['unread'], 1);
+  });
   test('live packet retry after disk returns', () async {
     store.full = true;
     mesh.rec = envelope;

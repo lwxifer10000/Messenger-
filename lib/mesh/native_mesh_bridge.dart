@@ -376,6 +376,7 @@ abstract interface class RelayCallAlerts {
     String id,
     String phase,
     String? title,
+    int remaining,
   );
 }
 
@@ -974,6 +975,8 @@ class MeshBridge
 
   @override
   Future<void> startRing() => _unlessMissing('startRing');
+  Future<void> startRingFor(int ms) =>
+      _unlessMissing('startRing', {'remaining': '$ms'});
 
   @override
   Future<void> stopRing() => _ignore('stopRing');
@@ -1140,10 +1143,12 @@ class MeshBridge
     String id,
     String phase,
     String? title,
+    int remaining,
   ) => _ignore('relayCallAlert', {
     'peer': peer,
     'id': id,
     'phase': phase,
+    'remaining': '$remaining',
     'title': ?title,
   });
 

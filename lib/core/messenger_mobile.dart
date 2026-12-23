@@ -1125,6 +1125,8 @@ class MobileFallback {
   // A contact-level opt-in must never enroll unrelated contacts.
   int _intent = 0;
   int _nextReceiptWake = 0;
+  int _lastRouteWake = -1000;
+  Timer? _routeWake;
   Future<void>? _disabling;
 
   Future<void> enable(
@@ -1477,22 +1479,34 @@ class MobileFallback {
     _inboxTimer?.cancel();
     _inboxTimer = null;
     _timer?.cancel();
-    for (final conn in _invites.keys.toList()) {
-      await _discardInvite(conn);
+    _routeWake?.cancel();
+    _routeWake = null;
+    try {
+      try {
+        await _core.db.del('kv', _setting);
+      } catch (e) {
+        // A failed delete need not imply a failed overwrite. Do not silently
+        // re-enable a previous opt-in when storage still permits a write.
+        await _core.db.put('kv', _setting, false);
+        rethrow;
+      }
+      for (final conn in _invites.keys.toList()) {
+        await _discardInvite(conn);
+      }
+      await _dropReceipts();
+      _stranded.clear();
+      _askedReceipt.clear();
+      _localChecks.clear();
+      _retryReply.clear();
+      _resetHealth();
+      _ready.clear();
+      _lastProbe.clear();
+      _readyReply.clear();
+      _lastSync = _lastProbeScan = 0;
+    } finally {
+      _core.state.touch();
+      await _boundedStop();
     }
-    await _dropReceipts();
-    _stranded.clear();
-    _askedReceipt.clear();
-    _localChecks.clear();
-    _retryReply.clear();
-    _resetHealth();
-    _ready.clear();
-    _lastProbe.clear();
-    _readyReply.clear();
-    _lastSync = _lastProbeScan = 0;
-    _core.state.touch();
-    await _core.db.del('kv', _setting);
-    await _boundedStop();
     _reserveKeys = null;
     for (final key in await _core.db.keysByPrefix('kv', _reservePrefix)) {
       await _core.db.del('kv', key);
@@ -1561,6 +1575,8 @@ class MobileFallback {
 
   Future<void> _close() async {
     _closed = true;
+    _routeWake?.cancel();
+    _routeWake = null;
     clearPrivateRoutes();
     _inboxTimer?.cancel();
     _timer?.cancel();
@@ -1662,9 +1678,27 @@ class MobileFallback {
     _scheduleMaintenance();
     _lastSync = 0;
     _core.state.touch();
+    _routeWake?.cancel();
+    _routeWake = null;
     if (!_allowed) {
       fire(_stop());
+    } else if (_background &&
+        !offline &&
+        _core.state.call == null &&
+        clock - _lastRouteWake < 1000) {
+      // The old epoch is already invalid. Bound reads during a callback storm,
+      // but never postpone the final route past the end of this window.
+      _routeWake = Timer(
+        Duration(milliseconds: 1000 - (clock - _lastRouteWake)),
+        () {
+          _routeWake = null;
+          if (_closed || !_allowed) return;
+          _lastRouteWake = _retryClock.elapsedMilliseconds;
+          fire(sync());
+        },
+      );
     } else {
+      if (!offline && _background) _lastRouteWake = clock;
       fire(sync());
     }
   }
@@ -1679,6 +1713,12 @@ class MobileFallback {
 
   Future<void> sync() async {
     if (!_allowed) return;
+    if (_routeWake != null &&
+        _background &&
+        !_notified &&
+        _core.state.call == null) {
+      return;
+    }
     _readPrivate();
     if (briarTor || _briarWindows.isNotEmpty) fire(_syncBriar());
     if (!_tor &&
@@ -2784,26 +2824,18 @@ class MobileFallback {
     if (privateRoute == null && !onion && via != null && sentAt != null) {
       _confirmed(id, via, sentAt);
     }
-    m.undelivered = m.undelivered!.where((x) => x != id).toList();
-    m.delivered = m.total - m.undelivered!.length;
+    final otherReceipt = privateRoute == null && !onion && m.privateSubmitted;
+    await _core._commitReceipt(
+      m,
+      id,
+      route: otherReceipt
+          ? 'internet'
+          : privateRoute?.name ?? (onion ? 'onion' : 'smp'),
+    );
     _localChecks.remove((id, mid));
     _askedReceipt.remove((id, mid));
     _private[id]?.next.remove(mid);
     _briarWindows[id]?.retries.remove(mid);
-    final otherReceipt = privateRoute == null && !onion && m.privateSubmitted;
-    m.remove('privateSubmission');
-    m['deliveryRoute'] = otherReceipt
-        ? 'internet'
-        : privateRoute?.name ?? (onion ? 'onion' : 'smp');
-    m['viaInternet'] = true;
-    if (m.undelivered!.isEmpty) {
-      m.status = 'delivered';
-      m.remove('smpAt');
-      m.remove('smpItems');
-      m.remove('smpVia');
-    }
-    await _core.persistMsg(m);
-    _core.state.touch();
   }
 }
 

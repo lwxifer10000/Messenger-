@@ -184,14 +184,7 @@ extension _Reads on _Base {
         continue;
       }
       // An authenticated read can overtake a delivery ACK on another lane.
-      msg['readByPeer'] = true;
-      msg.status = 'delivered';
-      msg.undelivered = [];
-      msg.delivered = 1;
-      msg.remove('smpAt');
-      msg.remove('smpItems');
-      msg.remove('smpVia');
-      await persistMsg(msg);
+      await _commitReceipt(msg, peer, read: true);
       if (!current()) return;
       final open = live();
       if (open != null && !open.unsent && !identical(open, msg)) {

@@ -105,6 +105,7 @@ class _AlertMesh extends StableMesh implements RelayCallAlerts {
     String id,
     String phase,
     String? title,
+    int remaining,
   ) async {
     alerts.add((peer, id, phase, title));
   }

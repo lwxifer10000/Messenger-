@@ -79,7 +79,16 @@ mixin _Contacts on _Base {
           rethrow;
         }
         if (data is! Map ||
-            !const {'msg', 'att', 'saved', 'read'}.contains(data['t'])) {
+            !const {
+              'msg',
+              'att',
+              'savedV1',
+              'readV1',
+              'savedCheckV1',
+              'smpLocalCheck',
+              'smpLocalSaved',
+              'smpLocalNeeded',
+            }.contains(data['t'])) {
           rethrow;
         }
       }

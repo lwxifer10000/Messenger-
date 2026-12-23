@@ -89,12 +89,14 @@ const _ble = (medium: 'ble', kbps: 130, rttMs: 120);
 
 class _Phone {
   _Phone({
+    int Function()? elapsedMs,
     bool video = true,
     bool repair = false,
     CallCamera? android,
     DirectConfig? config,
   }) {
     calls = Calls(
+      elapsedMs: elapsedMs,
       state: state,
       recoverRtc: repair ? (_, _, ms) => ms >= 2000 : null,
       camera: video ? android ?? camera : null,
@@ -181,10 +183,28 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   }
 
+  testWidgets('audit125 undated local offer', (tester) async {
+    await a.calls.start('b');
+    await b.calls.onSignal('a', {...a.signals.first}..remove('ts'));
+    expect(b.state.call, isNull);
+    await end(tester);
+  });
+  testWidgets('audit125 clock forward during ringing', (tester) async {
+    await a.calls.start('b');
+    await b.calls.onSignal('a', a.signals.first);
+    expect(b.state.call?.status, 'ringing');
+    now += 60000;
+    await b.calls.accept();
+    expect(b.signals.where((s) => s['k'] == 'accept'), hasLength(1));
+    await end(tester);
+  });
   testWidgets('accept before overdue timer dispatch', (tester) async {
+    var elapsed = 0;
+    b = _Phone(elapsedMs: () => elapsed);
     await a.calls.start('b');
     await b.calls.onSignal('a', {...a.signals.first, 'ts': now - 44900});
-    now += 1000;
+    expect(b.calls.ringRemaining, 100);
+    elapsed += 1000;
     await b.calls.accept();
 
     expect(b.signals.where((s) => s['k'] == 'accept'), isEmpty);

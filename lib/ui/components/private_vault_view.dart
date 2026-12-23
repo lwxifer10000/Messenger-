@@ -590,8 +590,8 @@ class _VaultPageState extends State<VaultPage> with WidgetsBindingObserver {
                 if (main && selected == 'manage') ...[
                   RHint(
                     _l(
-                      'Hiding removes a chat from the list and suppresses new message alerts. Contacts and calls stay visible. Old notifications and backup copies may remain.',
-                      'Ascunderea scoate conversația din listă și oprește alertele de mesaje noi. Contactele și apelurile rămân vizibile. Notificările și copiile anterioare pot rămâne.',
+                      'Hiding removes a chat from the list and suppresses new message alerts. Contacts remain visible. Direct call history is hidden and caller names are masked. Group calls may still show names when open. Old notifications and backup copies may remain.',
+                      'Ascunderea scoate conversația din listă și oprește alertele de mesaje noi. Contactele rămân vizibile. Istoricul apelurilor individuale este ascuns, iar numele apelantului este mascat. În apelurile de grup deschise pot apărea nume. Notificările și copiile anterioare pot rămâne.',
                     ),
                   ),
                   for (final c in api.state.chats)

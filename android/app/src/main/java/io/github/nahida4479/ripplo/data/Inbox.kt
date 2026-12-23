@@ -36,6 +36,29 @@ internal class Inbox(private val file: File) {
 
     private fun load(): Boolean = count >= 0 || readAll() != null
 
+    // Preserve the unknown suffix byte-for-byte before repairing the queue.
+    // Never guess record boundaries or truncate on an ordinary I/O failure.
+    private fun isolateTail(input: RandomAccessFile, start: Long) {
+        val copy = File.createTempFile("mesh_inbox_", ".damaged", file.parentFile)
+        try {
+            input.seek(start)
+            FileOutputStream(copy).use { output ->
+                val buffer = ByteArray(16384)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    output.write(buffer, 0, n)
+                }
+                output.fd.sync()
+            }
+        } catch (e: IOException) {
+            copy.delete()
+            throw e
+        }
+        input.setLength(start)
+        input.fd.sync()
+    }
+
     // A truncated final append must not hide every later message. A real I/O
     // error, unlike EOF, must never cause us to overwrite an unreadable file.
     private fun readAll(): List<Item>? {
@@ -49,7 +72,10 @@ internal class Inbox(private val file: File) {
                     try {
                         val from = input.readUTF()
                         val size = input.readInt()
-                        if (size !in Packet.HEADER..MAX_ITEM) return null
+                        if (size !in Packet.HEADER..MAX_ITEM) {
+                            isolateTail(input, start)
+                            break
+                        }
                         val bytes = ByteArray(size)
                         input.readFully(bytes)
                         if (from.startsWith(DONE)) {
@@ -60,6 +86,9 @@ internal class Inbox(private val file: File) {
                         rows.add(item)
                         // writeUTF writes two length bytes, followed by '~' and '!'.
                         item.receipt?.let { offsets[it] = start + 3 }
+                    } catch (_: java.io.UTFDataFormatException) {
+                        isolateTail(input, start)
+                        break
                     } catch (_: EOFException) {
                         input.setLength(start)
                         break
@@ -169,8 +198,13 @@ internal class Inbox(private val file: File) {
         if (count == 0) return emptyList()
         val rows = readAll() ?: return emptyList()
         val retained = rows.filter { it.receipt != null }
-        if (rows.size != retained.size || discarded > 0) {
+        if (rows.size != retained.size) {
+            // Untracked legacy packets may only be handed out after removal.
             if (!replace(retained)) return emptyList()
+        } else if (discarded > 0) {
+            // Compaction is optional here. On failure the original offsets
+            // are still valid and the leases prevent a second delivery.
+            replace(retained)
         }
         return rows.filter { it.receipt == null || leased.add(it.receipt) }
     }

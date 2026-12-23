@@ -310,7 +310,7 @@ abstract class _Base {
       recoverRtc: (peer, id, silence) => rtc._recover(peer, id, silence),
       onFinished: (peer, id) => rtc._finish(peer, id),
       relayAlert: alerts is RelayCallAlerts && alerts.supportsRelayAlerts
-          ? (peer, id, phase) {
+          ? (peer, id, phase, remaining) {
               final redact =
                   this.state.hidesChat(peer) ||
                   this.state.settings.privateAlerts ||
@@ -319,7 +319,7 @@ abstract class _Base {
               final name = !redact && phase == 'ringing'
                   ? contactOf(peer)?.name
                   : null;
-              fire(alerts.relayCallAlert(peer, id, phase, name));
+              fire(alerts.relayCallAlert(peer, id, phase, name, remaining));
             }
           : null,
       camera:
@@ -861,6 +861,95 @@ abstract class _Base {
 
   Future<void> persistChat(Chat c) => db.put('chats', c.id, c);
 
+  final _receiptWrites = <String, Future<void>>{};
+  final _chatRepairs = <String, Timer>{};
+
+  // Serialize delivery and read receipts. A failed database write must leave
+  // both the pending recipient list and the live outbox eligible for replay.
+  Future<void> _commitReceipt(
+    Msg msg,
+    String peer, {
+    bool read = false,
+    String? route,
+  }) {
+    final session = _delivery;
+    final storage = db;
+    final id = msg.id;
+    Future<void> save() async {
+      if (session.closed || !identical(session, _delivery) || msg.unsent) {
+        return;
+      }
+      final left = (msg.undelivered ?? const [])
+          .where((x) => x != peer)
+          .toList();
+      final fields = <String, Object?>{
+        'undelivered': left,
+        'delivered': msg.total - left.length,
+        if (read) 'readByPeer': true,
+        if (route != null) ...{'deliveryRoute': route, 'viaInternet': true},
+        if (left.isEmpty) 'status': 'delivered',
+      };
+      final remove = [
+        if (left.isEmpty) ...['smpAt', 'smpItems', 'smpVia'],
+        if (route != null) 'privateSubmission',
+      ];
+      final row = <String, Object?>{...msg, ...fields};
+      for (final k in remove) {
+        row.remove(k);
+      }
+      final att = row['att'];
+      if (att is Map) {
+        row['att'] = {...att}
+          ..remove('bytes')
+          ..remove('path');
+      }
+      await storage.putMsg(row);
+      if (session.closed || !identical(session, _delivery) || msg.unsent) {
+        return;
+      }
+      msg.addAll(fields);
+      for (final k in remove) {
+        msg.remove(k);
+      }
+      if (left.isEmpty && identical(state.outbox[id], msg)) {
+        state.outbox.remove(id);
+      }
+      state.touch();
+    }
+
+    final last = _receiptWrites[id];
+    final next = last == null
+        ? save()
+        : last.then((_) => save(), onError: (Object _) => save());
+    _receiptWrites[id] = next;
+    return next.whenComplete(() {
+      if (identical(_receiptWrites[id], next)) _receiptWrites.remove(id);
+    });
+  }
+
+  Future<void> _savePreview(Chat chat, [int attempt = 0]) async {
+    final session = _delivery;
+    bool valid() =>
+        !session.closed &&
+        identical(session, _delivery) &&
+        identical(chatOf(chat.id), chat);
+    if (!valid()) return;
+    try {
+      await persistChat(chat);
+    } catch (e) {
+      diagLog('chat preview storage failure ${e.runtimeType}');
+      if (valid() && attempt < 8) {
+        _chatRepairs.putIfAbsent(
+          chat.id,
+          () => Timer(Duration(seconds: 1 << attempt), () {
+            _chatRepairs.remove(chat.id);
+            if (valid()) fire(_savePreview(chat, attempt + 1));
+          }),
+        );
+      }
+    }
+  }
+
   Future<void> persistMsg(Msg m) {
     if (m.unsent) return Future<void>.value();
     if (Db.isPendingMessage(m)) {
@@ -962,7 +1051,7 @@ abstract class _Base {
     chat['lastTs'] = ts;
     chat['unread'] = chat.unread + unread;
     state.chats.sort((a, b) => b.lastTs.compareTo(a.lastTs));
-    fire(persistChat(chat));
+    fire(_savePreview(chat));
   }
 
   Chat ensureChat(
@@ -1526,6 +1615,11 @@ abstract class _Base {
       timer.cancel();
     }
     _inboxRetries.clear();
+    for (final timer in _chatRepairs.values) {
+      timer.cancel();
+    }
+    _chatRepairs.clear();
+    _receiptWrites.clear();
     _pausedInbox.clear();
     groupCalls.close();
     calls.hangup();
