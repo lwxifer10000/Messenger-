@@ -3,11 +3,11 @@ import 'dart:io';
 import 'dart:convert';
 import 'alternate_call.dart';
 import 'package:path_provider/path_provider.dart';
-import '../simplex/account.dart' show simplexSupported;
-import '../simplex/chat.dart';
-import '../simplex/native.dart';
-import 'private_vault.dart';
-import 'diagnostic_log.dart';
+import 'package:ripplo/simplex/account.dart' show simplexSupported;
+import 'package:ripplo/simplex/chat.dart';
+import 'package:ripplo/simplex/native.dart';
+import 'legacy_vault.dart';
+import 'package:ripplo/core/diagnostic_log.dart';
 
 /// No Messenger identifiers, address book, network selection or Signal store
 /// are passed to this separate SimpleX account.

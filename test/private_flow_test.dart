@@ -1,9 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ripplo/core/alternate_chat.dart';
+import 'support/retired/alternate_chat.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/ui/components/lock_overlay.dart';
-import 'package:ripplo/ui/components/private_vault_view.dart';
-import 'package:ripplo/core/private_vault.dart';
+import 'support/retired/legacy_vault.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/crypto/database_vault.dart';
 import 'support/pump_screen.dart';
@@ -152,28 +151,17 @@ void main() {
     await tester.pump();
     expect(find.text('PrivateTest'), findsOneWidget);
   });
-  testWidgets('PIN entry keeps device unlock separate and exits on pause', (
-    tester,
-  ) async {
-    var pin = false, unlocked = false;
+  testWidgets('Lock screen only offers device authentication', (tester) async {
+    var unlocked = false;
     await pumpScreen(
       tester,
-      LockOverlay(onPin: () => pin = true, onUnlock: () => unlocked = true),
+      LockOverlay(onUnlock: () => unlocked = true),
       theme: Brightness.dark,
     );
-    await tester.tap(find.text('PIN'));
-    expect(pin, true);
+    expect(find.text('PIN'), findsNothing);
     expect(unlocked, false);
-    final vault = PrivateVault(Db(MemoryRawStore(), Vault(List.filled(32, 3))));
-    await pumpScreen(
-      tester,
-      VaultPage(vault: vault, onExit: () => pin = false),
-      theme: Brightness.dark,
-    );
-    expect(find.text('Secure Vault'), findsNothing);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
-    expect(pin, false);
     expect(unlocked, false);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   });

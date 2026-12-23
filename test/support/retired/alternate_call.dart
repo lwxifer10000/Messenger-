@@ -2,14 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../crypto/call_frame_encryption.dart' show packFrames, unpackFrames;
-import '../simplex/chat.dart';
-import '../simplex/rtc.dart';
-import '../util/byte_encoding.dart' show hex, random;
-import 'call_audio_engine.dart';
-import 'call_video.dart' show isVideoImage;
-import 'diagnostic_log.dart';
-import 'group_media.dart';
+import 'package:ripplo/crypto/call_frame_encryption.dart'
+    show packFrames, unpackFrames;
+import 'package:ripplo/simplex/chat.dart';
+import 'package:ripplo/simplex/rtc.dart';
+import 'package:ripplo/util/byte_encoding.dart' show hex, random;
+import 'package:ripplo/core/call_audio_engine.dart';
+import 'package:ripplo/core/call_video.dart' show isVideoImage;
+import 'package:ripplo/core/diagnostic_log.dart';
+import 'package:ripplo/core/group_media.dart';
 
 part 'alternate_room.dart';
 part 'alternate_recovery.dart';

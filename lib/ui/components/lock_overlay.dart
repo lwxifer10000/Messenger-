@@ -8,13 +8,11 @@ class LockOverlay extends StatelessWidget {
   const LockOverlay({
     super.key,
     this.onUnlock,
-    this.onPin,
     this.busy = false,
     this.needsScreenLock = false,
   });
 
   final VoidCallback? onUnlock;
-  final VoidCallback? onPin;
   final bool busy;
   final bool needsScreenLock;
 
@@ -102,8 +100,6 @@ class LockOverlay extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (onPin != null)
-                          RBtn(text: 'PIN', kind: RBtnKind.ghost, onTap: onPin),
                       ],
                     ],
                   ),

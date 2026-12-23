@@ -255,12 +255,9 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onStop() {
-        // Distinguish a locked display from closing the PiP window.
         prepared = null
         pipId?.let {
-            val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true ||
-                getSystemService(android.os.PowerManager::class.java)?.isInteractive == false
-            pip?.invokeMethod(if (locked && it.startsWith("secondary-")) "screenOff" else "dismiss", it)
+            pip?.invokeMethod("dismiss", it)
         }
         mesh.stopPipVideo()
         super.onStop()

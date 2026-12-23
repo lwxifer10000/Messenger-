@@ -190,7 +190,6 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        application.stopService(Intent(application, io.github.nahida4479.ripplo.platform.SecondaryInboxService::class.java))
         channel?.setMethodCallHandler(null)
         channel = null
         savedVideo = null
@@ -299,12 +298,6 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     @Suppress("DEPRECATION")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method == "secondaryAlert") {
-            try {
-                result.success(io.github.nahida4479.ripplo.platform.Notifier.secondary(application,call.arguments as String))
-            } catch (_: Exception) { result.error("notifications",null,null) }
-            return
-        }
         if (call.method == "vaultPage"  || call.method == "vaultText") {
             val ctx = host?.activity?.applicationContext ?: return result.error("unavailable", null, null)
             val bytes = call.argument<ByteArray>("bytes") ?: return result.error("invalid",null,null)

@@ -1,7 +1,6 @@
 import 'xftp_receipt.dart';
 import '../routing/private_routes.dart';
 import 'private_vault.dart';
-import 'alternate_chat.dart';
 import '../simplex/onion.dart';
 import '../simplex/tor.dart';
 import 'dart:async';
@@ -1446,10 +1445,6 @@ abstract class _Base {
         internet.networkChanged(event);
         if (previous != internet.generation) {
           mobile._network();
-          AlternateChat.networkChanged(
-            mobile._transport,
-            internet.validated && internet.path != InternetPath.none,
-          );
         }
       }),
     );

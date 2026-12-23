@@ -1,3 +1,4 @@
+import 'support/retired/legacy_vault.dart' as legacy;
 import 'dart:typed_data';
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
@@ -201,7 +202,8 @@ void main() {
   test(
     'alternate PIN keeps a separate encrypted notebook without access to rooms',
     () async {
-      final raw = MemoryRawStore(), v = create(raw);
+      final raw = MemoryRawStore(),
+          v = legacy.PrivateVault(Db(raw, Vault(List.filled(32, 7))));
       final main = (await v.open(() async => true))!;
       await main.add('main');
       await v.configure(main, '40518236');
@@ -211,13 +213,28 @@ void main() {
       expect(await guest.notes(), isEmpty);
       await guest.add('second');
       expect(await guest.notes(), ['second']);
+      final upgraded = create(raw);
+      expect(await upgraded.open(() async => false), isNull);
+      final session = (await upgraded.open(() async => true))!;
+      expect(await session.notes(), ['main']);
+      expect(await upgraded.files(session), isEmpty);
+      expect(
+        await PrivateRooms(upgraded, (_, _, _) async {}).list(session),
+        isEmpty,
+      );
+      final other = (await create(raw).open(() async => true))!;
       await expectLater(
-        PrivateRooms(v, (_, _, _) async {}).list(guest),
+        PrivateRooms(upgraded, (_, _, _) async {}).list(other),
         throwsStateError,
       );
+      await session.add('after upgrade');
+      expect(await guest.notes(), ['second']);
       guest.lock();
       expect(await v.enter('52618403'), isNull);
-      expect(await (await v.open(() async => true))!.notes(), ['main']);
+      expect(await (await v.open(() async => true))!.notes(), [
+        'main',
+        'after upgrade',
+      ]);
       expect(
         (await v.db.get('kv', 'ultraVault/alternate')).toString(),
         isNot(contains('second')),

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ripplo/core/alternate_chat.dart';
-import 'package:ripplo/core/private_vault.dart';
+import 'support/retired/alternate_chat.dart';
+import 'support/retired/legacy_vault.dart';
 import 'package:ripplo/crypto/database_vault.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'private_media_test.dart' show ServiceMailbox;
