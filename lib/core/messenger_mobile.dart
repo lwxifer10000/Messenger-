@@ -1106,6 +1106,9 @@ class MobileFallback {
       _reported == _epoch &&
       !offline &&
       paired(id);
+  // A separate veto survives a failed write to the legacy selection key.
+  String get _offKey => 'relayOff/${_core.me.id}';
+  bool _reportedOffline = false;
   String get _setting => 'smpFallback/${_core.me.id}';
   String _key(String id) => '$_setting/$id';
 
@@ -1155,6 +1158,11 @@ class MobileFallback {
     if (_closed || _blocked) throw StateError('disabled');
     await _saveSelection(only == null && !invitation, {?only});
     if (!valid()) return;
+    if (await _core.db.has('kv', _offKey)) {
+      if (!valid()) return;
+      await _core.db.del('kv', _offKey);
+      if (!valid()) return;
+    }
     _enabled = true;
     await _loadInbox();
     if (!valid() || !enabled) return;
@@ -1177,6 +1185,7 @@ class MobileFallback {
         await _core.db.del('kv', k);
       }
     } else {
+      if (await _core.db.has('kv', _offKey)) return;
       final config = await _core.db.get('kv', _setting);
       if (config is Map &&
           config['all'] is bool &&
@@ -1487,7 +1496,14 @@ class MobileFallback {
       } catch (e) {
         // A failed delete need not imply a failed overwrite. Do not silently
         // re-enable a previous opt-in when storage still permits a write.
-        await _core.db.put('kv', _setting, false);
+        try {
+          await _core.db.put('kv', _setting, false);
+        } catch (_) {
+          await _core.db.put('kv', _offKey, true);
+          if (!await _core.db.has('kv', _offKey)) {
+            throw StateError('SimpleX disable not saved');
+          }
+        }
         rethrow;
       }
       for (final conn in _invites.keys.toList()) {
@@ -1554,6 +1570,7 @@ class MobileFallback {
     _torPort = null;
     _nextTorCheck = 0;
     _reported = -1;
+    _reportedOffline = false;
 
     _deferredRebind = false;
     _rebindAfter = null;
@@ -1780,10 +1797,16 @@ class MobileFallback {
           _reported != epoch || (_deferredRebind && due && !offline);
       List<SxContact>? reboundPeers;
       if (rebound) {
-        await engine
-            .network(_transport, online: !offline)
-            .timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
-        if (!current()) return;
+        // Once the engine knows it is offline, changing between two
+        // unusable networks adds no information. Always report recovery.
+        if (!offline || !_reportedOffline || !wasRunning) {
+          _reportedOffline = false;
+          await engine
+              .network(_transport, online: !offline)
+              .timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
+          if (!current()) return;
+          _reportedOffline = offline;
+        }
         _deferredRebind = wasRunning && !offline && !due;
         if (wasRunning && !offline && due) {
           _reported = -1;

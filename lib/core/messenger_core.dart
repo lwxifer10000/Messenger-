@@ -927,17 +927,73 @@ abstract class _Base {
     });
   }
 
-  Future<void> _savePreview(Chat chat, [int attempt = 0]) async {
+  // The encrypted marker contains no preview text. Recover only a message
+  // still present in the same chat and never overwrite a later read or delete.
+  String get _previewPrefix => 'previewRepair/${me.id}';
+  Future<void> _repairPreviews() async {
+    final prefix = _previewPrefix;
+    for (final key in await db.keysByPrefix('kv', prefix)) {
+      try {
+        final chat = chatOf(key.substring(prefix.length + 1));
+        final entry = await db.get('kv', key);
+        if (chat != null &&
+            entry is Map &&
+            entry['id'] is String &&
+            entry['unread'] is int &&
+            entry['ts'] is int &&
+            chat.lastTs < (entry['ts'] as int)) {
+          final row = await db.get('messages', entry['id'] as String);
+          if (row is Map<String, Object?> &&
+              row['chatId'] == chat.id &&
+              row['ts'] == entry['ts'] &&
+              row['status'] == 'received' &&
+              row['unsent'] != true &&
+              row['reaction'] == null) {
+            _restoreMessagePreview(chat, [row]);
+            chat.unread = entry['unread'] as int;
+            await persistChat(chat);
+          }
+        }
+        await db.del('kv', key);
+      } catch (e) {
+        diagLog('preview recovery failed ${e.runtimeType}');
+      }
+    }
+    state.chats.sort((a, b) => b.lastTs.compareTo(a.lastTs));
+  }
+
+  Future<void> _savePreview(
+    Chat chat, [
+    int attempt = 0,
+    String? messageId,
+  ]) async {
     final session = _delivery;
     bool valid() =>
         !session.closed &&
         identical(session, _delivery) &&
         identical(chatOf(chat.id), chat);
     if (!valid()) return;
+    final ts = chat.lastTs;
+    final storage = db;
+    final key = '$_previewPrefix/${chat.id}';
     try {
       await persistChat(chat);
+      if (attempt > 0 && valid() && chat.lastTs == ts) {
+        await storage.del('kv', key);
+      }
     } catch (e) {
       diagLog('chat preview storage failure ${e.runtimeType}');
+      if (valid() && messageId != null && chat.lastTs == ts) {
+        try {
+          await storage.put('kv', key, {
+            'id': messageId,
+            'unread': chat.unread,
+            'ts': ts,
+          });
+        } catch (error) {
+          diagLog('preview marker failed ${error.runtimeType}');
+        }
+      }
       if (valid() && attempt < 8) {
         _chatRepairs.putIfAbsent(
           chat.id,
@@ -1043,6 +1099,7 @@ abstract class _Base {
     int ts, [
     int unread = 0,
     String? lastKind,
+    String? messageId,
   ]) {
     final chat = chatOf(chatId);
     if (chat == null) return;
@@ -1051,7 +1108,7 @@ abstract class _Base {
     chat['lastTs'] = ts;
     chat['unread'] = chat.unread + unread;
     state.chats.sort((a, b) => b.lastTs.compareTo(a.lastTs));
-    fire(_savePreview(chat));
+    fire(_savePreview(chat, 0, messageId));
   }
 
   Chat ensureChat(
@@ -1339,7 +1396,10 @@ abstract class _Base {
       loadMe(profile['name'] as String, (profile['avatar'] as String?) ?? '');
       await dropExpired();
       final restored = await db.get('kv', 'needsSessionReset') != null;
-      if (!restored) await _recoverUnlistedChats();
+      if (!restored) {
+        await _repairPreviews();
+        await _recoverUnlistedChats();
+      }
       await recoverOutbox(reset: restored);
       // Serialize local recovery with incoming chunks, without waiting for a peer.
       if (restored) {

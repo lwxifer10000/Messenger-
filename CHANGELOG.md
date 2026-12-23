@@ -1,5 +1,13 @@
 # Istoric Messenger
 
+## 0.66.127 · Android ARM64 · 6727
+
+- Coada Android păstrează o copie privată a fragmentului incomplet înainte de trunchiere. Dacă rescrierea e blocată, permite adăugări limitate și livrează în ordine mesajele cu confirmare de la începutul cozii.
+- După o eroare la salvarea conversației, Messenger poate recupera contorul de necitite din istoricul local la repornire, fără să anuleze o citire deja salvată.
+- Dezactivarea SimpleX folosește un marcaj de rezervă dacă preferința principală nu poate fi modificată. Dacă stocarea refuză toate scrierile, verifică setarea după repornire.
+- În apelurile individuale, durata și detectarea întreruperilor folosesc un ceas monoton. Apelantul respinge răspunsurile primite după termen.
+- Motorul SimpleX evită semnalările offline repetate între rețele nevalidate. Descrierea modului Echilibrat explică situația în care telefonul se încarcă.
+
 ## 0.66.126 · Android ARM64 · 6726
 
 - Confirmările de livrare și citire sunt salvate înainte de actualizarea cozii. Aplicația reîncearcă salvarea contorului de necitite după erori temporare.

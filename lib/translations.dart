@@ -383,6 +383,8 @@ const Map<String, String> _en = {
   'mobileHint': 'Use SimpleX first on Wi-Fi and mobile data.',
   'mobileBusy': 'Preparing…',
   'mobileRadio': 'Paused in radio-only mode.',
+  'mobileOffError':
+      'SimpleX shutdown encountered an error. Check storage and the setting after restart. The change may be temporary.',
   'mobileError': 'Relay unavailable. Turn this option off and on to retry.',
   'mobilePairing': 'Send a private Messenger invitation or pair nearby.',
   'mobileCount': 'Paired contacts · {n}',
@@ -1234,7 +1236,7 @@ const Map<String, String> _en = {
       'Scans often and keeps Wi-Fi and the processor awake. Finds neighbors fastest and uses the most battery.',
   'power_balanced': 'Balanced',
   'power_balanced_desc':
-      'With the screen off, Wi-Fi power saving and multicast are released, scans run every 2-3 minutes in low-power mode and the processor wakes only to handle packets. Scans slow down when nobody is around. Below 20% battery this mode switches to Saver by itself.',
+      'With the screen off and the phone unplugged, Wi-Fi power saving and multicast are released, scans run every 2-3 minutes in low-power mode and the processor wakes only to handle packets. Scans slow down when nobody is around. Below 20% battery this mode switches to Saver by itself.',
   'power_saver': 'Saver',
   'power_saver_desc':
       'Relays other people\'s packets only while the screen is on or the phone is charging, and scans rarely.',
@@ -1796,6 +1798,8 @@ const Map<String, String> _ro = {
   'mobileHint': 'Preferă SimpleX pe Wi-Fi și date mobile.',
   'mobileBusy': 'Se pregătește…',
   'mobileRadio': 'Funcția este suspendată în modul exclusiv radio.',
+  'mobileOffError':
+      'Oprirea SimpleX a întâmpinat o eroare. Verifică spațiul liber și setarea după repornire. Oprirea poate fi temporară.',
   'mobileError':
       'Releu indisponibil. Oprește și reactivează opțiunea pentru a reîncerca.',
   'mobilePairing':
@@ -2670,7 +2674,7 @@ const Map<String, String> _ro = {
       'Caută frecvent și menține active conexiunea Wi-Fi și procesorul. Găsește cel mai repede dispozitivele din apropiere și consumă cea mai multă energie.',
   'power_balanced': 'Echilibrat',
   'power_balanced_desc':
-      'Când ecranul este stins, aplicația permite economisirea energiei Wi-Fi, eliberează resursele multicast și caută la fiecare 2–3 minute în modul economic. Procesorul pornește doar pentru a procesa pachete. Căutările se răresc când nu este nimeni în apropiere. Sub 20% baterie, aplicația trece automat în modul economic.',
+      'Când ecranul este stins și telefonul nu se încarcă, aplicația permite economisirea energiei Wi-Fi, eliberează resursele multicast și caută la fiecare 2–3 minute în modul economic. Procesorul pornește doar pentru a procesa pachete. Căutările se răresc când nu este nimeni în apropiere. Sub 20% baterie, aplicația trece automat în modul economic.',
   'power_saver': 'Economic',
   'power_saver_desc':
       'Retransmite pachetele altora doar când ecranul este aprins sau telefonul se încarcă. Caută rar dispozitive.',

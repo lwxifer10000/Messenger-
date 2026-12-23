@@ -179,6 +179,37 @@ void main() {
       });
     }
   }
+
+  test('audit126 preview restart', () async {
+    await core.addContactFromLink(sender.link);
+    final chat = core.chatOf(sender.id)!;
+    await core.persistChat(chat);
+    store.rejectChat = true;
+    await core.handleOpened(envelope);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(mesh.confirmed, ['local-token']);
+    expect(chat.unread, 1);
+    await core.close();
+    store.rejectChat = false;
+    await core.init();
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    expect(await core.db.hasMsg('${sender.id}.m1'), isTrue);
+    expect(core.chatOf(sender.id)?.unread, 1);
+  });
+  test('audit126 newer read survives a stale preview marker', () async {
+    await core.addContactFromLink(sender.link);
+    final chat = core.chatOf(sender.id)!;
+    await core.persistChat(chat);
+    store.rejectChat = true;
+    await core.handleOpened(envelope);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    store.rejectChat = false;
+    core.markRead(sender.id);
+    await core.persistChat(chat);
+    await core.close();
+    await core.init();
+    expect(core.chatOf(sender.id)?.unread, 0);
+  });
   test('audit125 chat metadata', () async {
     await core.addContactFromLink(sender.link);
     final chat = core.chatOf(sender.id)!;

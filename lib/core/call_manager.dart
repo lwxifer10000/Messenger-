@@ -250,7 +250,7 @@ class Calls {
   CallVideo? get video => _cur?.video;
   final _recentOffers = <String, int>{};
   bool _rememberOffer(String peer, Uint8List id) {
-    final now = js.now();
+    final now = _elapsed;
     _recentOffers.removeWhere((_, at) => now - at > _t['stale']!);
     final token = '$peer.${b64(id)}';
     if (_recentOffers.containsKey(token)) return false;
@@ -263,7 +263,7 @@ class Calls {
 
   bool prefersRelay(String id) {
     final c = _cur;
-    return c != null && c.peer == id && js.now() < c.preferRelayUntil;
+    return c != null && c.peer == id && _elapsed < c.preferRelayUntil;
   }
 
   String? _internetPath(_Call c) {
@@ -305,7 +305,7 @@ class Calls {
     c.audio?.stop();
     final startedAt = state.call?.startedAt ?? 0;
     _set({'usedVideo': c.hadVideo || c.video?.usedVideo == true});
-    log(c.peer, reason, startedAt != 0 ? max(0, js.now() - startedAt) : 0);
+    log(c.peer, reason, startedAt != 0 ? max(0, _elapsed - c.liveAt) : 0);
     _set({'status': 'ended', 'reason': reason});
     if (identical(_cur, c)) _cur = null;
     Timer(Duration(milliseconds: _t['hold']!), () {
@@ -356,10 +356,10 @@ class Calls {
     }
     if (state.call?.muted == true) c.audio!.setMuted(true);
     c.live = true;
-    if (c.preferRelayUntil > 0) c.preferRelayUntil = js.now() + 6000;
+    if (c.preferRelayUntil > 0) c.preferRelayUntil = _elapsed + 6000;
     _prepareVideo(c);
-    c.lastRx = js.now();
-    c.liveAt = js.now();
+    c.lastRx = _elapsed;
+    c.liveAt = _elapsed;
     _set({
       'status': 'active',
       'startedAt': js.now(),
@@ -436,7 +436,7 @@ class Calls {
     if (!identical(c, _cur) || !c.live || c.done) return;
     switch (name) {
       case 'connected':
-        c.lastRx = js.now();
+        c.lastRx = _elapsed;
         c.reconnecting = false;
         c.discardPending();
         c.video?.directConnected();
@@ -586,7 +586,7 @@ class Calls {
         route != null &&
         isCallWifi(route.medium) &&
         c.heard &&
-        js.now() - c.lastRx < 1500 &&
+        _elapsed - c.lastRx < 1500 &&
         c.severeLoss < 2 &&
         route.kbps >= 180 &&
         route.rttMs < 650) {
@@ -654,7 +654,7 @@ class Calls {
 
   void _tick(_Call c) {
     if (!c.live) return;
-    final now = js.now();
+    final now = _elapsed;
     // A LAN neighbor can disappear briefly during network selection. Restore
     // the control when a permitted route returns, without starting capture.
     if (c.reopenVideo &&
@@ -765,7 +765,7 @@ class Calls {
         ? 'mic'
         : c.outQuiet >= warnAfter
         ? 'out'
-        : !c.heard && js.now() - c.liveAt > warnAfter * 1000
+        : !c.heard && _elapsed - c.liveAt > warnAfter * 1000
         ? 'none'
         : '';
     final link = path?.call(c.peer, c.node);
@@ -802,6 +802,7 @@ class Calls {
     };
     c.key = importCallKey(raw);
     if (c.done) return;
+    c.ringUntil = _elapsed + _t['ring']!;
     c.ringTimer = Timer(
       Duration(milliseconds: _t['ring']!),
       () => _finish(c, 'noanswer', 'end'),
@@ -854,7 +855,7 @@ class Calls {
     final c = _Call(f, 1, id);
     c.ringUntil = _elapsed + remaining;
     c.wifiHandover = !viaRelay && msg['wifiRtc'] == 1 && _offerHandover(f);
-    if (viaRelay) c.preferRelayUntil = js.now() + 60000;
+    if (viaRelay) c.preferRelayUntil = _elapsed + 60000;
     c.directCapable =
         camera is AndroidCallCamera &&
         directConfig != null &&
@@ -900,12 +901,16 @@ class Calls {
     final c = _cur;
     if (c == null || c.peer != f || msg['id'] != c.idB64) return;
     if (k == 'accept' && c.role == 0 && _ringing) {
+      if (ringRemaining == 0) {
+        _finish(c, 'noanswer', 'end');
+        return;
+      }
       c.wifiHandover =
           c.wifiHandover &&
           !viaRelay &&
           msg['wifiRtc'] == 1 &&
           allowWifiHandover?.call(f) == true;
-      if (viaRelay) c.preferRelayUntil = js.now() + 6000;
+      if (viaRelay) c.preferRelayUntil = _elapsed + 6000;
       c.directCapable =
           camera is AndroidCallCamera &&
           directConfig != null &&
@@ -990,7 +995,7 @@ class Calls {
         if (c.live && active?.call() != false) {
           if (image.plain.isNotEmpty && image.plain.first == directTag) {
             if (c.media?.receive(image.seq, image.plain) == true) {
-              if (c.nativeMedia) c.lastRx = js.now();
+              if (c.nativeMedia) c.lastRx = _elapsed;
               onVideo?.call();
             }
             return;
@@ -1035,7 +1040,7 @@ class Calls {
     // WebRTC has unordered delivery. Decryption can also complete out of
     // order on an ordered relay. Hold at most one authenticated packet for
     // less than a PCM frame. An overdue stream must resume immediately.
-    final elapsed = js.now() - c.lastRx;
+    final elapsed = _elapsed - c.lastRx;
     // After two packet durations, waiting would delay concealment of a
     // real loss. Use only the remaining margin, never more than 18 ms.
     final wait = min(
@@ -1086,7 +1091,7 @@ class Calls {
     String? node,
     bool relay,
   ) {
-    final now = js.now();
+    final now = _elapsed;
     if (c.heard) {
       final missing = seq - c.lastSeq - 1;
       if (state.call?['repairRtc'] != true) {

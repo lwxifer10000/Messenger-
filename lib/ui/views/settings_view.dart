@@ -1222,7 +1222,7 @@ class _SettingsViewState extends State<SettingsView> {
       }
       await enableSimplexRelay(context);
     } catch (_) {
-      if (mounted) toast(t('mobileError'));
+      if (mounted) toast(t(enable ? 'mobileError' : 'mobileOffError'));
     } finally {
       if (mounted) setState(() => _mobileBusy = false);
     }

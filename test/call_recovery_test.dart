@@ -96,7 +96,7 @@ class _Phone {
     DirectConfig? config,
   }) {
     calls = Calls(
-      elapsedMs: elapsedMs,
+      elapsedMs: elapsedMs ?? () => js.now(),
       state: state,
       recoverRtc: repair ? (_, _, ms) => ms >= 2000 : null,
       camera: video ? android ?? camera : null,
@@ -183,6 +183,38 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   }
 
+  testWidgets('audit126 late outgoing accept', (tester) async {
+    var ms = 0;
+    a = _Phone(elapsedMs: () => ms);
+    await a.calls.start('b');
+    ms = 50000;
+    now += 50000;
+    await a.calls.onSignal('b', {'k': 'accept', 'id': a.signals.first['id']});
+    final status = a.state.call?.status;
+    await end(tester);
+    expect(status, isNot('active'));
+  });
+  for (final delta in [60000, -60000]) {
+    testWidgets('audit126 clock shift active $delta', (tester) async {
+      var offset = 0;
+      a = _Phone(elapsedMs: () => now - offset);
+      await a.connect(b);
+      b.voice.speak();
+      await tester.pump();
+      await a.calls.onMedia(b.sent.single, 'b');
+      offset = delta;
+      expect(a.state.call?.status, 'active');
+      now += delta;
+      await tick(tester, delta > 0 ? 1 : 40);
+      final status = a.state.call?.status;
+      await end(tester);
+      if (delta > 0) {
+        expect(status, 'active');
+      } else {
+        expect(status, isNot('active'));
+      }
+    });
+  }
   testWidgets('audit125 undated local offer', (tester) async {
     await a.calls.start('b');
     await b.calls.onSignal('a', {...a.signals.first}..remove('ts'));

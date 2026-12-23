@@ -34,6 +34,9 @@ class _Storage extends MemoryRawStore {
     Uint8List value, {
     String? idx,
   }) async {
+    if (denyDisable && key.startsWith('smpFallback/')) {
+      throw StateError('write');
+    }
     if (journalFailuresLeft > 0 && store == 'kv' && key.contains('/inbox/')) {
       journalFailuresLeft--;
       failures.add(key);
@@ -212,6 +215,61 @@ void main() {
     }
   }
 
+  test('audit126 double write failure restart', () async {
+    await setup();
+    disk.denyDisable = true;
+    await expectLater(b.core.mobile.disable(), throwsStateError);
+    expect(y.running, false);
+    disk.denyDisable = false;
+    await b.core.close();
+    await b.core.init();
+    await pause(500);
+    debugPrint('audit126 enabled=${b.core.mobile.enabled} running=${y.running}');
+    expect(b.core.mobile.enabled, false);
+    await b.core.mobile.enable(await b.core.mobile.policy());
+    expect(b.core.mobile.enabled, true);
+    await b.core.close();
+    await b.core.init();
+    expect(b.core.mobile.enabled, true);
+  });
+  test('audit126 unvalidated bursts', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    b.core.timing.addAll(defaultTiming);
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(500);
+    final old = y.networks.length;
+    for (var i = 0; i < 20; i++) {
+      b.mesh.emit('networkRoute', {
+        'kind': i.isEven ? 'wifi' : 'mobile',
+        'generation': i + 10,
+        'validated': false,
+      });
+      await pause(250);
+    }
+    final calls = y.networks.length - old;
+    debugPrint('audit126 unvalidated network calls=$calls');
+    path(b, 'mobile', 32);
+    await waitFor(() => b.core.mobile.available(a.id), 6000);
+    expect(calls, lessThan(9));
+  });
+  test('audit126 offline bursts', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    b.core.timing.addAll(defaultTiming);
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(400);
+    final old = y.snapshots;
+    for (var i = 0; i < 20; i++) {
+      path(b, i.isEven ? 'none' : 'wifi', i + 3);
+      await pause(250);
+    }
+    await pause(1100);
+    debugPrint('audit126 offline snapshots=${y.snapshots - old}');
+    expect(y.snapshots - old, lessThan(9));
+  });
   test('audit125 disable storage failure', () async {
     await setup();
     disk.denyDisable = true;

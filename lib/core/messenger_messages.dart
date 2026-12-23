@@ -1114,6 +1114,7 @@ mixin _Msgs on _Base {
         msg.ts,
         1,
         att is Map ? att['kind'] as String? : null,
+        msg.id,
       );
     }
     final chat = chatOf(chatId);

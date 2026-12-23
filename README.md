@@ -1,16 +1,24 @@
-# Messenger 0.66.126
+# Messenger 0.66.127
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.126 · Note și verificări](VERSIUNE-0.66.126.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.127 · Note și verificări](VERSIUNE-0.66.127.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.126 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.126) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.127 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.127) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.126 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.126/Messenger-v0.66.126-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.126.md)
+[APK public 0.66.127 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.127/Messenger-v0.66.127-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.127.md)
+
+## Ce se schimbă în 0.66.127
+
+- Coada Android păstrează o copie privată a fragmentului incomplet înainte de trunchiere. Dacă rescrierea e blocată, permite adăugări limitate și livrează în ordine mesajele cu confirmare de la începutul cozii.
+- După o eroare la salvarea conversației, Messenger poate recupera contorul de necitite din istoricul local la repornire, fără să anuleze o citire deja salvată.
+- Dezactivarea SimpleX folosește un marcaj de rezervă dacă preferința principală nu poate fi modificată. Dacă stocarea refuză toate scrierile, verifică setarea după repornire.
+- În apelurile individuale, durata și detectarea întreruperilor folosesc un ceas monoton. Apelantul respinge răspunsurile primite după termen.
+- Motorul SimpleX evită semnalările offline repetate între rețele nevalidate. Descrierea modului Echilibrat explică situația în care telefonul se încarcă.
 
 ## Ce se schimbă în 0.66.126
 

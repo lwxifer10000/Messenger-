@@ -31,6 +31,8 @@ internal class Inbox(private val file: File) {
 
     private var count = -1
     private var discarded = 0
+    private var compactAfter = 128
+    private val byteLimit = Int.MAX_VALUE.toLong() - MAX_ITEM - 65541L
     private val pending = HashMap<String, Long>()
     private val leased = HashSet<String>()
 
@@ -90,7 +92,7 @@ internal class Inbox(private val file: File) {
                         isolateTail(input, start)
                         break
                     } catch (_: EOFException) {
-                        input.setLength(start)
+                        isolateTail(input, start)
                         break
                     }
                 }
@@ -129,6 +131,7 @@ internal class Inbox(private val file: File) {
         pending.clear()
         pending.putAll(offsets)
         discarded = 0
+        compactAfter = 128
         count = rows.size
         return true
     }
@@ -141,7 +144,18 @@ internal class Inbox(private val file: File) {
     }
 
     @Synchronized
-    fun hasRoom(): Boolean = load() && count < MAX
+    fun hasRoom(): Boolean = load() && count < MAX && prepareAppend()
+
+    // Keep offsets representable by DataOutputStream.size. A temporarily
+    // unavailable staging file must not prevent a bounded append to the journal.
+    private fun prepareAppend(): Boolean {
+        val full = file.length() > byteLimit || discarded >= 256
+        if (!full && discarded < compactAfter) return true
+        val rows = readAll() ?: return false
+        if (replace(rows)) return file.length() <= byteLimit
+        compactAfter = discarded + 16
+        return file.length() <= byteLimit && discarded < 256
+    }
 
     @Synchronized
     fun addOpened(sealedPacket: ByteArray, callId: String?, retain: Boolean = false): Boolean {
@@ -172,7 +186,7 @@ internal class Inbox(private val file: File) {
 
     private fun append(packet: ByteArray, from: String, limit: Int): Boolean {
         if (!load() || count >= limit || packet.size !in Packet.HEADER..MAX_ITEM) return false
-        if (discarded >= 128 && !replace(readAll() ?: return false)) return false
+        if (!prepareAppend()) return false
         return try {
             val start = file.length()
             FileOutputStream(file, true).use { stream ->
@@ -200,7 +214,11 @@ internal class Inbox(private val file: File) {
         val retained = rows.filter { it.receipt != null }
         if (rows.size != retained.size) {
             // Untracked legacy packets may only be handed out after removal.
-            if (!replace(retained)) return emptyList()
+            if (!replace(retained)) {
+                // Leave legacy records on disk. Deliver only independently
+                // acknowledged records, in journal order, at most once per lease.
+                return rows.takeWhile { it.receipt != null }.filter { leased.add(it.receipt!!) }
+            }
         } else if (discarded > 0) {
             // Compaction is optional here. On failure the original offsets
             // are still valid and the leases prevent a second delivery.
@@ -232,7 +250,10 @@ internal class Inbox(private val file: File) {
         pending.remove(receipt)
         count--
         discarded++
-        if (count == 0 && file.delete()) discarded = 0
+        if (count == 0 && file.delete()) {
+            discarded = 0
+            compactAfter = 128
+        }
         return true
     }
 }
