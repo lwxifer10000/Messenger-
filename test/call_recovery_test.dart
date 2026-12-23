@@ -87,6 +87,9 @@ const _fast = (medium: 'lan', kbps: 6000, rttMs: 20);
 const _slow = (medium: 'wifi-aware', kbps: 850, rttMs: 170);
 const _ble = (medium: 'ble', kbps: 130, rttMs: 120);
 
+// Virtual time advances independently of adjustments to the wall clock.
+int _testElapsed = 100000;
+
 class _Phone {
   _Phone({
     int Function()? elapsedMs,
@@ -96,7 +99,7 @@ class _Phone {
     DirectConfig? config,
   }) {
     calls = Calls(
-      elapsedMs: elapsedMs ?? () => js.now(),
+      elapsedMs: elapsedMs ?? () => _testElapsed,
       state: state,
       recoverRtc: repair ? (_, _, ms) => ms >= 2000 : null,
       camera: video ? android ?? camera : null,
@@ -161,18 +164,18 @@ void main() {
     },
   );
 
-  var now = 100000;
   late _Phone a, b;
   setUp(() {
+    _testElapsed = 100000;
     final previous = js.now;
-    js.now = () => now;
+    js.now = () => _testElapsed;
     addTearDown(() => js.now = previous);
     a = _Phone();
     b = _Phone();
   });
   Future<void> tick(WidgetTester tester, [int seconds = 1]) async {
     for (var i = 0; i < seconds; i++) {
-      now += 1000;
+      _testElapsed += 1000;
       await tester.pump(const Duration(seconds: 1));
     }
   }
@@ -188,7 +191,7 @@ void main() {
     a = _Phone(elapsedMs: () => ms);
     await a.calls.start('b');
     ms = 50000;
-    now += 50000;
+    _testElapsed += 50000;
     await a.calls.onSignal('b', {'k': 'accept', 'id': a.signals.first['id']});
     final status = a.state.call?.status;
     await end(tester);
@@ -196,15 +199,12 @@ void main() {
   });
   for (final delta in [60000, -60000]) {
     testWidgets('audit126 clock shift active $delta', (tester) async {
-      var offset = 0;
-      a = _Phone(elapsedMs: () => now - offset);
       await a.connect(b);
       b.voice.speak();
       await tester.pump();
       await a.calls.onMedia(b.sent.single, 'b');
-      offset = delta;
       expect(a.state.call?.status, 'active');
-      now += delta;
+      js.now = () => _testElapsed + delta;
       await tick(tester, delta > 0 ? 1 : 40);
       final status = a.state.call?.status;
       await end(tester);
@@ -225,7 +225,7 @@ void main() {
     await a.calls.start('b');
     await b.calls.onSignal('a', a.signals.first);
     expect(b.state.call?.status, 'ringing');
-    now += 60000;
+    js.now = () => _testElapsed + 60000;
     await b.calls.accept();
     expect(b.signals.where((s) => s['k'] == 'accept'), hasLength(1));
     await end(tester);
@@ -234,7 +234,10 @@ void main() {
     var elapsed = 0;
     b = _Phone(elapsedMs: () => elapsed);
     await a.calls.start('b');
-    await b.calls.onSignal('a', {...a.signals.first, 'ts': now - 44900});
+    await b.calls.onSignal('a', {
+      ...a.signals.first,
+      'ts': _testElapsed - 44900,
+    });
     expect(b.calls.ringRemaining, 100);
     elapsed += 1000;
     await b.calls.accept();
@@ -245,7 +248,10 @@ void main() {
   });
   testWidgets('future local offer', (tester) async {
     await a.calls.start('b');
-    await b.calls.onSignal('a', {...a.signals.first, 'ts': now + 600000});
+    await b.calls.onSignal('a', {
+      ...a.signals.first,
+      'ts': _testElapsed + 600000,
+    });
     expect(b.state.call, isNull);
     await end(tester);
   });
@@ -734,7 +740,7 @@ void main() {
     tester,
   ) async {
     await startPackets(tester);
-    now += 45;
+    _testElapsed += 45;
     var acknowledgements = 0;
     for (final index in [2, 2]) {
       await a.calls.onMedia(
@@ -762,7 +768,7 @@ void main() {
     'an invalid predecessor cannot delay or replace loss concealment',
     (tester) async {
       await startPackets(tester, frames: callBatch);
-      now += 42;
+      _testElapsed += 42;
       await a.calls.onMedia(b.sent[2], null, relayPeer: 'b');
       await tester.pump(const Duration(milliseconds: 17));
       final corrupt = Uint8List.fromList(b.sent[1]);
@@ -786,7 +792,7 @@ void main() {
     tester,
   ) async {
     await startPackets(tester);
-    now += 76;
+    _testElapsed += 76;
     await a.calls.onMedia(b.sent[2], null, relayPeer: 'b');
     await tester.pump(const Duration(milliseconds: 3));
     expect(a.voice.order, [1]);
@@ -1280,7 +1286,7 @@ void main() {
         b.voice.batch();
         await tester.pump();
       }
-      now += after;
+      _testElapsed += after;
       final frame = b.sent.last;
       await a.calls.onMedia(frame, null, relayPeer: 'b');
       await a.calls.onMedia(frame, null, relayPeer: 'b');

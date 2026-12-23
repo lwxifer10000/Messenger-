@@ -17,6 +17,7 @@ class _Storage extends MemoryRawStore {
   final failures = <String>[];
   bool block = false;
   bool denyDisable = false;
+  bool denyOverwrite = false;
   @override
   Future<void> del(String store, String key) async {
     if (denyDisable && store == 'kv' && key.startsWith('smpFallback/')) {
@@ -34,7 +35,7 @@ class _Storage extends MemoryRawStore {
     Uint8List value, {
     String? idx,
   }) async {
-    if (denyDisable && key.startsWith('smpFallback/')) {
+    if (denyOverwrite && key.startsWith('smpFallback/')) {
       throw StateError('write');
     }
     if (journalFailuresLeft > 0 && store == 'kv' && key.contains('/inbox/')) {
@@ -217,10 +218,10 @@ void main() {
 
   test('audit126 double write failure restart', () async {
     await setup();
-    disk.denyDisable = true;
+    disk.denyDisable = disk.denyOverwrite = true;
     await expectLater(b.core.mobile.disable(), throwsStateError);
     expect(y.running, false);
-    disk.denyDisable = false;
+    disk.denyDisable = disk.denyOverwrite = false;
     await b.core.close();
     await b.core.init();
     await pause(500);
