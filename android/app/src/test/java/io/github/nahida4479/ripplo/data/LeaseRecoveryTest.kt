@@ -85,6 +85,49 @@ class LeaseRecoveryTest {
   assertTrue(Inbox(file).drain().isEmpty())
  }
 
+ @Test fun releasedPageDoesNotStarveFollowingRecords() {
+  val file = folder.newFile()
+  val q = Inbox(file)
+  val ids = List(40) { q.storeLeased(ByteArray(60000))!!.receipt!! }
+  val first = q.drain(true)
+  assertEquals(17, first.size)
+  assertNull(q.drainDelay())
+  first.forEach { assertTrue(q.release(it.receipt!!)) }
+  assertEquals(40L, q.drainDelay())
+  val second = q.drain()
+  assertEquals(ids.drop(17).take(17), second.map { it.receipt })
+  second.forEach { assertTrue(q.confirm(it.receipt!!)) }
+  val last = q.drain()
+  assertEquals(ids.drop(34), last.map { it.receipt })
+  last.forEach { assertTrue(q.confirm(it.receipt!!)) }
+  assertTrue(q.drain().isEmpty())
+  assertEquals(ids.first(), q.retryReleased(ids.first())!!.receipt)
+  assertTrue(q.confirm(ids.first()))
+  assertEquals(ids.drop(1).take(16), Inbox(file).drain().map { it.receipt })
+ }
+
+ @Test fun activeLeaseBeforeLegacyDoesNotBlockAlternateStaging() {
+  val file = folder.newFile()
+  val q = Inbox(file)
+  val first = q.storeLeased(ByteArray(80))!!.receipt!!
+  assertTrue(q.add(ByteArray(80), "legacy"))
+  val t = q.storeLeased(ByteArray(80))!!.receipt!!
+  assertTrue(q.release(t))
+  val blocker = java.io.File(file.path + ".tmp")
+  assertTrue(blocker.mkdir())
+  assertTrue(java.io.File(blocker, "keep").createNewFile())
+  assertTrue(q.drain().isEmpty())
+  assertEquals(1500L, q.drainDelay())
+  val rows = q.drain()
+  assertEquals(2, rows.size)
+  assertEquals("legacy", rows.first().from)
+  assertEquals(t, rows.last().receipt)
+  assertTrue(q.confirm(first))
+  assertTrue(q.confirm(t))
+  assertNull(q.drainDelay())
+  assertTrue(Inbox(file).drain().isEmpty())
+ }
+
  @Test fun noConsumerResponse(){
   val file=folder.newFile()
   val q=Inbox(file)

@@ -61,6 +61,9 @@ class GroupCalls extends ChangeNotifier {
   final _Base _core;
   final _old = <String>{};
   final _cancelled = <(String, String, String, bool), int>{};
+  // Only the authenticated sender can decline its own place. Bind early
+  // departures to the exact invitation, including the ordered roster.
+  final _declined = <(String, String, bool, bool, String, String), int>{};
   final _camera = GroupCamera();
   _Room? _room;
   String get initiator => _room!.members.first;
@@ -473,6 +476,14 @@ class GroupCalls extends ChangeNotifier {
       final key = (group, from, id, online);
       final time = now();
       _cancelled.removeWhere((_, until) => until <= time);
+      _declined.removeWhere((_, until) => until <= time);
+      final roster = jsonEncode(members);
+      final video = m['video'] == true;
+      if (action == 'leave' && members.first != from) {
+        _declined[(group, id, online, video, roster, from)] = time + 90000;
+        if (_declined.length > 128) _declined.remove(_declined.keys.first);
+        return;
+      }
       if (action == 'leave' && members.first == from) {
         _cancelled[key] = time + 90000;
         if (_cancelled.length > 128) _cancelled.remove(_cancelled.keys.first);
@@ -493,16 +504,20 @@ class GroupCalls extends ChangeNotifier {
           )) {
         return;
       }
-      _open(
-        _Room(
-          group,
-          id,
-          List<String>.from(members),
-          m['video'] == true,
-          self,
-          online,
-        )..invitationBudget = budget,
-      );
+      final room = _Room(
+        group,
+        id,
+        List<String>.from(members),
+        video,
+        self,
+        online,
+      )..invitationBudget = budget;
+      for (final peer in room.peers.toList()) {
+        if (_declined.containsKey((group, id, online, video, roster, peer))) {
+          room.drop(peer);
+        }
+      }
+      _open(room);
       return;
     }
     if (r.online != online) return;

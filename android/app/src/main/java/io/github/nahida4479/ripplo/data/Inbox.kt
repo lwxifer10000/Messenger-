@@ -156,7 +156,11 @@ internal class Inbox(private val file: File) {
     @Synchronized
     fun requeue(item: Item): Boolean {
         // A retained record is already on disk. Only release the delivery lease.
-        item.receipt?.let { return release(it) }
+        item.receipt?.let {
+            // A bridge detach is not an exhausted storage retry.
+            page.remove(it)
+            return leased.remove(it)
+        }
         return append(item.packet, item.from, MAX)
     }
 
@@ -226,6 +230,16 @@ internal class Inbox(private val file: File) {
     private var retryRewrite = false
     private var more = false
     private val page = HashSet<String>()
+    private val deferredUntil = HashMap<String, Long>()
+
+    // Keep an asynchronous yield between pages. Only rewrite failures need
+    // the longer delay. A pending page remains owned until its callbacks end.
+    @Synchronized
+    fun drainDelay(): Long? = when {
+        !needsDrain() -> null
+        retryRewrite -> 1500L
+        else -> 40L
+    }
 
     @Synchronized
     fun needsDrain() = more && page.isEmpty()
@@ -236,6 +250,7 @@ internal class Inbox(private val file: File) {
             leased.clear()
             retried.clear()
             page.clear()
+            deferredUntil.clear()
         }
         if (page.isNotEmpty()) return emptyList()
         more = false
@@ -243,8 +258,10 @@ internal class Inbox(private val file: File) {
         val rows = readAll() ?: return emptyList()
         val selected = ArrayList<Row>()
         var bytes = 0
+        val now = System.nanoTime()
+        deferredUntil.entries.removeAll { now - it.value >= 0L }
         for (row in rows) {
-            if (row.receipt in leased) continue
+            if (row.receipt in leased || row.receipt in deferredUntil) continue
             if (bytes + row.size > MAX_ITEM) {
                 more = true
                 break
@@ -270,7 +287,7 @@ internal class Inbox(private val file: File) {
             val keep = rows.filterNot { it in consume }
             // Only try alternate staging after a failed pass. Never consume a
             // legacy record without atomically replacing its journal first.
-            if (replace(keep) || (retryRewrite && rows.first().receipt == null &&
+            if (replace(keep) || (retryRewrite && selected.first().receipt == null &&
                         replace(keep, alternate = true))) {
                 retryRewrite = false
                 items
@@ -295,8 +312,13 @@ internal class Inbox(private val file: File) {
     // is deduplicated by sender + message id in the encrypted Dart database.
     @Synchronized
     fun release(receipt: String): Boolean {
-        page.remove(receipt)
-        return leased.remove(receipt)
+        if (!leased.remove(receipt)) return false
+        // Do not immediately refill the next page with the same failed rows.
+        // The targeted recovery can still lease them, as can a fresh attach.
+        if (page.remove(receipt)) {
+            deferredUntil[receipt] = System.nanoTime() + 300_000_000_000L
+        }
+        return true
     }
 
     // One extra attempt per attachment after Dart exhausted its own retries.
@@ -341,6 +363,7 @@ internal class Inbox(private val file: File) {
         leased.remove(receipt)
         page.remove(receipt)
         pending.remove(receipt)
+        deferredUntil.remove(receipt)
         retried.remove(receipt)
         count--
         discarded++

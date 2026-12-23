@@ -927,7 +927,7 @@ class MobileFallback {
   }
 
   Future<void> _pauseForPrivacy() async {
-    _epoch++;
+    _invalidateRoute();
     _timer?.cancel();
     _inboxTimer?.cancel();
     _inboxTimer = null;
@@ -1166,7 +1166,7 @@ class MobileFallback {
     _enabled = true;
     await _loadInbox();
     if (!valid() || !enabled) return;
-    _epoch++;
+    _invalidateRoute();
     _watch();
     await sync();
   }
@@ -1437,11 +1437,35 @@ class MobileFallback {
       .contacts()
       .timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
 
-  // A stopped engine needs no offline hint. An active one must acknowledge it.
-  // Android route events are independent of this maintenance timer.
+  Completer<void>? _pendingHint;
+
+  void _invalidateRoute() {
+    _epoch++;
+    final old = _pendingHint;
+    _pendingHint = null;
+    old?.complete();
+  }
+
+  // A slow current network hint may still succeed. When the epoch changes,
+  // release the poller without reusing the stale result. NativeSimplex guards
+  // duplicate maintenance commands until the original FFI request settles.
+  Future<void> _reportRoute(SimplexChat engine) async {
+    final changed = _pendingHint = Completer<void>();
+    try {
+      await Future.any<void>([
+        engine.network(_transport, online: !offline),
+        changed.future,
+      ]).timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
+    } finally {
+      if (identical(changed, _pendingHint)) _pendingHint = null;
+    }
+  }
+
   Duration get _networkDeadline =>
       Duration(milliseconds: min(1500, _core.tm('smpSnapshot')));
 
+  // A stopped engine needs no offline hint. An active one must acknowledge it.
+  // Android route events are independent of this maintenance timer.
   bool get _offlineIdle =>
       offline &&
       _starting == null &&
@@ -1494,7 +1518,7 @@ class MobileFallback {
     clearPrivateRoutes();
     _core.rtc._cancel();
     _enabled = false;
-    _epoch++;
+    _invalidateRoute();
     _inboxTimer?.cancel();
     _inboxTimer = null;
     _timer?.cancel();
@@ -1676,7 +1700,7 @@ class MobileFallback {
     for (final binding in _private.values) {
       binding.link.wakeNostr();
     }
-    _epoch++;
+    _invalidateRoute();
     _syncFailures = _retryAt = 0;
     for (final m in _core.state.outbox.values) {
       for (final id in (m.undelivered ?? const []).whereType<String>()) {
@@ -1813,9 +1837,7 @@ class MobileFallback {
         // unusable networks adds no information. Always report recovery.
         if (!offline || !_reportedOffline || !wasRunning) {
           _reportedOffline = false;
-          await engine
-              .network(_transport, online: !offline)
-              .timeout(_networkDeadline);
+          await _reportRoute(engine);
           if (!current()) return;
           _reportedOffline = offline;
         }

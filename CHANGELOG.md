@@ -1,5 +1,13 @@
 # Istoric Messenger
 
+## 0.66.130 · Android ARM64 · 6730 · Test
+
+- SimpleX acordă mai mult timp răspunsului pentru rețeaua curentă și eliberează verificarea când ruta se schimbă.
+- În apelurile de grup, un refuz primit înaintea invitației se aplică numai participantului și invitației corespunzătoare.
+- Dacă salvarea unui lot eșuează repetat, aplicația poate procesa următoarele mesaje fără să confirme lotul amânat.
+- Recuperarea cozii mixte ia în calcul primul mesaj disponibil, inclusiv când un mesaj anterior este încă în procesare.
+- După confirmarea unui lot, pauza programată până la următorul scade de la 1.500 la 40 ms. Erorile de rescriere păstrează o pauză mai lungă.
+
 ## 0.66.129 · Android ARM64 · 6729 · Test
 
 - La apelurile de grup, refuzul unui invitat nu mai închide invitația celorlalți. Anularea inițiatorului rămâne valabilă.
