@@ -2118,6 +2118,38 @@ class ChatViewState extends State<ChatView> {
         choosingAttachment && MediaQuery.sizeOf(context).height < 500;
     // Build the message list and any open reaction sheet from one snapshot.
     final visible = _renderWindow(_visibleMessages());
+    final media = MediaQuery.of(context);
+    final viewport =
+        media.size.height -
+        media.padding.top -
+        math.max(media.padding.bottom, media.viewInsets.bottom);
+    // Keep the normal layout and avoid a second vertical scrollable when
+    // there is room for both the composer and its pending actions.
+    final compactPreviews =
+        viewport < 500 ||
+        media.textScaler.scale(16) > 24 ||
+        (replyTo != null && staged.isNotEmpty) ||
+        _preparingXftp;
+    final previews = <Widget>[
+      if (widget.live && Platform.isAndroid && !isGroup)
+        DirectFileBar(
+          api.core.documents,
+          id,
+          canAutoReceive: () =>
+              mounted &&
+              _historyReady &&
+              _canRead &&
+              !mediaLocked &&
+              contact?.identityVerified == true,
+        ),
+      if (_preparingXftp)
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text(t('xftpPreparing')),
+        ),
+      if (!shortPanel && replyTo != null) _replyBar(context, c),
+      if (!shortPanel && staged.isNotEmpty) _stagedRow(context, c),
+    ];
     final page = RPage(
       full: true,
       children: [
@@ -2135,7 +2167,9 @@ class ChatViewState extends State<ChatView> {
                   if (warning != null)
                     ConstrainedBox(
                       constraints: BoxConstraints(
-                        maxHeight: bounds.maxHeight * .70,
+                        maxHeight:
+                            bounds.maxHeight *
+                            (!compactPreviews || previews.isEmpty ? .70 : .40),
                       ),
                       child: SingleChildScrollView(
                         primary: false,
@@ -2143,29 +2177,29 @@ class ChatViewState extends State<ChatView> {
                       ),
                     ),
                   Expanded(child: _log(context, c, visible)),
+                  // Keep dismissal and transfer actions reachable above the
+                  // keyboard even when a quote and media are staged together.
+                  if (compactPreviews && previews.isNotEmpty)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight:
+                            bounds.maxHeight * (warning == null ? .90 : .50),
+                      ),
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: previews,
+                        ),
+                      ),
+                    ),
                 ],
               );
             },
           ),
         ),
-        if (widget.live && Platform.isAndroid && !isGroup)
-          DirectFileBar(
-            api.core.documents,
-            id,
-            canAutoReceive: () =>
-                mounted &&
-                _historyReady &&
-                _canRead &&
-                !mediaLocked &&
-                contact?.identityVerified == true,
-          ),
-        if (_preparingXftp)
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(t('xftpPreparing')),
-          ),
-        if (!shortPanel && replyTo != null) _replyBar(context, c),
-        if (!shortPanel && staged.isNotEmpty) _stagedRow(context, c),
+        if (!compactPreviews) ...previews,
         if (_selected.isNotEmpty)
           const SafeArea(top: false, child: SizedBox(height: 8))
         else if (isGroup && !_mayPost)
@@ -3583,19 +3617,22 @@ class ChatViewState extends State<ChatView> {
                       Positioned(
                         top: 3,
                         right: 3,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
+                        width: kIconBtn,
+                        height: kIconBtn,
+                        child: Pressable(
+                          label: t('cancel'),
                           onTap: () =>
                               setState(() => staged.removeAt(i).release()),
-                          child: Semantics(
-                            button: true,
-                            label: t('cancel'),
+                          builder: (context, pressed) => Align(
+                            alignment: Alignment.topRight,
                             child: Container(
                               width: 20,
                               height: 20,
                               alignment: Alignment.center,
-                              decoration: const BoxDecoration(
-                                color: Color(0x99000000),
+                              decoration: BoxDecoration(
+                                color: pressed
+                                    ? const Color(0xE6000000)
+                                    : const Color(0x99000000),
                                 shape: BoxShape.circle,
                               ),
                               child: const Lucide(

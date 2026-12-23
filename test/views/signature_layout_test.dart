@@ -43,7 +43,13 @@ void main() {
     const Size(840, 1024),
     const Size(412, 896),
   ]) {
-    for (final name in ['chats-list', 'chat-group', 'chat-empty']) {
+    for (final name in [
+      'chats-list',
+      'chat-group',
+      'chat-empty',
+      'chat-reply',
+      'chat-staged-two',
+    ]) {
       testWidgets('Signature $name $size with large text', (tester) async {
         if (name == 'chats-list') {
           final s = scene(name);
@@ -57,7 +63,7 @@ void main() {
           await pumpChat(tester, name, Brightness.dark);
         }
         tester.view.physicalSize = size * 2;
-        if (name == 'chat-empty') {
+        if (name != 'chats-list' && name != 'chat-group') {
           addTearDown(tester.view.resetViewInsets);
           tester.view.viewInsets = FakeViewPadding(bottom: size.height * .76);
         }

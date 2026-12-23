@@ -251,6 +251,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(send, findsOneWidget);
     expect(state.staged.single.name, 'note.txt');
+    final remove = find.bySemanticsLabel(t('cancel')).first;
+    expect(tester.getSize(remove).shortestSide, greaterThanOrEqualTo(48));
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(state.staged, isEmpty);
     expect(tester.takeException(), isNull);
   });
 

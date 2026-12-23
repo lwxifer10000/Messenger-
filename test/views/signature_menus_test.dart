@@ -9,6 +9,22 @@ import 'chats_view_golden_test.dart' show chatsScreen;
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets('chat menu announces each action once', (tester) async {
+    final sc = scene('chats-list');
+    await pumpScreen(
+      tester,
+      chatsScreen(sc),
+      theme: Brightness.light,
+      scene: sc,
+    );
+    await tester.longPress(find.text('Bob'));
+    await tester.pumpAndSettle();
+    for (final item in tester.widgetList<RMenuAction>(
+      find.byType(RMenuAction),
+    )) {
+      expect(tester.getSemantics(find.text(item.label)).label, item.label);
+    }
+  });
   for (final theme in Brightness.values) {
     testWidgets('Conversation menu ${theme.name}', (tester) async {
       final sc = scene('chats-list');

@@ -313,7 +313,7 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
     final c = context.rc;
     return SizedBox(
       height: (MediaQuery.sizeOf(context).height * .38)
-          .clamp(144.0, 330.0)
+          .clamp(3 * kIconBtn + 16, 330.0)
           .toDouble(),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(kRadiusCard),
@@ -387,12 +387,11 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
                       children: [
                         zoom('+', 1),
                         zoom('−', -1),
-                        if (box.maxHeight > 150)
-                          RIconBtn(
-                            icon: locationPin,
-                            label: t('atlasCenter'),
-                            onTap: () => setState(_fit),
-                          ),
+                        RIconBtn(
+                          icon: locationPin,
+                          label: t('atlasCenter'),
+                          onTap: () => setState(_fit),
+                        ),
                       ],
                     ),
                   ),

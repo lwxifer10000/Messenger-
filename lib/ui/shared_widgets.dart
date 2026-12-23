@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../translations.dart' show t;
 import 'lucide_icons.dart';
 import 'design_tokens.dart';
 
@@ -486,7 +487,6 @@ class RMenuAction extends StatelessWidget {
     final c = context.rc;
     final ink = danger ? c.danger : c.text;
     return Pressable(
-      label: label,
       radius: 12,
       onTap: onTap,
       builder: (context, pressed) => AnimatedContainer(
@@ -1079,7 +1079,6 @@ class RSeg<T> extends StatelessWidget {
               child: Pressable(
                 radius: kRadiusPill,
                 selected: v == value,
-                label: label,
                 onTap: () => onChanged(v),
                 builder: (context, pressed) {
                   final on = v == value;
@@ -1618,15 +1617,17 @@ class RTabBar extends StatelessWidget {
         if (on && maxLabel > 0)
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxLabel),
-            child: Text(
-              it.label,
-              style: rs(
-                context,
-                RipploText.tab,
-                fg,
-              ).copyWith(fontWeight: FontWeight.w600),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            child: ExcludeSemantics(
+              child: Text(
+                it.label,
+                style: rs(
+                  context,
+                  RipploText.tab,
+                  fg,
+                ).copyWith(fontWeight: FontWeight.w600),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
       ], kTabGap),
@@ -1705,12 +1706,16 @@ class RSheet extends StatelessWidget {
       builder: (context, v, _) => Stack(
         fit: StackFit.expand,
         children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onDismiss,
-            child: Opacity(
-              opacity: v,
-              child: const ColoredBox(color: kScrim),
+          Semantics(
+            button: true,
+            label: t('dismissSheet'),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onDismiss,
+              child: Opacity(
+                opacity: v,
+                child: const ColoredBox(color: kScrim),
+              ),
             ),
           ),
           FractionalTranslation(
@@ -1732,9 +1737,8 @@ class RSheet extends StatelessWidget {
                       explicitChildNodes: true,
                       namesRoute: label != null,
                       label: label,
-                      child: GestureDetector(
+                      child: Listener(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () {},
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: c.light

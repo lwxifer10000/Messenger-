@@ -10,6 +10,7 @@ import 'package:ripplo/ui/components/radio_atlas.dart';
 import 'package:ripplo/ui/components/radar.dart';
 import 'package:ripplo/ui/components/friend_dial.dart';
 import 'package:ripplo/translations.dart';
+import 'package:ripplo/ui/shared_widgets.dart';
 import 'support/pump_screen.dart';
 
 final now = DateTime(2026, 1, 14, 15, 20).millisecondsSinceEpoch;
@@ -207,6 +208,38 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('landscape retains working map recenter after zoom', (
+    tester,
+  ) async {
+    await open(tester, Station());
+    tester.view.physicalSize = const Size(1480, 680);
+    await tester.pumpAndSettle();
+    double zoom() =>
+        (tester
+                    .widget<CustomPaint>(
+                      find.byWidgetPredicate(
+                        (w) => w is CustomPaint && w.painter is AtlasPainter,
+                      ),
+                    )
+                    .painter
+                as AtlasPainter)
+            .camera
+            .zoom;
+    final initial = zoom();
+    await tester.tap(find.text('+'));
+    await tester.pumpAndSettle();
+    expect(zoom(), greaterThan(initial));
+    final reset = find.byWidgetPredicate(
+      (w) => w is RIconBtn && w.label == t('atlasCenter'),
+    );
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(zoom(), closeTo(initial, .001));
+    expect(calls, isEmpty);
+  });
 
   testWidgets('map and signal graphs stay local and honor disconnect', (
     tester,

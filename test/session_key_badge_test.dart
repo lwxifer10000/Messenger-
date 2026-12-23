@@ -183,6 +183,20 @@ void main() {
     await flush(tester);
   }
 
+  for (final group in [false, true]) {
+    testWidgets('accessibility opens only the security monitor, group=$group', (
+      tester,
+    ) async {
+      await chat(tester, group: group, expand: false);
+      tester.semantics.tap(
+        find.semantics.byLabel(RegExp('^${RegExp.escape(t('monitorTitle'))}')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(t('monitorTitle')), findsOneWidget);
+      expect(opened, isNull);
+    });
+  }
+
   testWidgets(
     'monitor explains evidence and previews a global policy without silently changing it',
     (tester) async {

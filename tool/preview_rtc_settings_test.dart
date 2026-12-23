@@ -9,6 +9,7 @@ import 'package:flutter/services.dart'
     show FontLoader, ByteData, MethodChannel, StandardMethodCodec, MethodCall;
 import 'package:ripplo/core/app_state.dart' show Msg;
 import 'package:ripplo/ui/components/outbox_sheet.dart';
+import 'package:ripplo/ui/components/message_receipt.dart';
 import 'package:ripplo/ui/components/portraits.dart';
 import 'package:ripplo/ui/components/radar.dart';
 import 'package:ripplo/ui/components/location_sensors.dart';
@@ -600,6 +601,25 @@ void main() {
         expect(find.text(t('chatArchive')), findsOneWidget);
       }
       if (receipt) {
+        // Signature keeps the route in the receipt until the user taps it.
+        final reply = find.descendant(
+          of: find.byKey(chatKey.currentState!.keys['reply']!),
+          matching: find.byType(MessageReceipt),
+        );
+        final indicator = tester.widget<MessageReceipt>(reply);
+        final waiting = page == 'relayWaiting';
+        final label = waiting
+            ? t('mobileSubmitted')
+            : t('routeDelivered', {'path': 'SimpleX'});
+        expect(
+          indicator.state,
+          waiting ? ReceiptState.sent : ReceiptState.delivered,
+        );
+        expect(indicator.label, label);
+        expect(find.text(label), findsNothing);
+        await tester.tap(reply);
+        await tester.pumpAndSettle();
+        expect(find.text(label), findsOneWidget);
         expect(
           find.text(t('mobileSubmitted')),
           page == 'relayWaiting' ? findsOneWidget : findsNothing,

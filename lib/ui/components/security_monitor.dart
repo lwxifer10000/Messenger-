@@ -331,7 +331,9 @@ class _Monitor extends StatelessWidget {
       return Semantics(
         button: true,
         label: "${t('monitorTitle')}. $summary",
+        container: true,
         excludeSemantics: true,
+        onTap: open,
         child: GestureDetector(
           key: const ValueKey('security-monitor'),
           behavior: HitTestBehavior.opaque,

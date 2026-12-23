@@ -17,6 +17,19 @@ import 'settings_view_golden_test.dart' show settingsScreen, openSettingsPanel;
 class _Station extends MeshBridge {
   bool auto = false;
   @override
+  Future<List<Map<String, Object?>>> getTransports() async => [
+    {'name': 'broadcast', 'running': true},
+  ];
+  @override
+  Future<({bool coded, bool extended})> getBleCaps() async =>
+      (coded: false, extended: false);
+  @override
+  Future<String> getDiag() async => '';
+  @override
+  Future<LoraInfo> loraInfo() async => LoraInfo.empty;
+  @override
+  Future<bool> loraOnly() async => false;
+  @override
   Unsub on(String event, void Function(Map<String, Object?>) cb) => () {};
   @override
   Future<LoraStatus> loraStatus() async => LoraStatus(state: 'off', auto: auto);
@@ -48,6 +61,7 @@ Future<_Station> _show(
   final before = locale.value;
   addTearDown(() => locale.value = before);
   final s = scene('settings-network');
+  s.state.settings['dev'] = true;
   s.state.update.current = '0.66.106';
   locale.value = lang;
   final controller = ScrollController();
@@ -119,12 +133,22 @@ void main() {
           'power',
           'backup',
           'about',
+          'developer',
         ]) {
           await openSettingsPanel(tester, panel);
           expect(tester.takeException(), isNull, reason: panel);
+          if (panel == 'developer') {
+            expect(find.text('broadcast'), findsOneWidget);
+          }
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
-          if (const {'network', 'radio', 'power', 'about'}.contains(panel)) {
+          if (const {
+            'network',
+            'radio',
+            'power',
+            'about',
+            'developer',
+          }.contains(panel)) {
             expect(
               find.byKey(const ValueKey('settings.network')),
               findsOneWidget,
