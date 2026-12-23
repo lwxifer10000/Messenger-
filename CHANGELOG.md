@@ -1,5 +1,10 @@
 # Istoric Messenger
 
+## 0.66.131 · Android ARM64 · 6731 · Test
+
+- Dacă ecranul se blochează între două loturi, Messenger poate continua prelucrarea mesajelor salvate în coada criptată cât timp serviciul de fundal este activ și autorizat.
+- La apelurile de grup, deconectarea unui invitat care a refuzat deja apelul nu mai împiedică primirea invitației de către ceilalți. Refuzul se aplică doar invitației respective.
+
 ## 0.66.130 · Android ARM64 · 6730 · Test
 
 - SimpleX acordă mai mult timp răspunsului pentru rețeaua curentă și eliberează verificarea când ruta se schimbă.
