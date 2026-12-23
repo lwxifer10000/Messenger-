@@ -1264,10 +1264,31 @@ class MobileFallback {
     _notified = true;
     final away = event['awayMs'];
     if (away is int && away >= 15000) {
-      _network();
-    } else {
-      fire(sync());
+      // Android reports route changes independently. On a healthy route a
+      // foreground transition should not tear down every SMP subscription.
+      final cutoff =
+          _retryClock.elapsedMilliseconds - 2 * _core.tm('smpHealth');
+      final recent = <int>{
+        for (final entry in _observedAt.entries)
+          if (entry.value >= cutoff && _subscriptions[entry.key] == true)
+            entry.key.$1,
+      };
+      if (failed ||
+          offline ||
+          _reported != _epoch ||
+          _client?.running != true ||
+          _receiver == null ||
+          suspended != 0 ||
+          _deferredRebind ||
+          _ready.isEmpty ||
+          !_ready.values.every(recent.contains)) {
+        _network();
+        return;
+      }
+      _lastSync = 0;
+      _nextHealth = 0;
     }
+    fire(sync());
   }
 
   void _listen(SimplexChat engine) {
@@ -1318,6 +1339,14 @@ class MobileFallback {
   }
 
   int _quietPolls = 0;
+  int _extraPages = 0;
+
+  // A timed-out native response must never update a newer route. Use the
+  // existing sync backoff, leaving cursors and pending receipts untouched.
+  Future<List<SxContact>> _snapshot(SimplexChat engine) => engine
+      .contacts()
+      .timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
+
   void _scheduleMaintenance() {
     if (!_allowed) {
       _timer?.cancel();
@@ -1330,7 +1359,11 @@ class MobileFallback {
         !_hasWork &&
         _invites.isEmpty &&
         _retryReply.isEmpty;
-    final interval = _tor && _torPort == null
+    // A captive or unvalidated default route cannot deliver an SMP upload.
+    // Android's validated route callback immediately reschedules and syncs.
+    final interval = _background && offline
+        ? max(10000, _core.tm('smpBackground'))
+        : _tor && _torPort == null
         ? 2000
         : _background
         ? _core.tm('smpBackground') * (idle && _receiver != null ? 2 : 1)
@@ -1344,10 +1377,10 @@ class MobileFallback {
     if (_timer?.isActive == true && _interval == interval) return;
     _timer?.cancel();
     _interval = interval;
-    _timer = Timer.periodic(
-      Duration(milliseconds: interval),
-      (_) => fire(sync()),
-    );
+    _timer = Timer.periodic(Duration(milliseconds: interval), (_) {
+      _extraPages = 0;
+      fire(sync());
+    });
   }
 
   Future<void> disable() async {
@@ -1484,7 +1517,7 @@ class MobileFallback {
   // The Android default may change directly from Wi-Fi to cellular without
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
-    _nostrDue = _quietPolls = 0;
+    _nostrDue = _quietPolls = _extraPages = 0;
     if (!enabled || _closed) return;
     for (final window in _briarWindows.values) {
       window.networkChanged();
@@ -1547,6 +1580,7 @@ class MobileFallback {
     }
     if (_polling || _retryClock.elapsedMilliseconds < _retryAt) return;
     _polling = true;
+    var morePages = false;
     final epoch = _epoch;
     bool current() => _allowed && epoch == _epoch;
     try {
@@ -1615,7 +1649,7 @@ class MobileFallback {
         // Android validation alone is insufficient. Re-read the engine's
         // live contact snapshot before permitting sends on any cached lane.
         if (!offline) {
-          reboundPeers = await engine.contacts();
+          reboundPeers = await _snapshot(engine);
           if (!current()) return;
           final active = {for (final p in reboundPeers) p.connection: p.id};
           for (final id in _ready.keys.toList()) {
@@ -1757,7 +1791,7 @@ class MobileFallback {
       }
       _lastInbox = time;
       if (sweep) _lastSync = time;
-      final peers = reboundPeers ?? await engine.contacts();
+      final peers = reboundPeers ?? await _snapshot(engine);
       if (!current()) return;
       final links = {for (final p in peers) p.connection: p};
       _laneRetry.removeWhere((k, _) => !links.containsKey(k));
@@ -1890,7 +1924,9 @@ class MobileFallback {
                 'cursor': page.cursor,
                 'latest': peer.latest,
               });
-              if (page.cursor < peer.latest) _lastSync = 0;
+              if (page.cursor > last && page.cursor < peer.latest) {
+                morePages = true;
+              }
             }
           } catch (error) {
             if (!current()) return;
@@ -1936,7 +1972,22 @@ class MobileFallback {
     } finally {
       _polling = false;
       _scheduleMaintenance();
-      if (_allowed && (_epoch != epoch || (_notified && !failed))) {
+      // Each pass processes every peer. Follow only committed, advancing
+      // cursors. Limit a single wakeup to four pages before yielding to the
+      // normal timer. Never turn a failed lane into a tight retry loop.
+      final catchUp =
+          current() &&
+          morePages &&
+          !offline &&
+          _syncFailures == 0 &&
+          _extraPages < 3;
+      if (catchUp) {
+        _extraPages++;
+        _notified = true;
+      } else if (morePages && current()) {
+        _lastSync = 0;
+      }
+      if (_allowed && (_epoch != epoch || catchUp || (_notified && !failed))) {
         fire(sync());
       }
     }
@@ -2045,6 +2096,7 @@ class MobileFallback {
     var retry = false;
     for (final m in _core.state.outbox.values.toList()) {
       if (!available(id)) break;
+      if (!_automatic(m)) continue;
       var at = _value(m, 'smpAt', id);
       final item = _value(m, 'smpItems', id);
       if (at != null &&

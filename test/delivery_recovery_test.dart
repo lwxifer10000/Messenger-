@@ -41,6 +41,18 @@ class _Storage extends MemoryRawStore {
 
 class _Route extends DualMailbox {
   bool silent = false;
+  bool splitPages = false;
+  int reads = 0;
+  Completer<void>? stallContacts;
+
+  @override
+  Future<List<SxContact>> contacts() async {
+    final stall = stallContacts;
+    stallContacts = null;
+    if (stall != null) await stall.future;
+    return super.contacts();
+  }
+
   int polls = 0;
   bool drainError = false;
   int drainErrors = 0;
@@ -78,6 +90,14 @@ class _Route extends DualMailbox {
 
   @override
   Future<({int cursor, List<String> frames})> packets(int id, int after) async {
+    if (id == 3 && splitPages) {
+      reads++;
+      final page = await super.packets(id, after);
+      if (page.frames.isNotEmpty) {
+        return (cursor: after + 1, frames: [page.frames.first]);
+      }
+      return page;
+    }
     if (id == 3 && broken) throw const SxException('sxRequestFailed');
     return super.packets(id, after);
   }
@@ -218,6 +238,103 @@ void main() {
     await pause(1500);
     expect(y.polls - start, lessThan(4));
   });
+
+  test('healthy resume reads the inbox without global SMP reconnect', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    await waitFor(() => b.core.mobile.subscribed == 1);
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(250);
+    final before = y.reconnects;
+    final m = await a.core.sendText(b.id, 'resume');
+    await waitFor(() => y.frames.isNotEmpty);
+    b.mesh.emit('relayVisibility', {'background': false, 'awayMs': 30000});
+    await waitFor(() => m.status == 'delivered', 2000);
+    expect(y.reconnects, before);
+    path(b, 'mobile', 3);
+    await waitFor(() => y.reconnects > before, 2000);
+  });
+
+  test('one background event drains successive inbox pages fairly', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    b.core.timing['smpBackground'] = 4000;
+    a.core.timing['smpReceiptCheck'] = 60000;
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(200);
+    y.splitPages = true;
+    final messages = [
+      for (var i = 0; i < 4; i++) await a.core.sendText(b.id, 'page-$i'),
+    ];
+    await waitFor(() => y.frames.length >= 4, 3000);
+    events.add(null);
+    await waitFor(() => messages.every((m) => m.status == 'delivered'), 2400);
+    expect(
+      b.state
+          .msgs(a.id)!
+          .where((m) => m.text?.startsWith('page-') == true)
+          .map((m) => m.text),
+      ['page-0', 'page-1', 'page-2', 'page-3'],
+    );
+    expect(y.reads, 4);
+  });
+
+  test('stalled contact snapshot cannot freeze background inbox', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    b.core.timing['smpBackground'] = 120;
+    b.core.timing['smpSnapshot'] = 200;
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(100);
+    final stall = Completer<void>();
+    addTearDown(() {
+      if (!stall.isCompleted) stall.complete();
+    });
+    y.stallContacts = stall;
+    events.add(null);
+    await waitFor(() => y.stallContacts == null);
+    final m = await a.core.sendText(b.id, 'late snapshot');
+    await waitFor(() => y.frames.isNotEmpty);
+    events.add(null);
+    await waitFor(() => m.status == 'delivered', 3000);
+    stall.complete();
+    await pause(300);
+    expect(alerts.where((e) => e.body == m.text), hasLength(1));
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isTrue);
+  });
+
+  test(
+    'background unvalidated path idles until Android validates it',
+    () async {
+      await setup();
+      b.core.timing['smpBackground'] = 100;
+      b.mesh.emit('relayVisibility', {'background': true});
+      b.mesh.emit('networkRoute', {
+        'kind': 'mobile',
+        'generation': 2,
+        'validated': false,
+      });
+      await waitFor(() => y.networks.last == 'cellular/false');
+      await pause(150);
+      final polls = y.polls;
+      final m = await a.core.sendText(b.id, 'after validation');
+      await waitFor(() => y.frames.isNotEmpty);
+      await pause(700);
+      expect(y.polls, polls);
+      expect(m.status, isNot('delivered'));
+      b.mesh.emit('networkRoute', {
+        'kind': 'mobile',
+        'generation': 3,
+        'validated': true,
+      });
+      await waitFor(() => m.status == 'delivered', 2200);
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+    },
+  );
 
   test('quiet polling backs off but a network change wakes it', () async {
     await setup();
