@@ -74,11 +74,13 @@ class _Route extends DualMailbox {
     return super.prepare();
   }
 
+  int onlineDelay = 0;
   Completer<void>? stallNetwork;
   int snapshots = 0;
   @override
   Future<void> network(String transport, {required bool online}) async {
     await super.network(transport, online: online);
+    if (online && onlineDelay > 0) await pause(onlineDelay);
     final wait = stallNetwork;
     stallNetwork = null;
     if (wait != null) await wait.future;
@@ -216,6 +218,19 @@ void main() {
     }
   }
 
+  test('slow current route remains usable without another handover', () async {
+    await setup();
+    b.core.timing.addAll(defaultTiming);
+    b.mesh.emit('relayVisibility', {'background': true});
+    y.onlineDelay = 1700;
+    final start = y.networks.length;
+    path(b, 'mobile', 2);
+    final m = await a.core.sendText(b.id, 'slow network hint');
+    await waitFor(() => m.status == 'delivered', 6500);
+    expect(y.networks.length - start, 1);
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+    expect(alerts.where((e) => e.body == m.text), hasLength(1));
+  });
   test('bound validation oscillation', () async {
     final events = StreamController<void>.broadcast();
     addTearDown(events.close);
