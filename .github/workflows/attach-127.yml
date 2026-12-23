@@ -2,78 +2,45 @@ name: Verify and attach Messenger 0.66.127
 on:
   push:
     branches: ['distribution/attach-0.66.127']
-    paths: ['distribution/127.json']
 permissions: {}
 jobs:
   attach:
     if: github.repository == 'lwxifer10000/Messenger-'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 8
     permissions:
       contents: write
-      actions: read
     env:
-      TARGET: d4d850ed8e8a8e1e4aebb73c2d3a9c100bfdf6bf
       APK: Messenger-v0.66.127-arm64-v8a.apk
       SUMS: SHA256SUMS-0.66.127.txt
-      R: lwxifer10000/Messenger-
-      V: 0.66.127
+      ENDPOINT: repos/lwxifer10000/Messenger-/releases/495082205
     steps:
-      - name: Check both runs and download the unsigned build
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Fetch parts concurrently and verify signed APK bytes
+        shell: bash
         run: |
           set -euo pipefail
-          for i in 51409691630 51409691588; do
-            gh api "repos/$R/actions/runs/$i" | jq -e --arg h "$TARGET" '.conclusion=="success" and .head_sha==$h'
+          base=https://raw.githubusercontent.com/lwxifer10000/Messenger-/241e5a0bc9741d7243fa75946e2758dd79fdace2/0.66.127
+          jobs=()
+          for f in 000.part 001.part "$SUMS"; do
+            curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$base/$f" -o "$f" &
+            jobs+=("$!")
           done
-          gh run download 51409691630 -R "$R" -n messenger-unsigned-arm64
-          gh api "repos/$R/contents/distribution/127.json?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > manifest.json
-      - name: Reassemble locally signed bytes and verify digest
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import hashlib, json, os, base64, zlib, pathlib
-          m=json.load(open('manifest.json'))
-          data=pathlib.Path('app-full-release.apk').read_bytes()
-          assert hashlib.sha256(data).hexdigest()==m['unsigned']
-          result=b''.join(data[x[0]:x[1]] if isinstance(x,list) else zlib.decompress(base64.b64decode(x)) for x in m['segments'])
-          assert hashlib.sha256(result).hexdigest()==m['signed']
-          pathlib.Path(os.environ['APK']).write_bytes(result)
-          pathlib.Path('notes.md').write_text(m['notes'])
-          PY
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools"|sort -V|tail -1)/apksigner" verify --print-certs "$APK" | grep -F 'certificate SHA-256 digest: 9fec8def5509917e6a1abb0a018e56691df9f3e034ae832ffd2204306fb532d6'
-      - name: Stage verified download files and create draft
+          for job in "${jobs[@]}"; do wait "$job"; done
+          cat 000.part 001.part > "$APK"
+          echo "1ecc95d8e8a9cf400ddfca05b63bb5ce00df424f99ba594f1982069e56621112  $APK" | sha256sum -c -
+          echo "23d5e96c98eb470834433cb8556a80d4755b665bb68f55b492ebc0dd30b07690  $SUMS" | sha256sum -c -
+      - name: Upload to the exact empty draft only
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh auth setup-git
-          git init -q repo
-          git -C repo remote add origin "https://github.com/$R.git"
-          git -C repo fetch --depth=1 origin "$TARGET"
-          git -C repo archive --format=zip -o "../Messenger-$V-surse.zip" "$TARGET"
-          git -C repo show "$TARGET:VERSIUNE-$V.md" > "VERSIUNE-$V.md"
-          sha256sum "$APK" "Messenger-$V-surse.zip" "VERSIUNE-$V.md" > "$SUMS"
-          git -C repo config remote.origin.promisor true
-          git -C repo config remote.origin.partialclonefilter blob:none
-          git -C repo fetch --depth=1 --filter=blob:none origin downloads
-          test "$(git -C repo rev-parse FETCH_HEAD)" = 99b3e50137e581efcd66e6458d24d7f0974d5c60
-          cd repo
-          git read-tree FETCH_HEAD
-          git config user.name github-actions
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          mkdir "$V"
-          split -b 60000000 -d -a 3 --additional-suffix=.part "../$APK" "$V/"
-          cp "../$SUMS" "../Messenger-$V-surse.zip" "../VERSIUNE-$V.md" "$V/"
-          git show "FETCH_HEAD:0.66.126/README.md"|sed 's/0\.66\.126/0.66.127/g' > "$V/README.md"
-          git add -f -- "$V"
-          rev=$(git commit-tree "$(git write-tree)" -p FETCH_HEAD -m "Messenger $V · verified download files")
-          git push origin "$rev:refs/heads/downloads"
-          cd ..
-          gh release create "v$V" --draft --repo "$R" --target "$TARGET" --title "Messenger $V · Signature" --notes-file notes.md "$APK" "$SUMS"
-          gh api "repos/$R/releases" | jq -e --arg v "v$V" --arg sha "sha256:$(jq -r .signed manifest.json)" '.[] | select(.tag_name==$v and .draft and (.assets|length==2) and any(.assets[]; .digest==$sha)) | .id'
-          gh api "repos/$R/releases" | jq -c --arg v "v$V" '.[]|select(.tag_name==$v)|{id,draft,tag_name,target_commitish,name,prerelease,html_url,body,assets:[.assets[]|{id,name,browser_download_url,digest,state,size}]}' | base64 -w0 | sed 's/^/RELEASEJSON /'
-          echo
-          base64 -w0 "$SUMS" | sed 's/^/RELEASESUMS /'
-          echo
+          gh api "$ENDPOINT" | jq -e '
+            .draft and (.prerelease == false) and .tag_name == "v0.66.127"
+            and .target_commitish == "d4d850ed8e8a8e1e4aebb73c2d3a9c100bfdf6bf" and (.assets | length == 0)' >/dev/null
+          gh release upload v0.66.127 "$APK" "$SUMS" --repo lwxifer10000/Messenger-
+          gh api "$ENDPOINT" | jq -e '
+            .draft and .tag_name == "v0.66.127" and .target_commitish == "d4d850ed8e8a8e1e4aebb73c2d3a9c100bfdf6bf"
+            and (.assets | length == 2) and all(.assets[]; .state == "uploaded")
+            and any(.assets[]; .name == env.APK and .digest == "sha256:1ecc95d8e8a9cf400ddfca05b63bb5ce00df424f99ba594f1982069e56621112")
+            and any(.assets[]; .name == env.SUMS and .digest == "sha256:23d5e96c98eb470834433cb8556a80d4755b665bb68f55b492ebc0dd30b07690")' >/dev/null
