@@ -1,6 +1,6 @@
-# Messenger 0.66.128 · candidat local
+# Messenger 0.66.128 · Test
 
-Android 12+ · ARM64 · 6728 · nepublicat
+Android 12+ · ARM64 · 6728 · cheie de test
 
 - După confirmarea stării offline de către motorul SimpleX, Messenger suspendă verificările periodice pe rețele fără internet validat. La validare, aplicația verifică imediat mesajele în așteptare.
 - Dacă salvarea unui mesaj din coada Android eșuează repetat, aplicația poate reîncerca o dată după cinci minute de activitate a sistemului, cât timp procesul rămâne disponibil. Mesajul rămâne criptat în coadă până la confirmarea procesării.
