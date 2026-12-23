@@ -1,5 +1,12 @@
 # Istoric Messenger
 
+## 0.66.119 · Android ARM64 · 6719
+
+- Monitorul de securitate se deschide prin comanda de accesibilitate în conversații și grupuri. Meniurile, taburile și selectoarele anunță fiecare etichetă o singură dată.
+- Panourile au o comandă de închidere în română și engleză. Atingerea spațiului liber din interior nu declanșează o acțiune.
+- Citatele și atașamentele pot fi derulate când tastatura lasă puțin spațiu. Eliminarea unui atașament are o zonă tactilă de 48 × 48 dp.
+- Butonul pentru recentrarea hărții rămâne accesibil în modul peisaj.
+
 ## 0.66.118 · Android ARM64 · 6718
 
 - Meniurile mesajelor și conversațiilor folosesc același stil pentru pictograme, selecție și acțiuni de ștergere.

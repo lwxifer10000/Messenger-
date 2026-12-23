@@ -1,16 +1,23 @@
-# Messenger 0.66.118
+# Messenger 0.66.119
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.118 · Note și verificări](VERSIUNE-0.66.118.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.119 · Note și verificări](VERSIUNE-0.66.119.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.118 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.118) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.119 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.119) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.118 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.118/Messenger-v0.66.118-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.118.md)
+[APK public 0.66.119 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.119/Messenger-v0.66.119-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.119.md)
+
+## Ce se schimbă în 0.66.119
+
+- Monitorul de securitate se deschide prin comanda de accesibilitate în conversații și grupuri. Meniurile, taburile și selectoarele anunță fiecare etichetă o singură dată.
+- Panourile au o comandă de închidere în română și engleză. Atingerea spațiului liber din interior nu declanșează o acțiune.
+- Citatele și atașamentele pot fi derulate când tastatura lasă puțin spațiu. Eliminarea unui atașament are o zonă tactilă de 48 × 48 dp.
+- Butonul pentru recentrarea hărții rămâne accesibil în modul peisaj.
 
 ## Ce se schimbă în 0.66.118
 
