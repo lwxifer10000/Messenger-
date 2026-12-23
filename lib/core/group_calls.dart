@@ -151,7 +151,8 @@ class GroupCalls extends ChangeNotifier {
                   (ongoing || _core.rtc.available(peer))
             : !_core.state.settings.relayOnly &&
                   !_core.state.settings.nearbyOff &&
-                  isCallWifi(_core.neighborOf(peer, null)?.medium));
+                  (ongoing ||
+                      isCallWifi(_core.neighborOf(peer, null)?.medium)));
   }
 
   bool _valid(_Room r) =>
@@ -249,20 +250,37 @@ class GroupCalls extends ChangeNotifier {
           r.clock.elapsedMilliseconds - r.addedAt! > 40000) {
         removeParticipant(r.members.last);
       }
-      if (!_valid(r) ||
-          (!r.live && r.clock.elapsed.inSeconds >= 40) ||
-          (r.live &&
-              r.peers.any(
-                (p) =>
-                    (r.addedAt == null ||
-                        p != r.members.last ||
-                        r.clock.elapsedMilliseconds - r.addedAt! > 45000) &&
-                    r.clock.elapsedMilliseconds - (r.last[p] ?? 0) >
-                        (r.online ? 65000 : 12000),
-              ))) {
+      if (!identical(_room, r)) return;
+      if (!_valid(r) || (!r.live && r.clock.elapsed.inSeconds >= 40)) {
         leave();
         _report('gcDisconnected');
         return;
+      }
+      if (r.live) {
+        final ms = r.clock.elapsedMilliseconds;
+        final expired = r.peers
+            .where(
+              (p) =>
+                  (r.addedAt == null ||
+                      p != r.members.last ||
+                      ms - r.addedAt! > 45000) &&
+                  ms - (r.last[p] ?? 0) > (r.online ? 65000 : 12000),
+            )
+            .toList();
+        if (expired.isNotEmpty) {
+          stopRecording();
+          _clearProposal(r);
+          for (final p in expired) {
+            if (r.host) _all(r, 'remove', {'peer': p});
+            r.drop(p);
+          }
+          if (r.peers.isEmpty) {
+            leave();
+            _report('gcDisconnected');
+            return;
+          }
+          _changed(r);
+        }
       }
       if (!r.joined) return;
       if (r.online) {
@@ -395,7 +413,12 @@ class GroupCalls extends ChangeNotifier {
         !members.contains(self) ||
         !members.contains(from) ||
         !members.every((v) => v is String) ||
-        !eligible(group, from, online: online, ongoing: _room != null)) {
+        !eligible(
+          group,
+          from,
+          online: online,
+          ongoing: online && _room != null,
+        )) {
       return;
     }
     final r = _room;
@@ -702,9 +725,11 @@ class GroupCalls extends ChangeNotifier {
         }
         return;
       }
+      final hop = _core.neighborOf(peer, null);
+      if (hop == null || !isCallWifi(hop.medium)) return;
       await _core.mesh
           .sendApp(
-            _core.neighborOf(peer, null)!.node,
+            hop.node,
             concat([
               Uint8List.fromList([_groupTag]),
               bytes,
@@ -734,9 +759,10 @@ class GroupCalls extends ChangeNotifier {
     }
     final peer = online
         ? (r.peers.contains(from) ? from : null)
-        : r.peers
-              .where((p) => _core.neighborOf(p, null)?.node == from)
-              .firstOrNull;
+        : r.peers.where((p) {
+            final hop = _core.neighborOf(p, null);
+            return hop != null && isCallWifi(hop.medium) && hop.node == from;
+          }).firstOrNull;
     if (peer == null) return;
     try {
       final frame = await openFrame(

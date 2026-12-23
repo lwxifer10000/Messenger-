@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
 import 'package:path_provider/path_provider.dart';
 import 'group_media.dart';
+import 'subscription_sampler.dart';
 import 'group_frames.dart';
 import 'call_archive.dart';
 import 'dart:convert';

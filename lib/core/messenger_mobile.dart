@@ -21,7 +21,36 @@ class MobileFallback {
   Timer? _timer;
   int _interval = 0;
   StreamSubscription<void>? _receiver;
-  bool _notified = false, _receiverFailed = false;
+  bool _notified = false;
+  int _receiverRetryAt = 0, _receiverFailures = 0, _receiverGeneration = 0;
+  final _observedAt = <(int, int), int>{};
+  final _sampler = SubscriptionSampler();
+  final _recentChecks = <String, int>{};
+  bool _automatic(Msg m) =>
+      !m.retryPaused &&
+      m['manualRetryOnly'] != true &&
+      !m.unsent &&
+      !m.attachmentMissing;
+  bool get _hasWork => _core.state.outbox.values.any(_automatic);
+
+  // Absence of evidence is not evidence of suspension. Require a recent
+  // negative observation for every configured connection, including spares.
+  bool _suspended(String id) {
+    final primary = _slots[id];
+    if (primary == null) return false;
+    final clock = _retryClock.elapsedMilliseconds;
+    return {primary, ...?_spares[id]?.values}.every(
+      (slot) => _subscriptions.keys.any(
+        (k) =>
+            k.$2 == slot &&
+            _lanes[id]?.contains(k.$1) == true &&
+            _subscriptions[k] == false &&
+            _observedAt[k] != null &&
+            clock - _observedAt[k]! <= 2 * _core.tm('smpHealth') + 2000,
+      ),
+    );
+  }
+
   bool _enabled = false, _polling = false, _closed = false;
   bool failed = false;
   int _lastSync = 0, _lastProbeScan = 0;
@@ -873,7 +902,7 @@ class MobileFallback {
   int get count => _ready.keys.where(_known).length;
   final _subscriptions = <(int, int), bool>{};
   final _suspendedSince = <(int, int), int>{};
-  int _nextHealth = 0, _probeIndex = 0, _repairAfter = 0, _repairs = 0;
+  int _nextHealth = 0, _repairAfter = 0, _repairs = 0;
   int _lastSaved = 0,
       _storageErrors = 0,
       _openErrors = 0,
@@ -910,6 +939,8 @@ class MobileFallback {
   void _resetHealth() {
     _laneRetry.clear();
     _subscriptions.clear();
+    _observedAt.clear();
+    _recentChecks.clear();
     _suspendedSince.clear();
     _nextHealth = 0;
   }
@@ -933,11 +964,29 @@ class MobileFallback {
             if (links[conn] case final SxContact p) (p.id, conn),
     }.toList();
     final before = (subscribed, suspended);
-    _subscriptions.removeWhere((k, _) => !paths.contains(k));
-    _suspendedSince.removeWhere((k, _) => !paths.contains(k));
+    final known = paths.toSet();
+    _subscriptions.removeWhere((k, _) => !known.contains(k));
+    _observedAt.removeWhere((k, _) => !known.contains(k));
+    _suspendedSince.removeWhere((k, _) => !known.contains(k));
+    _recentChecks.removeWhere((_, until) => clock >= until);
+    final urgent = <String>{
+      ..._recentChecks.keys,
+      for (final m in _core.state.outbox.values)
+        if (_automatic(m)) ...?m.undelivered?.whereType<String>(),
+      for (final k in _pendingInbox.keys) k.$1,
+    };
+    final slots = <int>{
+      for (final id in urgent) ...[
+        if (_slots[id] case final int slot) slot,
+        ...?_spares[id]?.values,
+      ],
+    };
+    final sample = _sampler.sample(
+      paths,
+      (k) => slots.contains(k.$2) || _subscriptions[k] == false,
+    );
     var repair = false;
-    for (var i = 0; i < min(4, paths.length); i++) {
-      final k = paths[_probeIndex++ % paths.length];
+    for (final k in sample) {
       bool? active;
       try {
         active = await engine
@@ -954,6 +1003,7 @@ class MobileFallback {
         continue;
       }
       _subscriptions[k] = active;
+      _observedAt[k] = _retryClock.elapsedMilliseconds;
       if (active) {
         _suspendedSince.remove(k);
       } else if (clock - (_suspendedSince[k] ??= clock) >= gap) {
@@ -1221,19 +1271,33 @@ class MobileFallback {
   }
 
   void _listen(SimplexChat engine) {
-    if (_receiver != null || _receiverFailed) return;
+    if (_receiver != null ||
+        _retryClock.elapsedMilliseconds < _receiverRetryAt) {
+      return;
+    }
     final activity = engine.activity;
     if (activity == null) return;
+    final generation = ++_receiverGeneration;
     void fallback() {
+      if (generation != _receiverGeneration) return;
+      _receiverGeneration++;
       _receiver = null;
-      _receiverFailed = true;
+      final delay = 2000 << min(5, _receiverFailures);
+      _receiverFailures++;
+      _receiverRetryAt =
+          _retryClock.elapsedMilliseconds + delay + _jitter.nextInt(delay ~/ 4);
       _lastSync = 0;
       if (_allowed) _watch();
     }
 
     _receiver = activity.listen(
       (_) {
-        if (!_allowed || _receiver == null) return;
+        if (!_allowed ||
+            _receiver == null ||
+            generation != _receiverGeneration) {
+          return;
+        }
+        _receiverFailures = 0;
         _notified = true;
         if (!_polling) fire(sync());
       },
@@ -1263,7 +1327,7 @@ class MobileFallback {
     // maintenance need not wake up twice just to skip the inbox check.
     final idle =
         _receipts.isEmpty &&
-        _core.state.outbox.isEmpty &&
+        !_hasWork &&
         _invites.isEmpty &&
         _retryReply.isEmpty;
     final interval = _tor && _torPort == null
@@ -1348,7 +1412,9 @@ class MobileFallback {
     _rebindAfter = null;
     final receiver = _receiver;
     _receiver = null;
-    _receiverFailed = _notified = false;
+    _receiverGeneration++;
+    _receiverRetryAt = _receiverFailures = 0;
+    _notified = false;
     _drainFailures = _drainAfter = 0;
     await receiver?.cancel();
     final client = _client;
@@ -1621,8 +1687,7 @@ class MobileFallback {
       final probe =
           sweep || time < _lastProbeScan || time - _lastProbeScan >= 2000;
       final review =
-          (time < _lastReview || time - _lastReview >= 1000) &&
-          _core.state.outbox.isNotEmpty;
+          (time < _lastReview || time - _lastReview >= 1000) && _hasWork;
       if (_core.state.outbox.isEmpty) {
         _stranded.clear();
         _askedReceipt.clear();
@@ -2125,9 +2190,15 @@ class MobileFallback {
       // Only ask for a missing row when our SMP inbox cannot be reached.
       // Older peers ignore this new control, never interpret it as a receipt.
       final key = '$id.$mid';
-      if (!offline ||
+      if (!offline && _recentChecks.length < 512) {
+        _recentChecks[id] = _retryClock.elapsedMilliseconds + 45000;
+      }
+      if ((!offline && !_suspended(id)) ||
+          _core.state.settings.nearbyOff ||
           _core.unsent.contains(key) ||
-          await _core.db.hasMsg(key)) {
+          await _core.db.has('kv', _inboxKey(id, mid)) ||
+          await _core.db.hasMsg(key) ||
+          _core.unsent.contains(key)) {
         return;
       }
       type = 'smpLocalNeeded';

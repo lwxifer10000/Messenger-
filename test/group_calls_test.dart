@@ -100,10 +100,10 @@ void main() {
       expect(dir.listSync().single.path, broken.path);
     },
   );
-  for (final size in [3, 4]) {
+  for (final (size, outage) in [(3, false), (4, false), (3, true)]) {
     for (final video in [false, true]) {
       test(
-        '$size engines, media, consent, refusal, revocation and departure video=$video',
+        '$size engines, media, consent, refusal, revocation and departure video=$video outage=$outage',
         () async {
           final users = <User>[];
           final voices = <GroupTestAudio>[];
@@ -190,6 +190,29 @@ void main() {
           await z.accept();
           if (size == 4) await rooms.last.accept();
           await waitFor(() => rooms.every((r) => r.live), 5000);
+          if (outage) {
+            c.mesh.offline = true;
+            c.mesh.neighbors.clear();
+            for (final u in [a, b]) {
+              u.mesh.neighbors.remove(c.mesh.node);
+              u.mesh.emit('neighbor', {
+                'node': c.mesh.node,
+                'up': false,
+                'medium': 'lan',
+              });
+            }
+            await waitFor(
+              () => x.participants.length == 2 && y.participants.length == 2,
+              19000,
+            );
+            expect(x.live && y.live, true);
+            voices[0].say(6);
+            await waitFor(() => voices[1].played.contains(6), 2500);
+            if (video) await waitFor(() => y.image(a.id) != null, 2500);
+            x.leave();
+            await waitFor(() => !y.busy);
+            return;
+          }
           if (video) {
             await waitFor(() => y.image(a.id) != null && z.image(a.id) != null);
             expect(y.image(a.id), jpeg);

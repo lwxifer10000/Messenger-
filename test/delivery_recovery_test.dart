@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/simplex/chat.dart';
 import 'core_msgs_test.dart' hide main;
@@ -150,6 +151,73 @@ void main() {
       await waitFor(() => u.core.mobile.available(peer.id));
     }
   }
+
+  test(
+    'suspended SMP inbox requests local copy despite validated wifi',
+    () async {
+      await setup();
+      y.subscribed = false;
+      y.restore = false;
+      final m = await a.core.sendText(b.id, 'held');
+      await waitFor(() => y.waiting.isNotEmpty);
+      a.mesh.offline = b.mesh.offline = false;
+      connect(a.mesh, b.mesh);
+      await waitFor(() => m.status == 'delivered', 12000);
+      expect(b.core.mobile.offline, false);
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+      expect(await a.core.db.isQueued(m.id), false);
+      y.subscribed = true;
+      y.frames.addAll(y.waiting);
+      await b.core.mobile.sync();
+      await pause(500);
+      expect(
+        b.state.msgs(a.id)!.where((row) => row.text == m.text),
+        hasLength(1),
+      );
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+    },
+  );
+
+  test('failed event worker is replaced and opt-out cancels it', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    expect(events.hasListener, true);
+    events.addError(StateError('worker failure'));
+    await waitFor(() => !events.hasListener);
+    path(b, 'mobile', 5);
+    await waitFor(() => events.hasListener, 6500);
+    await b.core.mobile.disable();
+    expect(events.hasListener, false);
+  });
+
+  test('paused and manual messages allow idle polling', () async {
+    await setup();
+    y.silent = true;
+    final s = b.state;
+    for (final flag in [
+      'retryPaused',
+      'manualRetryOnly',
+      'attachmentMissing',
+    ]) {
+      s.outbox[flag] = Msg(
+        s.map({
+          'from': 'me',
+          'chatId': a.id,
+          'id': flag,
+          'ts': 1,
+          'status': 'out_of_range',
+          flag: true,
+          'text': 'test',
+          'undelivered': [a.id],
+        }),
+      );
+    }
+    await waitFor(() => y.polls >= 12, 6000);
+    final start = y.polls;
+    await pause(1500);
+    expect(y.polls - start, lessThan(4));
+  });
 
   test('quiet polling backs off but a network change wakes it', () async {
     await setup();
