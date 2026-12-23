@@ -216,6 +216,83 @@ void main() {
     }
   }
 
+  test('bound validation oscillation', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    b.core.timing.addAll(defaultTiming);
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(500);
+    final old = y.snapshots;
+    for (var i = 0; i < 20; i++) {
+      b.mesh.emit('networkRoute', {
+        'kind': 'mobile',
+        'generation': 10 + i,
+        'validated': i.isOdd,
+      });
+      await pause(250);
+    }
+    await pause(1100);
+    expect(y.snapshots - old, lessThan(9));
+    expect(b.core.mobile.available(a.id), isTrue);
+  });
+  test('route recovery stalled stop while going offline', () async {
+    await setup();
+    b.core.timing.addAll(defaultTiming);
+    b.mesh.emit('relayVisibility', {'background': true});
+    final gate = y.stallNetwork = Completer<void>();
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    path(b, 'none', 2);
+    await waitFor(() => y.stallNetwork == null);
+    final m = await a.core.sendText(b.id, 'resume offline');
+    await waitFor(() => y.frames.isNotEmpty);
+    path(b, 'mobile', 3);
+    await waitFor(() => m.status == 'delivered', 5000);
+    gate.complete();
+    expect(b.core.mobile.available(a.id), true);
+  }, timeout: const Timeout(Duration(seconds: 45)));
+  test('route recovery missing validation at boot', () async {
+    await setup();
+    b.core.timing.addAll(defaultTiming);
+    path(b, 'none', 2);
+    await waitFor(() => !y.running);
+    final n = y.preparations;
+    b.mesh.emit('networkRoute', {
+      'kind': 'wifi',
+      'generation': 3,
+      'validated': false,
+    });
+    await pause(600);
+    expect(y.preparations, n);
+    expect(y.running, isFalse);
+    path(b, 'wifi', 4);
+    await waitFor(() => b.core.mobile.available(a.id), 5000);
+  });
+  test('route recovery blocked offline', () async {
+    await setup();
+    b.core.timing.addAll(defaultTiming);
+    b.mesh.emit('relayVisibility', {'background': true});
+    final gate = y.stallNetwork = Completer<void>();
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    b.mesh.emit('networkRoute', {
+      'kind': 'mobile',
+      'generation': 2,
+      'validated': false,
+    });
+    await waitFor(() => y.stallNetwork == null);
+    final m = await a.core.sendText(b.id, 'resume');
+    await waitFor(() => y.frames.isNotEmpty);
+    final sw = Stopwatch()..start();
+    path(b, 'mobile', 3);
+    await waitFor(() => m.status == 'delivered', 20000);
+    expect(sw.elapsedMilliseconds, lessThan(5000));
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+    gate.complete();
+  });
   test('audit126 double write failure restart', () async {
     await setup();
     disk.denyDisable = disk.denyOverwrite = true;
