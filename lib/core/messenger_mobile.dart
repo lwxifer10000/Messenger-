@@ -1437,10 +1437,15 @@ class MobileFallback {
       .contacts()
       .timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
 
-  // Only pause after the native engine acknowledged the loss of validation.
+  // A stopped engine needs no offline hint. An active one must acknowledge it.
   // Android route events are independent of this maintenance timer.
+  Duration get _networkDeadline =>
+      Duration(milliseconds: min(1500, _core.tm('smpSnapshot')));
+
   bool get _offlineIdle =>
-      offline && _reportedOffline && _client?.running == true;
+      offline &&
+      _starting == null &&
+      (_client?.running != true || _reportedOffline);
 
   void _scheduleMaintenance() {
     if (!_allowed || _offlineIdle) {
@@ -1589,7 +1594,11 @@ class MobileFallback {
     final client = _client;
     if (client == null || !client.running) return;
     try {
-      await client.network('none', online: false);
+      // A network hint must not prevent the actual stop. Keep the exclusive
+      // barrier until stop itself confirms completion.
+      await client.network('none', online: false).timeout(_networkDeadline);
+    } on TimeoutException {
+      diagLog('SimpleX offline hint timed out before stop');
     } finally {
       await client.stop();
     }
@@ -1705,7 +1714,6 @@ class MobileFallback {
     if (!_allowed) {
       fire(_stop());
     } else if (_background &&
-        !_reportedOffline &&
         !offline &&
         _core.state.call == null &&
         clock - _lastRouteWake < 1000) {
@@ -1737,10 +1745,7 @@ class MobileFallback {
   Future<void> sync() async {
     if (!_allowed || _offlineIdle) return;
     if (!offline && _reportedOffline) _notified = true;
-    if (_routeWake != null &&
-        _background &&
-        !_notified &&
-        _core.state.call == null) {
+    if (_routeWake != null && _background && _core.state.call == null) {
       return;
     }
     _readPrivate();
@@ -1810,7 +1815,7 @@ class MobileFallback {
           _reportedOffline = false;
           await engine
               .network(_transport, online: !offline)
-              .timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
+              .timeout(_networkDeadline);
           if (!current()) return;
           _reportedOffline = offline;
         }

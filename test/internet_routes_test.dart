@@ -69,6 +69,15 @@ void main() {
   });
   List<String> vias() => (a.mesh as StableMesh).vias;
 
+  test('unknown route respects negative validation', () {
+    final routes = InternetRoutes(changed: () {});
+    routes.networkChanged({
+      'generation': 1,
+      'kind': 'unknown',
+      'validated': false,
+    });
+    expect(routes.validated, isFalse);
+  });
   test('stale network events cannot reactivate a route', () {
     var changes = 0;
     final routes = InternetRoutes(changed: () => changes++);

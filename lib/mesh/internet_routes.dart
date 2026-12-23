@@ -22,7 +22,7 @@ class InternetRoutes {
     final path = InternetPath.values.where((k) => k.name == kind).firstOrNull;
     if (path == null) return;
     _generation = g;
-    _validated = event['validated'] != false || path == InternetPath.unknown;
+    _validated = event['validated'] != false;
     _path = path;
     changed();
   }
