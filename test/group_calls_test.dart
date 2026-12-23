@@ -39,6 +39,65 @@ class GroupTestAudio implements CallAudio {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('one decline preserves the other group invitation', () async {
+    const size = 3;
+    nodes.clear();
+    final users = <User>[];
+    final voices = <GroupTestAudio>[];
+    for (final name in ['Ana', 'Dan', 'Ion', 'Mara'].take(size)) {
+      final mesh = FakeMesh();
+      final voice = GroupTestAudio();
+      voices.add(voice);
+      final core = Core(
+        mesh: mesh,
+        raw: MemoryRawStore(),
+        timing: timing,
+        notifier: (_) {},
+        audio: CoreAudio(
+          supported: () => true,
+          ensureMic: () async {},
+          create: () async => voice,
+        ),
+      );
+      await core.init();
+      await core.createProfile(name);
+      users.add(User(mesh, core, core.me.id, core.myInviteLink()));
+      addTearDown(core.close);
+    }
+    for (int i = 0; i < size; i++) {
+      for (final v in users.skip(i + 1)) {
+        final u = users[i];
+        await u.core.addContactFromLink(v.link);
+        await unlock(u, v);
+        connect(u.mesh, v.mesh);
+      }
+    }
+    final [a, _, _] = users.take(3).toList();
+    final ids = users.skip(1).map((u) => u.id).toList();
+    final team = await a.core.createGroup('Team', ids);
+    await waitFor(() => users.every((u) => u.core.chatOf(team.id) != null));
+    final rooms = users.map((u) => u.core.groupCalls).toList();
+    final [x, y, z] = rooms.take(3).toList();
+
+    await waitFor(
+      () => users.every(
+        (u) => users.every(
+          (v) => u == v || u.core.groupCalls.eligible(team.id, v.id),
+        ),
+      ),
+    );
+
+    await x.start(team.id, ids, false);
+    await waitFor(() => y.incoming && z.incoming);
+    z.leave();
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(y.incoming, isTrue);
+    await y.accept();
+    await waitFor(() => x.live && y.live, 5000);
+    expect(voices[2].started, isFalse);
+    x.leave();
+  });
+
   test('group leave before invite and expired retry cannot ring', () async {
     const size = 3;
     nodes.clear();

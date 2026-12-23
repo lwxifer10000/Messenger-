@@ -554,7 +554,8 @@ class GroupCalls extends ChangeNotifier {
       stopRecording();
       _clearProposal(r);
       r.drop(from);
-      if (!r.joined || r.peers.isEmpty) {
+      // A fellow invitee declining is not a cancellation by the host.
+      if ((!r.joined && from == r.members.first) || r.peers.isEmpty) {
         leave();
       } else {
         _changed(r);
