@@ -1123,6 +1123,10 @@ class MobileFallback {
   Future<SxPolicy> policy() async => (await _engine()).prepare();
 
   // A contact-level opt-in must never enroll unrelated contacts.
+  int _intent = 0;
+  int _nextReceiptWake = 0;
+  Future<void>? _disabling;
+
   Future<void> enable(
     SxPolicy policy, {
     String? only,
@@ -1134,15 +1138,24 @@ class MobileFallback {
     if (_closed || _core.internet.radioOnly || _blocked) {
       throw StateError('radio');
     }
+    final intent = ++_intent;
+    bool valid() =>
+        intent == _intent && !_closed && !_blocked && !_core.internet.radioOnly;
+    await _disabling;
     await _stopping?.timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
+    if (!valid()) return;
     final engine = await _engine();
+    if (!valid()) return;
     if (engine.name == null) await engine.create('M${hex(random(8))}');
+    if (!valid()) return;
     await engine.accept(policy);
+    if (!valid()) return;
     if (_closed || _blocked) throw StateError('disabled');
     await _saveSelection(only == null && !invitation, {?only});
+    if (!valid()) return;
     _enabled = true;
     await _loadInbox();
-    if (_closed || !enabled) return;
+    if (!valid() || !enabled) return;
     _epoch++;
     _watch();
     await sync();
@@ -1451,7 +1464,12 @@ class MobileFallback {
     });
   }
 
-  Future<void> disable() async {
+  Future<void> disable() {
+    _intent++;
+    return _disabling ??= _disable().whenComplete(() => _disabling = null);
+  }
+
+  Future<void> _disable() async {
     clearPrivateRoutes();
     _core.rtc._cancel();
     _enabled = false;
@@ -1623,8 +1641,14 @@ class MobileFallback {
     // Android network callbacks must not immediately resend the same proof.
     final resumeBy = now() + 10000;
     _retryJoin.updateAll((_, next) => next > resumeBy ? resumeBy : next);
-    for (final r in _receipts.values) {
-      r.next = 0;
+    // Give the first usable handover an immediate chance, then retain
+    // per-receipt backoff while Android reports a burst of new routes.
+    final clock = _retryClock.elapsedMilliseconds;
+    if (!offline && _receipts.isNotEmpty && clock >= _nextReceiptWake) {
+      _nextReceiptWake = clock + 5000;
+      for (final r in _receipts.values) {
+        if (!r.working) r.next = 0;
+      }
     }
     // A validated new route can recover a lost confirmation. Keep the
     // attempt budget intact even during a burst of connectivity callbacks.

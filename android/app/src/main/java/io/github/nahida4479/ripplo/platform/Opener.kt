@@ -74,6 +74,12 @@ internal object Opener {
         return true
     }
 
+    fun retainable(msg: JSONObject): Boolean = msg.optString("t") in receipts || WIRE_ID.matcher(msg.optString("id")).matches() && when (msg.optString("t")) {
+                "msg" -> (msg.opt("text") as? String)?.let { it.length <= MAX_TEXT } == true
+                "att" -> msg.optString("attId").length == 32
+                else -> false
+            }
+
     fun process(ctx: Context, payload: ByteArray, selfTag: ByteArray?, visibleNow: () -> Boolean): Result? {
         val (key, o) = try {
             synchronized(Shared) { Shared.dbKey(ctx) to Shared.signal(ctx).open(payload) }
@@ -87,11 +93,7 @@ internal object Opener {
             val msg = JSONObject(String(o.plaintext, StandardCharsets.UTF_8))
             // The final attachment descriptor contains the key and hash. Retain
             // it until Dart has stored the pointer, even if chunks arrive later.
-            retain = msg.optString("t") in receipts || WIRE_ID.matcher(msg.optString("id")).matches() && when (msg.optString("t")) {
-                "msg" -> (msg.opt("text") as? String)?.let { it.length <= MAX_TEXT } == true
-                "att" -> msg.optString("attId").length == 32
-                else -> false
-            }
+            retain = retainable(msg)
             val r = announce(ctx, key, o, msg, selfTag, visibleNow)
             notified = r[0] != null
             callId = r[1]
@@ -206,7 +208,12 @@ internal object Opener {
             else Notifier.invite(ctx, id, name)
             return arrayOf("1", null)
         }
-        if (type == "call") return call(ctx, id, if (appLock) app else name, contact, msg)
+        if (type == "call") {
+            val mask = appLock || try {
+                Shared.readRow(ctx, key, "chats", id)?.optBoolean("vaultHidden") != false
+            } catch (_: Exception) { true }
+            return call(ctx, id, if (mask) app else name, contact, msg)
+        }
         return NONE
     }
 

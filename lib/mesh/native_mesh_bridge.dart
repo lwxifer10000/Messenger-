@@ -1165,3 +1165,19 @@ class MeshBridge
 }
 
 late Mesh mesh;
+
+extension LocalInboxBridge on MeshBridge {
+  Future<Map<String, Object?>> openLocalInbox(
+    Uint8List payload,
+    bool lora,
+  ) async => _map(
+    await _call('signalOpen', {
+      'payload': b64(payload),
+      'localInbox': true,
+      'fromLora': lora,
+    }),
+  );
+  Future<void> releaseInbox(String receipt) async {
+    await _call('confirmInbox', {'receipt': receipt, 'release': true});
+  }
+}

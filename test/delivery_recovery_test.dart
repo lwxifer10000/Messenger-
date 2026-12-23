@@ -40,6 +40,15 @@ class _Storage extends MemoryRawStore {
 }
 
 class _Route extends DualMailbox {
+  Completer<void>? gateAccept;
+  bool accepting = false;
+  @override
+  Future<void> accept(SxPolicy policy) async {
+    accepting = true;
+    await gateAccept?.future;
+    accepting = false;
+  }
+
   bool silent = false;
   int preparations = 0;
   Completer<void>? stallPrepare;
@@ -194,6 +203,47 @@ void main() {
     }
   }
 
+  test('disable during enable', () async {
+    await setup();
+    final policy = await b.core.mobile.policy();
+    await b.core.mobile.disable();
+    y.gateAccept = Completer<void>();
+    final enable = b.core.mobile.enable(policy);
+    await waitFor(() => y.accepting);
+    await b.core.mobile.disable();
+    expect(b.core.mobile.enabled, false);
+    y.gateAccept!.complete();
+    await enable;
+
+    expect(b.core.mobile.enabled, false);
+    expect(y.running, false);
+    expect(await b.core.db.get('kv', 'smpFallback/${b.id}'), isNull);
+  });
+  for (final churn in [false, true]) {
+    test('failed receipt route churn=$churn', () async {
+      final events = StreamController<void>.broadcast();
+      addTearDown(events.close);
+      await setup(activity: events.stream);
+      b.core.timing.addAll(defaultTiming);
+      a.core.timing.addAll(defaultTiming);
+      a.core.timing['smpReceiptCheck'] = 120000;
+      y.failUpload = true;
+      final m = await a.core.sendText(b.id, 'churn');
+      await waitFor(() => y.submissions.containsValue('sndError'), 6000);
+      b.mesh.emit('relayVisibility', {'background': true});
+      final baseline = y.submissions.length;
+      for (var i = 0; i < 20; i++) {
+        if (churn) path(b, i.isEven ? 'mobile' : 'wifi', i + 2);
+        await pause(250);
+      }
+      expect(y.submissions.length - baseline, lessThan(8));
+      expect(m.status, isNot('delivered'));
+      expect(b.state.msgs(a.id)!.where((v) => v.text == m.text), hasLength(1));
+      y.failUpload = false;
+      path(b, 'mobile', 30);
+      await waitFor(() => m.status == 'delivered', 10000);
+    });
+  }
   test('disable returns while a single native prepare is pending', () async {
     await setup();
     b.core.timing['smpSnapshot'] = 200;

@@ -150,6 +150,16 @@ void main() {
           theme: brightness,
         );
         await tester.pumpAndSettle();
+        final session = (await a.core.privateVault!.open(() async => true))!;
+        await a.core.vaultVisibility(session, a.core.chatOf(b.id)!, true);
+        session.lock();
+        await tester.pumpAndSettle();
+        expect(find.text('Dan'), findsNothing);
+        expect(find.textContaining('1:05'), findsNothing);
+        final next = (await a.core.privateVault!.open(() async => true))!;
+        await a.core.vaultVisibility(next, a.core.chatOf(b.id)!, false);
+        next.lock();
+        await tester.pumpAndSettle();
         expect(find.text('Dan'), findsNWidgets(2));
         expect(find.textContaining('1:05'), findsOneWidget);
         await tester.tap(find.text(t('callsMissed')));

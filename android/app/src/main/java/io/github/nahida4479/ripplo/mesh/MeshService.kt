@@ -21,7 +21,9 @@ class MeshService : Service() {
         }
         active = true
         val engine = MeshEngine.get(this)
-        if (!engine.isRunning()) {
+        // The radio engine may outlive the Flutter inbox after service
+        // recreation. resumeFromPrefs is synchronized and reuses a live engine.
+        if (!engine.isRunning() || engine.background()) {
             // Keystore access and transport startup can block after boot.
             engine.rx.execute {
                 if (!active) return@execute

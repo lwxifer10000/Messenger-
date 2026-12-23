@@ -1,16 +1,24 @@
-# Messenger 0.66.124
+# Messenger 0.66.125
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.124 · Note și verificări](VERSIUNE-0.66.124.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.125 · Note și verificări](VERSIUNE-0.66.125.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.124 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.124) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.125 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.125) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.124 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.124/Messenger-v0.66.124-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.124.md)
+[APK public 0.66.125 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.125/Messenger-v0.66.125-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.125.md)
+
+## Ce se schimbă în 0.66.125
+
+- Istoricul apelurilor exclude conversațiile ascunse, inclusiv la reapelare. Alertele de apel maschează numele și când notificările obișnuite afișează contactele.
+- Apelurile individuale verifică termenul și la acceptare, chiar dacă temporizatorul întârzie.
+- Mesajele locale primite direct folosesc coada criptată Android. După o eroare prelungită, rezervarea se eliberează pentru următoarea atașare. Dacă istoricul s-a salvat, reîncercarea confirmării interne nu repetă procesarea în aceeași serie.
+- O activare SimpleX întârziată respectă dezactivarea ulterioară. Schimbările rapide de rețea nu mai forțează retrimiterea confirmărilor la fiecare eveniment.
+- La recrearea serviciului, Android reverifică recepția în fundal și când motorul radio este deja pornit.
 
 ## Ce se schimbă în 0.66.124
 

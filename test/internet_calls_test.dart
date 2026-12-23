@@ -832,6 +832,23 @@ void main() {
       });
     }
 
+    for (final redact in [true, false]) {
+      test('vault incoming name redact=$redact', () async {
+        final session = (await b.core.privateVault!.open(() async => true))!;
+        await b.core.vaultVisibility(session, b.core.chatOf(a.id)!, true);
+        session.lock();
+        await b.core.saveSettings({'privateAlerts': redact});
+        expect(b.state.hidesChat(a.id), true);
+        b.mesh.emit('relayVisibility', {'background': true});
+        await a.core.startCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing');
+        final name = (b.mesh as _AlertMesh).alerts
+            .firstWhere((e) => e.$3 == 'ringing')
+            .$4;
+        expect(name, isNull);
+        a.core.hangUp();
+      });
+    }
     test(
       'handover after opening a remote end stops ringing even offline',
       () async {

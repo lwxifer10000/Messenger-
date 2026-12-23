@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:ripplo/mesh/mesh_packet.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -11,6 +13,19 @@ import 'core_contacts_test.dart' as fixture;
 class _Mesh extends fixture.FakeMesh implements InboxReceipts {
   final confirmed = <String>[];
   bool fail = false;
+  int opens = 0;
+  late Map<String, Object?> rec;
+  @override
+  Future<({String tag, Uint8List ik, Uint8List plaintext})> signalOpen(
+    Uint8List payload,
+  ) async {
+    opens++;
+    return (
+      tag: rec['tag'] as String,
+      ik: base64Decode(rec['ik'] as String),
+      plaintext: base64Decode(rec['plaintext'] as String),
+    );
+  }
 
   @override
   Future<void> confirmInbox(String receipt) async {
@@ -23,6 +38,7 @@ class _Store extends MemoryRawStore {
   final writing = Completer<void>();
   Completer<void>? release;
   bool full = false;
+  int writes = 0;
 
   @override
   Future<void> put(
@@ -32,6 +48,7 @@ class _Store extends MemoryRawStore {
     String? idx,
   }) async {
     if (store == 'messages') {
+      writes++;
       if (!writing.isCompleted) writing.complete();
       await release?.future;
       if (full) throw StateError('disk full');
@@ -70,6 +87,60 @@ void main() {
     addTearDown(sender.core.close);
   });
 
+  test('live packet retry after disk returns', () async {
+    store.full = true;
+    mesh.rec = envelope;
+    await core.start();
+    final bytes = encodePacket(type: PacketType.data, payload: [1, 2, 3]);
+    core.onPacket(bytes, 'lan');
+    await core.queue;
+    expect(store.writes, 1);
+    store.full = false;
+    core.onPacket(bytes, 'lan');
+    await core.queue;
+    await Future<void>.delayed(const Duration(milliseconds: 3300));
+    await core.queue;
+    expect(mesh.opens, 1);
+    expect(await core.db.hasMsg('${sender.id}.m1'), true);
+  });
+  test('long failure on leased record, accelerated retry timers', () async {
+    await core.start();
+    store.full = true;
+    final delays = <int>[];
+    await runZoned(
+      () async {
+        await expectLater(core.handleOpened(envelope), throwsStateError);
+      },
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          final s = duration.inSeconds;
+          if (s > 0 &&
+              s <= 128 &&
+              s & (s - 1) == 0 &&
+              duration.inMilliseconds == s * 1000) {
+            delays.add(s);
+            return parent.createTimer(
+              zone,
+              const Duration(milliseconds: 10),
+              callback,
+            );
+          }
+          return parent.createTimer(zone, duration, callback);
+        },
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    await core.queue;
+    expect(delays, containsAllInOrder([1, 2, 4, 8, 16, 32, 64, 128]));
+    expect(store.writes, 9);
+    store.full = false;
+    mesh.emit('relayVisibility', {'background': true});
+    mesh.emit('relayVisibility', {'background': false, 'awayMs': 20000});
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await core.queue;
+    expect(await core.db.hasMsg('${sender.id}.m1'), true);
+    expect(mesh.confirmed, ['local-token']);
+  });
   test('pending native after full disk', () async {
     store.full = true;
     mesh.inbox = [InboxOpened(envelope)];

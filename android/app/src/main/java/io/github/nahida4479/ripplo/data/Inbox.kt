@@ -179,6 +179,9 @@ internal class Inbox(private val file: File) {
     // Unconfirmed records survive process death. A replay after a history commit
     // is deduplicated by sender + message id in the encrypted Dart database.
     @Synchronized
+    fun release(receipt: String) = leased.remove(receipt)
+
+    @Synchronized
     fun confirm(receipt: String): Boolean {
         if (receipt !in leased || !load()) return false
         val offset = pending[receipt] ?: return false
@@ -188,7 +191,7 @@ internal class Inbox(private val file: File) {
                 out.writeByte('.'.code)
             }
         } catch (_: IOException) {
-            leased.remove(receipt)
+            // The same consumer retries only the marker, not the history write.
             return false
         }
         leased.remove(receipt)

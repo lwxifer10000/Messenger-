@@ -84,6 +84,12 @@ class _Call {
   int lastRx = 0;
   int liveAt = 0;
   Timer? ringTimer;
+  final ringClock = Stopwatch();
+  int? ringUntil;
+  int ringBudget = 0;
+  bool get expired =>
+      ringUntil != null &&
+      (js.now() >= ringUntil! || ringClock.elapsedMilliseconds >= ringBudget);
   Timer? watch;
   int outQuiet = 0;
   int lastRecv = 0;
@@ -845,6 +851,9 @@ class Calls {
       return;
     }
     final c = _Call(f, 1, id);
+    c.ringBudget = remaining;
+    c.ringUntil = js.now() + remaining;
+    c.ringClock.start();
     c.wifiHandover = !viaRelay && msg['wifiRtc'] == 1 && _offerHandover(f);
     if (viaRelay) c.preferRelayUntil = js.now() + 60000;
     c.directCapable =
@@ -926,6 +935,10 @@ class Calls {
   Future<void> accept() async {
     final c = _cur;
     if (c == null || c.role != 1 || !_ringing) return;
+    if (c.expired) {
+      _finish(c, 'missed', null);
+      return;
+    }
     c.ringTimer?.cancel();
     c.wifiHandover = c.wifiHandover && _offerHandover(c.peer);
     js.fire(

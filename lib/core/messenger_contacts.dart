@@ -10,13 +10,23 @@ mixin _Contacts on _Base {
 
   @override
   Future<void> onSealed(Uint8List payload) async {
+    final bridge = mesh;
+    if (bridge is MeshBridge && Platform.isAndroid) {
+      Map<String, Object?> rec;
+      try {
+        rec = await bridge.openLocalInbox(payload, fromLora);
+      } catch (e) {
+        return onOpenFailed(e);
+      }
+      return handleOpened(rec);
+    }
     Opened r;
     try {
       r = await mesh.signalOpen(payload);
     } catch (e) {
       return onOpenFailed(e);
     }
-    await processOpened(r, false);
+    await _commitOpened({'fromLora': fromLora}, r, 0);
   }
 
   @override
@@ -37,42 +47,66 @@ mixin _Contacts on _Base {
   Future<void> _commitOpened(
     Map<String, Object?> rec,
     Opened r,
-    int attempt,
-  ) async {
+    int attempt, {
+    bool committed = false,
+  }) async {
     final session = _delivery;
     final token = rec['inboxReceipt'];
+    final bridge = mesh;
+    final leased =
+        token is String && token.isNotEmpty && bridge is InboxReceipts;
+    final previous = fromLora;
     try {
-      await processOpened(r, truthy(rec['notified']));
-      // Only the local envelope carries a receipt. A remote message cannot
-      // acknowledge another inbox entry by putting a receipt in its plaintext.
-      final receipt = rec['inboxReceipt'];
-      final bridge = mesh;
-      if (receipt is String && receipt.isNotEmpty && bridge is InboxReceipts) {
-        await (bridge as InboxReceipts).confirmInbox(receipt);
-        _inboxRetries.remove(receipt)?.cancel();
+      fromLora = previous || rec['fromLora'] == true;
+      if (!committed) {
+        await processOpened(r, truthy(rec['notified']));
+        committed = true;
+      }
+      if (leased) {
+        await (bridge as InboxReceipts).confirmInbox(token);
+        _inboxRetries.remove(token)?.cancel();
+        _pausedInbox.remove(token);
       }
     } catch (_) {
-      // The durable native copy remains leased until the local commit succeeds.
-      // Bound retry work for corrupt records. Never cross an identity change.
-      if (token is String &&
-          token.isNotEmpty &&
-          mesh is InboxReceipts &&
-          !session.closed &&
-          identical(session, _delivery) &&
-          attempt < 8) {
+      bool current() => !session.closed && identical(session, _delivery);
+      if (!current()) rethrow;
+      if (!leased) {
+        // Never replay transient call offers or other live control frames.
+        Object? data;
+        try {
+          data = jsonDecode(unutf8(r.plaintext));
+        } on FormatException {
+          rethrow;
+        }
+        if (data is! Map ||
+            !const {'msg', 'att', 'saved', 'read'}.contains(data['t'])) {
+          rethrow;
+        }
+      }
+      final key = leased
+          ? token
+          : 'live:${r.tag}:${c.sha256.convert(r.plaintext)}';
+      Future<void> retry(int next) async {
+        if (current()) await _commitOpened(rec, r, next, committed: committed);
+      }
+
+      if (attempt < 8) {
         _inboxRetries.putIfAbsent(
-          token,
+          key,
           () => Timer(Duration(seconds: 1 << attempt), () {
-            _inboxRetries.remove(token);
-            enqueue(() async {
-              if (!session.closed && identical(session, _delivery)) {
-                await _commitOpened(rec, r, attempt + 1);
-              }
-            });
+            _inboxRetries.remove(key);
+            enqueue(() => retry(attempt + 1));
           }),
         );
+      } else if (leased && bridge is MeshBridge && Platform.isAndroid) {
+        // Keep only the sealed copy. Native attach will lease it again.
+        await bridge.releaseInbox(token);
+      } else {
+        _pausedInbox[key] = () => retry(0);
       }
       rethrow;
+    } finally {
+      fromLora = previous;
     }
   }
 

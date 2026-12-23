@@ -312,6 +312,7 @@ abstract class _Base {
       relayAlert: alerts is RelayCallAlerts && alerts.supportsRelayAlerts
           ? (peer, id, phase) {
               final redact =
+                  this.state.hidesChat(peer) ||
                   this.state.settings.privateAlerts ||
                   this.state.settings.appLock ||
                   this.state.lockedCall;
@@ -432,7 +433,9 @@ abstract class _Base {
       notify: (id) {
         if (!silentNow) {
           this.notifier((
-            title: contactOf(id)?.name ?? '',
+            title: this.state.hidesChat(id)
+                ? 'Messenger'
+                : contactOf(id)?.name ?? '',
             body: t('incomingCall'),
             chatId: null,
           ));
@@ -706,6 +709,7 @@ abstract class _Base {
   }
 
   List<Unsub> unsubs = [];
+  final _pausedInbox = <String, Future<void> Function()>{};
   final _inboxRetries = <String, Timer>{};
   Future<void> queue = Future<void>.value();
   Map<String, Map<String, Object?>> pending = {};
@@ -1454,6 +1458,13 @@ abstract class _Base {
     unsubs.add(
       mesh.on('relayVisibility', (event) {
         mobile._visibility(event);
+        if (event['background'] == false) {
+          final pending = _pausedInbox.values.toList();
+          _pausedInbox.clear();
+          for (final resume in pending) {
+            enqueue(resume);
+          }
+        }
         if (event['background'] == true) groupCalls._refreshNotice();
       }),
     );
@@ -1515,6 +1526,7 @@ abstract class _Base {
       timer.cancel();
     }
     _inboxRetries.clear();
+    _pausedInbox.clear();
     groupCalls.close();
     calls.hangup();
     _visibilityTimer?.cancel();

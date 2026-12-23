@@ -1216,6 +1216,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     private fun confirmInbox(call: Call) {
         val receipt = call.getString("receipt") ?: return call.reject("receipt")
+        if (call.getBoolean("release", false)) {
+            engine.releaseInbox(receipt)
+            return call.resolve()
+        }
         if (engine.confirmInbox(receipt)) call.resolve() else call.reject("inbox")
     }
 
@@ -1385,6 +1389,20 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             r.put("tag", SignalCore.hex(o.tag))
             r.put("ik", enc(o.ik))
             r.put("plaintext", enc(o.plaintext))
+            if (call.getBoolean("localInbox", false)) {
+                r.put("fromLora", call.getBoolean("fromLora", false))
+                try {
+                    if (Opener.retainable(JSONObject(String(o.plaintext, Charsets.UTF_8)))) {
+                        val data = Shared.seal(Shared.dbKey(context), r.toString().toByteArray(Charsets.UTF_8), "inbox")
+                        val token = engine.stageInbox(data)
+                        if (token != null) r.put("inboxReceipt", token)
+                        else Diag.w("local inbox full")
+                    }
+                } catch (e: Exception) {
+                    // The Signal session has advanced. Still hand off to the live consumer.
+                    Diag.w("local inbox unavailable: " + e.javaClass.simpleName)
+                }
+            }
             r
         }
     }

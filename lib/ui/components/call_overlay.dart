@@ -129,7 +129,7 @@ class _CallOverlayState extends State<CallOverlay> {
       _pipMute = call.muted;
       js.fire(_pip.invokeMethod<void>('update', _params(call)));
     }
-    final peer = _state.contact(call.peer);
+    final peer = _state.hidesChat(call.peer) ? null : _state.contact(call.peer);
     final video = _video;
     final avatar = Center(
       child: FittedBox(
@@ -386,7 +386,7 @@ class _CallOverlayState extends State<CallOverlay> {
         _displayCall = c.id;
       }
       final mini = _pipSupported && c.status == 'active' && !_state.lockedCall;
-      final peer = _state.contact(c.peer);
+      final peer = _state.hidesChat(c.peer) ? null : _state.contact(c.peer);
       final rc = context.rc;
       final pad = MediaQuery.paddingOf(context);
       final body = RipploText.body;
@@ -463,7 +463,7 @@ class _CallOverlayState extends State<CallOverlay> {
                 child: Column(
                   children: [
                     Text(
-                      peer?.name ?? '',
+                      peer?.name ?? 'Messenger',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: rs(context, RipploText.h1.copyWith(fontSize: 22)),
@@ -722,7 +722,7 @@ class _CallOverlayState extends State<CallOverlay> {
                           Padding(
                             padding: const EdgeInsets.only(top: 12),
                             child: Text(
-                              peer?.name ?? '',
+                              peer?.name ?? 'Messenger',
                               textAlign: TextAlign.center,
                               style: rs(
                                 context,

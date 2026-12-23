@@ -73,9 +73,15 @@ class _CallsViewState extends State<CallsView> {
   Future<void> redial(String peer) async {
     final core = widget.core;
     final storage = db;
-    if (core == null || dialing || storage == null) return;
+    if (core == null ||
+        dialing ||
+        storage == null ||
+        widget.state.hidesChat(peer)) {
+      return;
+    }
     bool valid() =>
         mounted &&
+        !widget.state.hidesChat(peer) &&
         identical(storage, core.dbOrNull) &&
         ModalRoute.of(context)?.isCurrent != false;
     dialing = true;
@@ -122,7 +128,9 @@ class _CallsViewState extends State<CallsView> {
         fmtDur(call['ms'] as int),
     ].join(' · ');
     return RListRow(
-      onTap: () => widget.openChat(peer.id),
+      onTap: () {
+        if (!widget.state.hidesChat(peer.id)) widget.openChat(peer.id);
+      },
       children: [
         Avatar(name: peer.name, photo: peer.avatar),
         Expanded(
@@ -157,55 +165,60 @@ class _CallsViewState extends State<CallsView> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<HistoryRow>>(
-    future: records,
-    builder: (context, snapshot) {
-      final items = <Widget>[];
-      if (snapshot.hasError) {
-        items.add(REmpty(t('callsError')));
-        items.add(RBtn(text: t('callsRetry'), onTap: refresh));
-      } else if (snapshot.connectionState == ConnectionState.waiting) {
-        items.add(const Center(child: CircularProgressIndicator()));
-      } else {
-        for (final record in snapshot.data ?? const <HistoryRow>[]) {
-          final peer = widget.state.contact(record['chatId'] as String);
-          if (peer != null && matches(record['callRecord'] as Map)) {
-            items.add(row(record, peer));
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.state,
+    builder: (context, _) => FutureBuilder<List<HistoryRow>>(
+      future: records,
+      builder: (context, snapshot) {
+        final items = <Widget>[];
+        if (snapshot.hasError) {
+          items.add(REmpty(t('callsError')));
+          items.add(RBtn(text: t('callsRetry'), onTap: refresh));
+        } else if (snapshot.connectionState == ConnectionState.waiting) {
+          items.add(const Center(child: CircularProgressIndicator()));
+        } else {
+          for (final record in snapshot.data ?? const <HistoryRow>[]) {
+            final peer = widget.state.contact(record['chatId'] as String);
+            if (peer != null &&
+                !widget.state.hidesChat(peer.id) &&
+                matches(record['callRecord'] as Map)) {
+              items.add(row(record, peer));
+            }
           }
+          if (items.isEmpty) items.add(REmpty(t('callsEmpty')));
         }
-        if (items.isEmpty) items.add(REmpty(t('callsEmpty')));
-      }
-      return RPage(
-        lazy: true,
-        keepClearOfBars: true,
-        children: [
-          RHdr(
-            children: [
-              RHdrTitle(t('callsTab')),
-              if (widget.core?.groupCalls.archive != null)
-                RIconBtn(
-                  icon: LucideIcons.lock,
-                  label: t('gcLibrary'),
-                  onTap: () => recordings(context, widget.core!),
-                ),
-            ],
-          ),
-          RSeg<String>(
-            options: [
-              for (final k in [
-                'callsAll',
-                'callsMissed',
-                'callsAudio',
-                'galleryVideo',
-              ])
-                (k, t(k)),
-            ],
-            value: filter,
-            onChanged: (value) => setState(() => filter = value),
-          ),
-          ...items,
-        ],
-      );
-    },
+        return RPage(
+          lazy: true,
+          keepClearOfBars: true,
+          children: [
+            RHdr(
+              children: [
+                RHdrTitle(t('callsTab')),
+                if (widget.core?.groupCalls.archive != null)
+                  RIconBtn(
+                    icon: LucideIcons.lock,
+                    label: t('gcLibrary'),
+                    onTap: () => recordings(context, widget.core!),
+                  ),
+              ],
+            ),
+            RSeg<String>(
+              options: [
+                for (final k in [
+                  'callsAll',
+                  'callsMissed',
+                  'callsAudio',
+                  'galleryVideo',
+                ])
+                  (k, t(k)),
+              ],
+              value: filter,
+              onChanged: (value) => setState(() => filter = value),
+            ),
+            ...items,
+          ],
+        );
+      },
+    ),
   );
 }

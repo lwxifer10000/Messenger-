@@ -1,5 +1,13 @@
 # Istoric Messenger
 
+## 0.66.125 · Android ARM64 · 6725
+
+- Istoricul apelurilor exclude conversațiile ascunse, inclusiv la reapelare. Alertele de apel maschează numele și când notificările obișnuite afișează contactele.
+- Apelurile individuale verifică termenul și la acceptare, chiar dacă temporizatorul întârzie.
+- Mesajele locale primite direct folosesc coada criptată Android. După o eroare prelungită, rezervarea se eliberează pentru următoarea atașare. Dacă istoricul s-a salvat, reîncercarea confirmării interne nu repetă procesarea în aceeași serie.
+- O activare SimpleX întârziată respectă dezactivarea ulterioară. Schimbările rapide de rețea nu mai forțează retrimiterea confirmărilor la fiecare eveniment.
+- La recrearea serviciului, Android reverifică recepția în fundal și când motorul radio este deja pornit.
+
 ## 0.66.124 · Android ARM64 · 6724
 
 - Mesajele locale blocate de o eroare temporară de salvare sunt reîncercate automat, cu intervale progresive și fără confirmare înainte de salvare.

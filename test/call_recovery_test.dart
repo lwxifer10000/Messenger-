@@ -181,6 +181,16 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   }
 
+  testWidgets('accept before overdue timer dispatch', (tester) async {
+    await a.calls.start('b');
+    await b.calls.onSignal('a', {...a.signals.first, 'ts': now - 44900});
+    now += 1000;
+    await b.calls.accept();
+
+    expect(b.signals.where((s) => s['k'] == 'accept'), isEmpty);
+    expect(b.state.call?.status, isNot('active'));
+    await end(tester);
+  });
   testWidgets('future local offer', (tester) async {
     await a.calls.start('b');
     await b.calls.onSignal('a', {...a.signals.first, 'ts': now + 600000});
