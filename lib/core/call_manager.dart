@@ -242,6 +242,17 @@ class Calls {
   final void Function(String peer, String? node)? checkVideoPath;
   CallVideo? get video => _cur?.video;
   final _recentOffers = <String, int>{};
+  bool _rememberOffer(String peer, Uint8List id) {
+    final now = js.now();
+    _recentOffers.removeWhere((_, at) => now - at > _t['stale']!);
+    final token = '$peer.${b64(id)}';
+    if (_recentOffers.containsKey(token)) return false;
+    if (_recentOffers.length >= 128) {
+      _recentOffers.remove(_recentOffers.keys.first);
+    }
+    _recentOffers[token] = now;
+    return true;
+  }
 
   bool prefersRelay(String id) {
     final c = _cur;
@@ -819,14 +830,9 @@ class Calls {
     if (js.isFiniteNum(ts) && js.now() - (ts as num) > _t['stale']!) return;
     final cur = _cur;
     if (cur != null && msg['id'] == cur.idB64) return;
-    final now = js.now();
-    _recentOffers.removeWhere((_, at) => now - at > _t['stale']!);
-    final token = '$f.${b64(id)}';
-    if (_recentOffers.containsKey(token)) return;
-    if (_recentOffers.length >= 128) {
-      _recentOffers.remove(_recentOffers.keys.first);
-    }
-    _recentOffers[token] = now;
+    final age = ts is num && ts.isFinite ? max(0, js.now() - ts.toInt()) : 0;
+    final remaining = _t['ring']! - age;
+    if (remaining <= 0 || !_rememberOffer(f, id)) return;
     if (cur != null || !supported()) {
       js.fire(
         signal(f, {'t': 'call', 'k': 'decline', 'id': msg['id'], 'r': 'busy'}),
@@ -862,7 +868,7 @@ class Calls {
       notify(f);
     }
     c.ringTimer = Timer(
-      Duration(milliseconds: _t['ring']!),
+      Duration(milliseconds: remaining),
       () => _finish(c, 'missed', null),
     );
   }
@@ -873,6 +879,10 @@ class Calls {
     bool viaRelay = false,
   }) async {
     final k = msg['k'];
+    if (k == 'end') {
+      final id = _decode(msg['id'], _idLen);
+      if (id != null) _rememberOffer(f, id);
+    }
     if (k == 'offer') return _onOffer(f, msg, viaRelay);
     final c = _cur;
     if (c == null || c.peer != f || msg['id'] != c.idB64) return;

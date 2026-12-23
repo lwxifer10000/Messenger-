@@ -11,7 +11,6 @@ class InboxBootReceiver : BroadcastReceiver() {
         val prefs = context.getSharedPreferences("ripplo_mesh", Context.MODE_PRIVATE)
         if (PersistentInboxPolicy.resume(
                 prefs.getBoolean("background", false),
-                prefs.getBoolean("nearbyOff", false),
                 prefs.getString("sealedTag", null)
             )) MeshService.launch(context.applicationContext)
     }

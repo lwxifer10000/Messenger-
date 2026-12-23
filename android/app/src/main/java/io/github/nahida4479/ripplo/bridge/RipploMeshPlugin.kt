@@ -973,6 +973,7 @@ internal class RipploMeshPlugin :
             engine.start(self, call.getBoolean("background", true), true,
                 call.getBoolean("nearbyOff", false), call.getBoolean("directMesh", false))
             routeWatch.start()
+            if (!foreground) emit("relayVisibility", JSONObject().put("background", true))
             emit("radioOnly", JSONObject().put("enabled", engine.loraOnly()))
             val r = JSONObject()
             r.put("nodeTag", engine.nodeTag())

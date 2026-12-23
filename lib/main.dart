@@ -94,7 +94,10 @@ Future<void> main() async {
     await api.init();
     js.fire(updater.start());
     scheduler.start();
-    lock.start();
+    lock.start(
+      background:
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.detached,
+    );
     startBackup(mesh, state, await updater.version());
     startShare(mesh, ui);
     openIntent.start();

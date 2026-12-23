@@ -1,5 +1,12 @@
 # Istoric Messenger
 
+## 0.66.122 · Android ARM64 · 6722
+
+- La repornirea serviciului Android, Messenger poate relua procesarea mesajelor cu identitatea locală salvată și permisiunile existente. Descoperirea locală oprită rămâne oprită.
+- Verificările SimpleX au limite de timp la schimbarea rețelei. Revenirea în aplicație ține cont de rotația verificărilor pentru liste mari de contacte.
+- O invitație locală întârziată sau anulată nu mai pornește o nouă sonerie. După închiderea unui apel pe ecranul blocat se anulează verificările periodice.
+- Verificări mai rare ale inboxului inactiv în fundal. Evenimentele noi continuă să declanșeze sincronizarea.
+
 ## 0.66.121 · Android ARM64 · 6721
 
 - Recuperarea mai rapidă a paginilor restante în fundal, cu limită de lucru între verificările periodice.

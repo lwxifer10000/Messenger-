@@ -1,16 +1,23 @@
-# Messenger 0.66.121
+# Messenger 0.66.122
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.121 · Note și verificări](VERSIUNE-0.66.121.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.122 · Note și verificări](VERSIUNE-0.66.122.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.121 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.121) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.122 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.122) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.121 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.121/Messenger-v0.66.121-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.121.md)
+[APK public 0.66.122 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.122/Messenger-v0.66.122-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.122.md)
+
+## Ce se schimbă în 0.66.122
+
+- La repornirea serviciului Android, Messenger poate relua procesarea mesajelor cu identitatea locală salvată și permisiunile existente. Descoperirea locală oprită rămâne oprită.
+- Verificările SimpleX au limite de timp la schimbarea rețelei. Revenirea în aplicație ține cont de rotația verificărilor pentru liste mari de contacte.
+- O invitație locală întârziată sau anulată nu mai pornește o nouă sonerie. După închiderea unui apel pe ecranul blocat se anulează verificările periodice.
+- Verificări mai rare ale inboxului inactiv în fundal. Evenimentele noi continuă să declanșeze sincronizarea.
 
 ## Ce se schimbă în 0.66.121
 

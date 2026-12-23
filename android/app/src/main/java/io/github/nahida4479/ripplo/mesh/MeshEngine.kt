@@ -130,7 +130,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         val edit = prefs.edit().remove("selfTag").remove("helloCard").remove("helloHidden")
             .remove("sealedTag").putBoolean("background", background)
             .putBoolean("nearbyOff", pause).putBoolean("directMesh", direct)
-        if (background && !pause) runCatching {
+        if (background) runCatching {
             val protected = Shared.seal(Shared.metadataKey(ctx), self, "mesh/resume-v1")
             edit.putString("sealedTag", android.util.Base64.encodeToString(protected, android.util.Base64.NO_WRAP))
         }
@@ -172,12 +172,12 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     fun resumeFromPrefs(): Boolean {
         if (running) return background()
         val saved = prefs.getString("sealedTag", null) ?: return false
-        if (!PersistentInboxPolicy.resume(background(), nearbyOff, saved)) return false
+        if (!PersistentInboxPolicy.resume(background(), saved)) return false
         val self = runCatching {
             Shared.open(Shared.metadataKey(ctx), android.util.Base64.decode(saved, android.util.Base64.NO_WRAP), "mesh/resume-v1")
         }.getOrNull() ?: return false
         if (self.size != 16) return false
-        start(self, true, false)
+        start(self, true, false, pause = nearbyOff)
         return true
     }
 

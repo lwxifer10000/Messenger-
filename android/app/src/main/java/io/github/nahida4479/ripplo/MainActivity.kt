@@ -147,15 +147,58 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private var retained: EngineHost? = null
+        private fun installPlugins(flutterEngine: FlutterEngine, mesh: RipploMeshPlugin) {
+            flutterEngine.plugins.add(mesh)
+            val torPlugin = io.github.nahida4479.ripplo.bridge.TorPlugin()
+            flutterEngine.plugins.add(torPlugin)
+            flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.NostrPlugin())
+            flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.PeerRoutesPlugin(torPlugin))
+            flutterEngine.plugins.add(io.github.nahida4479.ripplo.calls.RtcBridge())
+            flutterEngine.plugins.add(ChatLocationPlugin())
+            flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.ChatDocuments())
+            flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.EmbeddedPlayer())
+            flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.VideoPreviewPlugin())
+        }
+
+        // Called on the main looper after the service has verified the saved
+        // identity. The Activity adopts this same engine on the next launch.
+        internal fun resumeInbox(context: Context) {
+            if (retained != null || current?.get() != null ||
+                !MobileDevice.supported(context.packageManager::hasSystemFeature)) return
+            var created: FlutterEngine? = null
+            try {
+                val engine = FlutterEngine(context)
+                created = engine
+                val host = EngineHost(engine, RipploMeshPlugin())
+                installPlugins(engine, host.mesh)
+                retained = host
+                releaseWithService(host)
+                engine.dartExecutor.executeDartEntrypoint(
+                    io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint.createDefault()
+                )
+            } catch (e: RuntimeException) {
+                if (created != null && retained?.engine === created) {
+                    retained = null
+                    MeshService.onInboxStopped = null
+                }
+                created?.destroy()
+                android.util.Log.w("Messenger", "Inbox startup failed: " + e.javaClass.simpleName)
+            }
+        }
+
         private fun holdInbox(host: EngineHost): Boolean {
             if (!host.mesh.keepsInbox()) return false
+            releaseWithService(host)
+            return true
+        }
+
+        private fun releaseWithService(host: EngineHost) {
             MeshService.onInboxStopped = {
                 if (retained === host) {
                     retained = null
                     host.engine.destroy()
                 }
             }
-            return true
         }
 
         private fun releaseLater(host: EngineHost) {
@@ -221,16 +264,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         super.configureFlutterEngine(flutterEngine)
         bindPip(flutterEngine)
-        flutterEngine.plugins.add(mesh)
-        val torPlugin = io.github.nahida4479.ripplo.bridge.TorPlugin()
-        flutterEngine.plugins.add(torPlugin)
-        flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.NostrPlugin())
-        flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.PeerRoutesPlugin(torPlugin))
-        flutterEngine.plugins.add(io.github.nahida4479.ripplo.calls.RtcBridge())
-        flutterEngine.plugins.add(ChatLocationPlugin())
-        flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.ChatDocuments())
-        flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.EmbeddedPlayer())
-        flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.VideoPreviewPlugin())
+        installPlugins(flutterEngine, mesh)
     }
 
     override fun onUserLeaveHint() {

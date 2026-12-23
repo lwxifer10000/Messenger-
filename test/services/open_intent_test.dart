@@ -1,3 +1,4 @@
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/services/notification_open_intent.dart';
@@ -174,5 +175,26 @@ void main() {
     mesh.open = {'chatId': chat, 'answer': 'c1'};
     await intent.take();
     expect(state.lockedCall, isFalse);
+  });
+
+  test('concurrent locked answers leave no poll after hangup', () {
+    fakeAsync((clock) {
+      final mesh = SecMesh()..locked = true;
+      final state = RipploState();
+      final intent = OpenIntent(
+        mesh: mesh,
+        state: state,
+        acceptCall: () async {},
+        openChat: (_) {},
+      );
+      intent.enterLocked();
+      intent.enterLocked();
+      clock.flushMicrotasks();
+      expect(clock.periodicTimerCount, 1);
+      intent.endLocked();
+      clock.elapse(const Duration(minutes: 1));
+      expect(clock.periodicTimerCount, 0);
+      intent.dispose();
+    });
   });
 }

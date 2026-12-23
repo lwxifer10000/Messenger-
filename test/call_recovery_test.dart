@@ -1,3 +1,5 @@
+import 'package:ripplo/core/subscription_sampler.dart';
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -179,6 +181,39 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   }
 
+  testWidgets('local cancellation arrives first', (tester) async {
+    await a.calls.start('b');
+    a.calls.hangup();
+    expect(a.signals.last['k'], 'end');
+    await b.calls.onSignal('a', a.signals.last);
+    await b.calls.onSignal('a', a.signals.first);
+    expect(b.state.call, isNull);
+    await a.calls.start('b');
+    await b.calls.onSignal('a', a.signals.last);
+    expect(b.state.call?.status, 'ringing');
+    await end(tester);
+  });
+  testWidgets('local offer delayed 60s', (tester) async {
+    await a.calls.start('b');
+    await tick(tester, 60);
+    expect(a.state.call, isNull);
+    await b.calls.onSignal('a', a.signals.first);
+    expect(b.state.call, isNull);
+    await end(tester);
+  });
+  test('sampling coverage with nine healthy routes', () {
+    final sampler = SubscriptionSampler();
+    final paths = List.generate(9, (i) => i);
+    final observed = <int, int>{};
+    for (final t in [0, 16000, 32000, 48000, 64000]) {
+      for (final k in sampler.sample(paths, (_) => false)) {
+        observed[k] = t;
+      }
+    }
+    final window = sampler.freshnessMs(paths.length, 15000);
+    expect(observed.values.where((t) => 64000 - t <= window), hasLength(9));
+    expect(window, lessThanOrEqualTo(120000));
+  });
   const staleWifi = (medium: 'lan', kbps: 87, rttMs: 1500);
 
   testWidgets('camera button shows the local route and cancels a Wi-Fi check', (

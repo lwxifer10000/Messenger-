@@ -118,7 +118,7 @@ class AppLock extends ChangeNotifier {
     final elapsed = _now() - hiddenAt;
     final long = state.settings.lockNow || elapsed < 0 || elapsed >= _away;
     _hiddenAt = null;
-    if (long && state.settings.appLock) {
+    if ((long || _locked) && state.settings.appLock) {
       _set(locked: true);
       js.fire(unlock());
     }
@@ -153,7 +153,8 @@ class AppLock extends ChangeNotifier {
     if (enabled) js.fire(unlock());
   }
 
-  void start() {
+  void start({bool background = false}) {
+    if (background) away();
     _applyProfile();
     _lifecycle ??= AppLifecycleListener(
       onStateChange: (s) {

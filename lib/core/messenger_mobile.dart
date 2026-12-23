@@ -580,7 +580,9 @@ class MobileFallback {
   Future<bool> _drainActivity(SimplexChat engine) async {
     if (_retryClock.elapsedMilliseconds < _drainAfter) return false;
     try {
-      final changed = await engine.changed();
+      final changed = await engine.changed().timeout(
+        Duration(milliseconds: _core.tm('smpSnapshot')),
+      );
       _drainFailures = _drainAfter = 0;
       return changed;
     } catch (error) {
@@ -1022,7 +1024,9 @@ class MobileFallback {
     final backoff = 60000 << min(_repairs, 4);
     _repairAfter = clock + backoff + _jitter.nextInt(backoff ~/ 5);
     _repairs++;
-    await engine.reconnect();
+    await engine.reconnect().timeout(
+      Duration(milliseconds: _core.tm('smpSnapshot')),
+    );
     if (!current()) return;
     _lastReconnect = now();
     _rebinds++;
@@ -1267,7 +1271,11 @@ class MobileFallback {
       // Android reports route changes independently. On a healthy route a
       // foreground transition should not tear down every SMP subscription.
       final cutoff =
-          _retryClock.elapsedMilliseconds - 2 * _core.tm('smpHealth');
+          _retryClock.elapsedMilliseconds -
+          _sampler.freshnessMs(
+            _lanes.values.fold<int>(0, (n, l) => n + l.length),
+            _core.tm('smpHealth'),
+          );
       final recent = <int>{
         for (final entry in _observedAt.entries)
           if (entry.value >= cutoff && _subscriptions[entry.key] == true)
@@ -1366,7 +1374,8 @@ class MobileFallback {
         : _tor && _torPort == null
         ? 2000
         : _background
-        ? _core.tm('smpBackground') * (idle && _receiver != null ? 2 : 1)
+        ? _core.tm('smpBackground') *
+              (idle && _receiver != null && !failed && suspended == 0 ? 4 : 1)
         : _receiver == null
         ? idle && _quietPolls >= 8
               ? max(_core.tm('smpPoll'), 1000)
@@ -1634,12 +1643,16 @@ class MobileFallback {
           _reported != epoch || (_deferredRebind && due && !offline);
       List<SxContact>? reboundPeers;
       if (rebound) {
-        await engine.network(_transport, online: !offline);
+        await engine
+            .network(_transport, online: !offline)
+            .timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
         if (!current()) return;
         _deferredRebind = wasRunning && !offline && !due;
         if (wasRunning && !offline && due) {
           _reported = -1;
-          await engine.reconnect();
+          await engine.reconnect().timeout(
+            Duration(milliseconds: _core.tm('smpSnapshot')),
+          );
           _lastReconnect = now();
           _rebinds++;
           _rebindAfter =
@@ -1672,7 +1685,9 @@ class MobileFallback {
       }
       if (_hosts == null) {
         try {
-          _hosts = await engine.relayHosts();
+          _hosts = await engine.relayHosts().timeout(
+            Duration(milliseconds: _core.tm('smpSnapshot')),
+          );
         } catch (_) {
           // A configuration error cannot block an already paired contact.
           _hosts = const [];
@@ -2177,7 +2192,9 @@ class MobileFallback {
         retry = true;
       } else if (sweep && time - at >= _core.tm('smpReview')) {
         if (time - _lastReconnect >= 30000) {
-          await engine.reconnect();
+          await engine.reconnect().timeout(
+            Duration(milliseconds: _core.tm('smpSnapshot')),
+          );
           _lastReconnect = time;
         }
         if ((status == 'sndError' || status == 'sndErrorAuth') &&

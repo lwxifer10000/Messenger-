@@ -41,12 +41,23 @@ class _Storage extends MemoryRawStore {
 
 class _Route extends DualMailbox {
   bool silent = false;
+  Completer<void>? stallNetwork;
+  int snapshots = 0;
+  @override
+  Future<void> network(String transport, {required bool online}) async {
+    await super.network(transport, online: online);
+    final wait = stallNetwork;
+    stallNetwork = null;
+    if (wait != null) await wait.future;
+  }
+
   bool splitPages = false;
   int reads = 0;
   Completer<void>? stallContacts;
 
   @override
   Future<List<SxContact>> contacts() async {
+    snapshots++;
     final stall = stallContacts;
     stallContacts = null;
     if (stall != null) await stall.future;
@@ -172,6 +183,39 @@ void main() {
     }
   }
 
+  test('network timeout releases a newer route before late response', () async {
+    await setup();
+    final block = Completer<void>();
+    addTearDown(() {
+      if (!block.isCompleted) block.complete();
+    });
+    b.core.timing['smpSnapshot'] = 200;
+    b.core.timing['smpHandoff'] = 200;
+    y.stallNetwork = block;
+    path(b, 'mobile', 2);
+    await waitFor(() => y.stallNetwork == null);
+    final count = y.networks.length;
+    path(b, 'wifi', 3);
+    final m = await a.core.sendText(b.id, 'handover');
+    await waitFor(() => y.frames.isNotEmpty);
+    await waitFor(() => m.status == 'delivered', 5000);
+    expect(y.networks.length, greaterThan(count));
+    block.complete();
+    await pause(150);
+    expect(alerts.where((e) => e.body == m.text), hasLength(1));
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+  });
+  test('idle background native listener snapshot count', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    b.core.timing.addAll(defaultTiming);
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(600);
+    final before = y.snapshots;
+    await pause(12900);
+    expect(y.snapshots - before, 1);
+  });
   test(
     'suspended SMP inbox requests local copy despite validated wifi',
     () async {

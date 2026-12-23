@@ -133,6 +133,7 @@ void _receiveActivity((SendPort, String, int) init) {
         _String Function(_Handle, int)
       >('chat_recv_msg_wait');
   final ctrl = Pointer<Void>.fromAddress(address);
+  var idle = 0;
   final requests = ReceivePort();
   requests.listen((next) {
     if (next != true) {
@@ -142,7 +143,10 @@ void _receiveActivity((SendPort, String, int) init) {
     var changed = false;
     for (var i = 0; i < 64; i++) {
       // Microseconds. Coalesce bursts for at most 1 ms per extra event.
-      final data = receive(ctrl, i == 0 ? 500000 : 1000);
+      final data = receive(
+        ctrl,
+        i == 0 ? (idle >= 8 ? 1500000 : 500000) : 1000,
+      );
       if (data == nullptr) {
         requests.close();
         return;
@@ -152,6 +156,8 @@ void _receiveActivity((SendPort, String, int) init) {
       if (empty) break;
       changed = true;
     }
+    // The blocking wait returns immediately on traffic. Bound shutdown latency.
+    idle = changed ? 0 : (idle + 1).clamp(0, 8);
     reply.send(changed);
   });
   reply.send(requests.sendPort);
@@ -240,7 +246,26 @@ class NativeSimplex implements SimplexTransport {
     return client;
   }
 
+  // A Dart timeout cannot cancel a queued FFI call. Never queue a second
+  // copy of the same maintenance command behind a blocked worker.
+  final _maintenance = <String>{};
   Future<Map> _request({String? key, String? command}) async {
+    final guarded =
+        command != null &&
+        (command == '/reconnect' ||
+            command.startsWith('/_network info ') ||
+            command.startsWith('/_get chats '));
+    if (guarded && !_maintenance.add(command)) {
+      throw StateError('SimpleX maintenance pending');
+    }
+    try {
+      return await _dispatch(key, command);
+    } finally {
+      if (guarded) _maintenance.remove(command);
+    }
+  }
+
+  Future<Map> _dispatch(String? key, String? command) async {
     final reply = ReceivePort();
     _port.send((reply.sendPort, _path, key, command));
     final answer = await reply.first;

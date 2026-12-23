@@ -4,11 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PersistentInboxPolicyTest {
-    @Test fun bootRequiresSavedIdentityAndLocalOptIn() {
+    @Test fun bootRequiresSavedIdentityAndBackgroundOptIn() {
         for (tag in listOf(null,""," ","sealed")) {
-            for (enabled in listOf(true,false)) for (paused in listOf(true,false)) {
-                assertEquals(enabled && !paused && tag == "sealed",
-                    PersistentInboxPolicy.resume(enabled,paused,tag))
+            for (enabled in listOf(true,false)) {
+                assertEquals(enabled && tag == "sealed",
+                    PersistentInboxPolicy.resume(enabled,tag))
             }
         }
     }

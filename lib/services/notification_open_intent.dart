@@ -32,6 +32,7 @@ class OpenIntent {
   ({String peer, String id, int until})? _want;
   bool _sawCall = false;
   bool _hadCall = false;
+  int _generation = 0;
   Timer? _poll;
   Timer? _guard;
   Unsub? _off;
@@ -43,6 +44,7 @@ class OpenIntent {
   }
 
   void _stopTimers() {
+    _generation++;
     _poll?.cancel();
     _guard?.cancel();
     _poll = _guard = null;
@@ -57,20 +59,31 @@ class OpenIntent {
   }
 
   Future<void> enterLocked() async {
-    if (state.lockedCall || !await mesh.isLocked()) return;
+    final generation = _generation;
+    if (state.lockedCall ||
+        !await mesh.isLocked() ||
+        generation != _generation ||
+        state.lockedCall) {
+      return;
+    }
     state.lockedCall = true;
     _sawCall = state.call != null;
     _guard = Timer(const Duration(milliseconds: _answerWindow + 5000), () {
       if (state.call == null) endLocked();
     });
-    _poll = Timer.periodic(const Duration(seconds: 1), (_) async {
+    var checking = false;
+    _poll = Timer.periodic(const Duration(seconds: 1), (timer) async {
+      if (checking) return;
+      checking = true;
       bool locked;
       try {
         locked = await mesh.isLocked();
       } catch (_) {
         return;
+      } finally {
+        checking = false;
       }
-      if (!locked) {
+      if (timer.isActive && generation == _generation && !locked) {
         _stopTimers();
         state.lockedCall = false;
       }

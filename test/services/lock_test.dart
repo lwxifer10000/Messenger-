@@ -45,6 +45,19 @@ void main() {
 
   tearDown(() => lock.dispose());
 
+  test('service startup defers authentication until foreground', () async {
+    state.settings.appLock = true;
+    mesh.authResult = true;
+    lock.start(background: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(lock.locked, isTrue);
+    expect(mesh.calls, isNot(contains('auth')));
+    lock.back();
+    await Future<void>.delayed(Duration.zero);
+    expect(mesh.calls, contains('auth'));
+    expect(lock.locked, isFalse);
+  });
+
   test('immediate lock does not wait for a timer', () {
     state.settings.appLock = true;
     state.settings['lockNow'] = true;

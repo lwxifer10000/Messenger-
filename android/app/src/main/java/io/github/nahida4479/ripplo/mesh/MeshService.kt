@@ -31,7 +31,13 @@ class MeshService : Service() {
                     Diag.w("mesh resume failed " + e.javaClass.simpleName)
                     false
                 }
-                if (!resumed && !engine.isRunning()) stopSelf(startId)
+                if (resumed) {
+                    android.os.Handler(mainLooper).post {
+                        if (active && engine.isRunning() && engine.background()) {
+                            io.github.nahida4479.ripplo.MainActivity.resumeInbox(applicationContext)
+                        }
+                    }
+                } else if (!engine.isRunning()) stopSelf(startId)
             }
         }
         return START_STICKY
