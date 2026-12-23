@@ -827,7 +827,12 @@ class Calls {
     final raw = _decode(msg['key'], _keyLen);
     if (id == null || raw == null) return;
     final ts = msg['ts'];
-    if (js.isFiniteNum(ts) && js.now() - (ts as num) > _t['stale']!) return;
+    if (ts != null &&
+        (!js.isFiniteNum(ts) ||
+            (ts as num) > js.now() + 45000 ||
+            js.now() - ts > _t['stale']!)) {
+      return;
+    }
     final cur = _cur;
     if (cur != null && msg['id'] == cur.idB64) return;
     final age = ts is num && ts.isFinite ? max(0, js.now() - ts.toInt()) : 0;

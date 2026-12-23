@@ -141,6 +141,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             return
         }
         if (running) stop(false)
+        suspendedForVisibility = false
         nodeTag = Packet.hex(Packet.newId())
         selfTag = self
         router = Router(this, self)
@@ -182,12 +183,29 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         return true
     }
 
+    private var suspendedForVisibility = false
+
+    @Synchronized
+    internal fun suspendWhenIdle() {
+        if (!running || background() || transferring()) return
+        stop(false)
+        suspendedForVisibility = true
+    }
+
+    @Synchronized
+    internal fun restoreVisibility() {
+        if (!suspendedForVisibility || running || background()) return
+        val tag = selfTag ?: return
+        start(tag, false, false)
+    }
+
     fun stop() {
         stop(true)
     }
 
     @Synchronized
     private fun stop(clear: Boolean) {
+        suspendedForVisibility = false
         running = false
         Diag.i("engine stop clear=$clear")
         holdLocks(false)

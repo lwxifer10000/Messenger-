@@ -36,6 +36,13 @@ class MobileFallback {
   int _nextBackground(int time) {
     final tick = _core.tm('smpBackground');
     var wait = 4 * tick;
+    for (final entry in _receipts.entries) {
+      final receipt = entry.value;
+      if (receipt.working) return tick;
+      if (!available(entry.key.$1)) continue;
+      wait = min(wait, receipt.next - time);
+      if (wait <= tick) return tick;
+    }
     for (final m in _core.state.outbox.values) {
       if (!_automatic(m)) continue;
       for (final id in m.undelivered?.whereType<String>() ?? const <String>[]) {
@@ -916,7 +923,7 @@ class MobileFallback {
     if (_core.torGateway != null) await engine.configureProxy(port);
     if (!current() || _tor != (port != null)) return;
     await engine.start();
-    _torPort = port;
+    if (current()) _torPort = port;
   }
 
   Future<void> _pauseForPrivacy() async {
@@ -1127,6 +1134,7 @@ class MobileFallback {
     if (_closed || _core.internet.radioOnly || _blocked) {
       throw StateError('radio');
     }
+    await _stopping?.timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
     final engine = await _engine();
     if (engine.name == null) await engine.create('M${hex(random(8))}');
     await engine.accept(policy);
@@ -1413,7 +1421,7 @@ class MobileFallback {
     // A native activity notification still wakes sync immediately. Idle
     // maintenance need not wake up twice just to skip the inbox check.
     final idle =
-        _receipts.isEmpty &&
+        (_background || _receipts.isEmpty) &&
         (_background || !_hasWork) &&
         _invites.isEmpty &&
         _retryReply.isEmpty;
@@ -1447,6 +1455,7 @@ class MobileFallback {
     clearPrivateRoutes();
     _core.rtc._cancel();
     _enabled = false;
+    _epoch++;
     _inboxTimer?.cancel();
     _inboxTimer = null;
     _timer?.cancel();
@@ -1465,11 +1474,22 @@ class MobileFallback {
     _lastSync = _lastProbeScan = 0;
     _core.state.touch();
     await _core.db.del('kv', _setting);
-    await _stop();
+    await _boundedStop();
     _reserveKeys = null;
     for (final key in await _core.db.keysByPrefix('kv', _reservePrefix)) {
       await _core.db.del('kv', key);
     }
+  }
+
+  // Keep the original stop as an exclusive barrier, even after the UI
+  // deadline. Privacy transitions still wait for a confirmed shutdown.
+  Future<void> _boundedStop() async {
+    await _stop().timeout(
+      Duration(milliseconds: _core.tm('smpSnapshot')),
+      onTimeout: () {
+        diagLog('SimpleX shutdown pending');
+      },
+    );
   }
 
   Future<void> _stop() =>
@@ -1493,6 +1513,8 @@ class MobileFallback {
     if (starting != null) {
       try {
         await starting;
+      } catch (e) {
+        diagLog('SimpleX startup failed during shutdown: ${e.runtimeType}');
       } finally {
         _torPort = null;
       }
@@ -1525,8 +1547,10 @@ class MobileFallback {
     _inboxTimer?.cancel();
     _timer?.cancel();
     try {
-      await _stop();
-    } catch (_) {}
+      await _boundedStop();
+    } catch (e) {
+      diagLog('SimpleX shutdown failed: ${e.runtimeType}');
+    }
   }
 
   Future<void> _forget(String id) async {
@@ -1644,7 +1668,7 @@ class MobileFallback {
     final epoch = _epoch;
     bool current() => _allowed && epoch == _epoch;
     try {
-      await _stopping;
+      await _stopping?.timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
       if (!current()) return;
       final engine = await _engine();
       if (!current()) return;

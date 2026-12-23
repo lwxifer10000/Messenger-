@@ -706,6 +706,7 @@ abstract class _Base {
   }
 
   List<Unsub> unsubs = [];
+  final _inboxRetries = <String, Timer>{};
   Future<void> queue = Future<void>.value();
   Map<String, Map<String, Object?>> pending = {};
   List<String> tokenPending = [];
@@ -1453,6 +1454,7 @@ abstract class _Base {
     unsubs.add(
       mesh.on('relayVisibility', (event) {
         mobile._visibility(event);
+        if (event['background'] == true) groupCalls._refreshNotice();
       }),
     );
     if (calls.relayAlert != null) {
@@ -1509,6 +1511,10 @@ abstract class _Base {
   Future<void> close() async {
     privateRooms?.close();
     privateVault?.close();
+    for (final timer in _inboxRetries.values) {
+      timer.cancel();
+    }
+    _inboxRetries.clear();
     groupCalls.close();
     calls.hangup();
     _visibilityTimer?.cancel();

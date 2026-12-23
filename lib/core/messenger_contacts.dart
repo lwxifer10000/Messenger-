@@ -31,13 +31,48 @@ mixin _Contacts on _Base {
     } catch (_) {
       return;
     }
-    await processOpened(r, truthy(rec['notified']));
-    // Only the local envelope carries a receipt. A remote message cannot
-    // acknowledge another inbox entry by putting a receipt in its plaintext.
-    final receipt = rec['inboxReceipt'];
-    final bridge = mesh;
-    if (receipt is String && receipt.isNotEmpty && bridge is InboxReceipts) {
-      await (bridge as InboxReceipts).confirmInbox(receipt);
+    await _commitOpened(rec, r, 0);
+  }
+
+  Future<void> _commitOpened(
+    Map<String, Object?> rec,
+    Opened r,
+    int attempt,
+  ) async {
+    final session = _delivery;
+    final token = rec['inboxReceipt'];
+    try {
+      await processOpened(r, truthy(rec['notified']));
+      // Only the local envelope carries a receipt. A remote message cannot
+      // acknowledge another inbox entry by putting a receipt in its plaintext.
+      final receipt = rec['inboxReceipt'];
+      final bridge = mesh;
+      if (receipt is String && receipt.isNotEmpty && bridge is InboxReceipts) {
+        await (bridge as InboxReceipts).confirmInbox(receipt);
+        _inboxRetries.remove(receipt)?.cancel();
+      }
+    } catch (_) {
+      // The durable native copy remains leased until the local commit succeeds.
+      // Bound retry work for corrupt records. Never cross an identity change.
+      if (token is String &&
+          token.isNotEmpty &&
+          mesh is InboxReceipts &&
+          !session.closed &&
+          identical(session, _delivery) &&
+          attempt < 8) {
+        _inboxRetries.putIfAbsent(
+          token,
+          () => Timer(Duration(seconds: 1 << attempt), () {
+            _inboxRetries.remove(token);
+            enqueue(() async {
+              if (!session.closed && identical(session, _delivery)) {
+                await _commitOpened(rec, r, attempt + 1);
+              }
+            });
+          }),
+        );
+      }
+      rethrow;
     }
   }
 

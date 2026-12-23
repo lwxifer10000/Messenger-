@@ -70,6 +70,20 @@ void main() {
     addTearDown(sender.core.close);
   });
 
+  test('pending native after full disk', () async {
+    store.full = true;
+    mesh.inbox = [InboxOpened(envelope)];
+    await core.start();
+    await store.writing.future;
+    await core.queue;
+    store.full = false;
+    mesh.emit('relayVisibility', {'background': true});
+    mesh.emit('relayVisibility', {'background': false, 'awayMs': 20000});
+    await Future<void>.delayed(const Duration(milliseconds: 3200));
+    await core.queue;
+    expect(await core.db.hasMsg('${sender.id}.m1'), true);
+    expect(mesh.confirmed, ['local-token']);
+  });
   test('initial drain waits for encrypted history before confirming', () async {
     store.release = Completer<void>();
     mesh.inbox = [InboxOpened(envelope)];

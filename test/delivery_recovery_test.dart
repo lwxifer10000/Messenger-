@@ -194,6 +194,63 @@ void main() {
     }
   }
 
+  test('disable returns while a single native prepare is pending', () async {
+    await setup();
+    b.core.timing['smpSnapshot'] = 200;
+    b.core.timing['smpHandoff'] = 200;
+    final gate = Completer<void>();
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    final baseline = y.preparations;
+    y.stallPrepare = gate;
+    y.running = false;
+    path(b, 'mobile', 2);
+    await waitFor(() => y.stallPrepare == null, 5000);
+
+    path(b, 'wifi', 3);
+    await a.core.sendText(b.id, 'cold');
+    await waitFor(() => y.frames.isNotEmpty);
+    await waitFor(() => b.core.mobile.failed, 3000);
+
+    expect(y.preparations, baseline + 1);
+    bool finished = false;
+    final f = b.core.mobile.disable().then((_) {
+      finished = true;
+    });
+    await pause(1800);
+    expect(finished, true);
+    expect(b.core.mobile.enabled, false);
+    gate.complete();
+    await f.timeout(const Duration(seconds: 3));
+  });
+  test('receiver retry drain', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    b.core.timing.addAll(defaultTiming);
+    a.core.timing.addAll(defaultTiming);
+    a.core.timing['smpReceiptCheck'] = 120000;
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(600);
+
+    b.mesh.emit('relayVisibility', {'background': false, 'awayMs': 12900});
+    y.failUpload = true;
+    final m = await a.core.sendText(b.id, 'held receipt');
+    await waitFor(() => y.submissions.containsValue('sndError'), 6000);
+    b.mesh.emit('relayVisibility', {'background': true});
+
+    await pause(12900);
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+    expect(m.status, isNot('delivered'));
+    final middle = y.snapshots;
+
+    await pause(12900);
+    expect(y.snapshots - middle, lessThan(3));
+    y.failUpload = false;
+    await waitFor(() => m.status == 'delivered', 48000);
+    expect(b.state.msgs(a.id)!.where((v) => v.text == m.text), hasLength(1));
+  }, timeout: const Timeout(Duration(minutes: 2)));
   test(
     'cold prepare times out without a second native start and recovers',
     () async {

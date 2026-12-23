@@ -181,6 +181,12 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   }
 
+  testWidgets('future local offer', (tester) async {
+    await a.calls.start('b');
+    await b.calls.onSignal('a', {...a.signals.first, 'ts': now + 600000});
+    expect(b.state.call, isNull);
+    await end(tester);
+  });
   testWidgets('local cancellation arrives first', (tester) async {
     await a.calls.start('b');
     a.calls.hangup();

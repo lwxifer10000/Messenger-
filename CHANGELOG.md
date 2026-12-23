@@ -1,5 +1,13 @@
 # Istoric Messenger
 
+## 0.66.124 · Android ARM64 · 6724
+
+- Mesajele locale blocate de o eroare temporară de salvare sunt reîncercate automat, cu intervale progresive și fără confirmare înainte de salvare.
+- Dezactivarea SimpleX are un termen de așteptare. Repornirea așteaptă eliberarea instanței precedente.
+- Apelurile de grup țin cont de anulările primite în timpul altui apel și verifică expirarea la acceptare. O invitație eligibilă poate primi alertă la minimizare pentru timpul rămas.
+- Invitațiile individuale cu ceasul înainte cu mai mult de 45 de secunde sunt ignorate.
+- Cu retransmiterea oprită, radiourile locale se suspendă după o perioadă de grație în fundal, protejând apelurile și transferurile active. SimpleX ține cont și de termenul confirmărilor destinatarului.
+
 ## 0.66.123 · Android ARM64 · 6723
 
 - Confirmările locale de salvare și citire sunt păstrate pe disc până la procesare și pot fi preluate în fundal. Acceptarea la releu rămâne distinctă de livrare.

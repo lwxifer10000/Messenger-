@@ -252,6 +252,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         events = e
         val ca = CallAudio(context, binding.binaryMessenger) { active ->
             voiceActive = active
+            if (!active) alertHandler.post { releaseIdleRelay() }
             if (live === this && !foreground) {
                 if (active) attachInbox() else engine.setJsAttached(false)
             }
@@ -267,6 +268,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        alertHandler.removeCallbacks(idleCheck)
         routeWatch.stop()
         proximity?.detach()
         proximity = null
@@ -565,11 +567,22 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     override fun acceptsControl() = keepsInbox()
 
-    private fun releaseIdleRelay() {
-        if (::engine.isInitialized && live === this && !engine.background() &&
-            !voiceActive && !visiblePip && !engine.transferring() && MeshService.active) {
-            context.stopService(Intent(context, MeshService::class.java))
+    private val idleCheck = Runnable { releaseIdleRelay(afterGrace = true) }
+
+    private fun releaseIdleRelay(afterGrace: Boolean = false) {
+        alertHandler.removeCallbacks(idleCheck)
+        if (!::engine.isInitialized || live !== this) return
+        val action = RelayIdle.decide(engine.background(), foreground, engine.isRunning(),
+            voiceActive, visiblePip, engine.transferring(), afterGrace)
+        if (action == RelayIdle.KEEP) return
+        if (action == RelayIdle.RECHECK) {
+            alertHandler.postDelayed(idleCheck, 15000L)
+            return
         }
+        if (MeshService.active) context.stopService(Intent(context, MeshService::class.java))
+        // Preserve the ring window and short activity transitions.
+        if (action == RelayIdle.SUSPEND) engine.suspendWhenIdle()
+        if (action == RelayIdle.GRACE) alertHandler.postDelayed(idleCheck, 60000L)
     }
 
     internal fun keepsInbox() = ::engine.isInitialized && PersistentInboxPolicy.retain(
@@ -619,6 +632,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                 .put("awayMs", pausedAt?.let { now - it } ?: 0L))
         }
         pausedAt = null
+        if (live === this) {
+            engine.restoreVisibility()
+            releaseIdleRelay()
+        }
         engine.onForeground()
         onLora()
         Notifier.cancelUpdated(context)

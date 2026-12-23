@@ -35,6 +35,7 @@ class _Room {
   final clock = Stopwatch()..start();
   final votes = <String>{}, finished = <String>{};
   final pending = <int>{};
+  Timer? invitationTimer;
   Timer? timer, deadline, cameraTimer;
   CallAudio? audio;
   String? candidate, proposal, extensionId;
@@ -244,6 +245,29 @@ class GroupCalls extends ChangeNotifier {
     }
   }
 
+  void _refreshNotice() {
+    final r = _room;
+    if (r == null || r.host || r.joining || r.joined) return;
+    final chat = _core.chatOf(r.group);
+    if (chat == null ||
+        chat.vaultHidden ||
+        const {'off', 'mentions'}.contains(chat['alerts'])) {
+      return;
+    }
+    final left = r.invitationBudget - r.clock.elapsedMilliseconds;
+    if (left > 0 && _valid(r)) _notice(left);
+  }
+
+  bool _expired(_Room r) {
+    if (!identical(_room, r)) return true;
+    if (r.live || r.clock.elapsedMilliseconds < r.invitationBudget) {
+      return false;
+    }
+    leave();
+    _report('gcDisconnected');
+    return true;
+  }
+
   void _open(_Room r) {
     problem = null;
     for (final peer in r.peers) {
@@ -251,11 +275,15 @@ class GroupCalls extends ChangeNotifier {
       r.identities[peer] = _core.contactOf(peer)?.ik;
     }
     _room = r;
-    if (!r.host &&
-        _core.chatOf(r.group)?.vaultHidden != true &&
-        !const {'off', 'mentions'}.contains(_core.chatOf(r.group)?['alerts'])) {
-      _notice(r.invitationBudget);
-    }
+    _refreshNotice();
+    r.invitationTimer = Timer(
+      Duration(
+        milliseconds: max(0, r.invitationBudget - r.clock.elapsedMilliseconds),
+      ),
+      () {
+        _expired(r);
+      },
+    );
     r.timer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (!identical(_room, r)) return;
       if (r.addedAt != null && r.ready(r.members.last)) r.addedAt = null;
@@ -360,14 +388,15 @@ class GroupCalls extends ChangeNotifier {
 
   Future<void> accept() async {
     final r = _room;
-    if (r == null || r.joining || r.joined) return;
+    if (r == null || r.joining || r.joined || _expired(r)) return;
     if (!r.host) _notice(0);
     r.joining = true;
     try {
       await (_core.audio.ensureMic ?? _core._ensureMic)();
+      if (_expired(r)) return;
       if (!_valid(r)) throw StateError('route');
       final mic = await _core.audio.create();
-      if (!_valid(r)) {
+      if (_expired(r) || !_valid(r)) {
         mic.stop();
         return;
       }
@@ -382,7 +411,7 @@ class GroupCalls extends ChangeNotifier {
           _broadcast(r, 0, packFrames(frames));
         }
       });
-      if (!_valid(r)) {
+      if (_expired(r) || !_valid(r)) {
         mic.stop();
         if (_room == r) leave();
         return;
@@ -439,7 +468,7 @@ class GroupCalls extends ChangeNotifier {
       return;
     }
     final r = _room;
-    if (r == null) {
+    if (r == null || r.id != id || r.group != group || r.online != online) {
       // Only a verified initiator can revoke a not-yet-seen invitation.
       final key = (group, from, id, online);
       final time = now();
@@ -449,6 +478,7 @@ class GroupCalls extends ChangeNotifier {
         if (_cancelled.length > 128) _cancelled.remove(_cancelled.keys.first);
         return;
       }
+      if (r != null) return;
       final budget = 40000 - max<int>(0, time - ts);
       if (action != 'invite' ||
           budget <= 0 ||
@@ -960,6 +990,7 @@ class GroupCalls extends ChangeNotifier {
     _old.add(r.id);
     if (_old.length > 128) _old.remove(_old.first);
     _clearProposal(r);
+    r.invitationTimer?.cancel();
     r.timer?.cancel();
     r.cameraTimer?.cancel();
     r.deadline?.cancel();

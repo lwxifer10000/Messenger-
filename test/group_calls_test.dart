@@ -13,11 +13,15 @@ import 'package:ripplo/data/app_database.dart';
 import 'core_msgs_test.dart' hide main;
 
 class GroupTestAudio implements CallAudio {
+  bool started = false;
   late void Function(List<Uint8List>) capture;
   final played = <int>[];
   @override
-  Future<void> start(void Function(List<Uint8List>) callback) async =>
-      capture = callback;
+  Future<void> start(void Function(List<Uint8List>) callback) async {
+    started = true;
+    capture = callback;
+  }
+
   void say(int value) => capture([
     Uint8List.fromList([value, 1, 2]),
   ]);
@@ -102,6 +106,82 @@ void main() {
     expect(y.incoming, false);
     y.signal(a.id, other);
     expect(y.incoming, true);
+    y.leave();
+  });
+  test('overlap and expiry', () async {
+    const size = 3;
+    nodes.clear();
+    final users = <User>[];
+    final voices = <GroupTestAudio>[];
+    for (final name in ['Ana', 'Dan', 'Ion', 'Mara'].take(size)) {
+      final mesh = FakeMesh();
+      final voice = GroupTestAudio();
+      voices.add(voice);
+      final core = Core(
+        mesh: mesh,
+        raw: MemoryRawStore(),
+        timing: timing,
+        notifier: (_) {},
+        audio: CoreAudio(
+          supported: () => true,
+          ensureMic: () async {},
+          create: () async => voice,
+        ),
+      );
+      await core.init();
+      await core.createProfile(name);
+      users.add(User(mesh, core, core.me.id, core.myInviteLink()));
+      addTearDown(core.close);
+    }
+    for (int i = 0; i < size; i++) {
+      for (final v in users.skip(i + 1)) {
+        final u = users[i];
+        await u.core.addContactFromLink(v.link);
+        await unlock(u, v);
+        connect(u.mesh, v.mesh);
+      }
+    }
+    final [a, b, c] = users.take(3).toList();
+    final ids = users.skip(1).map((u) => u.id).toList();
+    final team = await a.core.createGroup('Team', ids);
+    await waitFor(() => users.every((u) => u.core.chatOf(team.id) != null));
+    final rooms = users.map((u) => u.core.groupCalls).toList();
+    final [_, y, _] = rooms.take(3).toList();
+
+    await waitFor(
+      () => users.every(
+        (u) => users.every(
+          (v) => u == v || u.core.groupCalls.eligible(team.id, v.id),
+        ),
+      ),
+    );
+
+    final msg = {
+      'g': team.id,
+      'id': '0123456789abcdef',
+      'ts': DateTime.now().millisecondsSinceEpoch,
+      'members': [a.id, b.id, c.id],
+      'video': false,
+    };
+
+    y.signal(a.id, {...msg, 'a': 'invite'});
+    expect(y.incoming, true);
+    final second = {...msg, 'id': '0123456789abcdee'};
+    y.signal(a.id, {...second, 'a': 'leave'});
+    y.leave();
+    y.signal(a.id, {...second, 'a': 'invite'});
+    expect(y.incoming, false);
+    final late = {
+      ...msg,
+      'id': '0123456789abcded',
+      'a': 'invite',
+      'ts': DateTime.now().millisecondsSinceEpoch - 39500,
+    };
+    y.signal(a.id, late);
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    expect(y.incoming, false);
+    await y.accept();
+    expect(voices[1].started, false);
     y.leave();
   });
   late Directory dir;
