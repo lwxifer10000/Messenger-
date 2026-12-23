@@ -48,6 +48,10 @@ jobs:
           mkdir -p "$HOME/.gradle/init.d"
           cat >"$HOME/.gradle/init.d/messenger-central.gradle" <<'GROOVY'
           beforeSettings { settings ->
+              settings.dependencyResolutionManagement.repositories {
+                  google()
+                  maven { url = new URI('https://maven-central.storage-download.googleapis.com/maven2/') }
+              }
               settings.pluginManagement.repositories {
                   google()
                   maven { url = new URI('https://maven-central.storage-download.googleapis.com/maven2/') }
@@ -55,6 +59,8 @@ jobs:
               }
           }
           beforeProject { project ->
+              // Flutter's included Gradle build forbids project repositories.
+              if (project.gradle.parent != null) return
               [project.buildscript.repositories, project.repositories].each { repos ->
                   repos.google()
                   repos.maven { url = project.uri('https://maven-central.storage-download.googleapis.com/maven2/') }
