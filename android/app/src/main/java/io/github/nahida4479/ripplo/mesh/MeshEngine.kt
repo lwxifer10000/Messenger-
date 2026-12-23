@@ -717,6 +717,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     fun stageInbox(sealed: ByteArray): String? = inbox.storeLeased(sealed)?.receipt
     fun releaseInbox(receipt: String) = inbox.release(receipt)
+    fun retryReleasedInbox(receipt: String) = inbox.retryReleased(receipt)
     fun confirmInbox(receipt: String): Boolean = inbox.confirm(receipt)
 
     fun dropCall(callId: String?) {

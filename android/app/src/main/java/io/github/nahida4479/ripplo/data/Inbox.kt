@@ -35,6 +35,7 @@ internal class Inbox(private val file: File) {
     private val byteLimit = Int.MAX_VALUE.toLong() - MAX_ITEM - 65541L
     private val pending = HashMap<String, Long>()
     private val leased = HashSet<String>()
+    private val retried = HashSet<String>()
 
     private fun load(): Boolean = count >= 0 || readAll() != null
 
@@ -208,7 +209,10 @@ internal class Inbox(private val file: File) {
 
     @Synchronized
     fun drain(restart: Boolean = false): List<Item> {
-        if (restart) leased.clear()
+        if (restart) {
+            leased.clear()
+            retried.clear()
+        }
         if (count == 0) return emptyList()
         val rows = readAll() ?: return emptyList()
         val retained = rows.filter { it.receipt != null }
@@ -233,6 +237,32 @@ internal class Inbox(private val file: File) {
     @Synchronized
     fun release(receipt: String) = leased.remove(receipt)
 
+    // One extra attempt per attachment after Dart exhausted its own retries.
+    // Read only the original sealed row, never unrelated calls or legacy frames.
+    @Synchronized
+    fun retryReleased(receipt: String): Item? {
+        if (receipt in leased || receipt in retried || !load()) return null
+        val offset = pending[receipt] ?: return null
+        val item = try {
+            RandomAccessFile(file, "r").use { input ->
+                // pending points at '!' after the two-byte UTF length and '~'.
+                input.seek(offset - 3)
+                val from = input.readUTF()
+                if (from != RETAINED + receipt) return null
+                val size = input.readInt()
+                if (size !in Packet.HEADER..MAX_ITEM) return null
+                val bytes = ByteArray(size)
+                input.readFully(bytes)
+                Item(bytes, from)
+            }
+        } catch (_: IOException) {
+            return null // Leave the record for a normal drain.
+        }
+        leased.add(receipt)
+        retried.add(receipt)
+        return item
+    }
+
     @Synchronized
     fun confirm(receipt: String): Boolean {
         if (receipt !in leased || !load()) return false
@@ -248,6 +278,7 @@ internal class Inbox(private val file: File) {
         }
         leased.remove(receipt)
         pending.remove(receipt)
+        retried.remove(receipt)
         count--
         discarded++
         if (count == 0 && file.delete()) {

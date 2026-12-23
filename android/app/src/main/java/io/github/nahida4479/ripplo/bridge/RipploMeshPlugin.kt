@@ -268,6 +268,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        alertHandler.removeCallbacksAndMessages(inboxRetryTag)
         alertHandler.removeCallbacks(idleCheck)
         routeWatch.stop()
         proximity?.detach()
@@ -770,20 +771,23 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     // Only durable message records may cross to the existing Dart isolate.
     override fun onStored(item: Inbox.Item): Boolean {
         if (!keepsInbox()) return false
-        drainExec.execute {
-            fun retry() {
+        drainExec.execute { deliverStored(item) }
+        return true
+    }
+
+    private fun deliverStored(item: Inbox.Item) {
+        val key = keyOrNull()
+        if (key == null) {
+            engine.requeue(item)
+            return
+        }
+        val record = openedJson(item, key) ?: return
+        postMessage("opened", record, stored = true) {
+            drainExec.execute {
                 engine.requeue(item)
                 live?.deliverInbox()
             }
-            val key = keyOrNull()
-            if (key == null) {
-                engine.requeue(item)
-                return@execute
-            }
-            val record = openedJson(item, key) ?: return@execute
-            postMessage("opened", record, stored = true) { drainExec.execute { retry() } }
         }
-        return true
     }
 
     override fun onPacket(packet: ByteArray, from: String) {
@@ -1220,10 +1224,23 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         }
     }
 
+    private val inboxRetryTag = Any()
+
+    // No wake lock or alarm. While the existing consumer remains attached,
+    // offer one delayed recovery from a prolonged database/storage failure.
+    private fun scheduleReleased(receipt: String) {
+        alertHandler.postAtTime({
+            if (live === this) drainExec.execute {
+                if (!canDeliver() && !keepsInbox()) return@execute
+                engine.retryReleasedInbox(receipt)?.let { deliverStored(it) }
+            }
+        }, inboxRetryTag, android.os.SystemClock.uptimeMillis() + 300000L)
+    }
+
     private fun confirmInbox(call: Call) {
         val receipt = call.getString("receipt") ?: return call.reject("receipt")
         if (call.getBoolean("release", false)) {
-            engine.releaseInbox(receipt)
+            if (engine.releaseInbox(receipt)) scheduleReleased(receipt)
             return call.resolve()
         }
         if (engine.confirmInbox(receipt)) call.resolve() else call.reject("inbox")
