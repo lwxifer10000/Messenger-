@@ -1410,7 +1410,7 @@ class MobileFallback {
         }
         _receiverFailures = 0;
         _notified = true;
-        if (!_polling) fire(sync());
+        if (!_polling && !offline) fire(sync());
       },
       cancelOnError: true,
       onError: (Object error) {
@@ -1437,8 +1437,13 @@ class MobileFallback {
       .contacts()
       .timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
 
+  // Only pause after the native engine acknowledged the loss of validation.
+  // Android route events are independent of this maintenance timer.
+  bool get _offlineIdle =>
+      offline && _reportedOffline && _client?.running == true;
+
   void _scheduleMaintenance() {
-    if (!_allowed) {
+    if (!_allowed || _offlineIdle) {
       _timer?.cancel();
       return;
     }
@@ -1451,7 +1456,7 @@ class MobileFallback {
         _retryReply.isEmpty;
     // A captive or unvalidated default route cannot deliver an SMP upload.
     // Android's validated route callback immediately reschedules and syncs.
-    final interval = _background && offline
+    final interval = offline
         ? max(10000, _core.tm('smpBackground'))
         : _tor && _torPort == null
         ? 2000
@@ -1700,6 +1705,7 @@ class MobileFallback {
     if (!_allowed) {
       fire(_stop());
     } else if (_background &&
+        !_reportedOffline &&
         !offline &&
         _core.state.call == null &&
         clock - _lastRouteWake < 1000) {
@@ -1729,7 +1735,8 @@ class MobileFallback {
   }
 
   Future<void> sync() async {
-    if (!_allowed) return;
+    if (!_allowed || _offlineIdle) return;
+    if (!offline && _reportedOffline) _notified = true;
     if (_routeWake != null &&
         _background &&
         !_notified &&
@@ -1843,6 +1850,8 @@ class MobileFallback {
         _lastSync = 0;
         _core.state.touch();
       }
+      // Keep any pending activity until a validated route can read the inbox.
+      if (offline) return;
       if (_hosts == null) {
         try {
           _hosts = await engine.relayHosts().timeout(
@@ -2162,7 +2171,8 @@ class MobileFallback {
       } else if (morePages && current()) {
         _lastSync = 0;
       }
-      if (_allowed && (_epoch != epoch || catchUp || (_notified && !failed))) {
+      if (_allowed &&
+          (_epoch != epoch || catchUp || (!offline && _notified && !failed))) {
         fire(sync());
       }
     }
