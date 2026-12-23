@@ -228,6 +228,7 @@ void main() {
       'diagBackground',
       'diagAlertsOff',
       'diagUnavailable',
+      'mobileOffError',
     };
     // The title Moderator has the same spelling in both languages.
     expect(en['role_moderator'], 'Moderator');
