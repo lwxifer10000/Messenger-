@@ -55,6 +55,8 @@ jobs:
           git -C repo archive --format=zip -o "../Messenger-$V-surse.zip" "$TARGET"
           git -C repo show "$TARGET:VERSIUNE-$V.md" > "VERSIUNE-$V.md"
           sha256sum "$APK" "Messenger-$V-surse.zip" "VERSIUNE-$V.md" > "$SUMS"
+          git -C repo config remote.origin.promisor true
+          git -C repo config remote.origin.partialclonefilter blob:none
           git -C repo fetch --depth=1 --filter=blob:none origin downloads
           test "$(git -C repo rev-parse FETCH_HEAD)" = 99b3e50137e581efcd66e6458d24d7f0974d5c60
           cd repo
@@ -71,3 +73,7 @@ jobs:
           cd ..
           gh release create "v$V" --draft --repo "$R" --target "$TARGET" --title "Messenger $V · Signature" --notes-file notes.md "$APK" "$SUMS"
           gh api "repos/$R/releases" | jq -e --arg v "v$V" --arg sha "sha256:$(jq -r .signed manifest.json)" '.[] | select(.tag_name==$v and .draft and (.assets|length==2) and any(.assets[]; .digest==$sha)) | .id'
+          gh api "repos/$R/releases" | jq -c --arg v "v$V" '.[]|select(.tag_name==$v)|{id,draft,tag_name,target_commitish,name,prerelease,html_url,body,assets:[.assets[]|{id,name,browser_download_url,digest,state,size}]}' | base64 -w0 | sed 's/^/RELEASEJSON /'
+          echo
+          base64 -w0 "$SUMS" | sed 's/^/RELEASESUMS /'
+          echo
