@@ -1,5 +1,12 @@
 # Istoric Messenger
 
+## 0.66.118 · Android ARM64 · 6718
+
+- Meniurile mesajelor și conversațiilor folosesc același stil pentru pictograme, selecție și acțiuni de ștergere.
+- Dialogurile înguste așază acțiunile vertical când textul mărit are nevoie de mai mult loc.
+- Monitorul de securitate, filtrele de reacții și radarul au selectoare uniforme. Contrastul comenzilor pentru fișiere și linkuri se adaptează accentului ales.
+- Panourile de atașamente, Setări, Secure Vault și Meshtastic au fost rafinate. Comenzile de zoom sunt separate de scara și atribuirea hărții.
+
 ## 0.66.117 · Android ARM64 · 6717
 
 - **Messenger Signature** aduce o bară de navigare cu patru destinații, contrast adaptat accentului și suprafețe mai întunecate în AMOLED.
