@@ -36,6 +36,9 @@ class MobileFallback {
   final _briarWindows = <String, BriarWindow>{};
   void clearPrivateRoutes([String? id]) {
     _nextScan = 0;
+    _nostrDue = 0;
+    _reserveKeys = null;
+    _nostrRevision++;
     _briarScan.invalidate(id);
     for (final key in id == null ? _briarWindows.keys.toList() : [id]) {
       final window = _briarWindows.remove(key);
@@ -250,6 +253,96 @@ class MobileFallback {
     return key;
   }
 
+  // Device-local consent. The slot includes both identities and the peer IK.
+  // Never persist the private key or the native handle in Messenger storage.
+  static const _reservePrefix = 'nostr-reserve-v1';
+  int _nostrRevision = 0, _nostrDue = 0;
+  bool _restoringNostr = false;
+  // Pending slots only. Once restored, no periodic identity scans are needed.
+  Set<String>? _reserveKeys;
+  final _openingReserves = <String>{};
+  bool pendingReserve(String id) =>
+      _core.contactOf(id)?.ik != null &&
+      _reserveKeys?.contains('$_reservePrefix/${_contactSlot(id)}') == true;
+
+  Future<void> _resumeNostr() async {
+    if (_restoringNostr ||
+        _tor ||
+        offline ||
+        !_allowed ||
+        _reserveKeys?.isEmpty == true ||
+        _retryClock.elapsedMilliseconds < _nostrDue) {
+      return;
+    }
+    final revision = _nostrRevision, epoch = _epoch;
+    bool current() =>
+        _allowed &&
+        !offline &&
+        !_tor &&
+        revision == _nostrRevision &&
+        epoch == _epoch;
+    _restoringNostr = true;
+    _nostrDue = _retryClock.elapsedMilliseconds + 60000;
+    try {
+      final keys =
+          _reserveKeys ??
+          (await _core.db.keysByPrefix('kv', _reservePrefix)).toSet();
+      if (!current()) return;
+      _reserveKeys = keys;
+      if (keys.isEmpty) return;
+      for (final entry in _private.entries) {
+        if (entry.value.link.routes.contains(PrivateRoute.nostr) &&
+            _core.contactOf(entry.key)?.ik != null) {
+          keys.remove('$_reservePrefix/${_contactSlot(entry.key)}');
+        }
+      }
+      if (keys.isEmpty) return;
+      for (final id in _core.state.contacts.keys.toList()) {
+        if (!current()) return;
+        bool eligible() =>
+            current() &&
+            _eligiblePrivate(id) &&
+            _private[id]?.link.routes.contains(PrivateRoute.nostr) != true;
+        if (!eligible()) continue;
+        final slot = _contactSlot(id), key = '$_reservePrefix/$slot';
+        if (!keys.contains(key) || _openingReserves.contains(key)) continue;
+        NativeNostr? pending;
+        try {
+          final row = await _core.db.get('kv', key) as Map;
+          if (!eligible() || _contactSlot(id) != slot) continue;
+          pending = await NativeNostr.open(
+            slot,
+            row['own'] as String,
+            row['relay'] as String,
+            row['peer'] as String,
+            row['auth'] as bool,
+          );
+          if (!eligible() || _contactSlot(id) != slot) continue;
+          setPrivateRoutes(id, pending);
+          pending = null;
+          keys.remove(key);
+          if (keys.isEmpty) break;
+        } catch (e) {
+          if (current()) _core.state.touch();
+          diagLog('Nostr restore: ${e.runtimeType}');
+        } finally {
+          pending?.close();
+        }
+      }
+    } finally {
+      _restoringNostr = false;
+    }
+  }
+
+  Future<void> _forgetReserve(String id) async {
+    if (_core.contactOf(id)?.ik == null) return;
+    final key = '$_reservePrefix/${_contactSlot(id)}';
+    _nostrRevision++;
+    await _core.db.del('kv', key);
+    _reserveKeys?.remove(key);
+    _core.state.touch();
+  }
+
   Future<void> connectNostr(
     String id,
     String own,
@@ -260,19 +353,43 @@ class MobileFallback {
   ) async {
     final slot = _verifiedSlot(id);
     final epoch = _epoch;
-    final link = await NativeNostr.open(slot, own, relay, peer, auth);
+    final key = '$_reservePrefix/$slot';
+    if (!_openingReserves.add(key)) throw StateError('busy');
+    final revision = ++_nostrRevision;
     try {
-      if (!visible() || epoch != _epoch || _verifiedSlot(id) != slot) {
-        throw StateError('changed');
+      final link = await NativeNostr.open(slot, own, relay, peer, auth);
+      bool valid() =>
+          visible() &&
+          revision == _nostrRevision &&
+          epoch == _epoch &&
+          _verifiedSlot(id) == slot;
+      var stored = false;
+      try {
+        if (!valid()) throw StateError('changed');
+        _validateRoute(id, link);
+        final save = _core.db.put('kv', key, {
+          'own': own,
+          'relay': relay,
+          'peer': peer,
+          'auth': auth,
+        });
+        await save;
+        stored = true;
+        if (!valid()) throw StateError('changed');
+        setPrivateRoutes(id, link);
+        _reserveKeys?.remove(key);
+      } catch (_) {
+        link.close();
+        if (stored) await _core.db.del('kv', key);
+        rethrow;
       }
-      setPrivateRoutes(id, link);
-    } catch (_) {
-      link.close();
-      rethrow;
+    } finally {
+      _openingReserves.remove(key);
     }
   }
 
-  void disconnectRoute(String id, PrivateRoute route) {
+  Future<void> disconnectRoute(String id, PrivateRoute route) async {
+    if (route == PrivateRoute.nostr) await _forgetReserve(id);
     final link = _private[id]?.link;
     if (link is! NativeRouteSet) return;
     link.remove(route);
@@ -285,19 +402,21 @@ class MobileFallback {
     }
   }
 
-  void setPrivateRoutes(String id, PrivateRoutes? link) {
-    if (link != null) {
-      if (link is NativeRouteSet ||
-          (link is NativeNostr && !enabledMessengerRoutes(link.routes)) ||
-          !_eligiblePrivate(id, tor: link is NativeNostr && link.viaTor)) {
-        throw StateError('unavailable');
-      }
-      if (_private.entries.any(
-        (e) => e.key != id && e.value.link.sameMailbox(link),
-      )) {
-        throw const FormatException('duplicate');
-      }
+  void _validateRoute(String id, PrivateRoutes link) {
+    if (link is NativeRouteSet ||
+        (link is NativeNostr && !enabledMessengerRoutes(link.routes)) ||
+        !_eligiblePrivate(id, tor: link is NativeNostr && link.viaTor)) {
+      throw StateError('unavailable');
     }
+    if (_private.entries.any(
+      (e) => e.key != id && e.value.link.sameMailbox(link),
+    )) {
+      throw const FormatException('duplicate');
+    }
+  }
+
+  void setPrivateRoutes(String id, PrivateRoutes? link) {
+    if (link != null) _validateRoute(id, link);
     // A LAN/TLS connection and the signed BSP chat have separate lifetimes.
     final active = _private[id]?.link;
     if (active is NativeRouteSet &&
@@ -359,6 +478,7 @@ class MobileFallback {
     _core.state.touch();
     if (!use) {
       clearPrivateRoutes(id);
+      await _forgetReserve(id);
       for (final entry in _invites.entries.toList()) {
         if (entry.value['peer'] == id) await _discardInvite(entry.key);
       }
@@ -932,6 +1052,9 @@ class MobileFallback {
     // state even if the native engine is unavailable on this launch.
     if (!supported && !restored) return;
     if (restored) {
+      for (final key in await _core.db.keysByPrefix('kv', _reservePrefix)) {
+        await _core.db.del('kv', key);
+      }
       await _restoreReceipts(true);
       await _core.db.del('kv', _setting);
       for (final k in await _core.db.keysByPrefix('kv', _setting)) {
@@ -1130,6 +1253,7 @@ class MobileFallback {
     _core.state.touch();
   }
 
+  int _quietPolls = 0;
   void _scheduleMaintenance() {
     if (!_allowed) {
       _timer?.cancel();
@@ -1138,7 +1262,6 @@ class MobileFallback {
     // A native activity notification still wakes sync immediately. Idle
     // maintenance need not wake up twice just to skip the inbox check.
     final idle =
-        _receiver != null &&
         _receipts.isEmpty &&
         _core.state.outbox.isEmpty &&
         _invites.isEmpty &&
@@ -1146,9 +1269,11 @@ class MobileFallback {
     final interval = _tor && _torPort == null
         ? 2000
         : _background
-        ? _core.tm('smpBackground') * (idle ? 2 : 1)
+        ? _core.tm('smpBackground') * (idle && _receiver != null ? 2 : 1)
         : _receiver == null
-        ? _core.tm('smpPoll')
+        ? idle && _quietPolls >= 8
+              ? max(_core.tm('smpPoll'), 1000)
+              : _core.tm('smpPoll')
         : idle
         ? 2000
         : 1000;
@@ -1184,6 +1309,10 @@ class MobileFallback {
     _core.state.touch();
     await _core.db.del('kv', _setting);
     await _stop();
+    _reserveKeys = null;
+    for (final key in await _core.db.keysByPrefix('kv', _reservePrefix)) {
+      await _core.db.del('kv', key);
+    }
   }
 
   Future<void> _stop() =>
@@ -1244,6 +1373,7 @@ class MobileFallback {
   Future<void> _forget(String id) async {
     _onion?.forget(id);
     clearPrivateRoutes(id);
+    await _forgetReserve(id);
     if (_core.contactOf(id)?.ik != null) {
       final slot = _contactSlot(id);
       if (Platform.isAndroid) await BriarWindow.forget(slot);
@@ -1288,6 +1418,7 @@ class MobileFallback {
   // The Android default may change directly from Wi-Fi to cellular without
   // an intermediate offline callback. A stored contact is not a live socket.
   void _network() {
+    _nostrDue = _quietPolls = 0;
     if (!enabled || _closed) return;
     for (final window in _briarWindows.values) {
       window.networkChanged();
@@ -1340,9 +1471,14 @@ class MobileFallback {
   }
 
   Future<void> sync() async {
-    _readPrivate();
-    fire(_syncBriar());
     if (!_allowed) return;
+    _readPrivate();
+    if (briarTor || _briarWindows.isNotEmpty) fire(_syncBriar());
+    if (!_tor &&
+        _reserveKeys?.isEmpty != true &&
+        _retryClock.elapsedMilliseconds >= _nostrDue) {
+      fire(_resumeNostr());
+    }
     if (_polling || _retryClock.elapsedMilliseconds < _retryAt) return;
     _polling = true;
     final epoch = _epoch;
@@ -1447,6 +1583,8 @@ class MobileFallback {
       final changed =
           (_receiver == null && await _drainActivity(engine)) || _notified;
       _notified = false;
+      // Back off only the fallback timer. Native wakeups stay immediate.
+      _quietPolls = changed || _receiver != null ? 0 : min(8, _quietPolls + 1);
       if (!current() || offline) return;
       final time = now();
       if (time < _lastSync || time < _lastReview || time < _lastInbox) {

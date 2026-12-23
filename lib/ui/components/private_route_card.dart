@@ -97,6 +97,7 @@ class _NostrBackupCardState extends State<_NostrBackupCard> {
   Widget build(BuildContext context) {
     final mobile = widget.mobile;
     final selected = mobile.privateRoutes(widget.id);
+    final pending = mobile.pendingReserve(widget.id);
     final issues = mobile.privateIssues(widget.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -121,8 +122,8 @@ class _NostrBackupCardState extends State<_NostrBackupCard> {
         if (expanded) ...[
           RHint(
             ro
-                ? 'Doar text individual când SimpleX nu preia mesajul. Recepția verifică periodic releul. Releul poate vedea IP-ul și metadatele. Schimbă cheia publică de mai jos printr-un canal verificat. Folosește un releu WSS autorizat de ambele persoane. Configurația se pierde la repornire, cheia rămâne pe telefon.'
-                : 'Direct text only when SimpleX cannot take the message. Incoming messages require periodic relay checks. The relay can see your IP and metadata. Exchange the public key below over a verified channel. Use a WSS relay authorized by both parties. Restarting clears the configuration and keeps the key on this phone.',
+                ? 'Doar text individual când SimpleX nu preia mesajul. Recepția verifică periodic releul. Releul poate vedea IP-ul și metadatele. Schimbă cheia publică de mai jos printr-un canal verificat. Folosește un releu WSS autorizat de ambele persoane. Configurația se păstrează criptat pe telefon și ruta se reia automat la repornire.'
+                : 'Direct text only when SimpleX cannot take the message. Incoming messages require periodic relay checks. The relay can see your IP and metadata. Exchange the public key below over a verified channel. Use a WSS relay authorized by both parties. Settings stay encrypted on this phone. The route resumes automatically after restart.',
           ),
           if (own != null) ...[
             RHint(own!),
@@ -141,7 +142,9 @@ class _NostrBackupCardState extends State<_NostrBackupCard> {
             ),
           ] else if (!busy)
             RBtn(sm: true, text: ro ? 'Reîncearcă' : 'Retry', onTap: generate),
-          if (selected?.contains('nostr') != true && own != null) ...[
+          if (!pending &&
+              selected?.contains('nostr') != true &&
+              own != null) ...[
             RField(
               controller: relay,
               enabled: !busy,
@@ -192,15 +195,16 @@ class _NostrBackupCardState extends State<_NostrBackupCard> {
                     ),
             ),
           ],
-          if (selected?.contains('nostr') == true) ...[
+          if (pending || selected?.contains('nostr') == true) ...[
             RHint(ro ? 'Rută configurată · Nostr' : 'Configured route · Nostr'),
-            if (issues.contains('nostr'))
+            if (pending || issues.contains('nostr'))
               RHint(ro ? 'Recepție indisponibilă' : 'Receive check failed'),
             RBtn(
               sm: true,
               text: ro ? 'Deconectează Nostr' : 'Disconnect Nostr',
-              onTap: () =>
-                  mobile.disconnectRoute(widget.id, PrivateRoute.nostr),
+              onTap: () => run(
+                (_) => mobile.disconnectRoute(widget.id, PrivateRoute.nostr),
+              ),
             ),
           ],
           if (failed)

@@ -40,10 +40,12 @@ class _Storage extends MemoryRawStore {
 
 class _Route extends DualMailbox {
   bool silent = false;
+  int polls = 0;
   bool drainError = false;
   int drainErrors = 0;
   @override
   Future<bool> changed() async {
+    polls++;
     if (drainError) {
       drainErrors++;
       throw const SxException('sxRequestFailed');
@@ -148,6 +150,18 @@ void main() {
       await waitFor(() => u.core.mobile.available(peer.id));
     }
   }
+
+  test('quiet polling backs off but a network change wakes it', () async {
+    await setup();
+    y.silent = true;
+    final start = y.polls;
+    await waitFor(() => y.polls >= start + 9);
+    final quiet = y.polls;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(y.polls - quiet, lessThan(3));
+    path(b, 'mobile', 2);
+    await waitFor(() => y.polls >= quiet + 4, 2000);
+  });
 
   for (final broken in [false, true]) {
     test(
