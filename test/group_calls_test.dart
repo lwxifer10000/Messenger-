@@ -223,6 +223,28 @@ void main() {
             expect(x.recording, false);
             rooms.last.agree();
           }
+          await waitFor(() => x.manualRecordingRequest != null);
+          final old = x.manualRecordingRequest!;
+          await pause(100);
+          expect(rooms.every((r) => !r.recording), isTrue);
+          expect(dir.listSync(), isEmpty);
+          expect(y.manualRecordingRequest, isNull);
+          await y.startRecording(old);
+          expect(y.recording, isFalse);
+          y.stopRecording();
+          await waitFor(() => rooms.every((r) => !r.requested));
+          await x.startRecording(old);
+          expect(dir.listSync(), isEmpty);
+          x.requestRecording(1);
+          await waitFor(() => rooms.skip(1).every((r) => r.requested));
+          for (final peer in rooms.skip(1)) {
+            peer.agree();
+          }
+          await waitFor(() => x.manualRecordingRequest != null);
+          await x.startRecording(old);
+          expect(dir.listSync(), isEmpty);
+          final token = x.manualRecordingRequest!;
+          await Future.wait([x.startRecording(token), x.startRecording(token)]);
           await waitFor(() => rooms.every((r) => r.recording));
           voices[1].say(8);
           await waitFor(() => voices[0].played.contains(8));

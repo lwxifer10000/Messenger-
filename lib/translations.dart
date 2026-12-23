@@ -123,6 +123,8 @@ const Map<String, String> _en = {
   'gcDisconnected':
       'Group call stopped. A participant or connection is unavailable.',
   'gcCameraError': 'Camera unavailable',
+  'gcStartManual': 'Start recording',
+  'gcReady': 'Everyone has agreed. Recording is off.',
   'gcApproved': 'Waiting for everyone’s consent',
   'gcPending': 'Recording request',
   'gcNotice':
@@ -137,7 +139,7 @@ const Map<String, String> _en = {
   'gcLeave': 'Leave call',
   'gcRecord': 'Record',
   'gcExplain':
-      'Save audio and shared video encrypted on this device. Choose retention in days. Recording starts after everyone agrees.',
+      'Save audio and shared video encrypted on this device. Choose retention in days. Once everyone agrees, you can start recording manually.',
   'gcDays': '{n} d',
   'gcAsk': 'I agree · Ask everyone',
   'gcLibrary': 'Private recordings',
@@ -1530,6 +1532,8 @@ const Map<String, String> _ro = {
   'gcCameraError': 'Camera nu este disponibilă',
   'gcApproved': 'Se așteaptă acordul tuturor',
   'gcPending': 'Cerere de înregistrare',
+  'gcStartManual': 'Pornește înregistrarea',
+  'gcReady': 'Toți au acceptat. Înregistrarea este oprită.',
   'gcNotice':
       '{name} dorește să înregistreze sunetul și imaginile transmise pe dispozitivul său pentru {n} zile. Este necesar acordul tuturor. Retragerea acordului oprește înregistrarea.',
   'gcAgree': 'Accept înregistrarea',
@@ -1542,7 +1546,7 @@ const Map<String, String> _ro = {
   'gcLeave': 'Părăsește apelul',
   'gcRecord': 'Înregistrează',
   'gcExplain':
-      'Salvează sunetul și imaginile transmise, criptate pe acest dispozitiv. Alege perioada în zile. Înregistrarea începe după acordul tuturor.',
+      'Salvează sunetul și imaginile transmise, criptate pe acest dispozitiv. Alege perioada în zile. După acordul tuturor, poți porni manual înregistrarea.',
   'gcDays': '{n} z',
   'gcAsk': 'Sunt de acord · Cere acordul tuturor',
   'gcLibrary': 'Înregistrări private',

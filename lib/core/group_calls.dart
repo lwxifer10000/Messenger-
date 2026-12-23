@@ -527,10 +527,8 @@ class GroupCalls extends ChangeNotifier {
       r.announced = true;
       notifyListeners();
     } else if (action == 'yes' && r.host && r.request == token) {
-      r.votes.add(from);
-      if (r.peers.every(r.votes.contains) && !r.starting && r.writer == null) {
-        fire(_record(r, token));
-      }
+      // Receiving consent must never start capture.
+      if (r.votes.add(from)) notifyListeners();
     }
   }
 
@@ -572,13 +570,38 @@ class GroupCalls extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _record(_Room r, String token) async {
+  bool _readyToRecord(_Room r, String token) =>
+      r.host &&
+      r.live &&
+      r.complete &&
+      r.request == token &&
+      r.deadline?.isActive == true &&
+      r.candidate == null &&
+      r.peers.isNotEmpty &&
+      r.peers.length == r.members.length - 1 &&
+      r.members.every(r.votes.contains) &&
+      r.writer == null &&
+      !r.announced &&
+      archive != null &&
+      _valid(r);
+
+  // Bind the button to this exact request, including its retention and roster.
+  String? get manualRecordingRequest {
+    final r = _room, token = r?.request;
+    if (r == null || token == null || r.starting || !_readyToRecord(r, token)) {
+      return null;
+    }
+    return token;
+  }
+
+  Future<void> startRecording(String token) async {
+    final r = _room;
+    if (r == null || manualRecordingRequest != token) return;
     r.starting = true;
+    notifyListeners();
     try {
       final w = await archive!.begin(r.group, r.keep);
-      if (!_valid(r) ||
-          r.request != token ||
-          !r.peers.every(r.votes.contains)) {
+      if (!_readyToRecord(r, token)) {
         await w.finish();
         return;
       }
@@ -588,12 +611,13 @@ class GroupCalls extends ChangeNotifier {
       r.deadline?.cancel();
       notifyListeners();
     } catch (e) {
-      if (_room == r) {
+      if (_room == r && r.request == token) {
         stopRecording();
         _report('gcArchiveError');
       }
     } finally {
       r.starting = false;
+      if (_room == r) notifyListeners();
     }
   }
 

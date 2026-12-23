@@ -325,12 +325,24 @@ class _GroupOverlayState extends State<GroupOverlay> {
                     RSheetText(t(calls.video ? 'gcVideo' : 'gcVoice')),
                     if (calls.requested && !calls.recording) ...[
                       Text(
-                        t(calls.approved ? 'gcApproved' : 'gcPending'),
+                        t(
+                          calls.manualRecordingRequest != null
+                              ? 'gcReady'
+                              : calls.approved
+                              ? 'gcApproved'
+                              : 'gcPending',
+                        ),
                         style: rs(context, RipploText.listName, c.danger),
                       ),
                       RSheetText(
                         t('gcNotice', {'name': host, 'n': calls.retention}),
                       ),
+                      if (calls.manualRecordingRequest
+                          case final String request)
+                        RBtn(
+                          text: t('gcStartManual'),
+                          onTap: () => calls.startRecording(request),
+                        ),
                       if (!calls.approved)
                         RBtn(text: t('gcAgree'), onTap: calls.agree),
                       RBtn(

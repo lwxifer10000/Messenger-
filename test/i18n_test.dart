@@ -147,6 +147,8 @@ void main() {
       'gcExplain',
       'gcDays',
       'gcAsk',
+      'gcReady',
+      'gcStartManual',
       'gcLibrary',
       'gcUnlock',
       'gcPlay',
