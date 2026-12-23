@@ -665,6 +665,14 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     private val nextDrain = Runnable { drainExec.execute { deliverInbox() } }
+    @Synchronized
+    private fun continueDrain() {
+        val delay = engine.inboxDrainDelay() ?: return
+        if (delay < 1500L) alertHandler.removeCallbacks(nextDrain)
+        if (!alertHandler.hasCallbacks(nextDrain)) alertHandler.postDelayed(nextDrain, delay)
+    }
+
+    @Synchronized
     private fun lateDrain() {
         if (!alertHandler.hasCallbacks(nextDrain)) alertHandler.postDelayed(nextDrain, 1500)
     }
@@ -679,7 +687,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private fun deliverInbox() {
         if (!canDeliver()) return
         val items = engine.drainInbox()
-        if (engine.needsInboxDrain()) lateDrain()
+        continueDrain()
         if (items.isEmpty()) return
         val key = keyOrNull()
         for (item in items) {
@@ -1244,11 +1252,11 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         val receipt = call.getString("receipt") ?: return call.reject("receipt")
         if (call.getBoolean("release", false)) {
             if (engine.releaseInbox(receipt)) scheduleReleased(receipt)
-            if (engine.needsInboxDrain()) lateDrain()
+            continueDrain()
             return call.resolve()
         }
         if (!engine.confirmInbox(receipt)) return call.reject("inbox")
-        if (engine.needsInboxDrain()) lateDrain()
+        continueDrain()
         call.resolve()
     }
 
