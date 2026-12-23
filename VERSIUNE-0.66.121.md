@@ -1,6 +1,8 @@
-# Messenger 0.66.121 · Pregătire locală
+# Messenger 0.66.121 · Test
 
-Android ARM64 · cod 6721 · versiune de test nepublicată
+[Versiunea GitHub](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.121) · [APK semnat](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.121/Messenger-v0.66.121-arm64-v8a.apk) · [SHA-256](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.121/SHA256SUMS-0.66.121.txt)
+
+Android 12 sau mai nou · ARM64 · cod 6721 · cheie de test.
 
 ## Modificări
 
@@ -20,4 +22,10 @@ Rămân de măsurat pe telefoane Android și GrapheneOS livrarea cu ecranul bloc
 - Analiza Flutter fără probleme. Toate cele 1.420 de teste Flutter și cele 78 de teste suplimentare au trecut. Verificarea preliminară Android a trecut 19 teste.
 - Cele trei probe de revenire, paginare și cerere blocată au eșuat inițial pe 0.66.120. Pe 0.66.121 au trecut toate trei și proba rețelei nevalidate.
 - În simulare, cele 51 de serii de câte 20 de mesaje s-au încheiat cu salvare, confirmare și citire, fără duplicate observate. Alte 84 de cicluri de întrerupere s-au încheiat cu cozile goale.
-- Compilare Flutter AOT release verificată prin generarea app.so pentru ARM64. Fără asamblare completă Gradle, semnare sau publicare în această etapă.
+- Compilare Flutter AOT release verificată prin generarea app.so pentru ARM64.
+
+## Actualizare
+
+În Messenger, deschide **Setări → Avansate → Actualizări și informații → Verifică acum**. Păstrează aplicația instalată și confirmă actualizarea în Android.
+
+Pentru trecerea de la 0.66.115 sau mai vechi, consultă și [avertismentul despre Decoy PIN din 0.66.116](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.116) înainte de actualizare.

@@ -1,6 +1,6 @@
 # Istoric Messenger
 
-## 0.66.121 · Android ARM64 · 6721 · nepublicată
+## 0.66.121 · Android ARM64 · 6721
 
 - Recuperarea mai rapidă a paginilor restante în fundal, cu limită de lucru între verificările periodice.
 - Reluarea sincronizării după o cerere blocată a listei de contacte SimpleX.
