@@ -1,5 +1,11 @@
 # Istoric Messenger
 
+## 0.66.121 · Android ARM64 · 6721 · nepublicată
+
+- Recuperarea mai rapidă a paginilor restante în fundal, cu limită de lucru între verificările periodice.
+- Reluarea sincronizării după o cerere blocată a listei de contacte SimpleX.
+- Mai puține reconectări la revenirea în aplicație și verificări mai rare pe rețele nevalidate. Expedițiile în pauză nu mai declanșează interogări individuale de stare.
+
 ## 0.66.120 · Android ARM64 · 6720
 
 - Dacă toate abonamentele SimpleX ale contactului sunt suspendate, telefonul poate solicita prin legătura locală autorizată mesajul lipsă, inclusiv cu internet activ.
