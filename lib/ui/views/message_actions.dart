@@ -361,21 +361,21 @@ extension _MessageActions on ChatViewState {
 
     Widget filter(String? symbol, int count) {
       final selected = symbol == _reactionFilter;
-      final ink = selected ? c.actionText : c.text2;
+      final ink = selected ? c.onAction : c.text2;
       return Pressable(
         key: ValueKey('filter-${symbol ?? 'all'}'),
         selected: selected,
         radius: 24,
         onTap: () => _editActions(() => _reactionFilter = symbol),
-        builder: (_, pressed) => Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 13),
-          decoration: BoxDecoration(
-            color: selected || pressed
-                ? Color.alphaBlend(c.accent.withValues(alpha: .15), c.surface)
-                : c.surface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: selected ? ink : c.divider),
+        builder: (context, pressed) => AnimatedContainer(
+          duration: motion(context, kMotion),
+          curve: kMotionCurve,
+          constraints: const BoxConstraints(minHeight: kBtnMin),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: c.choice(
+            selected: selected,
+            pressed: pressed,
+            radius: kRadiusPill,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -633,16 +633,7 @@ extension _MessageActions on ChatViewState {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: checked
-                  ? Lucide(LucideIcons.selected, color: c.actionText, size: 22)
-                  : Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: c.text2),
-                      ),
-                    ),
+              child: RSelectionMark(checked: checked),
             ),
             Expanded(child: IgnorePointer(child: row)),
           ],
@@ -740,27 +731,7 @@ extension _MessageActions on ChatViewState {
       String label,
       VoidCallback run, {
       bool danger = false,
-    }) => Pressable(
-      label: t(label),
-      onTap: run,
-      builder: (ctx, pressed) => Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        color: pressed ? c.surface2 : null,
-        child: Row(
-          children: [
-            Lucide(icon, size: 22, color: danger ? c.danger : c.text),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(
-                t(label),
-                style: rs(context, RipploText.body, danger ? c.danger : c.text),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    }) => RMenuAction(icon: icon, label: t(label), onTap: run, danger: danger);
     BoxDecoration panel(double radius) =>
         c.panel(radius: radius, floating: true);
     return Stack(

@@ -115,7 +115,7 @@ class _LinkChip extends StatelessWidget {
         vertical: kChipPadY,
       ),
       decoration: BoxDecoration(
-        color: c.surface2,
+        color: active ? c.ok.withValues(alpha: .105) : c.surface2,
         borderRadius: BorderRadius.circular(kRadiusPill),
       ),
       child: Row(

@@ -186,7 +186,12 @@ class _PreviewState extends State<VaultPreview> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                RBtn(text: _l('Back', 'Înapoi'), sm: true, onTap: widget.back),
+                RBtn(
+                  text: _l('Back', 'Înapoi'),
+                  kind: RBtnKind.ghost,
+                  sm: true,
+                  onTap: widget.back,
+                ),
               ],
             ),
             if (content != null && {'docx', 'xlsx', 'epub'}.contains(ext))

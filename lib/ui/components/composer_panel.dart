@@ -211,8 +211,8 @@ class _ComposerPanelState extends State<ComposerPanel>
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
-    final bg = c.light ? c.surface2 : const Color(0xff414758);
-    final fg = c.light ? c.text : const Color(0xffe2e7fb);
+    final bg = c.surface2;
+    final fg = c.actionText;
     final textSize = MediaQuery.textScalerOf(context).scale(14);
     final compact = widget.height < 185;
     final sz = compact ? 42.0 : 56.0;
@@ -239,9 +239,9 @@ class _ComposerPanelState extends State<ComposerPanel>
                     width: sz,
                     height: sz,
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: pressed ? c.accentSoft : bg,
-                      borderRadius: BorderRadius.circular(sz * .32),
+                    decoration: c.control(
+                      pressed ? c.accentSoft : bg,
+                      radius: kRadiusButton,
                     ),
                     child: ComposerGlyph(icon, fg, size: compact ? 22 : 24),
                   ),
@@ -278,12 +278,14 @@ class _ComposerPanelState extends State<ComposerPanel>
         label: t(item.label),
         onTap: item.run,
         radius: 12,
-        builder: (_, down) => Container(
+        builder: (context, down) => AnimatedContainer(
+          duration: motion(context, kMotion),
+          curve: kMotionCurve,
           width: strip.clamp(105, 166).toDouble(),
           padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: down ? bg : c.surface2,
-            borderRadius: BorderRadius.circular(12),
+          decoration: c.control(
+            down ? Color.lerp(bg, c.text, .10)! : bg,
+            radius: kRadiusButton,
           ),
           child: ExcludeSemantics(
             child: FittedBox(
@@ -291,7 +293,7 @@ class _ComposerPanelState extends State<ComposerPanel>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Lucide(item.icon, color: c.text, size: 26),
+                  Lucide(item.icon, color: fg, size: 24),
                   const SizedBox(height: 7),
                   SizedBox(
                     width: 126,

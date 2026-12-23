@@ -811,7 +811,12 @@ class _SettingsViewState extends State<SettingsView> {
                     toast(t('err_bad_avatar'));
                   }
                 },
-                builder: (_, _) => CharacterAvatar(i, size: 56, gallery: true),
+                builder: (context, pressed) => AnimatedScale(
+                  duration: motion(context, kMotion),
+                  curve: kMotionCurve,
+                  scale: pressed ? kPressScale : 1,
+                  child: CharacterAvatar(i, size: 56, gallery: true),
+                ),
               ),
           ],
         ),
@@ -1101,7 +1106,7 @@ class _SettingsViewState extends State<SettingsView> {
                   ? null
                   : issue[0].toUpperCase() + issue.substring(1),
             ),
-            if (on) _Chip(t('loraConnected'), kind: RChipKind.ok),
+            if (on) RChip(t('loraConnected'), kind: RChipKind.ok),
           ],
         ),
         _loraAutoRow(l, _autoRadio),
@@ -1701,7 +1706,7 @@ class _SettingsViewState extends State<SettingsView> {
           RRow(
             children: [
               Expanded(child: _lbl('${x['name']}')),
-              _Chip(
+              RChip(
                 js.truthy(x['running'])
                     ? 'running'
                     : js.truthy(x['unsupported'])
@@ -1718,7 +1723,7 @@ class _SettingsViewState extends State<SettingsView> {
         RRow(
           children: [
             Expanded(child: _lbl('ble coded')),
-            _Chip(
+            RChip(
               caps ? 'supported' : 'unsupported',
               kind: caps ? RChipKind.ok : RChipKind.bad,
             ),
@@ -1998,10 +2003,7 @@ class _SettingsViewState extends State<SettingsView> {
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 10),
             child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: c.accent.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(15),
-              ),
+              decoration: c.control(c.accentSoft, radius: kRadiusButton),
               child: RIconBtn(
                 icon: LucideIcons.qrCode,
                 label: t('myCode'),
@@ -2028,11 +2030,11 @@ class _SettingsViewState extends State<SettingsView> {
       builder: (_, pressed) => AnimatedContainer(
         duration: motion(context, const Duration(milliseconds: 130)),
         color: c.accent.withValues(alpha: pressed ? .1 : 0),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: kRowPadX),
         child: Row(
           children: [
             RIconFrame(panel.icon),
-            const SizedBox(width: 13),
+            const SizedBox(width: kRowGap),
             Expanded(
               child: Container(
                 constraints: const BoxConstraints(minHeight: 62),
@@ -2361,38 +2363,6 @@ class _SettingsViewState extends State<SettingsView> {
 String _radioLink(String? link) =>
     link == 'usb' ? 'USB' : t(link == 'tcp' ? 'loraWifi' : 'loraBluetooth');
 
-class _Chip extends StatelessWidget {
-  const _Chip(this.text, {this.kind = RChipKind.plain});
-
-  final String text;
-  final RChipKind kind;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.rc;
-    final fg = switch (kind) {
-      RChipKind.plain => c.text2,
-      RChipKind.ok => c.ok,
-      RChipKind.bad => c.danger,
-      RChipKind.warn => c.warn,
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: kChipPadX,
-        vertical: kChipPadY,
-      ),
-      decoration: BoxDecoration(
-        color: c.surface2,
-        borderRadius: BorderRadius.circular(kRadiusPill),
-      ),
-      child: Transform.translate(
-        offset: const Offset(0, -1.5),
-        child: Text(text, style: rs(context, RipploText.chip, fg)),
-      ),
-    );
-  }
-}
-
 class _Select extends StatelessWidget {
   const _Select({
     required this.value,
@@ -2418,11 +2388,7 @@ class _Select extends StatelessWidget {
       child: Container(
         constraints: const BoxConstraints(minHeight: kFieldMin),
         padding: const EdgeInsets.symmetric(horizontal: kFieldPadX),
-        decoration: BoxDecoration(
-          color: c.surface,
-          border: c.outline,
-          borderRadius: BorderRadius.circular(kRadiusField),
-        ),
+        decoration: c.field(),
         child: Row(
           children: [
             Expanded(
@@ -2432,7 +2398,10 @@ class _Select extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            CustomPaint(size: const Size(9, 5), painter: _Chevron(c.text)),
+            RotatedBox(
+              quarterTurns: 1,
+              child: Lucide(LucideIcons.chevronRight, size: 20, color: c.text2),
+            ),
           ],
         ),
       ),
@@ -2502,29 +2471,6 @@ class _LoraRadiosState extends State<_LoraRadios> {
       ],
     ],
   );
-}
-
-class _Chevron extends CustomPainter {
-  _Chevron(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) => canvas.drawPath(
-    Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width / 2, size.height)
-      ..lineTo(size.width, 0),
-    Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round,
-  );
-
-  @override
-  bool shouldRepaint(_Chevron old) => old.color != color;
 }
 
 Future<String?> _pickHex(BuildContext context, String current) {

@@ -110,11 +110,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
           leading: RIconFrame(_categories.first.$2),
         ),
         Container(
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: c.outline,
-          ),
+          decoration: c.panel(),
           padding: const EdgeInsets.all(4),
           child: Row(
             children: [
@@ -129,18 +125,18 @@ class _EmojiSheetState extends State<EmojiSheet> {
                       onTap: () => setState(() => index = i),
                       child: AnimatedContainer(
                         duration: motion(context, kMotion),
-                        height: 44,
+                        height: kBtnMin,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: i == index
                               ? c.action
                               : c.action.withValues(alpha: 0),
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(kRadiusButton),
                         ),
                         child: Lucide(
                           _categories[i].$2,
-                          size: 23,
-                          strokeWidth: 1.8,
+                          size: 22,
+                          strokeWidth: kIconStroke,
                           color: i == index ? c.onAction : c.text2,
                         ),
                       ),

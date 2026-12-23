@@ -300,7 +300,7 @@ class _AttachmentSheetState extends State<AttachmentSheet>
                     LucideIcons.picture,
                     t('attach'),
                     widget.pickMedia,
-                    c.accent,
+                    c.actionText,
                   ),
                 if (widget.pickVideo != null && widget.radioWarning == null)
                   (
@@ -329,7 +329,7 @@ class _AttachmentSheetState extends State<AttachmentSheet>
                     widget.pickTiny!,
                     const Color(0xffdf8f32),
                   ),
-                (LucideIcons.foldedMap, t('pastePoint'), _paste, c.accent),
+                (LucideIcons.foldedMap, t('pastePoint'), _paste, c.actionText),
               ];
               final n = actions.length;
               final minWidth = MediaQuery.textScalerOf(context).scale(12) > 15
@@ -348,7 +348,7 @@ class _AttachmentSheetState extends State<AttachmentSheet>
                       width: box.maxWidth / cols,
                       child: Pressable(
                         label: label,
-                        radius: 14,
+                        radius: kRadiusButton,
                         onTap: tap,
                         builder: (context, down) => Padding(
                           padding: const EdgeInsets.symmetric(
@@ -359,14 +359,12 @@ class _AttachmentSheetState extends State<AttachmentSheet>
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Container(
-                                width: 46,
-                                height: 46,
+                                width: 44,
+                                height: 44,
                                 alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: tint.withValues(
-                                    alpha: down ? 0.28 : 0.14,
-                                  ),
+                                decoration: c.control(
+                                  tint.withValues(alpha: down ? .20 : .10),
+                                  radius: kRadiusButton,
                                 ),
                                 child: Lucide(icon, size: 22, color: tint),
                               ),

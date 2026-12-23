@@ -156,7 +156,7 @@ class _CallOverlayState extends State<CallOverlay> {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: const Color(0xB0000000),
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(kRadiusButton),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -581,7 +581,9 @@ class _CallOverlayState extends State<CallOverlay> {
                                               ),
                                               builder: (_, _) => ClipRRect(
                                                 borderRadius:
-                                                    BorderRadius.circular(16),
+                                                    BorderRadius.circular(
+                                                      kRadiusButton,
+                                                    ),
                                                 child: ColoredBox(
                                                   color: rc.surface2,
                                                   child: feed(!self, true),
@@ -983,11 +985,11 @@ class _VideoStatusState extends State<_VideoStatus> {
         excludeSemantics: true,
         child: Container(
           key: const ValueKey('callVideoStatus'),
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: kBtnMin),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
             color: const Color(0xDB17191E),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(kRadiusButton),
           ),
           child: FittedBox(
             fit: BoxFit.scaleDown,

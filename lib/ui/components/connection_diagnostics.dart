@@ -149,7 +149,7 @@ class _ConnectionDiagnosticsState extends State<ConnectionDiagnostics> {
                 padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: .11),
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(kRadiusPill),
                 ),
                 child: Text(
                   value,

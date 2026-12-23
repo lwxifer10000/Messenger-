@@ -423,14 +423,13 @@ class _FindFriendViewState extends State<FindFriendView>
       button: true,
       child: GestureDetector(
         onTap: () => setState(() => _choose(chat)),
-        child: Container(
+        child: AnimatedContainer(
+          duration: motion(context, kMotion),
+          curve: kMotionCurve,
+          constraints: const BoxConstraints(minHeight: kBtnMin),
           margin: const EdgeInsets.only(right: 8),
           padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
-          decoration: BoxDecoration(
-            color: on ? c.action : c.surface,
-            borderRadius: BorderRadius.circular(26),
-            border: c.outline,
-          ),
+          decoration: c.choice(selected: on, radius: kRadiusPill),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -520,16 +519,18 @@ class _FindFriendViewState extends State<FindFriendView>
                 button: true,
                 child: GestureDetector(
                   onTap: () => setState(_chooseBluetooth),
-                  child: Container(
+                  child: AnimatedContainer(
+                    duration: motion(context, kMotion),
+                    curve: kMotionCurve,
+                    constraints: const BoxConstraints(minHeight: kBtnMin),
                     margin: const EdgeInsets.only(right: 8),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 12,
                     ),
-                    decoration: BoxDecoration(
-                      color: _bluetooth ? c.action : c.surface,
-                      border: c.outline,
-                      borderRadius: BorderRadius.circular(26),
+                    decoration: c.choice(
+                      selected: _bluetooth,
+                      radius: kRadiusPill,
                     ),
                     child: Row(
                       children: [
@@ -583,10 +584,7 @@ class _FindFriendViewState extends State<FindFriendView>
         else ...[
           if (origin != null || _waiting)
             Container(
-              decoration: BoxDecoration(
-                color: c.action.withValues(alpha: .11),
-                borderRadius: BorderRadius.circular(16),
-              ),
+              decoration: c.panel(featured: true),
               padding: const EdgeInsets.only(left: 12, right: 4),
               child: Row(
                 children: [

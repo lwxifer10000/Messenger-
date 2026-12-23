@@ -226,6 +226,29 @@ class RipploColors extends ThemeExtension<RipploColors> {
     ),
   );
 
+  BoxDecoration field({bool focused = false}) => BoxDecoration(
+    color: surface,
+    border: Border.all(
+      color: focused ? actionText : text.withValues(alpha: .085),
+      width: kBorderWidth,
+    ),
+    borderRadius: BorderRadius.circular(kRadiusField),
+  );
+
+  BoxDecoration choice({
+    required bool selected,
+    bool pressed = false,
+    double radius = kRadiusButton,
+  }) {
+    final fill = selected ? action : surface;
+    final ink = selected ? onAction : text;
+    return BoxDecoration(
+      color: pressed ? Color.lerp(fill, ink, .10) : fill,
+      borderRadius: BorderRadius.circular(radius),
+      border: hairline(selected ? onAction.withValues(alpha: .14) : null),
+    );
+  }
+
   Color get glowStart => glow.withValues(alpha: glow.a * .55);
   Color get glowEnd => glow.withValues(alpha: 0);
 

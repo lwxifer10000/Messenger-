@@ -370,10 +370,7 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
         alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: c.surface2,
-          borderRadius: BorderRadius.circular(12),
-        ),
+        decoration: c.control(c.surface2, radius: kRadiusField),
         child: Text(
           _groups.join(' '),
           textAlign: TextAlign.center,

@@ -542,11 +542,7 @@ class _BluetoothRadarState extends State<BluetoothRadar>
         : t('btDefault');
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-      decoration: BoxDecoration(
-        color: c.action.withValues(alpha: .09),
-        borderRadius: BorderRadius.circular(18),
-        border: c.outline,
-      ),
+      decoration: c.panel(featured: true),
       child: Column(
         children: [
           Text(

@@ -343,11 +343,7 @@ class _LinkCardState extends State<_LinkCard> {
       width: 268,
       margin: const EdgeInsets.only(top: 7, bottom: 3),
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(13),
-        border: c.outline,
-        color: c.surface,
-      ),
+      decoration: c.panel(radius: kRadiusField),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -479,19 +475,20 @@ class _LinkCardState extends State<_LinkCard> {
               label: t('linkLoad'),
               onTap: _load,
               builder: (_, down) => Container(
+                constraints: const BoxConstraints(minHeight: kBtnMin),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 9,
+                  horizontal: 12,
+                  vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: c.border)),
+                  border: Border(top: BorderSide(color: c.divider, width: .5)),
                   color: down ? c.surface2 : c.surface,
                 ),
                 child: Row(
                   children: [
                     Lucide(
                       !loading ? LucideIcons.picture : LucideIcons.refreshCw,
-                      color: c.accent,
+                      color: c.actionText,
                       size: 15,
                     ),
                     const SizedBox(width: 6),
@@ -499,7 +496,7 @@ class _LinkCardState extends State<_LinkCard> {
                       child: Text(
                         t(!loading ? 'linkLoad' : 'linkLoading'),
                         style: TextStyle(
-                          color: c.accent,
+                          color: c.actionText,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),

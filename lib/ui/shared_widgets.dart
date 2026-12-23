@@ -111,7 +111,7 @@ class _PressableState extends State<Pressable> {
                     widget.radius + kFocusOutline * 2,
                   ),
                   border: Border.all(
-                    color: context.rc.accent,
+                    color: context.rc.actionText,
                     width: kFocusOutline,
                   ),
                 ),
@@ -464,6 +464,82 @@ class RIconBtn extends StatelessWidget {
         ),
         child: inner,
       ),
+    );
+  }
+}
+
+/// Shared row for both chat and message context menus.
+class RMenuAction extends StatelessWidget {
+  const RMenuAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.danger = false,
+  });
+  final LucideData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool danger;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final ink = danger ? c.danger : c.text;
+    return Pressable(
+      label: label,
+      radius: 12,
+      onTap: onTap,
+      builder: (context, pressed) => AnimatedContainer(
+        duration: motion(context, const Duration(milliseconds: 110)),
+        curve: kMotionCurve,
+        constraints: const BoxConstraints(minHeight: kBtnMin),
+        margin: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: ink.withValues(alpha: pressed ? .105 : 0),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Lucide(icon, size: 21, color: danger ? ink : c.text2),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(label, style: rs(context, RipploText.body, ink)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class RSelectionMark extends StatelessWidget {
+  const RSelectionMark({super.key, required this.checked});
+  final bool checked;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    return AnimatedContainer(
+      duration: motion(context, kMotion),
+      curve: kMotionCurve,
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: checked ? c.action : c.action.withValues(alpha: 0),
+        border: Border.all(
+          width: 1.5,
+          color: checked ? c.actionText : c.text2.withValues(alpha: .65),
+        ),
+      ),
+      child: checked
+          ? Lucide(
+              LucideIcons.check,
+              size: 15,
+              strokeWidth: 2.5,
+              color: c.onAction,
+            )
+          : null,
     );
   }
 }
@@ -1005,7 +1081,7 @@ class RSeg<T> extends StatelessWidget {
                 selected: v == value,
                 label: label,
                 onTap: () => onChanged(v),
-                builder: (context, _) {
+                builder: (context, pressed) {
                   final on = v == value;
                   final fg = on ? (tonal ? c.text : c.onAction) : c.text2;
                   final glyph = icons[v];
@@ -1024,8 +1100,12 @@ class RSeg<T> extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: on
-                          ? (tonal ? c.surface : c.action)
-                          : const Color(0x00000000),
+                          ? Color.lerp(
+                              tonal ? c.surface : c.action,
+                              fg,
+                              pressed ? .10 : 0,
+                            )
+                          : c.text.withValues(alpha: pressed ? .08 : 0),
                       borderRadius: BorderRadius.circular(kRadiusPill),
                     ),
                     child: Row(
@@ -1291,14 +1371,7 @@ class _RFieldState extends State<RField> {
       constraints: const BoxConstraints(minHeight: kFieldMin),
       padding: const EdgeInsets.symmetric(horizontal: kFieldPadX),
       alignment: Alignment.centerLeft,
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border.all(
-          color: _focused ? c.actionText : c.text.withValues(alpha: .085),
-          width: kBorderWidth,
-        ),
-        borderRadius: BorderRadius.circular(kRadiusField),
-      ),
+      decoration: c.field(focused: _focused),
       child: Material(
         type: MaterialType.transparency,
         child: TextField(
@@ -1563,7 +1636,7 @@ class RTabBar extends StatelessWidget {
       label: it.label,
       selected: on,
       onTap: () => onSelect(it.path),
-      builder: (context, _) => Stack(
+      builder: (context, pressed) => Stack(
         clipBehavior: Clip.none,
         children: [
           AnimatedContainer(
@@ -1574,7 +1647,9 @@ class RTabBar extends StatelessWidget {
               vertical: kTabPadY,
             ),
             decoration: BoxDecoration(
-              color: on ? c.action : c.action.withValues(alpha: 0),
+              color: on
+                  ? (pressed ? Color.lerp(c.action, c.onAction, .10) : c.action)
+                  : c.action.withValues(alpha: pressed ? .12 : 0),
               borderRadius: BorderRadius.circular(kRadiusPill),
             ),
             child: duration == Duration.zero
@@ -1811,8 +1886,26 @@ class RSheetActions extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: gapped([for (final w in children) Expanded(child: w)], kBtnGap),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      // Keep related actions on one line only while each has room for a label.
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final minimum =
+          (96 * math.max(1.0, scale) + 24) * children.length +
+          kBtnGap * (children.length - 1);
+      if (children.length > 1 && bounds.maxWidth < minimum) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: gapped(children, 4, vertical: true),
+        );
+      }
+      return Row(
+        children: gapped([
+          for (final w in children) Expanded(child: w),
+        ], kBtnGap),
+      );
+    },
   );
 }
 

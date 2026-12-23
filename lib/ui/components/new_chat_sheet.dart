@@ -100,7 +100,6 @@ class _NewChatSheetState extends State<NewChatSheet> {
         for (final id in _state.contacts.keys)
           if (_state.contact(id) case final c? when c.request == null) c,
       ]..sort((a, b) => a.name.compareTo(b.name));
-      final c = context.rc;
       return RSheet(
         onDismiss: _close,
         label: group ? t('newGroup') : t('newChat'),
@@ -183,29 +182,7 @@ class _NewChatSheetState extends State<NewChatSheet> {
                         ),
                         Expanded(child: RListName(k.name)),
                         if (group)
-                          AnimatedContainer(
-                            duration: motion(context, kMotion),
-                            width: 22,
-                            height: 22,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                width: 1.6,
-                                color: _picked.contains(k.id)
-                                    ? c.action
-                                    : c.text2.withValues(alpha: .62),
-                              ),
-                              color: _picked.contains(k.id) ? c.action : null,
-                            ),
-                            child: _picked.contains(k.id)
-                                ? Lucide(
-                                    LucideIcons.check,
-                                    size: 15,
-                                    strokeWidth: 2.5,
-                                    color: c.onAction,
-                                  )
-                                : null,
-                          ),
+                          RSelectionMark(checked: _picked.contains(k.id)),
                       ],
                     ),
                   ),

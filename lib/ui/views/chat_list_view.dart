@@ -175,7 +175,7 @@ class _ChatsViewState extends State<ChatsView> {
       barrierDismissible: true,
       barrierLabel: t('close'),
       barrierColor: const Color(0x38000000),
-      transitionDuration: const Duration(milliseconds: 130),
+      transitionDuration: motion(context, const Duration(milliseconds: 130)),
       pageBuilder: (ctx, _, _) {
         final colors = ctx.rc;
         return SafeArea(
@@ -183,7 +183,7 @@ class _ChatsViewState extends State<ChatsView> {
             builder: (ctx, box) {
               final scale = MediaQuery.textScalerOf(ctx).scale(16) / 16;
               final expected =
-                  options.length * 48.0 * scale.clamp(1.0, 2.0) + 12;
+                  options.length * kBtnMin * scale.clamp(1.0, 2.0) + 12;
               final top = (position.dy + 24).clamp(
                 0.0,
                 math.max(0.0, box.maxHeight - expected - 10),
@@ -191,10 +191,10 @@ class _ChatsViewState extends State<ChatsView> {
               return Stack(
                 children: [
                   Positioned(
-                    left: 14,
+                    left: kPagePadX,
                     top: top.toDouble(),
                     width: math.min(
-                      box.maxWidth - 28,
+                      box.maxWidth - 2 * kPagePadX,
                       222 * scale.clamp(1.0, 1.5),
                     ),
                     child: Container(
@@ -209,43 +209,11 @@ class _ChatsViewState extends State<ChatsView> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             for (final (icon, label, key) in options)
-                              Pressable(
+                              RMenuAction(
+                                icon: icon,
                                 label: t(label),
+                                danger: key == 'delete',
                                 onTap: () => Navigator.pop(ctx, key),
-                                builder: (_, pressed) => Container(
-                                  color: pressed ? colors.surface2 : null,
-                                  constraints: const BoxConstraints(
-                                    minHeight: 48,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 8,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Lucide(
-                                        icon,
-                                        size: 22,
-                                        color: key == 'delete'
-                                            ? colors.danger
-                                            : colors.text,
-                                      ),
-                                      const SizedBox(width: 16),
-                                      Expanded(
-                                        child: Text(
-                                          t(label),
-                                          style: rs(
-                                            ctx,
-                                            RipploText.body,
-                                            key == 'delete'
-                                                ? colors.danger
-                                                : colors.text,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
                               ),
                           ],
                         ),

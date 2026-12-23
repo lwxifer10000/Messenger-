@@ -547,10 +547,10 @@ class _RadioChatState extends State<RadioChat> {
       child: Container(
         constraints: const BoxConstraints(maxWidth: 290),
         margin: const EdgeInsets.only(top: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: own ? c.accent : c.surface2,
-          borderRadius: BorderRadius.circular(16),
+          color: own ? c.action : c.surface2,
+          borderRadius: BorderRadius.circular(20),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -559,15 +559,15 @@ class _RadioChatState extends State<RadioChat> {
               row.unread.isEmpty
                   ? '$name · $time'
                   : '$name · $time · ${t('raUnread')}',
-              style: rs(context, RipploText.sub, own ? c.onAccent : c.text2),
+              style: rs(context, RipploText.sub, own ? c.onAction : c.text2),
             ),
             const SizedBox(height: 3),
             if (point != null) ...[
               DefaultTextStyle(
-                style: rs(context, RipploText.body, own ? c.onAccent : c.text),
+                style: rs(context, RipploText.body, own ? c.onAction : c.text),
                 child: LocationBubble(
                   point,
-                  own ? c.onAccent : c.text,
+                  own ? c.onAction : c.text,
                   radar: () => radar(data, row),
                 ),
               ),
@@ -577,18 +577,18 @@ class _RadioChatState extends State<RadioChat> {
                   style: rs(
                     context,
                     RipploText.sub,
-                    own ? c.onAccent : c.text2,
+                    own ? c.onAction : c.text2,
                   ),
                 ),
             ] else
               Text(
                 row.text,
-                style: rs(context, RipploText.body, own ? c.onAccent : c.text),
+                style: rs(context, RipploText.body, own ? c.onAction : c.text),
               ),
             if (row.retries > 0)
               Text(
                 t('radioRetries', {'n': row.retries}),
-                style: rs(context, RipploText.sub, own ? c.onAccent : c.text2),
+                style: rs(context, RipploText.sub, own ? c.onAction : c.text2),
               ),
             if (row.canRetry(data.self) &&
                 widget.mesh is RadioTools &&
@@ -604,7 +604,7 @@ class _RadioChatState extends State<RadioChat> {
             if (status.isNotEmpty)
               Text(
                 status,
-                style: rs(context, RipploText.sub, own ? c.onAccent : c.text2),
+                style: rs(context, RipploText.sub, own ? c.onAction : c.text2),
               ),
           ],
         ),
@@ -769,7 +769,7 @@ class _RadioChatState extends State<RadioChat> {
                     ? null
                     : RHint(
                         t(picking ? 'cancel' : 'radioPeer'),
-                        color: context.rc.accent,
+                        color: context.rc.actionText,
                       ),
                 opens: !review && !picking,
                 trailing: picking
@@ -942,7 +942,7 @@ class _RadioChatState extends State<RadioChat> {
             if (notice.isNotEmpty)
               Text(
                 notice,
-                style: rs(context, RipploText.sub, context.rc.accent),
+                style: rs(context, RipploText.sub, context.rc.actionText),
               ),
             if (error.isNotEmpty)
               Text(

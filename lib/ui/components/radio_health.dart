@@ -124,12 +124,12 @@ class _RadioHealthState extends State<RadioHealthView> {
               ),
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
+                  horizontal: kChipPadX,
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
                   color: context.rc.surface2,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(kRadiusPill),
                 ),
                 child: Text(value, style: rs(context, RipploText.rowLabel)),
               ),

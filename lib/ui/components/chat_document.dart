@@ -419,7 +419,7 @@ class DirectFileBar extends StatelessWidget {
             Row(
               children: [
                 if (f.photo)
-                  Lucide(LucideIcons.picture, color: c.accent, size: 23)
+                  Lucide(LucideIcons.picture, color: c.actionText, size: 23)
                 else if (f.video)
                   Semantics(
                     button: playable,
@@ -470,7 +470,7 @@ class DirectFileBar extends StatelessWidget {
                     ),
                   )
                 else
-                  Lucide(fileIcon, color: c.accent, size: 21),
+                  Lucide(fileIcon, color: c.actionText, size: 21),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
@@ -513,16 +513,18 @@ class DirectFileBar extends StatelessWidget {
                     label: t(f.incoming ? 'documentSave' : 'send'),
                     onTap: () => start(),
                     builder: (_, down) => Container(
-                      width: 44,
-                      height: 44,
+                      width: kBtnMin,
+                      height: kBtnMin,
                       decoration: BoxDecoration(
-                        color: c.accent.withValues(alpha: down ? .7 : 1),
+                        color: down
+                            ? Color.lerp(c.action, c.onAction, .10)
+                            : c.action,
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
                       child: Lucide(
                         f.incoming ? LucideIcons.download : LucideIcons.send,
-                        color: c.bg,
+                        color: c.onAction,
                         size: 20,
                       ),
                     ),

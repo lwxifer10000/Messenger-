@@ -293,7 +293,7 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
                     style: rs(context, RipploText.sub, c.accent),
                   ),
                 if (e.msg.id == selected)
-                  Lucide(LucideIcons.check, color: c.accent, size: 18),
+                  Lucide(LucideIcons.check, color: c.actionText, size: 18),
               ],
             ),
           if (target != null) ...[

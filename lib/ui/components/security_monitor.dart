@@ -112,13 +112,7 @@ class _ProfilesState extends State<SecurityProfiles> {
                         vertical: 11,
                         horizontal: 10,
                       ),
-                      decoration: BoxDecoration(
-                        color: choice == p ? c.accentSoft : c.surface2,
-                        borderRadius: BorderRadius.circular(kRadiusButton),
-                        border: Border.all(
-                          color: choice == p ? c.actionText : c.divider,
-                        ),
-                      ),
+                      decoration: c.choice(selected: choice == p),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -128,7 +122,7 @@ class _ProfilesState extends State<SecurityProfiles> {
                               child: Lucide(
                                 LucideIcons.check,
                                 size: 15,
-                                color: c.actionText,
+                                color: choice == p ? c.onAction : c.actionText,
                               ),
                             ),
                           Flexible(
@@ -137,7 +131,7 @@ class _ProfilesState extends State<SecurityProfiles> {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: choice == p ? c.actionText : c.text,
+                                color: choice == p ? c.onAction : c.text,
                               ),
                             ),
                           ),

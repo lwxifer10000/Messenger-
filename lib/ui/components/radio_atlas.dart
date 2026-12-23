@@ -312,27 +312,20 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
     if (missingMap) return RSheetText(t('atlasError'));
     final c = context.rc;
     return SizedBox(
-      height: math.min(330.0, MediaQuery.sizeOf(context).height * .38),
+      height: (MediaQuery.sizeOf(context).height * .38)
+          .clamp(144.0, 330.0)
+          .toDouble(),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(kRadiusCard),
         child: LayoutBuilder(
           builder: (_, box) {
             final center = box.biggest.center(Offset.zero);
-            Widget zoom(String name, double delta) => Semantics(
-              button: true,
+            Widget zoom(String name, double delta) => RIconBtn(
               label: t(delta > 0 ? 'atlasZoomIn' : 'atlasZoomOut'),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(
-                  () => camera = camera.move(Offset.zero, Offset.zero, delta),
-                ),
-                child: SizedBox.square(
-                  dimension: 44,
-                  child: Center(
-                    child: Text(name, style: rs(context, RipploText.h1)),
-                  ),
-                ),
+              onTap: () => setState(
+                () => camera = camera.move(Offset.zero, Offset.zero, delta),
               ),
+              child: Text(name, style: rs(context, RipploText.titleLarge)),
             );
             return Stack(
               fit: StackFit.expand,
@@ -388,10 +381,7 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
                   right: 8,
                   top: 8,
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: c.bg.withValues(alpha: .92),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
+                    decoration: c.panel(floating: true),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -408,24 +398,30 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
                   ),
                 ),
                 Positioned(
-                  right: 6,
-                  bottom: 6,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: c.bg.withValues(alpha: .8),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      child: Text(
-                        'Natural Earth · © GeoNames',
-                        style: rs(
-                          context,
-                          RipploText.sub,
-                        ).copyWith(fontSize: 10),
+                  left: 8,
+                  right: kIconBtn + 16,
+                  top: 8,
+                  child: IgnorePointer(
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: c.bg.withValues(alpha: .8),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            'Natural Earth · © GeoNames',
+                            style: rs(
+                              context,
+                              RipploText.sub,
+                            ).copyWith(fontSize: 10),
+                          ),
+                        ),
                       ),
                     ),
                   ),
