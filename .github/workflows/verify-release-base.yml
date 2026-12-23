@@ -1,0 +1,18 @@
+name: Check Messenger 0.66.121 update base
+on:
+  push:
+    branches: ['distribution/attach-0.66.121']
+    paths: ['.github/workflows/verify-release-base.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Confirm last public APK and tag before attaching update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/lwxifer10000/Messenger-/releases/latest | jq -e '.tag_name=="v0.66.120" and any(.assets[]; .name=="Messenger-v0.66.120-arm64-v8a.apk" and .digest=="sha256:11c92536abd917bbef070466d76fc940344475ddddf25a222b60bef6c3df3a6e")'
