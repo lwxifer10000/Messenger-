@@ -15,6 +15,9 @@ class _Routes extends Fake implements MobileFallback {
   String? privateRoutes(String id) => null;
   @override
   String privateIssues(String id) => '';
+  final pendingIds = <String>{};
+  @override
+  bool pendingReserve(String id) => pendingIds.contains(id);
   final restored = <String>[];
   final keys = <String>[];
   @override
@@ -50,6 +53,24 @@ void main() {
       await show('b');
       expect(routes.keys, ['a']);
       expect(find.textContaining('a' * 64), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'A pending Nostr route shows the disconnect control and receive warning',
+    (tester) async {
+      final routes = _Routes(false, false)..pendingIds.add('a');
+      await pumpScreen(
+        tester,
+        SingleChildScrollView(child: PrivateRouteCard(routes, 'a')),
+        theme: Brightness.light,
+      );
+      await tester.tap(find.textContaining('Nostr'));
+      await tester.pumpAndSettle();
+      expect(find.text('Disconnect Nostr'), findsOneWidget);
+      expect(find.text('Receive check failed'), findsOneWidget);
+      expect(find.text('Enable route'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
