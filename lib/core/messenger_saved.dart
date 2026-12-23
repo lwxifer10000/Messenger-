@@ -41,9 +41,17 @@ extension _SavedDelivery on _Base {
 
   Future<void> _resolveSaved(String peer, Object? key) async {
     if (key is! String) return;
-    final wait = _delivery.saved[(peer, key)];
-    if (wait != null && !wait.isCompleted) wait.complete(true);
+    final session = _delivery;
+    final wait = session.saved[(peer, key)];
+    // A successful waiter also advances fanout. Keep it pending on disk
+    // failure so a replay can commit the receipt before the queue changes.
+    await _storeSaved(peer, key);
+    if (!session.closed && wait != null && !wait.isCompleted) {
+      wait.complete(true);
+    }
+  }
 
+  Future<void> _storeSaved(String peer, String key) async {
     // A genuine receipt may arrive after the transport timeout or after
     // restart. Do not lose it just because the per-attempt timer expired.
     if (_delivery.closed || !key.startsWith('m/')) return;

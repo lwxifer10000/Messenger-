@@ -97,6 +97,41 @@ void main() {
     addTearDown(sender.core.close);
   });
 
+  test('audit125 active send waits for durable receipt', () async {
+    await core.addContactFromLink(sender.link);
+    core.contactOf(sender.id)!['savedV1'] = true;
+    final sent = Completer<void>();
+    mesh.sendHook = (pkt, send) async {
+      final p = decodePacket(pkt);
+      if (p.type != PacketType.data) return send(pkt);
+      mesh.emit('packet', {
+        'packet': encodePacket(type: PacketType.ack, dest: p.id, hops: 1),
+        'from': 'self',
+      });
+      if (!sent.isCompleted) sent.complete();
+      return 1;
+    };
+    final m = await core.sendText(sender.id, 'active');
+    await sent.future.timeout(const Duration(seconds: 3));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(m.status, 'sending');
+    store.full = true;
+    final rec = fixture.record(sender, {
+      't': 'savedV1',
+      'key': 'm/${m.id}',
+    }, false);
+    await expectLater(core.handleOpened(rec), throwsStateError);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    store.full = false;
+    expect(m.status, isNot('delivered'));
+    expect(core.state.outbox.containsKey(m.id), true);
+    await Future<void>.delayed(const Duration(milliseconds: 1650));
+    await core.queue;
+    expect(m.status, 'delivered');
+    expect((await core.db.get('messages', m.id) as Map)['status'], 'delivered');
+    expect(core.state.outbox.containsKey(m.id), false);
+  });
+
   for (final read in [false, true]) {
     for (final leased in [false, true]) {
       test('audit125 receipt read=$read leased=$leased', () async {
