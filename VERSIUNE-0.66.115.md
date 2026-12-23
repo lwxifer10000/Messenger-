@@ -12,3 +12,14 @@ Din **0.66.114** deschide **Setări → Sistem → Actualizări și informații 
 - Am îmbunătățit recuperarea confirmărilor XFTP și verificările locale la exportul atașamentelor.
 
 **Versiune de test.** Nu folosi această versiune pentru conversații sensibile. Validarea pe două telefoane, inclusiv în Doze și pe GrapheneOS, rămâne deschisă. Consumul bateriei nu a fost măsurat pe dispozitive fizice.
+
+## Verificări
+
+- [Compilare ARM64 și teste JVM](https://github.com/lwxifer10000/Messenger-/actions/runs/51204966371) și [regresii Flutter](https://github.com/lwxifer10000/Messenger-/actions/runs/51204966251) pentru 775d2f3.
+- Identificatorul org.meshchat.messenger și certificatul APK corespund versiunii 0.66.114. Nu sunt permisiuni noi. Instalarea pe telefon rămâne de verificat.
+
+## SHA-256 al APK-ului
+
+```text
+b9b44848546acc02e32cef8c8032ef27ecb1c496fe7344352b329ee3be89eb2a  Messenger-v0.66.115-arm64-v8a.apk
+```
