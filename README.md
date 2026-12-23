@@ -10,7 +10,7 @@ Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstr
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.115 Android ARM64](https://raw.githubusercontent.com/lwxifer10000/Messenger-/downloads/0.66.115/Messenger-v0.66.115-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.115.md)
+[APK public 0.66.115 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.115/Messenger-v0.66.115-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.115.md)
 
 ## Ce se schimbă în 0.66.115
 
