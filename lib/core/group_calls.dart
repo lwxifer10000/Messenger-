@@ -12,6 +12,8 @@ class _Room {
   final links = <String, _GroupLink>{};
   final configs = <String, RtcOptions?>{};
   int? addedAt;
+  final invitedAt = now();
+  int invitationBudget = 40000;
   bool ready(String p) =>
       received.containsKey(p) && (!online || links[p]?.open == true);
   bool get complete => peers.every(ready);
@@ -57,6 +59,7 @@ class GroupCalls extends ChangeNotifier {
   GroupCalls._(this._core);
   final _Base _core;
   final _old = <String>{};
+  final _cancelled = <(String, String, String, bool), int>{};
   final _camera = GroupCamera();
   _Room? _room;
   String get initiator => _room!.members.first;
@@ -185,7 +188,7 @@ class GroupCalls extends ChangeNotifier {
         'a': action,
         'g': r.group,
         'id': r.id,
-        'ts': now(),
+        'ts': action == 'invite' ? r.invitedAt + (r.addedAt ?? 0) : now(),
         'members': [...r.members],
         'video': r.video,
         ...data,
@@ -234,6 +237,13 @@ class GroupCalls extends ChangeNotifier {
     fire(_send(r, peer, 'join', {'key': b64(key), if (retry) 'retry': true}));
   }
 
+  void _notice(int remaining) {
+    final bridge = _core.mesh;
+    if (bridge is MeshBridge && Platform.isAndroid) {
+      fire(bridge.groupNotice(remaining));
+    }
+  }
+
   void _open(_Room r) {
     problem = null;
     for (final peer in r.peers) {
@@ -241,6 +251,11 @@ class GroupCalls extends ChangeNotifier {
       r.identities[peer] = _core.contactOf(peer)?.ik;
     }
     _room = r;
+    if (!r.host &&
+        _core.chatOf(r.group)?.vaultHidden != true &&
+        !const {'off', 'mentions'}.contains(_core.chatOf(r.group)?['alerts'])) {
+      _notice(r.invitationBudget);
+    }
     r.timer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (!identical(_room, r)) return;
       if (r.addedAt != null && r.ready(r.members.last)) r.addedAt = null;
@@ -251,7 +266,8 @@ class GroupCalls extends ChangeNotifier {
         removeParticipant(r.members.last);
       }
       if (!identical(_room, r)) return;
-      if (!_valid(r) || (!r.live && r.clock.elapsed.inSeconds >= 40)) {
+      if (!_valid(r) ||
+          (!r.live && r.clock.elapsedMilliseconds >= r.invitationBudget)) {
         leave();
         _report('gcDisconnected');
         return;
@@ -345,6 +361,7 @@ class GroupCalls extends ChangeNotifier {
   Future<void> accept() async {
     final r = _room;
     if (r == null || r.joining || r.joined) return;
+    if (!r.host) _notice(0);
     r.joining = true;
     try {
       await (_core.audio.ensureMic ?? _core._ensureMic)();
@@ -423,7 +440,19 @@ class GroupCalls extends ChangeNotifier {
     }
     final r = _room;
     if (r == null) {
+      // Only a verified initiator can revoke a not-yet-seen invitation.
+      final key = (group, from, id, online);
+      final time = now();
+      _cancelled.removeWhere((_, until) => until <= time);
+      if (action == 'leave' && members.first == from) {
+        _cancelled[key] = time + 90000;
+        if (_cancelled.length > 128) _cancelled.remove(_cancelled.keys.first);
+        return;
+      }
+      final budget = 40000 - max<int>(0, time - ts);
       if (action != 'invite' ||
+          budget <= 0 ||
+          _cancelled.containsKey(key) ||
           members.first != from ||
           _old.contains(id) ||
           busy ||
@@ -442,7 +471,7 @@ class GroupCalls extends ChangeNotifier {
           m['video'] == true,
           self,
           online,
-        ),
+        )..invitationBudget = budget,
       );
       return;
     }
@@ -927,6 +956,7 @@ class GroupCalls extends ChangeNotifier {
     final r = _room;
     if (r == null) return;
     stopRecording();
+    if (!r.host) _notice(0);
     _old.add(r.id);
     if (_old.length > 128) _old.remove(_old.first);
     _clearProposal(r);

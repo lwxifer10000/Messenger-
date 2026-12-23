@@ -169,7 +169,7 @@ class MainActivity : FlutterFragmentActivity() {
             try {
                 val engine = FlutterEngine(context)
                 created = engine
-                val host = EngineHost(engine, RipploMeshPlugin())
+                val host = EngineHost(engine, RipploMeshPlugin(resumingInbox = true))
                 installPlugins(engine, host.mesh)
                 retained = host
                 releaseWithService(host)

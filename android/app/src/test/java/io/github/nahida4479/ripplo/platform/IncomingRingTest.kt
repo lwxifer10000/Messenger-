@@ -9,6 +9,14 @@ class IncomingRingTest {
     private val relay = IncomingRing.Offer("peer", "call", "Messenger", true, 1000)
     private val local = relay.copy(relay = false)
 
+    @Test fun localCancellationSurvivesReorderingButDoesNotBlockRelay() {
+        slots.cancelLocal("peer", "call")
+        assertFalse(slots.show(local, "late"))
+        assertTrue(slots.show(relay, "remote"))
+        clock += 91000
+        assertTrue(slots.show(local.copy(until = clock + 1), "fresh"))
+    }
+
     @Test fun oneActionForTheExactOffer() {
         assertTrue(slots.show(relay, "one"))
         assertNull(slots.take("one", "other"))

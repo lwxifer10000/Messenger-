@@ -1,16 +1,24 @@
-# Messenger 0.66.122
+# Messenger 0.66.123
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.122 · Note și verificări](VERSIUNE-0.66.122.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.123 · Note și verificări](VERSIUNE-0.66.123.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.122 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.122) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.123 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.123) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.122 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.122/Messenger-v0.66.122-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.122.md)
+[APK public 0.66.123 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.123/Messenger-v0.66.123-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.123.md)
+
+## Ce se schimbă în 0.66.123
+
+- Confirmările locale de salvare și citire sunt păstrate pe disc până la procesare și pot fi preluate în fundal. Acceptarea la releu rămâne distinctă de livrare.
+- Pornirea SimpleX are termen de așteptare și o singură inițializare în curs. Reluarea inboxului de către serviciul autorizat este separată de ecranul permisiunilor.
+- Invitațiile locale expiră după timpul rămas. Apelurile de grup ignoră invitațiile anulate de inițiator și pot primi semnalizarea pe Wi-Fi compatibil în fundal.
+- Mai puține verificări între cererile de confirmare și verificări țintite pentru contacte cu stare veche. Serviciul de retransmitere respectă dezactivarea opțiunii.
+- Notificările locale de grup verifică rolurile, restricțiile temporare și generația membrilor înainte de afișare.
 
 ## Ce se schimbă în 0.66.122
 

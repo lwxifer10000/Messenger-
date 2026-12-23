@@ -41,6 +41,17 @@ class _Storage extends MemoryRawStore {
 
 class _Route extends DualMailbox {
   bool silent = false;
+  int preparations = 0;
+  Completer<void>? stallPrepare;
+  @override
+  Future<SxPolicy> prepare() async {
+    preparations++;
+    final gate = stallPrepare;
+    stallPrepare = null;
+    if (gate != null) await gate.future;
+    return super.prepare();
+  }
+
   Completer<void>? stallNetwork;
   int snapshots = 0;
   @override
@@ -183,6 +194,49 @@ void main() {
     }
   }
 
+  test(
+    'cold prepare times out without a second native start and recovers',
+    () async {
+      await setup();
+      b.core.timing['smpSnapshot'] = 200;
+      b.core.timing['smpHandoff'] = 200;
+      final gate = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
+      final baseline = y.preparations;
+      y.stallPrepare = gate;
+      y.running = false;
+      path(b, 'mobile', 2);
+      await waitFor(() => y.stallPrepare == null, 5000);
+      final n = y.networks.length;
+      path(b, 'wifi', 3);
+      final m = await a.core.sendText(b.id, 'cold');
+      await waitFor(() => y.frames.isNotEmpty);
+      await waitFor(() => b.core.mobile.failed, 3000);
+      expect(y.preparations, baseline + 1);
+      expect(y.networks.length, n);
+      gate.complete();
+      await waitFor(() => m.status == 'delivered', 8000);
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+    },
+  );
+  test('uploaded message backs off between receipt checks', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    b.core.timing.addAll(defaultTiming);
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(600);
+
+    y.hold = true;
+    final m = await b.core.sendText(a.id, 'held');
+    await waitFor(() => (m['smpItems'] as Map?)?[a.id] == 0, 12000);
+    final start = y.snapshots;
+    await pause(12900);
+    expect(y.snapshots - start, lessThan(6));
+    expect(m.status, isNot('delivered'));
+  }, timeout: const Timeout(Duration(minutes: 1)));
   test('network timeout releases a newer route before late response', () async {
     await setup();
     final block = Completer<void>();

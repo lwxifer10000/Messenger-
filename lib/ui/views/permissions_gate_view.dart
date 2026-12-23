@@ -76,7 +76,9 @@ class _GateViewState extends State<GateView> {
   Future<void> _apply(Map<String, String> p, bool force) async {
     if (!mounted) return;
     setState(() => _perms = p);
-    if (allGranted(p) && (force || !_optionalMissing(p) || await _wasAsked())) {
+    if (p['inboxResume'] == 'authorized' ||
+        (allGranted(p) &&
+            (force || !_optionalMissing(p) || await _wasAsked()))) {
       widget.onGranted?.call();
     }
   }

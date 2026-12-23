@@ -404,6 +404,10 @@ class MeshBridge
         AtlasRadio,
         AlertRadio,
         PhotoRadio {
+  Future<void> groupNotice(int remaining) async {
+    await _call('groupNotice', {'remaining': remaining.toString()});
+  }
+
   MeshBridge({MethodChannel? channel, EventChannel? events})
     : _ch = channel ?? const MethodChannel('ripplo/mesh', JSONMethodCodec()),
       _events =

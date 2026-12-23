@@ -215,6 +215,28 @@ internal object Notifier {
         message(ctx, id, ctx.getString(R.string.invite_title), ctx.getString(R.string.invite_text, name))
     }
 
+    fun groupNotice(ctx: Context, remaining: Long) {
+        val manager = NotificationManagerCompat.from(ctx)
+        if (remaining <= 0L) {
+            manager.cancel(4111)
+            return
+        }
+        if (!allowed(ctx)) return
+        createChannels(ctx)
+        val notice = builder(ctx, CH_CALLS)
+            .setContentTitle(ctx.getString(R.string.app_name))
+            .setContentText(ctx.getString(R.string.incoming_call))
+            .setContentIntent(open(ctx)).setAutoCancel(true)
+            .setOnlyAlertOnce(true).setTimeoutAfter(remaining.coerceAtMost(40000L))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        try {
+            manager.notify(4111, notice)
+        } catch (_: SecurityException) {
+            Diag.w("group call notification permission revoked")
+        }
+    }
+
     fun incomingCall(ctx: Context, offer: IncomingRing.Offer, token: String, remaining: Long): Boolean {
         if (!allowed(ctx) || !NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return false
         val (peerId, callId, title) = offer

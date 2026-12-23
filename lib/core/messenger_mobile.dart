@@ -31,6 +31,30 @@ class MobileFallback {
       m['manualRetryOnly'] != true &&
       !m.unsent &&
       !m.attachmentMissing;
+  // Keep the normal sweep for new sends and pending uploads. A verified
+  // upload waiting for its next proof need not poll the contact list at 2s.
+  bool _dueSoon(int time) {
+    for (final m in _core.state.outbox.values) {
+      if (!_automatic(m)) continue;
+      for (final id in m.undelivered?.whereType<String>() ?? const <String>[]) {
+        if (!selected(id)) continue;
+        final at = _value(m, 'smpAt', id);
+        if (at == null || at > time || _value(m, 'smpItems', id) != 0) {
+          return true;
+        }
+        final check = _askedReceipt[(id, m.id)];
+        final horizon = time + 4 * _core.tm('smpBackground');
+        if (horizon >= at + 3600000 ||
+            (check == null
+                ? horizon >= at + _core.tm('smpReceiptCheck')
+                : check.tries < 5 && check.next < horizon)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   bool get _hasWork => _core.state.outbox.values.any(_automatic);
 
   // Absence of evidence is not evidence of suspension. Require a recent
@@ -869,6 +893,18 @@ class MobileFallback {
     return port;
   }
 
+  Future<void> _prepareAndStart(
+    SimplexChat engine,
+    int? port,
+    bool Function() current,
+  ) async {
+    final rules = await engine.prepare();
+    if (rules.requiredIds.isNotEmpty || engine.name == null) {
+      throw StateError('consent');
+    }
+    if (current()) await _startClient(engine, port, current);
+  }
+
   Future<void> _startClient(
     SimplexChat engine,
     int? port,
@@ -1289,9 +1325,20 @@ class MobileFallback {
           suspended != 0 ||
           _deferredRebind ||
           _ready.isEmpty ||
-          !_ready.values.every(recent.contains)) {
+          !_ready.values.every(
+            (peer) =>
+                recent.contains(peer) ||
+                _subscriptions.entries.any((e) => e.key.$1 == peer && e.value),
+          )) {
         _network();
         return;
+      }
+      // Expired positive evidence is a reason for a targeted probe,
+      // not for resetting every active subscription.
+      for (final entry in _ready.entries) {
+        if (!recent.contains(entry.value) && _recentChecks.length < 512) {
+          _recentChecks[entry.key] = _retryClock.elapsedMilliseconds + 45000;
+        }
       }
       _lastSync = 0;
       _nextHealth = 0;
@@ -1364,7 +1411,7 @@ class MobileFallback {
     // maintenance need not wake up twice just to skip the inbox check.
     final idle =
         _receipts.isEmpty &&
-        !_hasWork &&
+        !(_background ? _dueSoon(now()) : _hasWork) &&
         _invites.isEmpty &&
         _retryReply.isEmpty;
     // A captive or unvalidated default route cannot deliver an SMP upload.
@@ -1619,18 +1666,16 @@ class MobileFallback {
         }
       }
       final wasRunning = engine.running;
-      if (!engine.running) {
-        final rules = await engine.prepare();
-        if (rules.requiredIds.isNotEmpty || engine.name == null) {
-          throw StateError('consent');
-        }
-        if (!current()) return;
-        try {
-          await (_starting = _startClient(engine, port, current));
-        } finally {
-          _starting = null;
-        }
-        if (!current()) return;
+      if (!engine.running || _starting != null) {
+        // Release the poller on timeout, but keep ownership of the native
+        // start until it settles. Never open the same database twice.
+        final start = _starting ??= _prepareAndStart(
+          engine,
+          port,
+          current,
+        ).whenComplete(() => _starting = null);
+        await start.timeout(Duration(milliseconds: _core.tm('smpSnapshot')));
+        if (!current() || !engine.running) return;
         _lastSync = 0;
       }
       if (!current()) return;

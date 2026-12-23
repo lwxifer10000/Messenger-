@@ -77,7 +77,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-internal class RipploMeshPlugin :
+internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     FlutterPlugin,
     ActivityAware,
     MethodChannel.MethodCallHandler,
@@ -214,6 +214,7 @@ internal class RipploMeshPlugin :
         "signalProof" to ::signalProof,
         "signalSafetyNumber" to ::signalSafetyNumber,
         "signalForget" to ::signalForget,
+        "groupNotice" to ::groupNotice,
         "notify" to ::notifyUser,
         "relayCallAlert" to ::relayCallAlert,
     )
@@ -562,6 +563,15 @@ internal class RipploMeshPlugin :
 
     @Volatile private var visiblePip = false
 
+    override fun acceptsControl() = keepsInbox()
+
+    private fun releaseIdleRelay() {
+        if (::engine.isInitialized && live === this && !engine.background() &&
+            !voiceActive && !visiblePip && !engine.transferring() && MeshService.active) {
+            context.stopService(Intent(context, MeshService::class.java))
+        }
+    }
+
     internal fun keepsInbox() = ::engine.isInitialized && PersistentInboxPolicy.retain(
         engine.background(), MeshService.active, engine.isRunning(), live === this && drained && sink != null
     )
@@ -579,6 +589,7 @@ internal class RipploMeshPlugin :
         proximity?.stop()
         visiblePip = inPip
         foreground = false
+        releaseIdleRelay()
         if (live === this) {
             pausedAt = SystemClock.elapsedRealtime()
             emit("relayVisibility", JSONObject().put("background", true))
@@ -597,6 +608,7 @@ internal class RipploMeshPlugin :
         clearExpiredRecovery()
         visiblePip = false
         foreground = true
+        Notifier.groupNotice(context, 0L)
         videoCamera?.resume()
         if (!::engine.isInitialized) return
         if (live === this && sink != null) {
@@ -970,8 +982,10 @@ internal class RipploMeshPlugin :
                 call.reject("bad selfTag")
                 return
             }
-            engine.start(self, call.getBoolean("background", true), true,
+            val background = call.getBoolean("background", true)
+            engine.start(self, background, background,
                 call.getBoolean("nearbyOff", false), call.getBoolean("directMesh", false))
+            if (!background) releaseIdleRelay()
             routeWatch.start()
             if (!foreground) emit("relayVisibility", JSONObject().put("background", true))
             emit("radioOnly", JSONObject().put("enabled", engine.loraOnly()))
@@ -1737,7 +1751,12 @@ internal class RipploMeshPlugin :
         if (videoCamera?.permissionResult(requestCode, grantResults) == true) return true
         if (requestCode != REQ_PERMS) return false
         val call = pending.remove(REQ_PERMS) ?: return false
-        call.resolve(states())
+        val result = states()
+        // Only the service-created engine, after opt-in and Keystore recovery.
+        if (resumingInbox && activity == null && engine.background() && engine.isRunning() && MeshService.active) {
+            result.put("inboxResume", "authorized")
+        }
+        call.resolve(result)
         return true
     }
 
@@ -2167,6 +2186,12 @@ internal class RipploMeshPlugin :
         }, "ripplo-update")
         t.isDaemon = true
         t.start()
+    }
+
+    private fun groupNotice(call: Call) {
+        val duration = call.getString("remaining", "0").toLongOrNull() ?: 0L
+        Notifier.groupNotice(context, if (foreground) 0L else duration)
+        call.resolve()
     }
 
     private fun notifyUser(call: Call) {

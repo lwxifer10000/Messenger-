@@ -15,7 +15,8 @@ import java.util.regex.Pattern
 import org.json.JSONObject
 
 internal object Opener {
-    private const val STALE_MS = 120000L
+    private val receipts = setOf("savedV1", "savedCheckV1", "readV1",
+        "smpLocalCheck", "smpLocalSaved", "smpLocalNeeded")
     private const val INVITE_GAP_MS = 24L * 3600 * 1000
     private const val MAX_BODY = 200
     private const val MAX_TEXT = 1000
@@ -73,7 +74,7 @@ internal object Opener {
         return true
     }
 
-    fun process(ctx: Context, payload: ByteArray, visibleNow: () -> Boolean): Result? {
+    fun process(ctx: Context, payload: ByteArray, selfTag: ByteArray?, visibleNow: () -> Boolean): Result? {
         val (key, o) = try {
             synchronized(Shared) { Shared.dbKey(ctx) to Shared.signal(ctx).open(payload) }
         } catch (e: Exception) {
@@ -86,12 +87,12 @@ internal object Opener {
             val msg = JSONObject(String(o.plaintext, StandardCharsets.UTF_8))
             // The final attachment descriptor contains the key and hash. Retain
             // it until Dart has stored the pointer, even if chunks arrive later.
-            retain = WIRE_ID.matcher(msg.optString("id")).matches() && when (msg.optString("t")) {
+            retain = msg.optString("t") in receipts || WIRE_ID.matcher(msg.optString("id")).matches() && when (msg.optString("t")) {
                 "msg" -> (msg.opt("text") as? String)?.let { it.length <= MAX_TEXT } == true
                 "att" -> msg.optString("attId").length == 32
                 else -> false
             }
-            val r = announce(ctx, key, o, msg, visibleNow)
+            val r = announce(ctx, key, o, msg, selfTag, visibleNow)
             notified = r[0] != null
             callId = r[1]
         } catch (ignored: Exception) {
@@ -122,7 +123,7 @@ internal object Opener {
         return (0 until members.length()).any { id == members.optString(it) }
     }
 
-    private fun announce(ctx: Context, key: ByteArray, o: SignalCore.Opened, msg: JSONObject, visibleNow: () -> Boolean): Array<String?> {
+    private fun announce(ctx: Context, key: ByteArray, o: SignalCore.Opened, msg: JSONObject, selfTag: ByteArray?, visibleNow: () -> Boolean): Array<String?> {
         val id = Ids.ripploId(o.tag)
         val contact = Shared.row(ctx, key, "contacts", id)
         val (appLock, hidden) = MessageAlerts.privacy {
@@ -174,7 +175,9 @@ internal object Opener {
                 val chat = Shared.row(ctx, key, "chats", g)
                 if (chat == null || chat.optString("type") != "group" || !memberOf(chat, id)) return NONE
                 if (chat.optBoolean("vaultHidden")) return arrayOf("1", null)
-                if (chat.optBoolean("announcements") && chat.optString("owner") != id) return NONE
+                // Match Dart routeChat before the native lock-screen preview.
+                val self = selfTag?.let { Ids.ripploId(it) } ?: return NONE
+                if (self.isEmpty() || !GroupAlertPolicy.allowed(chat, id, self, msg, System.currentTimeMillis())) return NONE
                 val text = (msg.opt("text") as? String)?.takeIf { it.length <= MAX_TEXT }.orEmpty()
                 val allowed = MessageAlerts.allowed(chat.optString("alerts"), text) {
                     Shared.row(ctx, key, "kv", "profile")?.optString("name").orEmpty()
@@ -215,12 +218,14 @@ internal object Opener {
             val consented = contact != null && contact.optString("request") != "in" &&
                 (contact.optString("addedVia") != "incoming" || contact.optLong("cardSent") > 0)
             val ts = msg.optLong("ts", 0)
-            val fresh = ts == 0L || System.currentTimeMillis() - ts <= STALE_MS
+            val wall = System.currentTimeMillis()
+            val fresh = ts in (wall - Notifier.RING_MS + 1)..(wall + Notifier.RING_MS)
             if (!consented || !fresh || decode(msg.optString("key"), 32) == null) return NONE
-            val offer = IncomingRing.Offer(id, callId, shown, false, SystemClock.elapsedRealtime() + Notifier.RING_MS)
+            val offer = IncomingRing.Offer(id, callId, shown, false, SystemClock.elapsedRealtime() + Notifier.RING_MS - (wall - ts).coerceAtLeast(0L))
             if (present(ctx, offer)) return arrayOf("1", callId)
         }
         if (k == "end") {
+            synchronized(this) { ring.cancelLocal(id, callId) }
             val ended = finish(ctx, id, callId, false) ?: return NONE
             Notifier.missedCall(ctx, ended.title, id)
             return arrayOf("1", callId)

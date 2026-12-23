@@ -9,6 +9,47 @@ import '../support/pump_screen.dart';
 
 void main() {
   setUpAll(setUpGoldens);
+  for (final denied in [
+    'none',
+    'resume',
+    'bluetooth',
+    'wifi',
+    'notifications',
+  ]) {
+    testWidgets('automatic startup denied $denied', (tester) async {
+      SharedPreferences.setMockInitialValues({'ripplo.optionalAsked': '1'});
+      final p = {
+        for (final k in [
+          'bluetooth',
+          'wifi',
+          'notifications',
+          'battery',
+          'microphone',
+          'fullscreen',
+        ])
+          k: k == denied ? 'denied' : 'granted',
+      };
+      if (denied == 'resume') {
+        p.addAll({'bluetooth': 'denied', 'inboxResume': 'authorized'});
+      }
+      int count = 0;
+      await pumpScreen(
+        tester,
+        GateView(
+          check: () async => p,
+          onGranted: () {
+            count++;
+          },
+        ),
+        theme: Brightness.dark,
+        scene: scene('gate-partial'),
+      );
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(count, denied == 'none' || denied == 'resume' ? 1 : 0);
+    });
+  }
+
   for (final name in const ['gate-needed', 'gate-partial', 'gate-optional']) {
     for (final theme in Brightness.values) {
       testWidgets('$name ${theme.name}', (tester) async {

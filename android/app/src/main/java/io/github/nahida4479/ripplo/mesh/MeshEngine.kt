@@ -31,6 +31,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     interface Listener {
         fun onPacket(packet: ByteArray, from: String)
         fun onNeighbor(node: String, up: Boolean, medium: String, kbps: Long)
+        fun acceptsControl(): Boolean = false
         fun onStored(item: Inbox.Item): Boolean = false
         fun onLora() {}
         fun onLoraReach(dest: String) {}
@@ -607,6 +608,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     private val fileSession = java.util.concurrent.atomic.AtomicReference<DirectFile?>()
 
+    fun transferring() = fileSession.get() != null
     fun startFile(session: DirectFile) = fileSession.compareAndSet(null, session)
     fun endFile(session: DirectFile) = fileSession.compareAndSet(session, null)
 
@@ -629,7 +631,12 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             return
         }
         val l = listener
-        if (l != null && jsAttached) l.onPacket(p.encode(), from) else if (p.type == Packet.APP) answerHello(p, from)
+        // Tag 2 carries authenticated, transient app controls (including gc1).
+        // Keep media off this path. Dart checks identity, membership and Wi-Fi.
+        val control = p.type == Packet.APP && p.payload.firstOrNull()?.toInt() == 2 &&
+            background() && l?.acceptsControl() == true
+        if (l != null && (jsAttached || control)) l.onPacket(p.encode(), from)
+        else if (p.type == Packet.APP) answerHello(p, from)
     }
 
     fun setHello(card: String, hidden: Boolean) {
@@ -672,7 +679,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     fun storeData(p: Packet, from: String): Boolean {
         if (p.payload.isNotEmpty() && p.payload[0].toInt() == 1) {
             if (!inbox.hasRoom()) return false
-            val r = Opener.process(ctx, p.payload, ::visibleNow)
+            val r = Opener.process(ctx, p.payload, selfTag, ::visibleNow)
             if (r != null) {
                 val receiver = listener
                 if (!r.retain || receiver == null || !background()) {
