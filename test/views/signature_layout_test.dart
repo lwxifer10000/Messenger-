@@ -25,6 +25,18 @@ void main() {
       }
     },
   );
+  testWidgets('System follows platform brightness without changing accent', (
+    tester,
+  ) async {
+    final theme = ThemeController(accent: '#14b8a6');
+    addTearDown(theme.dispose);
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    for (final brightness in Brightness.values) {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      expect(theme.colors.light, brightness == Brightness.light);
+      expect(theme.colors.accent, hexColor('#14b8a6'));
+    }
+  });
   for (final size in [
     const Size(320, 640),
     const Size(780, 360),
@@ -45,6 +57,10 @@ void main() {
           await pumpChat(tester, name, Brightness.dark);
         }
         tester.view.physicalSize = size * 2;
+        if (name == 'chat-empty') {
+          addTearDown(tester.view.resetViewInsets);
+          tester.view.viewInsets = FakeViewPadding(bottom: size.height * .76);
+        }
         tester.platformDispatcher.textScaleFactorTestValue = 1.45;
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));

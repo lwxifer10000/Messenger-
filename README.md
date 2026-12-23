@@ -15,6 +15,7 @@ Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibil
 ## Ce se schimbă în 0.66.117
 
 - **Messenger Signature** aduce o bară de navigare cu patru destinații, contrast adaptat accentului și suprafețe mai întunecate în AMOLED.
+- Butoanele, selectoarele și panourile folosesc aceleași proporții și reacții la apăsare. Avertismentele lungi pot fi derulate cu tastatura deschisă.
 - Conversațiile au separatoare discrete, un antet adaptabil și comenzi de scriere mai ușor de atins. Monitorul de securitate păstrează verificările existente și separă culorile de stare de accentul personalizat.
 - Setările grupează aspectul și securitatea, apoi conversațiile, apelurile și notificările. Copiile de siguranță și opțiunile avansate rămân în secțiunea Sistem.
 - Actualizare din Setări → Avansate → Actualizări și informații → Verifică acum. Identificatorul Android, baza de date și protocoalele rămân neschimbate.

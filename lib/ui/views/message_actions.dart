@@ -745,7 +745,7 @@ extension _MessageActions on ChatViewState {
       onTap: run,
       builder: (ctx, pressed) => Container(
         constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         color: pressed ? c.surface2 : null,
         child: Row(
           children: [
@@ -761,18 +761,8 @@ extension _MessageActions on ChatViewState {
         ),
       ),
     );
-    BoxDecoration panel(double radius) => BoxDecoration(
-      color: c.surface,
-      border: Border.all(color: c.text.withValues(alpha: .075), width: .6),
-      boxShadow: [
-        BoxShadow(
-          color: const Color(0x29000000),
-          blurRadius: 18,
-          offset: const Offset(0, 5),
-        ),
-      ],
-      borderRadius: BorderRadius.circular(radius),
-    );
+    BoxDecoration panel(double radius) =>
+        c.panel(radius: radius, floating: true);
     return Stack(
       fit: StackFit.expand,
       children: [

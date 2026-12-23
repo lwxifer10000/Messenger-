@@ -25,14 +25,14 @@ Rulează `flutter test test/views/signature_layout_test.dart` pentru contrast ș
 | [call_controls.dart](lib/ui/components/call_controls.dart) | CallControls, CallButton, CallGlyph, _CallPainter | 1 | 0 | direct |
 | [call_overlay.dart](lib/ui/components/call_overlay.dart) | CallOverlay, _CallClock, _VideoStatus, _Frame | 11 | 0 | direct |
 | [call_routes.dart](lib/ui/components/call_routes.dart) | CallRoutes | 4 | 6 | inventar |
-| [chat_document.dart](lib/ui/components/chat_document.dart) | DocumentBubble, DirectFileBar | 8 | 5 | inventar |
+| [chat_document.dart](lib/ui/components/chat_document.dart) | DocumentBubble, DirectFileBar | 8 | 5 | direct |
 | [chat_links.dart](lib/ui/components/chat_links.dart) | LinkedMessage, _LinkCard | 2 | 0 | inventar |
 | [chat_media_viewer.dart](lib/ui/components/chat_media_viewer.dart) | ChatMediaViewer | 2 | 1 | direct |
 | [chat_tools.dart](lib/ui/components/chat_tools.dart) | EmojiSheet, AnimatedSymbol, GroupAuthor, ChatActions, GroupOptions | 14 | 15 | direct |
 | [chat_video.dart](lib/ui/components/chat_video.dart) | VideoBubble, ChatVideoViewer | 5 | 2 | inventar |
 | [composer_panel.dart](lib/ui/components/composer_panel.dart) | ComposerGlyph, _GlyphPainter, ComposerButton, ComposerPanel, _RecentTile | 5 | 0 | direct |
 | [confirm_sheet.dart](lib/ui/components/confirm_sheet.dart) | ConfirmSheet | 2 | 3 | inventar |
-| [connection_diagnostics.dart](lib/ui/components/connection_diagnostics.dart) | ConnectionDiagnostics | 4 | 7 | inventar |
+| [connection_diagnostics.dart](lib/ui/components/connection_diagnostics.dart) | ConnectionDiagnostics | 4 | 7 | direct |
 | [contact_internet.dart](lib/ui/components/contact_internet.dart) | ContactInternet | 3 | 6 | inventar |
 | [fractional_text_and_section_head.dart](lib/ui/components/fractional_text_and_section_head.dart) | FracText, SectionHead | 0 | 0 | direct |
 | [friend_dial.dart](lib/ui/components/friend_dial.dart) | TurnHint, FriendDial, _Face | 1 | 0 | inventar |

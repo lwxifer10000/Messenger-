@@ -207,17 +207,7 @@ class _ConnectionDiagnosticsState extends State<ConnectionDiagnostics> {
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 16),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color.alphaBlend(c.accent.withValues(alpha: .14), c.surface),
-                  c.surface,
-                ],
-              ),
-              borderRadius: BorderRadius.circular(kRadiusCard),
-            ),
+            decoration: c.panel(featured: true),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

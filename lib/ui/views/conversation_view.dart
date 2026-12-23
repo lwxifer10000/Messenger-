@@ -2123,8 +2123,31 @@ class ChatViewState extends State<ChatView> {
       children: [
         if (_selected.isEmpty) _header(context, c) else _selectionBar(),
         if (_pin case final item?) _pinnedBar(item),
-        if (banner != null) _banner(context, c, banner!),
-        Expanded(child: _log(context, c, visible)),
+        // Lay out the keyboard and composer first. A large security warning
+        // must remain visible and scrollable without pushing actions offscreen.
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final warning = banner;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (warning != null)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: bounds.maxHeight * .70,
+                      ),
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: _banner(context, c, warning),
+                      ),
+                    ),
+                  Expanded(child: _log(context, c, visible)),
+                ],
+              );
+            },
+          ),
+        ),
         if (widget.live && Platform.isAndroid && !isGroup)
           DirectFileBar(
             api.core.documents,

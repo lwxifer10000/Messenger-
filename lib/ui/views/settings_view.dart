@@ -1928,18 +1928,7 @@ class _SettingsViewState extends State<SettingsView> {
     final p = s.profile;
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          colors: [
-            Color.alphaBlend(c.accent.withValues(alpha: .14), c.surface),
-            c.surface,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        border: Border.all(color: c.accent.withValues(alpha: .18), width: .8),
-      ),
+      decoration: c.panel(featured: true),
       child: Row(
         children: [
           Expanded(

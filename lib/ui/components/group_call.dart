@@ -399,7 +399,9 @@ class _GroupOverlayState extends State<GroupOverlay> {
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: c.surface2,
-                                borderRadius: BorderRadius.circular(20),
+                                borderRadius: BorderRadius.circular(
+                                  kRadiusCard,
+                                ),
                               ),
                               child: Column(
                                 children: [

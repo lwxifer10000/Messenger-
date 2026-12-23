@@ -411,11 +411,7 @@ class DirectFileBar extends StatelessWidget {
       return Container(
         margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
         padding: const EdgeInsets.fromLTRB(12, 9, 4, 9),
-        decoration: BoxDecoration(
-          color: c.surface,
-          border: c.outline,
-          borderRadius: BorderRadius.circular(kRadiusCard),
-        ),
+        decoration: c.panel(),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

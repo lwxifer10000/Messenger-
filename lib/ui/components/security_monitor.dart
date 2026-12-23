@@ -107,16 +107,16 @@ class _ProfilesState extends State<SecurityProfiles> {
                       duration: MediaQuery.disableAnimationsOf(context)
                           ? Duration.zero
                           : const Duration(milliseconds: 180),
-                      constraints: const BoxConstraints(minHeight: 44),
+                      constraints: const BoxConstraints(minHeight: 48),
                       padding: const EdgeInsets.symmetric(
                         vertical: 11,
                         horizontal: 10,
                       ),
                       decoration: BoxDecoration(
                         color: choice == p ? c.accentSoft : c.surface2,
-                        borderRadius: BorderRadius.circular(15),
+                        borderRadius: BorderRadius.circular(kRadiusButton),
                         border: Border.all(
-                          color: choice == p ? c.accent : c.divider,
+                          color: choice == p ? c.actionText : c.divider,
                         ),
                       ),
                       child: Row(

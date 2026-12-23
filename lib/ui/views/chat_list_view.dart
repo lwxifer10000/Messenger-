@@ -203,18 +203,7 @@ class _ChatsViewState extends State<ChatsView> {
                         maxHeight: box.maxHeight - top - 6,
                       ),
                       padding: const EdgeInsets.symmetric(vertical: 6),
-                      decoration: BoxDecoration(
-                        color: colors.surface,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(width: .6, color: colors.divider),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x3d000000),
-                            blurRadius: 18,
-                            offset: Offset(0, 6),
-                          ),
-                        ],
-                      ),
+                      decoration: colors.panel(floating: true),
                       child: SingleChildScrollView(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -229,8 +218,8 @@ class _ChatsViewState extends State<ChatsView> {
                                     minHeight: 48,
                                   ),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 17,
-                                    vertical: 7,
+                                    horizontal: 16,
+                                    vertical: 8,
                                   ),
                                   child: Row(
                                     children: [

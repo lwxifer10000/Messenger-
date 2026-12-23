@@ -153,6 +153,79 @@ class RipploColors extends ThemeExtension<RipploColors> {
   Color get divider => border.withValues(alpha: .5);
   Border get outline => Border.all(color: divider, width: kBorderWidth);
 
+  /// Use an outside hairline so changing states never moves content.
+  Border hairline([Color? ink]) => Border.all(
+    color: ink ?? text.withValues(alpha: light ? .085 : .065),
+    width: .65,
+    strokeAlign: BorderSide.strokeAlignOutside,
+  );
+
+  BoxDecoration panel({
+    double radius = kRadiusCard,
+    bool floating = false,
+    bool featured = false,
+    Color? edge,
+  }) {
+    return BoxDecoration(
+      color: surface,
+      gradient: featured
+          ? LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.alphaBlend(
+                  accent.withValues(alpha: light ? .095 : .14),
+                  surface,
+                ),
+                surface,
+              ],
+            )
+          : null,
+      borderRadius: BorderRadius.circular(radius),
+      border: edge != null
+          ? Border.all(color: edge)
+          : floating || featured
+          ? hairline()
+          : null,
+      boxShadow: floating
+          ? [
+              BoxShadow(
+                color: const Color(
+                  0xff000000,
+                ).withValues(alpha: light ? .09 : .19),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
+              ),
+            ]
+          : null,
+    );
+  }
+
+  /// A small amount of light at the top leaves the selected fill dominant.
+  BoxDecoration control(
+    Color fill, {
+    required double radius,
+    bool primary = false,
+    bool destructive = false,
+  }) => BoxDecoration(
+    borderRadius: BorderRadius.circular(radius),
+    color: fill,
+    gradient: primary
+        ? LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color.lerp(fill, onAction, .045)!, fill],
+          )
+        : null,
+    border: hairline(
+      destructive
+          ? danger.withValues(alpha: .38)
+          : primary
+          ? onAction.withValues(alpha: .15)
+          : null,
+    ),
+  );
+
   Color get glowStart => glow.withValues(alpha: glow.a * .55);
   Color get glowEnd => glow.withValues(alpha: 0);
 
@@ -275,7 +348,7 @@ const double kChipPadY = 2;
 const double kChipGap = 4;
 const double kSegPad = 3;
 const double kSegBtnMin = 42;
-const double kSwatchGap = 16;
+const double kSwatchGap = 0;
 const double kSwatchSize = 30;
 const double kSwatchRingInner = 3;
 const double kSwatchRingOuter = 5;

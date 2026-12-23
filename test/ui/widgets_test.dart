@@ -131,15 +131,19 @@ void main() {
       ),
     );
     expect(t.takeException(), isNull);
-    expect(sizeOf(t, find.byType(RSwitch)), const Size(48, 28));
-    expect(sizeOf(t, find.byType(RSeg<int>)).height, 40);
-    expect(sizeOf(t, find.byType(RIconBtn)), const Size(40, 40));
+    // Signature keeps a 28 dp switch track inside a full 48 dp target.
+    for (final swatch in find.byType(RSwatch).evaluate()) {
+      expect(swatch.size, const Size(48, 48));
+    }
+    expect(sizeOf(t, find.byType(RSwitch)), const Size(48, 48));
+    expect(sizeOf(t, find.byType(RSeg<int>)).height, 48);
+    expect(sizeOf(t, find.byType(RIconBtn)), const Size(48, 48));
     expect(sizeOf(t, find.byType(RField)).height, 48);
-    expect(sizeOf(t, find.byType(RListRow)).height, 62);
+    expect(sizeOf(t, find.byType(RListRow)).height, 68);
     expect(sizeOf(t, find.widgetWithText(RBtn, 'Go')).height, 48);
     expect(sizeOf(t, find.byType(RHdr)).height, closeTo(kHdrMin, .01));
     expect(sizeOf(t, find.widgetWithText(RRow, 'A')).height, 48);
-    expect(sizeOf(t, find.widgetWithText(RRow, 'B')).height, 48);
+    expect(sizeOf(t, find.widgetWithText(RRow, 'B')).height, 56.5);
     expect(sizeOf(t, find.byType(RBadge)).height, 20);
     expect(t.getBottomLeft(find.byType(RTabBar)).dy, closeTo(600 - 28, 0.01));
   });
