@@ -110,6 +110,9 @@ void main() {
           'profile',
           'privacy',
           'chats',
+          'alerts',
+          'calls',
+          'advanced',
           'appearance',
           'network',
           'radio',
@@ -121,6 +124,14 @@ void main() {
           expect(tester.takeException(), isNull, reason: panel);
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
+          if (const {'network', 'radio', 'power', 'about'}.contains(panel)) {
+            expect(
+              find.byKey(const ValueKey('settings.network')),
+              findsOneWidget,
+            );
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+          }
           expect(find.byKey(_back), findsNothing, reason: panel);
         }
       },

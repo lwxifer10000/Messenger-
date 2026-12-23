@@ -198,7 +198,13 @@ void main() {
       expect(item.size, const Size(20, 12));
     }
     expect(receipts.elementAt(2).label, t('mobileSubmitted'));
-    expect(find.text(t('mobileSubmitted')), findsOneWidget);
+    expect(find.text(t('mobileSubmitted')), findsNothing);
+    expect(
+      tester
+          .widgetList<MessageReceipt>(find.byType(MessageReceipt))
+          .map((r) => r.label),
+      contains(t('mobileSubmitted')),
+    );
     expect(receipts.last.label, t('status_sending'));
     expect(receipts.first.label, t('status_delivered'));
     expect(find.text(t('status_delivered')), findsNothing);

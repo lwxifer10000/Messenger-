@@ -1,3 +1,4 @@
+import 'package:ripplo/ui/components/message_receipt.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
@@ -93,7 +94,13 @@ void main() {
       findsOneWidget,
     );
     for (final path in ['Wi-Fi', 'date mobile', 'LoRa', 'Bluetooth']) {
-      expect(find.text('Livrat prin $path'), findsOneWidget);
+      expect(find.text('Livrat prin $path'), findsNothing);
+      expect(
+        tester
+            .widgetList<MessageReceipt>(find.byType(MessageReceipt))
+            .map((r) => r.label),
+        contains('Livrat prin $path'),
+      );
     }
     await expectGolden(tester, 'messenger', 'handover', Brightness.dark);
   });

@@ -82,6 +82,16 @@ Widget settingsScreen(
 
 Future<void> openSettingsPanel(WidgetTester tester, String panel) async {
   final entry = find.byKey(ValueKey('settings.$panel'));
+  if (const {
+        'network',
+        'radio',
+        'power',
+        'about',
+        'developer',
+      }.contains(panel) &&
+      entry.evaluate().isEmpty) {
+    await openSettingsPanel(tester, 'advanced');
+  }
   expect(entry, findsOneWidget);
   await tester.ensureVisible(entry);
   await tester.pumpAndSettle();

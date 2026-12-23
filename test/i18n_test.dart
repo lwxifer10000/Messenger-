@@ -189,6 +189,8 @@ void main() {
       'setPersonal',
       'setConnection',
       'setSystem',
+      'setAdvanced',
+      'setAdvancedHint',
       'setPrivacyHint',
       'setChats',
       'setChatsHint',

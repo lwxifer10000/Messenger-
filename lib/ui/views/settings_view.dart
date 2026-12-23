@@ -109,6 +109,9 @@ Color _stageColor(RipploColors c, String? s) => switch (s) {
 };
 
 enum _Panel {
+  calls('setCalls', LucideIcons.phone),
+  alerts('setAlerts', LucideIcons.bell),
+  advanced('setAdvanced', LucideIcons.radioTower),
   profile('profile', LucideIcons.pencil),
   privacy('security', LucideIcons.shieldCheck),
   chats('setChats', LucideIcons.messageCircle),
@@ -2123,16 +2126,9 @@ class _SettingsViewState extends State<SettingsView> {
         children: [
           _menuItem(_Panel.privacy, t('setPrivacyHint'), first: true),
           _menuItem(_Panel.chats, t('setChatsHint')),
+          _menuItem(_Panel.calls, t('relayOnly')),
+          _menuItem(_Panel.alerts, t('privateAlerts')),
           _menuItem(_Panel.appearance, t('setLookHint')),
-        ],
-      ),
-      SectionHead(t('setConnection')),
-      RCard(
-        children: [
-          _menuItem(_Panel.network, t('setNetworkHint'), first: true),
-          if (_loraShown) _menuItem(_Panel.radio, t('setRadioHint')),
-          if (_android && _mesh.isNative)
-            _menuItem(_Panel.power, t(_power.titleKey)),
         ],
       ),
       SectionHead(t('setSystem')),
@@ -2140,11 +2136,10 @@ class _SettingsViewState extends State<SettingsView> {
         children: [
           _menuItem(_Panel.backup, t('setBackupHint'), first: true),
           _menuItem(
-            _Panel.about,
-            update ? t('setNew') : 'Messenger ${s.update.current}'.trim(),
+            _Panel.advanced,
+            update ? t('setNew') : t('setAdvancedHint'),
             highlight: update,
           ),
-          if (s.settings.dev) _menuItem(_Panel.developer, t('setDevHint')),
         ],
       ),
     ];
@@ -2199,7 +2194,10 @@ class _SettingsViewState extends State<SettingsView> {
           ],
         ),
       ],
-      SectionHead(t('setAlerts')),
+      SectionHead(t('setDetails')),
+      _security(s),
+    ],
+    _Panel.alerts => [
       RCard(
         children: [
           _privacyOption(
@@ -2210,7 +2208,8 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ],
       ),
-      SectionHead(t('setCalls')),
+    ],
+    _Panel.calls => [
       RCard(
         children: [
           _privacyOption(
@@ -2221,8 +2220,31 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ],
       ),
-      SectionHead(t('setDetails')),
-      _security(s),
+    ],
+    _Panel.advanced => [
+      SectionHead(t('setConnection')),
+      RCard(
+        children: [
+          _menuItem(_Panel.network, t('setNetworkHint'), first: true),
+          if (_loraShown) _menuItem(_Panel.radio, t('setRadioHint')),
+          if (_android && _mesh.isNative)
+            _menuItem(_Panel.power, t(_power.titleKey)),
+        ],
+      ),
+      SectionHead(t('setSystem')),
+      RCard(
+        children: [
+          _menuItem(
+            _Panel.about,
+            s.update.available && !s.fromPlay
+                ? t('setNew')
+                : 'Messenger ${s.update.current}'.trim(),
+            highlight: s.update.available && !s.fromPlay,
+            first: true,
+          ),
+          if (s.settings.dev) _menuItem(_Panel.developer, t('setDevHint')),
+        ],
+      ),
     ],
     _Panel.chats => _chats(s),
     _Panel.network => [
@@ -2271,6 +2293,16 @@ class _SettingsViewState extends State<SettingsView> {
     builder: (context, _) {
       final panel = _panel;
       final home = panel == null;
+      final parent =
+          const {
+            _Panel.network,
+            _Panel.power,
+            _Panel.radio,
+            _Panel.about,
+            _Panel.developer,
+          }.contains(panel)
+          ? _Panel.advanced
+          : null;
       // The app guard can dismiss the sheet before our callback is invoked.
       final covered = ui.hasSheet;
       final page = RPage(
@@ -2285,7 +2317,7 @@ class _SettingsViewState extends State<SettingsView> {
                     key: const ValueKey('settings.back'),
                     icon: LucideIcons.chevronLeft,
                     label: t('back'),
-                    onTap: () => _visit(null),
+                    onTap: () => _visit(parent),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -2304,7 +2336,7 @@ class _SettingsViewState extends State<SettingsView> {
       return PopScope(
         canPop: home,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !home && !covered && !ui.hasSheet) _visit(null);
+          if (!didPop && !home && !covered && !ui.hasSheet) _visit(parent);
         },
         child: SettingsStyle(
           child: GestureDetector(
@@ -2312,7 +2344,7 @@ class _SettingsViewState extends State<SettingsView> {
                 ? null
                 : (d) {
                     if (!ui.hasSheet && (d.primaryVelocity ?? 0) > 400) {
-                      _visit(null);
+                      _visit(parent);
                     }
                   },
             child: TweenAnimationBuilder<double>(

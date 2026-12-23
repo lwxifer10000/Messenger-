@@ -1,3 +1,4 @@
+import 'package:ripplo/ui/components/message_receipt.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
@@ -126,7 +127,13 @@ void main() {
 
   testWidgets('Relay upload is distinct from delivery', (tester) async {
     await chat(tester, relayed: true, submitted: true);
-    expect(find.text(t('mobileSubmitted')), findsOneWidget);
+    expect(find.text(t('mobileSubmitted')), findsNothing);
+    expect(
+      tester
+          .widgetList<MessageReceipt>(find.byType(MessageReceipt))
+          .map((r) => r.label),
+      contains(t('mobileSubmitted')),
+    );
     expect(find.text(t('mobilePending')), findsNothing);
     expect(find.text(t('netDelivered')), findsNothing);
     expect(find.text('SMS'), findsNothing);
@@ -136,7 +143,13 @@ void main() {
     tester,
   ) async {
     await chat(tester, relayed: true);
-    expect(find.text(t('mobilePending')), findsOneWidget);
+    expect(find.text(t('mobilePending')), findsNothing);
+    expect(
+      tester
+          .widgetList<MessageReceipt>(find.byType(MessageReceipt))
+          .map((r) => r.label),
+      contains(t('mobilePending')),
+    );
     expect(find.text(t('outOfMeshRange')), findsNothing);
     expect(find.text('SMS'), findsNothing);
     expect(find.text(t('retry')), findsNothing);

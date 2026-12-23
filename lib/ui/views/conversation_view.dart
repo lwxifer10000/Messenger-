@@ -2856,12 +2856,9 @@ class ChatViewState extends State<ChatView> {
     final restHere = offsetId == m.id && offsetRest;
     final status = m.status;
     final Widget? below;
-    if (out && m.awaitingRelay) {
-      below = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-        child: Text(statusLabel(m), style: _s(context, 11, c.text2)),
-      );
-    } else if (out && (status == 'out_of_range' || status == 'failed')) {
+    if (out &&
+        !m.awaitingRelay &&
+        (status == 'out_of_range' || status == 'failed')) {
       below = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         child: ConstrainedBox(
@@ -2921,34 +2918,21 @@ class ChatViewState extends State<ChatView> {
           ),
         ),
       );
-    } else if (out &&
-        (shown == m.id ||
-            (status == 'delivered' &&
-                statusLabel(m) != t('status_delivered')))) {
-      below = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 15.4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: gapped([
-              Flexible(
-                child: _u(
-                  0.5,
-                  Text(statusLabel(m), style: _s(context, 11, c.text2)),
-                ),
-              ),
-              if (shown == m.id)
-                RBtn(
-                  text: t('unsend'),
-                  sm: true,
-                  kind: RBtnKind.ghost,
-                  onTap: () => confirmUnsend(m),
-                ),
-            ], 6),
+    } else if (out && shown == m.id) {
+      below = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(statusLabel(m), style: _s(context, 11, c.text2)),
           ),
-        ),
+          if (!m.awaitingRelay)
+            RBtn(
+              text: t('unsend'),
+              sm: true,
+              kind: RBtnKind.ghost,
+              onTap: () => confirmUnsend(m),
+            ),
+        ],
       );
     } else {
       below = null;
