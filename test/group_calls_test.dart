@@ -98,6 +98,77 @@ void main() {
     x.leave();
   });
 
+  test('early guest decline applies only to its matching invitation', () async {
+    const size = 3;
+    nodes.clear();
+    final users = <User>[];
+    final voices = <GroupTestAudio>[];
+    for (final name in ['Ana', 'Dan', 'Ion', 'Mara'].take(size)) {
+      final mesh = FakeMesh();
+      final voice = GroupTestAudio();
+      voices.add(voice);
+      final core = Core(
+        mesh: mesh,
+        raw: MemoryRawStore(),
+        timing: timing,
+        notifier: (_) {},
+        audio: CoreAudio(
+          supported: () => true,
+          ensureMic: () async {},
+          create: () async => voice,
+        ),
+      );
+      await core.init();
+      await core.createProfile(name);
+      users.add(User(mesh, core, core.me.id, core.myInviteLink()));
+      addTearDown(core.close);
+    }
+    for (int i = 0; i < size; i++) {
+      for (final v in users.skip(i + 1)) {
+        final u = users[i];
+        await u.core.addContactFromLink(v.link);
+        await unlock(u, v);
+        connect(u.mesh, v.mesh);
+      }
+    }
+    final [a, b, c] = users.take(3).toList();
+    final ids = users.skip(1).map((u) => u.id).toList();
+    final team = await a.core.createGroup('Team', ids);
+    await waitFor(() => users.every((u) => u.core.chatOf(team.id) != null));
+    final rooms = users.map((u) => u.core.groupCalls).toList();
+    final [_, y, _] = rooms.take(3).toList();
+
+    await waitFor(
+      () => users.every(
+        (u) => users.every(
+          (v) => u == v || u.core.groupCalls.eligible(team.id, v.id),
+        ),
+      ),
+    );
+
+    final msg = {
+      'g': team.id,
+      'id': '0123456789abcdef',
+      'ts': DateTime.now().millisecondsSinceEpoch,
+      'members': [a.id, b.id, c.id],
+      'video': false,
+    };
+    y.signal(c.id, {...msg, 'a': 'leave'});
+    y.signal(a.id, {...msg, 'a': 'invite'});
+    expect(y.participants, unorderedEquals([a.id, b.id]));
+    await y.accept();
+    y.signal(a.id, {
+      ...msg,
+      'a': 'join',
+      'key': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    });
+    expect(y.live, isTrue);
+    y.leave();
+    y.signal(a.id, {...msg, 'a': 'invite', 'id': '0123456789abcded'});
+    expect(y.participants, contains(c.id));
+    y.leave();
+  });
+
   test('group leave before invite and expired retry cannot ring', () async {
     const size = 3;
     nodes.clear();
