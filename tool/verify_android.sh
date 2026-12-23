@@ -9,7 +9,7 @@ if [[ -n "${RIPPLO_KEYSTORE_FILE-}${RIPPLO_KEYSTORE_PASSWORD-}${RIPPLO_KEY_ALIAS
 fi
 unset RIPPLO_DEV_BUILD
 echo '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7  android/gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
-grep -Fxq 'distributionSha256Sum=a3c4ba4aca8f0075688b9c5b18939fd28e8cb4357c227da5c1d9f38343791439' android/gradle/wrapper/gradle-wrapper.properties
+grep -Fxq 'distributionSha256Sum=553c78f50dafcd54d65b9a444649057857469edf836431389695608536d6b746' android/gradle/wrapper/gradle-wrapper.properties
 python3 tool/check_no_telephony.py
 python3 -B -m unittest discover -s tool -p 'test_*.py'
 [[ "${1-}" == --preflight ]] && exit 0

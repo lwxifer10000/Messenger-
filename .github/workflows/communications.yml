@@ -5,20 +5,20 @@ on:
     branches:
       - ultra/communications
       - 'build/messenger-*'
-    paths:
-      - 'lib/**'
-      - 'android/**'
-      - 'test/**'
-      - 'tool/**'
-      - 'pubspec.*'
-      - '.github/workflows/communications.yml'
-
 # This workflow cannot sign, tag or distribute a release.
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
   regressions:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [0, 1, stress]
     runs-on: ubuntu-24.04
     # Match the Debian 13 userspace that renders the checked-in goldens.
     # This digest identifies the official debian:13-slim image index.
@@ -55,12 +55,15 @@ jobs:
         run: |
           test -d "$FLUTTER_ROOT/.git"
           git config --global --add safe.directory "$FLUTTER_ROOT"
-      - name: Resolve locked packages and analyze
+      - name: Resolve locked packages
         run: |
           flutter pub get --enforce-lockfile
-          flutter analyze --no-pub
+      - name: Static analysis
+        if: matrix.suite == 'stress'
+        run: flutter analyze --no-pub
       - name: Flutter suite including receipt loss and link warnings
-        run: flutter test --no-pub -j 2 --reporter expanded
+        if: matrix.suite != 'stress'
+        run: flutter test --no-pub -j 2 --reporter expanded --total-shards=2 --shard-index=${{ matrix.suite }}
       - name: Report pixel differences without replacing references
         if: failure()
         run: |
@@ -75,12 +78,12 @@ jobs:
                   print(prefix, 'bounds', delta.getbbox(), 'RGB range', delta.getextrema())
           PYTHON
       - name: Simulated handover, storage and media stress
-        if: success() || failure()
+        if: always() && !cancelled() && matrix.suite == 'stress'
         run: |
           flutter test --no-pub -j 2 --reporter expanded \
             tool/network_handover_test.dart tool/reliability_soak_test.dart \
             tool/transfer_stress_test.dart tool/call_video_stress_test.dart \
             tool/history_stress_test.dart tool/simplex/xftp_receipt_recovery_test.dart
       - name: SQLite and release tooling
-        if: success() || failure()
+        if: always() && !cancelled() && matrix.suite == 'stress'
         run: python3 -m unittest discover -s tool -p 'test_*.py'

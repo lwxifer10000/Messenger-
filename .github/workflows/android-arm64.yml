@@ -8,6 +8,11 @@ on:
 # Read-only verification. Distribution and signing stay separate.
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   release:
@@ -15,24 +20,37 @@ jobs:
     timeout-minutes: 60
     env:
       TZ: Europe/Warsaw
+      GRADLE_OPTS: -Dorg.gradle.parallel=true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Verify previous ARM64 artifact for snapshot-only changes
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tool/ci_reuse_arm64.py
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        if: steps.previous.outputs.reused != 'true'
         with:
           distribution: temurin
           java-version: '21'
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        if: steps.previous.outputs.reused != 'true'
         with:
           channel: stable
           flutter-version: '3.50.1'
       - name: Check toolchain and prepare verified SimpleX library
+        if: steps.previous.outputs.reused != 'true'
         run: |
           bash tool/verify_android.sh --check-tools
+          bash tool/simplex/android.sh &
+          native=$!
           flutter pub get --enforce-lockfile
-          bash tool/simplex/android.sh
+          wait "$native"
       - name: Compile full Release for ARM64 without signing credentials
+        if: steps.previous.outputs.reused != 'true'
         run: |
           flutter build apk --release --flavor full --target-platform android-arm64 --no-pub
           apk=build/app/outputs/flutter-apk/app-full-release.apk
@@ -41,8 +59,14 @@ jobs:
           python3 tool/check_no_telephony.py "$manifest" "$apk"
           sha256sum "$apk"
       - name: JVM release tests
+        if: steps.previous.outputs.reused != 'true'
         working-directory: android
-        run: ./gradlew --no-daemon -Ptarget-platform=android-arm64 :app:testFullReleaseUnitTest
+        run: ./gradlew -Ptarget-platform=android-arm64 :app:testFullReleaseUnitTest
+      - name: Check APK integrity and record digest
+        run: |
+          apk=build/app/outputs/flutter-apk/app-full-release.apk
+          unzip -tq "$apk"
+          sha256sum "$apk" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain unsigned ARM64 candidate for separate signing
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
