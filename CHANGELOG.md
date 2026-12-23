@@ -1,5 +1,12 @@
 # Istoric Messenger
 
+## 0.66.120 · Android ARM64 · 6720
+
+- Dacă toate abonamentele SimpleX ale contactului sunt suspendate, telefonul poate solicita prin legătura locală autorizată mesajul lipsă, inclusiv cu internet activ.
+- Recepția prin evenimente se reia automat după o eroare, cu încercări distanțate. Verificarea abonamentelor acordă prioritate mesajelor în așteptare și păstrează rotația pentru restul contactelor.
+- Mesajele în pauză, cele cu retrimitere manuală și atașamentele lipsă nu mai accelerează singure verificările periodice.
+- În apelurile de grup, pierderea prelungită a unui participant nu mai închide automat apelul pentru ceilalți participanți conectați.
+
 ## 0.66.119 · Android ARM64 · 6719
 
 - Monitorul de securitate se deschide prin comanda de accesibilitate în conversații și grupuri. Meniurile, taburile și selectoarele anunță fiecare etichetă o singură dată.

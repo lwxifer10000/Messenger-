@@ -1,16 +1,23 @@
-# Messenger 0.66.119
+# Messenger 0.66.120
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.119 · Note și verificări](VERSIUNE-0.66.119.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.120 · Note și verificări](VERSIUNE-0.66.120.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.119 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.119) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.120 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.120) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.119 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.119/Messenger-v0.66.119-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.119.md)
+[APK public 0.66.120 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.120/Messenger-v0.66.120-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.120.md)
+
+## Ce se schimbă în 0.66.120
+
+- Dacă toate abonamentele SimpleX ale contactului sunt suspendate, telefonul poate solicita prin legătura locală autorizată mesajul lipsă, inclusiv cu internet activ.
+- Recepția prin evenimente se reia automat după o eroare, cu încercări distanțate. Verificarea abonamentelor acordă prioritate mesajelor în așteptare și păstrează rotația pentru restul contactelor.
+- Mesajele în pauză, cele cu retrimitere manuală și atașamentele lipsă nu mai accelerează singure verificările periodice.
+- În apelurile de grup, pierderea prelungită a unui participant nu mai închide automat apelul pentru ceilalți participanți conectați.
 
 ## Ce se schimbă în 0.66.119
 
