@@ -264,6 +264,19 @@ class _LinkCardState extends State<_LinkCard> {
   Future<void> _load({bool automatic = false}) async {
     if (loading) return;
     final target = widget.link;
+    final epoch = playbackEpoch.value;
+    final maximum = api.state.settings.maximum;
+    final asked = api.state.settings.askVideo;
+    bool canStart() =>
+        mounted &&
+        widget.link.uri == target.uri &&
+        playbackEpoch.value == epoch &&
+        (!api.state.settings.maximum || maximum) &&
+        (!api.state.settings.askVideo || asked) &&
+        (!automatic ||
+            (widget.auto &&
+                !api.state.settings.maximum &&
+                !api.state.settings.askVideo));
     if (!await _allowDestination(context, target, automatic: automatic) ||
         !mounted ||
         widget.link.uri != target.uri ||
@@ -277,7 +290,7 @@ class _LinkCardState extends State<_LinkCard> {
         return;
       }
     }
-    if (widget.link.uri != target.uri || loading) return;
+    if (!canStart() || loading) return;
     _requested = true;
     _position?.removeListener(_schedule);
     _timer?.cancel();
@@ -287,11 +300,14 @@ class _LinkCardState extends State<_LinkCard> {
     });
     try {
       final (result, bytes) = widget.link.supportsVideoPreview
-          ? await (widget.pool ?? VideoPreviewPool.shared).load(widget.link)
+          ? await (widget.pool ?? VideoPreviewPool.shared).load(
+              target,
+              canStart: canStart,
+            )
           : await (active = LinkReader())
                 .preview(widget.link)
                 .timeout(const Duration(seconds: 12));
-      if (!mounted) return;
+      if (!canStart()) return;
       if (bytes != null) {
         final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
         try {

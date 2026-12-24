@@ -504,7 +504,11 @@ Uri videoCanonical(ChatLink video) {
 class VideoPreviewPool {
   VideoPreviewPool(this.loader);
   final Future<VideoDetails> Function(ChatLink link) loader;
-  final _active = <String, Future<VideoDetails>>{};
+  final _active =
+      <
+        String,
+        ({Future<VideoDetails> result, List<bool Function()> listeners})
+      >{};
   final _cache = <String, (DateTime, VideoDetails)>{};
   final _queue = <Completer<void>>[];
   int _running = 0;
@@ -524,17 +528,33 @@ class VideoPreviewPool {
 
   void discard(ChatLink link) => _cache.remove(_key(link));
 
-  Future<VideoDetails> load(ChatLink link) {
+  Future<VideoDetails> load(ChatLink link, {bool Function()? canStart}) {
     final key = _key(link);
     final cached = _cache.remove(key);
     if (cached != null && cached.$1.isAfter(DateTime.now())) {
       _cache[key] = cached;
       return Future.value(cached.$2);
     }
-    return _active.putIfAbsent(key, () => _fetch(link, key));
+    final check = canStart ?? () => true;
+    final pending = _active[key];
+    if (pending != null) {
+      pending.listeners.add(check);
+      return pending.result;
+    }
+    // Register the shared request before invoking even a synchronous loader.
+    final listeners = [check];
+    final result = Future<VideoDetails>.microtask(
+      () => _fetch(link, key, listeners),
+    );
+    _active[key] = (result: result, listeners: listeners);
+    return result;
   }
 
-  Future<VideoDetails> _fetch(ChatLink link, String key) async {
+  Future<VideoDetails> _fetch(
+    ChatLink link,
+    String key,
+    List<bool Function()> listeners,
+  ) async {
     if (_running >= 2) {
       final gate = Completer<void>();
       _queue.add(gate);
@@ -543,6 +563,10 @@ class VideoPreviewPool {
       _running++;
     }
     try {
+      // A queued request may outlive its chat or the permission to preview.
+      if (!listeners.any((check) => check())) {
+        throw StateError('preview cancelled');
+      }
       final result = await loader(link);
       _cache[key] = (DateTime.now().add(const Duration(minutes: 10)), result);
       while (_cache.length > 10 ||

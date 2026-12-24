@@ -378,6 +378,75 @@ void main() {
     expect(videoHost('tiktok', 'tracking.example.org', true), isFalse);
     expect(videoHost('tiktok', 'faketiktok.com', true), isFalse);
   });
+  test('retry is possible after a synchronous thumbnail error', () async {
+    var attempts = 0;
+    final pool = VideoPreviewPool((link) {
+      if (++attempts == 1) throw const FormatException('bad thumbnail');
+      return Future.value((
+        (title: 'ok', description: '', image: null),
+        Uint8List(20),
+      ));
+    });
+    final url = ChatLink.parse('https://youtu.be/$yt')!;
+    await expectLater(pool.load(url), throwsFormatException);
+    expect((await pool.load(url)).$1.title, 'ok');
+    expect(attempts, 2);
+  });
+
+  testWidgets(
+    'queued automatic thumbnail never contacts provider after leaving chat',
+    (tester) async {
+      final busy = Completer<VideoDetails>();
+      final requests = <String>[];
+      final pool = VideoPreviewPool((link) {
+        requests.add(link.id!);
+        return busy.future;
+      });
+      final pending = [
+        for (final id in ['aaaaaaaaaaa', 'bbbbbbbbbbb'])
+          pool.load(ChatLink.parse('https://youtu.be/$id')!),
+      ];
+      await pumpScreen(
+        tester,
+        SizedBox(
+          width: 280,
+          child: LinkedMessage(
+            'https://youtu.be/$yt',
+            const Color(0xffffffff),
+            autoVideo: true,
+            pool: pool,
+          ),
+        ),
+        theme: Brightness.dark,
+        settle: false,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(find.text(t('linkLoading')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      busy.complete((
+        (title: 'demo', description: '', image: null),
+        Uint8List(10),
+      ));
+      await Future.wait(pending);
+      await tester.pumpAndSettle();
+      expect(requests, ['aaaaaaaaaaa', 'bbbbbbbbbbb']);
+    },
+  );
+
+  test('a second visible card can keep a shared preview alive', () async {
+    var count = 0;
+    final pool = VideoPreviewPool((link) async {
+      count++;
+      return ((title: 'Shared', description: '', image: null), Uint8List(20));
+    });
+    final url = ChatLink.parse('https://youtu.be/$yt')!;
+    final first = pool.load(url, canStart: () => false);
+    final second = pool.load(url, canStart: () => true);
+    expect(await first, await second);
+    expect(count, 1);
+  });
+
   test('automatic video lookup coalesces URLs and uses memory again', () async {
     var count = 0;
     final pool = VideoPreviewPool((link) async {
