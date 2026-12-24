@@ -166,6 +166,7 @@ class _Camera implements FrameCamera {
 }
 
 class _Journal extends MemoryRawStore {
+  bool denyHistory = false;
   bool denyRecovery = false;
   bool fail = false;
   final failures = <String>{};
@@ -176,6 +177,9 @@ class _Journal extends MemoryRawStore {
     Uint8List value, {
     String? idx,
   }) async {
+    if (denyHistory && store == 'messages') {
+      throw StateError('history unavailable');
+    }
     if (denyRecovery && store == 'kv' && key.contains('/recovery/')) {
       throw StateError('recovery unavailable');
     }
@@ -397,15 +401,17 @@ void main() {
       );
     });
 
-    for (final (count, unavailable) in [
-      (128, false),
-      (129, false),
-      (129, true),
+    for (final (count, unavailable, history) in [
+      (128, false, false),
+      (129, false, false),
+      (129, true, false),
+      (129, true, true),
     ]) {
       test(
-        'incoming call with journal backlog $count unavailable=$unavailable',
+        'incoming call with journal backlog $count unavailable=$unavailable deniedHistory=$history',
         () async {
           disk.denyRecovery = unavailable;
+          disk.denyHistory = history;
           a.core.timing['smpReceiptCheck'] = 120000;
           b.mesh.emit('relayVisibility', {'background': true});
           disk.fail = true;

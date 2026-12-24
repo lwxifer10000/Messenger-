@@ -1300,9 +1300,18 @@ class MobileFallback {
   // decrypting another packet when there is no recovery slot.
   static const _burst = 128;
   bool get _inboxFull => _volatileInbox.length >= _burst;
-  // One lookahead slot on the serialized receive queue. Receipts and
-  // signalling consume no slot. Stop before opening another data envelope.
-  bool get _inboxBlocked => _volatileInbox.length > _burst;
+  // Budget the backlog by retained size, including a conservative allowance
+  // for job metadata. Small messages leave space for incoming signalling.
+  // Stop before opening another packet when the bounded reserve is spent.
+  bool get _inboxBlocked {
+    if (!_inboxFull) return false;
+    var budget = _burst * 8192;
+    for (final row in _volatileInbox.values) {
+      budget -= 2048 + 2 * (row['data'] as String).length;
+      if (budget <= 0) return true;
+    }
+    return false;
+  }
 
   Timer? _inboxTimer;
   int _inboxDeadline = 0;
@@ -1318,6 +1327,57 @@ class MobileFallback {
           _retryClock.elapsedMilliseconds + delay + _jitter.nextInt(delay ~/ 4),
     );
     _resumeInbox(earlier: _pendingInbox[k]!.next);
+  }
+
+  Future<bool> _saveCandidate(
+    String id,
+    String mid,
+    String identity,
+    dynamic row,
+  ) async {
+    if (row is! Map || row['ik'] != identity || row['data'] is! String) {
+      return false;
+    }
+    late final Uint8List plain;
+    late final dynamic body;
+    try {
+      plain = unb64(row['data'] as String);
+      body = jsonDecode(unutf8(plain));
+    } on FormatException {
+      return false;
+    }
+    if (body is! Map<String, dynamic> ||
+        body['id'] != mid ||
+        body['t'] != 'msg' ||
+        body['text'] is! String ||
+        (body['text'] as String).length > maxText) {
+      return false;
+    }
+    final chat = _core.routeChat(id, body);
+    if (chat == null) return false;
+    final local = '$id.$mid';
+    if (_core.unsent.contains(local) || await _core._deletedText(local)) {
+      return true;
+    }
+    final ik = unb64(identity);
+    final ids = deriveIds(ik);
+    if (ids.ripploId != id ||
+        _closed ||
+        !_known(id) ||
+        _core.contactOf(id)?.ik != identity) {
+      throw StateError('inbox identity unavailable');
+    }
+    final stamp = row['localArrivalMs'];
+    final accepted = await _core._commitInbox(
+      id,
+      (ik: ik, tag: hex(ids.tag), plaintext: plain),
+      body,
+      chat,
+      null,
+      localArrival: stamp is int && stamp > 0 && stamp <= now() ? stamp : null,
+    );
+    if (!accepted) throw StateError('inbox save unconfirmed');
+    return true;
   }
 
   void _resumeInbox({int? earlier}) {
@@ -1358,75 +1418,47 @@ class MobileFallback {
                   _closed) {
                 continue;
               }
-              var key = _inboxKey(id, mid);
               try {
                 final memory = _volatileInbox[k];
-                if (memory != null) {
-                  if (peer.ik != memory['ik']) {
-                    _volatileInbox.remove(k);
-                  } else {
-                    try {
-                      await _core.db.put('kv', key, memory);
-                      _volatileInbox.remove(k);
-                    } catch (error) {
-                      diagLog('inbox journal unavailable ${error.runtimeType}');
-                    }
+                if (memory != null && peer.ik != memory['ik']) {
+                  _volatileInbox.remove(k);
+                }
+                // Validate every candidate independently. A malformed primary
+                // must never mask (or erase) an authenticated recovery row.
+                var committed = false;
+                for (final key in _copies(id, mid)) {
+                  final row = await _core.db.get('kv', key);
+                  if (row == null || (row is Map && row['discarded'] == true)) {
+                    continue;
                   }
-                }
-                var row = _volatileInbox[k] ?? await _core.db.get('kv', key);
-                if (row == null || (row is Map && row['discarded'] == true)) {
-                  key = _overflowKey(id, mid);
-                  row = await _core.db.get('kv', key);
-                }
-                if (row == null || (row is Map && row['discarded'] == true)) {
-                  key = _recoveryKey(id, mid);
-                  row = await _core.db.get('kv', key);
+                  if (_closed ||
+                      !_known(id) ||
+                      !identical(peer, _core.contactOf(id))) {
+                    break;
+                  }
+                  final valid = await _saveCandidate(id, mid, peer.ik!, row);
+                  if (valid) {
+                    committed = true;
+                    break;
+                  }
+                  _storageErrors++;
+                  diagLog('invalid inbox copy isolated');
+                  await _core.db.put('kv', key, {'discarded': true});
                 }
                 if (_closed ||
                     !_known(id) ||
                     !identical(peer, _core.contactOf(id))) {
                   continue;
                 }
-                if (row is Map &&
-                    row['ik'] == peer.ik &&
-                    row['data'] is String) {
-                  late final Uint8List plain;
-                  late final dynamic body;
+                if (!committed && _volatileInbox[k] != null) {
+                  final held = _volatileInbox[k]!;
                   try {
-                    plain = unb64(row['data'] as String);
-                    body = jsonDecode(unutf8(plain));
-                  } on FormatException {
-                    _storageErrors++;
-                    diagLog('invalid inbox copy quarantined');
-                    await _core.db.put('kv', key, {'discarded': true});
-                    _stageRetry(id, mid);
-                    continue;
+                    await _core.db.put('kv', _inboxKey(id, mid), held);
+                  } catch (error) {
+                    diagLog('inbox journal unavailable ${error.runtimeType}');
                   }
-                  final chat = body is Map<String, dynamic>
-                      ? _core.routeChat(id, body)
-                      : null;
-                  if (chat != null &&
-                      body['id'] == mid &&
-                      body['t'] == 'msg' &&
-                      !_core.unsent.contains('$id.$mid')) {
-                    final ik = unb64(peer.ik!);
-                    if (deriveIds(ik).ripploId != id) {
-                      throw const FormatException();
-                    }
-                    final stamp = row['localArrivalMs'];
-                    final accepted = await _core._commitInbox(
-                      id,
-                      (ik: ik, tag: hex(deriveIds(ik).tag), plaintext: plain),
-                      body,
-                      chat,
-                      null,
-                      localArrival: stamp is int && stamp > 0 && stamp <= now()
-                          ? stamp
-                          : null,
-                    );
-                    if (!accepted && _volatileInbox.containsKey(k)) {
-                      throw StateError('inbox retry unconfirmed');
-                    }
+                  if (!await _saveCandidate(id, mid, peer.ik!, held)) {
+                    throw StateError('unconfirmed volatile inbox');
                   }
                 }
                 await _finishInbox(id, mid);

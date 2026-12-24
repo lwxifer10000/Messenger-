@@ -24,6 +24,8 @@ class _Room {
     videoAt.remove(p);
     awaitingProgress.remove(p);
     clockOffsets.remove(p);
+    challenges.remove(p);
+    answered.remove(p);
     received.remove(p);
     sent.remove(p);
   }
@@ -34,6 +36,8 @@ class _Room {
   final last = <String, int>{}, seq = <String, int>{};
   final frames = <String, Uint8List>{};
   final videoAt = <String, int>{};
+  final challenges = <String, ({int at, Uint8List nonce})>{};
+  final answered = <String, int>{};
   final clockOffsets = <String, int>{};
   final awaitingProgress = <String>{};
   final player = GroupPlayout();
@@ -639,6 +643,16 @@ class GroupCalls extends ChangeNotifier {
     }
   }
 
+  void _clockProof(_Room r, String peer, int kind, Uint8List nonce) {
+    if (!_valid(r) || !r.live || !r.ready(peer)) return;
+    final data = Uint8List(33)..[0] = kind;
+    ByteData.sublistView(data)
+      ..setUint32(1, 0x4d534701)
+      ..setUint64(5, r.clock.elapsedMilliseconds);
+    data.setRange(17, 33, nonce);
+    fire(_frame(r, peer, unhex(r.id), r.serial++, data));
+  }
+
   Future<void> _frame(
     _Room r,
     String peer,
@@ -722,17 +736,55 @@ class GroupCalls extends ChangeNotifier {
       // Camera frames and camera-off share one ordered stream. A late
       // image must never overwrite a newer off signal (or vice versa).
       final key = '$peer/${kind == 3 ? 1 : kind}';
-      if (kind > 3 || frame.seq <= (r.seq[key] ?? -1)) return;
-      // Compare elapsed times, never wall clocks. An old burst may carry
-      // increasing sequence numbers, including a delayed heartbeat.
+      if (kind > 5 || frame.seq <= (r.seq[key] ?? -1)) return;
       final stamp = ByteData.sublistView(frame.plain);
-      if (stamp.getUint32(1) == 0x4d534701) {
+      final ms = r.clock.elapsedMilliseconds;
+      final stamped = stamp.getUint32(1) == 0x4d534701;
+      if (kind >= 4 && (!stamped || frame.plain.length != 33)) return;
+      if (stamped) {
         final sent = stamp.getUint64(5);
         if (sent < 0 || sent > 0xffffffff) return;
-        final offset = r.clock.elapsedMilliseconds - sent;
+        final offset = ms - sent;
+        if (kind == 4) {
+          if (ms - (r.answered[peer] ?? -2000) < 1000) return;
+          r.answered[peer] = ms;
+          r.seq[key] = frame.seq;
+          _clockProof(r, peer, 5, Uint8List.sublistView(frame.plain, 17));
+          return;
+        }
+        if (kind == 5) {
+          final pending = r.challenges[peer];
+          if (pending == null ||
+              ms - pending.at > 9500 ||
+              !equal(pending.nonce, Uint8List.sublistView(frame.plain, 17))) {
+            return;
+          }
+          r.challenges.remove(peer);
+          if (frame.seq <= (r.seq['$peer/1'] ?? -1)) return;
+          // Only a response to this room's fresh challenge may raise the
+          // baseline. Never render frames queued before that response.
+          r.seq[key] = frame.seq;
+          for (final stream in [0, 1, 2]) {
+            final k = '$peer/$stream';
+            r.seq[k] = max(r.seq[k] ?? -1, frame.seq);
+          }
+          r.clockOffsets[peer] = offset;
+          r.last[peer] = ms;
+          r.awaitingProgress.remove(peer);
+          return;
+        }
         final baseline = min(offset, r.clockOffsets[peer] ?? offset);
         r.clockOffsets[peer] = baseline;
-        if (kind != 3 && offset - baseline > 2500) return;
+        if (kind != 3 && offset - baseline > 2500) {
+          final pending = r.challenges[peer];
+          if (pending == null || ms - pending.at > 9500) {
+            final nonce = random(16);
+            r.challenges[peer] = (at: ms, nonce: nonce);
+            _clockProof(r, peer, 4, nonce);
+          }
+          return;
+        }
+        if (kind != 3) r.challenges.remove(peer);
       }
       // Without audio or presence progress during a complete outage,
       // an unseen delayed image cannot by itself resume video or liveness.

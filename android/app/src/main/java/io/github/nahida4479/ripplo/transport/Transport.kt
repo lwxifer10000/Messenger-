@@ -33,9 +33,9 @@ internal abstract class Transport(val ctx: Context, val engine: MeshEngine) {
     private var unavailable = false
 
     @Synchronized
-    fun retryUnavailable() {
+    fun retryUnavailable(medium: String? = null) {
+        if (medium != null && medium != name()) return
         if (!running && unavailable && !isUnsupported) {
-            retry.reset()
             start()
         }
     }

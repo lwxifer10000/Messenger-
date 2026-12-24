@@ -1444,6 +1444,7 @@ abstract class _Base {
     state.needsOnboarding = profile == null;
     if (profile is Map) {
       loadMe(profile['name'] as String, (profile['avatar'] as String?) ?? '');
+      await _resumeDeletes();
       await dropExpired();
       final restored = await db.get('kv', 'needsSessionReset') != null;
       if (!restored) {
@@ -2376,18 +2377,62 @@ abstract class _Base {
   String _deletedTextKey(String local) =>
       'smpFallback/deletedText/${c.sha256.convert(utf8('${me.id}/$local'))}';
 
-  Future<bool> _deletedText(String local) =>
-      db.has('kv', _deletedTextKey(local));
+  // Exact digests in encrypted buckets, never a probabilistic filter.
+  // Legacy individual markers remain readable during incremental conversion.
+  String _bucket(String key) =>
+      'smpFallback/deletedText/b-${key.split('/').last[0]}';
+  Future<bool> _deletedText(String local) async {
+    final key = _deletedTextKey(local);
+    if (await db.has('kv', key)) return true;
+    final entries = await db.get('kv', _bucket(key));
+    return entries is List && entries.contains(key.split('/').last);
+  }
+
+  Future<void> _compactMarkers() async {
+    const prefix = 'smpFallback/deletedText';
+    final batches = <String, List<String>>{};
+    for (final key in await db.keysByPrefix('kv', prefix)) {
+      if (!RegExp(r'^smpFallback/deletedText/[a-f0-9]{64}$').hasMatch(key)) {
+        continue;
+      }
+      (batches[_bucket(key)] ??= []).add(key);
+    }
+    for (final entry in batches.entries) {
+      final old = await db.get('kv', entry.key);
+      if (old != null && old is! List) throw const FormatException();
+      final merged = <String>{
+        if (old is List) ...old.cast<String>(),
+        for (final key in entry.value) key.split('/').last,
+      };
+      await db.put('kv', entry.key, merged.toList());
+      final saved = await db.get('kv', entry.key);
+      if (saved is! List || !saved.toSet().containsAll(merged)) {
+        throw StateError('incomplete marker bucket');
+      }
+      for (final key in entry.value) {
+        await db.del('kv', key);
+      }
+    }
+  }
+
+  String get _deletePrefix => 'smpFallback/${me.id}/deleting';
+
+  Future<void> _resumeDeletes() async {
+    for (final key in await db.keysByPrefix('kv', _deletePrefix)) {
+      final plan = await db.get('kv', key);
+      if (plan is Map && plan['chat'] is String && plan['ids'] is List) {
+        await _finishDelete(
+          plan['chat'] as String,
+          (plan['ids'] as List).cast<String>().toSet(),
+        );
+      }
+    }
+  }
 
   Future<void> _deleteChat(String chatId) async {
-    await mobile._discardChatInbox(chatId);
-    _chatRepairs.remove(chatId)?.cancel();
-    await db.del('kv', '$_previewPrefix/$chatId');
-    for (final msg in state.msgs(chatId) ?? const <Msg>[]) {
-      msg.unsent = true;
-      state.outbox.remove(msg.id);
-    }
-    for (final m in await db.msgs(chatId)) {
+    final rows = await db.msgs(chatId);
+    // Finish all fallible marker writes before changing any live message.
+    for (final m in rows) {
       final local = m['id'] as String;
       if (m['status'] == 'received' &&
           m['from'] is String &&
@@ -2396,6 +2441,30 @@ abstract class _Base {
           m['text'] is String) {
         await db.put('kv', _deletedTextKey(local), true);
       }
+    }
+    final ids = rows.map((m) => m['id'] as String).toSet();
+    await db.put('kv', '$_deletePrefix/$chatId', {
+      'chat': chatId,
+      'ids': ids.toList(),
+    });
+    await _finishDelete(chatId, ids);
+    try {
+      await _compactMarkers();
+    } catch (error) {
+      diagLog('marker compaction deferred ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _finishDelete(String chatId, Set<String> ids) async {
+    final rows = await db.msgs(chatId);
+    final newer = rows.any((m) => !ids.contains(m['id']));
+    if (!newer) {
+      await mobile._discardChatInbox(chatId);
+      _chatRepairs.remove(chatId)?.cancel();
+      await db.del('kv', '$_previewPrefix/$chatId');
+    }
+    for (final m in rows) {
+      if (!ids.contains(m['id'])) continue;
       final att = m['att'];
       if (att is Map && att['attId'] is String) {
         await db.del('blobs', att['attId'] as String);
@@ -2403,10 +2472,21 @@ abstract class _Base {
       await xftp._remove(m);
       await db.delMsg(m['id'] as String);
     }
-    state.messages.remove(chatId);
-    loaded.remove(chatId);
-    state.chats = state.chats.where((c) => c.id != chatId).toList();
-    await db.del('chats', chatId);
+    if (!newer) await db.del('chats', chatId);
+    for (final msg in state.msgs(chatId) ?? const <Msg>[]) {
+      if (ids.contains(msg.id)) {
+        msg.unsent = true;
+        state.outbox.remove(msg.id);
+      }
+    }
+    if (!newer) {
+      state.messages.remove(chatId);
+      loaded.remove(chatId);
+      state.chats = state.chats.where((c) => c.id != chatId).toList();
+    } else {
+      state.msgs(chatId)?.removeWhere((m) => ids.contains(m.id));
+    }
+    await db.del('kv', '$_deletePrefix/$chatId');
   }
 
   Future<void> deleteContact(String id) async {

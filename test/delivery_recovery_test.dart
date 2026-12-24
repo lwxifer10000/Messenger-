@@ -19,6 +19,7 @@ class _Storage extends MemoryRawStore {
   bool denyRecovery = false;
   bool denyCleanup = false;
   bool denyDisable = false;
+  int failMark = 0, marks = 0;
   bool denyOverwrite = false;
   @override
   Future<void> del(String store, String key) async {
@@ -42,6 +43,9 @@ class _Storage extends MemoryRawStore {
     Uint8List value, {
     String? idx,
   }) async {
+    if (key.startsWith('smpFallback/deletedText/') && ++marks == failMark) {
+      throw StateError('marker write refused');
+    }
     if (denyOverwrite && key.startsWith('smpFallback/')) {
       throw StateError('write');
     }
@@ -1420,5 +1424,67 @@ void main() {
         );
       },
     );
+  }
+  for (final fail in [3]) {
+    test('delete marker failure $fail', () async {
+      await setup();
+      final msgs = <String>[];
+      for (int i = 0; i < 3; i++) {
+        final m = await a.core.sendText(b.id, 'm$i');
+        await waitFor(() => m.status == 'delivered', 8000);
+        msgs.add('${a.id}.${m.id}');
+      }
+      await b.core.queue;
+      disk.failMark = fail;
+      var failed = false;
+      try {
+        await b.core.deleteChat(a.id);
+      } on StateError {
+        failed = true;
+      }
+      final remaining = [
+        for (final id in msgs)
+          if (await b.core.db.hasMsg(id)) id,
+      ];
+      final marked =
+          b.state
+              .msgs(a.id)
+              ?.where((m) => msgs.contains(m.id) && m.unsent)
+              .length ??
+          0;
+      await b.core.close();
+      await b.core.init();
+      final after = [
+        for (final id in msgs)
+          if (await b.core.db.hasMsg(id)) id,
+      ];
+      expect(failed, isTrue);
+      expect(remaining, hasLength(3));
+      expect(after, hasLength(3));
+      expect(marked, 0);
+    });
+  }
+  for (final bad in ['wrongType', 'wrongIdentity']) {
+    test('recovery with primary $bad', () async {
+      await setup();
+      a.core.timing['smpReceiptCheck'] = 120000;
+      b.mesh.emit('relayVisibility', {'background': true});
+      disk.journalFailuresLeft = 2;
+      final m = await a.core.sendText(b.id, 'pending');
+      await waitFor(() => disk.failures.length >= 2, 8000);
+      await b.core.queue;
+      final p = 'smpFallback/${b.id}/${a.id}';
+      final backup = '$p/recovery/${m.id}';
+      final row = await b.core.db.get('kv', backup) as Map;
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), false);
+      await b.core.db.put('kv', '$p/inbox/${m.id}', {
+        'ik': bad == 'wrongIdentity' ? 'unrelated' : row['ik'],
+        'data': bad == 'wrongType' ? 4 : '!',
+      });
+      await a.core.mobile.disable();
+      await pause(5500);
+      final saved = await b.core.db.hasMsg('${a.id}.${m.id}');
+      expect(saved, true);
+    });
   }
 }

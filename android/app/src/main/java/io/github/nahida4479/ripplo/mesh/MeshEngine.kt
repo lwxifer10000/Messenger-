@@ -53,13 +53,31 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     private var lonelySince = 0L
     private var lastForegroundScan = 0L
     internal val power = PowerPolicy(ctx) { applyPower() }.also {
-        it.radioChanged = { retryUnavailable() }
+        it.radioChanged = { medium -> retryUnavailable(medium) }
     }
 
-    internal fun retryUnavailable() {
+    private fun grantedRadios(): Set<String> = buildSet {
+        fun granted(permission: String) =
+            ctx.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted(android.Manifest.permission.BLUETOOTH_SCAN) &&
+            granted(android.Manifest.permission.BLUETOOTH_CONNECT) &&
+            granted(android.Manifest.permission.BLUETOOTH_ADVERTISE)) add("ble")
+        val wifi = if (android.os.Build.VERSION.SDK_INT >= 33)
+            android.Manifest.permission.NEARBY_WIFI_DEVICES else android.Manifest.permission.ACCESS_FINE_LOCATION
+        if (granted(wifi)) add("wifi-direct")
+    }
+
+    private var lastGranted = grantedRadios()
+
+    internal fun retryUnavailable(medium: String? = null) {
         sched.execute {
             synchronized(this) {
-                if (running && !nearbyOff) transports.forEach { it.retryUnavailable() }
+                val granted = grantedRadios()
+                val changed = if (medium == null) granted - lastGranted else setOf(medium)
+                if (medium == null) lastGranted = granted
+                if (running && !nearbyOff) {
+                    for (radio in changed) transports.forEach { it.retryUnavailable(radio) }
+                }
             }
         }
     }

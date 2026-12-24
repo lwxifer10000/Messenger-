@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:ripplo/core/group_media.dart';
@@ -11,6 +12,10 @@ import 'group_calls_test.dart' show GroupTestAudio;
 class HoldMesh extends FakeMesh {
   String? target, dropMediaFor;
   int dropped = 0;
+  int delay = 0, forwarded = 0;
+  String? slow;
+  bool done = false;
+
   final delayed = <Uint8List>[];
   Future<void> replay(String node) async {
     for (final frame in delayed.toList()) {
@@ -21,6 +26,17 @@ class HoldMesh extends FakeMesh {
   Uint8List? held, latest;
   @override
   Future<void> sendApp(String node, Uint8List payload) async {
+    if (node == slow && payload.isNotEmpty && payload.first == 7) {
+      unawaited(
+        Future<void>.delayed(Duration(milliseconds: delay), () async {
+          if (!done) {
+            forwarded++;
+            await super.sendApp(node, payload);
+          }
+        }),
+      );
+      return;
+    }
     if (node == dropMediaFor && payload.isNotEmpty && payload.first == 7) {
       if (delayed.length < 30) delayed.add(payload);
       dropped++;
@@ -47,6 +63,7 @@ void main() {
     'completeGap',
     'partialGap',
     'oldBurst',
+    'sustainedLag',
     'start',
     'stop',
   ]) {
@@ -152,6 +169,19 @@ void main() {
 
         await waitFor(() => y.image(a.id) != null && z.image(a.id) != null);
         final link = a.mesh as HoldMesh;
+        if (scenario == 'sustainedLag') {
+          addTearDown(() {
+            link.done = true;
+          });
+          link.slow = b.mesh.node;
+          link.delay = 3100;
+          await pause(14400);
+          expect(link.forwarded, greaterThan(0));
+          expect(y.participants.contains(a.id), true);
+          expect(y.image(a.id), isNotNull);
+          x.leave();
+          return;
+        }
         if (scenario == 'oldBurst') {
           link.dropMediaFor = b.mesh.node;
           await pause(3000);
