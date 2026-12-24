@@ -43,6 +43,16 @@ void main() {
     expect(tester.hasRunningAnimations, isFalse);
     expect(tester.takeException(), isNull);
   });
+  test('each category has 24 distinct single emoji', () {
+    expect(emojiSets, hasLength(9));
+    for (final group in emojiSets) {
+      expect(group, hasLength(24));
+      for (final symbol in group) {
+        expect(symbol.characters.length, 1, reason: symbol);
+        expect(isChatEmoji(symbol), isTrue);
+      }
+    }
+  });
   testWidgets('all picker symbols respect reduced motion', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -58,8 +68,8 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(emojiSets.expand((list) => list).toSet().length, 144);
-    expect(find.byType(EmojiMotion), findsNWidgets(144));
+    expect(emojiSets.expand((list) => list).toSet().length, 216);
+    expect(find.byType(EmojiMotion), findsNWidgets(216));
     expect(tester.hasRunningAnimations, isFalse);
     expect(tester.takeException(), isNull);
   });

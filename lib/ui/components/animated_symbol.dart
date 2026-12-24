@@ -11,9 +11,10 @@ Widget reactionIcon(String symbol, double size) => SizedBox.square(
 /// The message remains Unicode. Tickers stop after a short performance and
 /// a tap replays it without a network request or an attachment.
 class EmojiMotion extends StatefulWidget {
-  const EmojiMotion(this.symbol, {super.key, this.picker = false});
+  const EmojiMotion(this.symbol, {super.key, this.picker = false, this.phase});
   final String symbol;
   final bool picker;
+  final int? phase;
   @override
   State<EmojiMotion> createState() => _EmojiMotionState();
 }
@@ -23,19 +24,24 @@ class _EmojiMotionState extends State<EmojiMotion>
   late final clock = AnimationController(vsync: this);
   bool _enabled = false;
 
-  int get cycles => widget.picker ? 1 : 6;
+  int get cycles => widget.phase != null
+      ? 3
+      : widget.picker
+      ? 1
+      : 6;
+  int get delay => (widget.phase ?? 0) * 34;
 
   void play() {
     if (!_enabled) return;
     final period = widget.picker
-        ? 1550
+        ? (widget.phase == null ? 1550 : 1150)
         : switch (widget.symbol) {
             '😴' => 1600,
             '😂' || '🤣' || '👏' || '😡' => 930,
             '❤️' || '💕' || '🥰' || '😍' => 1240,
             _ => 1100,
           };
-    clock.duration = Duration(milliseconds: cycles * period);
+    clock.duration = Duration(milliseconds: cycles * period + delay);
     clock.forward(from: 0);
   }
 
@@ -58,7 +64,11 @@ class _EmojiMotionState extends State<EmojiMotion>
   @override
   void didUpdateWidget(EmojiMotion old) {
     super.didUpdateWidget(old);
-    if (old.symbol != widget.symbol || old.picker != widget.picker) play();
+    if (old.symbol != widget.symbol ||
+        old.picker != widget.picker ||
+        old.phase != widget.phase) {
+      play();
+    }
   }
 
   @override
@@ -104,7 +114,14 @@ class _EmojiMotionState extends State<EmojiMotion>
                       ),
                     ),
               builder: (_, child) {
-                final p = clock.value * cycles % 1;
+                final total = clock.duration?.inMilliseconds ?? 1;
+                final timing = total > delay
+                    ? ((clock.value * total - delay) / (total - delay)).clamp(
+                        0.0,
+                        1.0,
+                      )
+                    : 0.0;
+                final p = timing * cycles % 1;
                 final t = p * math.pi * 2;
                 final beat = math.sin(t * 2);
                 final rise = math.sin(t).abs();
@@ -117,10 +134,32 @@ class _EmojiMotionState extends State<EmojiMotion>
                   '🤞',
                   '💪',
                   '👌',
+                  '🖕',
+                  '🤌',
+                  '👊',
+                  '✊',
+                  '🇷🇴',
+                  '🦇',
+                  '🥊',
+                  '🎻',
+                  '🪗',
                 }.contains(s);
                 final roll = const {'🌍', '🧭', '❄️', '🙃'}.contains(s);
                 final flare = const {
                   '🔥',
+                  '💋',
+                  '💘',
+                  '💞',
+                  '🌹',
+                  '💢',
+                  '🥵',
+                  '💌',
+                  '💩',
+                  '👿',
+                  '🍷',
+                  '🏰',
+                  '🇷🇴',
+                  '🌻',
                   '✨',
                   '🎉',
                   '💯',
@@ -131,13 +170,41 @@ class _EmojiMotionState extends State<EmojiMotion>
                 }.contains(s);
                 final jump = math.sin(p * math.pi);
                 final bounce = jump * jump;
-                final squash = .08 * beat * jump;
+                final squash = .1 * beat * jump;
+                final shake = const {
+                  '🤬',
+                  '😠',
+                  '💢',
+                  '👊',
+                  '🤮',
+                  '👿',
+                  '🥊',
+                }.contains(s);
+                final float = const {
+                  '💋',
+                  '🫦',
+                  '💞',
+                  '🦇',
+                  '🦋',
+                  '🦅',
+                  '👻',
+                  '💌',
+                }.contains(s);
                 return CustomPaint(
                   foregroundPainter: flare ? _Expression(s, p) : null,
                   child: Transform.translate(
                     offset: Offset(
-                      wave || roll ? 0 : size * .05 * beat * jump,
-                      -size * (wave ? .05 * rise : .12 * bounce),
+                      shake
+                          ? size * .09 * math.sin(t * 5) * jump
+                          : wave || roll
+                          ? 0
+                          : size * (float ? .105 : .055) * beat * jump,
+                      -size *
+                          (wave
+                              ? .055 * rise
+                              : float
+                              ? .13 * jump
+                              : .105 * bounce),
                     ),
                     child: Transform.rotate(
                       angle: roll ? t : beat * (wave ? .40 : .17),

@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/ui/components/chat_tools.dart';
+import 'package:ripplo/core/reactions.dart' show validReaction;
+import 'package:ripplo/ui/components/animated_symbol.dart';
+import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/shared_widgets.dart';
 import 'package:ripplo/ui/views/conversation_view.dart';
 import '../support/fixtures.dart';
@@ -9,6 +12,39 @@ import 'chats_view_golden_test.dart' show chatsScreen;
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets('new categories animate and select real reactions', (
+    tester,
+  ) async {
+    final picked = <String>[];
+    await pumpScreen(
+      tester,
+      EmojiSheet.reactions(picked.add, () {}),
+      theme: Brightness.dark,
+    );
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: false);
+    await tester.pumpAndSettle();
+    for (final (label, symbol) in [
+      ('emojiFlirt', '🍆'),
+      ('emojiRude', '🖕'),
+      ('emojiRomania', '🇷🇴'),
+    ]) {
+      await tester.tap(find.bySemanticsLabel(t(label)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(tester.hasRunningAnimations, isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text(t(label)), findsOneWidget);
+      final icons = find.byType(EmojiMotion);
+      expect(icons, findsNWidgets(24));
+      expect(tester.widget<EmojiMotion>(icons.first).symbol, symbol);
+      await tester.tap(icons.first);
+      await tester.pumpAndSettle();
+      expect(picked.last, symbol);
+      expect(validReaction(symbol), isTrue);
+    }
+    expect(picked, hasLength(3));
+  });
   testWidgets('chat menu announces each action once', (tester) async {
     final sc = scene('chats-list');
     await pumpScreen(

@@ -13,6 +13,9 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'emojiFlirt',
+      'emojiRude',
+      'emojiRomania',
       'setCommunication',
       'bubbleMenuHint',
       'bubbleTitle',
