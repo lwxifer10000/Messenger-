@@ -48,7 +48,40 @@ class SceneBackground extends StatefulWidget {
 }
 
 class _SceneState extends State<SceneBackground>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  ScrollPosition? _scroll;
+  bool _visible = true, _scheduled = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => sync();
+  void _check() {
+    if (_scheduled || _scroll == null) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!mounted || _scroll == null) return;
+      final box = context.findRenderObject();
+      final viewport = _scroll!.context.notificationContext?.findRenderObject();
+      _visible =
+          box is RenderBox &&
+          box.attached &&
+          box.hasSize &&
+          viewport is RenderBox &&
+          viewport.attached &&
+          viewport.hasSize &&
+          (viewport.localToGlobal(Offset.zero) & viewport.size).overlaps(
+            box.localToGlobal(Offset.zero) & box.size,
+          );
+      sync();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   late final clock = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 18),
@@ -56,17 +89,29 @@ class _SceneState extends State<SceneBackground>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final scroll = Scrollable.maybeOf(context)?.position;
+    if (scroll != _scroll) {
+      _scroll?.removeListener(_check);
+      _scroll = scroll;
+      _visible = scroll == null;
+      _scroll?.addListener(_check);
+    }
+    _check();
     sync();
   }
 
   @override
   void didUpdateWidget(SceneBackground old) {
     super.didUpdateWidget(old);
+    _check();
     sync();
   }
 
   void sync() {
+    final state = WidgetsBinding.instance.lifecycleState;
     final play =
+        _visible &&
+        (state == null || state == AppLifecycleState.resumed) &&
         widget.art.animated &&
         !widget.preview &&
         !MediaQuery.disableAnimationsOf(context) &&
@@ -83,6 +128,8 @@ class _SceneState extends State<SceneBackground>
 
   @override
   void dispose() {
+    _scroll?.removeListener(_check);
+    WidgetsBinding.instance.removeObserver(this);
     clock.dispose();
     super.dispose();
   }

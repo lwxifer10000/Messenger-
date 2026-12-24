@@ -37,8 +37,90 @@ class GroupTestAudio implements CallAudio {
   Map<String, Object?> stats() => {'mic': 1, 'out': 1, 'recv': played.length};
 }
 
+class SlowMesh extends FakeMesh {
+  String? slow;
+  int delayed = 0;
+  @override
+  Future<void> sendApp(String node, Uint8List payload) async {
+    if (node == slow) {
+      delayed++;
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    }
+    await super.sendApp(node, payload);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('regression 137 audio isolation', () async {
+    const size = 3;
+    nodes.clear();
+    final users = <User>[];
+    final voices = <GroupTestAudio>[];
+    for (final name in ['Ana', 'Dan', 'Ion', 'Mara'].take(size)) {
+      final mesh = SlowMesh();
+      final voice = GroupTestAudio();
+      voices.add(voice);
+      final core = Core(
+        mesh: mesh,
+        raw: MemoryRawStore(),
+        timing: timing,
+        notifier: (_) {},
+        audio: CoreAudio(
+          supported: () => true,
+          ensureMic: () async {},
+          create: () async => voice,
+        ),
+      );
+      await core.init();
+      await core.createProfile(name);
+      users.add(User(mesh, core, core.me.id, core.myInviteLink()));
+      addTearDown(core.close);
+    }
+    for (int i = 0; i < size; i++) {
+      for (final v in users.skip(i + 1)) {
+        final u = users[i];
+        await u.core.addContactFromLink(v.link);
+        await unlock(u, v);
+        connect(u.mesh, v.mesh);
+      }
+    }
+    final [a, _, _] = users.take(3).toList();
+    final ids = users.skip(1).map((u) => u.id).toList();
+    final team = await a.core.createGroup('Team', ids);
+    await waitFor(() => users.every((u) => u.core.chatOf(team.id) != null));
+    final rooms = users.map((u) => u.core.groupCalls).toList();
+    final [x, y, z] = rooms.take(3).toList();
+
+    await waitFor(
+      () => users.every(
+        (u) => users.every(
+          (v) => u == v || u.core.groupCalls.eligible(team.id, v.id),
+        ),
+      ),
+    );
+
+    await x.start(team.id, ids, false);
+    await waitFor(() => y.incoming && z.incoming);
+
+    await y.accept();
+    await z.accept();
+    await waitFor(() => rooms.every((r) => r.live), 5000);
+    for (final slow in [false, true]) {
+      final mesh = a.mesh as SlowMesh;
+      mesh.slow = slow ? users[2].mesh.node : null;
+      voices[1].played.clear();
+      for (int i = 1; i <= 10; i++) {
+        voices[0].say(i);
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+
+      if (slow) expect(mesh.delayed, greaterThan(0));
+      expect(voices[1].played, List.generate(10, (i) => i + 1));
+    }
+  });
+
   test('one decline preserves the other group invitation', () async {
     const size = 3;
     nodes.clear();

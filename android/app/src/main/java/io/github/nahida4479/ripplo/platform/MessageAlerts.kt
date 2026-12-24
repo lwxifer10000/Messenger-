@@ -23,8 +23,8 @@ internal object MessageAlerts {
         if (mode != "mentions") return true
         val body = text.lowercase()
         if (!body.contains('@')) return false
-        if (body.contains("@all") || body.contains("@toți")) return true
-        val name = profileName().trim().lowercase()
-        return name.isNotEmpty() && body.contains("@$name")
+        fun matches(name: String) = name.isNotEmpty() &&
+            Regex("""(?:^|[^\p{L}\p{M}\p{N}_@])@${Regex.escape(name)}(?![\p{L}\p{M}\p{N}_])""").containsMatchIn(body)
+        return matches("all") || matches("toți") || matches(profileName().trim().lowercase())
     }
 }

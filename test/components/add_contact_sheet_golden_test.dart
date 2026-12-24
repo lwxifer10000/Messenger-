@@ -1,3 +1,4 @@
+import 'package:ripplo/ui/qr_code_encoder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/ui/components/add_contact_sheet.dart';
@@ -14,6 +15,32 @@ void main() {
     await setUpGoldens();
     await loadMonoFont();
   });
+  testWidgets('regression 137 background QR', (tester) async {
+    final s = scene('addcontact-code');
+    await pumpScreen(
+      tester,
+      AddContactSheet(state: s.state, inviteLink: () => fixtureMyLink),
+      theme: Brightness.dark,
+      scene: s,
+    );
+    String current() => tester.widget<QrView>(find.byType(QrView)).data;
+    final before = current();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(milliseconds: 1550));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    final changed = before != current();
+
+    await tester.pump(const Duration(milliseconds: 750));
+    expect(current(), isNot(before));
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(changed, false);
+  });
+
   testWidgets(
     'contact tabs unmount the scanner immediately and keep pasted text',
     (tester) async {

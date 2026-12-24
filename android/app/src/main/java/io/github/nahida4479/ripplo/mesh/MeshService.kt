@@ -11,6 +11,37 @@ import io.github.nahida4479.ripplo.platform.Diag
 import io.github.nahida4479.ripplo.platform.Notifier
 
 class MeshService : Service() {
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var request = -1
+
+    private fun resume(engine: MeshEngine, id: Int, attempt: Int) {
+        engine.rx.execute {
+            if (request != id || !active) return@execute
+            var transient = false
+            val resumed = try {
+                engine.resumeFromPrefs()
+            } catch (e: Exception) {
+                Diag.w("mesh resume failed " + e.javaClass.simpleName)
+                transient = true
+                false
+            }
+            handler.post {
+                if (request != id || !active) return@post
+                if (resumed && engine.isRunning() && engine.background()) {
+                    if (io.github.nahida4479.ripplo.MainActivity.resumeInbox(applicationContext)) return@post
+                    transient = true
+                }
+                val delay = PersistentInboxPolicy.retryDelay(attempt, engine.background(), transient)
+                if (delay != null) {
+                    handler.postDelayed({
+                        if (request == id && active && engine.background()) resume(engine, id, attempt + 1)
+                        else if (request == id && !engine.isRunning()) stopSelf(id)
+                    }, delay)
+                } else if (!engine.isRunning()) stopSelf(id)
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             ServiceCompat.startForeground(this, Notifier.ID_RELAY, Notifier.relay(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -20,28 +51,10 @@ class MeshService : Service() {
             return START_NOT_STICKY
         }
         active = true
+        request = startId
+        handler.removeCallbacksAndMessages(null)
         val engine = MeshEngine.get(this)
-        // The radio engine may outlive the Flutter inbox after service
-        // recreation. resumeFromPrefs is synchronized and reuses a live engine.
-        if (!engine.isRunning() || engine.background()) {
-            // Keystore access and transport startup can block after boot.
-            engine.rx.execute {
-                if (!active) return@execute
-                val resumed = try {
-                    engine.resumeFromPrefs()
-                } catch (e: Exception) {
-                    Diag.w("mesh resume failed " + e.javaClass.simpleName)
-                    false
-                }
-                if (resumed) {
-                    android.os.Handler(mainLooper).post {
-                        if (active && engine.isRunning() && engine.background()) {
-                            io.github.nahida4479.ripplo.MainActivity.resumeInbox(applicationContext)
-                        }
-                    }
-                } else if (!engine.isRunning()) stopSelf(startId)
-            }
-        }
+        if (!engine.isRunning() || engine.background()) resume(engine, startId, 0)
         return START_STICKY
     }
 
@@ -55,6 +68,8 @@ class MeshService : Service() {
 
     override fun onDestroy() {
         Diag.w("service destroyed")
+        request = -1
+        handler.removeCallbacksAndMessages(null)
         active = false
         val release = onInboxStopped
         onInboxStopped = null

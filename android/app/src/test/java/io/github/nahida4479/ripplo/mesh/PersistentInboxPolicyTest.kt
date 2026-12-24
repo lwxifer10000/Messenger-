@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PersistentInboxPolicyTest {
+    @Test fun transientStartupFailuresHaveABoundedRetryBudget() {
+        assertEquals(listOf(2000L, 8000L, 32000L, 128000L, null),
+            (0..4).map { PersistentInboxPolicy.retryDelay(it, true, true) })
+        assertNull(PersistentInboxPolicy.retryDelay(0, false, true))
+        assertNull(PersistentInboxPolicy.retryDelay(0, true, false))
+    }
+
     @Test fun bootRequiresSavedIdentityAndBackgroundOptIn() {
         for (tag in listOf(null,""," ","sealed")) {
             for (enabled in listOf(true,false)) {

@@ -175,9 +175,15 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         if (running) return background()
         val saved = prefs.getString("sealedTag", null) ?: return false
         if (!PersistentInboxPolicy.resume(background(), saved)) return false
-        val self = runCatching {
-            Shared.open(Shared.metadataKey(ctx), android.util.Base64.decode(saved, android.util.Base64.NO_WRAP), "mesh/resume-v1")
-        }.getOrNull() ?: return false
+        // Let temporary keystore failures reach the bounded service retry.
+        val key = Shared.metadataKey(ctx)
+        val self = try {
+            Shared.open(key, android.util.Base64.decode(saved, android.util.Base64.NO_WRAP), "mesh/resume-v1")
+        } catch (_: IllegalArgumentException) {
+            return false
+        } catch (_: javax.crypto.AEADBadTagException) {
+            return false
+        }
         if (self.size != 16) return false
         start(self, true, false, pause = nearbyOff)
         return true

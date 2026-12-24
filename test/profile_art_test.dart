@@ -17,6 +17,45 @@ import 'core_msgs_test.dart' hide main;
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets('regression 137 offscreen preview', (tester) async {
+    final sc = ScrollController();
+    addTearDown(sc.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 80,
+            height: 80,
+            child: SingleChildScrollView(
+              controller: sc,
+              child: const Column(
+                children: [
+                  SizedBox(
+                    width: 80,
+                    height: 80,
+                    child: SceneBackground(BackdropArt.orbit, vivid: true),
+                  ),
+                  SizedBox(height: 320),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.hasRunningAnimations, isTrue);
+    sc.jumpTo(300);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(tester.hasRunningAnimations, isFalse);
+    sc.jumpTo(0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.hasRunningAnimations, isTrue);
+  });
+
   testWidgets('gallery animates only portraits inside the scroll viewport', (
     tester,
   ) async {

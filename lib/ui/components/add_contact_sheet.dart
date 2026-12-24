@@ -43,7 +43,8 @@ class AddContactSheet extends StatefulWidget {
   State<AddContactSheet> createState() => _AddContactSheetState();
 }
 
-class _AddContactSheetState extends State<AddContactSheet> {
+class _AddContactSheetState extends State<AddContactSheet>
+    with WidgetsBindingObserver {
   static const _cycle = Duration(milliseconds: 700);
 
   final _pasted = TextEditingController();
@@ -63,6 +64,7 @@ class _AddContactSheetState extends State<AddContactSheet> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _seen = ui.add;
     _applyRequest();
     _sync();
@@ -71,6 +73,7 @@ class _AddContactSheetState extends State<AddContactSheet> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     ui.removeListener(_onUi);
     _timer?.cancel();
     _pasted.dispose();
@@ -113,11 +116,35 @@ class _AddContactSheetState extends State<AddContactSheet> {
     _link = widget.inviteLink?.call() ?? api.myInviteLink();
     _parts = splitLink(_link);
     _frame = 0;
-    if (_parts.length > 1) {
-      _timer = Timer.periodic(_cycle, (_) {
-        if (mounted) setState(() => _frame = (_frame + 1) % _parts.length);
-      });
+    _cycleIfVisible();
+  }
+
+  bool _visible = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible =
+        TickerMode.valuesOf(context).enabled &&
+        ModalRoute.isCurrentOf(context) != false;
+    _cycleIfVisible();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _cycleIfVisible();
+  void _cycleIfVisible() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!_visible ||
+        (state != null && state != AppLifecycleState.resumed) ||
+        ui.add == null ||
+        _tab != 'code' ||
+        _parts.length < 2) {
+      _timer?.cancel();
+      _timer = null;
+      return;
     }
+    _timer ??= Timer.periodic(_cycle, (_) {
+      if (mounted) setState(() => _frame = (_frame + 1) % _parts.length);
+    });
   }
 
   void _close() {

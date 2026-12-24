@@ -162,9 +162,9 @@ class MainActivity : FlutterFragmentActivity() {
 
         // Called on the main looper after the service has verified the saved
         // identity. The Activity adopts this same engine on the next launch.
-        internal fun resumeInbox(context: Context) {
+        internal fun resumeInbox(context: Context): Boolean {
             if (retained != null || current?.get() != null ||
-                !MobileDevice.supported(context.packageManager::hasSystemFeature)) return
+                !MobileDevice.supported(context.packageManager::hasSystemFeature)) return true
             var created: FlutterEngine? = null
             try {
                 val engine = FlutterEngine(context)
@@ -176,13 +176,19 @@ class MainActivity : FlutterFragmentActivity() {
                 engine.dartExecutor.executeDartEntrypoint(
                     io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint.createDefault()
                 )
+                return true
             } catch (e: RuntimeException) {
                 if (created != null && retained?.engine === created) {
                     retained = null
                     MeshService.onInboxStopped = null
                 }
-                created?.destroy()
+                try {
+                    created?.destroy()
+                } catch (cleanup: RuntimeException) {
+                    android.util.Log.w("Messenger", "Inbox cleanup failed " + cleanup.javaClass.simpleName)
+                }
                 android.util.Log.w("Messenger", "Inbox startup failed: " + e.javaClass.simpleName)
+                return false
             }
         }
 

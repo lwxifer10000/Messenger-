@@ -97,6 +97,59 @@ void main() {
     addTearDown(sender.core.close);
   });
 
+  test('regression 137 retry order', () async {
+    await core.addContactFromLink(sender.link);
+    store.full = true;
+    await expectLater(core.handleOpened(envelope), throwsStateError);
+    store.full = false;
+    await core.handleOpened({
+      ...fixture.record(sender, {'t': 'msg', 'id': 'm2', 'text': 'Nou'}, false),
+      'inboxReceipt': 't2',
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 1550));
+    await core.queue;
+    final chat = core.chatOf(sender.id)!;
+
+    expect(chat.lastText, 'Nou');
+    expect(core.state.msgs(sender.id)!.map((m) => m.text), ['Salut', 'Nou']);
+    expect(chat.unread, 2);
+    await core.close();
+    await core.init();
+    expect(core.chatOf(sender.id)!.lastText, 'Nou');
+  });
+  test('regression 137 replay x100', () async {
+    await core.addContactFromLink(sender.link);
+    for (int i = 0; i < 100; i++) {
+      await core.handleOpened({...envelope, 'inboxReceipt': 't$i'});
+    }
+
+    expect(core.state.msgs(sender.id)!.length, 1);
+    expect(mesh.confirmed.length, 100);
+    expect(alerts.length, 1);
+  });
+  test('regression 137 mentions', () async {
+    await core.addContactFromLink(sender.link);
+    final g = await core.createGroup('Team', [sender.id]);
+    g['alerts'] = 'mentions';
+    alerts.clear();
+    for (final txt in [
+      '@Bob',
+      '@Bobby',
+      'contact@alliance.ro',
+      '@all',
+      'test',
+    ]) {
+      await core.receive({
+        'id': '${sender.id}.$txt',
+        'from': sender.id,
+        'chatId': g.id,
+        'text': txt,
+      }, txt);
+    }
+
+    expect(alerts.map((e) => e.body), ['@Bob', '@all']);
+  });
+
   test('audit125 active send waits for durable receipt', () async {
     await core.addContactFromLink(sender.link);
     core.contactOf(sender.id)!['savedV1'] = true;

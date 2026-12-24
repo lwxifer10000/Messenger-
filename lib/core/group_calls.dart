@@ -32,7 +32,7 @@ class _Room {
   final frames = <String, Uint8List>{};
   final player = GroupPlayout();
   final clock = Stopwatch()..start();
-  final pending = <int>{};
+  final pending = <(String, int)>{};
   Timer? invitationTimer;
   Timer? timer, cameraTimer;
   CallAudio? audio;
@@ -582,7 +582,7 @@ class GroupCalls extends ChangeNotifier {
   }
 
   void _broadcast(_Room r, int kind, Uint8List data) {
-    if (!_valid(r) || !r.live || !r.pending.add(kind)) return;
+    if (!_valid(r) || !r.live) return;
     final id = unhex(r.id);
     final seq = r.serial++;
     // Keep the 16 reserved bytes for older media decoders.
@@ -592,11 +592,20 @@ class GroupCalls extends ChangeNotifier {
       token,
       data,
     ]);
-    fire(
-      Future.wait([
-        for (final p in r.peers.where(r.ready)) _frame(r, p, id, seq, plain),
-      ]).whenComplete(() => r.pending.remove(kind)),
-    );
+    // Bound each peer independently. A blocked write must not stall others.
+    for (final peer in r.peers.where(r.ready)) {
+      final slot = (peer, kind);
+      if (!r.pending.add(slot)) continue;
+      fire(
+        _frame(
+          r,
+          peer,
+          id,
+          seq,
+          plain,
+        ).whenComplete(() => r.pending.remove(slot)),
+      );
+    }
   }
 
   Future<void> _frame(

@@ -12,6 +12,12 @@ class MessageAlertsTest {
         assertFalse(MessageAlerts.withdrawal(true, "👍"))
     }
 
+    @Test fun mentionsRequireWholeNames() {
+        for (text in listOf("@Bobby", "contact@alliance.ro", "x@Bob", "@Bob_2", "@BobȘ"))
+            assertFalse(MessageAlerts.allowed("mentions", text) { "Bob" })
+        assertTrue(MessageAlerts.allowed("mentions", "(@Ana Maria!)") { "Ana Maria" })
+    }
+
     @Test fun mutedEvenOnBroadcast() {
         assertFalse(MessageAlerts.allowed("off", "@all") { error("profile") })
         assertTrue(MessageAlerts.allowed("all", "") { error("profile") })

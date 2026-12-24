@@ -32,6 +32,9 @@ void _restoreMessagePreview(Chat chat, List<Map<String, Object?>> rows) {
 // One worker per reachable contact. Group messages additionally share an
 // in-flight future so two workers never mutate the same recipient list at once.
 class _DeliveryQueue {
+  // Retain only local timestamps, scoped to this session and bounded even
+  // when the storage layer remains unavailable.
+  final failedArrivals = <String, int>{};
   final frames = GroupFrames();
   final recoveryRounds = <String, _RecoveryRound>{};
   final savingAuthority = <String>{};
@@ -1065,13 +1068,25 @@ mixin _Msgs on _Base {
   ]) async {
     final mid = m['id'] as String;
     if (unsent.contains(mid) || await db.hasMsg(mid)) return;
-    final msg = addMsg({...m, 'ts': now(), 'status': 'received'});
+    final arrivals = _delivery.failedArrivals;
+    final original = arrivals[mid];
+    final msg = addMsg({...m, 'ts': original ?? now(), 'status': 'received'});
     final chatId = m['chatId'] as String, from = m['from'] as String;
     final att = m['att'];
     // The local receipt and attachment cleanup both depend on this write.
     try {
       await db.waitForMessage(mid);
+      arrivals.remove(mid);
+      if (original != null) {
+        final rows = state.msgs(chatId);
+        if (rows != null && rows.remove(msg)) {
+          final index = rows.indexWhere((row) => row.ts > original);
+          rows.insert(index < 0 ? rows.length : index, msg);
+        }
+      }
     } catch (_) {
+      arrivals[mid] = msg.ts;
+      if (arrivals.length > 4096) arrivals.remove(arrivals.keys.first);
       state.msgs(chatId)?.removeWhere((item) => item.id == mid);
       rethrow;
     }
@@ -1108,23 +1123,37 @@ mixin _Msgs on _Base {
     } else {
       _awaitVisibility(msg);
       clearTyping(chatId, from);
-      touchChat(
-        chatId,
-        preview,
-        msg.ts,
-        1,
-        att is Map ? att['kind'] as String? : null,
-        msg.id,
-      );
+      final current = chatOf(chatId);
+      if (original != null && current != null && current.lastTs > original) {
+        current.unread++;
+        fire(_savePreview(current));
+      } else {
+        touchChat(
+          chatId,
+          preview,
+          msg.ts,
+          1,
+          att is Map ? att['kind'] as String? : null,
+          msg.id,
+        );
+      }
     }
     final chat = chatOf(chatId);
     final mode = chat?['alerts'];
     final body = (msg.text ?? '').toLowerCase();
-    final mentioned = [
-      '@all',
-      '@toți',
-      '@${me.name.toLowerCase()}',
-    ].any(body.contains);
+    final mentioned =
+        mode == 'mentions' &&
+        body.contains('@') &&
+        {'all', 'toți', me.name.trim().toLowerCase()}.any(
+          (name) =>
+              name.isNotEmpty &&
+              RegExp(
+                r'(?:^|[^\p{L}\p{M}\p{N}_@])@' +
+                    RegExp.escape(name) +
+                    r'(?![\p{L}\p{M}\p{N}_])',
+                unicode: true,
+              ).hasMatch(body),
+        );
     if (chat?.vaultHidden != true &&
         !silentNow &&
         mode != 'off' &&
