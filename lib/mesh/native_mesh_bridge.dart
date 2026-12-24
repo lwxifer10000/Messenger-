@@ -1157,6 +1157,19 @@ class MeshBridge
     await _call('notify', {'title': title, 'body': body, 'chatId': ?chatId});
   }
 
+  Future<void> notifyConversation(
+    String title,
+    String body,
+    String chatId,
+  ) async {
+    await _call('notify', {
+      'title': title,
+      'body': body,
+      'chatId': chatId,
+      'conversation': true,
+    });
+  }
+
   @override
   Unsub on(String event, void Function(Map<String, Object?> data) cb) {
     final sub = (_stream ??= _events.receiveBroadcastStream()).listen((e) {

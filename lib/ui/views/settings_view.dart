@@ -1,4 +1,5 @@
 import '../../services/private_clipboard.dart';
+import '../../services/chat_bubbles.dart' show bubbleChannel;
 import 'dart:async';
 import 'dart:io' show Platform;
 
@@ -1883,6 +1884,9 @@ class _SettingsViewState extends State<SettingsView> {
       _draftCtl.clear();
     });
     if (panel == _Panel.developer) unawaited(_loadDev());
+    if (panel == _Panel.alerts && _android && _mesh.isNative) {
+      unawaited(_bubbles('enabled'));
+    }
   }
 
   Future<void> _selectPower(PowerMode next) async {
@@ -1929,12 +1933,119 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
+  bool? _bubbleEnabled;
+  bool _bubbleBusy = false;
+  Future<void> _bubbles(String method, [bool? value]) async {
+    if (_bubbleBusy) return;
+    setState(() => _bubbleBusy = true);
+    try {
+      final result = await bubbleChannel.invokeMethod<Object?>(method, value);
+      if (mounted && result is bool) setState(() => _bubbleEnabled = result);
+    } on Exception {
+      if (mounted) toast(t('bubbleError'));
+    } finally {
+      if (mounted) setState(() => _bubbleBusy = false);
+    }
+  }
+
+  Widget _shortcut(_Panel panel, String hint) {
+    final c = context.rc;
+    final ink = SettingsStyle.tint(context, panel.icon);
+    return Pressable(
+      key: ValueKey('settings.${panel.name}'),
+      radius: 18,
+      onTap: () => _visit(panel),
+      builder: (context, pressed) => AnimatedScale(
+        duration: motion(context, kMotion),
+        scale: pressed ? .97 : 1,
+        child: AnimatedContainer(
+          duration: motion(context, kMotion),
+          curve: kMotionCurve,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.alphaBlend(
+                  ink.withValues(alpha: pressed ? .2 : .1),
+                  c.surface,
+                ),
+                c.surface,
+              ],
+            ),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: ink.withValues(alpha: pressed ? .55 : .18),
+            ),
+          ),
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  RIconFrame(panel.icon, color: ink),
+                  const Spacer(),
+                  Lucide(LucideIcons.chevronRight, size: 17, color: c.text2),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                t(panel.title),
+                style: rs(
+                  context,
+                  RipploText.rowLabel,
+                ).copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 3),
+              Text(hint, style: rs(context, RipploText.rowHint, c.text2)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _personal() => LayoutBuilder(
+    builder: (context, bounds) {
+      if (bounds.maxWidth < MediaQuery.textScalerOf(context).scale(308)) {
+        return RCard(
+          children: [
+            _menuItem(_Panel.privacy, t('setPrivacyHint'), first: true),
+            _menuItem(_Panel.appearance, t('setLookHint')),
+          ],
+        );
+      }
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: _shortcut(_Panel.privacy, t('setPrivacyHint'))),
+            const SizedBox(width: 10),
+            Expanded(child: _shortcut(_Panel.appearance, t('setLookHint'))),
+          ],
+        ),
+      );
+    },
+  );
+
   Widget _account(RipploState s) {
     final c = context.rc;
     final p = s.profile;
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: c.panel(featured: true),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: c.actionText.withValues(alpha: .21)),
+        gradient: LinearGradient(
+          colors: [
+            Color.alphaBlend(c.action.withValues(alpha: .15), c.surface),
+            c.surface,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
       child: Row(
         children: [
           Expanded(
@@ -2113,18 +2224,14 @@ class _SettingsViewState extends State<SettingsView> {
         ],
       ),
       _account(s),
-      SectionHead(t('setPersonal')),
-      RCard(
-        children: [
-          _menuItem(_Panel.appearance, t('setLookHint'), first: true),
-          _menuItem(_Panel.privacy, t('setPrivacyHint')),
-        ],
-      ),
+      const SizedBox(height: 8),
+      _personal(),
+      SectionHead(t('setCommunication')),
       RCard(
         children: [
           _menuItem(_Panel.chats, t('setChatsHint'), first: true),
+          _menuItem(_Panel.alerts, t('bubbleMenuHint')),
           _menuItem(_Panel.calls, t('relayOnly')),
-          _menuItem(_Panel.alerts, t('privateAlerts')),
         ],
       ),
       SectionHead(t('setSystem')),
@@ -2209,6 +2316,35 @@ class _SettingsViewState extends State<SettingsView> {
             LucideIcons.bell,
             s.settings.privateAlerts,
           ),
+          if (_android && _mesh.isNative) ...[
+            REntry(
+              LucideIcons.messageCircle,
+              t('bubbleTitle'),
+              onTap: _bubbleBusy || _bubbleEnabled == null
+                  ? null
+                  : () => _bubbles('enable', !_bubbleEnabled!),
+              subtitle: RHint(
+                t(
+                  s.settings.appLock || s.settings.privateAlerts
+                      ? 'bubblePrivate'
+                      : 'bubbleHint',
+                ),
+              ),
+              trailing: RSwitch(
+                label: t('bubbleTitle'),
+                value: _bubbleEnabled == true,
+                onChanged: _bubbleBusy || _bubbleEnabled == null
+                    ? null
+                    : (v) => _bubbles('enable', v),
+              ),
+            ),
+            REntry(
+              LucideIcons.channelSliders,
+              t('bubbleSystem'),
+              opens: true,
+              onTap: () => _bubbles('settings'),
+            ),
+          ],
         ],
       ),
     ],

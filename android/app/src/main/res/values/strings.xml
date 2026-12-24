@@ -23,4 +23,9 @@
     <string name="updated_text">Messenger was updated. Tap to open.</string>
     <string name="voice_active">Ongoing call</string>
     <string name="voice_hangup">End call</string>
+    <string name="bubble_reply">Reply</string>
+    <string name="bubble_send">Send</string>
+    <string name="bubble_open">Open in Messenger</string>
+    <string name="bubble_queued">Queued in Messenger</string>
+    <string name="bubble_failed">Could not reply. Open the chat.</string>
 </resources>

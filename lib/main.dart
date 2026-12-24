@@ -11,6 +11,7 @@ import 'navigation_stack.dart';
 import 'data/backup_metadata.dart';
 import 'services/deep_link_handler.dart';
 import 'services/app_lock.dart';
+import 'services/chat_bubbles.dart';
 import 'data/attachment_file_cache.dart';
 import 'services/local_notifications.dart';
 import 'services/notification_open_intent.dart';
@@ -44,7 +45,14 @@ Future<void> main() async {
     state: state,
     saveSettings: api.saveSettings,
   );
+  final bubbles = ChatBubbles(
+    state,
+    lock,
+    () => lock.locked,
+    (id, text) => api.sendText(id, text),
+  )..start();
   final notifications = Notifications(
+    conversation: bubbles.eligible,
     mesh: mesh,
     visible: () =>
         Notifications.foreground() &&

@@ -19,4 +19,9 @@
     <string name="updated_text">Messenger a fost actualizat. Atinge pentru a deschide.</string>
     <string name="voice_active">Apel în desfășurare</string>
     <string name="voice_hangup">Încheie apelul</string>
+    <string name="bubble_reply">Răspunde</string>
+    <string name="bubble_send">Trimite</string>
+    <string name="bubble_open">Deschide în Messenger</string>
+    <string name="bubble_queued">Adăugat în coada de trimitere</string>
+    <string name="bubble_failed">Nu s-a putut răspunde. Deschide conversația.</string>
 </resources>

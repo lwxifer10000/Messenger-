@@ -170,12 +170,21 @@ const Map<String, String> _en = {
   'callsRedial': 'Call back',
 
   'identityConfirmed': 'Identity verified',
+  'setCommunication': 'Communication',
+  'bubbleMenuHint': 'Previews and chat bubbles',
+  'bubbleTitle': 'Chat bubbles',
+  'bubbleHint':
+      'Show the latest message and reply from a floating bubble. Android can store a conversation shortcut.',
+  'bubblePrivate':
+      'Only a generic alert is shown while previews are hidden or App Lock is enabled. Android can store a conversation shortcut.',
+  'bubbleSystem': 'Allow bubbles in Android',
+  'bubbleError': 'Bubble settings are unavailable on this device.',
   'setPersonal': 'Personal',
   'setConnection': 'Connections',
   'setSystem': 'System',
   'setAdvanced': 'Advanced',
   'setAdvancedHint': 'Connections, battery and updates',
-  'setPrivacyHint': 'App lock, privacy and security',
+  'setPrivacyHint': 'App lock and protection',
   'setChats': 'Chats and media',
   'setChatsHint': 'Read receipts, gallery and previews',
   'setLookHint': 'Theme, colors and language',
@@ -1598,12 +1607,22 @@ const Map<String, String> _ro = {
   'callsRedial': 'Reapelează',
 
   'identityConfirmed': 'Identitate verificată',
+  'setCommunication': 'Comunicare',
+  'bubbleMenuHint': 'Previzualizări și bule de chat',
+  'bubbleTitle': 'Bule de chat',
+  'bubbleHint':
+      'Vezi ultimul mesaj și răspunde din bula plutitoare. Android poate păstra o scurtătură a conversației.',
+  'bubblePrivate':
+      'Când ascunzi notificările sau activezi blocarea aplicației, bula afișează doar o alertă generică. Android poate păstra o scurtătură a conversației.',
+  'bubbleSystem': 'Permite bulele în Android',
+  'bubbleError':
+      'Setările pentru bule nu sunt disponibile pe acest dispozitiv.',
   'setPersonal': 'Personal',
   'setConnection': 'Conexiuni',
   'setSystem': 'Sistem',
   'setAdvanced': 'Avansate',
   'setAdvancedHint': 'Conexiuni, baterie și actualizări',
-  'setPrivacyHint': 'Blocarea aplicației, confidențialitate și securitate',
+  'setPrivacyHint': 'Blocare și protecție',
   'setChats': 'Conversații și media',
   'setChatsHint': 'Confirmări, galerie și previzualizări',
   'setLookHint': 'Temă, culori și limbă',

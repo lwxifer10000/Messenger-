@@ -108,6 +108,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     @Volatile
     private var activity: Activity? = null
     private var binding: ActivityPluginBinding? = null
+    private var bubbleChannel: MethodChannel? = null
     private var methods: MethodChannel? = null
     private var proximity: BluetoothProximity? = null
     private var events: EventChannel? = null
@@ -244,6 +245,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         val m = MethodChannel(binding.binaryMessenger, "ripplo/mesh", JSONMethodCodec.INSTANCE)
         m.setMethodCallHandler(this)
         methods = m
+        bubbleChannel = io.github.nahida4479.ripplo.platform.ChatBubbles.attach(context, binding.binaryMessenger)
         proximity = BluetoothProximity(context, binding.binaryMessenger, engine) {
             foreground && live === this && activity != null && !voiceActive
         }
@@ -268,6 +270,8 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        io.github.nahida4479.ripplo.platform.ChatBubbles.detach(bubbleChannel)
+        bubbleChannel = null
         alertHandler.removeCallbacks(nextDrain)
         alertHandler.removeCallbacksAndMessages(inboxRetryTag)
         alertHandler.removeCallbacks(idleCheck)
@@ -2301,7 +2305,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     private fun notifyUser(call: Call) {
         run(storeExec, call) {
-            Notifier.message(context, call.getString("chatId", ""), call.getString("title"), call.getString("body"))
+            Notifier.message(context, call.getString("chatId", ""), call.getString("title"), call.getString("body"), call.getBoolean("conversation", false))
             null
         }
     }

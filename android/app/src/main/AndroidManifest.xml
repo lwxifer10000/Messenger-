@@ -54,6 +54,16 @@
         android:supportsRtl="true">
 
         <activity
+            android:name=".platform.BubbleActivity"
+            android:exported="false"
+            android:allowEmbedded="true"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density|layoutDirection|fontScale"
             android:name=".MainActivity"
             android:supportsPictureInPicture="true"

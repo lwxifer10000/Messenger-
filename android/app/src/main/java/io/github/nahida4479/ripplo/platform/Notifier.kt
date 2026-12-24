@@ -161,6 +161,7 @@ internal object Notifier {
     @Synchronized
     fun maskPreviews(ctx: Context, mask: Boolean) {
         maskMessages = mask
+        if (mask) ChatBubbles.conceal()
         if (!mask) return
         // A preview posted before enabling the lock may still be visible.
         // Leave generic alerts, active calls and foreground services alone.
@@ -178,7 +179,7 @@ internal object Notifier {
     }
 
     @Synchronized
-    fun message(ctx: Context, chatId: String, title: String?, body: String?) {
+    fun message(ctx: Context, chatId: String, title: String?, body: String?, conversation: Boolean = false) {
         if (!allowed(ctx)) return
         createChannels(ctx)
         val id = CHAT_ID
@@ -194,7 +195,7 @@ internal object Notifier {
             .setContentTitle(ctx.getString(R.string.app_name))
             .setContentText(ctx.getString(R.string.new_message))
             .build()
-        val n = builder(ctx, CH_MESSAGES)
+        fun plain() = builder(ctx, CH_MESSAGES)
             .setContentTitle(safeTitle)
             .setContentText(safeBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(safeBody))
@@ -204,10 +205,19 @@ internal object Notifier {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(generic)
             .setContentIntent(openChat(ctx, id, chatId, null, tag))
-            .build()
+        val notice = plain()
+        val bubble = conversation && ChatBubbles.bind(ctx, tag, chatId, safeTitle, safeBody, notice)
         try {
-            NotificationManagerCompat.from(ctx).notify(tag, id, n)
-        } catch (ignored: SecurityException) {
+            NotificationManagerCompat.from(ctx).notify(tag, id, notice.build())
+            if (bubble) ChatBubbles.posted(tag)
+        } catch (_: SecurityException) {
+            // Permission may have been revoked since allowed().
+        } catch (failure: RuntimeException) {
+            if (!bubble) throw failure
+            Diag.w("Falling back to standard notification")
+            try {
+                NotificationManagerCompat.from(ctx).notify(tag, id, plain().build())
+            } catch (_: SecurityException) { Diag.w("Message notification permission revoked") }
         }
     }
 

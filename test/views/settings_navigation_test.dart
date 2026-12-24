@@ -79,6 +79,34 @@ Future<_Station> _show(
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets('bubble preferences survive reopening and link to Android', (
+    tester,
+  ) async {
+    const channel = MethodChannel('messenger/bubbles');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var enabled = false;
+    var system = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'enable') enabled = call.arguments == true;
+      if (call.method == 'settings') system = true;
+      return enabled;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await _show(tester, 'ro', Brightness.dark);
+    await openSettingsPanel(tester, 'alerts');
+    await _tap(tester, find.text(t('bubbleTitle')));
+    expect(enabled, isTrue);
+    await _tap(tester, find.byKey(_back));
+    await openSettingsPanel(tester, 'alerts');
+    final toggle = find.byWidgetPredicate(
+      (w) => w is RSwitch && w.label == t('bubbleTitle'),
+    );
+    expect(tester.widget<RSwitch>(toggle).value, isTrue);
+    await _tap(tester, find.text(t('bubbleSystem')));
+    expect(system, isTrue);
+    await _tap(tester, toggle);
+    expect(enabled, isFalse);
+  });
   setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets('one system back closes only the overlay above a panel', (
     tester,

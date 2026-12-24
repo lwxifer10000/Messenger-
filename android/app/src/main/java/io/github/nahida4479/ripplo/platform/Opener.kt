@@ -193,7 +193,7 @@ internal object Opener {
                 title = app
                 body = ctx.getString(R.string.new_message)
             }
-            Notifier.message(ctx, chatId, title, body)
+            Notifier.message(ctx, chatId, title, body, conversation = contact != null && !stranger)
             return arrayOf("1", null)
         }
         if (type == "invite") {
