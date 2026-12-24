@@ -151,236 +151,220 @@ class _CallsViewState extends State<CallsView> {
     ].join(' · ');
     final c = context.rc;
     final ink = missed ? Color.lerp(c.danger, c.text, .22)! : c.text2;
-    return Padding(
-      padding: const EdgeInsets.only(left: 20, right: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: InkWell(
-              onTap: () {
-                if (visible(peer)) widget.openChat(peer.id);
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Row(
-                  children: [
-                    Avatar(name: peer.name, photo: peer.avatar, size: 40),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            peer.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: rs(
-                              context,
-                              RipploText.listName,
-                              c.text,
-                            ).copyWith(fontWeight: FontWeight.w500),
-                          ),
-                          const SizedBox(height: 3),
-                          Row(
-                            children: [
-                              Lucide(
-                                missed
-                                    ? const LucideData('Missed', [
-                                        0,
-                                        3,
-                                        16,
-                                        1,
-                                        3,
-                                        6,
-                                        1,
-                                        13,
-                                        6,
-                                        0,
-                                        3,
-                                        6,
-                                        1,
-                                        12,
-                                        16,
-                                        1,
-                                        21,
-                                        6,
-                                      ])
-                                    : incoming
-                                    ? const LucideData('Incoming', [
-                                        0,
-                                        19,
-                                        5,
-                                        1,
-                                        5,
-                                        19,
-                                        0,
-                                        5,
-                                        7,
-                                        1,
-                                        5,
-                                        19,
-                                        1,
-                                        17,
-                                        19,
-                                      ])
-                                    : const LucideData('Outgoing', [
-                                        0,
-                                        5,
-                                        19,
-                                        1,
-                                        19,
-                                        5,
-                                        0,
-                                        7,
-                                        5,
-                                        1,
-                                        19,
-                                        5,
-                                        1,
-                                        19,
-                                        17,
-                                      ]),
-                                size: 15,
-                                color: ink,
-                              ),
-                              const SizedBox(width: 5),
-                              if (call['video'] == true)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 5),
-                                  child: CallGlyph(
-                                    CallSymbol.video,
-                                    ink,
-                                    size: 15,
-                                  ),
-                                ),
-                              Flexible(
-                                child: Tooltip(
-                                  message: '$date · $clock',
-                                  child: Text(
-                                    detail,
-                                    style: rs(context, RipploText.rowHint, ink),
-                                  ),
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: () {
+              if (visible(peer)) widget.openChat(peer.id);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  Avatar(name: peer.name, photo: peer.avatar, size: 44),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          peer.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: rs(context, RipploText.listName, c.text),
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            Lucide(
+                              missed
+                                  ? const LucideData('Missed', [
+                                      0,
+                                      3,
+                                      16,
+                                      1,
+                                      3,
+                                      6,
+                                      1,
+                                      13,
+                                      6,
+                                      0,
+                                      3,
+                                      6,
+                                      1,
+                                      12,
+                                      16,
+                                      1,
+                                      21,
+                                      6,
+                                    ])
+                                  : incoming
+                                  ? const LucideData('Incoming', [
+                                      0,
+                                      19,
+                                      5,
+                                      1,
+                                      5,
+                                      19,
+                                      0,
+                                      5,
+                                      7,
+                                      1,
+                                      5,
+                                      19,
+                                      1,
+                                      17,
+                                      19,
+                                    ])
+                                  : const LucideData('Outgoing', [
+                                      0,
+                                      5,
+                                      19,
+                                      1,
+                                      19,
+                                      5,
+                                      0,
+                                      7,
+                                      5,
+                                      1,
+                                      19,
+                                      5,
+                                      1,
+                                      19,
+                                      17,
+                                    ]),
+                              size: 15,
+                              color: ink,
+                            ),
+                            const SizedBox(width: 5),
+                            if (call['video'] == true)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 5),
+                                child: CallGlyph(
+                                  CallSymbol.video,
+                                  ink,
+                                  size: 15,
                                 ),
                               ),
-                            ],
-                          ),
-                        ],
-                      ),
+                            Flexible(
+                              child: Tooltip(
+                                message: '$date · $clock',
+                                child: Text(
+                                  detail,
+                                  style: rs(context, RipploText.rowHint, ink),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
-          if (widget.core?.canCall(peer) == true)
-            RIconBtn(
-              icon: LucideIcons.phone,
-              size: 22,
-              label: "${t('callsRedial')} ${peer.name}",
-              onTap: () => redial(peer.id),
-            ),
-        ],
-      ),
+        ),
+        if (widget.core?.canCall(peer) == true)
+          RIconBtn(
+            icon: LucideIcons.phone,
+            size: 22,
+            label: "${t('callsRedial')} ${peer.name}",
+            onTap: () => redial(peer.id),
+          ),
+      ],
     );
   }
 
   Widget header(BuildContext context) {
     final c = context.rc;
     final profile = widget.state.profile;
-    return Material(
-      color: c.surface,
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Row(
-            children: [
-              if (picking || searching)
-                IconButton(
-                  tooltip: t('back'),
-                  onPressed: reset,
-                  icon: Lucide(LucideIcons.chevronLeft, color: c.text),
-                )
-              else
-                IconButton(
-                  tooltip: t('profile'),
-                  onPressed: widget.openSettings,
-                  icon: Avatar(
-                    name: profile?.name,
-                    photo: profile?.avatar,
-                    size: 30,
-                  ),
-                ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: searching
-                    ? TextField(
-                        autofocus: true,
-                        decoration: InputDecoration(
-                          hintText: t('search'),
-                          border: InputBorder.none,
-                        ),
-                        onChanged: (v) => setState(() => query = v),
-                      )
-                    : Text(
-                        picking
-                            ? t('newCall')
-                            : filter == filters.first
-                            ? 'Messenger'
-                            : t(filter),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: rs(
-                          context,
-                          RipploText.titleLarge,
-                          c.text,
-                        ).copyWith(fontSize: 21, fontWeight: FontWeight.w500),
-                      ),
+    return RHdr(
+      children: [
+        if (picking || searching)
+          Tooltip(
+            message: t('back'),
+            child: RIconBtn(
+              label: t('back'),
+              onTap: reset,
+              icon: LucideIcons.chevronLeft,
+            ),
+          )
+        else
+          RIconBtn(
+            label: t('profile'),
+            onTap: widget.openSettings,
+            child: Avatar(
+              name: profile?.name,
+              photo: profile?.avatar,
+              size: 36,
+            ),
+          ),
+        if (searching)
+          Expanded(
+            child: TextField(
+              autofocus: true,
+              style: rs(context, RipploText.body),
+              decoration: InputDecoration(
+                hintText: t('search'),
+                border: InputBorder.none,
               ),
-              if (!searching)
-                IconButton(
-                  tooltip: t('search'),
-                  onPressed: () => setState(() => searching = true),
-                  icon: Lucide(LucideIcons.search, size: 22, color: c.text),
-                ),
-              if (!picking)
-                PopupMenuButton<String>(
-                  key: const ValueKey('calls.filters'),
-                  icon: Lucide(
-                    const LucideData('Options', [
-                      6,
-                      12,
-                      5,
-                      .65,
-                      .65,
-                      6,
-                      12,
-                      12,
-                      .65,
-                      .65,
-                      6,
-                      12,
-                      19,
-                      .65,
-                      .65,
-                    ]),
-                    color: c.text,
-                  ),
-                  initialValue: filter,
-                  onSelected: (v) => setState(() => filter = v),
-                  itemBuilder: (_) => [
-                    for (final key in filters)
-                      CheckedPopupMenuItem(
-                        value: key,
-                        checked: filter == key,
-                        child: Text(t(key)),
-                      ),
-                  ],
+              onChanged: (v) => setState(() => query = v),
+            ),
+          )
+        else ...[
+          RHdrTitle(
+            picking
+                ? t('newCall')
+                : filter == filters.first
+                ? t('callsTab')
+                : t(filter),
+          ),
+          Tooltip(
+            message: t('search'),
+            child: RIconBtn(
+              label: t('search'),
+              icon: LucideIcons.search,
+              onTap: () => setState(() => searching = true),
+            ),
+          ),
+        ],
+        if (!picking)
+          PopupMenuButton<String>(
+            key: const ValueKey('calls.filters'),
+            icon: Lucide(
+              const LucideData('Options', [
+                6,
+                12,
+                5,
+                .65,
+                .65,
+                6,
+                12,
+                12,
+                .65,
+                .65,
+                6,
+                12,
+                19,
+                .65,
+                .65,
+              ]),
+              color: c.text,
+            ),
+            initialValue: filter,
+            onSelected: (v) => setState(() => filter = v),
+            itemBuilder: (_) => [
+              for (final key in filters)
+                CheckedPopupMenuItem(
+                  value: key,
+                  checked: filter == key,
+                  child: Text(t(key)),
                 ),
             ],
           ),
-        ),
-      ),
+      ],
     );
   }
 
@@ -401,8 +385,8 @@ class _CallsViewState extends State<CallsView> {
           for (final peer in peers) {
             items.add(
               ListTile(
-                leading: Avatar(name: peer.name, photo: peer.avatar, size: 40),
-                title: Text(peer.name),
+                leading: Avatar(name: peer.name, photo: peer.avatar, size: 44),
+                title: Text(peer.name, style: rs(context, RipploText.listName)),
                 trailing: Lucide(
                   LucideIcons.phone,
                   color: context.rc.text,
@@ -429,74 +413,68 @@ class _CallsViewState extends State<CallsView> {
           }
           if (items.isEmpty) items.add(REmpty(t('callsEmpty')));
         }
-        final c = context.rc;
         return PopScope(
           canPop: !picking && !searching,
           onPopInvokedWithResult: (popped, _) {
             if (!popped) reset();
           },
-          child: Material(
-            color: c.bg,
-            child: Column(
-              children: [
-                header(context),
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      bottom:
-                          MediaQuery.paddingOf(context).bottom +
-                          RTabBar.clearance(context),
-                    ),
-                    child: Stack(
-                      children: [
-                        ListView(
-                          padding: const EdgeInsets.only(top: 6, bottom: 84),
-                          children: items,
-                        ),
-                        if (!picking && widget.core != null)
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              RPage(
+                lazy: true,
+                keepClearOfBars: true,
+                fixedHeader: header(context),
+                children: [
+                  ...items,
+                  if (!picking && widget.core != null)
+                    const SizedBox(height: 72),
+                ],
+              ),
+              if (!picking && widget.core != null)
+                Positioned(
+                  right: kPagePadX,
+                  bottom:
+                      MediaQuery.paddingOf(context).bottom +
+                      RTabBar.clearance(context) +
+                      8,
+                  child: RIconBtn(
+                    label: t('newCall'),
+                    onTap: () => setState(() {
+                      picking = true;
+                      searching = false;
+                      query = '';
+                    }),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: context.rc.action,
+                      ),
+                      child: Stack(
+                        children: [
+                          Lucide(
+                            LucideIcons.phone,
+                            size: 23,
+                            color: context.rc.onAction,
+                          ),
                           Positioned(
-                            right: 16,
-                            bottom: 16,
-                            child: FloatingActionButton(
-                              heroTag: null,
-                              tooltip: t('newCall'),
-                              backgroundColor: Color.alphaBlend(
-                                c.accent.withValues(alpha: .14),
-                                c.surface2,
-                              ),
-                              foregroundColor: c.text,
-                              elevation: 1,
-                              onPressed: () => setState(() {
-                                picking = true;
-                                searching = false;
-                                query = '';
-                              }),
-                              child: Stack(
-                                children: [
-                                  Lucide(
-                                    LucideIcons.phone,
-                                    size: 25,
-                                    color: c.text,
-                                  ),
-                                  Positioned(
-                                    right: 0,
-                                    top: 0,
-                                    child: Lucide(
-                                      LucideIcons.plus,
-                                      size: 13,
-                                      color: c.text,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            right: 0,
+                            top: 0,
+                            child: Lucide(
+                              LucideIcons.plus,
+                              size: 12,
+                              color: context.rc.onAction,
                             ),
                           ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ],
-            ),
+            ],
           ),
         );
       },

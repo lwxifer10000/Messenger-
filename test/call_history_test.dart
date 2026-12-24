@@ -115,7 +115,11 @@ void main() {
         theme: Brightness.dark,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(RIconBtn));
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is RIconBtn && w.icon == LucideIcons.phone,
+        ),
+      );
       await tester.pump();
       expect(prompts, 1);
       expect(ui.toastText, t('err_call_mic'));

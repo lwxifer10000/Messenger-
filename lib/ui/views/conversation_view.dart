@@ -45,7 +45,6 @@ import '../components/chat_tools.dart';
 import '../components/radar.dart';
 import '../shared_widgets.dart';
 import '../../util/js_compat.dart' as js;
-import '../../util/coded_link_check.dart';
 
 import '../../core/reactions.dart'
     show quickReactions, clearReaction, isPaletteEmoji;
@@ -498,15 +497,27 @@ class ChatViewState extends State<ChatView> {
       label: t('search'),
       onDismiss: () => showTool(null),
       children: [
-        RActionHeader(name, () => showTool(null), t('close')),
-        RField(
-          search: true,
-          hint: t('search'),
-          label: t('search'),
-          onChanged: (v) => setState(() {
-            query = v.trim().toLowerCase();
-            _scanTool();
-          }),
+        Row(
+          children: [
+            Expanded(
+              child: RField(
+                search: true,
+                compactSearch: true,
+                hint: t('search'),
+                label: t('search'),
+                onChanged: (v) => setState(() {
+                  query = v.trim().toLowerCase();
+                  _scanTool();
+                }),
+              ),
+            ),
+            const SizedBox(width: 4),
+            RIconBtn(
+              icon: LucideIcons.x,
+              label: t('close'),
+              onTap: () => showTool(null),
+            ),
+          ],
         ),
         if (chat != null && query.isEmpty) ChatActions(chat!, _option),
         if (query.isNotEmpty) ...[
@@ -1141,78 +1152,12 @@ class ChatViewState extends State<ChatView> {
     return true;
   }
 
-  String? routeLine() {
-    final cid = id;
-    final c = contact;
-    final hit = _neighborHit();
-    if (hit != null) {
-      final links = hit['links'];
-      final list = links is List && links.isNotEmpty
-          ? links.cast<Object?>()
-          : <Object?>[hit];
-      final out = <String>[];
-      for (final l in list) {
-        final medium = l is Map ? l['medium'] : null;
-        final s = isCodedLink(l)
-            ? 'BLE Coded'
-            : switch (medium) {
-                'ble' || 'l2cap' => t('routeBluetooth'),
-                _ => '$medium'.toUpperCase(),
-              };
-        if (!out.contains(s)) out.add(s);
-      }
-      return out.join(' + ');
-    }
-    if (widget.live && Platform.isAndroid && c != null) {
-      if (api.core.mobile.joining(c.id)) return t('joiningSimplex');
-    }
-    if (c != null && c.loraAt > 0 && js.now() - c.loraAt < 30 * 60000) {
-      return t('viaLora');
-    }
-    if (widget.live &&
-        Platform.isAndroid &&
-        c != null &&
-        api.core.mobile.enabled &&
-        api.core.mobile.paired(c.id)) {
-      final relay = api.core.mobile;
-      if (api.core.internet.radioOnly) return t('mobileRadio');
-      if (relay.offline) return t('net_offline');
-      if (relay.failed) return t('mobileError');
-      if (relay.reconnecting) return t('net_switching');
-      final path = routeName(api.core.internet.path.name);
-      return path == null
-          ? t('mobileReady')
-          : t('routeCurrent', {'path': path});
-    }
-    for (final p in st.people) {
-      if (p.id == cid) {
-        return js.now() - p.seenAt < 10 * 60000
-            ? t('hops', {'n': p.hops})
-            : null;
-      }
-    }
-    return null;
-  }
-
   String? _safeNode(String cid) {
     try {
       return api.nodeOf(cid);
     } catch (_) {
       return null;
     }
-  }
-
-  String subLine() {
-    if (isGroup) return t('members', {'n': (chat?.members?.length ?? 0) + 1});
-    final route = routeLine();
-    if (route != null) return route;
-    if (widget.live &&
-        Platform.isAndroid &&
-        contact != null &&
-        api.core.rtc.available(id)) {
-      return '';
-    }
-    return t('outOfRange');
   }
 
   String? get banner {
@@ -2169,7 +2114,7 @@ class ChatViewState extends State<ChatView> {
     final page = RPage(
       full: true,
       children: [
-        if (_selected.isEmpty) _header(context, c) else _selectionBar(),
+        if (_selected.isEmpty) _header(context) else _selectionBar(),
         if (_pin case final item?) _pinnedBar(item),
         // Lay out the keyboard and composer first. A large security warning
         // must remain visible and scrollable without pushing actions offscreen.
@@ -2455,7 +2400,7 @@ class ChatViewState extends State<ChatView> {
     );
   }
 
-  Widget _header(BuildContext context, RipploColors c) {
+  Widget _header(BuildContext context) {
     final who = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: isGroup
@@ -2477,32 +2422,16 @@ class ChatViewState extends State<ChatView> {
             ),
             const SizedBox(width: 10),
             Flexible(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _u(
-                    1,
-                    _sessionTitle(
-                      Text(
-                        name,
-                        style: rs(
-                          context,
-                          RipploText.titleMedium,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  if (subLine() case final line when line.isNotEmpty)
-                    Text(
-                      line,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: rs(context, RipploText.caption, c.text2),
-                    ),
-                ],
+              child: _sessionTitle(
+                Text(
+                  name,
+                  style: rs(
+                    context,
+                    RipploText.titleMedium,
+                  ).copyWith(fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ],
@@ -2573,14 +2502,20 @@ class ChatViewState extends State<ChatView> {
       padding: const EdgeInsets.only(bottom: 4),
       child: LayoutBuilder(
         builder: (context, bounds) {
-          final reserve = 104 + MediaQuery.textScalerOf(context).scale(64);
+          final hasBadge =
+              widget.lock?.locked != true && !st.lockedCall && !st.devCrypto;
+          final reserve =
+              kIconBtn +
+              50 +
+              (hasBadge ? 92 : 0) +
+              MediaQuery.textScalerOf(context).scale(40);
           if (bounds.maxWidth - actions.length * kIconBtn < reserve) {
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(children: identity),
-                Wrap(alignment: WrapAlignment.end, children: actions),
+                Wrap(alignment: WrapAlignment.spaceEvenly, children: actions),
               ],
             );
           }

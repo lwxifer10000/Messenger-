@@ -77,75 +77,199 @@ class SessionProtectionCard extends StatelessWidget implements Margined {
   @override
   Widget build(BuildContext context) {
     final colors = context.rc;
-    final tint = active ? colors.ok : colors.text2;
-    return RCard(
-      pad: true,
-      children: [
-        Row(
-          children: gapped([
-            Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: tint.withValues(alpha: .12),
-                shape: BoxShape.circle,
-              ),
-              child: Lucide(LucideIcons.lock, size: 20, color: tint),
+    final hasEvidence = (evidence & 32) != 0;
+    final missing = hasEvidence && (evidence & 12) != 0;
+    final both = (evidence & 47) == 35;
+    return _ContactDisclosure(
+      label: t(active ? 'pqActive' : 'pqPending'),
+      icon: LucideIcons.lock,
+      tint: missing
+          ? colors.warn
+          : active
+          ? colors.ok
+          : colors.text2,
+      summary: hasEvidence
+          ? 'Triple Ratchet · ${t(missing
+                ? 'trCheckShort'
+                : both
+                ? 'trBothShort'
+                : 'trWaitingShort')}'
+          : null,
+      summaryColor: missing
+          ? colors.warn
+          : both
+          ? colors.ok
+          : colors.text2,
+      trailing: RIconBtn(
+        icon: LucideIcons.refreshCw,
+        label: t('refresh'),
+        onTap: onRefresh,
+      ),
+      details: [
+        RHint(t(active ? 'pqHint' : 'pqWaiting')),
+        if (hasEvidence)
+          RHint(
+            t(
+              missing
+                  ? 'trMissing'
+                  : both
+                  ? 'trBoth'
+                  : 'trWaiting',
             ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    t(active ? 'pqActive' : 'pqPending'),
-                    style: rs(
-                      context,
-                      RipploText.rowLabel,
-                    ).copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    t(active ? 'pqHint' : 'pqWaiting'),
-                    style: rs(context, RipploText.rowHint, colors.text2),
-                  ),
-                  if ((evidence & 32) != 0) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      'Triple Ratchet',
-                      style: rs(context, RipploText.rowLabel),
-                    ),
-                    Text(
-                      t(
-                        (evidence & 12) != 0
-                            ? 'trMissing'
-                            : (evidence & 47) == 35
-                            ? 'trBoth'
-                            : 'trWaiting',
-                      ),
-                      style: rs(
-                        context,
-                        RipploText.rowHint,
-                        (evidence & 47) == 35 ? colors.ok : colors.text2,
-                      ),
-                    ),
-                  ],
-                  if (active && single) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      t('pqSingle'),
-                      style: rs(context, RipploText.rowHint, tint),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            RIconBtn(
-              icon: LucideIcons.refreshCw,
-              label: t('refresh'),
-              onTap: onRefresh,
-            ),
-          ], 10),
-        ),
+            color: missing ? colors.warn : colors.text2,
+          ),
+        if (active && single) RHint(t('pqSingle'), color: colors.ok),
       ],
+    );
+  }
+}
+
+class _ContactDisclosure extends StatefulWidget {
+  const _ContactDisclosure({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.tint,
+    required this.details,
+    this.summary,
+    this.summaryColor,
+    this.trailing,
+  });
+  final String label;
+  final LucideData icon;
+  final Color tint;
+  final List<Widget> details;
+  final String? summary;
+  final Color? summaryColor;
+  final Widget? trailing;
+  @override
+  State<_ContactDisclosure> createState() => _ContactDisclosureState();
+}
+
+class _ContactDisclosureState extends State<_ContactDisclosure> {
+  bool expanded = false;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final duration = motion(context, kMotion);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: AnimatedContainer(
+        duration: duration,
+        curve: kMotionCurve,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: widget.tint.withValues(alpha: expanded ? .4 : .14),
+          ),
+          gradient: LinearGradient(
+            colors: [
+              Color.alphaBlend(
+                widget.tint.withValues(alpha: expanded ? .10 : .05),
+                c.surface,
+              ),
+              c.surface,
+            ],
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    expanded: expanded,
+                    child: Pressable(
+                      radius: 18,
+                      onTap: () => setState(() => expanded = !expanded),
+                      builder: (context, pressed) => AnimatedContainer(
+                        duration: duration,
+                        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          color: widget.tint.withValues(
+                            alpha: pressed ? .12 : 0,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: widget.tint.withValues(alpha: .12),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Lucide(
+                                widget.icon,
+                                size: 19,
+                                color: widget.tint,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    widget.label,
+                                    style: rs(
+                                      context,
+                                      RipploText.rowLabel,
+                                    ).copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                  if (widget.summary != null)
+                                    RHint(
+                                      widget.summary!,
+                                      color: widget.summaryColor,
+                                    ),
+                                ],
+                              ),
+                            ),
+                            AnimatedRotation(
+                              turns: expanded ? .25 : 0,
+                              duration: duration,
+                              curve: kMotionCurve,
+                              child: Lucide(
+                                LucideIcons.chevronRight,
+                                size: 18,
+                                color: c.text2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                ?widget.trailing,
+              ],
+            ),
+            if (expanded)
+              TweenAnimationBuilder<double>(
+                duration: duration,
+                curve: kMotionCurve,
+                tween: Tween(begin: 0, end: 1),
+                builder: (context, value, child) => ClipRect(
+                  child: Align(
+                    heightFactor: value,
+                    alignment: Alignment.topCenter,
+                    child: child,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: gapped(widget.details, 6, vertical: true),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -311,24 +435,46 @@ class _ContactViewState extends State<ContactView> {
                     ),
                   ),
                 ),
-                Text(
-                  c.id,
-                  style: monoStyle(context, RipploText.rowHint, rc.text2),
-                ),
+                if (showSafety)
+                  Text(
+                    c.id,
+                    style: monoStyle(context, RipploText.rowHint, rc.text2),
+                  ),
               ],
               6,
               vertical: true,
             ),
           ),
         ),
-        _statusCard(
-          context,
-          c,
-          verified: verified,
-          conflict: conflict,
-          tint: tint,
-          hint: hint,
-        ),
+        if (!showSafety)
+          _ContactDisclosure(
+            key: ValueKey('verified-${c.id}'),
+            icon: LucideIcons.shieldCheck,
+            label: t('verified'),
+            tint: rc.ok,
+            details: [
+              Text(
+                [
+                  t('method_${c.m['verification']}'),
+                  if (c.verifiedAt != 0) _date(c.verifiedAt),
+                ].join(' · '),
+                style: hint,
+              ),
+              Text(
+                c.id,
+                style: monoStyle(context, RipploText.rowHint, rc.text2),
+              ),
+            ],
+          )
+        else
+          _statusCard(
+            context,
+            c,
+            verified: verified,
+            conflict: conflict,
+            tint: tint,
+            hint: hint,
+          ),
         if (_protection != null && !truthy(c.request) && !conflict)
           FutureBuilder<({bool active, int evidence})>(
             key: ValueKey('pq-${c.id}'),
@@ -381,19 +527,26 @@ class _ContactViewState extends State<ContactView> {
             !_state.insecureStorage &&
             (!_state.settings.maximum || api.core.mobile.briarTor) &&
             api.core.mobile.selected(c.id))
-          PrivateRouteCard(
-            api.core.mobile,
-            c.id,
+          _ContactDisclosure(
             key: ValueKey('routes-${c.id}'),
+            icon: LucideIcons.wifi,
+            label: t('contactFallbacks'),
+            tint: api.core.mobile.privateIssues(c.id).isNotEmpty
+                ? rc.warn
+                : rc.actionText,
+            summary: api.core.mobile.privateIssues(c.id).isNotEmpty
+                ? t('contactFallbackIssue')
+                : null,
+            summaryColor: rc.warn,
+            details: [PrivateRouteCard(api.core.mobile, c.id)],
           ),
-        _Sec(media.isEmpty ? t('media') : '${t('media')} · ${media.length}'),
-        if (media.isEmpty)
-          RCard(pad: true, children: [RHint(t('noMedia'))])
-        else
+        if (media.isNotEmpty) ...[
+          _Sec('${t('media')} · ${media.length}'),
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: _grid(context, media),
           ),
+        ],
         if (showSafety) _Sec(t('safetyNumber'), bottom: 9),
         if (showSafety) _safetyCard(context, hint),
         Column(
@@ -456,16 +609,19 @@ class _ContactViewState extends State<ContactView> {
                     decoration: BoxDecoration(gradient: rc.pageGradient),
                   ),
                 ),
-                SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    kPagePadX,
-                    mq.top + kPageTop,
-                    kPagePadX,
-                    mq.bottom + 24,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: vstack(body, edges: true),
+                Padding(
+                  padding: EdgeInsets.only(top: mq.top),
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      kPagePadX,
+                      kPageTop,
+                      kPagePadX,
+                      mq.bottom + 24,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: vstack(body, edges: true),
+                    ),
                   ),
                 ),
               ],

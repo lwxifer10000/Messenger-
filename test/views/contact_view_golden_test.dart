@@ -1,3 +1,4 @@
+import 'package:ripplo/translations.dart';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -41,6 +42,12 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         await expectGolden(tester, s.screen, s.variant, theme);
+        if (name == 'contact-verified') {
+          expect(find.text(s.id!), findsNothing);
+          await tester.tap(find.text(t('verified')));
+          await tester.pumpAndSettle();
+          expect(find.text(s.id!), findsOneWidget);
+        }
       });
     }
   }

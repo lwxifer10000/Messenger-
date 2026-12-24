@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/ui/views/conversation_view.dart';
+import 'package:ripplo/ui/shared_widgets.dart';
 
 import '../support/fixtures.dart';
 import '../support/pump_screen.dart';
@@ -98,6 +99,52 @@ Future<void> pumpChat(
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets(
+    'compact search filters messages and closes without losing the chat',
+    (tester) async {
+      await pumpChat(tester, 'chat-messages', Brightness.dark);
+      final state = tester.state<ChatViewState>(find.byType(ChatView));
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is RIconBtn && w.icon == LucideIcons.search,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bob'), findsOneWidget);
+      final input = find.descendant(
+        of: find.byType(RSheet),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(input, 'coffee');
+      await tester.pumpAndSettle();
+      final rows = find.descendant(
+        of: find.byType(RSheet),
+        matching: find.byType(RListRow),
+      );
+      expect(rows, findsNWidgets(2));
+      for (final body in ['Coffee at 10:30 then', 'Yes, after 10. Coffee?']) {
+        expect(
+          find.descendant(of: rows, matching: find.text(body)),
+          findsOneWidget,
+        );
+      }
+      await tester.enterText(input, 'no_matching_message_123');
+      await tester.pumpAndSettle();
+      expect(rows, findsNothing);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(RSheet),
+          matching: find.byWidgetPredicate(
+            (w) => w is RIconBtn && w.icon == LucideIcons.x,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(state.tool, isNull);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatView), findsOneWidget);
+    },
+  );
   for (final name in kChatScenes) {
     for (final theme in [Brightness.dark, Brightness.light]) {
       testWidgets('$name ${theme.name}', (tester) async {

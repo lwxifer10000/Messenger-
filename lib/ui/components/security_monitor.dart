@@ -6,6 +6,129 @@ const _profiles = {
   SecurityProfile.maximum: 'Maximum Privacy',
 };
 
+class _ProfileTile extends StatelessWidget {
+  const _ProfileTile({
+    super.key,
+    required this.profile,
+    required this.stacked,
+    required this.selected,
+    required this.applied,
+    required this.onTap,
+  });
+  final SecurityProfile profile;
+  final bool stacked, selected, applied;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final ink = selected ? c.actionText : c.text;
+    final duration = motion(context, kMotion);
+    final icon = switch (profile) {
+      SecurityProfile.performance => LucideIcons.radioTower,
+      SecurityProfile.balanced => LucideIcons.shieldCheck,
+      SecurityProfile.maximum => LucideIcons.lock,
+    };
+    return Pressable(
+      selected: selected,
+      onTap: onTap,
+      radius: 16,
+      builder: (context, pressed) {
+        final emblem = AnimatedScale(
+          duration: duration,
+          curve: kMotionCurve,
+          scale: pressed
+              ? .9
+              : selected
+              ? 1.06
+              : 1,
+          child: AnimatedContainer(
+            duration: duration,
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: selected ? c.action : c.surface,
+            ),
+            alignment: Alignment.center,
+            child: Lucide(
+              icon,
+              size: 18,
+              color: selected ? c.onAction : c.text2,
+            ),
+          ),
+        );
+        final title = Text(
+          _profiles[profile]!,
+          textAlign: stacked ? TextAlign.start : TextAlign.center,
+          style: rs(
+            context,
+            RipploText.rowHint,
+            c.text,
+          ).copyWith(fontWeight: FontWeight.w600, fontSize: 13, height: 1.2),
+        );
+        final mark = applied
+            ? Lucide(LucideIcons.check, size: 15, color: c.actionText)
+            : null;
+        return AnimatedContainer(
+          duration: duration,
+          curve: kMotionCurve,
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: EdgeInsets.symmetric(
+            horizontal: stacked ? 12 : 4,
+            vertical: stacked ? 7 : 10,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? ink.withValues(alpha: .68) : c.divider,
+            ),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.alphaBlend(
+                  c.action.withValues(
+                    alpha: pressed
+                        ? .24
+                        : selected
+                        ? .16
+                        : 0,
+                  ),
+                  c.surface2,
+                ),
+                Color.alphaBlend(
+                  c.action.withValues(alpha: selected ? .035 : 0),
+                  c.surface,
+                ),
+              ],
+            ),
+          ),
+          child: stacked
+              ? Row(
+                  children: [
+                    emblem,
+                    const SizedBox(width: 12),
+                    Expanded(child: title),
+                    ?mark,
+                  ],
+                )
+              : Stack(
+                  alignment: Alignment.topCenter,
+                  children: [
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [emblem, const SizedBox(height: 8), title],
+                    ),
+                    if (mark != null) Positioned(top: 0, right: 1, child: mark),
+                  ],
+                ),
+        );
+      },
+    );
+  }
+}
+
 class SecurityProfiles extends StatefulWidget {
   const SecurityProfiles(this.core, {super.key});
   final Core core;
@@ -87,74 +210,39 @@ class _ProfilesState extends State<SecurityProfiles> {
         RLabel(t('monitorProfile')),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final p in SecurityProfile.values)
-                Semantics(
-                  button: true,
-                  selected: choice == p,
-                  child: GestureDetector(
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final stacked =
+                  bounds.maxWidth <
+                  3 * MediaQuery.textScalerOf(context).scale(88) + 16;
+              final tiles = [
+                for (final p in SecurityProfile.values)
+                  _ProfileTile(
                     key: ValueKey('profile-${p.name}'),
+                    profile: p,
+                    stacked: stacked,
+                    selected: choice == p,
+                    applied: current == p && !widget.core.profileIncomplete,
                     onTap: saving
                         ? null
                         : () => setState(() {
                             selection = p;
                             error = null;
                           }),
-                    child: AnimatedContainer(
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 180),
-                      constraints: const BoxConstraints(minHeight: 48),
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 11,
-                        horizontal: 10,
-                      ),
-                      decoration: c.choice(selected: choice == p),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: Lucide(
-                              switch (p) {
-                                SecurityProfile.performance =>
-                                  LucideIcons.radioTower,
-                                SecurityProfile.balanced =>
-                                  LucideIcons.shieldCheck,
-                                SecurityProfile.maximum => LucideIcons.lock,
-                              },
-                              size: 19,
-                              color: choice == p ? c.onAction : c.text2,
-                            ),
-                          ),
-                          if (current == p && !widget.core.profileIncomplete)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 4),
-                              child: Lucide(
-                                LucideIcons.check,
-                                size: 15,
-                                color: choice == p ? c.onAction : c.actionText,
-                              ),
-                            ),
-                          Flexible(
-                            child: Text(
-                              _profiles[p]!,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: choice == p ? c.onAction : c.text,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
+              ];
+              if (stacked) {
+                return Column(children: gapped(tiles, 6, vertical: true));
+              }
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: gapped([
+                    for (final tile in tiles) Expanded(child: tile),
+                  ], 8),
                 ),
-            ],
+              );
+            },
           ),
         ),
         RHint(t('monitor_${choice.name}')),

@@ -1288,6 +1288,7 @@ class RField extends StatefulWidget implements Margined {
     this.onSubmitted,
     this.enabled = true,
     this.search = false,
+    this.compactSearch = false,
     this.obscure = false,
     this.privateInput = false,
     this.maxLength,
@@ -1308,6 +1309,7 @@ class RField extends StatefulWidget implements Margined {
   final ValueChanged<String>? onSubmitted;
   final bool enabled;
   final bool search;
+  final bool compactSearch;
   final bool obscure;
   final bool privateInput;
   final int? maxLength;
@@ -1363,14 +1365,35 @@ class _RFieldState extends State<RField> {
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
-    final style = rs(context, RipploText.body);
+    final compact = widget.search && widget.compactSearch;
+    final style = rs(
+      context,
+      compact ? RipploText.rowHint : RipploText.body,
+      c.text,
+    );
     return AnimatedContainer(
       duration: motion(context, kMotion),
       curve: kMotionCurve,
-      constraints: const BoxConstraints(minHeight: kFieldMin),
-      padding: const EdgeInsets.symmetric(horizontal: kFieldPadX),
+      constraints: BoxConstraints(minHeight: compact ? 48 : kFieldMin),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : kFieldPadX),
       alignment: Alignment.centerLeft,
-      decoration: c.field(focused: _focused),
+      decoration: compact
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: c.actionText.withValues(alpha: _focused ? .7 : .22),
+              ),
+              gradient: LinearGradient(
+                colors: [
+                  Color.alphaBlend(
+                    c.action.withValues(alpha: _focused ? .13 : .07),
+                    c.surface2,
+                  ),
+                  c.surface2,
+                ],
+              ),
+            )
+          : c.field(focused: _focused),
       child: Material(
         type: MaterialType.transparency,
         child: TextField(
@@ -1401,7 +1424,11 @@ class _RFieldState extends State<RField> {
                     alignment: Alignment.centerLeft,
                     widthFactor: 1,
                     heightFactor: 1,
-                    child: Lucide(LucideIcons.search, size: 21, color: c.text2),
+                    child: Lucide(
+                      LucideIcons.search,
+                      size: compact ? 18 : 21,
+                      color: compact ? c.actionText : c.text2,
+                    ),
                   )
                 : null,
             prefixIconConstraints: const BoxConstraints.tightFor(
@@ -1559,82 +1586,6 @@ class RTabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.rc;
     final sab = MediaQuery.paddingOf(context).bottom;
-    if (current == '/calls') {
-      return Positioned(
-        left: 0,
-        right: 0,
-        bottom: 0,
-        child: Material(
-          color: c.surface,
-          child: SafeArea(
-            top: false,
-            child: Row(
-              children: [
-                for (final tab in items)
-                  Expanded(
-                    child: Pressable(
-                      label: tab.alert && alertLabel != null
-                          ? '${tab.label}, $alertLabel'
-                          : tab.label,
-                      selected: tab.path == current,
-                      onTap: () => onSelect(tab.path),
-                      builder: (context, pressed) => ExcludeSemantics(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AnimatedContainer(
-                                duration: motion(context, kMotion),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 17,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: tab.path == current
-                                      ? Color.alphaBlend(
-                                          c.accent.withValues(alpha: .14),
-                                          c.surface2,
-                                        )
-                                      : pressed
-                                      ? c.surface2
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Badge(
-                                  isLabelVisible: tab.alert,
-                                  child: Lucide(
-                                    tab.icon,
-                                    size: 21,
-                                    color: c.text,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                tab.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: rs(context, RipploText.tab, c.text)
-                                    .copyWith(
-                                      fontSize: 12,
-                                      fontWeight: tab.path == current
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
     final radius = BorderRadius.circular(kRadiusPill);
     return Positioned(
       left: 0,

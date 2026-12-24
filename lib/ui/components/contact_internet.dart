@@ -86,27 +86,36 @@ class _ContactInternetState extends State<ContactInternet> {
     return RCard(
       children: [
         REntry(
-          LucideIcons.wifi,
-          t('netTitle'),
+          LucideIcons.shieldCheck,
+          t('smpRelays'),
           iconColor: enabled ? c.actionText : c.text2,
           subtitle: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (enabled)
                 RHint(
-                  !widget.radioOnly &&
-                          !widget.smpOffline &&
-                          !widget.smpFailed &&
-                          !widget.smpConnecting &&
-                          widget.smpCount > 1
-                      ? t('smpRouteCount', {'n': widget.smpCount})
-                      : 'SimpleX · ${t(smpStatus)}',
+                  [
+                    if (!widget.radioOnly &&
+                        !widget.smpOffline &&
+                        !widget.smpFailed &&
+                        !widget.smpConnecting &&
+                        widget.smpPaired &&
+                        widget.smpCount > 1)
+                      t('smpRouteCount', {'n': widget.smpCount})
+                    else
+                      t(smpStatus),
+                    if (!widget.radioOnly && !widget.smpOffline && path != null)
+                      t('routeCurrent', {'path': path}),
+                  ].join(' · '),
+                  color: widget.smpFailed ? c.warn : c.text2,
                 ),
-              if (!enabled) RHint(t('net_off')),
-              if (enabled && !widget.radioOnly && path != null)
-                RHint(t('routeCurrent', {'path': path})),
+              if (!enabled || !widget.smpPaired) RHint(t('smpGuide')),
             ],
+          ),
+          trailing: RSwitch(
+            value: enabled,
+            label: t('smpRelays'),
+            onChanged: busy ? null : (v) => _toggle(v, widget.onSmpChanged),
           ),
         ),
         if (enabled &&
@@ -123,28 +132,15 @@ class _ContactInternetState extends State<ContactInternet> {
           REntry(
             LucideIcons.phone,
             t('rtcTitle'),
-            subtitle: RHint(
-              !widget.rtcEnabled
-                  ? t('rtcOff')
-                  : widget.relayOnly
-                  ? t('rtcTurn')
-                  : t('rtcEnabled'),
-              color: widget.rtcEnabled ? c.ok : c.text2,
-            ),
+            subtitle: !widget.rtcEnabled
+                ? RHint(t('rtcOff'))
+                : widget.relayOnly
+                ? RHint(t('rtcTurn'), color: c.ok)
+                : null,
             iconColor: widget.rtcEnabled ? c.ok : null,
             opens: true,
             onTap: widget.onRtc,
           ),
-        REntry(
-          LucideIcons.shieldCheck,
-          t('smpRelays'),
-          subtitle: enabled && widget.smpPaired ? null : RHint(t('smpGuide')),
-          trailing: RSwitch(
-            value: enabled,
-            label: t('smpRelays'),
-            onChanged: busy ? null : (v) => _toggle(v, widget.onSmpChanged),
-          ),
-        ),
         if (error != null) RHint(t(error!), color: c.danger),
       ],
     );

@@ -24,6 +24,7 @@ void main() {
           Column(
             children: [
               SessionProtectionCard(
+                key: ValueKey(active),
                 active: active,
                 single: true,
                 onRefresh: () => checks++,
@@ -33,6 +34,9 @@ void main() {
           theme: Brightness.dark,
         );
         expect(find.text(t(active ? 'pqActive' : 'pqPending')), findsOneWidget);
+        expect(find.text(t('pqHint')), findsNothing);
+        await tester.tap(find.text(t(active ? 'pqActive' : 'pqPending')));
+        await tester.pumpAndSettle();
         expect(find.text(t('pqHint')), active ? findsOneWidget : findsNothing);
         expect(
           find.text(t('pqSingle')),
@@ -42,6 +46,27 @@ void main() {
         await tester.pump();
       }
       expect(checks, 2);
+    },
+  );
+
+  testWidgets(
+    'missing evidence remains visible while protocol details are collapsed',
+    (tester) async {
+      await pumpScreen(
+        tester,
+        Column(
+          children: [
+            SessionProtectionCard(active: true, evidence: 36, onRefresh: () {}),
+          ],
+        ),
+        theme: Brightness.light,
+      );
+      expect(find.textContaining(t('trCheckShort')), findsOneWidget);
+      expect(find.textContaining(t('trBothShort')), findsNothing);
+      expect(find.text(t('trMissing')), findsNothing);
+      await tester.tap(find.text(t('pqActive')));
+      await tester.pumpAndSettle();
+      expect(find.text(t('trMissing')), findsOneWidget);
     },
   );
 

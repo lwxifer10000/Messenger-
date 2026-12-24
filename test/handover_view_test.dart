@@ -87,7 +87,8 @@ void main() {
       theme: Brightness.dark,
       scene: sc,
     );
-    expect(find.text('Bluetooth'), findsOneWidget);
+    // The header omits the current transport. Per-message receipts below retain it.
+    expect(find.text('Bluetooth'), findsNothing);
     expect(find.textContaining('Verificat'), findsNothing);
     expect(
       find.byTooltip("${t('identityConfirmed')}\n${t('method_qr')}"),

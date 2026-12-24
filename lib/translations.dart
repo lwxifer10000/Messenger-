@@ -1264,6 +1264,11 @@ const Map<String, String> _en = {
       'SPQR observed on both the last encrypted and last authenticated incoming message since restart. Delivery is separate.',
   'trGroup':
       'SPQR observed in both directions with each other member. Only sessions on this phone are checked.',
+  'trCheckShort': 'Check required',
+  'trBothShort': 'Confirmed',
+  'trWaitingShort': 'Pending',
+  'contactFallbacks': 'Backup routes',
+  'contactFallbackIssue': 'Check connection',
   'trWaiting':
       'Waiting for SPQR data in both directions since restart or a session change. This does not imply a loss of encryption.',
   'trMissing':
@@ -2712,6 +2717,11 @@ const Map<String, String> _ro = {
       'Date SPQR observate la ultimul mesaj criptat și la ultimul mesaj primit și autentificat. Livrarea se confirmă separat.',
   'trGroup':
       'Date SPQR observate în ambele sensuri cu fiecare membru. Se verifică doar sesiunile acestui telefon.',
+  'trCheckShort': 'Necesită verificare',
+  'trBothShort': 'Confirmat',
+  'trWaitingShort': 'În așteptare',
+  'contactFallbacks': 'Rute de rezervă',
+  'contactFallbackIssue': 'Verifică conexiunea',
   'trWaiting':
       'Așteptăm date SPQR în ambele sensuri după repornire sau schimbarea sesiunii. Mesajele pot fi în continuare criptate.',
   'trMissing':
