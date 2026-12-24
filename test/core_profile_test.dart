@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/ui/components/portraits.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/data/app_database.dart';
@@ -441,6 +442,57 @@ void main() {
       },
     );
 
+    testWidgets(
+      'contact receives and identifies animated avatars across all collections',
+      (tester) async {
+        await tester.runAsync(() async {
+          final a = await user('Ana'), b = await user('Dan');
+          try {
+            await a.core.addContactFromLink(b.link);
+            for (final category in [0, 1, 2, 3, 4]) {
+              final id = Portrait.studioId(category, 11);
+              final photo = await Portrait(id).avatar();
+              await a.core.setAvatar(photo);
+              if (category == 0) {
+                await a.core.sendText(b.id, 'hi');
+              }
+              await waitFor(
+                () => b.contact(a.id)?.avatar == photo ? true : null,
+              );
+              expect(Portrait.character(unb64(b.contact(a.id)!.avatar!)), id);
+            }
+            await a.core.setAvatar('');
+            await waitFor(() => b.contact(a.id)?.avatar == '' ? true : null);
+          } finally {
+            await a.core.close();
+            await b.core.close();
+          }
+        });
+      },
+    );
+
+    testWidgets('profile keeps the selected animation across close and init', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final a = await user('Tess');
+        try {
+          for (final selection in [80, 139]) {
+            final photo = await Portrait(selection).avatar();
+            await a.core.setAvatar(photo);
+            await a.core.close();
+            await a.core.init();
+            expect(a.core.state.profile!.avatar, photo);
+            expect(
+              Portrait.character(unb64(a.core.state.profile!.avatar!)),
+              selection,
+            );
+          }
+        } finally {
+          await a.core.close();
+        }
+      });
+    });
     test('stores the profile record with name and avatar', () async {
       final a = await user('Alice');
       await a.core.setAvatar(jpeg(100));

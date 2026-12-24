@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ripplo/ui/components/chat_tools.dart';
 import 'package:ripplo/translations.dart';
@@ -16,6 +17,91 @@ import 'core_msgs_test.dart' hide main;
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets('gallery animates only portraits inside the scroll viewport', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 80,
+            height: 80,
+            child: SingleChildScrollView(
+              controller: scroll,
+              child: Column(
+                children: [
+                  for (final id in [80, 81, 82])
+                    CharacterAvatar(id, size: 80, gallery: true),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    List<double> phases() => tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((w) => w.painter)
+        .whereType<Portrait>()
+        .map((p) => p.phase)
+        .toList();
+    Future<void> advance() async {
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await advance();
+    expect(phases(), [greaterThan(0), 0, 0]);
+    scroll.jumpTo(120);
+    await advance();
+    expect(phases(), [0, greaterThan(0), greaterThan(0)]);
+    scroll.jumpTo(160);
+    await advance();
+    expect(phases(), [0, 0, greaterThan(0)]);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('avatar pixels animate without rebuilding the paint widget', (
+    tester,
+  ) async {
+    for (final size in [40.0, 250.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(child: CharacterAvatar(80, size: size, loop: true)),
+        ),
+      );
+      final art = find.byType(CharacterAvatar);
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.descendant(of: art, matching: find.byType(RepaintBoundary)),
+      );
+      final paint = find.descendant(
+        of: art,
+        matching: find.byType(CustomPaint),
+      );
+      Future<List<int>?> pixels() => tester.runAsync(() async {
+        final image = await boundary.toImage();
+        try {
+          return (await image.toByteData())!.buffer.asUint8List();
+        } finally {
+          image.dispose();
+        }
+      });
+      await tester.pump(const Duration(milliseconds: 500));
+      final widget = tester.widget<CustomPaint>(paint);
+      final before = await pixels();
+      expect(before, hasLength((size * size * 4).toInt()));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(tester.widget<CustomPaint>(paint), same(widget));
+      final after = await pixels();
+      expect(after, isNotNull);
+      expect(after, isNot(equals(before)));
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   final studioIds = [
     for (var i = 0; i < Portrait.studio.length * Portrait.castSize; i++)
       Portrait.studioStart + i,

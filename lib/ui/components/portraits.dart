@@ -10,8 +10,15 @@ part 'studio_portraits.dart';
 /// Original portraits. Render the same vectors in the chooser and in the
 /// JPEG sent to older contacts, without font or emoji dependencies.
 class Portrait extends CustomPainter {
-  const Portrait(this.id, {this.phase = 0});
-  final double phase;
+  const Portrait(this.id, {double phase = 0}) : _phase = phase, _clock = null;
+  Portrait._animated(this.id, Animation<double> clock)
+    : _phase = 0,
+      _clock = clock,
+      super(repaint: clock);
+
+  final double _phase;
+  final Animation<double>? _clock;
+  double get phase => _clock?.value ?? _phase;
   // A bounded identifier in a JPEG comment. Older clients simply display
   // the still. Never decode animation data or load assets from a contact.
   static const _tag = [0xff, 0xd8, 0xff, 0xfe, 0, 9, 77, 83, 71, 65, 86, 3];
@@ -846,7 +853,8 @@ class Portrait extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(Portrait old) => id != old.id || phase != old.phase;
+  bool shouldRepaint(Portrait old) =>
+      id != old.id || _clock != old._clock || _phase != old._phase;
   Future<String> avatar() async {
     final recorder = ui.PictureRecorder();
     paint(Canvas(recorder), const Size.square(192));
@@ -867,7 +875,7 @@ class Portrait extends CustomPainter {
   }
 }
 
-/// Keep motion brief in lists and continuous in the chooser and profile.
+/// Loop visible profile artwork and suspend it outside the viewport.
 class CharacterAvatar extends StatefulWidget {
   const CharacterAvatar(
     this.id, {
@@ -937,13 +945,23 @@ class _CharacterAvatarState extends State<CharacterAvatar>
       final current = WidgetsBinding.instance.lifecycleState;
       if (current != null && current != AppLifecycleState.resumed) return;
       final box = context.findRenderObject();
+      final viewport = _scroll!.context.notificationContext?.findRenderObject();
+      if (box is! RenderBox ||
+          !box.attached ||
+          !box.hasSize ||
+          viewport is! RenderBox ||
+          !viewport.attached ||
+          !viewport.hasSize) {
+        _setPlaying(false);
+        return;
+      }
+      // A settings sheet can clip rows while they are still within the screen.
+      final visible = (Offset.zero & _screen).intersect(
+        viewport.localToGlobal(Offset.zero) & viewport.size,
+      );
       _setPlaying(
-        box is RenderBox &&
-            box.attached &&
-            box.hasSize &&
-            (Offset.zero & _screen).overlaps(
-              box.localToGlobal(Offset.zero) & box.size,
-            ),
+        !visible.isEmpty &&
+            visible.overlaps(box.localToGlobal(Offset.zero) & box.size),
       );
     });
     WidgetsBinding.instance.ensureVisualUpdate();
@@ -1001,12 +1019,10 @@ class _CharacterAvatarState extends State<CharacterAvatar>
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: AnimatedBuilder(
-      animation: _animation,
-      builder: (context, _) => CustomPaint(
-        size: Size.square(widget.size),
-        painter: Portrait(widget.id, phase: _animation.value),
-      ),
+    // Let the render object repaint directly without rebuilding every frame.
+    child: CustomPaint(
+      size: Size.square(widget.size),
+      painter: Portrait._animated(widget.id, _animation),
     ),
   );
 }
