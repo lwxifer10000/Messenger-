@@ -340,6 +340,56 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'selected avatar leads its collection and can be previewed without rewriting the profile',
+    (tester) async {
+      final previousLocale = locale.value;
+      locale.value = 'en';
+      addTearDown(() => locale.value = previousLocale);
+      final sc = scene('settings-top');
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final photo = await tester.runAsync(() => const Portrait(139).avatar());
+      sc.state.profile!.avatar = photo!;
+      await pumpScreen(
+        tester,
+        settingsScreen(sc, Brightness.light, controller),
+        theme: Brightness.light,
+        scene: sc,
+      );
+      await openSettingsPanel(tester, 'profile');
+      await tester.tap(find.text(t('portraits')));
+      await tester.pumpAndSettle();
+      final gallery = find.byWidgetPredicate(
+        (w) => w is CharacterAvatar && w.gallery,
+      );
+      expect(
+        tester.widgetList<CharacterAvatar>(gallery).map((w) => w.id).toSet(),
+        hasLength(60),
+      );
+      expect(tester.widget<CharacterAvatar>(gallery.first).id, 139);
+      final active = find
+          .ancestor(of: gallery.first, matching: find.byType(Pressable))
+          .first;
+      expect(tester.widget<Pressable>(active).selected, isTrue);
+      expect(tester.widget<Pressable>(active).label, contains('Sprout'));
+      await expectGolden(
+        tester,
+        'messenger',
+        'portraits-selected',
+        Brightness.light,
+      );
+      await tester.longPress(gallery.first);
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      await tester.tap(find.byType(IconButton).last);
+      await tester.pumpAndSettle();
+      await tester.tap(gallery.first);
+      await tester.pumpAndSettle();
+      expect(gallery, findsNothing);
+      expect(sc.state.profile!.avatar, photo);
+    },
+  );
   testWidgets('Romanian portrait chooser', (tester) async {
     locale.value = 'ro';
     final sc = scene('settings-top');

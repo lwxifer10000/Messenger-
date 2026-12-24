@@ -23,6 +23,20 @@ class Portrait extends CustomPainter {
   // the still. Never decode animation data or load assets from a contact.
   static const _tag = [0xff, 0xd8, 0xff, 0xfe, 0, 9, 77, 83, 71, 65, 86, 3];
 
+  static int? selectedStudioId(String? photo) {
+    if (photo == null ||
+        photo.isEmpty ||
+        photo.length > (maxAvatar * 4 / 3).ceil() + 4) {
+      return null;
+    }
+    try {
+      final id = character(unb64(photo));
+      return id != null && isStudio(id) ? id : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   static int? character(List<int> bytes) {
     if (bytes.length <= _tag.length + 2 ||
         bytes.length > maxAvatar ||

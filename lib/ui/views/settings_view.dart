@@ -981,81 +981,152 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   void _portraits() {
+    final selected = Portrait.selectedStudioId(_state.profile?.avatar);
+    final currentCategory = selected == null
+        ? null
+        : Portrait.studioCategory(selected);
+    Widget option(
+      BuildContext ctx,
+      int id,
+      String name,
+      String key,
+      double size,
+    ) {
+      final active = selected == id;
+      final colors = ctx.rc;
+      return Pressable(
+        label: '$name · ${t(key)}',
+        selected: active,
+        radius: size / 2,
+        onLongPress: () => previewCharacter(ctx, id, name),
+        onTap: () async {
+          Navigator.pop(ctx);
+          if (active) return;
+          try {
+            await api.setAvatar(await Portrait(id).avatar());
+          } catch (_) {
+            toast(t('err_bad_avatar'));
+          }
+        },
+        builder: (context, pressed) => AnimatedScale(
+          duration: motion(context, kMotion),
+          curve: kMotionCurve,
+          scale: pressed ? kPressScale : 1,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              CharacterAvatar(id, size: size, gallery: true),
+              if (active) ...[
+                Positioned.fill(
+                  left: -3,
+                  top: -3,
+                  right: -3,
+                  bottom: -3,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(width: 2, color: colors.actionText),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  bottom: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colors.action,
+                        border: Border.all(width: 2, color: colors.surface),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Lucide(
+                          LucideIcons.check,
+                          size: 14,
+                          color: colors.onAction,
+                          strokeWidth: 3,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    // Move the selection rather than duplicating it in a separate section.
+    List<int> ordered(int count, int? first) => [
+      ?first,
+      for (var i = 0; i < count; i++)
+        if (i != first) i,
+    ];
     Widget cast(
       BuildContext ctx,
       String key,
       int category,
       List<String> names,
-    ) => Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Semantics(
-            header: true,
-            child: Text(t(key), style: rs(ctx, RipploText.rowLabel)),
+    ) {
+      final current = category == currentCategory
+          ? names.indexed
+                .firstWhere(
+                  (entry) => Portrait.studioId(category, entry.$1) == selected,
+                )
+                .$1
+          : null;
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Semantics(
+              header: true,
+              child: Text(t(key), style: rs(ctx, RipploText.rowLabel)),
+            ),
           ),
-        ),
-        LayoutBuilder(
-          builder: (context, bounds) {
-            const gap = 10.0;
-            // Keep complete rows even in split-screen, with at least 48 dp per target.
-            final columns = const [6, 4, 3, 2, 1].firstWhere(
-              (count) =>
-                  count == 1 ||
-                  count * (count == 6 ? 68 : 48) + (count - 1) * gap <=
-                      bounds.maxWidth,
-            );
-            final size = ((bounds.maxWidth - (columns - 1) * gap) / columns)
-                .clamp(48.0, 68.0)
-                .floorToDouble();
-            return Center(
-              child: SizedBox(
-                width: columns * size + (columns - 1) * gap,
-                child: Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: gap,
-                  runSpacing: 8,
-                  children: [
-                    for (final (index, name) in names.indexed)
-                      Pressable(
-                        label: '$name · ${t(key)}',
-                        radius: size / 2,
-                        onLongPress: () => previewCharacter(
+          LayoutBuilder(
+            builder: (context, bounds) {
+              const gap = 10.0;
+              // Keep complete rows even in split-screen, with at least 48 dp per target.
+              final columns = const [6, 4, 3, 2, 1].firstWhere(
+                (count) =>
+                    count == 1 ||
+                    count * (count == 6 ? 68 : 48) + (count - 1) * gap <=
+                        bounds.maxWidth,
+              );
+              final size = ((bounds.maxWidth - (columns - 1) * gap) / columns)
+                  .clamp(48.0, 68.0)
+                  .floorToDouble();
+              return Center(
+                child: SizedBox(
+                  width: columns * size + (columns - 1) * gap,
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: gap,
+                    runSpacing: 8,
+                    children: [
+                      for (final index in ordered(names.length, current))
+                        option(
                           ctx,
                           Portrait.studioId(category, index),
-                          name,
+                          names[index],
+                          key,
+                          size,
                         ),
-                        onTap: () async {
-                          Navigator.pop(ctx);
-                          try {
-                            await api.setAvatar(
-                              await Portrait(
-                                Portrait.studioId(category, index),
-                              ).avatar(),
-                            );
-                          } catch (_) {
-                            toast(t('err_bad_avatar'));
-                          }
-                        },
-                        builder: (context, pressed) => AnimatedScale(
-                          duration: motion(context, kMotion),
-                          curve: kMotionCurve,
-                          scale: pressed ? kPressScale : 1,
-                          child: CharacterAvatar(
-                            Portrait.studioId(category, index),
-                            size: size,
-                            gallery: true,
-                          ),
-                        ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
-        ),
-      ],
-    );
+              );
+            },
+          ),
+        ],
+      );
+    }
+
     _loraSheet(
       t('portraits'),
       t('portraitHint'),
@@ -1063,8 +1134,16 @@ class _SettingsViewState extends State<SettingsView> {
         builder: (ctx) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final (index, entry) in Portrait.studio.indexed)
-              cast(ctx, entry.$1, index, entry.$2),
+            for (final index in ordered(
+              Portrait.studio.length,
+              currentCategory,
+            ))
+              cast(
+                ctx,
+                Portrait.studio[index].$1,
+                index,
+                Portrait.studio[index].$2,
+              ),
           ],
         ),
       ),

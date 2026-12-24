@@ -102,6 +102,20 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets(
+    'gallery does not select a character for photos, legacy portraits or corrupt data',
+    (tester) async {
+      final legacy = await tester.runAsync(() => const Portrait(1).avatar());
+      final photo = await tester.runAsync(
+        () => makeAvatar(fixturePng(160, 160)),
+      );
+      expect(legacy, isNotNull);
+      expect(photo, isNotNull);
+      for (final value in [null, '', '!invalid', legacy, photo]) {
+        expect(Portrait.selectedStudioId(value), isNull);
+      }
+    },
+  );
   final studioIds = [
     for (var i = 0; i < Portrait.studio.length * Portrait.castSize; i++)
       Portrait.studioStart + i,
@@ -119,6 +133,7 @@ void main() {
       (tester) async {
         final art = await tester.runAsync(() => Portrait(id).avatar());
         expect(Portrait.character(unb64(art!)), id);
+        expect(Portrait.selectedStudioId(art), id == 64 ? null : id);
         await pumpScreen(
           tester,
           Center(
