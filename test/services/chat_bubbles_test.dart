@@ -1,11 +1,73 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
 import 'package:ripplo/services/chat_bubbles.dart';
 import '../support/fixtures.dart';
 
 void main() {
+  testWidgets('a bubble follows the lock and stops listening on close', (
+    tester,
+  ) async {
+    final sceneData = scene('chat-messages');
+    final state = sceneData.state;
+    final id = sceneData.id!;
+    state.devCrypto = false;
+    state.settings['appLock'] = false;
+    state.settings['privateAlerts'] = false;
+    state.contact(id)!.remove('request');
+    final lock = ValueNotifier(false);
+    final sent = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var refreshes = 0;
+    messenger.setMockMethodCallHandler(bubbleChannel, (call) async {
+      expect(call.method, 'refresh');
+      refreshes++;
+      return null;
+    });
+    ChatBubbles(state, lock, () => lock.value, (peer, text) async {
+      sent.add(text);
+      return Msg(state.map({'status': 'encrypting'}));
+    }).start();
+    addTearDown(() {
+      bubbleChannel.setMethodCallHandler(null);
+      messenger.setMockMethodCallHandler(bubbleChannel, null);
+      lock.dispose();
+    });
+    Future<Object?> invoke(String method, [String? peer]) async {
+      Object? response;
+      await messenger.handlePlatformMessage(
+        bubbleChannel.name,
+        bubbleChannel.codec.encodeMethodCall(
+          MethodCall(method, {'id': peer ?? id, 'text': 'Salut'}),
+        ),
+        (bytes) => response = bubbleChannel.codec.decodeEnvelope(bytes!),
+      );
+      return response;
+    }
+
+    expect(await invoke('reply'), isNot(true));
+    expect(await invoke('read'), isA<Map>());
+    expect(await invoke('reply', 'other'), isNot(true));
+    lock.value = true;
+    await tester.pump();
+    expect(refreshes, 1);
+    expect(await invoke('read'), isNull);
+    expect(await invoke('reply'), isFalse);
+    lock.value = false;
+    await tester.pump();
+    expect(refreshes, 2);
+    expect(await invoke('read'), isA<Map>());
+    expect(await invoke('reply'), isTrue);
+    await invoke('close');
+    expect(await invoke('reply'), isNot(true));
+    lock.value = true;
+    await tester.pump();
+    expect(refreshes, 2);
+    expect(sent, ['Salut']);
+  });
+
   for (final group in [false, true]) {
     test('bubble access is rechecked before a reply, group=$group', () async {
       final sc = scene(group ? 'chat-group' : 'chat-messages');
