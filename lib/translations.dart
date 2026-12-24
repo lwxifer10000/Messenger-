@@ -878,6 +878,8 @@ const Map<String, String> _en = {
   'videoMessage': 'Video',
   'unread': 'Unread messages',
   'myCode': 'My code',
+  'scanContactHint':
+      'Keep the other phone’s QR code inside the frame until scanning is complete.',
   'scan': 'Scan',
   'pasteLink': 'Paste link',
   'invitePasteHint':
@@ -2350,6 +2352,8 @@ const Map<String, String> _ro = {
   'videoMessage': 'Videoclip',
   'unread': 'Mesaje necitite',
   'myCode': 'Codul meu',
+  'scanContactHint':
+      'Ține codul QR de pe celălalt telefon în cadru până se încheie scanarea.',
   'scan': 'Scanează',
   'pasteLink': 'Lipește linkul',
   'invitePasteHint':

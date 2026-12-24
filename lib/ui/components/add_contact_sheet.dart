@@ -255,6 +255,118 @@ class _AddContactSheetState extends State<AddContactSheet> {
     } catch (_) {}
   }
 
+  Widget _tabs(BuildContext context) {
+    final c = context.rc;
+    final duration = motion(context, kMotion);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          children: [
+            for (final (id, label, icon) in [
+              ('code', 'myCode', LucideIcons.qrCode),
+              ('scan', 'scan', LucideIcons.scanFrame),
+              ('paste', 'pasteLink', LucideIcons.copy),
+            ])
+              Expanded(
+                child: Pressable(
+                  radius: 18,
+                  selected: _tab == id,
+                  onTap: () {
+                    if (_tab != id) {
+                      _setTab(id);
+                    }
+                  },
+                  builder: (ctx, down) {
+                    final active = _tab == id;
+                    final color = active ? c.actionText : c.text2;
+                    return AnimatedScale(
+                      scale: down ? .96 : 1,
+                      duration: duration,
+                      child: AnimatedContainer(
+                        duration: duration,
+                        curve: kMotionCurve,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 8,
+                          horizontal: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              c.action.withValues(alpha: active ? .21 : 0),
+                              c.action.withValues(alpha: active ? .05 : 0),
+                            ],
+                          ),
+                          border: Border.all(
+                            color: c.actionText.withValues(
+                              alpha: active ? .45 : 0,
+                            ),
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedScale(
+                              duration: duration,
+                              scale: active ? 1 : .88,
+                              child: Lucide(icon, size: 20, color: color),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              t(label),
+                              textAlign: TextAlign.center,
+                              style:
+                                  rs(
+                                    ctx,
+                                    RipploText.rowHint,
+                                    active ? c.text : c.text2,
+                                  ).copyWith(
+                                    fontWeight: active
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _panel(BuildContext context, Widget child) {
+    final c = context.rc;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: c.actionText.withValues(alpha: .18)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(c.action.withValues(alpha: .10), c.surface),
+            c.surface,
+            c.surface,
+          ],
+        ),
+      ),
+      child: child,
+    );
+  }
+
   Widget _codeTab(BuildContext context) {
     final c = context.rc;
     final profile = _state.profile;
@@ -292,57 +404,55 @@ class _AddContactSheetState extends State<AddContactSheet> {
     }
     return Column(
       children: [
-        RCard(
-          pad: true,
-          children: [
-            Column(
-              children: [
-                Row(
-                  children: [
-                    Avatar(
-                      name: profile?.name,
-                      photo: profile?.avatar,
-                      size: 44,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          RLabel(profile?.name ?? ''),
-                          Text(
-                            profile?.ripploId ?? '',
-                            style: monoStyle(
-                              context,
-                              RipploText.rowHint,
-                              c.text2,
-                            ),
+        _panel(
+          context,
+          Column(
+            children: [
+              Row(
+                children: [
+                  Avatar(name: profile?.name, photo: profile?.avatar, size: 40),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        RLabel(profile?.name ?? ''),
+                        Text(
+                          profile?.ripploId ?? '',
+                          style: monoStyle(
+                            context,
+                            RipploText.rowHint,
+                            c.text2,
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                if (_parts.isNotEmpty)
-                  LayoutBuilder(
-                    builder: (context, box) => QrView(
-                      _parts[_frame],
-                      width: box.maxWidth.clamp(0, 280).toDouble(),
-                      padding: 14,
-                      radius: 16,
-                      semanticLabel: t('myCode'),
+                        ),
+                      ],
                     ),
                   ),
-                if (_parts.length > 1) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: gapped([
-                      for (var i = 0; i < _parts.length; i++)
-                        Container(
-                          width: 18,
-                          height: 5,
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_parts.isNotEmpty)
+                LayoutBuilder(
+                  builder: (context, box) => QrView(
+                    _parts[_frame],
+                    width: box.maxWidth.clamp(0, 280).toDouble(),
+                    padding: 18,
+                    radius: 18,
+                    semanticLabel: t('myCode'),
+                  ),
+                ),
+              if (_parts.length > 1) ...[
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: gapped([
+                    for (var i = 0; i < _parts.length; i++)
+                      Flexible(
+                        child: AnimatedContainer(
+                          duration: motion(context, kMotion),
+                          curve: kMotionCurve,
+                          width: i == _frame ? 28 : 12,
+                          height: 4,
                           decoration: BoxDecoration(
                             color: i == _frame
                                 ? c.action
@@ -350,20 +460,20 @@ class _AddContactSheetState extends State<AddContactSheet> {
                             borderRadius: BorderRadius.circular(4),
                           ),
                         ),
-                    ], 4),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    t('codeFramesHint'),
-                    textAlign: TextAlign.center,
-                    style: rs(context, RipploText.rowHint, c.text2),
-                  ),
-                ],
+                      ),
+                  ], 4),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  t('codeFramesHint'),
+                  textAlign: TextAlign.center,
+                  style: rs(context, RipploText.rowHint, c.text2),
+                ),
               ],
-            ),
-          ],
+            ],
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         RBtn(
           block: true,
           icon: LucideIcons.send,
@@ -410,6 +520,12 @@ class _AddContactSheetState extends State<AddContactSheet> {
   }
 
   Widget _scanTab(BuildContext context) {
+    final session = _assembler;
+    bool active() =>
+        mounted &&
+        ui.add != null &&
+        _tab == 'scan' &&
+        identical(session, _assembler);
     final c = context.rc;
     return AspectRatio(
       aspectRatio: 1,
@@ -421,10 +537,22 @@ class _AddContactSheetState extends State<AddContactSheet> {
             fit: StackFit.expand,
             children: [
               widget.scanner(
-                (text) => unawaited(_handle(text, 'qr')),
-                () => toast(t('cameraDenied')),
+                (text) {
+                  if (active()) unawaited(_handle(text, 'qr'));
+                },
+                () {
+                  if (active()) toast(t('cameraDenied'));
+                },
               ),
-              CustomPaint(painter: _Viewfinder(c.accent)),
+              IgnorePointer(
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: motion(context, const Duration(milliseconds: 450)),
+                  curve: kMotionCurve,
+                  builder: (ctx, value, _) =>
+                      CustomPaint(painter: _Viewfinder(c.actionText, value)),
+                ),
+              ),
               if (_progress.isNotEmpty)
                 Positioned(
                   left: 0,
@@ -494,19 +622,40 @@ class _AddContactSheetState extends State<AddContactSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RHint(t('invitePasteHint')),
-        const SizedBox(height: 12),
-        Theme(
-          data: th.copyWith(
-            textTheme: th.textTheme.copyWith(
-              bodyLarge: th.textTheme.bodyLarge?.copyWith(letterSpacing: 0),
-            ),
-          ),
-          child: RField(
-            controller: _pasted,
-            hint: t('pasteLink'),
-            label: t('pasteLink'),
-            keyboardType: TextInputType.url,
+        _panel(
+          context,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Lucide(
+                    LucideIcons.info,
+                    size: 18,
+                    color: context.rc.actionText,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: RHint(t('invitePasteHint'))),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Theme(
+                data: th.copyWith(
+                  textTheme: th.textTheme.copyWith(
+                    bodyLarge: th.textTheme.bodyLarge?.copyWith(
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ),
+                child: RField(
+                  controller: _pasted,
+                  hint: t('pasteLink'),
+                  label: t('pasteLink'),
+                  keyboardType: TextInputType.url,
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),
@@ -534,12 +683,18 @@ class _AddContactSheetState extends State<AddContactSheet> {
         ],
         RSheetActions(
           children: [
-            RBtn(kind: RBtnKind.ghost, onTap: _paste, child: _up(t('paste'))),
+            RBtn(
+              kind: RBtnKind.ghost,
+              icon: LucideIcons.copy,
+              onTap: _paste,
+              text: t('paste'),
+            ),
             RBtn(
               onTap: contact == null
                   ? null
                   : () => unawaited(_handle(_pasted.text.trim(), 'link')),
-              child: _up(t('add')),
+              icon: LucideIcons.plus,
+              text: t('add'),
             ),
           ],
         ),
@@ -560,35 +715,50 @@ class _AddContactSheetState extends State<AddContactSheet> {
           RActionHeader(title, _close, t('close')),
           if (!_verify)
             Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: RSeg<String>(
-                options: [
-                  ('code', t('myCode')),
-                  ('scan', t('scan')),
-                  ('paste', t('pasteLink')),
-                ],
-                value: _tab,
-                onChanged: _setTab,
-              ),
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _tabs(context),
             ),
-          if (_tab == 'code')
-            _codeTab(context)
-          else if (_tab == 'scan') ...[
-            if (_verify) RSheetText(t('scanSafetyHint')),
-            _scanTab(context),
-          ] else
-            _pasteTab(context),
+          // Replace the previous child immediately so a hidden scanner cannot consume a QR.
+          TweenAnimationBuilder<double>(
+            key: ValueKey(_tab),
+            duration: motion(context, kMotion),
+            curve: kMotionCurve,
+            tween: Tween(begin: 0, end: 1),
+            builder: (ctx, value, child) =>
+                Opacity(opacity: value, child: child),
+            child: switch (_tab) {
+              'code' => _codeTab(context),
+              'scan' => Column(
+                children: [
+                  if (_verify) RSheetText(t('scanSafetyHint')),
+                  _scanTab(context),
+                  if (!_verify)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        t('scanContactHint'),
+                        textAlign: TextAlign.center,
+                        style: rs(
+                          context,
+                          RipploText.rowHint,
+                          context.rc.text2,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              _ => _pasteTab(context),
+            },
+          ),
         ],
       );
     },
   );
 }
 
-Widget _up(String text) =>
-    Transform.translate(offset: const Offset(0, -.5), child: Text(text));
-
 class _Viewfinder extends CustomPainter {
-  _Viewfinder(this.accent);
+  _Viewfinder(this.accent, this.progress);
+  final double progress;
 
   final Color accent;
 
@@ -612,11 +782,34 @@ class _Viewfinder extends CustomPainter {
       box.deflate(1.5),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = accent,
+        ..strokeWidth = 1
+        ..color = accent.withValues(alpha: .55),
     );
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..color = accent;
+    for (final x in [-1.0, 1.0]) {
+      for (final y in [-1.0, 1.0]) {
+        canvas.save();
+        canvas.translate(size.width / 2, size.height / 2);
+        canvas.scale(x, y);
+        final d = size.width * .32 + 8 * (1 - progress);
+        canvas.drawPath(
+          Path()
+            ..moveTo(d - 30, d)
+            ..lineTo(d - 16, d)
+            ..quadraticBezierTo(d, d, d, d - 16)
+            ..lineTo(d, d - 30),
+          stroke,
+        );
+        canvas.restore();
+      }
+    }
   }
 
   @override
-  bool shouldRepaint(_Viewfinder old) => old.accent != accent;
+  bool shouldRepaint(_Viewfinder old) =>
+      old.accent != accent || old.progress != progress;
 }

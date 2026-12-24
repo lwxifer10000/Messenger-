@@ -129,6 +129,11 @@ class LucidePainter extends CustomPainter {
 abstract final class LucideIcons {
   // Settings line icons use the same 24-unit grid and stroke as the rest of the app.
   // dart format off
+  static const LucideData scanFrame = LucideData('ScanFrame', [
+    0,3,8, 1,3,5, 3,3,3,5,3, 1,8,3, 0,16,3, 1,19,3, 3,21,3,21,5, 1,21,8,
+    0,21,16, 1,21,19, 3,21,21,19,21, 1,16,21, 0,8,21, 1,5,21, 3,3,21,3,19, 1,3,16,
+    0,4,12, 1,20,12,
+  ]);
   static const LucideData folder = LucideData('Folder', [
     0,2,6, 3,2,4,4,4, 1,9,4, 1,12,7, 1,20,7, 3,22,7,22,9, 1,22,18,
     3,22,20,20,20, 1,4,20, 3,2,20,2,18, 5, 0,2,9, 1,22,9,

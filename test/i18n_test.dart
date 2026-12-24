@@ -34,6 +34,7 @@ void main() {
       'poseHeart',
       'poseLaugh',
       'displayTheme',
+      'scanContactHint',
       'artStill',
       'artAnimated',
       'artUltra',

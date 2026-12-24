@@ -14,6 +14,53 @@ void main() {
     await setUpGoldens();
     await loadMonoFont();
   });
+  testWidgets(
+    'contact tabs unmount the scanner immediately and keep pasted text',
+    (tester) async {
+      final s = scene('addcontact-code');
+      final previous = locale.value;
+      locale.value = 'ro';
+      addTearDown(() => locale.value = previous);
+      const scanner = ValueKey('test.scanner');
+      late VoidCallback denied;
+      await pumpScreen(
+        tester,
+        AddContactSheet(
+          state: s.state,
+          inviteLink: () => fixtureMyLink,
+          scanner: (onCode, onError) {
+            denied = onError;
+            return const SizedBox(key: scanner);
+          },
+        ),
+        theme: Brightness.dark,
+        scene: s,
+      );
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: false);
+      await tester.pump();
+      Future<void> tap(String key) async {
+        await tester.tap(find.text(t(key)).first);
+        await tester.pump();
+      }
+
+      await tap('scan');
+      expect(find.byKey(scanner), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tap('pasteLink');
+      expect(find.byKey(scanner), findsNothing);
+      denied();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.enterText(find.byType(TextField), 'example');
+      await tap('myCode');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tap('pasteLink');
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('example'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('unused invitations require explicit revocation', (tester) async {
     final s = scene('addcontact-code');
     int pending = 2;
