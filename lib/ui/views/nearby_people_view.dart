@@ -84,14 +84,13 @@ class _Up extends StatelessWidget {
 }
 
 class _Gap extends StatelessWidget implements Margined {
-  const _Gap({required this.child, this.top = 0, this.bottom = 0});
+  const _Gap({required this.child, this.bottom = 0});
 
   final Widget child;
-  final double top;
   final double bottom;
 
   @override
-  double get marginTop => top;
+  double get marginTop => 0;
 
   @override
   double get marginBottom => bottom;
@@ -296,12 +295,18 @@ class _PeopleViewState extends State<PeopleView> {
   }) {
     final req = _request(id);
     if (contact) {
-      return Lucide(
-        LucideIcons.check,
-        size: 22,
-        strokeWidth: 2,
-        color: context.rc.ok,
-        semanticLabel: t('inContacts'),
+      return Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: context.rc.ok.withValues(alpha: .12),
+        ),
+        child: Lucide(
+          LucideIcons.check,
+          size: 20,
+          color: context.rc.ok,
+          semanticLabel: t('inContacts'),
+        ),
       );
     }
     if (req == 'in') {
@@ -309,7 +314,9 @@ class _PeopleViewState extends State<PeopleView> {
         child: RBtn(
           sm: true,
           onTap: () => _accept(id),
-          child: _Up(1.5, Text(t('accept'))),
+          text: t('accept'),
+          icon: LucideIcons.check,
+          iconSize: 16,
         ),
       );
     }
@@ -320,7 +327,9 @@ class _PeopleViewState extends State<PeopleView> {
       child: RBtn(
         sm: true,
         onTap: add,
-        child: _Up(1.5, Text(req != null ? t('retry') : t('invite'))),
+        text: req != null ? t('retry') : t('invite'),
+        icon: req != null ? LucideIcons.refreshCw : LucideIcons.plus,
+        iconSize: 16,
       ),
     );
   }
@@ -335,20 +344,13 @@ class _PeopleViewState extends State<PeopleView> {
       final last = s.peopleRefreshedAt != 0 ? _clock(s.peopleRefreshedAt) : '–';
       final modes = _Gap(
         bottom: 12,
-        child: RSeg<int>(
-          options: [
-            (0, t('friendList')),
-            (1, t('friendNearby')),
-            (2, t('compass')),
-          ],
-          value: _mode,
-          onChanged: _switch,
-        ),
+        child: _PeopleModes(mode: _mode, select: _switch),
       );
       if (_mode != 0) {
         return RPage(
           key: const ValueKey('friend'),
           keepClearOfBars: true,
+          fadeEdges: false,
           children: [
             RHdr(
               children: [
@@ -406,14 +408,14 @@ class _PeopleViewState extends State<PeopleView> {
             ],
           ),
           modes,
-          _Gap(top: 4, bottom: 8, child: _Up(2.5, RSection(t('nearby')))),
+          _section(context, 'nearby', LucideIcons.waves, s.neighbors.length),
           RCard(
             children: [
               if (s.neighbors.isEmpty) _Up(1, REmpty(t('nobodyNearby'))),
               for (final n in s.neighbors) _nearbyRow(context, s, n),
             ],
           ),
-          _Gap(top: 16, bottom: 8, child: _Up(2.5, RSection(t('inMesh')))),
+          _section(context, 'inMesh', LucideIcons.radioTower, s.people.length),
           RCard(
             children: [
               if (s.people.isEmpty) _Up(1, REmpty(t('nobodyInMesh'))),
@@ -424,6 +426,40 @@ class _PeopleViewState extends State<PeopleView> {
       );
     },
   );
+
+  Widget _section(
+    BuildContext context,
+    String key,
+    LucideData icon,
+    int count,
+  ) {
+    final c = context.rc;
+    return Padding(
+      padding: EdgeInsets.only(top: key == 'nearby' ? 4 : 16, bottom: 8),
+      child: Row(
+        children: [
+          Lucide(icon, size: 18, color: c.actionText),
+          const SizedBox(width: 8),
+          Expanded(child: RSection(t(key))),
+          AnimatedSwitcher(
+            duration: motion(context, kMotion),
+            child: Container(
+              key: ValueKey(count),
+              decoration: BoxDecoration(
+                color: c.action.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              child: Text(
+                '$count',
+                style: rs(context, RipploText.labelLarge, c.actionText),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _nearbyRow(BuildContext context, RipploState s, Neighbor n) {
     final card = n['card'];
@@ -531,4 +567,139 @@ class _PeopleViewState extends State<PeopleView> {
       ),
     ],
   );
+}
+
+class _PeopleModes extends StatelessWidget {
+  const _PeopleModes({required this.mode, required this.select});
+  final int mode;
+  final ValueChanged<int> select;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final duration = motion(context, const Duration(milliseconds: 240));
+    final labels = [t('friendList'), t('friendNearby'), t('compass')];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: c.outline,
+        borderRadius: BorderRadius.circular(23),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          children: [
+            for (int i = 0; i < 3; i++)
+              Expanded(
+                child: Pressable(
+                  label: labels[i],
+                  selected: i == mode,
+                  onTap: () => select(i),
+                  radius: 19,
+                  builder: (_, pressed) {
+                    final on = i == mode;
+                    final color = on ? c.onAction : c.text2;
+                    return AnimatedScale(
+                      scale: pressed ? 0.94 : 1,
+                      duration: duration,
+                      curve: Curves.easeOutCubic,
+                      child: AnimatedContainer(
+                        duration: duration,
+                        curve: Curves.easeOutCubic,
+                        constraints: const BoxConstraints(minHeight: 60),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 2,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(19),
+                          color: on ? c.action : c.action.withValues(alpha: 0),
+                          boxShadow: [
+                            BoxShadow(
+                              color: c.action.withValues(alpha: on ? 0.18 : 0),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedScale(
+                              scale: on ? 1.12 : 1,
+                              duration: duration,
+                              child: Lucide(
+                                const [
+                                  LucideIcons.users,
+                                  LucideData('ContactRadar', [
+                                    6,
+                                    12,
+                                    12,
+                                    10,
+                                    10,
+                                    0,
+                                    12,
+                                    12,
+                                    1,
+                                    19,
+                                    5,
+                                    0,
+                                    17,
+                                    12,
+                                    4,
+                                    5,
+                                    5,
+                                    0,
+                                    1,
+                                    1,
+                                    12,
+                                    7,
+                                    6,
+                                    12,
+                                    12,
+                                    .8,
+                                    .8,
+                                  ]),
+                                  LucideData('ContactCompass', [
+                                    6,
+                                    12,
+                                    12,
+                                    10,
+                                    10,
+                                    0,
+                                    17,
+                                    7,
+                                    1,
+                                    14,
+                                    14,
+                                    1,
+                                    7,
+                                    17,
+                                    1,
+                                    10,
+                                    10,
+                                    5,
+                                  ]),
+                                ][i],
+                                color: color,
+                                size: 21,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              labels[i],
+                              textAlign: TextAlign.center,
+                              style: rs(context, RipploText.labelLarge, color),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }

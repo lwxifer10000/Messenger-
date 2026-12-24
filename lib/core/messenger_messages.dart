@@ -471,6 +471,7 @@ mixin _Msgs on _Base {
     num? duration,
     List<Object?>? wave,
     Object? caption,
+    String? album,
     String? replyTo,
   }) async {
     if (!kinds.contains(kind)) throw RipploError('bad_kind');
@@ -548,6 +549,7 @@ mixin _Msgs on _Base {
         throw RipploError('no_chat');
       }
       o = newOutgoing(chatId, {
+        'album': ?albumTag(album),
         'att': att,
         'progress': 0,
         'text': ?cap,
@@ -599,6 +601,7 @@ mixin _Msgs on _Base {
     final re = m.re;
     final body = <String, Object?>{
       't': 'att',
+      'album': ?albumTag(m['album']),
       'epoch': ?m['epoch'],
       if (m['askRead'] == true && state.settings.readReceipts) 'askRead': true,
       'id': m.id,
@@ -1798,6 +1801,7 @@ mixin _Msgs on _Base {
           'chatId': chatId,
           'from': f,
           'att': att,
+          'album': ?albumTag(msg['album']),
           if (msg['askRead'] == true && chatId == f) 'askRead': true,
           'text': ?caption,
           're': ?re,

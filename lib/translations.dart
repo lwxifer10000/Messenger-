@@ -289,6 +289,19 @@ const Map<String, String> _en = {
   'btPermission': 'Allow Nearby devices and turn on Bluetooth.',
   'btClose': 'Under 1 m',
   'btFar': 'Over 30 m',
+  'livePeople': 'Live',
+  'liveShare': 'Share live · 15 min',
+  'liveConsent':
+      'Send your precise GPS position to {name} about every 5 seconds for up to 15 minutes? Sharing ends when you leave Radar and Compass or put the app in the background. The recipient may keep a copy.',
+  'liveActive': 'Live location sharing enabled',
+  'liveStop': 'Stop sharing with {name}',
+  'liveUnavailable':
+      'Sharing stopped. Check your connection and contact permissions.',
+  'liveEmpty':
+      'No live positions. Select a direct chat to share your own. Both phones need a compatible version.',
+  'liveLocal':
+      'Start GPS to sort by straight-line distance. This does not share your position.',
+  'liveFix': 'Last fix {time} · ±{meters} m · straight line',
   'friendList': 'People',
   'friendNearby': 'Radar',
   'friendStart': 'Start compass',
@@ -1746,6 +1759,19 @@ const Map<String, String> _ro = {
       'Permite accesul la dispozitivele din apropiere și activează Bluetooth.',
   'btClose': 'Sub 1 m',
   'btFar': 'Peste 30 m',
+  'livePeople': 'Live',
+  'liveShare': 'Partajează live · 15 min',
+  'liveConsent':
+      'Trimiți poziția GPS precisă către {name} aproximativ la fiecare 5 secunde, timp de cel mult 15 minute? Partajarea se oprește când ieși din Radar și Busolă sau treci în fundal. Destinatarul poate păstra o copie.',
+  'liveActive': 'Partajarea poziției este activă',
+  'liveStop': 'Oprește partajarea cu {name}',
+  'liveUnavailable':
+      'Partajarea s-a oprit. Verifică legătura și permisiunile contactului.',
+  'liveEmpty':
+      'Nicio poziție live. Alege o conversație individuală pentru a partaja poziția ta. Ambele telefoane au nevoie de o versiune compatibilă.',
+  'liveLocal':
+      'Pornește GPS-ul pentru ordonare după distanța în linie dreaptă. Poziția ta rămâne locală.',
+  'liveFix': 'Ultima poziție {time} · ±{meters} m · în linie dreaptă',
   'friendList': 'Persoane',
   'friendNearby': 'Radar',
   'friendStart': 'Pornește busola',

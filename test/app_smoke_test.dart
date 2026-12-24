@@ -125,27 +125,21 @@ void main() {
     expect(find.byType(ChatsView), findsOneWidget);
   });
 
-  testWidgets('swiping a tab moves along the row', (tester) async {
-    final s = scene('chats-list');
-    final router = await pumpApp(tester, s);
-    await tester.fling(find.byType(ChatsView), const Offset(-300, 0), 1500);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(router.location, '/calls');
-    expect(find.byType(CallsView), findsOneWidget);
-    await tester.fling(find.byType(CallsView), const Offset(-300, 0), 1500);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(router.location, '/people');
-    await tester.fling(find.byType(PeopleView), const Offset(300, 0), 1500);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(router.location, '/calls');
-    expect(find.byType(CallsView), findsOneWidget);
-    await tester.fling(find.byType(CallsView), const Offset(300, 0), 1500);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(router.location, '/');
+  testWidgets('only taps change tabs, flings in either direction stay put', (
+    tester,
+  ) async {
+    final router = await pumpApp(tester, scene('chats-list'));
+    for (final (i, path) in ['/', '/calls', '/people', '/settings'].indexed) {
+      if (i != 0) await tester.tap(tabIcon(i));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(router.location, path);
+      for (final dx in [-300.0, 300.0]) {
+        await tester.flingFrom(const Offset(190, 340), Offset(dx, 0), 1500);
+        await tester.pumpAndSettle();
+        expect(router.location, path);
+      }
+    }
   });
 
   test('tabs form a row and back walks it', () {

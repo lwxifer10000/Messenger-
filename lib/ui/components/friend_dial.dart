@@ -56,12 +56,13 @@ class FriendDial extends StatefulWidget {
     required this.me,
     required this.myPhoto,
     required this.uncertainty,
+    this.live = false,
     this.compact = false,
     this.magnetic = false,
     this.active = true,
     this.proximity,
   });
-  final bool radar, compact, magnetic, active;
+  final bool live, radar, compact, magnetic, active;
   final double? proximity;
   final ValueNotifier<double?> heading;
   final List<DialPin> pins;
@@ -201,13 +202,41 @@ class _FriendDialState extends State<FriendDial>
                           ),
                         for (final pin in widget.pins)
                           if (radar || (pin == target && arrow != null))
-                            Transform.translate(
-                              offset: _polar(
-                                pin.bearing.degrees - north,
-                                side *
-                                    (radar
-                                        ? .385 * pin.bearing.meters / range
-                                        : .32 - 13 / side),
+                            TweenAnimationBuilder<Offset>(
+                              key: ValueKey(pin.id),
+                              duration: Duration(
+                                milliseconds: widget.live && !reduced ? 350 : 0,
+                              ),
+                              curve: Curves.easeOutCubic,
+                              tween: Tween<Offset>(
+                                end: _polar(
+                                  pin.bearing.degrees,
+                                  side *
+                                      (radar
+                                          ? .385 * pin.bearing.meters / range
+                                          : .32 - 13 / side),
+                                ),
+                              ),
+                              builder: (_, delta, child) => Transform.translate(
+                                offset: Offset.fromDirection(
+                                  delta.direction - north * math.pi / 180,
+                                  delta.distance,
+                                ),
+                                child: widget.live && !reduced && pin == target
+                                    ? AnimatedBuilder(
+                                        animation: _sweep,
+                                        builder: (_, marker) => Transform.scale(
+                                          scale:
+                                              1 +
+                                              .07 *
+                                                  math.sin(
+                                                    6 * math.pi * _sweep.value,
+                                                  ),
+                                          child: marker,
+                                        ),
+                                        child: child,
+                                      )
+                                    : child,
                               ),
                               child: Semantics(
                                 label: pin.label,

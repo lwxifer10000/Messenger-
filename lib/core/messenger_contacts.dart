@@ -194,6 +194,10 @@ mixin _Contacts on _Base {
       }
       return;
     }
+    if (m?['t'] == 'locationV1') {
+      if (!fromLora && pinned == b64(r.ik)) _positionInput(f, m!);
+      return;
+    }
     if (m?['t'] == 'typing') {
       final peer = contactOf(f);
       if (peer != null && !truthy(peer.request)) onTyping(peer, m!);

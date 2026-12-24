@@ -380,6 +380,7 @@ class _CallsViewState extends State<CallsView> {
               RPage(
                 lazy: true,
                 keepClearOfBars: true,
+                fadeEdges: false,
                 fixedHeader: header(context),
                 children: [
                   ...items,

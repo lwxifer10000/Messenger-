@@ -1,4 +1,6 @@
 import '../../services/private_clipboard.dart';
+import '../../core/media_album.dart';
+import '../components/media_album_grid.dart';
 import 'dart:async';
 import '../components/group_call.dart';
 import '../components/call_controls.dart';
@@ -304,6 +306,8 @@ class ChatViewState extends State<ChatView> {
   final _originals = <String, Msg>{};
   final _reactions = <String, Map<String, Msg>>{};
   void _editActions(VoidCallback change) => setState(change);
+  final _expandedAlbums = <String>{};
+  final _albumHosts = <String, String>{};
   List<StagedMedia> staged = [];
   Msg? viewer;
   String? tool;
@@ -1410,6 +1414,11 @@ class ChatViewState extends State<ChatView> {
     if ((v.isEmpty && staged.isEmpty) || v.length > api.maxText) return;
     if (staged.isNotEmpty && _loraBlocksAttachments()) return;
     final items = staged;
+    final album =
+        items.length > 1 &&
+            items.every((e) => e.kind == 'image' || e.kind == 'video')
+        ? newAlbum()
+        : null;
     var queued = 0;
     final recipient = id;
     final reply = replyTo;
@@ -1434,6 +1443,7 @@ class ChatViewState extends State<ChatView> {
           (bytes: bytes, type: type, duration: null),
           items[i].kind,
           name: items[i].name,
+          album: album == null ? null : '$album:$i',
           caption: last && v.isNotEmpty ? v : null,
           replyTo: i == 0 ? to : null,
         );
@@ -1855,6 +1865,14 @@ class ChatViewState extends State<ChatView> {
   }
 
   void jump(Object? mid) {
+    final host = _albumHosts[mid];
+    if (host != null && !_expandedAlbums.contains(host)) {
+      setState(() => _expandedAlbums.add(host));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) jump(mid);
+      });
+      return;
+    }
     final cx = keys['$mid']?.currentContext;
     if (cx == null) {
       if (_window != null &&
@@ -1881,7 +1899,7 @@ class ChatViewState extends State<ChatView> {
       curve: Curves.ease,
     );
     setState(() {
-      flashId = '$mid';
+      flashId = host ?? '$mid';
       flashSeq++;
     });
     final seq = flashSeq;
@@ -2884,6 +2902,8 @@ class ChatViewState extends State<ChatView> {
             : 0;
         final shown = list.skip(start).map((m) => m.id).toSet();
         keys.removeWhere((id, _) => !shown.contains(id));
+        _albumHosts.clear();
+        _expandedAlbums.retainAll(shown);
         if (_pageError) {
           items.add(
             RBtn(
@@ -2945,19 +2965,37 @@ class ChatViewState extends State<ChatView> {
                 (m.ts - other.ts).abs() <=
                     const Duration(minutes: 5).inMilliseconds &&
                 _sameDay(m.ts, other.ts);
+            final batch = albumAt(list, i);
+            final grouped =
+                _selected.isEmpty &&
+                batch.isNotEmpty &&
+                batch.every(
+                  (e) =>
+                      _sameDay(e.ts, m.ts) &&
+                      !_reactions.containsKey(e.id) &&
+                      chat?.change(e.id) == null,
+                );
+            if (grouped) {
+              for (final media in batch) {
+                _albumHosts[media.id] = batch.last.id;
+              }
+            }
+            final end = grouped ? i + batch.length - 1 : i;
             items.add(
               _msg(
                 context,
                 c,
-                m,
+                grouped ? batch.last : m,
                 bc.maxWidth * .84,
+                album: grouped ? batch : null,
                 authorColor:
                     rankColor(chat?.role(m.from) ?? 'member', c.light) ??
                     (chat?.revision == 0 ? colors[m.from] : null),
                 above: i > start && adjacent(list[i - 1]),
-                belowSame: i + 1 < list.length && adjacent(list[i + 1]),
+                belowSame: end + 1 < list.length && adjacent(list[end + 1]),
               ),
             );
+            i = end;
           }
         }
         if (page != null && page.later) {
@@ -3045,6 +3083,7 @@ class ChatViewState extends State<ChatView> {
     RipploColors c,
     Msg m,
     double maxW, {
+    List<Msg>? album,
     required Color? authorColor,
     required bool above,
     required bool belowSame,
@@ -3159,7 +3198,7 @@ class ChatViewState extends State<ChatView> {
                           : groupMemberName(st, chat!, event['actor']),
                     }),
                   ),
-                ..._bubbleKids(context, c, m, fg, out),
+                ..._bubbleKids(context, c, m, fg, out, album),
               ],
             ),
           ),
@@ -3269,9 +3308,10 @@ class ChatViewState extends State<ChatView> {
     Msg m,
     Color fg,
     bool out,
+    List<Msg>? album,
   ) {
     final kids = <Widget>[];
-    final re = m.re;
+    final re = (album?.first ?? m).re;
     // Rebuild even older quotes from this conversation, never from a
     // sender-supplied preview stored by a previous version.
     final original = _originals[re?['mid']];
@@ -3341,7 +3381,39 @@ class ChatViewState extends State<ChatView> {
       );
     }
     final att = m.att;
-    if (att != null && att.kind == 'file' && m['deliveryRoute'] == 'xftp') {
+    if (album != null) {
+      kids.add(
+        MediaAlbumGrid(
+          items: album,
+          expanded: _expandedAlbums.contains(m.id),
+          expand: () => setState(() => _expandedAlbums.add(m.id)),
+          tileKey: (item) =>
+              item.id == m.id ? null : keys.putIfAbsent(item.id, GlobalKey.new),
+          actions: _longPressMessage,
+          open: (item) async {
+            final a = item.att!;
+            if (a.kind == 'image' && a.bytes == null) {
+              final data = await api.core.readMedia(a).catchError((_) => null);
+              if (!mounted ||
+                  item.unsent ||
+                  id != item.chatId ||
+                  widget.lock?.locked == true) {
+                return;
+              }
+              if (data == null) {
+                toast(t('mediaMissing'));
+                return;
+              }
+              a.bytes = data;
+            }
+            openMedia(item);
+          },
+        ),
+      );
+      kids.add(const SizedBox(height: 4));
+    } else if (att != null &&
+        att.kind == 'file' &&
+        m['deliveryRoute'] == 'xftp') {
       final action = m.status == 'xftpUnknown'
           ? 'retry'
           : m.from == 'me' || m['xfSaved'] == true
@@ -3563,9 +3635,12 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     }
+    if (album != null && !linked && txt != null && txt.isNotEmpty) {
+      kids.add(Text(txt, style: rs(context, RipploText.chatBody, fg)));
+    }
     kids.add(
       _Trail(
-        span: !linked && txt != null && txt.isNotEmpty
+        span: album == null && !linked && txt != null && txt.isNotEmpty
             ? TextSpan(text: txt, style: rs(context, RipploText.chatBody, fg))
             : null,
         meta: _meta(context, m, fg),

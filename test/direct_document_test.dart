@@ -76,6 +76,59 @@ void main() {
       );
     }
 
+    test(
+      'gallery streams one mixed selection in order and cancels the rest',
+      () async {
+        files = DirectDocuments(
+          (peer, n) => null,
+          (_, _, _) async {},
+          (_) {},
+          options: (_) => const RtcOptions.direct(),
+          storePhoto: (_, _, _) async => true,
+        );
+        final rows = [
+          {
+            'token': 'one',
+            'size': 1024,
+            'type': 'image/jpeg',
+            'name': 'Messenger.jpg',
+          },
+          {
+            'token': 'two',
+            'size': 2048,
+            'type': 'video/mp4',
+            'name': 'Messenger.mp4',
+          },
+        ];
+        await select(rows);
+        expect(commands.single.arguments['limit'], 7);
+        expect(files.remaining, 1);
+        expect(errors, isEmpty);
+        final first = files.current!;
+        await files.start(first);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          commands
+              .where((c) => c.method == 'sendStream')
+              .map((c) => c.arguments['token']),
+          ['one', 'two'],
+        );
+        expect(files.current!.albumVideo, true);
+        expect(files.current!.album, '${first.album!.split(":").first}:1');
+        expect(files.remaining, 0);
+        await select(rows);
+        files.cancel();
+        await Future<void>.delayed(Duration.zero);
+        expect(files.current, isNull);
+        expect(files.remaining, 0);
+        expect(
+          commands
+              .where((c) => c.method == 'discardPick')
+              .map((c) => c.arguments['token']),
+          contains('two'),
+        );
+      },
+    );
     Map<String, Object> video(int size) => {
       'token': 'private',
       'size': size,
@@ -169,7 +222,7 @@ void main() {
         {...video(1999999999), 'name': 'photo.png', 'type': 'image/png'},
       ]);
       expect(commands.single.arguments['stream'], isTrue);
-      expect(commands.single.arguments['limit'], 1);
+      expect(commands.single.arguments['limit'], 7);
       expect(files.current!.internet, isTrue);
       expect(files.current!.size, 1999999999);
       expect(files.current!.name, 'photo.png');

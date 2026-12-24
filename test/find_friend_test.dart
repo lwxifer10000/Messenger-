@@ -5,6 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/app_state.dart';
+import 'package:ripplo/core/observable_collections.dart';
+import 'package:ripplo/core/messenger_core.dart' show Core;
+import 'package:ripplo/services/app_lock.dart';
+import 'package:ripplo/ui/components/confirm_sheet.dart';
 import 'package:ripplo/navigation_stack.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/animated_symbol.dart';
@@ -29,6 +33,43 @@ class _ShareMesh extends DevMesh {
     'kind': 'text',
     'text': 'Privește https://vm.tiktok.com/ABC123456/',
   };
+}
+
+class _TestLock extends ChangeNotifier implements AppLock {
+  @override
+  bool locked = false;
+  void change(bool value) {
+    locked = value;
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PositionCore extends Fake implements Core {
+  _PositionCore(this.state);
+  @override
+  final RipploState state;
+  final sent = <String>[];
+  bool available = true;
+  @override
+  bool canSharePosition(String id) => id == kBobId;
+  @override
+  Future<ObsList<Msg>> loadMessages(String chatId) async => state.msgs(chatId)!;
+  @override
+  Future<bool> sharePosition(
+    String id,
+    String identity, {
+    required bool Function() active,
+    required int timestamp,
+    ({double lat, double lon, int accuracy})? point,
+  }) async {
+    if (!active() || id != kBobId || identity != 'test-key') return false;
+    if (!available) return false;
+    sent.add(point == null ? 'stop' : 'fix');
+    return true;
+  }
 }
 
 void main() {
@@ -88,6 +129,174 @@ void main() {
     expect(relativeTurn(725, 5), 0);
   });
   const channel = MethodChannel('messenger/chat_location');
+  for (final reason in [
+    'lock',
+    'background',
+    'leave',
+    'manual',
+    'timeout',
+    'no route',
+    'cancel',
+  ]) {
+    testWidgets('sharing requires consent and stops on $reason', (
+      tester,
+    ) async {
+      final sc = scene('chat-messages');
+      final state = sc.state;
+      state.contact(kBobId)!['ik'] = 'test-key';
+      final core = _PositionCore(state);
+      final lock = _TestLock();
+      final requests = <String>[];
+      final lateFix = Completer<List<int>>();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        c,
+      ) async {
+        requests.add(c.method);
+        if (c.method != 'current') return true;
+        if (core.sent.isEmpty) return [44, 26, 4];
+        return lateFix.future;
+      });
+      await pumpScreen(
+        tester,
+        Stack(
+          children: [
+            SingleChildScrollView(
+              child: FindFriendView(
+                state: state,
+                live: true,
+                radar: true,
+                showCompass: () {},
+                core: core,
+                lock: lock,
+              ),
+            ),
+            const ConfirmSheet(),
+          ],
+        ),
+        theme: Brightness.dark,
+        scene: sc,
+      );
+      final share = find.text(t('liveShare'));
+      await tester.tap(share);
+      await tester.pumpAndSettle();
+      expect(ui.confirm, isNotNull);
+      expect(requests, isNot(contains('current')));
+      if (reason == 'lock') {
+        final old = ui.confirm!;
+        lock.change(true);
+        await tester.pump();
+        lock.change(false);
+        await tester.pump();
+        await old.onOk();
+        await tester.pumpAndSettle();
+        expect(core.sent, isEmpty);
+        expect(ui.confirm, isNull);
+        await tester.pumpAndSettle();
+        await tester.tap(share);
+        await tester.pumpAndSettle();
+      }
+      if (reason == 'cancel') {
+        await tester.tap(find.text(t('cancel')));
+        await tester.pumpAndSettle();
+        expect(ui.confirm, isNull);
+        expect(requests, isNot(contains('current')));
+        expect(core.sent, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+        lock.dispose();
+        return;
+      }
+      core.available = reason != 'no route';
+      await tester.tap(share.last);
+      await tester.pumpAndSettle();
+      if (reason == 'no route') {
+        expect(find.text(t('liveUnavailable')), findsOneWidget);
+        await tester.pump(const Duration(seconds: 10));
+        expect(core.sent, isEmpty);
+        expect(requests.where((c) => c == 'current'), hasLength(1));
+        expect(requests, contains('stopCompass'));
+        await tester.pumpWidget(const SizedBox());
+        lock.dispose();
+        return;
+      }
+      expect(core.sent, ['fix']);
+      expect(find.text(t('friendLocal')), findsNothing);
+      expect(find.text(t('liveActive')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      expect(requests.where((c) => c == 'current'), hasLength(2));
+      switch (reason) {
+        case 'lock':
+          lock.change(true);
+        case 'background':
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
+          await tester.pump();
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+        case 'leave':
+          await tester.pumpWidget(const SizedBox());
+        case 'manual':
+          await tester.tap(
+            find.text(t('liveStop', {'name': state.contact(kBobId)!.name})),
+          );
+        case 'timeout':
+          await tester.pump(const Duration(minutes: 15));
+      }
+      await tester.pump();
+      lateFix.complete([45, 27, 4]);
+      await tester.pump(const Duration(seconds: 10));
+      expect(core.sent, ['fix', 'stop']);
+      expect(requests, contains('cancel'));
+      expect(requests.where((c) => c == 'current'), hasLength(2));
+      await tester.pumpWidget(const SizedBox());
+      lock.dispose();
+    });
+  }
+  testWidgets('live radar follows the same peer until stop', (tester) async {
+    final sc = scene('chat-messages');
+    sc.state.contact(kBobId)!['ik'] = 'key';
+    final ts = sc.nowMs;
+    void fix(int dt, double? lat) =>
+        sc.state.livePositions.receive(kBobId, 'key', {
+          'ts': ts + dt,
+          if (lat == null) 'stop': true,
+          'lat': lat,
+          'lon': 26,
+          'accuracy': 3,
+        }, ts);
+    fix(0, 44.001);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      c,
+    ) async {
+      if (c.method == 'current') return [44, 26, 4];
+      return true;
+    });
+    await pumpScreen(
+      tester,
+      peopleScreen(sc),
+      theme: Brightness.dark,
+      scene: sc,
+    );
+    await tester.tap(find.text('Radar'));
+    await tester.pumpAndSettle();
+    expect(find.text('${t("livePeople")} · 1'), findsOneWidget);
+    await tester.tap(find.text(t('friendStart')));
+    await tester.pumpAndSettle();
+    Finder distance(int meters) =>
+        find.text(t('friendDistance', {'distance': '$meters m'}));
+    expect(distance(111), findsOneWidget);
+    fix(1000, 44.002);
+    await tester.pumpAndSettle();
+    expect(distance(222), findsOneWidget);
+    fix(2000, null);
+    await tester.pumpAndSettle();
+    expect(distance(222), findsNothing);
+    expect(tester.widget<FriendDial>(find.byType(FriendDial)).pins, isEmpty);
+    await tester.tap(find.text(t('friendList')));
+    await tester.pumpAndSettle();
+    sc.state.livePositions.clear();
+  });
 
   test('latest coordinate per member stays in its own chat', () {
     final sc = scene('chat-messages');

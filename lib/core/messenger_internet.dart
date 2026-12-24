@@ -119,6 +119,11 @@ extension _Internet on _Base {
         }
         return;
       }
+      if (body['t'] == 'locationV1') {
+        _positionInput(id, body);
+        accepted = true;
+        return;
+      }
       if (body['t'] == 'pqUpgrade1') {
         _upgradeInput(id, body);
         accepted = true;

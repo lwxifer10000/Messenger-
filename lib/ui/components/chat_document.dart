@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
 import '../../core/direct_document.dart';
+import '../../core/media_album.dart';
 import '../../core/app_instances.dart' as api;
 import '../../translations.dart';
 import '../../services/file_guard.dart';
@@ -103,8 +104,10 @@ class ChatDocuments {
       if (camera) 'camera': true,
       'recent': ?recent,
       'stream': stream,
-      'limit': stream ? 1 : slots,
+      'limit': slots,
     });
+    final album = stream && (items?.length ?? 0) > 1 ? newAlbum() : null;
+    var index = 0;
     for (final item in items ?? const []) {
       if (item is! Map) continue;
       final token = item['token'], path = item['path'], type = item['type'];
@@ -128,6 +131,7 @@ class ChatDocuments {
             size,
             token,
             photo: type.startsWith('image/'),
+            album: album == null ? null : '$album:${index++}',
             preview: frame is Uint8List && frame.length <= 512 * 1024
                 ? frame
                 : null,
@@ -478,7 +482,9 @@ class DirectFileBar extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        f.name,
+                        documents.remaining > 0
+                            ? '${f.name}  +${documents.remaining}'
+                            : f.name,
                         style: rs(context, RipploText.rowLabel),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -550,11 +556,11 @@ class DirectFileBar extends StatelessWidget {
                   style: TextStyle(fontSize: 13, color: c.text2),
                 ),
               ),
-            if (ready && f.internet)
+            if (ready && f.config?.relayOnly == true)
               Padding(
                 padding: const EdgeInsets.only(top: 6, right: 8),
                 child: Text(
-                  t(f.config!.relayOnly ? 'streamTurn' : 'streamDirect'),
+                  t('streamTurn'),
                   style: TextStyle(fontSize: 13, color: c.warn),
                 ),
               ),

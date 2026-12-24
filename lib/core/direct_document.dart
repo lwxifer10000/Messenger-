@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'media_album.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -31,6 +32,8 @@ class TransferOffer {
     this.config,
     this.repair = false,
     this.photo = false,
+    this.album,
+    this.albumVideo = false,
   });
   final String peer, name, id;
   final int size;
@@ -51,7 +54,8 @@ class TransferOffer {
   RtcLink? _link;
   bool _answered = false, _nativeReady = false;
 
-  final bool repair, photo;
+  final bool repair, photo, albumVideo;
+  final String? album;
   bool inHistory = false;
   bool _saving = false;
   bool recovering = false;
@@ -231,6 +235,8 @@ class DirectDocuments extends ChangeNotifier {
           'key': b64(f._key),
           'repair': 1,
           'photo': f.photo,
+          'album': ?f.album,
+          if (f.albumVideo) 'albumVideo': true,
         });
       } catch (_) {
         if (_live(f)) await _stop();
@@ -268,6 +274,16 @@ class DirectDocuments extends ChangeNotifier {
   TransferOffer? current;
   Timer? _timer;
 
+  final _remaining = <TransferOffer>[];
+  int get remaining => _remaining.length;
+  void _clearQueue() {
+    for (final item in _remaining) {
+      unawaited(discard(item.token!));
+      _release(item);
+    }
+    _remaining.clear();
+  }
+
   bool stage(
     String peer,
     String name,
@@ -276,29 +292,55 @@ class DirectDocuments extends ChangeNotifier {
     Uint8List? preview,
     int? durationMs,
     bool photo = false,
+    String? album,
   }) {
+    album = albumTag(album);
+    final first = current;
+    final append =
+        first != null &&
+        busy &&
+        album != null &&
+        first.album != null &&
+        !first.incoming &&
+        !first.started &&
+        first.peer == peer &&
+        first.album!.substring(0, 32) == album.substring(0, 32) &&
+        remaining < 9;
     final local = route(peer, size);
     final config = local == null && size > 0 && size <= otherFileMax
         ? options?.call(peer)
         : null;
-    if (busy ||
+    if ((busy && !append) ||
+        (album != null && config == null) ||
         token.isEmpty ||
         (config == null && (size <= inlineFileMax || local == null))) {
       return false;
     }
-    current = TransferOffer(
+    final staged = TransferOffer(
       peer,
       documentName(name),
       size,
       random(32),
       hex(random(16)),
       token: token,
+      album: album,
+      albumVideo:
+          album != null &&
+          !photo &&
+          size <= inlineFileMax &&
+          name == 'Messenger.mp4' &&
+          storePhoto != null,
       photo: photo && config != null && storePhoto != null,
       preview: preview,
       durationMs: durationMs,
       config: config,
       repair: true,
     );
+    if (append) {
+      _remaining.add(staged);
+    } else {
+      current = staged;
+    }
     notifyListeners();
     return true;
   }
@@ -347,6 +389,7 @@ class DirectDocuments extends ChangeNotifier {
       return;
     }
     if (key.length != 32) return;
+    final album = config == null ? null : albumTag(data['album']);
     final offer = TransferOffer(
       peer,
       documentName(data['name']),
@@ -354,6 +397,14 @@ class DirectDocuments extends ChangeNotifier {
       key,
       id,
       config: config,
+      album: album,
+      albumVideo:
+          album != null &&
+          data['albumVideo'] == true &&
+          data['photo'] == false &&
+          data['name'] == 'Messenger.mp4' &&
+          size <= inlineFileMax &&
+          storePhoto != null,
       photo:
           config != null &&
           storePhoto != null &&
@@ -376,7 +427,7 @@ class DirectDocuments extends ChangeNotifier {
   Future<bool> _photoReady(TransferOffer f, Object? args) async {
     if (!_live(f) ||
         !_permitted(f) ||
-        !f.photo ||
+        !(f.photo || f.albumVideo) ||
         f.inHistory ||
         f._saving ||
         args is! Map ||
@@ -386,12 +437,14 @@ class DirectDocuments extends ChangeNotifier {
     final path = args['path'], mime = args['mime'];
     if (path is! String ||
         mime is! String ||
-        !const {
-          'image/jpeg',
-          'image/png',
-          'image/webp',
-          'image/gif',
-        }.contains(mime)) {
+        (f.albumVideo
+            ? mime != 'video/mp4'
+            : !const {
+                'image/jpeg',
+                'image/png',
+                'image/webp',
+                'image/gif',
+              }.contains(mime))) {
       return false;
     }
     f._saving = true;
@@ -425,7 +478,9 @@ class DirectDocuments extends ChangeNotifier {
         if (!offer.incoming) await discard(offer.token!);
         return;
       }
-      final photo = offer.photo && !(offer.incoming && exportOriginal);
+      final photo =
+          (offer.photo || offer.albumVideo) &&
+          !(offer.incoming && exportOriginal);
       channel.setMethodCallHandler((call) async {
         if (call.method == 'photoReady') {
           return photo && await _photoReady(offer, call.arguments);
@@ -456,6 +511,7 @@ class DirectDocuments extends ChangeNotifier {
                 : 'sendStream',
             {
               if (photo) 'photo': true,
+              if (photo && offer.albumVideo) 'albumVideo': true,
               'node': node,
               if (offer.internet) 'file': offer._localToken,
               'size': offer.size,
@@ -490,8 +546,15 @@ class DirectDocuments extends ChangeNotifier {
             : (!offer.incoming && offer.done > 0
                   ? 'streamUnconfirmed'
                   : 'streamInterrupted');
-        if (!success) _decline(offer);
-        if (success && offer.incoming && offer.video) {
+        if (!success) {
+          _decline(offer);
+          _clearQueue();
+        } else if (!offer.incoming && _remaining.isNotEmpty) {
+          final next = _remaining.removeAt(0);
+          current = next;
+          unawaited(start(next));
+        }
+        if (success && offer.incoming && offer.video && !offer.inHistory) {
           unawaited(_previewSaved(offer));
         }
         notifyListeners();
@@ -555,6 +618,7 @@ class DirectDocuments extends ChangeNotifier {
   void cancel({bool remote = false}) {
     final offer = current;
     if (offer == null) return;
+    _clearQueue();
     current = null;
     _timer?.cancel();
     if (offer.started) channel.setMethodCallHandler(null);

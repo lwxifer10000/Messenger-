@@ -222,6 +222,7 @@ class RPage extends StatelessWidget {
     this.full = false,
     this.lazy = false,
     this.keepClearOfBars = false,
+    this.fadeEdges = true,
     this.fixedHeader,
     this.controller,
   });
@@ -230,6 +231,7 @@ class RPage extends StatelessWidget {
   final bool full;
   final bool lazy;
   final bool keepClearOfBars;
+  final bool fadeEdges;
   final Widget? fixedHeader;
   final ScrollController? controller;
 
@@ -333,7 +335,7 @@ class RPage extends StatelessWidget {
             )
           else
             body,
-          if (inset) ...[
+          if (inset && fadeEdges) ...[
             _edge(
               Color.alphaBlend(
                 Color.lerp(

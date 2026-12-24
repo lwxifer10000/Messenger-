@@ -152,10 +152,7 @@ class _RipploDelegate extends RouterDelegate<Object>
 
   Page<void> _page(RipploApp a, int i, String l) {
     final key = ValueKey('$i$l');
-    final guarded = _Guard(child: _view(a, l, ValueKey(l)));
-    final child = RipploRouter.tabs.contains(l)
-        ? _TabSwipe(router: a.router, loc: l, child: guarded)
-        : guarded;
+    final child = _Guard(child: _view(a, l, ValueKey(l)));
     return RipploRouter.tabs.contains(l)
         ? _TabPage(key: key, name: l, instant: l == '/', child: child)
         : MaterialPage<void>(key: key, name: l, child: child);
@@ -211,34 +208,6 @@ class _TabRoute extends MaterialPageRoute<void> {
       secondaryAnimation,
       child,
     ),
-  );
-}
-
-class _TabSwipe extends StatelessWidget {
-  const _TabSwipe({
-    required this.router,
-    required this.loc,
-    required this.child,
-  });
-
-  final RipploRouter router;
-  final String loc;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.translucent,
-    onHorizontalDragEnd: (d) {
-      if (ui.hasSheet || router.location != loc) return;
-      final v = d.primaryVelocity ?? 0;
-      final i = RipploRouter.order.indexOf(loc);
-      if (v < -400 && i < RipploRouter.order.length - 1) {
-        router.push(RipploRouter.order[i + 1]);
-      } else if (v > 400 && i > 0) {
-        router.back();
-      }
-    },
-    child: child,
   );
 }
 

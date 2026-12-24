@@ -2742,6 +2742,7 @@ class _SettingsViewState extends State<SettingsView> {
         key: PageStorageKey(panel?.name ?? 'settings-home'),
         controller: home ? widget.controller ?? _homeScroll : null,
         keepClearOfBars: true,
+        fadeEdges: false,
         fixedHeader: panel == null
             ? null
             : Row(

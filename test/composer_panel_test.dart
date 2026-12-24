@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:ripplo/ui/components/media_album_grid.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,6 +37,7 @@ void main() {
     String draft = '',
     bool card = false,
     bool group = false,
+    bool album = false,
   }) async {
     final bridge = tester.binding.defaultBinaryMessenger;
     bridge.setMockMethodCallHandler(documentChannel, (call) async {
@@ -93,12 +95,55 @@ void main() {
           'delivered': out ? 1 : 0,
         },
     ]);
+    if (album) {
+      final bytes = fixturePng(36, 24);
+      final sender = group
+          ? s.chats.firstWhere((e) => e.id == id).members!.first
+          : id;
+      s.messages[id] = s.list<Msg>([
+        for (var i = 0; i < 7; i++)
+          {
+            'id': 'picture-$i',
+            'chatId': id,
+            'from': sender,
+            'ts': sc.nowMs + i,
+            'status': 'received',
+            'album': '${"b" * 32}:$i',
+            'att': {
+              'kind': 'image',
+              'mime': 'image/png',
+              'bytes': bytes,
+              'size': bytes.length,
+            },
+            if (i == 6) 'text': 'Weekend',
+          },
+      ]);
+    }
     await pumpScreen(
       tester,
       ChatView(id: id, state: s, live: false, initialText: draft),
       theme: theme,
       scene: sc,
     );
+  }
+
+  for (final group in [false, true]) {
+    testWidgets('received album expands in chat group=$group', (tester) async {
+      await start(tester, group: group, album: true);
+      expect(find.byType(MediaAlbumGrid), findsOneWidget);
+      expect(find.text('Weekend'), findsOneWidget);
+      await tester.tap(find.text('+2'));
+      await tester.pumpAndSettle();
+      expect(find.text('+2'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(MediaAlbumGrid),
+          matching: find.byType(Image),
+        ),
+        findsNWidgets(7),
+      );
+      expect(tester.takeException(), isNull);
+    });
   }
 
   Future<void> open(WidgetTester tester) async {

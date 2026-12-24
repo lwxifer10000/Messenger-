@@ -81,6 +81,14 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     private class Request(val result: MethodChannel.Result, val bytes: ByteArray?, val call: MethodCall)
     private data class Source(val uri: Uri, val size: Long, val token: String, val temporary: File? = null)
     @Volatile private var picked: Source? = null
+    // Main-thread ownership. Keep private files on disk, never batch their bytes.
+    private val queued = mutableListOf<Source>()
+    private fun clearSelection() {
+        picked?.temporary?.delete()
+        picked = null
+        queued.forEach { it.temporary?.delete() }
+        queued.clear()
+    }
     @Volatile private var active: DirectFile? = null
     private var savedVideo: Pair<String, Uri>? = null
     private lateinit var application: Context
@@ -90,11 +98,19 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     // Decode the actual stream, never trust an extension or a peer-supplied
     // path. Pass just a bounded private file across the Flutter bridge.
-    private fun storePhoto(ctx: Context, uri: Uri, source: File?, size: Long, token: String, file: DirectFile) {
+    private fun storePhoto(ctx: Context, uri: Uri, source: File?, size: Long, token: String, file: DirectFile, video: Boolean) {
         val folder = File(ctx.cacheDir, "chat-photos").apply { mkdirs() }
         val copy = File.createTempFile("view-", ".img", folder)
         try {
-            val result = ChatPhoto.prepare(ctx, uri, source, size, copy)
+            val result = if (video) {
+                require(size in 1L..20971520L)
+                val clean = PrivateMedia.filter(ctx, source?.let { Uri.fromFile(it) } ?: uri, true, size)
+                try {
+                    require(clean.length() in 1L..20971520L)
+                    clean.copyTo(copy, overwrite = true)
+                } finally { clean.delete() }
+                "video/mp4"
+            } else ChatPhoto.prepare(ctx, uri, source, size, copy)
             val committed = java.util.concurrent.CompletableFuture<Boolean>()
             main.post {
                 val bridge = channel
@@ -144,18 +160,19 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         worker.execute {
             var ok = false
             val photo = stream != null && call.argument<Boolean>("photo") == true
+            val albumVideo = call.argument<Boolean>("albumVideo") == true
             var temp: File? = null
             try {
                 if (sending) {
                     requireNotNull(ctx.contentResolver.openInputStream(uri)).use(file::send)
                     // The peer has already committed the transfer. Never turn
                     // a failed local preview into a retry of the original.
-                    if (photo) runCatching { storePhoto(ctx, uri, null, size, stream!!, file) }
+                    if (photo) runCatching { storePhoto(ctx, uri, null, size, stream, file, albumVideo) }
                 } else if (photo) {
                     val raw = ChatPhoto.temporary(ctx, size)
                     temp = raw
                     file.receive(raw.outputStream()) {
-                        storePhoto(ctx, uri, raw, size, stream!!, file)
+                        storePhoto(ctx, uri, raw, size, stream, file, albumVideo)
                     }
                 } else file.receive(requireNotNull(ctx.contentResolver.openOutputStream(uri, "wt")))
                 ok = true
@@ -192,8 +209,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         savedVideo = null
         movie?.dismiss()
         pending = null
-        picked?.temporary?.delete()
-        picked = null
+        clearSelection()
         activePipe?.release(cancel = true)
         active?.cancel()
         thumbnails.shutdownNow()
@@ -303,9 +319,13 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             return
         }
         if (call.method == "discardPick") {
-            if (picked?.token == call.argument<String>("token")) {
+            val token = call.argument<String>("token")
+            if (picked?.token == token) {
                 picked?.temporary?.delete()
-                picked = null
+                picked = queued.removeFirstOrNull()
+            } else queued.firstOrNull { it.token == token }?.let {
+                queued.remove(it)
+                it.temporary?.delete()
             }
             return result.success(null)
         }
@@ -316,8 +336,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 // Keep the request reserved until Android returns its original URI.
                 cancelledPicker = true
             }
-            picked?.temporary?.delete()
-            picked = null
+            clearSelection()
             return result.success(null)
         }
         val activity = host?.activity ?: return result.error("unavailable", null, null)
@@ -408,7 +427,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             val src = picked
             if (src == null || src.token != call.argument<String>("token") ||
                 src.size != call.argument<Number>("size")?.toLong()) return result.error("stale", null, null)
-            picked = null
+            picked = queued.removeFirstOrNull()
             return transfer(activity.applicationContext, src.uri, call, object : MethodChannel.Result by result {
                 override fun success(value: Any?) {
                     src.temporary?.delete()
@@ -588,7 +607,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         val cr = ctx.contentResolver
         val rows = mutableListOf<Map<String, Any>>()
         val cached = mutableListOf<File>()
-        var large: Source? = null
+        val sources = mutableListOf<Source>()
         for (uri in uris) {
             try {
                 require(uri.scheme == "content" && !uri.authority.isNullOrEmpty() &&
@@ -617,7 +636,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 if (DocumentIO.galleryStream(length) || stream) {
                     when {
                         request.call.argument<Boolean>("large") != true -> rows.add(mapOf("error" to "fileTooBig"))
-                        large != null -> rows.add(mapOf("error" to "galleryOne"))
+                        sources.isNotEmpty() && !stream -> rows.add(mapOf("error" to "galleryOne"))
                         else -> {
                             val video = mime.startsWith("video/")
                             val copy = PrivateMedia.filter(ctx, uri, video, length)
@@ -628,7 +647,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                                 if (DocumentIO.galleryStream(size) || stream) {
                                     val src = Source(cleanUri, size, java.util.UUID.randomUUID().toString(), copy)
                                     val info = if (video) runCatching { PreviewFrame.extract(ctx, cleanUri) }.getOrNull() else null
-                                    large = src
+                                    sources.add(src)
                                     rows.add(mapOf("token" to src.token, "size" to size, "type" to type,
                                         "name" to if (video) "Messenger.mp4" else "Messenger.jpg") + info.orEmpty())
                                 } else {
@@ -661,11 +680,12 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         main.post {
             shot?.file?.delete()
             if (pending !== request) {
-                large?.temporary?.delete()
+                sources.forEach { it.temporary?.delete() }
                 cached.forEach { it.delete() }
             } else {
                 pending = null
-                picked = large
+                picked = sources.firstOrNull()
+                queued.addAll(sources.drop(1))
                 request.result.success(rows)
             }
         }

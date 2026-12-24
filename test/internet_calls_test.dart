@@ -402,6 +402,53 @@ void main() {
       );
     });
 
+    test('live position over authenticated SMP leaves no chat rows', () async {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final identity = a.state.contact(b.id)!.ik!,
+          sender = b.state.contact(a.id)!.ik!;
+      final count = (await b.core.db.msgs(a.id)).length;
+      expect(
+        await a.core.sharePosition(
+          b.id,
+          identity,
+          timestamp: ts,
+          point: (lat: 45.0, lon: 24.0, accuracy: 4),
+          active: () => true,
+        ),
+        isTrue,
+      );
+      await waitFor(
+        () =>
+            b.state.livePositions.get(
+              a.id,
+              sender,
+              DateTime.now().millisecondsSinceEpoch,
+            ) !=
+            null,
+        5000,
+      );
+      expect(
+        await a.core.sharePosition(
+          b.id,
+          identity,
+          timestamp: ts + 1,
+          active: () => true,
+        ),
+        isTrue,
+      );
+      await waitFor(
+        () =>
+            b.state.livePositions.get(
+              a.id,
+              sender,
+              DateTime.now().millisecondsSinceEpoch,
+            ) ==
+            null,
+        5000,
+      );
+      expect((await b.core.db.msgs(a.id)).length, count);
+    });
+
     for (final (count, unavailable, history) in [
       (224, true, true),
       (290, true, true),
@@ -773,91 +820,108 @@ void main() {
       },
     );
 
-    for (final incoming in [true, false]) {
-      test(
-        'Internet photo persists in encrypted chat history incoming=$incoming',
-        () async {
-          TestWidgetsFlutterBinding.ensureInitialized();
-          final bridge =
-              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-          final commands = <MethodCall>[];
-          final done = Completer<bool>();
-          bridge.setMockMethodCallHandler(documentChannel, (command) async {
-            commands.add(command);
-            return done.future;
-          });
-          addTearDown(
-            () => bridge.setMockMethodCallHandler(documentChannel, null),
-          );
-          final bytes = fixturePng(64, 48);
-          final dir = await Directory.systemTemp.createTemp('photo-view');
-          addTearDown(() => dir.delete(recursive: true));
-          final path = (await File(
-            '${dir.path}/test.png',
-          ).writeAsBytes(bytes)).path;
-          final docs = a.core.documents;
-          if (incoming) {
-            docs.receiveInternet(b.id, {
-              't': 'rtcFile',
-              'k': 'invite',
-              'v': 1,
-              'id': '1' * 32,
-              'size': bytes.length,
-              'name': 'view.png',
-              'key': convert.base64.encode(Uint8List(32)),
-              'photo': true,
-              'ts': DateTime.now().millisecondsSinceEpoch,
+    for (final video in [false, true]) {
+      for (final incoming in [true, false]) {
+        test(
+          'Internet photo persists in encrypted chat history incoming=$incoming video=$video',
+          () async {
+            TestWidgetsFlutterBinding.ensureInitialized();
+            final bridge = TestDefaultBinaryMessengerBinding
+                .instance
+                .defaultBinaryMessenger;
+            final commands = <MethodCall>[];
+            final done = Completer<bool>();
+            bridge.setMockMethodCallHandler(documentChannel, (command) async {
+              commands.add(command);
+              return done.future;
             });
-          } else {
+            addTearDown(
+              () => bridge.setMockMethodCallHandler(documentChannel, null),
+            );
+            final bytes = video
+                ? await File('test/support/album_sample.mp4').readAsBytes()
+                : fixturePng(64, 48);
+            final tag = video ? '${"a" * 32}:1' : null;
+            final name = video ? 'Messenger.mp4' : 'view.png';
+            final dir = await Directory.systemTemp.createTemp('photo-view');
+            addTearDown(() => dir.delete(recursive: true));
+            final path = (await File(
+              '${dir.path}/test.png',
+            ).writeAsBytes(bytes)).path;
+            final docs = a.core.documents;
+            if (incoming) {
+              docs.receiveInternet(b.id, {
+                't': 'rtcFile',
+                'k': 'invite',
+                'v': 1,
+                'id': '1' * 32,
+                'size': bytes.length,
+                'name': name,
+                'album': ?tag,
+                if (video) 'albumVideo': true,
+                'key': convert.base64.encode(Uint8List(32)),
+                'photo': !video,
+                'ts': DateTime.now().millisecondsSinceEpoch,
+              });
+            } else {
+              expect(
+                docs.stage(
+                  b.id,
+                  name,
+                  bytes.length,
+                  'token',
+                  photo: !video,
+                  album: tag,
+                ),
+                true,
+              );
+            }
+            final f = docs.current!;
+            final transfer = docs.start(f);
+            await waitFor(() => commands.isNotEmpty);
             expect(
-              docs.stage(b.id, 'view.png', bytes.length, 'token', photo: true),
-              true,
+              commands.single.method,
+              incoming ? 'receivePhoto' : 'sendStream',
             );
-          }
-          final f = docs.current!;
-          final transfer = docs.start(f);
-          await waitFor(() => commands.isNotEmpty);
-          expect(
-            commands.single.method,
-            incoming ? 'receivePhoto' : 'sendStream',
-          );
-          expect(commands.single.arguments['photo'], true);
-          Future<bool> commit(Object token) async {
-            const codec = StandardMethodCodec();
-            final result = Completer<bool>();
-            await bridge.handlePlatformMessage(
-              documentChannel.name,
-              codec.encodeMethodCall(
-                MethodCall('photoReady', {
-                  'file': token,
-                  'path': path,
-                  'mime': 'image/png',
-                }),
-              ),
-              (reply) => result.complete(codec.decodeEnvelope(reply!) as bool),
-            );
-            return result.future;
-          }
+            expect(commands.single.arguments['photo'], true);
+            Future<bool> commit(Object token) async {
+              const codec = StandardMethodCodec();
+              final result = Completer<bool>();
+              await bridge.handlePlatformMessage(
+                documentChannel.name,
+                codec.encodeMethodCall(
+                  MethodCall('photoReady', {
+                    'file': token,
+                    'path': path,
+                    'mime': video ? 'video/mp4' : 'image/png',
+                  }),
+                ),
+                (reply) =>
+                    result.complete(codec.decodeEnvelope(reply!) as bool),
+              );
+              return result.future;
+            }
 
-          expect(await commit('stale'), false);
-          expect(await commit(commands.single.arguments['file']), true);
-          expect(await commit(commands.single.arguments['file']), false);
-          done.complete(true);
-          await transfer;
-          expect(f.inHistory, true);
-          final row = a.state
-              .msgs(b.id)!
-              .singleWhere((m) => m.att?.kind == 'image');
-          expect(row.status, incoming ? 'received' : 'delivered');
-          expect(row.att!.bytes, bytes);
-          final saved = await a.core.db.get('messages', row.id) as Map;
-          expect(saved['att']['bytes'], isNull);
-          expect(await a.core.db.getBin('blobs', row.att!.attId!), bytes);
-          expect(a.state.outbox.containsKey(row.id), false);
-        },
-      );
+            expect(await commit('stale'), false);
+            expect(await commit(commands.single.arguments['file']), true);
+            expect(await commit(commands.single.arguments['file']), false);
+            done.complete(true);
+            await transfer;
+            expect(f.inHistory, true);
+            final row = a.state
+                .msgs(b.id)!
+                .singleWhere((m) => m.att?.kind == (video ? 'video' : 'image'));
+            expect(row['album'], tag);
+            expect(row.status, incoming ? 'received' : 'delivered');
+            expect(row.att!.bytes, bytes);
+            final saved = await a.core.db.get('messages', row.id) as Map;
+            expect(saved['att']['bytes'], isNull);
+            expect(await a.core.db.getBin('blobs', row.att!.attId!), bytes);
+            expect(a.state.outbox.containsKey(row.id), false);
+          },
+        );
+      }
     }
-
     test('file negotiation after save consent over SimpleX', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       final bridge =

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'observable_collections.dart';
+import 'live_position.dart';
 
 int _int(Object? v) => v is num ? v.toInt() : 0;
 ObsMap? _map(Object? v) => v is ObsMap ? v : null;
@@ -315,6 +316,7 @@ extension type Settings(ObsMap m) implements ObsMap {
 
 class RipploState extends ChangeNotifier {
   // References into messages, including unopened chats recovered at startup.
+  late final livePositions = LivePositions(touch);
   final outbox = <String, Msg>{};
 
   bool _queued = false;
@@ -331,6 +333,7 @@ class RipploState extends ChangeNotifier {
 
   @override
   void dispose() {
+    livePositions.clear();
     _disposed = true;
     super.dispose();
   }

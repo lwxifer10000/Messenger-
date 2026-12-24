@@ -35,6 +35,7 @@ import '../util/js_compat.dart';
 import '../util/mesh_thumbnail.dart';
 import '../util/document_name.dart';
 import 'direct_document.dart';
+import 'media_album.dart';
 import 'call_audio_engine.dart';
 import 'call_feedback.dart';
 import 'call_manager.dart';
@@ -516,6 +517,73 @@ abstract class _Base {
   final String dbName;
   final RipploState state;
   late final Notifier notifier;
+  bool canSharePosition(String id) {
+    final chat = chatOf(id);
+    return !_suspendTraffic &&
+        _filePeer(id) &&
+        chat != null &&
+        !chat.vaultHidden &&
+        !chat.excluded &&
+        chat['archived'] != true &&
+        contactOf(id)?.request == null;
+  }
+
+  void _positionInput(String id, Map body) {
+    if (canSharePosition(id)) {
+      state.livePositions.receive(id, contactOf(id)!.ik!, body, now());
+    }
+  }
+
+  // Never send a location through the persistent text outbox. Each sample
+  // is independently authenticated and expires even if the stop is lost.
+  Future<bool> sharePosition(
+    String id,
+    String identity, {
+    required bool Function() active,
+    required int timestamp,
+    ({double lat, double lon, int accuracy})? point,
+  }) async {
+    bool allowed() =>
+        active() &&
+        canSharePosition(id) &&
+        contactOf(id)?.ik == identity &&
+        now() - timestamp < 15000;
+    if (!allowed()) return false;
+    final body = <String, Object?>{
+      't': 'locationV1',
+      'ts': timestamp,
+      if (point == null)
+        'stop': true
+      else ...{
+        'lat': point.lat,
+        'lon': point.lon,
+        'accuracy': point.accuracy,
+      },
+    };
+    final nearby = _localLink(id);
+    if (nearby != null) {
+      final sealed = await _sealFor(contactOf(id)!, utf8(jsonEncode(body)));
+      if (!allowed() || _localLink(id)?.node != nearby.node) return false;
+      await mesh.sendApp(
+        nearby.node,
+        concat([
+          Uint8List.fromList([typingTag]),
+          sealed,
+        ]),
+      );
+      return true;
+    }
+    if (!mobile.available(id)) return false;
+    var submitted = false;
+    await mobile._post(
+      id,
+      body,
+      needed: allowed,
+      submitted: (_, _) => submitted = true,
+    );
+    return submitted;
+  }
+
   bool _filePeer(String peer) {
     final c = contactOf(peer);
     return !_delivery.closed &&
@@ -595,7 +663,7 @@ abstract class _Base {
     if (!valid() ||
         bytes.isEmpty ||
         bytes.length > maxFile ||
-        !offer.photo ||
+        !(offer.photo || offer.albumVideo) ||
         !offer.internet ||
         await db.hasMsg(mid)) {
       return false;
@@ -607,7 +675,9 @@ abstract class _Base {
       await storage.del('blobs', aid);
       return false;
     }
+    final kind = offer.albumVideo ? 'video' : 'image';
     final photo = addMsg({
+      'album': ?offer.album,
       'id': mid,
       'chatId': peer,
       'ts': now(),
@@ -623,7 +693,7 @@ abstract class _Base {
       },
       'att': {
         'attId': aid,
-        'kind': 'image',
+        'kind': kind,
         'mime': mime,
         'size': bytes.length,
         'bytes': bytes,
@@ -636,7 +706,7 @@ abstract class _Base {
       await storage.del('blobs', aid);
       rethrow;
     }
-    if (valid()) touchChat(peer, '', photo.ts, offer.incoming ? 1 : 0, 'image');
+    if (valid()) touchChat(peer, '', photo.ts, offer.incoming ? 1 : 0, kind);
     return true;
   }
 
@@ -1758,6 +1828,7 @@ abstract class _Base {
       tt.cancel();
     }
     typingTimers.clear();
+    state.livePositions.clear();
     await dbOrNull?.close();
   }
 
@@ -2545,6 +2616,7 @@ abstract class _Base {
   }
 
   Future<void> deleteContact(String id) async {
+    state.livePositions.forget(id);
     _delivery.expiry.remove(id)?.cancel();
     _inviteJobs.remove(id);
     _acceptTimers.remove(id)?.cancel();
@@ -2835,6 +2907,7 @@ abstract class _Base {
     num? duration,
     List<Object?>? wave,
     Object? caption,
+    String? album,
     String? replyTo,
   });
   Future<void> runAttachment(Msg m, Uint8List bytes, List<String> recips);
