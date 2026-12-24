@@ -48,6 +48,18 @@ void main() {
     files.cancel(remote: true);
     platform.setMockMethodCallHandler(documentChannel, null);
   });
+  test('documents share the local queue only within one selection', () {
+    final batch = Object();
+    expect(files.stage('a', '1.zip', bytes, 'a1', fileBatch: batch), isTrue);
+    expect(files.stage('a', '2.zip', bytes, 'a2', fileBatch: batch), isTrue);
+    expect(files.stage('b', '3.zip', bytes, 'b1', fileBatch: batch), isFalse);
+    expect(
+      files.stage('a', '4.zip', bytes, 'a3', fileBatch: Object()),
+      isFalse,
+    );
+    expect(files.remaining, 1);
+    expect(files.current!.album, isNull);
+  });
   group('gallery', () {
     final errors = <String>[], inline = <String>[];
     Future<void> select(

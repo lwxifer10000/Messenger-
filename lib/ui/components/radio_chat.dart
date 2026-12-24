@@ -568,6 +568,7 @@ class _RadioChatState extends State<RadioChat> {
                 child: LocationBubble(
                   point,
                   own ? c.onAction : c.text,
+                  compact: true,
                   radar: () => radar(data, row),
                 ),
               ),

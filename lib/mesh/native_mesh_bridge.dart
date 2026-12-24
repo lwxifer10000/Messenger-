@@ -1163,13 +1163,15 @@ class MeshBridge
   Future<void> notifyConversation(
     String title,
     String body,
-    String chatId,
-  ) async {
+    String chatId, {
+    String? avatar,
+  }) async {
     await _call('notify', {
       'title': title,
       'body': body,
       'chatId': chatId,
       'conversation': true,
+      if (avatar != null && avatar.length <= 24576) 'avatar': avatar,
     });
   }
 

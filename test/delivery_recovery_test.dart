@@ -903,6 +903,44 @@ void main() {
     expect(y.polls - start, lessThan(4));
   });
 
+  test('audit151 repeated synthetic idle exits', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    await waitFor(() => b.core.mobile.subscribed == 1);
+    b.core.timing.addAll(defaultTiming);
+    a.core.timing.addAll(defaultTiming);
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(500);
+    final old = y.snapshots;
+    final conn = y.reconnects;
+    final times = <int>[];
+    for (int i = 0; i < 20; i++) {
+      final base = y.frames.length;
+      final m = await a.core.sendText(b.id, 'synthetic-$i');
+      await waitFor(() => y.frames.length > base);
+      final clock = Stopwatch()..start();
+      for (int j = 0; j < 20; j++) {
+        b.mesh.emit('relayIdleExit', {});
+      }
+      await waitFor(() => m.status == 'delivered', 5000);
+      times.add(clock.elapsedMilliseconds);
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+      await pause(150);
+    }
+    await pause(2000);
+    final notifications = alerts
+        .where((e) => e.body.startsWith('synthetic-'))
+        .toList();
+    final rows = (await b.core.db.msgs(a.id))
+        .where((r) => r['text']?.toString().startsWith('synthetic-') == true)
+        .toList();
+    expect(y.snapshots - old, lessThan(60));
+    expect(y.reconnects, conn);
+    expect(rows.map((r) => r['text']).toSet(), hasLength(20));
+    expect(rows, hasLength(20));
+    expect(notifications, hasLength(20));
+  }, timeout: const Timeout(Duration(seconds: 120)));
   test('Doze exit recovers silent inbox while still in background', () async {
     final events = StreamController<void>.broadcast();
     addTearDown(events.close);

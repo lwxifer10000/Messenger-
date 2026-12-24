@@ -137,6 +137,54 @@ void main() {
     });
   }
 
+  testWidgets(
+    'chat can confirm approximate location or choose offline without GPS',
+    (tester) async {
+      var reads = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        expect(call.arguments['chatPoint'], true);
+        reads++;
+        return [45.0, 26.0, 1800.0];
+      });
+      for (final manual in [true, false]) {
+        await pumpScreen(
+          tester,
+          AttachmentSheet(
+            key: ValueKey(manual),
+            locationOnly: true,
+            recipient: 'Ana',
+            dismiss: () {},
+            pickMedia: () {},
+            sendPoint: (p) => sent.add(p.message),
+          ),
+          theme: Brightness.light,
+        );
+        await tester.tap(
+          find.text(t(manual ? 'chooseMapPin' : 'currentPoint')),
+        );
+        await tester.pumpAndSettle();
+        if (manual) {
+          expect(find.text(t('send')), findsNothing);
+          expect(reads, 0);
+          await tester.tap(find.byKey(const ValueKey('chat-pin-map')));
+          await tester.pumpAndSettle();
+        } else {
+          expect(find.text('Precizie estimată ±1800 m'), findsOneWidget);
+          expect(reads, 1);
+        }
+        expect(sent, isEmpty);
+        await tester.tap(find.text(t('send')));
+        await tester.pump();
+        expect(
+          sent.single,
+          manual ? 'geo:45.90000,24.95000' : 'geo:45.00000,26.00000',
+        );
+        sent.clear();
+      }
+    },
+  );
   testWidgets('chat renders a map action and opens the attachment menu', (
     tester,
   ) async {
@@ -152,6 +200,21 @@ void main() {
       scene: sc,
     );
     expect(find.text(t('openMap')), findsOneWidget);
+    expect(find.text('openstreetmap.org'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<LocationBubble>(find.byType(LocationBubble))
+          .point
+          .mapLink
+          .toString(),
+      'https://www.openstreetmap.org/?mlat=44.42680&mlon=26.10250',
+    );
+    final square = tester.getSize(
+      find.byKey(const ValueKey('location-preview')),
+    );
+    expect(square.width, square.height);
+    expect(square.width, greaterThan(100));
     await tester.tap(find.byKey(const ValueKey('composer-plus')));
     await tester.pumpAndSettle();
     expect(find.text(t('attach')), findsOneWidget);

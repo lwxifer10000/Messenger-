@@ -72,6 +72,22 @@ void main() {
       'att': {'kind': 'image', 'bytes': photo},
     }),
   );
+  test(
+    'outgoing album remains grouped while sending and never overstates receipts',
+    () {
+      final a = item(0, from: 'me')..status = 'sending';
+      final b = item(1, from: 'me')
+        ..status = 'delivered'
+        ..['readByPeer'] = true;
+      final batch = albumAt([a, b], 0);
+      expect(batch, hasLength(2));
+      expect(albumReceipt(batch).id, a.id);
+      a.status = 'delivered';
+      expect(albumReceipt(batch).id, a.id);
+      a.status = 'failed';
+      expect(albumAt([a, b], 0), isEmpty);
+    },
+  );
   test('never merge separate selections, authors or invalid tags', () {
     expect(albumAt([item(0), item(1, from: 'other')], 0), isEmpty);
     expect(albumAt([item(0), item(1, tag: '${newAlbum()}:1')], 0), isEmpty);

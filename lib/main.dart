@@ -53,6 +53,7 @@ Future<void> main() async {
   )..start();
   final notifications = Notifications(
     conversation: bubbles.eligible,
+    conversationPhoto: (id) => bubbles.snapshot(id)?.avatar,
     allowChat: (id) {
       final chat = api.core.chatOf(id);
       return chat != null &&

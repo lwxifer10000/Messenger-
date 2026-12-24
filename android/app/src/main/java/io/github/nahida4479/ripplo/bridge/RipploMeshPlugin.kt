@@ -2320,7 +2320,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     private fun notifyUser(call: Call) {
         run(storeExec, call) {
-            Notifier.message(context, call.getString("chatId", ""), call.getString("title"), call.getString("body"), call.getBoolean("conversation", false))
+            Notifier.message(context, call.getString("chatId", ""), call.getString("title"), call.getString("body"), call.getBoolean("conversation", false), call.getString("avatar"))
             null
         }
     }

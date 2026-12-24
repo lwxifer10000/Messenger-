@@ -89,7 +89,7 @@ class ChatDocuments {
     required int slots,
     bool videos = false,
     bool camera = false,
-    int? recent,
+    List<({int id, bool video})>? recent,
     required bool direct,
     required bool Function() stillHere,
     required void Function(String path, String mime) onInline,
@@ -102,7 +102,11 @@ class ChatDocuments {
       'large': direct,
       'videos': videos,
       if (camera) 'camera': true,
-      'recent': ?recent,
+      if (recent != null && recent.length == 1) 'recent': recent.single.id,
+      if (recent != null && recent.length > 1)
+        'recents': [
+          for (final it in recent) {'id': it.id, 'video': it.video},
+        ],
       'stream': stream,
       'limit': slots,
     });

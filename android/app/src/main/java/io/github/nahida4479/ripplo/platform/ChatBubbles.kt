@@ -112,13 +112,28 @@ internal object ChatBubbles {
         } catch (_: RuntimeException) { Diag.w("Bubble shortcut cleanup unavailable") }
     }
 
+    // Only the active notification and authorized bubble get a photo.
+    // Persistent launcher shortcuts keep a generic icon.
+    fun portrait(encoded: String?): android.graphics.Bitmap? {
+        if (encoded.isNullOrEmpty() || encoded.length > 24576) return null
+        return try {
+            val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth !in 1..512 || bounds.outHeight !in 1..512) return null
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: IllegalArgumentException) { null }
+    }
+
     @Synchronized fun bind(ctx: Context, tag: String, chat: String, title: String?, body: String?,
-                           builder: NotificationCompat.Builder): Boolean {
+                           builder: NotificationCompat.Builder, avatar: String?): Boolean {
         if (!enabled(ctx) || chat.isBlank() || !tag.startsWith(PREFIX)) return false
         return try {
             val shortcuts = ctx.getSystemService(ShortcutManager::class.java) ?: return false
             val label = ctx.getString(R.string.app_name)
-            val icon = IconCompat.createWithResource(ctx, R.drawable.ic_notification_large)
+            val bitmap = portrait(avatar)
+            val icon = bitmap?.let { IconCompat.createWithAdaptiveBitmap(it) }
+                ?: IconCompat.createWithResource(ctx, R.drawable.ic_notification_large)
             if (peers[tag] != chat) {
                 val shortcut = ShortcutInfo.Builder(ctx, tag)
                     .setShortLabel(label).setLongLived(true)
@@ -137,9 +152,11 @@ internal object ChatBubbles {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
             val metadata = NotificationCompat.BubbleMetadata.Builder(pending, icon)
                 .setDesiredHeight(420).setAutoExpandBubble(false).setSuppressNotification(false).build()
-            val sender = Person.Builder().setName(title?.takeIf { it.isNotBlank() } ?: label).setKey(tag).build()
+            val sender = Person.Builder().setName(title?.takeIf { it.isNotBlank() } ?: label).setKey(tag).setIcon(icon).build()
             val style = NotificationCompat.MessagingStyle(Person.Builder().setName(label).build())
                 .addMessage(body.orEmpty(), System.currentTimeMillis(), sender)
+            // Some Android launchers display the notification large icon instead.
+            if (bitmap != null) builder.setLargeIcon(bitmap)
             builder.setStyle(style).setShortcutId(tag).setBubbleMetadata(metadata)
             true
         } catch (_: RuntimeException) {

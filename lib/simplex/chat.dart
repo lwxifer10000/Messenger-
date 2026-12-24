@@ -443,10 +443,13 @@ class SimplexChat {
 
   Future<({int cursor, List<String> frames})> packets(int id, int after) async {
     final elapsed = Stopwatch()..start();
+    var lastReadMs = 0;
     Future<List> page(String range) async {
+      final start = elapsed.elapsedMilliseconds;
       final result = await _ask('/_get chat @$id ${range}count=100', {
         'apiChat',
       });
+      lastReadMs = elapsed.elapsedMilliseconds - start;
       return result['chat']['chatItems'] as List;
     }
 
@@ -466,7 +469,9 @@ class SimplexChat {
     while (after == 0 && items.length == 100) {
       final first = items.first['meta']['itemId'] as int;
       if (first <= 0) throw const SxException('sxRequestFailed');
-      if (elapsed.elapsedMilliseconds >= 4000) {
+      // Yield before the next read would exceed the 5s handoff deadline.
+      if (elapsed.elapsedMilliseconds >= 4000 ||
+          elapsed.elapsedMilliseconds + lastReadMs >= 4700) {
         if (_bootstrapBefore.length >= 128) {
           _bootstrapBefore.remove(_bootstrapBefore.keys.first);
         }

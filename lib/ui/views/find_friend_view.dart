@@ -137,7 +137,7 @@ class _FindFriendViewState extends State<FindFriendView>
   Timer? _deadline;
   ConfirmRequest? _consent;
   int _revision = 0;
-  bool _sending = false;
+  int? _sendingRevision;
   void _overview() {
     _load++;
     _all = true;
@@ -207,8 +207,8 @@ class _FindFriendViewState extends State<FindFriendView>
   Future<void> _publish(({String id, String ik}) peer, ChatPoint? point) async {
     final rev = _revision;
     final stop = point == null;
-    if (!stop && _sending) return;
-    if (!stop) _sending = true;
+    if (!stop && _sendingRevision == rev) return;
+    if (!stop) _sendingRevision = rev;
     bool valid() =>
         rev == _revision &&
         (stop ||
@@ -230,7 +230,7 @@ class _FindFriendViewState extends State<FindFriendView>
     } catch (_) {
       sent = false;
     } finally {
-      if (!stop) _sending = false;
+      if (!stop && _sendingRevision == rev) _sendingRevision = null;
     }
     if (!stop && valid() && !sent) {
       setState(() {

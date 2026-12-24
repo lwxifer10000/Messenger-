@@ -1596,7 +1596,18 @@ class MobileFallback {
     );
   }
 
+  bool _idleQueued = false;
+
   void _idleExit() {
+    if (_idleQueued || !_background || !_allowed || offline) return;
+    _idleQueued = true;
+    Timer.run(() {
+      _idleQueued = false;
+      _processIdleExit();
+    });
+  }
+
+  void _processIdleExit() {
     if (!_background || !_allowed || offline) return;
     // Keep the background policy and any transport retry deadlines. Mark an
     // inbox pass even if a native query is still in flight.
@@ -2371,11 +2382,11 @@ class MobileFallback {
                 slot,
                 () => (until: peer.latest, jobs: <Future<void> Function()>[]),
               );
-              if (batch.jobs.length < 8) {
-                batch.jobs.add(present);
-                if (peer.latest > batch.until) {
-                  _waitingOffers[slot] = (until: peer.latest, jobs: batch.jobs);
-                }
+              // Retain the newest offers when earlier calls filled the queue.
+              if (batch.jobs.length == 8) batch.jobs.removeAt(0);
+              batch.jobs.add(present);
+              if (peer.latest > batch.until) {
+                _waitingOffers[slot] = (until: peer.latest, jobs: batch.jobs);
               }
             }
 
@@ -2384,7 +2395,8 @@ class MobileFallback {
             final tail = <String>[];
             void consider(String packet) {
               if (packet.length > 2732 || packet.contains('.')) return;
-              if (tail.length == 6) tail.removeAt(0);
+              // Leave four of the sixteen compact slots for later signalling.
+              if (tail.length == 12) tail.removeAt(0);
               tail.add(packet);
             }
 
@@ -2441,7 +2453,11 @@ class MobileFallback {
               }
             }
             if (!current() || !available(id)) break;
-            if (!current() || !available(id)) break;
+            // A scan across skipped packets is not proof that an older
+            // offer is still live. Only present offers from the contiguous
+            // suffix until the regular inbox catches up to the gap.
+            final suffixOffers = <Future<void> Function()>[];
+            var tailBlocked = false;
             var scanned = page.cursor;
             if (blocked) {
               final clock = Stopwatch()..start();
@@ -2467,8 +2483,11 @@ class MobileFallback {
                       bytes,
                       () => current() && available(id),
                       lane: peer.id,
-                      deferOffer: defer,
-                      onBlocked: () {},
+                      deferOffer: (present) {
+                        suffixOffers.add(present);
+                        defer(present);
+                      },
+                      onBlocked: () => tailBlocked = true,
                     );
                   } on FormatException {
                     continue;
@@ -2478,11 +2497,16 @@ class MobileFallback {
             }
             final pendingOffers = _waitingOffers[slot];
             if (pendingOffers != null &&
+                !tailBlocked &&
                 scanned >= pendingOffers.until &&
                 current() &&
                 available(id)) {
-              _waitingOffers.remove(slot);
-              for (final present in pendingOffers.jobs) {
+              final ready = blocked
+                  ? pendingOffers.jobs.where(suffixOffers.contains).toList()
+                  : pendingOffers.jobs.toList();
+              pendingOffers.jobs.removeWhere(ready.contains);
+              if (pendingOffers.jobs.isEmpty) _waitingOffers.remove(slot);
+              for (final present in ready) {
                 _core.enqueue(present);
               }
               await _core.queue;

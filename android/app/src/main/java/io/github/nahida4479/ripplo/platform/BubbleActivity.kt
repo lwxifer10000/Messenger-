@@ -16,6 +16,7 @@ import java.lang.ref.WeakReference
 /** No second Flutter isolate, database or session. The active engine authorizes every operation. */
 class BubbleActivity : Activity() {
     private lateinit var tag: String
+    private lateinit var photo: ImageView
     private lateinit var title: TextView
     private lateinit var message: TextView
     private lateinit var input: EditText
@@ -58,7 +59,20 @@ class BubbleActivity : Activity() {
             minHeight = dp(48)
         }
         title = label(19f).apply { maxLines = 2 }
-        root.addView(title)
+        photo = ImageView(this).apply {
+            isSaveEnabled = false
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.DKGRAY)
+            }
+            clipToOutline = true
+        }
+        root.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(photo, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) })
+            addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        })
         message = label(16f).apply {
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = panel(Color.rgb(45, 48, 56))
@@ -101,6 +115,8 @@ class BubbleActivity : Activity() {
     } catch (_: RuntimeException) { null }
 
     private fun mask() {
+        photo.setImageDrawable(null)
+        photo.visibility = View.GONE
         title.setText(R.string.app_name)
         message.setText(R.string.new_message)
         compose.visibility = View.GONE
@@ -131,6 +147,9 @@ class BubbleActivity : Activity() {
             if (!active || epoch != request) return@request
             val data = result as? Map<*, *>
             if (data == null) { mask(); return@request }
+            val portrait = ChatBubbles.portrait(data["avatar"] as? String)
+            photo.setImageBitmap(portrait)
+            photo.visibility = if (portrait == null) View.GONE else View.VISIBLE
             title.text = data["name"] as? String
             message.text = data["preview"] as? String
             compose.visibility = if (data["canReply"] == true) View.VISIBLE else View.GONE

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+import 'offline_atlas.dart';
 import '../../services/private_clipboard.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -51,46 +53,184 @@ const locationPin = LucideData('LocationPin', [
 ]);
 
 class LocationBubble extends StatelessWidget {
-  const LocationBubble(this.point, this.color, {super.key, this.radar});
+  const LocationBubble(
+    this.point,
+    this.color, {
+    super.key,
+    this.radar,
+    this.compact = false,
+  });
   final VoidCallback? radar;
+  final bool compact;
   final ChatPoint point;
   final Color color;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Lucide(locationPin, size: 18, color: color),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              t('location'),
-              style: TextStyle(fontWeight: FontWeight.w700, color: color),
+  Widget build(BuildContext context) => SizedBox(
+    width: compact ? null : 240,
+    child: Column(
+      crossAxisAlignment: compact
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (compact) ...[
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Lucide(locationPin, size: 18, color: color),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  t('location'),
+                  style: TextStyle(fontWeight: FontWeight.w700, color: color),
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Text(point.coordinates),
+          ),
+        ] else ...[
+          FutureBuilder<OfflineAtlas>(
+            future: _chatAtlas,
+            initialData: _geometry,
+            builder: (context, snapshot) {
+              final atlas = snapshot.data;
+              final place = atlas?.nearbyName(point);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (point.lat.abs() <= 85.05112878 && !snapshot.hasError)
+                    Semantics(
+                      button: true,
+                      label:
+                          '${t("location")} · ${t("openMap")} · OpenStreetMap',
+                      child: GestureDetector(
+                        onTap: point.open,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: AspectRatio(
+                            aspectRatio: 1,
+                            child: atlas == null
+                                ? ColoredBox(
+                                    color: context.rc.surface2,
+                                    child: const Center(
+                                      child: Lucide(locationPin),
+                                    ),
+                                  )
+                                : RepaintBoundary(
+                                    child: CustomPaint(
+                                      key: const ValueKey('location-preview'),
+                                      painter: AtlasPainter(
+                                        atlas,
+                                        AtlasCamera(
+                                          projectPoint(point.lat, point.lon),
+                                          place == null ? 8 : 11,
+                                        ),
+                                        const [],
+                                        null,
+                                        null,
+                                        null,
+                                        context.rc,
+                                      ),
+                                      foregroundPainter: _RedPin(
+                                        context.rc.danger,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.bottomRight,
+                                        child: ColoredBox(
+                                          color: context.rc.surface.withValues(
+                                            alpha: .92,
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(3),
+                                            child: Text(
+                                              'Natural Earth · © GeoNames',
+                                              style: TextStyle(
+                                                fontSize: 9,
+                                                color: context.rc.text,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  Text(
+                    place == null
+                        ? point.coordinates
+                        : t('nearPin', {'place': place}),
+                    style: rs(context, RipploText.chatBody, color),
+                  ),
+                ],
+              );
+            },
+          ),
+          Semantics(
+            label: point.mapLink.toString(),
+            link: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: point.open,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  'openstreetmap.org',
+                  style: TextStyle(
+                    color: color,
+                    decoration: TextDecoration.underline,
+                    decorationColor: color,
+                  ),
+                ),
+              ),
             ),
           ),
         ],
-      ),
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Text(point.coordinates),
-      ),
-      Wrap(
-        spacing: 16,
-        children: [
-          _action(t('openMap'), point.open),
-          if (radar != null) _action(t('radar'), radar!),
-          _action(t('copyPoint'), () async {
-            await copySensitive(point.coordinates);
-            toast(t('pointCopied'));
-          }),
-        ],
-      ),
-    ],
+        if (!compact)
+          Row(
+            children: [
+              Expanded(child: _action(t('openMap'), point.open)),
+              if (radar != null)
+                RIconBtn(
+                  icon: locationPin,
+                  label: t('radar'),
+                  color: color,
+                  onTap: radar,
+                ),
+              RIconBtn(
+                icon: LucideIcons.copy,
+                label: t('copyPoint'),
+                color: color,
+                onTap: () async {
+                  await copySensitive(point.coordinates);
+                  toast(t('pointCopied'));
+                },
+              ),
+            ],
+          )
+        else
+          Wrap(
+            spacing: 16,
+            children: [
+              _action(t('openMap'), point.open),
+              if (radar != null) _action(t('radar'), radar!),
+              _action(t('copyPoint'), () async {
+                await copySensitive(point.coordinates);
+                toast(t('pointCopied'));
+              }),
+            ],
+          ),
+      ],
+    ),
   );
-
   Widget _action(String label, VoidCallback action) => Semantics(
     button: true,
     child: GestureDetector(
@@ -139,7 +279,7 @@ class _AttachmentSheetState extends State<AttachmentSheet>
   final _gps = GpsRequest();
   ChatPoint? point;
   String? error;
-  bool waiting = false;
+  bool waiting = false, manual = false;
   bool closed = false;
   int _clipboardRequest = 0;
 
@@ -171,7 +311,10 @@ class _AttachmentSheetState extends State<AttachmentSheet>
       widget.dismiss();
     } else if (point != null) {
       // Do not leave a previously confirmed-looking position ready to send.
-      setState(() => point = null);
+      setState(() {
+        point = null;
+        manual = false;
+      });
     }
   }
 
@@ -188,7 +331,9 @@ class _AttachmentSheetState extends State<AttachmentSheet>
       waiting = true;
       error = null;
     });
-    final fix = await _gps.read();
+    final fix = await _gps.read(
+      chatPoint: widget.locationOnly && widget.radioWarning == null,
+    );
     if (!mounted || closed || fix == null) return;
     final result = fix.point;
     final reason = fix.error;
@@ -259,6 +404,19 @@ class _AttachmentSheetState extends State<AttachmentSheet>
               ),
               REntry(
                 LucideIcons.foldedMap,
+                t('chooseMapPin'),
+                opens: true,
+                onTap: () {
+                  _clipboardRequest++;
+                  setState(() {
+                    point = ChatPoint.checked(45.9, 24.95);
+                    error = null;
+                    manual = true;
+                  });
+                },
+              ),
+              REntry(
+                LucideIcons.foldedMap,
                 t('pasteCoords'),
                 subtitle: RHint(t('pastePointHint')),
                 opens: true,
@@ -281,8 +439,21 @@ class _AttachmentSheetState extends State<AttachmentSheet>
           const SizedBox(height: 12),
           RSheetText(t('gpsWaiting')),
         ] else if (pos != null) ...[
-          RSheetText(t('confirmPoint', {'name': widget.recipient})),
-          Text(pos.coordinates, style: rs(context, RipploText.sheetTitle)),
+          if (!manual)
+            RSheetText(t('confirmPoint', {'name': widget.recipient})),
+          if (widget.locationOnly && widget.radioWarning == null) ...[
+            _PinMap(pos, manual, (p) {
+              if (!closed) {
+                setState(() {
+                  point = p;
+                  manual = false;
+                });
+              }
+            }),
+            const SizedBox(height: 8),
+          ],
+          if (!manual)
+            Text(pos.coordinates, style: rs(context, RipploText.sheetTitle)),
           const SizedBox(height: 8),
           if (pos.accuracy != null)
             RSheetText(t('gpsAccuracy', {'meters': pos.accuracy})),
@@ -392,11 +563,11 @@ class _AttachmentSheetState extends State<AttachmentSheet>
         RSheetActions(
           children: [
             RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: cancel),
-            if (pos != null)
+            if (pos != null && !manual)
               RBtn(
                 text: t('send'),
                 onTap: () {
-                  if (closed || pos != point) return;
+                  if (closed || manual || pos != point) return;
                   _stop();
                   widget.sendPoint(pos);
                 },
@@ -406,4 +577,129 @@ class _AttachmentSheetState extends State<AttachmentSheet>
       ],
     );
   }
+}
+
+class _PinMap extends StatefulWidget {
+  const _PinMap(this.point, this.manual, this.choose);
+  final ChatPoint point;
+  final bool manual;
+  final ValueChanged<ChatPoint> choose;
+  @override
+  State<_PinMap> createState() => _PinMapState();
+}
+
+class _PinMapState extends State<_PinMap> {
+  late final atlas = _chatAtlas;
+  late AtlasCamera camera = AtlasCamera(
+    projectPoint(widget.point.lat, widget.point.lon),
+    widget.manual ? 2 : 7,
+  );
+  late AtlasCamera start;
+  late Offset focus;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 190,
+    child: FutureBuilder<OfflineAtlas>(
+      future: atlas,
+      initialData: _geometry,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text(t('noMapApp')));
+        if (!snapshot.hasData) {
+          return const Center(child: Lucide(LucideIcons.foldedMap));
+        }
+        return LayoutBuilder(
+          builder: (context, box) {
+            final mid = box.biggest.center(Offset.zero);
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: GestureDetector(
+                key: const ValueKey('chat-pin-map'),
+                behavior: HitTestBehavior.opaque,
+                onScaleStart: (e) {
+                  start = camera;
+                  focus = e.localFocalPoint - mid;
+                },
+                onScaleUpdate: (e) {
+                  setState(
+                    () => camera = start.move(
+                      focus,
+                      e.localFocalPoint - mid,
+                      math.log(e.scale) / math.ln2,
+                    ),
+                  );
+                },
+                onTapUp: (e) {
+                  final p =
+                      camera.center + (e.localPosition - mid) / camera.pixels;
+                  if (p.dy < 0 || p.dy > 1) return;
+                  final lat =
+                      360 /
+                          math.pi *
+                          math.atan(math.exp(math.pi * (1 - 2 * p.dy))) -
+                      90;
+                  widget.choose(
+                    ChatPoint.checked(lat, (p.dx % 1) * 360 - 180)!,
+                  );
+                },
+                child: CustomPaint(
+                  painter: AtlasPainter(
+                    snapshot.data!,
+                    camera,
+                    [
+                      if (!widget.manual)
+                        (
+                          id: 1,
+                          name: '',
+                          point: projectPoint(
+                            widget.point.lat,
+                            widget.point.lon,
+                          ),
+                          stale: false,
+                        ),
+                    ],
+                    1,
+                    null,
+                    null,
+                    context.rc,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    ),
+  );
+}
+
+// Share public geometry only. No chat coordinates are cached.
+OfflineAtlas? _geometry;
+final _chatAtlas = OfflineAtlas.load().then((atlas) => _geometry = atlas);
+
+class _RedPin extends CustomPainter {
+  const _RedPin(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    final path = Path()
+      ..moveTo(0, 0)
+      ..cubicTo(-3, -8, -16, -16, -16, -27)
+      ..arcToPoint(const Offset(16, -27), radius: const Radius.circular(16))
+      ..cubicTo(16, -16, 3, -8, 0, 0)
+      ..close();
+    canvas.drawShadow(path, const Color(0x66000000), 3, false);
+    canvas.drawPath(path, Paint()..color = color);
+    canvas.drawCircle(
+      const Offset(0, -27),
+      6,
+      Paint()..color = Color.lerp(color, const Color(0xff000000), .32)!,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_RedPin old) => old.color != color;
 }

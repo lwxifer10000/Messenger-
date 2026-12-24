@@ -33,6 +33,7 @@ class TransferOffer {
     this.repair = false,
     this.photo = false,
     this.album,
+    this.fileBatch,
     this.albumVideo = false,
   });
   final String peer, name, id;
@@ -56,6 +57,7 @@ class TransferOffer {
 
   final bool repair, photo, albumVideo;
   final String? album;
+  final Object? fileBatch;
   bool inHistory = false;
   bool _saving = false;
   bool recovering = false;
@@ -293,18 +295,23 @@ class DirectDocuments extends ChangeNotifier {
     int? durationMs,
     bool photo = false,
     String? album,
+    Object? fileBatch,
   }) {
     album = albumTag(album);
     final first = current;
     final append =
         first != null &&
         busy &&
-        album != null &&
-        first.album != null &&
         !first.incoming &&
         !first.started &&
         first.peer == peer &&
-        first.album!.substring(0, 32) == album.substring(0, 32) &&
+        ((album != null &&
+                first.album != null &&
+                first.album!.substring(0, 32) == album.substring(0, 32)) ||
+            (album == null &&
+                first.album == null &&
+                fileBatch != null &&
+                identical(first.fileBatch, fileBatch))) &&
         remaining < 9;
     final local = route(peer, size);
     final config = local == null && size > 0 && size <= otherFileMax
@@ -323,6 +330,7 @@ class DirectDocuments extends ChangeNotifier {
       random(32),
       hex(random(16)),
       token: token,
+      fileBatch: fileBatch,
       album: album,
       albumVideo:
           album != null &&

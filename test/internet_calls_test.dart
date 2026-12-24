@@ -601,6 +601,84 @@ void main() {
       },
     );
 
+    for (final count in [8]) {
+      test('audit151 consecutive offers $count', () async {
+        (y as _Paged).usePages = true;
+        network(b, 'none', 3);
+        await waitFor(() => !y.running);
+        final base = y.frames.length;
+        for (var i = 0; i < count; i++) {
+          await a.core.startCall(b.id);
+          await waitFor(() => y.frames.length == base + 2 * i + 1);
+          a.core.hangUp();
+          await waitFor(() => y.frames.length == base + 2 * i + 2);
+        }
+        await a.core.startCall(b.id);
+        await waitFor(() => y.frames.length == base + 2 * count + 1);
+        network(b, 'wifi', 4);
+        await waitFor(() => b.state.call?.status == 'ringing', 7500);
+        expect(b.state.call?.status, 'ringing');
+      });
+    }
+    for (final back in [6, 14]) {
+      for (final cancel in [false, true]) {
+        if (back > 6 && !cancel) continue;
+        test('audit151 journal back=$back cancel=$cancel', () async {
+          (y as _Paged).usePages = true;
+          disk.denyHistory = disk.denyRecovery = disk.fail = true;
+          a.core.timing['smpReceiptCheck'] = 120000;
+          b.mesh.emit('relayVisibility', {'background': true});
+          network(b, 'none', 3);
+          await waitFor(() => !y.running);
+          final base = y.frames.length;
+          final sent = <Msg>[];
+          for (int i = 0; i < 540; i++) {
+            if (i == (cancel ? 499 : (540 - back))) {
+              await waitFor(() => y.frames.length == base + i, 20000);
+              await a.core.startCall(b.id);
+              await waitFor(() => y.frames.length == base + i + 1);
+            }
+            if (cancel && i == (540 - back)) {
+              a.core.hangUp();
+              await waitFor(() => y.frames.length == base + i + 2);
+            }
+            sent.add(await a.core.sendText(b.id, 'held-$i'));
+          }
+          await waitFor(
+            () => y.frames.length == base + 540 + (cancel ? 2 : 1),
+            20000,
+          );
+          network(b, 'wifi', 4);
+          await waitFor(() => disk.failures.length >= 400, 45000);
+          await pause(2500);
+          final alerts = (b.mesh as _AlertMesh).alerts
+              .map((e) => e.$3)
+              .toList();
+          expect(sent.where((m) => m.status == 'delivered'), isEmpty);
+          if (!cancel) a.core.hangUp();
+          disk.denyHistory = disk.denyRecovery = disk.fail = false;
+          await waitFor(
+            () => sent.every((m) => m.status == 'delivered'),
+            45000,
+          );
+          final ids = (await b.core.db.msgs(a.id))
+              .where((r) => r['text']?.toString().startsWith('held-') == true)
+              .map((r) => r['id']);
+          expect(ids.toSet(), hasLength(540));
+          expect(ids, hasLength(540));
+          expect(alerts.contains('ringing'), !cancel);
+        }, timeout: const Timeout(Duration(seconds: 120)));
+      }
+    }
+    test('slow 1.8s SimpleX reads yield before the handoff deadline', () async {
+      final e = _Paged()..delay = 1800;
+      e.frames.addAll(List.generate(250, (i) => 'M1.$i'));
+      final first = await e.packets(3, 0).timeout(const Duration(seconds: 5));
+      expect(first.cursor, 0);
+      final resumed = await e.packets(3, 0).timeout(const Duration(seconds: 5));
+      expect(resumed.frames.first, '0');
+      expect(resumed.cursor, greaterThan(0));
+    });
     test('paged live offer survives a network switch between pages', () async {
       final paged = y as _Paged;
       paged.usePages = true;
@@ -1638,6 +1716,100 @@ void main() {
         a.core.hangUp();
       },
       timeout: const Timeout(Duration(seconds: 120)),
+    );
+
+    for (final bounce in [false, true]) {
+      test(
+        'rapid handover retries a ${bounce ? "stale" : "failed"} ICE repair',
+        () async {
+          await call();
+          await speak(20);
+          final id = a.state.call!.id;
+          if (bounce) {
+            a.core.calls.video!.toggle();
+            b.core.calls.video!.toggle();
+            await waitFor(
+              () =>
+                  a.core.calls.video!.remote.value != null &&
+                  b.core.calls.video!.remote.value != null,
+            );
+          }
+          final old = right;
+          newLinks();
+          final pending = right;
+          pending.reject = !bounce;
+          pending.stall = bounce;
+          network(b, 'wifi', 3);
+          old.connection(false);
+          await waitFor(() => bounce ? left.started : pending.closed, 5000);
+          if (bounce) {
+            await pause(250);
+            expect(pending.opened, isFalse);
+          }
+          newLinks();
+          final clock = Stopwatch()..start();
+          if (bounce) network(b, 'mobile', 4);
+          await waitFor(() => left.opened && right.opened, 6500);
+          expect(pending.closed, isTrue);
+          if (bounce) pending.connection(false);
+          await speak(31);
+          if (bounce) {
+            await waitFor(
+              () =>
+                  left.sent.any((p) => p.first == 4) &&
+                  right.sent.any((p) => p.first == 4),
+              5000,
+            );
+            expect(cameraA.starts, 1);
+            expect(cameraB.starts, 1);
+          }
+          debugPrint(
+            'repair bounce=$bounce mediaMs=${clock.elapsedMilliseconds}',
+          );
+          expect(a.state.call!.id, id);
+          expect(b.state.call!.id, id);
+          expect(a.state.call!['repairRtc'], isFalse);
+          expect(b.state.call!['repairRtc'], isFalse);
+          expect(alerts(), 1);
+          a.core.hangUp();
+        },
+      );
+    }
+
+    test(
+      'rapid handover on the caller retires an unanswered mobile link',
+      () async {
+        network(a, 'wifi', 3);
+        await waitFor(
+          () =>
+              a.core.internet.path == InternetPath.wifi &&
+              a.core.rtc.available(b.id),
+        );
+        await call();
+        await speak(9);
+        final id = a.state.call!.id;
+        final old = left;
+        newLinks();
+        final stale = left;
+        right.stall = true;
+        network(a, 'mobile', 4);
+        old.connection(false);
+        await waitFor(() => stale.started, 5000);
+        await pause(250);
+        expect(stale.opened, isFalse);
+        newLinks();
+        final clock = Stopwatch()..start();
+        network(a, 'wifi', 5);
+        await waitFor(() => left.opened && right.opened, 6500);
+        expect(stale.closed, isTrue);
+        stale.connection(false);
+        await speak(42);
+        debugPrint('caller bounce mediaMs=${clock.elapsedMilliseconds}');
+        expect(a.state.call!.id, id);
+        expect(b.state.call!.id, id);
+        expect(alerts(), 1);
+        a.core.hangUp();
+      },
     );
 
     test('a healthy path change keeps the working channel', () async {

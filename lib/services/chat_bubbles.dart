@@ -39,7 +39,9 @@ class ChatBubbles {
 
   bool eligible(String id) => _chat(id) != null;
 
-  ({String name, String preview, bool canReply})? snapshot(String id) {
+  ({String name, String preview, bool canReply, String? avatar})? snapshot(
+    String id,
+  ) {
     if (locked() ||
         state.lockedCall ||
         state.settings.appLock ||
@@ -49,8 +51,15 @@ class ChatBubbles {
     final chat = _chat(id);
     if (chat == null || chat['alerts'] == 'mentions') return null;
     final preview = chat.lastText;
+    final photo = chat.type == 'group'
+        ? chat.groupPhoto
+        : state.contact(id)?.avatar;
+
     return (
       name: chat.name,
+      avatar: photo != null && photo.isNotEmpty && photo.length <= 24576
+          ? photo
+          : null,
       preview: preview.length > 500 ? '${preview.substring(0, 499)}…' : preview,
       canReply: !chat.frozen && chat.canPost(state.profile?.ripploId),
     );
@@ -121,6 +130,7 @@ class ChatBubbles {
         if (data == null) return null;
         return {
           'name': data.name,
+          'avatar': ?data.avatar,
           'preview': data.preview,
           'canReply': data.canReply,
         };

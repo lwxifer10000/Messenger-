@@ -192,7 +192,7 @@ internal object Notifier {
     }
 
     @Synchronized
-    fun message(ctx: Context, chatId: String, title: String?, body: String?, conversation: Boolean = false) {
+    fun message(ctx: Context, chatId: String, title: String?, body: String?, conversation: Boolean = false, avatar: String? = null) {
         if (!allowed(ctx)) return
         createChannels(ctx)
         val id = CHAT_ID
@@ -219,7 +219,7 @@ internal object Notifier {
             .setPublicVersion(generic)
             .setContentIntent(openChat(ctx, id, chatId, null, tag))
         val notice = plain()
-        val bubble = conversation && ChatBubbles.bind(ctx, tag, chatId, safeTitle, safeBody, notice)
+        val bubble = conversation && ChatBubbles.bind(ctx, tag, chatId, safeTitle, safeBody, notice, if (maskMessages) null else avatar)
         try {
             NotificationManagerCompat.from(ctx).notify(tag, id, notice.build())
             if (bubble) ChatBubbles.posted(tag)

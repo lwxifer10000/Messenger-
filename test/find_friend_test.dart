@@ -53,6 +53,8 @@ class _PositionCore extends Fake implements Core {
   final RipploState state;
   final sent = <String>[];
   bool available = true;
+  final blocked = Completer<bool>();
+  bool blockFirst = false;
   @override
   bool canSharePosition(String id) => id == kBobId;
   @override
@@ -68,6 +70,7 @@ class _PositionCore extends Fake implements Core {
     if (!active() || id != kBobId || identity != 'test-key') return false;
     if (!available) return false;
     sent.add(point == null ? 'stop' : 'fix');
+    if (blockFirst && sent.length == 1) return blocked.future;
     return true;
   }
 }
@@ -130,6 +133,7 @@ void main() {
   });
   const channel = MethodChannel('messenger/chat_location');
   for (final reason in [
+    'restart',
     'lock',
     'background',
     'leave',
@@ -153,7 +157,7 @@ void main() {
       ) async {
         requests.add(c.method);
         if (c.method != 'current') return true;
-        if (core.sent.isEmpty) return [44, 26, 4];
+        if (reason == 'restart' || core.sent.isEmpty) return [44, 26, 4];
         return lateFix.future;
       });
       await pumpScreen(
@@ -205,6 +209,7 @@ void main() {
         lock.dispose();
         return;
       }
+      core.blockFirst = reason == 'restart';
       core.available = reason != 'no route';
       await tester.tap(share.last);
       await tester.pumpAndSettle();
@@ -216,6 +221,27 @@ void main() {
         expect(requests, contains('stopCompass'));
         await tester.pumpWidget(const SizedBox());
         lock.dispose();
+        return;
+      }
+
+      if (reason == 'restart') {
+        await tester.tap(
+          find.text(t('liveStop', {'name': state.contact(kBobId)!.name})),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(share);
+        await tester.pumpAndSettle();
+        await tester.tap(share.last);
+        await tester.pumpAndSettle();
+        for (int i = 0; i < 3; i++) {
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+        }
+        final attempts = core.sent.toList();
+        core.blocked.complete(true);
+        await tester.pumpWidget(const SizedBox());
+        lock.dispose();
+        expect(attempts.where((e) => e == 'fix').length, greaterThan(1));
         return;
       }
       expect(core.sent, ['fix']);

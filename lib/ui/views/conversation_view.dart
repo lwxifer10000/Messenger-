@@ -1,3 +1,4 @@
+import '../../util/document_name.dart';
 import '../../services/private_clipboard.dart';
 import '../../core/media_album.dart';
 import '../components/media_album_grid.dart';
@@ -186,6 +187,8 @@ List<double> voiceBars(Msg m) {
 class StagedMedia {
   StagedMedia({
     this.galleryCache = false,
+    this.inlineToken,
+    this.fileSize,
     this.bytes,
     this.path,
     this.name,
@@ -200,12 +203,31 @@ class StagedMedia {
   final String type;
 
   final bool galleryCache;
+  final String? inlineToken;
+  final int? fileSize;
   void release() {
+    if (inlineToken != null) {
+      unawaited(
+        ChatDocuments.channel.invokeMethod<void>('releaseDocument', {
+          'token': inlineToken,
+        }),
+      );
+    }
     if (galleryCache) unawaited(deleteMedia(path));
   }
 
   Future<Uint8List> read() async {
     if (bytes != null) return bytes!;
+    if (inlineToken != null) {
+      final data = await ChatDocuments.channel.invokeMethod<Uint8List>(
+        'readDocument',
+        {'token': inlineToken},
+      );
+      if (data == null || data.length > api.maxFile) {
+        throw const FormatException();
+      }
+      return data;
+    }
     final file = File(path!);
     if (await file.length() > api.maxFile) {
       throw PlatformException(code: 'too_big');
@@ -310,6 +332,13 @@ class ChatViewState extends State<ChatView> {
   final _albumHosts = <String, String>{};
   List<StagedMedia> staged = [];
   Msg? viewer;
+  List<Msg>? _viewingAlbum;
+
+  void _closeViewer() {
+    viewer = null;
+    _viewingAlbum = null;
+  }
+
   String? tool;
   String? callReason;
   bool videoRoute = false;
@@ -775,6 +804,7 @@ class ChatViewState extends State<ChatView> {
           ..._selected,
           ?replyTo?.id,
           ?viewer?.id,
+          for (final m in _viewingAlbum ?? const <Msg>[]) m.id,
           ?_voice?.id,
           ?_actionMessage?.id,
         },
@@ -845,6 +875,14 @@ class ChatViewState extends State<ChatView> {
   void _refreshVisibility() {
     if (widget.lock?.locked == true) {
       _interruptVoice();
+      if (mounted &&
+          (tool == 'xftpConfirm' || tool == 'location' || choosingAttachment)) {
+        _cancelXftp();
+        setState(() {
+          choosingAttachment = false;
+          tool = null;
+        });
+      }
       if (mounted && (_actionMessage != null || _selected.isNotEmpty)) {
         setState(() {
           _actionMessage = null;
@@ -853,7 +891,7 @@ class ChatViewState extends State<ChatView> {
         });
       }
       if (_voice != null || audio != null) fire(stopAudio());
-      if (mounted && viewer != null) setState(() => viewer = null);
+      if (mounted && viewer != null) setState(_closeViewer);
     }
     if (mounted &&
         ((chat?.unread ?? 0) > 0 ||
@@ -929,7 +967,19 @@ class ChatViewState extends State<ChatView> {
       _actionMessage = null;
     }
     if (!mounted) return;
-    if (viewer case final m? when m.unsent || m.att == null) viewer = null;
+    if (viewer case final m? when m.unsent || m.att == null) _closeViewer();
+    if (_viewingAlbum case final album?) {
+      final current = msgs;
+      if (album.any(
+        (m) =>
+            m.unsent ||
+            m.att == null ||
+            m.attachmentMissing ||
+            !current.contains(m),
+      )) {
+        _closeViewer();
+      }
+    }
     if (st.call != null ||
         st.lockedCall ||
         (!_mayPost && (rec || _startingVoice))) {
@@ -1536,44 +1586,55 @@ class ChatViewState extends State<ChatView> {
   }
 
   bool _preparingXftp = false;
-  ({String peer, String token, String name, int size})? _xfPending;
+  final _xfPending = <({String peer, String token, String name, int size})>[];
 
   void _cancelXftp() {
-    final selection = _xfPending;
-    _xfPending = null;
-    if (selection != null) fire(api.core.documents.discard(selection.token));
+    for (final item in _xfPending) {
+      fire(api.core.documents.discard(item.token));
+    }
+    _xfPending.clear();
   }
 
   Future<void> _sendXftp() async {
-    final pick = _xfPending;
-    if (pick == null ||
+    if (_xfPending.isEmpty ||
         _preparingXftp ||
-        pick.peer != id ||
+        _xfPending.first.peer != id ||
         mediaLocked ||
         widget.lock?.locked == true ||
         st.call != null) {
       return;
     }
-    _xfPending = null;
+    final batch = _xfPending.toList();
+    _xfPending.clear();
+    final core = api.core;
     showTool(null);
     setState(() => _preparingXftp = true);
     try {
-      await api.core.xftp.send(pick.peer, pick.name, pick.size, pick.token);
+      while (batch.isNotEmpty) {
+        final pick = batch.first;
+        if (!mounted ||
+            id != pick.peer ||
+            !identical(api.core, core) ||
+            mediaLocked ||
+            widget.lock?.locked == true ||
+            st.call != null) {
+          if (mounted) toast(t('xftpError'));
+          break;
+        }
+        batch.removeAt(0);
+        await core.xftp.send(pick.peer, pick.name, pick.size, pick.token);
+      }
     } catch (_) {
       if (mounted) toast(t('xftpError'));
     } finally {
+      for (final item in batch) {
+        fire(core.documents.discard(item.token));
+      }
       if (mounted) setState(() => _preparingXftp = false);
     }
   }
 
   Future<void> _pickXftp() async {
-    final currentPeer = id;
-    if (widget.live &&
-        (!await confirmPrivacy(context, 'originalWarning') ||
-            !mounted ||
-            id != currentPeer)) {
-      return;
-    }
     if (_preparingXftp ||
         mediaLocked ||
         isGroup ||
@@ -1582,36 +1643,64 @@ class ChatViewState extends State<ChatView> {
     }
     final recipient = id;
     final docs = api.core.documents;
-    String? token, label;
-    int length = 0;
+    final tokens = <String>[];
     setState(() => _preparingXftp = true);
     try {
-      final inline = await ChatDocuments.pick(
-        stream: true,
-        onLarge: (name, size, source) {
-          token = source;
-          label = name;
-          length = size;
-        },
-      );
-      if (token == null ||
-          inline != null ||
-          !mounted ||
+      final result = await ChatDocuments.channel
+          .invokeMapMethod<String, Object?>('pick', {
+            'large': true,
+            'stream': true,
+            'limit': _maxStaged - staged.length,
+          });
+      if (result == null) return;
+      final rows = (result['items'] as List? ?? [result])
+          .whereType<Map>()
+          .toList();
+      for (final row in rows) {
+        if (row['token'] case final String token) tokens.add(token);
+      }
+      if (!mounted ||
           recipient != id ||
-          mediaLocked) {
+          mediaLocked ||
+          widget.lock?.locked == true ||
+          rows.isEmpty) {
         return;
       }
-      if (length <= 0 || length > xftpLimit) {
+      if (rows.length != tokens.length ||
+          rows.any(
+            (row) =>
+                row['size'] is! int ||
+                row['size'] <= 0 ||
+                row['size'] > xftpLimit,
+          )) {
         toast(t('xftpLimit'));
         return;
       }
-      _xfPending = (peer: recipient, token: token!, name: label!, size: length);
-      token = null;
+      _xfPending.addAll([
+        for (final row in rows)
+          (
+            peer: recipient,
+            token: row['token'] as String,
+            name: documentName(row['name']),
+            size: row['size'] as int,
+          ),
+      ]);
+      tokens.clear();
       showTool('xftpConfirm');
-    } catch (_) {
-      if (mounted) toast(t('xftpError'));
+    } catch (e) {
+      if (mounted) {
+        toast(
+          t(
+            e is PlatformException && e.code == 'limit'
+                ? 'fileLimit'
+                : 'xftpError',
+          ),
+        );
+      }
     } finally {
-      if (token != null) fire(docs.discard(token!));
+      for (final token in tokens) {
+        fire(docs.discard(token));
+      }
       if (mounted) setState(() => _preparingXftp = false);
     }
   }
@@ -1643,13 +1732,6 @@ class ChatViewState extends State<ChatView> {
   }
 
   Future<void> pickDocument() async {
-    final currentPeer = id;
-    if (widget.live &&
-        (!await confirmPrivacy(context, 'originalWarning') ||
-            !mounted ||
-            id != currentPeer)) {
-      return;
-    }
     if (mediaLocked) {
       toast(t('err_media_locked'));
       return;
@@ -1665,48 +1747,69 @@ class ChatViewState extends State<ChatView> {
       return;
     }
     try {
-      final doc = await ChatDocuments.pick(
-        stream: stream,
-        onLarge: isGroup
-            ? null
-            : (name, size, token) {
-                if (!mounted || id != recipient) {
-                  fire(docs.discard(token));
-                  return;
-                }
-                if (!docs.stage(recipient, name, size, token)) {
-                  fire(docs.discard(token));
-                  toast(
-                    t(
-                      docs.busy
-                          ? 'streamBusy'
-                          : size > 2000000000
-                          ? 'streamWifi'
-                          : 'streamRoute',
-                    ),
-                  );
-                }
-              },
+      final raw = await ChatDocuments.channel.invokeMapMethod<String, Object?>(
+        'pick',
+        {
+          'large': !isGroup,
+          'stream': stream,
+          'limit': _maxStaged - staged.length,
+        },
       );
-      if (!mounted ||
-          recipient != id ||
-          doc == null ||
-          staged.length >= _maxStaged) {
-        return;
+      if (raw == null) return;
+      final rows = raw['items'] as List? ?? [raw];
+      final batch = Object();
+      final pending = <StagedMedia>[];
+      String? issue;
+      for (final row in rows.whereType<Map>()) {
+        final token = row['token'],
+            inline = row['inline'],
+            size = row['size'],
+            bytes = row['bytes'];
+        final name = documentName(row['name']);
+        final active =
+            mounted &&
+            id == recipient &&
+            !mediaLocked &&
+            widget.lock?.locked != true;
+        if (token is String) {
+          if (active &&
+              !isGroup &&
+              size is int &&
+              docs.stage(recipient, name, size, token, fileBatch: batch)) {
+            continue;
+          }
+          fire(docs.discard(token));
+          issue = size is int && size > 2000000000
+              ? 'streamWifi'
+              : 'streamRoute';
+        } else if (inline is String || bytes is Uint8List) {
+          final item = StagedMedia(
+            inlineToken: inline as String?,
+            fileSize: size is int && size >= 0 ? size : null,
+            bytes: bytes as Uint8List?,
+            kind: 'file',
+            type: 'application/octet-stream',
+            name: name,
+          );
+          if (!active || staged.length + pending.length >= _maxStaged) {
+            item.release();
+            issue = 'fileLimit';
+            continue;
+          }
+          pending.add(item);
+        } else {
+          issue = row['error'] == 'fileTooBig' ? 'fileTooBig' : 'documentError';
+        }
       }
-      stageMedia([
-        StagedMedia(
-          bytes: doc.bytes,
-          kind: 'file',
-          type: 'application/octet-stream',
-          name: doc.name,
-        ),
-      ]);
+      if (pending.isNotEmpty) stageMedia(pending);
+      if (issue != null && mounted && recipient == id) toast(t(issue));
     } catch (e) {
       if (mounted) {
         toast(
           t(
-            e is PlatformException && e.code == 'too_big'
+            e is PlatformException && e.code == 'limit'
+                ? 'fileLimit'
+                : e is PlatformException && e.code == 'too_big'
                 ? 'fileTooBig'
                 : 'documentError',
           ),
@@ -1732,7 +1835,7 @@ class ChatViewState extends State<ChatView> {
   Future<void> pickFiles({
     bool videos = false,
     bool camera = false,
-    int? recent,
+    List<({int id, bool video})>? recent,
   }) async {
     _closePanel();
     if (camera) focus.unfocus();
@@ -1760,7 +1863,11 @@ class ChatViewState extends State<ChatView> {
         camera: camera,
         recent: recent,
         direct: direct,
-        stillHere: () => mounted && id == recipient && !mediaLocked,
+        stillHere: () =>
+            mounted &&
+            id == recipient &&
+            !mediaLocked &&
+            widget.lock?.locked != true,
         onInline: (path, mime) {
           if (staged.length >= _maxStaged) {
             fire(deleteMedia(path));
@@ -1857,11 +1964,14 @@ class ChatViewState extends State<ChatView> {
     if (!swiped) setState(() => shown = shown == m.id ? null : m.id);
   }
 
-  void openMedia(Msg m) {
+  void openMedia(Msg m, {List<Msg>? album}) {
     if (swiped || m.unsent || viewer != null) return;
     focus.unfocus();
-    if (m.att?.kind != 'image') fire(stopAudio());
-    setState(() => viewer = m);
+    if (m.att?.kind != 'image' || album != null) fire(stopAudio());
+    setState(() {
+      viewer = m;
+      _viewingAlbum = album;
+    });
   }
 
   void jump(Object? mid) {
@@ -2348,20 +2458,22 @@ class ChatViewState extends State<ChatView> {
           if (viewer case final m?)
             ChatMediaViewer(
               message: m,
-              close: () => setState(() => viewer = null),
+              album: _viewingAlbum,
+              close: () => setState(_closeViewer),
             ),
           if (tool?.startsWith('radar:') == true)
             ChatRadar(_catalog, st, tool!.substring(6), () => showTool(null)),
-          if (_xfPending case final pick? when tool == 'xftpConfirm')
+          if (_xfPending.isNotEmpty && tool == 'xftpConfirm')
             RSheet(
               label: t('xftpConfirm'),
               onDismiss: () => showTool(null),
               children: [
                 RSheetTitle(t('xftpConfirm')),
-                Text(
-                  '${pick.name} · ${fileSizeLabel(pick.size)}',
-                  style: _s(context, 15, c.text),
-                ),
+                for (final pick in _xfPending)
+                  Text(
+                    '${pick.name} · ${fileSizeLabel(pick.size)}',
+                    style: _s(context, 15, c.text),
+                  ),
                 Text(t('xftpHint'), style: _s(context, 14, c.text2)),
                 const SizedBox(height: 12),
                 RSheetActions(
@@ -3390,24 +3502,7 @@ class ChatViewState extends State<ChatView> {
           tileKey: (item) =>
               item.id == m.id ? null : keys.putIfAbsent(item.id, GlobalKey.new),
           actions: _longPressMessage,
-          open: (item) async {
-            final a = item.att!;
-            if (a.kind == 'image' && a.bytes == null) {
-              final data = await api.core.readMedia(a).catchError((_) => null);
-              if (!mounted ||
-                  item.unsent ||
-                  id != item.chatId ||
-                  widget.lock?.locked == true) {
-                return;
-              }
-              if (data == null) {
-                toast(t('mediaMissing'));
-                return;
-              }
-              a.bytes = data;
-            }
-            openMedia(item);
-          },
+          open: (item) => openMedia(item, album: album),
         ),
       );
       kids.add(const SizedBox(height: 4));
@@ -3643,13 +3738,19 @@ class ChatViewState extends State<ChatView> {
         span: album == null && !linked && txt != null && txt.isNotEmpty
             ? TextSpan(text: txt, style: rs(context, RipploText.chatBody, fg))
             : null,
-        meta: _meta(context, m, fg),
+        meta: _meta(context, m, fg, album: album),
       ),
     );
     return kids;
   }
 
-  Widget _meta(BuildContext context, Msg m, Color fg, {bool emoji = false}) {
+  Widget _meta(
+    BuildContext context,
+    Msg m,
+    Color fg, {
+    bool emoji = false,
+    List<Msg>? album,
+  }) {
     final kids = <Widget>[
       Text(
         emoji || m.from == 'me' ? timeLabel(m.ts) : '${timeLabel(m.ts)} ',
@@ -3657,8 +3758,9 @@ class ChatViewState extends State<ChatView> {
       ),
     ];
     if (m.from == 'me' && !m.unsent && !m.externalCopy) {
-      final progress = m.progress;
-      if (m.status == 'sending' &&
+      final receipt = album == null ? m : albumReceipt(album);
+      final progress = album == null ? m.progress : null;
+      if (receipt.status == 'sending' &&
           m.att != null &&
           progress != null &&
           progress < 1) {
@@ -3668,12 +3770,12 @@ class ChatViewState extends State<ChatView> {
       }
       kids.add(
         MessageReceipt(
-          state: ReceiptState.forMessage(m),
+          state: ReceiptState.forMessage(receipt),
           sending:
               widget.live &&
-              (m.status == 'sending' || m.status == 'encrypting'),
+              (receipt.status == 'sending' || receipt.status == 'encrypting'),
           color: fg,
-          label: statusLabel(m),
+          label: statusLabel(receipt),
         ),
       );
     }
@@ -3788,7 +3890,13 @@ class ChatViewState extends State<ChatView> {
                                       ),
                                     ),
                                     Text(
-                                      fileSizeLabel(staged[i].bytes!.length),
+                                      staged[i].fileSize == null
+                                          ? (staged[i].bytes == null
+                                                ? t('documentLabel')
+                                                : fileSizeLabel(
+                                                    staged[i].bytes!.length,
+                                                  ))
+                                          : fileSizeLabel(staged[i].fileSize!),
                                       style: rs(
                                         context,
                                         RipploText.sub,
@@ -4000,12 +4108,17 @@ class ChatViewState extends State<ChatView> {
                 height: panelHeight,
                 gallery: () => fire(pickFiles()),
                 video: () => fire(pickFiles(videos: true)),
-                recent: (i, video) => fire(pickFiles(videos: video, recent: i)),
+                slots: _maxStaged - staged.length,
+                recent: (items) => fire(
+                  pickFiles(
+                    videos: items.length == 1 && items.first.video,
+                    recent: items,
+                  ),
+                ),
                 file: () {
                   _closePanel();
-                  if (staged.any((item) => item.kind == 'file') ||
-                      staged.length >= _maxStaged) {
-                    toast(t('galleryOne'));
+                  if (staged.length >= _maxStaged) {
+                    toast(t('fileLimit'));
                     return;
                   }
                   if (widget.live &&

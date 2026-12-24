@@ -38,17 +38,32 @@ void main() {
     bool card = false,
     bool group = false,
     bool album = false,
+    bool emptyRecents = false,
+    bool files = false,
   }) async {
     final bridge = tester.binding.defaultBinaryMessenger;
     bridge.setMockMethodCallHandler(documentChannel, (call) async {
       commands.add(call);
+      if (files && call.method == 'pick') {
+        return {
+          'items': [
+            for (final n in ['a', 'b'])
+              {'name': '$n.pdf', 'inline': n, 'size': 1},
+          ],
+        };
+      }
+      if (files && call.method == 'readDocument') {
+        return Uint8List.fromList([call.arguments['token'] == 'a' ? 1 : 2]);
+      }
       if (call.method == 'recentMedia') {
         return {
           'access': access,
-          'items': [
-            {'id': 7, 'video': false},
-            {'id': 15, 'video': true, 'duration': 74000},
-          ],
+          'items': emptyRecents
+              ? []
+              : [
+                  {'id': 7, 'video': false},
+                  {'id': 15, 'video': true, 'duration': 74000},
+                ],
         };
       }
       if (call.method == 'recentThumbnail') {
@@ -173,6 +188,21 @@ void main() {
       ),
       isEmpty,
     );
+    expect(find.text(t('galleryVideo')), findsOneWidget);
+    expect(find.text(t('meshPhoto')), findsOneWidget);
+    expect(find.text(t('showRecent')), findsNothing);
+    expect(find.text('Galerie'), findsOneWidget);
+  });
+
+  testWidgets('empty Android media list shows shortcuts with access granted', (
+    tester,
+  ) async {
+    await start(tester, emptyRecents: true);
+    await open(tester);
+    expect(commands.map((c) => c.method), ['recentMedia']);
+    expect(find.text(t('galleryVideo')), findsOneWidget);
+    expect(find.text(t('meshPhoto')), findsOneWidget);
+    expect(find.text(t('showRecent')), findsNothing);
     expect(find.text('Galerie'), findsOneWidget);
   });
 
@@ -205,6 +235,83 @@ void main() {
     });
   }
 
+  for (final group in [false, true]) {
+    testWidgets(
+      'recent mixed selection can toggle and confirm in order group=$group',
+      (tester) async {
+        await start(tester, group: group);
+        await open(tester);
+        await tester.longPress(find.text('1:14'));
+        await tester.pumpAndSettle();
+        expect(find.text('Gata (1)'), findsOneWidget);
+        final photo = find.bySemanticsLabel(t('recentPhoto')).first;
+        await tester.tap(photo);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('1:14'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('1:14'));
+        await tester.pumpAndSettle();
+        expect(commands.where((c) => c.method == 'pickGallery'), isEmpty);
+        await tester.tap(find.text('Gata (2)'));
+        await tester.pumpAndSettle();
+        expect(commands.last.arguments['recents'], [
+          {'id': 7, 'video': false},
+          {'id': 15, 'video': true},
+        ]);
+      },
+    );
+    testWidgets('select files, read one at a time and remove group=$group', (
+      tester,
+    ) async {
+      await start(tester, group: group, files: true);
+      await open(tester);
+      await tester.tap(find.text(t('documentPick')));
+      await tester.pumpAndSettle();
+      expect(commands.last.arguments['limit'], 10);
+      final state = tester.state<ChatViewState>(find.byType(ChatView));
+      expect(state.staged.map((e) => e.name), ['a.pdf', 'b.pdf']);
+      expect(await state.staged.last.read(), [2]);
+      await tester.tap(find.bySemanticsLabel(t('cancel')).first);
+      await tester.pumpAndSettle();
+      expect(state.staged.single.name, 'b.pdf');
+      expect(commands.last.method, 'releaseDocument');
+    });
+  }
+  testWidgets('cancel multi-select leaves the draft and no selection', (
+    tester,
+  ) async {
+    await start(tester, draft: 'Salut!');
+    await open(tester);
+    await tester.longPress(find.text('1:14'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('cancel')));
+    await tester.pumpAndSettle();
+    expect(commands.where((c) => c.method == 'pickGallery'), isEmpty);
+    expect(find.text('Salut!'), findsOneWidget);
+    expect(find.text(t('documentPick')), findsOneWidget);
+    await tester.tap(find.text('1:14'));
+    await tester.pumpAndSettle();
+    expect(commands.last.arguments['recent'], 15);
+    expect(commands.last.arguments['recents'], isNull);
+  });
+  testWidgets(
+    'close chat releases all pending document handles without reading',
+    (tester) async {
+      await start(tester, group: true, files: true);
+      await open(tester);
+      await tester.tap(find.text(t('documentPick')));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(commands.where((c) => c.method == 'readDocument'), isEmpty);
+      expect(
+        commands
+            .where((c) => c.method == 'releaseDocument')
+            .map((c) => c.arguments['token']),
+        ['a', 'b'],
+      );
+    },
+  );
   testWidgets('draft survives opening and closing the panel', (tester) async {
     await start(tester, draft: 'Salut!');
     expect(send, findsOneWidget);
@@ -254,6 +361,7 @@ void main() {
       await start(tester);
       await open(tester);
       expect(commands.map((c) => c.method), ['recentMedia']);
+      expect(find.text(t('showRecent')), findsOneWidget);
       await tester.tap(find.text(t('attach')));
       await tester.pumpAndSettle();
       expect(commands.last.method, 'pickGallery');

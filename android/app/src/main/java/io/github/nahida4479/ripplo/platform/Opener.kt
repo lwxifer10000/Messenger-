@@ -132,7 +132,8 @@ internal object Opener {
         val (appLock, hidden) = MessageAlerts.privacy {
             val settings = Shared.readRow(ctx, key, "kv", "settings")
             (settings?.opt("appLock") != false && settings?.has("appLock") == true ||
-                settings?.opt("privateAlerts") != false) to !visibleNow()
+                settings?.opt("privateAlerts") != false ||
+                settings.optString("securityProfile", "balanced") !in setOf("balanced", "performance")) to !visibleNow()
         }
         val pending = contact != null && contact.optString("request") == "in"
         var name = if (contact != null) Ids.clean(contact.optString("name")) else ""
@@ -170,6 +171,7 @@ internal object Opener {
                         Shared.readRow(ctx, key, "kv", "profile")?.optString("name").orEmpty()
                     }) return arrayOf("1", null)
             }
+            var avatar = contact?.opt("avatar") as? String
             var chatId = id
             var title = name
             if (msg.has("g")) {
@@ -187,6 +189,7 @@ internal object Opener {
                 }
                 // The inbox still receives this message. Do not ring later on replay.
                 if (!allowed) return arrayOf("1", null)
+                avatar = chat.opt("groupPhoto") as? String
                 chatId = g
                 title = Ids.clean(chat.optString("name")) + ": " + name
             }
@@ -194,7 +197,7 @@ internal object Opener {
                 title = app
                 body = ctx.getString(R.string.new_message)
             }
-            Notifier.message(ctx, chatId, title, body, conversation = contact != null && !stranger)
+            Notifier.message(ctx, chatId, title, body, conversation = contact != null && !stranger, avatar = if (appLock || pending) null else avatar)
             return arrayOf("1", null)
         }
         if (type == "invite") {

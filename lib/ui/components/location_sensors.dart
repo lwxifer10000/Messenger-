@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,13 +47,13 @@ class ChatPoint {
       '${lat.toStringAsFixed(5)},${lon.toStringAsFixed(5)}';
   String get message => 'geo:$coordinates';
 
+  // The host and link format are local constants, never supplied by a peer.
+  Uri get mapLink => Uri.https('www.openstreetmap.org', '/', {
+    'mlat': lat.toStringAsFixed(5),
+    'mlon': lon.toStringAsFixed(5),
+  });
   Future<void> open() async {
-    final uri = Platform.isAndroid
-        ? Uri.parse('$message?q=$coordinates')
-        : Uri.https('www.openstreetmap.org', '/', {
-            'mlat': lat.toStringAsFixed(5),
-            'mlon': lon.toStringAsFixed(5),
-          });
+    final uri = mapLink;
     try {
       if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
     } catch (_) {}
@@ -85,14 +84,19 @@ class GpsRequest {
     unawaited(_command('cancel'));
   }
 
-  Future<({ChatPoint? point, String error})?> read() async {
+  Future<({ChatPoint? point, String error})?> read({
+    bool chatPoint = false,
+  }) async {
     if (_owner != null) return (point: null, error: 'gpsUnavailable');
     final token = Object();
     _owner = _token = token;
     ChatPoint? point;
     var error = 'gpsUnavailable';
     try {
-      final values = await _location.invokeMethod<Object?>('current');
+      final values = await _location.invokeMethod<Object?>(
+        'current',
+        chatPoint ? {'chatPoint': true} : null,
+      );
       if (values case [
         num lat,
         num lon,

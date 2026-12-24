@@ -183,6 +183,86 @@ void main() {
     await tester.pump();
   }
 
+  for (final group in [false, true]) {
+    testWidgets(
+      'swipe mixed received album without leaving chat group=$group',
+      (tester) async {
+        mockCache(tester);
+        final sc = scene(group ? 'chat-group' : 'chat-empty');
+        final id = group ? kGroupId : sc.id!;
+        final s = sc.state;
+        final photo = fixturePng(90, 80);
+        s.messages[id] = s.list<Msg>([
+          for (int i = 0; i < 7; i++)
+            {
+              'id': 'album-$i',
+              'from': group ? kBobId : id,
+              'chatId': id,
+              'ts': sc.nowMs - 1000 + i,
+              'status': 'received',
+              'album': '${'f' * 32}:$i',
+              'att': i == 1
+                  ? {
+                      'kind': 'video',
+                      'mime': 'video/mp4',
+                      'size': 3,
+                      'bytes': Uint8List(3),
+                    }
+                  : {
+                      'kind': 'image',
+                      'mime': 'image/png',
+                      'size': photo.length,
+                      'bytes': photo,
+                    },
+            },
+        ]);
+        await pumpScreen(
+          tester,
+          ChatView(id: id, state: s, live: false),
+          theme: Brightness.dark,
+          scene: sc,
+        );
+        expect(find.text('+2'), findsOneWidget);
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Semantics &&
+                w.properties.label == '${t("photoMessage")} 3/7',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('3 / 7'), findsOneWidget);
+        expect(player.opens, 0);
+        Future<void> swipe(int direction, int target) async {
+          await tester.dragFrom(
+            const Offset(206, 360),
+            Offset(direction * 300.0, 0),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.pump();
+          expect(find.text('$target / 7'), findsOneWidget);
+        }
+
+        await swipe(1, 2);
+        await _until(tester, () => player.playing);
+        expect(player.opens, 1);
+        await swipe(-1, 3);
+        await _until(tester, () => player.disposed && cleared());
+        for (int i = 4; i <= 7; i++) {
+          await swipe(-1, i);
+        }
+        await swipe(-1, 7);
+        await swipe(1, 6);
+        await tester.pumpAndSettle();
+        expect(player.opens, 1);
+        await tester.tapAt(const Offset(206, 360));
+        await tester.pumpAndSettle();
+        expect(find.text('6 / 7'), findsNothing);
+        expect(find.text('+2'), findsOneWidget);
+      },
+    );
+  }
   for (final sent in [true, false]) {
     testWidgets(
       '${sent ? "sent" : "received"} clip fits screen, rotates and closes',

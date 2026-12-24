@@ -38,6 +38,8 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     private LocationManager manager;
     private long started;
     private Location best;
+    private boolean chatPoint;
+    private final java.util.Set<String> providers = new java.util.HashSet<>();
     private final NavigationReadings orientation = new NavigationReadings();
     private void noHeading() {
         orientation.reset();
@@ -129,6 +131,12 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     }
 
     private boolean authorized() {
+        return precise() || (chatPoint && host != null &&
+                host.getActivity().checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED);
+    }
+
+    private boolean precise() {
         return host != null && host.getActivity().checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
     }
@@ -159,6 +167,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         } else if (pending != null || host == null) {
             result.error("unavailable", null, null);
         } else {
+            chatPoint = Boolean.TRUE.equals(call.argument("chatPoint"));
             pending = result;
             if (authorized()) {
                 locate();
@@ -186,13 +195,20 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     private void locate() {
         try {
             manager = (LocationManager) host.getActivity().getSystemService(Context.LOCATION_SERVICE);
-            if (manager == null || !manager.isProviderEnabled(GPS)) {
+            if (manager == null || !manager.isLocationEnabled()) {
                 finish("disabled", null);
                 return;
             }
             started = SystemClock.elapsedRealtimeNanos();
             timer.postDelayed(this, 45000);
-            manager.requestLocationUpdates(GPS, 0, 0, this, Looper.getMainLooper());
+            // Keep radar/radio GPS-only. A one-off chat pin can also use
+            // Android's configured providers, including approximate access.
+            if (precise()) subscribe(GPS);
+            if (chatPoint) {
+                subscribe(LocationManager.NETWORK_PROVIDER);
+                subscribe(LocationManager.FUSED_PROVIDER);
+            }
+            if (providers.isEmpty()) finish(precise() ? "unavailable" : "permission", null);
         } catch (SecurityException e) {
             finish("permission", null);
         } catch (RuntimeException e) {
@@ -200,7 +216,18 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         }
     }
 
+    private void subscribe(String provider) {
+        try {
+            if (!manager.isProviderEnabled(provider)) return;
+            manager.requestLocationUpdates(provider, 0, 0, this, Looper.getMainLooper());
+            providers.add(provider);
+        } catch (IllegalArgumentException | SecurityException unavailable) {
+            // Optional providers can be absent or blocked independently.
+        }
+    }
+
     @Override public void onLocationChanged(Location location) {
+        if (!providers.contains(location.getProvider())) return;
         long stamp = location.getElapsedRealtimeNanos();
         if (manager == null || !NavigationReadings.fresh(started, stamp, SystemClock.elapsedRealtimeNanos()) ||
                 !Double.isFinite(location.getLatitude()) || !Double.isFinite(location.getLongitude()) ||
@@ -215,7 +242,9 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         if (best.getAccuracy() <= NavigationReadings.GOOD_FIX_METRES) finish(null, best);
     }
 
-    @Override public void onProviderDisabled(String provider) { finish("disabled", null); }
+    @Override public void onProviderDisabled(String provider) {
+        if (providers.remove(provider) && providers.isEmpty()) finish("disabled", null);
+    }
     @Override public void onProviderEnabled(String provider) {}
     @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
     @Override public void run() {
@@ -225,6 +254,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     }
 
     private void finish(String error, Location location) {
+        providers.clear();
         timer.removeCallbacks(this);
         best = null;
         if (manager != null) {

@@ -54,6 +54,13 @@ internal class WifiAwareTransport(ctx: Context, engine: MeshEngine) : Transport(
     // publication is started for distance measurement.
     fun rangingPeer(node: String): PeerHandle? = if (running) handles[node] else null
 
+    override fun readyToStart(): Boolean {
+        if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)) return false
+        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+        if (!has(permission)) return false
+        return ctx.getSystemService(WifiAwareManager::class.java)?.isAvailable == true
+    }
+
     @SuppressLint("MissingPermission")
     override fun startImpl() {
         if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)) throw UnsupportedOperationException("no aware")

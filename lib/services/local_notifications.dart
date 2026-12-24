@@ -11,6 +11,7 @@ class Notifications {
     bool Function()? visible,
     this.hidePreview,
     this.conversation,
+    this.conversationPhoto,
     this.allowChat,
   }) : _visible = visible ?? foreground;
 
@@ -18,6 +19,7 @@ class Notifications {
   final bool Function() _visible;
   final bool Function()? hidePreview;
   final bool Function(String)? conversation;
+  final String? Function(String)? conversationPhoto;
   final bool Function(String)? allowChat;
   String? _openChat;
 
@@ -64,6 +66,7 @@ class Notifications {
           redact ? 'Messenger' : n.title,
           redact ? t('newMessage') : n.body,
           id,
+          avatar: redact ? null : conversationPhoto?.call(id),
         );
         return;
       }

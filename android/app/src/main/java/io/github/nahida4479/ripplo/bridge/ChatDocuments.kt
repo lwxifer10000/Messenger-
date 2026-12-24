@@ -67,7 +67,7 @@ internal object DocumentIO {
     }
 }
 
-// One user-selected content URI at a time. No public staging file, permanent
+// Read only one selected content URI at a time. No public staging file, permanent
 // URI grants, automatic viewers or installation intents.
 internal class ChatDocuments : FlutterPlugin, ActivityAware,
     MethodChannel.MethodCallHandler, PluginRegistry.ActivityResultListener,
@@ -82,6 +82,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     private data class Source(val uri: Uri, val size: Long, val token: String, val temporary: File? = null)
     @Volatile private var picked: Source? = null
     // Main-thread ownership. Keep private files on disk, never batch their bytes.
+    private val inlineDocuments = mutableMapOf<String, Source>()
     private val queued = mutableListOf<Source>()
     private fun clearSelection() {
         picked?.temporary?.delete()
@@ -206,6 +207,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel?.setMethodCallHandler(null)
         channel = null
+        inlineDocuments.clear()
         savedVideo = null
         movie?.dismiss()
         pending = null
@@ -318,6 +320,27 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             }
             return
         }
+        if (call.method == "releaseDocument") {
+            inlineDocuments.remove(call.argument<String>("token"))
+            return result.success(null)
+        }
+        if (call.method == "readDocument") {
+            val src = inlineDocuments[call.argument<String>("token")] ?: return result.error("stale", null, null)
+            worker.execute {
+                try {
+                    val bytes = requireNotNull(application.contentResolver.openInputStream(src.uri)).use {
+                        DocumentIO.read(it, src.size)
+                    }
+                    if (src.size > 0) require(bytes.size.toLong() == src.size)
+                    result.success(bytes)
+                } catch (_: DocumentIO.TooLarge) {
+                    result.error("too_big", null, null)
+                } catch (_: Exception) {
+                    result.error("failed", null, null)
+                }
+            }
+            return
+        }
         if (call.method == "discardPick") {
             val token = call.argument<String>("token")
             if (picked?.token == token) {
@@ -349,7 +372,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             if (sending) {
                 if (src == null || src.token != call.argument<String>("token") || src.size != size)
                     return result.error("stale", null, null)
-                picked = null
+                picked = queued.removeFirstOrNull()
             }
             worker.execute {
                 try {
@@ -458,6 +481,21 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             }
             return
         }
+        val recents = call.argument<List<Map<String, Any>>>("recents")
+        if (gallery && recents != null) {
+            if (recents.size !in 1..galleryLimit(call)) return result.error("invalid", null, null)
+            val uris = recents.map {
+                val id = (it["id"] as? Number)?.toLong() ?: 0L
+                val video = it["video"] as? Boolean
+                if (id <= 0L || video == null) return result.error("invalid", null, null)
+                ComposerMedia.item(id, video)
+            }.distinct()
+            val ctx = activity.applicationContext
+            val request = Request(result, null, call)
+            pending = request
+            worker.execute { prepareGallery(ctx, request, uris) }
+            return
+        }
         val recent = call.argument<Number>("recent")?.toLong()
         if (gallery && recent != null) {
             if (recent <= 0L) return result.error("invalid", null, null)
@@ -486,6 +524,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 if (limit > 1) putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX, limit)
             }
         } else Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").apply {
+            if (!gallery && galleryLimit(call) > 1) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             if (gallery) {
                 if (videos) type = "video/*"
                 else putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
@@ -523,6 +562,20 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 pending = request
                 worker.execute { prepareGallery(ctx, request, listOf(shot.uri), shot) }
             }
+            return true
+        }
+        if (request.call.method == "pick" && request.call.hasArgument("limit") &&
+            resultCode == Activity.RESULT_OK && ctx != null && data != null && !cancelledPicker) {
+            val clip = data.clipData
+            val limit = galleryLimit(request.call)
+            if (clip != null && clip.itemCount > limit) {
+                request.result.error("limit", null, null)
+                return true
+            }
+            val uris = if (clip == null) listOfNotNull(data.data)
+                else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.distinct()
+            pending = request
+            worker.execute { prepareGallery(ctx, request, uris) }
             return true
         }
         if (request.call.method == "pickGallery" && resultCode == Activity.RESULT_OK && ctx != null && data != null) {
@@ -608,12 +661,14 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         val rows = mutableListOf<Map<String, Any>>()
         val cached = mutableListOf<File>()
         val sources = mutableListOf<Source>()
+        val documents = request.call.method == "pick"
+        val inline = mutableListOf<Source>()
         for (uri in uris) {
             try {
                 require(uri.scheme == "content" && !uri.authority.isNullOrEmpty() &&
                     (uri == shot?.uri || !uri.authority.orEmpty().startsWith(ctx.packageName)))
-                val mime = requireNotNull(cr.getType(uri))
-                require(mime.startsWith("video/") ||
+                val mime = if (documents) "application/octet-stream" else requireNotNull(cr.getType(uri))
+                require(documents || mime.startsWith("video/") ||
                     request.call.argument<Boolean>("videos") != true && mime.startsWith("image/"))
                 val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                     ?.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,10}")) } ?: "bin"
@@ -632,6 +687,16 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                     cr.openAssetFileDescriptor(uri, "r")?.use { it.length }
                 }.getOrNull() ?: -1L
                 val stream = request.call.argument<Boolean>("stream") == true
+                if (documents) {
+                    val direct = DocumentIO.galleryStream(length) || stream
+                    if (direct && request.call.argument<Boolean>("large") != true) throw DocumentIO.TooLarge()
+                    if (direct && length <= 0) throw IOException()
+                    val src = Source(uri, length, java.util.UUID.randomUUID().toString())
+                    if (direct) sources.add(src) else inline.add(src)
+                    rows.add(mapOf("name" to name, "size" to length,
+                        (if (direct) "token" else "inline") to src.token))
+                    continue
+                }
                 if (stream && length <= 0) throw IOException("Missing media size")
                 if (DocumentIO.galleryStream(length) || stream) {
                     when {
@@ -672,9 +737,9 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                     }
                 }
             } catch (_: DocumentIO.TooLarge) {
-                rows.add(mapOf("error" to "galleryLimit"))
+                rows.add(mapOf("error" to if (documents) "fileTooBig" else "galleryLimit"))
             } catch (_: Exception) {
-                rows.add(mapOf("error" to "privateMediaError"))
+                rows.add(mapOf("error" to if (documents) "documentError" else "privateMediaError"))
             }
         }
         main.post {
@@ -686,7 +751,8 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 pending = null
                 picked = sources.firstOrNull()
                 queued.addAll(sources.drop(1))
-                request.result.success(rows)
+                inline.forEach { inlineDocuments[it.token] = it }
+                request.result.success(if (documents) mapOf("items" to rows) else rows)
             }
         }
     }

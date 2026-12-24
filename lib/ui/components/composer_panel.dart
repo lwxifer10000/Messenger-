@@ -112,12 +112,14 @@ class ComposerPanel extends StatefulWidget {
     required this.location,
     required this.video,
     required this.recent,
+    required this.slots,
     this.tiny,
     required this.height,
   });
   final VoidCallback gallery, file, location, video;
   final VoidCallback? tiny;
-  final void Function(int id, bool video) recent;
+  final int slots;
+  final ValueChanged<List<({int id, bool video})>> recent;
   final double height;
 
   @override
@@ -129,6 +131,20 @@ typedef _Photo = ({int id, bool video, int duration});
 class _ComposerPanelState extends State<ComposerPanel>
     with WidgetsBindingObserver {
   List<_Photo> items = [];
+  final selected = <_Photo>[];
+  void toggle(_Photo photo) {
+    if (!selected.contains(photo) && selected.length >= widget.slots) {
+      toast(t('fileLimit'));
+      return;
+    }
+    setState(() {
+      if (!selected.remove(photo)) selected.add(photo);
+    });
+  }
+
+  void add(List<_Photo> photos) =>
+      widget.recent([for (final p in photos) (id: p.id, video: p.video)]);
+
   bool access = false, partial = false, loading = true, requesting = false;
   int revision = 0;
 
@@ -151,6 +167,7 @@ class _ComposerPanelState extends State<ComposerPanel>
       revision++;
       setState(() {
         items = [];
+        selected.clear();
         loading = true;
       });
     } else if (state == AppLifecycleState.resumed && !requesting) {
@@ -160,6 +177,7 @@ class _ComposerPanelState extends State<ComposerPanel>
 
   Future<void> _load() async {
     final current = ++revision;
+    selected.clear();
     if (!api.state.settings.fullGallery) {
       setState(() {
         items = [];
@@ -327,7 +345,9 @@ class _ComposerPanelState extends State<ComposerPanel>
                         key: const ValueKey('composer-recent'),
                         scrollDirection: Axis.horizontal,
                         scrollCacheExtent: const ScrollCacheExtent.pixels(100),
-                        itemCount: items.length + extras.length,
+                        itemCount:
+                            items.length +
+                            (selected.isEmpty ? extras.length : 0),
                         separatorBuilder: (_, _) => const SizedBox(width: 12),
                         itemBuilder: (context, index) {
                           if (index >= items.length) {
@@ -338,7 +358,9 @@ class _ComposerPanelState extends State<ComposerPanel>
                             aspectRatio: 1,
                             child: _RecentTile(
                               it,
-                              () => widget.recent(it.id, it.video),
+                              () => selected.isEmpty ? add([it]) : toggle(it),
+                              () => toggle(it),
+                              selected.indexOf(it) + 1,
                               key: ValueKey((revision, it)),
                             ),
                           );
@@ -348,12 +370,27 @@ class _ComposerPanelState extends State<ComposerPanel>
             )
           else
             const Spacer(),
-          Row(
-            children: [
-              for (final (icon, label, run) in entries)
-                action(icon, label, run),
-            ],
-          ),
+          if (selected.isNotEmpty)
+            RSheetActions(
+              children: [
+                RBtn(
+                  text: t('cancel'),
+                  kind: RBtnKind.ghost,
+                  onTap: () => setState(selected.clear),
+                ),
+                RBtn(
+                  text: '${t("done")} (${selected.length})',
+                  onTap: () => add(selected),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                for (final (icon, label, run) in entries)
+                  action(icon, label, run),
+              ],
+            ),
           SizedBox(height: compact ? 4 : 6),
         ],
       ),
@@ -362,9 +399,10 @@ class _ComposerPanelState extends State<ComposerPanel>
 }
 
 class _RecentTile extends StatefulWidget {
-  const _RecentTile(this.item, this.pick, {super.key});
+  const _RecentTile(this.item, this.pick, this.toggle, this.order, {super.key});
   final _Photo item;
-  final VoidCallback pick;
+  final VoidCallback pick, toggle;
+  final int order;
   @override
   State<_RecentTile> createState() => _RecentTileState();
 }
@@ -380,6 +418,7 @@ class _RecentTileState extends State<_RecentTile> {
     final sec = math.max(0, item.duration ~/ 1000);
     final duration = '${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}';
     return Pressable(
+      onLongPress: widget.toggle,
       onTap: widget.pick,
       label: item.video ? '${t("galleryVideo")} $duration' : t('recentPhoto'),
       builder: (context, pressed) => ClipRRect(
@@ -403,6 +442,50 @@ class _RecentTileState extends State<_RecentTile> {
                       const Center(child: Lucide(LucideIcons.picture)),
                 );
               },
+            ),
+            Positioned(
+              top: 0,
+              right: 0,
+              child: Semantics(
+                button: true,
+                selected: widget.order > 0,
+                label: t('msgSelect'),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.toggle,
+                  child: SizedBox.square(
+                    dimension: 44,
+                    child: Center(
+                      child: AnimatedContainer(
+                        duration: motion(context, kMotion),
+                        width: 25,
+                        height: 25,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: widget.order > 0
+                              ? context.rc.action
+                              : const Color(0x66000000),
+                          border: Border.all(
+                            width: 1.6,
+                            color: const Color(0xffffffff),
+                          ),
+                        ),
+                        child: widget.order > 0
+                            ? Text(
+                                '${widget.order}',
+                                style: TextStyle(
+                                  color: context.rc.onAction,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
             if (item.video)
               Positioned(

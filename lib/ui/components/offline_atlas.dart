@@ -72,6 +72,26 @@ typedef _Place = ({Offset point, int zoom, String name});
 class OfflineAtlas {
   final _shapes = <_Feature>[];
   final _places = <_Place>[];
+  // A nearby settlement is a landmark, not a street address.
+  String? nearbyName(ChatPoint point) {
+    if (point.lat.abs() > 85) return null;
+    final origin = projectPoint(point.lat, point.lon);
+    final radius = 5000 / (40075016.69 * math.cos(point.lat * math.pi / 180));
+    var limit = radius * radius;
+    String? name;
+    for (final place in _places) {
+      final dy = place.point.dy - origin.dy;
+      if (dy.abs() > radius) continue;
+      final dx = _wrap(place.point.dx - origin.dx);
+      final distance = dx * dx + dy * dy;
+      if (distance < limit) {
+        limit = distance;
+        name = place.name;
+      }
+    }
+    return name;
+  }
+
   int get placeCount => _places.length;
   static Future<OfflineAtlas> load() async =>
       decode(await rootBundle.load('assets/maps/earth.bin'));

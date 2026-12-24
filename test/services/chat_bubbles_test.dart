@@ -20,10 +20,9 @@ void main() {
     final lock = ValueNotifier(false);
     final sent = <String>[];
     final messenger = tester.binding.defaultBinaryMessenger;
-    var refreshes = 0;
+    final methods = <String>[];
     messenger.setMockMethodCallHandler(bubbleChannel, (call) async {
-      expect(call.method, 'refresh');
-      refreshes++;
+      methods.add(call.method);
       return null;
     });
     ChatBubbles(state, lock, () => lock.value, (peer, text) async {
@@ -50,21 +49,36 @@ void main() {
     expect(await invoke('reply'), isNot(true));
     expect(await invoke('read'), isA<Map>());
     expect(await invoke('reply', 'other'), isNot(true));
+    state.contact(id)!.avatar = 'one';
+    await tester.pump();
+    expect((await invoke('read') as Map)['avatar'], 'one');
+    state.contact(id)!.avatar = 'two';
+    await tester.pump();
+    expect((await invoke('read') as Map)['avatar'], 'two');
+    state.settings['privateAlerts'] = true;
+    await tester.pump();
+    expect(await invoke('read'), isNull);
+    state.contact(id)!.avatar = null;
+    state.settings['privateAlerts'] = false;
+    await tester.pump();
+    expect(await invoke('read'), isNot(contains('avatar')));
+    expect(methods, List.filled(4, 'refresh'));
+    methods.clear();
     lock.value = true;
     await tester.pump();
-    expect(refreshes, 1);
+    expect(methods, ['refresh']);
     expect(await invoke('read'), isNull);
     expect(await invoke('reply'), isFalse);
     lock.value = false;
     await tester.pump();
-    expect(refreshes, 2);
+    expect(methods, ['refresh', 'refresh']);
     expect(await invoke('read'), isA<Map>());
     expect(await invoke('reply'), isTrue);
     await invoke('close');
     expect(await invoke('reply'), isNot(true));
     lock.value = true;
     await tester.pump();
-    expect(refreshes, 2);
+    expect(methods, ['refresh', 'refresh']);
     expect(sent, ['Salut']);
   });
 
@@ -88,6 +102,15 @@ void main() {
         sent.add(body);
         return pending.future;
       });
+      if (group) {
+        chat['groupPhoto'] = 'groupImage';
+      } else {
+        s.contact(id)!['avatar'] = 'contactImage';
+      }
+      expect(
+        bubbles.snapshot(id)?.avatar,
+        group ? 'groupImage' : 'contactImage',
+      );
       expect(bubbles.snapshot(id)?.name, chat.name);
       expect(bubbles.snapshot(id)?.preview, chat.lastText);
       expect(bubbles.snapshot('invalid'), isNull);

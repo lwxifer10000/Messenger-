@@ -12,6 +12,8 @@ class _RtcSession {
   Timer? retry;
   int revision = 0, generation = -1, setupRequests = 0;
   Stopwatch? lastAttempt, reopened;
+  int quickRepairs = 0;
+  bool requestedRepair = false;
 
   final ready = Completer<bool>();
 }
@@ -323,9 +325,22 @@ class SimplexCalls {
     if (s.caller) {
       // Only the original recipient generates SDP offers. This avoids
       // competing offers if both radios switch at the same time.
-      if ((s.lastAttempt?.elapsedMilliseconds ?? 4000) >= 4000) {
+      final retired =
+          s.revision > 0 &&
+          !s.connected &&
+          (s.link == null || (s.posted && changed));
+      final interval = retired && !s.requestedRepair ? 1500 : 4000;
+      if ((s.lastAttempt?.elapsedMilliseconds ?? 4000) >= interval) {
+        s.requestedRepair = true;
         s.lastAttempt = Stopwatch()..start();
-        fire(_post(peer, {'id': id, 'k': 'resumeRequest', 'rev': s.revision}));
+        fire(
+          _post(peer, {
+            'id': id,
+            'k': 'resumeRequest',
+            'rev': s.revision,
+            if (retired) 'retired': true,
+          }),
+        );
       }
     } else {
       _offerResume(s);
@@ -333,10 +348,23 @@ class SimplexCalls {
     return true;
   }
 
-  void _offerResume(_RtcSession s) {
+  void _offerResume(_RtcSession s, {bool peerRetired = false}) {
     if (s.caller || !_canResume(s) || !available(s.peer)) return;
-    // Allow time for ICE gathering and an SMP round trip before retrying.
-    if ((s.lastAttempt?.elapsedMilliseconds ?? 12000) < 12000) return;
+    // Give a viable negotiation its full ICE + SMP round trip. A failed
+    // link or an offer tied to a retired network need not consume 12 of
+    // the 30 seconds available for media recovery. Coalesce route bursts
+    // and cap early replacements until authenticated media returns.
+    final elapsed = s.lastAttempt?.elapsedMilliseconds;
+    if (elapsed != null && elapsed < 12000) {
+      final obsolete =
+          peerRetired ||
+          s.link == null ||
+          (s.posted && s.generation != _core.internet.generation);
+      if (s.connected || !obsolete || elapsed < 1500 || s.quickRepairs >= 2) {
+        return;
+      }
+      s.quickRepairs++;
+    }
     _replaceLink(s, s.revision + 1, null);
   }
 
@@ -347,6 +375,7 @@ class SimplexCalls {
     s.link = null;
     s.connected = s.answered = false;
     s.revision = revision;
+    s.requestedRepair = false;
     s.lastAttempt = Stopwatch()..start();
     _core.calls.reconnectingRtc(s.peer, s.id);
     if (old != null) fire(old.close());
@@ -375,7 +404,9 @@ class SimplexCalls {
     }
     switch (msg['k']) {
       case 'resumeRequest':
-        if (rev == s.revision) _offerResume(s);
+        if (rev == s.revision) {
+          _offerResume(s, peerRetired: rev > 0 && msg['retired'] == true);
+        }
       case 'resumeOffer':
         if (!s.caller || rev <= s.revision || !validRtcSdp(msg['sdp'])) return;
         _replaceLink(s, rev, msg['sdp']);
@@ -440,6 +471,7 @@ class SimplexCalls {
       if (!identical(_session, s) || !identical(link, s.link) || !s.connected) {
         return;
       }
+      s.quickRepairs = 0;
       final reply = feedback.reply(bytes);
       if (reply != null) fire(link.send(reply));
     }
