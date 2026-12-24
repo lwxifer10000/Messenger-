@@ -6,6 +6,14 @@ internal class WindowPrivacy {
     var recovery = false
     val secure get() = lock || recovery
 
+    // A failed enable must not authorize recovery. Revoke even if the
+    // previous activity has disappeared before its flags could be cleared.
+    fun applyRecovery(on: Boolean, applyFlags: (Boolean) -> Unit) {
+        recovery = false
+        applyFlags(lock || on)
+        recovery = on
+    }
+
     private var clip: String? = null
     private var until = 0L
 

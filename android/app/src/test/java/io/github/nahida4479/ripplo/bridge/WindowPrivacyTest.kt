@@ -19,6 +19,23 @@ class WindowPrivacyTest {
         assertFalse(state.secure)
     }
 
+    @Test fun recoveryRequiresSuccessfulWindowUpdate() {
+        val state = WindowPrivacy()
+        assertThrows(IllegalStateException::class.java) {
+            state.applyRecovery(true) { error("window detached") }
+        }
+        assertFalse(state.recovery)
+        state.applyRecovery(true) {
+            assertTrue(it)
+            assertFalse(state.recovery)
+        }
+        assertTrue(state.recovery)
+        state.lock = true
+        state.applyRecovery(false) { assertTrue(it) }
+        assertFalse(state.recovery)
+        assertTrue(state.secure)
+    }
+
     @Test fun noClipboardRemovalBeforeExpiryOrAfterReplacement() {
         val state = WindowPrivacy()
         assertFalse(state.expired(900000))

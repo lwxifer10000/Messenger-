@@ -17,6 +17,8 @@ void main() {
       'incomingVideoCall',
       'newCall',
       'backupPreparing',
+      'backupStatusTimeout',
+      'bk_window_protection',
       'backupIdentity',
       'dismissSheet',
       'monitorTitle',

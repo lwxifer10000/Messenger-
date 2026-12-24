@@ -1332,6 +1332,8 @@ const Map<String, String> _en = {
   'bk_need_factor':
       'This backup needs its second factor — not supported in this version yet',
   'bk_auth_failed': 'Authentication failed',
+  'bk_window_protection':
+      'Could not protect this screen. Return to Messenger and try again.',
   'bk_failed': 'Something went wrong',
   'appLock': 'App lock',
   'appLockHint':
@@ -2780,6 +2782,8 @@ const Map<String, String> _ro = {
   'bk_need_factor':
       'Această copie necesită un al doilea factor de autentificare, încă indisponibil în această versiune',
   'bk_auth_failed': 'Autentificare eșuată',
+  'bk_window_protection':
+      'Ecranul nu a putut fi protejat. Revino în Messenger și încearcă din nou.',
   'bk_failed': 'A apărut o eroare',
   'appLock': 'Blocarea aplicației',
   'appLockHint':

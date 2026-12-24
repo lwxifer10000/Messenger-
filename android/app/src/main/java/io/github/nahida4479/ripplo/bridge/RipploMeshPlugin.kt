@@ -370,6 +370,17 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             else -> JSONObject()
         }
         val c = Call(args, result)
+        // Window flags and recovery leases belong to the same UI thread.
+        // Reply only after Android has applied the requested protection.
+        if (call.method == "secureRecovery" || call.method == "copyRecovery" ||
+            call.method == "copySensitive") {
+            Call.post {
+                try { h(c) } catch (_: Exception) {
+                    c.reject(if (call.method == "secureRecovery") "window_protection" else "failed")
+                }
+            }
+            return
+        }
         // Serialize notification actions with onNewIntent, pause and resume.
         if (call.method == "relayCallAlert" || call.method == "takeOpen" ||
             call.method == "startRing" || call.method == "stopRing") {
@@ -1634,9 +1645,17 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     private fun secureRecovery(call: Call) {
-        val a = activity ?: return call.reject("failed")
-        privacy.recovery = call.getBoolean("on", false)
-        updatePrivacy(a)
+        val on = call.getBoolean("on", false)
+        privacy.applyRecovery(on) { secure ->
+            val a = activity
+            if (a == null || a.isFinishing || a.isDestroyed) {
+                check(!on)
+            } else if (secure) {
+                a.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                a.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
         call.resolve()
     }
 

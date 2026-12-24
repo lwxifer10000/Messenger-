@@ -11,8 +11,15 @@ import 'package:ripplo/ui/ui_request_state.dart';
 class NativeMesh implements bridge.Mesh, bridge.RecoveryPrivacy {
   final secure = <bool>[];
   String? copied;
+  bool failWindow = false;
   @override
-  Future<void> secureRecovery(bool on) async => secure.add(on);
+  Future<void> secureRecovery(bool on) async {
+    if (on && failWindow) {
+      throw const bridge.MeshError('window_protection', 'window_protection');
+    }
+    secure.add(on);
+  }
+
   @override
   Future<void> copyRecovery(String code) async {
     copied = code;
@@ -95,6 +102,23 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets('window protection failure prevents enrolment and allows retry', (
+    tester,
+  ) async {
+    final mesh = NativeMesh()..failWindow = true;
+    await pumpCard(tester, mesh);
+    await tester.tap(find.text(t('backupEnable')));
+    await tester.pumpAndSettle();
+    expect(mesh.attempts, 0);
+    expect(find.text(t('bk_window_protection')), findsOneWidget);
+    mesh.failWindow = false;
+    await tester.tap(find.text(t('backupEnable')));
+    await tester.pumpAndSettle();
+    expect(mesh.attempts, 1);
+    expect(find.textContaining('11111 22222'), findsOneWidget);
+    ui.reset();
+  });
 
   testWidgets('stale status failure cannot overwrite successful setup', (
     tester,

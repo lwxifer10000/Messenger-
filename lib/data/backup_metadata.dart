@@ -19,6 +19,7 @@ String groupCode(String s) {
 }
 
 String backupErrorKey(String? code) => switch (code) {
+  'window_protection' ||
   'bad_code' ||
   'bad_file' ||
   'need_factor' ||
