@@ -224,6 +224,67 @@ void main() {
     }
   }
 
+  for (final same in [false, true]) {
+    test('verified existing peer, same name=$same', () async {
+      await setup();
+      expect(await b.core.verifyByQr(a.id, a.link), true);
+      final original = b.core.contactOf(a.id)!;
+      final c = await phone(same ? original.name : 'Other', DualMailbox());
+      await b.core.addContactFromLink(c.link);
+      await pause(250);
+      if (same) {
+        expect(original.conflict, true);
+        expect(await b.core.verifyByQr(a.id, c.link), false);
+        await b.core.markVerified(a.id);
+        expect(original.conflict, true);
+      }
+      await b.core.deleteContact(c.id);
+      final verified = await b.core.verifyByQr(a.id, a.link);
+      await b.core.mobile.sync();
+      final fromB = await codeOf(b.core.sendText(a.id, 'reply'));
+      final m = await a.core.sendText(b.id, 'first');
+      await pause(2600);
+      final saved = await b.core.db.hasMsg('${a.id}.${m.id}');
+      await b.core.close();
+      await b.core.init();
+      expect(verified, true);
+      expect(b.core.contactOf(a.id)?.identityVerified, true);
+      expect(fromB, isNull);
+      expect(saved, true);
+    });
+  }
+  for (final count in [128]) {
+    test('reverse direction receipt at $count', () async {
+      await setup();
+      a.core.timing['smpReceiptCheck'] = 120000;
+      b.core.timing['smpReceiptCheck'] = 120000;
+      b.mesh.emit('relayVisibility', {'background': true});
+      disk.journalFailuresLeft = 100000;
+      for (int i = 0; i < count; i++) {
+        await a.core.sendText(b.id, 'held-$i');
+      }
+      await waitFor(() => disk.failures.toSet().length == count, 45000);
+      await b.core.queue;
+      final extra = await a.core.sendText(b.id, 'overflow');
+      await waitFor(
+        () => b.state.msgs(a.id)?.any((m) => m.text == 'overflow') == true,
+        8000,
+      );
+      expect(await b.core.db.hasMsg('${a.id}.${extra.id}'), true);
+      final msg = await b.core.sendText(a.id, 'reverse');
+      await waitFor(
+        () => a.state.msgs(b.id)?.any((m) => m.text == 'reverse') == true,
+        8000,
+      );
+      final exists = await a.core.db.hasMsg('${b.id}.${msg.id}');
+      await waitFor(() => msg.status == 'delivered', 8000);
+      final initial = msg.status;
+      disk.journalFailuresLeft = 0;
+
+      expect(exists, true);
+      expect(initial, 'delivered');
+    }, timeout: const Timeout(Duration(seconds: 95)));
+  }
   for (final count in [1, 34]) {
     test('storage backlog $count', () async {
       await setup();
@@ -238,7 +299,15 @@ void main() {
       await waitFor(() => disk.failures.toSet().length >= count, 30000);
       await b.core.queue;
       await a.core.mobile.disable();
+      final peer = b.core.contactOf(a.id)!;
+      if (count == 1) peer.conflict = true;
       disk.journalFailuresLeft = 0;
+      if (count == 1) {
+        await pause(2000);
+        expect(await b.core.db.hasMsg(ids.first), false);
+        peer.conflict = false;
+        await b.core.mobile.sync();
+      }
       await pause(9500);
       int saved = 0;
       for (final id in ids) {

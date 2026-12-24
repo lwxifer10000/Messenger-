@@ -1210,7 +1210,9 @@ class MobileFallback {
   Future<void> _loadInbox() async {
     for (final key in await _core.db.keysByPrefix('kv', _setting)) {
       final parts = key.substring(_setting.length + 1).split('/');
-      if (parts.length == 3 && parts[1] == 'inbox' && _msgWireId(parts.last)) {
+      if (parts.length == 3 &&
+          (parts[1] == 'inbox' || parts[1] == 'overflow') &&
+          _msgWireId(parts.last)) {
         _pendingInbox[(parts.first, parts.last)] ??= (attempt: 0, next: 0);
       }
     }
@@ -1219,16 +1221,24 @@ class MobileFallback {
 
   final _pendingInbox = <(String, String), ({int attempt, int next})>{};
   String _inboxKey(String id, String mid) => '${_key(id)}/inbox/$mid';
+  String _overflowKey(String id, String mid) => '${_key(id)}/overflow/$mid';
+  Future<bool> _journaled(String id, String mid) async =>
+      await _core.db.has('kv', _inboxKey(id, mid)) ||
+      await _core.db.has('kv', _overflowKey(id, mid));
   // Same process only. Neither an acknowledgement nor durable storage.
   final _volatileInbox = <(String, String), Map<String, Object?>>{};
   void _rememberWrite(String id, String mid, Map<String, Object?> row) {
     final key = (id, mid);
-    if (!_inboxFull) _volatileInbox.putIfAbsent(key, () => row);
+    if (!_inboxBlocked) _volatileInbox.putIfAbsent(key, () => row);
   }
 
   // Reserve room for a full burst. Stop consuming SMP pages before
   // decrypting another packet when there is no recovery slot.
-  bool get _inboxFull => _volatileInbox.length >= 128;
+  static const _burst = 128;
+  bool get _inboxFull => _volatileInbox.length >= _burst;
+  // One lookahead slot on the serialized receive queue. Receipts and
+  // signalling consume no slot. Stop before opening another data envelope.
+  bool get _inboxBlocked => _volatileInbox.length > _burst;
 
   Timer? _inboxTimer;
   int _inboxDeadline = 0;
@@ -1284,7 +1294,7 @@ class MobileFallback {
                   _closed) {
                 continue;
               }
-              final key = _inboxKey(id, mid);
+              var key = _inboxKey(id, mid);
               try {
                 final memory = _volatileInbox[k];
                 if (memory != null) {
@@ -1295,7 +1305,11 @@ class MobileFallback {
                     _volatileInbox.remove(k);
                   }
                 }
-                final row = await _core.db.get('kv', key);
+                var row = await _core.db.get('kv', key);
+                if (row == null) {
+                  key = _overflowKey(id, mid);
+                  row = await _core.db.get('kv', key);
+                }
                 if (_closed ||
                     !_known(id) ||
                     !identical(peer, _core.contactOf(id))) {
@@ -1354,6 +1368,7 @@ class MobileFallback {
     if (background is! bool || background == _background || _closed) return;
     _background = background;
     if (!background) {
+      _resumeInbox();
       for (final binding in _private.values) {
         binding.link.wakeNostr();
       }
@@ -1805,6 +1820,7 @@ class MobileFallback {
   }
 
   Future<void> sync() async {
+    _resumeInbox();
     if (!_allowed || _offlineIdle) return;
     if (!offline && _reportedOffline) _notified = true;
     if (_routeWake != null && _background && _core.state.call == null) {
@@ -2500,7 +2516,7 @@ class MobileFallback {
       if ((!offline && !_suspended(id)) ||
           _core.state.settings.nearbyOff ||
           _core.unsent.contains(key) ||
-          await _core.db.has('kv', _inboxKey(id, mid)) ||
+          await _journaled(id, mid) ||
           await _core.db.hasMsg(key) ||
           _core.unsent.contains(key)) {
         return;

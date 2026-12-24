@@ -964,10 +964,14 @@ abstract class _Base {
             entry['unread'] is int &&
             entry['ts'] is int &&
             (entry['readEpoch'] == null ||
-                entry['readEpoch'] == (chat['readEpoch'] ?? 0)) &&
+                (entry['readEpoch'] is int &&
+                    (entry['readEpoch'] as int) >=
+                        (chat['readEpoch'] as int? ?? 0))) &&
             (chat.lastTs < (entry['ts'] as int) ||
                 (entry['readEpoch'] != null &&
-                    chat.unread < (entry['unread'] as int) &&
+                    (chat.unread < (entry['unread'] as int) ||
+                        (entry['readEpoch'] as int) >
+                            (chat['readEpoch'] as int? ?? 0)) &&
                     (chat.lastTs == entry['ts'] ||
                         (chat.lastText.isEmpty && chat.lastKind == null))))) {
           final row = await db.get('messages', entry['id'] as String);
@@ -997,6 +1001,9 @@ abstract class _Base {
               if (candidates.isNotEmpty) {
                 _restoreMessagePreview(chat, candidates);
               }
+            }
+            if (entry['readEpoch'] is int) {
+              chat['readEpoch'] = entry['readEpoch'];
             }
             chat.unread = entry['unread'] as int;
             await persistChat(chat);

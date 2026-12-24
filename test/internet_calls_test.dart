@@ -165,7 +165,26 @@ class _Camera implements FrameCamera {
   }
 }
 
+class _Journal extends MemoryRawStore {
+  bool fail = false;
+  final failures = <String>{};
+  @override
+  Future<void> put(
+    String store,
+    String key,
+    Uint8List value, {
+    String? idx,
+  }) async {
+    if (fail && store == 'kv' && key.contains('/inbox/')) {
+      failures.add(key);
+      throw StateError('journal unavailable');
+    }
+    await super.put(store, key, value, idx: idx);
+  }
+}
+
 void main() {
+  late _Journal disk;
   late User a, b;
   late _Audio voiceA, voiceB;
   late _Camera cameraA, cameraB;
@@ -188,13 +207,14 @@ void main() {
     String name,
     _Audio voice,
     _Camera camera, {
+    MemoryRawStore? raw,
     SimplexChat? client,
     RtcLink Function()? rtc,
   }) async {
     final mesh = _AlertMesh();
     final core = Core(
       mesh: mesh,
-      raw: MemoryRawStore(),
+      raw: raw ?? MemoryRawStore(),
       notifier: (_) {},
       timing: {...timing, 'callHold': 300, 'callRing': 8000},
       mobileFactory: client == null ? null : () async => client,
@@ -333,7 +353,15 @@ void main() {
       x.other = y;
       y.other = x;
       a = await make('Mara', voiceA, cameraA, client: x, rtc: () => left);
-      b = await make('Ana', voiceB, cameraB, client: y, rtc: () => right);
+      disk = _Journal();
+      b = await make(
+        'Ana',
+        voiceB,
+        cameraB,
+        raw: disk,
+        client: y,
+        rtc: () => right,
+      );
       network(a, 'wifi', 1);
       network(b, 'wifi', 1);
       await a.core.addContactFromLink(b.link);
@@ -362,6 +390,26 @@ void main() {
             b.core.rtc.available(a.id),
       );
     });
+
+    for (final count in [128]) {
+      test('incoming call with journal backlog $count', () async {
+        a.core.timing['smpReceiptCheck'] = 120000;
+        b.mesh.emit('relayVisibility', {'background': true});
+        disk.fail = true;
+        for (int i = 0; i < count; i++) {
+          await a.core.sendText(b.id, 'held-$i');
+        }
+        await waitFor(() => disk.failures.toSet().length == count, 45000);
+        await b.core.queue;
+        final n = y.frames.length;
+        await a.core.startCall(b.id);
+        await pause(4500);
+        final rang = b.state.call?.status == 'ringing';
+        a.core.hangUp();
+        expect(y.frames.length, greaterThan(n));
+        expect(rang, true);
+      }, timeout: const Timeout(Duration(seconds: 80)));
+    }
 
     test(
       'global relay privacy never falls back to direct calls or plain TURN',

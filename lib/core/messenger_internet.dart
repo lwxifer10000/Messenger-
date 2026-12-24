@@ -43,7 +43,7 @@ extension _Internet on _Base {
           (!mesh.devCrypto && payload[0] != 1)) {
         return;
       }
-      if (mobile._inboxFull) {
+      if (mobile._inboxBlocked) {
         backpressure = true;
         return;
       }
@@ -191,7 +191,7 @@ extension _Internet on _Base {
             !unsent.contains('$id.$mid') &&
             // A scheduled retry can refer to a journal write that failed.
             // Only a durable envelope or message can suppress a repair.
-            !await db.has('kv', mobile._inboxKey(id, mid)) &&
+            !await mobile._journaled(id, mid) &&
             !await db.hasMsg('$id.$mid') &&
             enabled()) {
           fire(
@@ -251,7 +251,12 @@ extension _Internet on _Base {
       // opened envelope in the encrypted vault until the message is committed.
       // smpFallback/ is device-only and omitted by Android RestorePolicy.
       final mid = body['id'] as String;
-      final key = mobile._inboxKey(id, mid);
+      // A full RAM burst must not block control traffic. Use a separate
+      // encrypted device-only journal for new data until the burst drains.
+      // If storage is unavailable altogether, the last slot applies backpressure.
+      final key = mobile._inboxFull
+          ? mobile._overflowKey(id, mid)
+          : mobile._inboxKey(id, mid);
       if (unsent.contains(local)) return;
       final identity = b64(r.ik);
       bool stillAuthorized() =>

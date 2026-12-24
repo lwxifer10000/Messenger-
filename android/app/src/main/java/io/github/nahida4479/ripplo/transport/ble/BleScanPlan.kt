@@ -39,7 +39,8 @@ internal class BleScanPlan {
 
     @Synchronized fun refresh(now: Long, low: Boolean, saver: Boolean): Boolean {
         if (failed) return now >= retryAt
-        if (lowPower != low) return true
+        // Keep scanning during rapid foreground changes in battery saver.
+        if (lowPower != low) return !saver || now - started >= 15_000L
         val idle = when {
             saver -> 180_000L
             low -> 90_000L

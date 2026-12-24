@@ -146,6 +146,12 @@ void main() {
           await waitFor(() => y.image(a.id) == null, 10500);
           expect(z.image(a.id), isNotNull);
           expect(y.live, true);
+          final held = link.held!;
+          link.target = null;
+          await link.sendApp(b.mesh.node, held);
+          link.target = b.mesh.node;
+          await pause(250);
+          expect(y.image(a.id), isNull);
           link.target = null;
           await waitFor(() => y.image(a.id) != null);
           x.leave();

@@ -98,9 +98,13 @@ void main() {
   });
 
   for (final old in [true, false]) {
-    for (final reverse in [true, false]) {
+    for (final (reverse, read) in [
+      (true, false),
+      (false, false),
+      (false, true),
+    ]) {
       test(
-        'two arrivals with chat write failure old=$old reverse=$reverse',
+        'two arrivals with chat write failure old=$old reverse=$reverse read=$read',
         () async {
           await core.addContactFromLink(sender.link);
           final chat = core.chatOf(sender.id)!;
@@ -118,6 +122,10 @@ void main() {
             'localArrivalMs': t,
           });
           await Future<void>.delayed(const Duration(milliseconds: 100));
+          if (read) {
+            core.markRead(sender.id);
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
           envelope['localArrivalMs'] = t + (reverse ? -10 : 10);
           await core.handleOpened(envelope);
           await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -129,7 +137,7 @@ void main() {
           store.rejectChat = false;
           await core.init();
           final after = core.chatOf(sender.id)!;
-          expect(after.unread, 2);
+          expect(after.unread, read ? 1 : 2);
           expect(after.lastText, preview);
         },
       );

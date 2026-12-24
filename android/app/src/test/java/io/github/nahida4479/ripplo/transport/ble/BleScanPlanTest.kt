@@ -42,6 +42,20 @@ class BleScanPlanTest {
         assertTrue(plan.canRescan(15000))
     }
 
+    @Test fun saverLimitsRestartsWhileVisibilityFlaps() {
+        plan.start(0, true)
+        val starts = mutableListOf(0L)
+        for (i in 1..11) {
+            val low = i % 2 == 0
+            val now = i * 5000L
+            if (plan.refresh(now, low, true)) {
+                starts.add(now)
+                plan.start(now, low)
+            }
+        }
+        assertEquals(listOf(0L, 15000L, 30000L, 45000L), starts)
+    }
+
     @Test fun repeatedFailuresBackOffAndAWorkingScanResetsTheDelay() {
         var now = 0L
         for (delay in listOf(8000L, 16000L, 32000L, 60000L, 60000L)) {

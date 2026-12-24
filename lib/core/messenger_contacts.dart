@@ -511,14 +511,19 @@ mixin _Contacts on _Base {
         .where((c) => c.id != id && jsLowerCase(c.name) == key)
         .toList();
     if (same.isEmpty) return;
-    for (final c in same) {
+    final self = contactOf(id);
+    for (final c in [...same, ?self]) {
+      // Only a local QR check can resolve display-name ambiguity.
+      // Never reclassify a failed proof or a legacy unknown conflict.
+      if (c.conflict ||
+          (c.ik != null &&
+              c['checkedName'] == key &&
+              c['checkedIdentity'] == c.ik)) {
+        continue;
+      }
+      c['nameConflict'] = true;
       c.conflict = true;
       fire(persistContact(c));
-    }
-    final self = contactOf(id);
-    if (self != null) {
-      self.conflict = true;
-      fire(persistContact(self));
     }
   }
 
@@ -881,6 +886,7 @@ mixin _Contacts on _Base {
           break;
         }
         if (r == 'bad') {
+          c.remove('nameConflict');
           c.conflict = true;
           break;
         }
@@ -927,11 +933,21 @@ mixin _Contacts on _Base {
   Future<bool> setVerified(String id, String level) async {
     final c = contactOf(id);
     if (c == null) return false;
+    if (c.conflict && (level != 'qr' || c['nameConflict'] != true)) {
+      return false;
+    }
+    if (level == 'qr' && c.conflict) {
+      c['checkedName'] = jsLowerCase(c.name);
+      c['checkedIdentity'] = c.ik;
+      c.remove('nameConflict');
+      c.conflict = false;
+    }
     c.verification = level;
     c.verifiedAt = now();
     c.verifyState = 'idle';
     await persistContact(c);
     tellVerified(c);
+    if (level == 'qr') fire(mobile.sync());
     return true;
   }
 
@@ -942,7 +958,9 @@ mixin _Contacts on _Base {
     final text = '$scanned';
     final digits = text.replaceAll(_jsSpace, '');
     if (_digits60.hasMatch(digits)) {
-      return digits == await safetyNumber(id) && await setVerified(id, 'qr');
+      return digits == await safetyNumber(id) &&
+          identical(contactOf(id), c) &&
+          await setVerified(id, 'qr');
     }
     try {
       final v = parseLink(text);
