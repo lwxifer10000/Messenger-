@@ -13,6 +13,9 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'chooseMapPin',
+      'fileLimit',
+      'nearPin',
       'livePeople',
       'liveShare',
       'liveConsent',
