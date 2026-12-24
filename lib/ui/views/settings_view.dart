@@ -981,6 +981,52 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   void _portraits() {
+    Widget cast(
+      BuildContext ctx,
+      String key,
+      int first,
+      List<String> names, {
+      bool studio = false,
+    }) => Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Semantics(
+            header: true,
+            child: Text(t(key), style: rs(ctx, RipploText.rowLabel)),
+          ),
+        ),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: studio ? 10 : 6,
+          runSpacing: 8,
+          children: [
+            for (final (index, name) in names.indexed)
+              Pressable(
+                label: '$name · ${t(key)}',
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  try {
+                    await api.setAvatar(await Portrait(first + index).avatar());
+                  } catch (_) {
+                    toast(t('err_bad_avatar'));
+                  }
+                },
+                builder: (context, pressed) => AnimatedScale(
+                  duration: motion(context, kMotion),
+                  curve: kMotionCurve,
+                  scale: pressed ? kPressScale : 1,
+                  child: CharacterAvatar(
+                    first + index,
+                    size: studio ? 68 : 56,
+                    gallery: true,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
     _loraSheet(
       t('portraits'),
       t('portraitHint'),
@@ -988,47 +1034,26 @@ class _SettingsViewState extends State<SettingsView> {
         builder: (ctx) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            for (final (index, entry) in Portrait.studio.indexed)
+              cast(
+                ctx,
+                entry.$1,
+                Portrait.studioStart + index * Portrait.castSize,
+                entry.$2,
+                studio: true,
+              ),
             for (final (index, key) in [
               'poseSmile',
               'poseWink',
               'poseHeart',
               'poseLaugh',
-            ].indexed) ...[
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Text(t(key), style: rs(ctx, RipploText.rowLabel)),
+            ].indexed)
+              cast(
+                ctx,
+                key,
+                index * Portrait.names.length,
+                locale.value == 'ro' ? Portrait.namesRo : Portrait.names,
               ),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 6,
-                runSpacing: 8,
-                children: [
-                  for (
-                    var i = index * Portrait.names.length;
-                    i < (index + 1) * Portrait.names.length;
-                    i++
-                  )
-                    Pressable(
-                      label:
-                          '${(locale.value == "ro" ? Portrait.namesRo : Portrait.names)[i % Portrait.names.length]} · ${t(key)}',
-                      onTap: () async {
-                        Navigator.pop(ctx);
-                        try {
-                          await api.setAvatar(await Portrait(i).avatar());
-                        } catch (_) {
-                          toast(t('err_bad_avatar'));
-                        }
-                      },
-                      builder: (context, pressed) => AnimatedScale(
-                        duration: motion(context, kMotion),
-                        curve: kMotionCurve,
-                        scale: pressed ? kPressScale : 1,
-                        child: CharacterAvatar(i, size: 56, gallery: true),
-                      ),
-                    ),
-                ],
-              ),
-            ],
           ],
         ),
       ),

@@ -5,6 +5,8 @@ import '../../util/byte_encoding.dart' show b64, unb64;
 import 'package:material_ui/material_ui.dart';
 import '../../util/avatar_image_processing.dart';
 
+part 'studio_portraits.dart';
+
 /// Original portraits. Render the same vectors in the chooser and in the
 /// JPEG sent to older contacts, without font or emoji dependencies.
 class Portrait extends CustomPainter {
@@ -26,7 +28,9 @@ class Portrait extends CustomPainter {
       if (_tag[i] != bytes[i]) return null;
     }
     final id = bytes[_tag.length];
-    return id < count || (id >= groupStart && id < groupStart + groupCount)
+    return id < count ||
+            isStudio(id) ||
+            (id >= groupStart && id < groupStart + groupCount)
         ? id
         : null;
   }
@@ -98,6 +102,18 @@ class Portrait extends CustomPainter {
     'Drumeții',
     'Film',
   ];
+  // Leave older personal and group JPEG identifiers intact.
+  static const studioStart = 80;
+  static const studio = [
+    ('castCinema', ['Nova', 'Rook', 'Zumi', 'Sol']),
+    ('castSeries', ['Iris', 'Onyx', 'Pip', 'Regina']),
+    ('castAnime', ['Rai', 'Kiko', 'Aki', 'Yuna']),
+    ('castGames', ['Bit', 'Jelly', 'Cobalt', 'Ember']),
+    ('castToons', ['Mochi', 'Pogo', 'Boba', 'Zig']),
+  ];
+  static const castSize = 4;
+  static bool isStudio(int id) =>
+      id >= studioStart && id < studioStart + studio.length * castSize;
   static const count = 48, groupStart = 64, groupCount = 12;
   @override
   void paint(Canvas canvas, Size size) {
@@ -105,6 +121,11 @@ class Portrait extends CustomPainter {
     canvas.scale(size.width / 100, size.height / 100);
     canvas.clipPath(Path()..addOval(const Rect.fromLTWH(0, 0, 100, 100)));
     // Artwork is rendered locally. Only an allowlisted ID and a JPEG travel.
+    if (isStudio(id)) {
+      _paintStudio(canvas, id - studioStart, phase);
+      canvas.restore();
+      return;
+    }
     final group = id >= groupStart;
     final n = group ? id - groupStart : id % 12;
     const night = Color(0xff171430),
@@ -775,7 +796,7 @@ class Portrait extends CustomPainter {
     picture.dispose();
     try {
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      final still = id >= groupStart
+      final still = id >= groupStart && id < groupStart + groupCount
           ? await makeGroupAvatar(bytes!.buffer.asUint8List())
           : await makeAvatar(bytes!.buffer.asUint8List());
       final jpeg = unb64(still);

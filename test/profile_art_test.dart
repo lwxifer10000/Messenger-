@@ -16,50 +16,68 @@ import 'core_msgs_test.dart' hide main;
 
 void main() {
   setUpAll(setUpGoldens);
-  testWidgets(
-    'group artwork loops in the list and at zoom and respects reduced motion',
-    (tester) async {
-      final art = await tester.runAsync(() => const Portrait(64).avatar());
-      await pumpScreen(
-        tester,
-        Center(
-          child: ProfilePicture(name: 'Team', photo: art!, size: 40),
-        ),
-        theme: Brightness.dark,
-      );
-      double phase() => tester
-          .widgetList<CustomPaint>(find.byType(CustomPaint))
-          .map((w) => w.painter)
-          .whereType<Portrait>()
-          .last
-          .phase;
-      expect(phase(), 0);
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(disableAnimations: false);
-      Future<void> checkMotion() async {
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        await tester.pump(const Duration(seconds: 4));
-        final before = phase();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(phase(), isNot(before));
-      }
+  final studioIds = [
+    for (var i = 0; i < Portrait.studio.length * Portrait.castSize; i++)
+      Portrait.studioStart + i,
+  ];
+  test('studio identifies only assigned characters', () {
+    for (final entry in Portrait.studio) {
+      expect(entry.$2, hasLength(Portrait.castSize));
+    }
+    expect(Portrait.isStudio(studioIds.first - 1), isFalse);
+    expect(Portrait.isStudio(studioIds.last + 1), isFalse);
+  });
+  for (final id in [64, ...studioIds]) {
+    testWidgets(
+      'artwork $id loops in the list and at zoom and respects reduced motion',
+      (tester) async {
+        final art = await tester.runAsync(() => Portrait(id).avatar());
+        expect(Portrait.character(unb64(art!)), id);
+        await pumpScreen(
+          tester,
+          Center(
+            child: ProfilePicture(name: 'Team', photo: art, size: 40),
+          ),
+          theme: Brightness.dark,
+        );
+        double phase() => tester
+            .widgetList<CustomPaint>(find.byType(CustomPaint))
+            .map((w) => w.painter)
+            .whereType<Portrait>()
+            .last
+            .phase;
+        expect(phase(), 0);
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: false);
+        Future<void> checkMotion() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.pump(const Duration(seconds: 4));
+          final before = phase();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(phase(), isNot(before));
+        }
 
-      await checkMotion();
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      await tester.pump();
-      expect(phase(), 0);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await checkMotion();
-      await tester.tap(find.byType(ProfilePicture));
-      await checkMotion();
-      expect(find.byType(InteractiveViewer), findsOneWidget);
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(disableAnimations: true);
-      await tester.pumpAndSettle();
-      expect(phase(), 0);
-    },
-  );
+        await checkMotion();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pump();
+        expect(phase(), 0);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await checkMotion();
+        await tester.tap(find.byType(ProfilePicture));
+        await checkMotion();
+        expect(find.byType(InteractiveViewer), findsOneWidget);
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        await tester.pumpAndSettle();
+        expect(phase(), 0);
+      },
+    );
+  }
   testWidgets(
     'group picture entry opens all emblems, supports removal and respects ownership',
     (tester) async {
