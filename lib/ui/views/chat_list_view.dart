@@ -314,6 +314,7 @@ class _ChatsViewState extends State<ChatsView> {
           mq.size.height -
           (mq.padding.top + kPageTop) -
           (mq.padding.bottom + kPageBottomReserve);
+      final showNew = !_archive && _selection.isEmpty && !_searching;
       final split = list.any((c) => c['pinned'] == true);
       return PopScope(
         canPop: _selection.isEmpty && !_archive && !_searching,
@@ -329,197 +330,212 @@ class _ChatsViewState extends State<ChatsView> {
             }
           });
         },
-        child: RPage(
-          // Mount session listeners only for rows in or near the viewport.
-          lazy: true,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            if (_selection.isNotEmpty)
-              _selectionBar()
-            else if (_searching)
-              RHdr(
-                children: [
-                  RIconBtn(
-                    label: t('back'),
-                    icon: LucideIcons.chevronLeft,
-                    onTap: () => setState(_closeSearch),
+            RPage(
+              // Mount session listeners only for rows in or near the viewport.
+              lazy: true,
+              children: [
+                if (_selection.isNotEmpty)
+                  _selectionBar()
+                else if (_searching)
+                  RHdr(
+                    children: [
+                      RIconBtn(
+                        label: t('back'),
+                        icon: LucideIcons.chevronLeft,
+                        onTap: () => setState(_closeSearch),
+                      ),
+                      HeaderSearch(
+                        controller: _search,
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ],
+                  )
+                else
+                  RHdr(
+                    children: [
+                      RIconBtn(
+                        label: t('profile'),
+                        onTap: widget.onOpenSettings,
+                        child: Avatar(
+                          name: profile?.name,
+                          photo: profile?.avatar,
+                          size: 36,
+                        ),
+                      ),
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              t('chats'),
+                              style: rs(context, RipploText.h1).copyWith(
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -.6,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: t('search'),
+                        child: RIconBtn(
+                          key: const ValueKey('chats.search'),
+                          label: t('search'),
+                          icon: LucideIcons.search,
+                          onTap: () => setState(() => _searching = true),
+                        ),
+                      ),
+                      RIconBtn(
+                        icon: LucideIcons.qrCode,
+                        label: t('addContact'),
+                        onTap: _add,
+                      ),
+                    ],
                   ),
-                  HeaderSearch(
-                    controller: _search,
-                    onChanged: (_) => setState(() {}),
+                if (!_archive && _selection.isEmpty && q.isEmpty && queued > 0)
+                  RListRow(
+                    onTap: () => showGeneralDialog<void>(
+                      context: context,
+                      transitionDuration: Duration.zero,
+                      pageBuilder: (ctx, _, _) => OutboxSheet(
+                        state: s,
+                        time: formatChatTime,
+                        openChat: widget.onOpenChat,
+                      ),
+                    ),
+                    children: [
+                      const RIconFrame(LucideIcons.send),
+                      Expanded(child: RListName(t('outTitle'))),
+                      RBadge('$queued'),
+                    ],
                   ),
-                ],
-              )
-            else
-              RHdr(
-                children: [
-                  RIconBtn(
-                    label: t('profile'),
-                    onTap: widget.onOpenSettings,
-                    child: Avatar(
-                      name: profile?.name,
-                      photo: profile?.avatar,
-                      size: 36,
+                if (!_archive &&
+                    _selection.isEmpty &&
+                    q.isEmpty &&
+                    widget.radioShortcut != null)
+                  widget.radioShortcut!,
+                if (_selection.isEmpty &&
+                    (_archive ||
+                        s.chats.any(
+                          (c) => !c.vaultHidden && c['archived'] == true,
+                        )))
+                  RBtn(
+                    text: t(_archive ? 'chats' : 'archivedChats'),
+                    kind: RBtnKind.ghost,
+                    onTap: () => setState(() {
+                      _archive = !_archive;
+                    }),
+                  ),
+                if (requests.isNotEmpty && !_archive && _selection.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: RBlock(
+                      children: [
+                        RSection('${t('requests')} · ${requests.length}'),
+                        const SizedBox(height: 1),
+                        for (final c in requests)
+                          RListRow(
+                            children: [
+                              Avatar(name: c.name, photo: c.avatar),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    RListName(
+                                      c['pinned'] == true
+                                          ? '★ ${c.name}'
+                                          : c.name,
+                                    ),
+                                    RListPrev(
+                                      children: [Text(t('wantsToAdd'))],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              RBtn(
+                                text: t('decline'),
+                                kind: RBtnKind.ghost,
+                                sm: true,
+                                onTap: () => api.declineRequest(c.id),
+                              ),
+                              RBtn(
+                                text: t('accept'),
+                                sm: true,
+                                onTap: () => api.acceptRequest(c.id),
+                              ),
+                            ],
+                          ),
+                      ],
                     ),
                   ),
-                  Expanded(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          t('chats'),
-                          style: rs(context, RipploText.h1).copyWith(
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: -.6,
+                if (!s.chats.any((c) => !c.vaultHidden) && requests.isEmpty)
+                  SizedBox(
+                    height: centerH,
+                    child: DefaultTextStyle(
+                      style: rs(context, RipploText.body),
+                      textAlign: TextAlign.center,
+                      child: Padding(
+                        padding: const EdgeInsets.all(kCenterPad),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: gapped(
+                            [
+                              Lucide(
+                                LucideIcons.waves,
+                                size: 56,
+                                strokeWidth: 1.5,
+                                color: context.rc.actionText,
+                              ),
+                              RCenterText(t('emptyChats')),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  RBtn(text: t('addContact'), onTap: _add),
+                                ],
+                              ),
+                            ],
+                            kCenterGap,
+                            vertical: true,
                           ),
                         ),
                       ),
                     ),
                   ),
-                  Tooltip(
-                    message: t('search'),
-                    child: RIconBtn(
-                      key: const ValueKey('chats.search'),
-                      label: t('search'),
-                      icon: LucideIcons.search,
-                      onTap: () => setState(() => _searching = true),
+                if (split) RSection(t('chatsPinned')),
+                ..._rows(context, s, list.where((c) => c['pinned'] == true)),
+                if (split && list.any((c) => c['pinned'] != true))
+                  RSection(t('chats')),
+                ..._rows(context, s, list.where((c) => c['pinned'] != true)),
+                if (showNew) const SizedBox(height: 72),
+              ],
+            ),
+            if (showNew)
+              Positioned(
+                right: kPagePadX,
+                bottom: mq.padding.bottom + RTabBar.clearance(context) + 8,
+                child: RIconBtn(
+                  label: t('newChat'),
+                  onTap: widget.onNewChat ?? () => ui.newChat = 'chat',
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: context.rc.action,
                     ),
-                  ),
-                  RIconBtn(
-                    icon: LucideIcons.qrCode,
-                    label: t('addContact'),
-                    onTap: _add,
-                  ),
-                  RIconBtn(
-                    label: t('newChat'),
-                    onTap: widget.onNewChat ?? () => ui.newChat = 'chat',
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: context.rc.action,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Lucide(
-                        LucideIcons.pencil,
-                        size: 20,
-                        color: context.rc.onAction,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            if (!_archive && _selection.isEmpty && q.isEmpty && queued > 0)
-              RListRow(
-                onTap: () => showGeneralDialog<void>(
-                  context: context,
-                  transitionDuration: Duration.zero,
-                  pageBuilder: (ctx, _, _) => OutboxSheet(
-                    state: s,
-                    time: formatChatTime,
-                    openChat: widget.onOpenChat,
-                  ),
-                ),
-                children: [
-                  const RIconFrame(LucideIcons.send),
-                  Expanded(child: RListName(t('outTitle'))),
-                  RBadge('$queued'),
-                ],
-              ),
-            if (!_archive &&
-                _selection.isEmpty &&
-                q.isEmpty &&
-                widget.radioShortcut != null)
-              widget.radioShortcut!,
-            if (_selection.isEmpty &&
-                (_archive ||
-                    s.chats.any(
-                      (c) => !c.vaultHidden && c['archived'] == true,
-                    )))
-              RBtn(
-                text: t(_archive ? 'chats' : 'archivedChats'),
-                kind: RBtnKind.ghost,
-                onTap: () => setState(() {
-                  _archive = !_archive;
-                }),
-              ),
-            if (requests.isNotEmpty && !_archive && _selection.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: RBlock(
-                  children: [
-                    RSection('${t('requests')} · ${requests.length}'),
-                    const SizedBox(height: 1),
-                    for (final c in requests)
-                      RListRow(
-                        children: [
-                          Avatar(name: c.name, photo: c.avatar),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                RListName(
-                                  c['pinned'] == true ? '★ ${c.name}' : c.name,
-                                ),
-                                RListPrev(children: [Text(t('wantsToAdd'))]),
-                              ],
-                            ),
-                          ),
-                          RBtn(
-                            text: t('decline'),
-                            kind: RBtnKind.ghost,
-                            sm: true,
-                            onTap: () => api.declineRequest(c.id),
-                          ),
-                          RBtn(
-                            text: t('accept'),
-                            sm: true,
-                            onTap: () => api.acceptRequest(c.id),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-              ),
-            if (!s.chats.any((c) => !c.vaultHidden) && requests.isEmpty)
-              SizedBox(
-                height: centerH,
-                child: DefaultTextStyle(
-                  style: rs(context, RipploText.body),
-                  textAlign: TextAlign.center,
-                  child: Padding(
-                    padding: const EdgeInsets.all(kCenterPad),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: gapped(
-                        [
-                          Lucide(
-                            LucideIcons.waves,
-                            size: 56,
-                            strokeWidth: 1.5,
-                            color: context.rc.actionText,
-                          ),
-                          RCenterText(t('emptyChats')),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              RBtn(text: t('addContact'), onTap: _add),
-                            ],
-                          ),
-                        ],
-                        kCenterGap,
-                        vertical: true,
-                      ),
+                    child: Lucide(
+                      LucideIcons.pencil,
+                      size: 23,
+                      color: context.rc.onAction,
                     ),
                   ),
                 ),
               ),
-            if (split) RSection(t('chatsPinned')),
-            ..._rows(context, s, list.where((c) => c['pinned'] == true)),
-            if (split && list.any((c) => c['pinned'] != true))
-              RSection(t('chats')),
-            ..._rows(context, s, list.where((c) => c['pinned'] != true)),
           ],
         ),
       );

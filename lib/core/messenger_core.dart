@@ -158,6 +158,27 @@ String safeMime(Object? m) {
   return _mimeRe.hasMatch(base) ? base : 'application/octet-stream';
 }
 
+String callSummary({
+  required bool group,
+  required bool video,
+  required String? direction,
+  required String reason,
+  required int ms,
+}) {
+  final kind = t(
+    group
+        ? (video ? 'gcVideo' : 'gcVoice')
+        : (video ? 'videoCall' : 'audioCall'),
+  );
+  return [
+    kind,
+    reason == 'ended'
+        ? t(direction == 'in' ? 'callsIn' : 'callsOut')
+        : t('call_$reason'),
+    if (reason == 'ended' || ms > 0) fmtDur(ms),
+  ].join(' · ');
+}
+
 String fmtDur(int ms) {
   final s = (ms / 1000).round();
   return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
@@ -440,26 +461,48 @@ abstract class _Base {
       },
       log: (id, reason, ms) {
         if (contactOf(id) == null) return;
-        final text = reason == 'ended'
-            ? t('callLog', {'time': fmtDur(ms)})
-            : t('call_$reason');
-        final m = addMsg({
-          'id': hex(random(16)),
-          'chatId': id,
-          'from': 'system',
-          'callRecord': {
-            'dir': this.state.call?.dir,
-            'reason': reason,
-            'ms': ms,
-            'video': this.state.call?['usedVideo'] == true,
-          },
-          'ts': now(),
-          'status': 'received',
-          'text': text,
-        });
-        touchChat(id, text, m.ts);
+        final call = this.state.call;
+        _logCall(
+          id,
+          reason,
+          ms,
+          call?.dir,
+          call?['videoRequested'] == true || call?['usedVideo'] == true,
+        );
       },
     );
+  }
+
+  void _logCall(
+    String id,
+    String reason,
+    int ms,
+    String? direction,
+    bool video, {
+    bool group = false,
+  }) {
+    final text = callSummary(
+      group: group,
+      video: video,
+      direction: direction,
+      reason: reason,
+      ms: ms,
+    );
+    final m = addMsg({
+      'id': hex(random(16)),
+      'chatId': id,
+      'from': 'system',
+      'callRecord': {
+        'dir': direction,
+        'reason': reason,
+        'ms': ms,
+        'video': video,
+      },
+      'ts': now(),
+      'status': 'received',
+      'text': text,
+    });
+    touchChat(id, text, m.ts);
   }
 
   final TorGateway? torGateway;

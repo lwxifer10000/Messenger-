@@ -96,6 +96,25 @@ void main() {
     await waitFor(() => x.live && y.live, 5000);
     expect(voices[2].started, isFalse);
     x.leave();
+    x.leave();
+    List<Map> records() => a.core.state
+        .msgs(team.id)!
+        .map((m) => m['callRecord'])
+        .whereType<Map>()
+        .toList();
+    expect(records().single, containsPair('reason', 'ended'));
+    expect(records().single['video'], false);
+    await waitFor(() => !y.busy);
+    await x.start(team.id, ids, true);
+    await waitFor(() => y.incoming && z.incoming);
+    x.leave();
+    expect(records(), hasLength(2));
+    expect(records().last, {
+      'dir': 'out',
+      'reason': 'cancelled',
+      'ms': 0,
+      'video': true,
+    });
   });
 
   for (final offlineFirst in [false, true]) {

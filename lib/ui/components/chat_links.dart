@@ -308,6 +308,9 @@ class _LinkCardState extends State<_LinkCard> {
                 .preview(widget.link)
                 .timeout(const Duration(seconds: 12));
       if (!canStart()) return;
+      if (result.title.isNotEmpty || result.description.isNotEmpty) {
+        info = result;
+      }
       if (bytes != null) {
         final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
         try {
@@ -327,7 +330,8 @@ class _LinkCardState extends State<_LinkCard> {
           buffer.dispose();
         }
       }
-      if (target.video && cover == null) {
+      if (cover == null &&
+          (target.video || result.image != null || bytes != null)) {
         throw const FormatException('missing poster');
       }
       info = result;
@@ -403,7 +407,6 @@ class _LinkCardState extends State<_LinkCard> {
                                 }
                                 setState(() {
                                   cover = null;
-                                  info = null;
                                   previewFailed = true;
                                 });
                               });
@@ -511,7 +514,9 @@ class _LinkCardState extends State<_LinkCard> {
               ),
             ),
           ),
-          if (info == null)
+          if (info == null ||
+              (cover == null &&
+                  (link.video || info?.image != null || previewFailed)))
             Pressable(
               label: t('linkLoad'),
               onTap: _load,
@@ -538,7 +543,7 @@ class _LinkCardState extends State<_LinkCard> {
                         loading
                             ? t('linkLoading')
                             : previewFailed
-                            ? '${t('linkFailed')} · ${t('retry')}'
+                            ? '${t(info == null ? 'linkFailed' : 'posterFailed')} · ${t('retry')}'
                             : t('linkLoad'),
                         style: TextStyle(
                           color: c.actionText,

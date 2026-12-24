@@ -1,3 +1,4 @@
+import 'package:ripplo/ui/views/conversation_view.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:ripplo/ui/components/call_overlay.dart'
@@ -56,6 +57,20 @@ void main() {
           );
         }
         final group = core.ensureChat('team', 'group', 'Familia', [b.id, c.id]);
+        await pumpScreen(
+          tester,
+          ChatView(id: group.id, state: state, callCore: core, live: false),
+          theme: theme,
+        );
+        final centers = [
+          for (final key in ['search', 'gcVoice', 'gcVideo'])
+            tester.getCenter(
+              find.byWidgetPredicate((w) => w is RIconBtn && w.label == t(key)),
+            ),
+        ];
+        expect(centers.map((c) => c.dy).toSet(), hasLength(1));
+        expect(centers[1].dx - centers[0].dx, greaterThanOrEqualTo(40));
+        expect(centers[2].dx - centers[1].dx, greaterThanOrEqualTo(40));
         await pumpScreen(
           tester,
           Stack(

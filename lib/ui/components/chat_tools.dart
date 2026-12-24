@@ -70,7 +70,6 @@ const _categories = [
   ('emojiMoods', LucideData('Wink', [6,12,12,9.5,9.5,6,9,10,.4,.4,0,14,10,3,15.5,8,17,10,0,8,15,3,13,18,16,13])),
   ('emojiParty', LucideData('Music', [6,6,18,3,3,6,17,16,3,3,0,9,18,1,9,6,1,20,3,1,20,16])),
   ('emojiFood', LucideData('Apple', [0,12,8,2,1,-1,1,24,10,21,3,12,20,14,21,2,23,24,23,-1,12,8,0,12,7,3,12,3,16,2])),
-  ('emojiFlirt', LucideIcons.lock),
   ('emojiRude', LucideData('Bolt', [0,14,2,1,4,14,1,11,14,1,10,22,1,20,10,1,13,10,5])),
   ('emojiRomania', LucideData('Flag', [0,5,21,1,5,4,3,9,1,13,4,3,17,7,21,4,1,21,14,3,17,17,13,14,3,9,11,5,14])),
   ('emojiRecent', LucideIcons.historyClock),
@@ -132,17 +131,6 @@ class _EmojiSheetState extends State<EmojiSheet> {
           ),
           child: ExcludeSemantics(
             child: switch (label) {
-              'emojiFlirt' => FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '18+',
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
               'emojiRomania' => ClipRRect(
                 borderRadius: BorderRadius.circular(4),
                 child: SizedBox(
@@ -210,8 +198,8 @@ class _EmojiSheetState extends State<EmojiSheet> {
             padding: const EdgeInsets.all(4),
             child: LayoutBuilder(
               builder: (_, bounds) {
-                final columns = bounds.maxWidth >= 480
-                    ? 10
+                final columns = bounds.maxWidth >= 432
+                    ? 9
                     : (bounds.maxWidth / 48).floor().clamp(1, 5);
                 return Wrap(
                   alignment: WrapAlignment.center,

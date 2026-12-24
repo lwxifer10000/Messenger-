@@ -25,7 +25,6 @@ void main() {
         const FakeAccessibilityFeatures(disableAnimations: false);
     await tester.pumpAndSettle();
     for (final (label, symbol) in [
-      ('emojiFlirt', '🍆'),
       ('emojiRude', '🖕'),
       ('emojiRomania', '🇷🇴'),
     ]) {
@@ -43,7 +42,7 @@ void main() {
       expect(picked.last, symbol);
       expect(validReaction(symbol), isTrue);
     }
-    expect(picked, hasLength(3));
+    expect(picked, hasLength(2));
   });
   testWidgets('chat menu announces each action once', (tester) async {
     final sc = scene('chats-list');

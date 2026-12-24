@@ -20,7 +20,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
-import '../../core/messenger_core.dart' show Core, reText;
+import '../../core/messenger_core.dart' show Core, reText, callSummary;
 import '../../simplex/chat.dart' show xftpLimit;
 import '../../crypto/contact_card_codec.dart';
 import '../../services/app_lock.dart';
@@ -2499,6 +2499,69 @@ class ChatViewState extends State<ChatView> {
     );
   }
 
+  Widget _systemEvent(BuildContext context, Msg m) {
+    final c = context.rc;
+    final record = m['callRecord'];
+    if (record is! Map ||
+        record['video'] is! bool ||
+        record['ms'] is! int ||
+        !const {'in', 'out'}.contains(record['dir']) ||
+        !const {
+          'ended',
+          'declined',
+          'cancelled',
+          'missed',
+          'lost',
+          'busy',
+          'noanswer',
+          'mic',
+          'unreachable',
+        }.contains(record['reason'])) {
+      return _FracText(
+        m.text ?? '',
+        _s(context, 12, c.warn),
+        16.8,
+        center: true,
+        dy: -.5,
+      );
+    }
+    final video = record['video'] == true,
+        incoming = record['dir'] == 'in',
+        missed = record['reason'] == 'missed';
+    final duration = record['ms'] as int;
+    final ink = missed ? Color.lerp(c.danger, c.text, .22)! : c.text2;
+    final line = callSummary(
+      group: isGroup,
+      video: video,
+      direction: record['dir'],
+      reason: record['reason'],
+      ms: duration,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Lucide(
+          callDirection(missed: missed, incoming: incoming),
+          size: 15,
+          color: ink,
+        ),
+        const SizedBox(width: 5),
+        if (video)
+          CallGlyph(CallSymbol.video, ink, size: 15)
+        else
+          Lucide(LucideIcons.phone, size: 15, color: ink),
+        const SizedBox(width: 7),
+        Flexible(
+          child: Text(
+            line,
+            style: _s(context, 12, ink),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _header(BuildContext context) {
     final who = GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -2550,6 +2613,12 @@ class ChatViewState extends State<ChatView> {
         child: Align(alignment: Alignment.centerLeft, child: who),
       ),
     ];
+    final groupCallsAvailable =
+        isGroup &&
+        (widget.live || widget.callCore != null) &&
+        chat?['announcements'] != true &&
+        chat?.role(st.profile?.ripploId) != 'visitor' &&
+        (chat?.members?.length ?? 0) >= 2;
     final actions = <Widget>[
       RIconBtn(
         icon: LucideIcons.search,
@@ -2560,13 +2629,11 @@ class ChatViewState extends State<ChatView> {
           showTool('search');
         },
       ),
-      if (isGroup &&
-          widget.live &&
-          chat?['announcements'] != true &&
-          chat?.role(st.profile?.ripploId) != 'visitor' &&
-          (chat?.members?.length ?? 0) >= 2) ...[
+      if (groupCallsAvailable) ...[
         RIconBtn(
           icon: LucideIcons.phone,
+          size: 24,
+          stroke: 2,
           label: t('gcVoice'),
           onTap: () => pickParticipants(context, _callCore, id, false),
         ),
@@ -2576,7 +2643,8 @@ class ChatViewState extends State<ChatView> {
           child: CallGlyph(CallSymbol.video, context.rc.text, size: 22),
         ),
       ],
-      if (isGroup)
+      // Group settings also open from the avatar and title.
+      if (isGroup && !groupCallsAvailable)
         RIconBtn(
           icon: groupMenuIcon,
           label: t('groupMenu'),
@@ -2858,13 +2926,7 @@ class ChatViewState extends State<ChatView> {
                 alignment: Alignment.center,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: _FracText(
-                    m.text ?? '',
-                    _s(context, 12, c.warn),
-                    16.8,
-                    center: true,
-                    dy: -.5,
-                  ),
+                  child: _systemEvent(context, m),
                 ),
               ),
             );

@@ -319,7 +319,7 @@ class LinkReader {
         throw const FormatException();
       }
       final data = BytesBuilder(copy: false);
-      final limit = picture ? 768 * 1024 : 128 * 1024;
+      final limit = picture ? 2 * 1024 * 1024 : 128 * 1024;
       await for (final block in response) {
         if (block.length > limit - data.length) {
           if (picture) throw const FormatException();
@@ -380,7 +380,7 @@ class LinkReader {
         endpoint,
         metadata: true,
         provider: provider,
-      );
+      ).timeout(const Duration(seconds: 3));
       final data = jsonDecode(utf8.decode(raw)) as Map;
       title = _plain(data['title'] is String ? data['title'] : '');
       author = _plain(data['author_name'] is String ? data['author_name'] : '');
@@ -404,27 +404,32 @@ class LinkReader {
       return ((title: title, description: author, image: null), bytes);
     }
 
-    if (cover != null) {
-      try {
-        return await poster(cover);
-      } on Exception {
-        // Try the provider's alternate image below.
+    try {
+      if (cover != null) {
+        try {
+          return await poster(cover);
+        } on Exception {
+          // Try the provider's alternate image below.
+        }
       }
+      if (youtube) {
+        return await poster(Uri.https('i.ytimg.com', '/vi/$id/mqdefault.jpg'));
+      }
+      final (base, page) = await _fetch(remote, provider: provider);
+      final metadata = await compute(parseLinkDetails, (
+        utf8.decode(page, allowMalformed: true),
+        base,
+      ));
+      if (title.isEmpty) title = metadata.title;
+      final alternative = metadata.image;
+      if (alternative == null || alternative == cover) {
+        throw const FormatException('poster unavailable');
+      }
+      return await poster(alternative);
+    } on Exception {
+      if (title.isEmpty && author.isEmpty) rethrow;
+      return ((title: title, description: author, image: null), null);
     }
-    if (youtube) {
-      return poster(Uri.https('i.ytimg.com', '/vi/$id/mqdefault.jpg'));
-    }
-    final (base, page) = await _fetch(remote, provider: provider);
-    final metadata = await compute(parseLinkDetails, (
-      utf8.decode(page, allowMalformed: true),
-      base,
-    ));
-    if (title.isEmpty) title = metadata.title;
-    final alternative = metadata.image;
-    if (alternative == null || alternative == cover) {
-      throw const FormatException('poster unavailable');
-    }
-    return poster(alternative);
   }
 
   Future<(LinkDetails, Uint8List?)> preview(ChatLink link) async {
@@ -455,7 +460,7 @@ class LinkReader {
   }
 }
 
-typedef VideoDetails = (LinkDetails, Uint8List);
+typedef VideoDetails = (LinkDetails, Uint8List?);
 
 bool videoHost(String provider, String host, bool picture) {
   if (provider == 'youtube') {
@@ -568,9 +573,10 @@ class VideoPreviewPool {
         throw StateError('preview cancelled');
       }
       final result = await loader(link);
+      if (result.$2 == null) return result;
       _cache[key] = (DateTime.now().add(const Duration(minutes: 10)), result);
       while (_cache.length > 10 ||
-          _cache.values.fold<int>(0, (n, v) => n + v.$2.$2.length) >
+          _cache.values.fold<int>(0, (n, v) => n + (v.$2.$2?.length ?? 0)) >
               4 * 1024 * 1024) {
         _cache.remove(_cache.keys.first);
       }

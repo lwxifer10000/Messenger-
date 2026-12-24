@@ -19,6 +19,9 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.*
 import android.widget.*
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -129,7 +132,14 @@ internal class MovieDialog(activity: Activity, title: String, close: String) :
     }
     init {
         window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
         setContentView(LinearLayout(activity).apply {
+            ViewCompat.setOnApplyWindowInsetsListener(this) { root, insets ->
+                val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+                root.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                WindowInsetsCompat.CONSUMED
+            }
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
             addView(bar, -1, -2)

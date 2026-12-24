@@ -1,3 +1,4 @@
+import 'package:ripplo/ui/components/call_controls.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -21,6 +22,56 @@ import 'support/pump_screen.dart';
 
 void main() {
   setUpAll(setUpGoldens);
+  for (final group in [false, true]) {
+    testWidgets(
+      'call events in chat use history icons and type, group=$group',
+      (tester) async {
+        final sc = scene(group ? 'chat-group' : 'chat-messages');
+        final id = sc.id!;
+        sc.state.messages[id] = sc.state.list<Msg>([
+          for (final video in [false, true])
+            {
+              'id': 'log-$video',
+              'chatId': id,
+              'from': 'system',
+              'text': 'old label',
+              'ts': sc.nowMs,
+              'status': 'received',
+              'callRecord': {
+                'dir': 'out',
+                'reason': video ? 'cancelled' : 'ended',
+                'ms': video ? 0 : 14000,
+                'video': video,
+              },
+            },
+        ]);
+        await pumpScreen(
+          tester,
+          ChatView(id: id, state: sc.state, live: false),
+          theme: Brightness.dark,
+          scene: sc,
+        );
+        expect(
+          find.textContaining(t(group ? 'gcVideo' : 'videoCall')),
+          findsOneWidget,
+        );
+        expect(find.textContaining(t('call_cancelled')), findsOneWidget);
+        expect(
+          find.textContaining(t(group ? 'gcVoice' : 'audioCall')),
+          findsOneWidget,
+        );
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Lucide &&
+                w.icon == callDirection(missed: false, incoming: false),
+          ),
+          findsNWidgets(2),
+        );
+        expect(find.byType(CallGlyph), findsWidgets);
+      },
+    );
+  }
   test('all members have consistent, distinct, readable name colors', () {
     final ids = List.generate(maxGroup, (i) => 'id-$i');
     for (final c in [

@@ -4,6 +4,64 @@ import '../shared_widgets.dart';
 
 part 'signal_call_paths.dart';
 
+LucideData callDirection({required bool missed, required bool incoming}) =>
+    missed
+    ? const LucideData('Missed', [
+        0,
+        3,
+        16,
+        1,
+        3,
+        6,
+        1,
+        13,
+        6,
+        0,
+        3,
+        6,
+        1,
+        12,
+        16,
+        1,
+        21,
+        6,
+      ])
+    : incoming
+    ? const LucideData('Incoming', [
+        0,
+        19,
+        5,
+        1,
+        5,
+        19,
+        0,
+        5,
+        7,
+        1,
+        5,
+        19,
+        1,
+        17,
+        19,
+      ])
+    : const LucideData('Outgoing', [
+        0,
+        5,
+        19,
+        1,
+        19,
+        5,
+        0,
+        7,
+        5,
+        1,
+        19,
+        5,
+        1,
+        19,
+        17,
+      ]);
+
 enum CallSymbol {
   mic,
   muted,

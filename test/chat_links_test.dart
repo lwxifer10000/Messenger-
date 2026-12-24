@@ -66,7 +66,11 @@ void main() {
       attempts++;
       return (
         (title: 'Clip', description: '', image: null),
-        attempts == 1 ? Uint8List(0) : fixturePng(90, 60),
+        attempts == 1
+            ? null
+            : attempts == 2
+            ? Uint8List(0)
+            : fixturePng(90, 60),
       );
     });
     await pumpScreen(
@@ -83,10 +87,13 @@ void main() {
     );
     await tester.tap(find.text(t('linkLoad')));
     await tester.pumpAndSettle();
-    expect(find.textContaining(t('retry')), findsOneWidget);
-    await tester.tap(find.textContaining(t('retry')));
-    await tester.pumpAndSettle();
-    expect(attempts, 2);
+    for (var i = 0; i < 2; i++) {
+      expect(find.text('Clip'), findsOneWidget);
+      expect(find.textContaining(t('posterFailed')), findsOneWidget);
+      await tester.tap(find.textContaining(t('retry')));
+      await tester.pumpAndSettle();
+    }
+    expect(attempts, 3);
     expect(find.text('Clip'), findsOneWidget);
     expect(find.byType(Image), findsWidgets);
   });

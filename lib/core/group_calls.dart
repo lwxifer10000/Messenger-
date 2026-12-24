@@ -219,7 +219,7 @@ class GroupCalls extends ChangeNotifier {
     if (r.live || r.clock.elapsedMilliseconds < r.invitationBudget) {
       return false;
     }
-    leave();
+    _leave(reason: !r.host && !r.joined ? 'missed' : 'noanswer');
     _report('gcDisconnected');
     return true;
   }
@@ -252,7 +252,13 @@ class GroupCalls extends ChangeNotifier {
       if (!identical(_room, r)) return;
       if (!_valid(r) ||
           (!r.live && r.clock.elapsedMilliseconds >= r.invitationBudget)) {
-        leave();
+        _leave(
+          reason: !r.host && !r.joined
+              ? 'missed'
+              : r.live
+              ? 'lost'
+              : 'noanswer',
+        );
         _report('gcDisconnected');
         return;
       }
@@ -274,7 +280,7 @@ class GroupCalls extends ChangeNotifier {
             r.drop(p);
           }
           if (r.peers.isEmpty) {
-            leave();
+            _leave(reason: 'lost');
             _report('gcDisconnected');
             return;
           }
@@ -374,7 +380,7 @@ class GroupCalls extends ChangeNotifier {
       _changed(r);
     } catch (e) {
       if (_room == r) {
-        leave();
+        _leave(reason: 'mic');
         _report('err_call_mic');
       }
     } finally {
@@ -528,7 +534,15 @@ class GroupCalls extends ChangeNotifier {
       r.drop(from);
       // A fellow invitee declining is not a cancellation by the host.
       if ((!r.joined && from == r.members.first) || r.peers.isEmpty) {
-        leave();
+        _leave(
+          reason: r.started != null
+              ? 'ended'
+              : !r.joined
+              ? 'missed'
+              : r.host
+              ? 'declined'
+              : 'cancelled',
+        );
       } else {
         _changed(r);
       }
@@ -793,7 +807,9 @@ class GroupCalls extends ChangeNotifier {
     }
   }
 
-  void leave() {
+  void leave() => _leave();
+
+  void _leave({String? reason, bool record = true}) {
     final r = _room;
     if (r == null) return;
     if (!r.host) _notice(0);
@@ -816,10 +832,36 @@ class GroupCalls extends ChangeNotifier {
     r.sent.clear();
     r.received.clear();
     r.frames.clear();
+    final chat = _core.chatOf(r.group);
+    if (record &&
+        !_core._delivery.closed &&
+        chat?.type == 'group' &&
+        !chat!.vaultHidden &&
+        !chat.excluded &&
+        (!r.host || r.joined)) {
+      final start = r.started;
+      final outcome =
+          reason ??
+          (start != null
+              ? 'ended'
+              : r.host
+              ? 'cancelled'
+              : !r.joined
+              ? 'declined'
+              : 'cancelled');
+      _core._logCall(
+        r.group,
+        outcome,
+        start == null ? 0 : max(0, r.clock.elapsedMilliseconds - start),
+        r.host ? 'out' : 'in',
+        r.video,
+        group: true,
+      );
+    }
     notifyListeners();
   }
 
   void close() {
-    leave();
+    _leave(record: false);
   }
 }
