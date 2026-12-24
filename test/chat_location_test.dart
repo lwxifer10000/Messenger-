@@ -200,7 +200,13 @@ void main() {
       scene: sc,
     );
     expect(find.text(t('openMap')), findsOneWidget);
-    expect(find.text('openstreetmap.org'), findsOneWidget);
+    expect(find.text('openstreetmap.org'), findsNothing);
+    expect(find.text(t('openMapApp')), findsOneWidget);
+    expect(find.text('44.42680,26.10250'), findsOneWidget);
+    expect(
+      ChatPoint.checked(44.4268, 26.1025)!.appLink.toString(),
+      'geo:44.42680,26.10250?q=44.42680,26.10250',
+    );
     await tester.pumpAndSettle();
     expect(
       tester
@@ -210,6 +216,12 @@ void main() {
           .toString(),
       'https://www.openstreetmap.org/?mlat=44.42680&mlon=26.10250',
     );
+    final map = find.byKey(const ValueKey('location-preview'));
+    final before = tester.getSize(map);
+    await tester.ensureVisible(map);
+    await tester.tap(map);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(map).height, greaterThan(before.height));
     final square = tester.getSize(
       find.byKey(const ValueKey('location-preview')),
     );

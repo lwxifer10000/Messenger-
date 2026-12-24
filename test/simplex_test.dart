@@ -1446,6 +1446,61 @@ void main() {
   );
 
   test(
+    'SMP location and verified XFTP use independent visible receipts',
+    () async {
+      final (a, b) = await cellular(Mailbox(), Mailbox());
+      for (final u in [a, b]) {
+        await u.core.saveSettings({'readReceipts': true});
+      }
+      final pin = await a.core.sendText(b.id, 'geo:45.12345,26.12345');
+      await waitFor(() => pin.status == 'delivered');
+      final key = 'a' * 32;
+      final att = {
+        'kind': 'file',
+        'name': 'sample.pdf',
+        'size': 128,
+        'mime': 'application/octet-stream',
+      };
+      final doc = a.core.addMsg({
+        'id': key,
+        'chatId': b.id,
+        'from': 'me',
+        'ts': clock.now(),
+        'deliveryRoute': 'xftp',
+        'status': 'xftpSent',
+        'total': 1,
+        'delivered': 0,
+        'undelivered': [b.id],
+        'askRead': true,
+        'att': att,
+      });
+      await b.core.receive({
+        'id': '${a.id}.$key',
+        'chatId': a.id,
+        'from': a.id,
+        'deliveryRoute': 'xftp',
+        'askRead': true,
+        'att': att,
+      }, 'sample.pdf');
+      final file = b.state
+          .msgs(a.id)!
+          .firstWhere((m) => m.id == '${a.id}.$key');
+      b.core.markRead(a.id, visibleIds: {'${a.id}.${pin.id}', file.id});
+      await waitFor(() => pin['readByPeer'] == true, 5000);
+      expect(doc['readByPeer'], isNull);
+      expect(b.core.chatOf(a.id)!['unseenIds'], contains(key));
+      file['xfSaved'] = true;
+      file['xfReceiptPending'] = true;
+      b.core.markRead(a.id, visibleIds: {file.id});
+      expect(b.core.chatOf(a.id)!['unseenIds'], contains(key));
+      file.remove('xfReceiptPending');
+      b.core.markRead(a.id, visibleIds: {file.id});
+      await waitFor(() => doc['readByPeer'] == true, 5000);
+      expect(doc.status, 'delivered');
+    },
+  );
+
+  test(
     'read receipts use SMP, persist and never duplicate chat text',
     () async {
       final x = Mailbox(), y = Mailbox();

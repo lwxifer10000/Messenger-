@@ -329,6 +329,7 @@ class ChatViewState extends State<ChatView> {
   final _reactions = <String, Map<String, Msg>>{};
   void _editActions(VoidCallback change) => setState(change);
   final _expandedAlbums = <String>{};
+  final _albumLastTiles = <String, GlobalKey>{};
   final _albumHosts = <String, String>{};
   List<StagedMedia> staged = [];
   Msg? viewer;
@@ -901,13 +902,13 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
-  bool get _canRead =>
+  bool get _canRead => _readContext && viewer == null;
+  bool get _readContext =>
       Notifications.foreground() &&
       widget.lock?.locked != true &&
       !st.lockedCall &&
       st.call == null &&
       !ui.hasSheet &&
-      viewer == null &&
       tool == null;
 
   bool _readScheduled = false;
@@ -939,8 +940,13 @@ class ChatViewState extends State<ChatView> {
       final atEnd = page?.later != true && scroll.position.extentAfter < 2;
       final visible = <String>{};
       if (chat?['unseenIds'] != null) {
-        for (final entry in _viewportRows()) {
+        for (final entry in _viewportRows(_albumLastTiles)) {
           visible.add(entry.id);
+        }
+        for (final entry in _viewportRows()) {
+          // The host key covers the entire album. It is not evidence that
+          // the last item (possibly behind the +N overlay) was visible.
+          if (_albumHosts[entry.id] != entry.id) visible.add(entry.id);
         }
       }
       if (atEnd || visible.isNotEmpty) {
@@ -1059,11 +1065,13 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
-  Iterable<({String id, GlobalKey key, double top})> _viewportRows() sync* {
+  Iterable<({String id, GlobalKey key, double top})> _viewportRows([
+    Map<String, GlobalKey>? tiles,
+  ]) sync* {
     final body = _historyBody.currentContext?.findRenderObject();
     if (body is! RenderBox || !body.attached || !body.hasSize) return;
     final height = scroll.position.viewportDimension;
-    for (final entry in keys.entries) {
+    for (final entry in (tiles ?? keys).entries) {
       final box = entry.value.currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       final top =
@@ -1964,6 +1972,24 @@ class ChatViewState extends State<ChatView> {
     if (!swiped) setState(() => shown = shown == m.id ? null : m.id);
   }
 
+  void _viewedMedia(Msg item) {
+    if (!widget.live || item.from != id || item['askRead'] != true) return;
+    final active = viewer;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_readContext ||
+          !_historyReady ||
+          active == null ||
+          viewer != active ||
+          item.unsent ||
+          item.attachmentMissing ||
+          ModalRoute.isCurrentOf(context) == false) {
+        return;
+      }
+      api.markRead(id, visibleIds: {item.id}, clearUnread: false);
+    });
+  }
+
   void openMedia(Msg m, {List<Msg>? album}) {
     if (swiped || m.unsent || viewer != null) return;
     focus.unfocus();
@@ -1972,6 +1998,7 @@ class ChatViewState extends State<ChatView> {
       viewer = m;
       _viewingAlbum = album;
     });
+    _viewedMedia(m);
   }
 
   void jump(Object? mid) {
@@ -2332,6 +2359,7 @@ class ChatViewState extends State<ChatView> {
         DirectFileBar(
           api.core.documents,
           id,
+          canReportRead: () => mounted && _historyReady && _canRead,
           canAutoReceive: () =>
               mounted &&
               _historyReady &&
@@ -2459,6 +2487,7 @@ class ChatViewState extends State<ChatView> {
             ChatMediaViewer(
               message: m,
               album: _viewingAlbum,
+              onViewed: _viewedMedia,
               close: () => setState(_closeViewer),
             ),
           if (tool?.startsWith('radar:') == true)
@@ -3015,6 +3044,7 @@ class ChatViewState extends State<ChatView> {
         final shown = list.skip(start).map((m) => m.id).toSet();
         keys.removeWhere((id, _) => !shown.contains(id));
         _albumHosts.clear();
+        _albumLastTiles.removeWhere((key, _) => !shown.contains(key));
         _expandedAlbums.retainAll(shown);
         if (_pageError) {
           items.add(
@@ -3499,8 +3529,9 @@ class ChatViewState extends State<ChatView> {
           items: album,
           expanded: _expandedAlbums.contains(m.id),
           expand: () => setState(() => _expandedAlbums.add(m.id)),
-          tileKey: (item) =>
-              item.id == m.id ? null : keys.putIfAbsent(item.id, GlobalKey.new),
+          tileKey: (item) => item.id == m.id
+              ? _albumLastTiles.putIfAbsent(item.id, GlobalKey.new)
+              : keys.putIfAbsent(item.id, GlobalKey.new),
           actions: _longPressMessage,
           open: (item) => openMedia(item, album: album),
         ),

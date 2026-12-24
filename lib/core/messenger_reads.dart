@@ -51,6 +51,8 @@ extension _Reads on _Base {
         if ((visibleIds == null || visibleIds.contains(m.id)) &&
             m.from == chat.id &&
             m.status == 'received' &&
+            (m['deliveryRoute'] != 'xftp' ||
+                (m['xfSaved'] == true && m['xfReceiptPending'] != true)) &&
             !m.unsent &&
             m['askRead'] == true)
           m.id,
@@ -61,12 +63,16 @@ extension _Reads on _Base {
     if (seen.isEmpty) return false;
     final left = ids.where((id) => !seen.contains(id)).toList();
     chat.put('unseenIds', left.isEmpty ? null : left);
+    _queueReads(chat, seen);
+    return true;
+  }
+
+  void _queueReads(Chat chat, Set<String> seen) {
     final pending = {..._ids(chat, 'pendingReads'), ...seen};
     chat['pendingReads'] = pending
         .skip(max(0, pending.length - _window))
         .toList();
     _wakeReads(chat.id);
-    return true;
   }
 
   void _wakeReads(String peer) {
@@ -158,6 +164,7 @@ extension _Reads on _Base {
         _readsAllowed(peer);
     for (final id in ids.toSet().cast<String>()) {
       if (!current()) return;
+      documents.acceptRead(peer, id);
       Msg? live() =>
           state.msgs(peer)?.where((m) => m.id == id).firstOrNull ??
           state.outbox[id];

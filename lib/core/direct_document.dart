@@ -59,6 +59,9 @@ class TransferOffer {
   final String? album;
   final Object? fileBatch;
   bool inHistory = false;
+  bool askRead = false;
+  bool readByPeer = false;
+  bool _reported = false;
   bool _saving = false;
   bool recovering = false;
   final _clock = Stopwatch();
@@ -107,12 +110,47 @@ class DirectDocuments extends ChangeNotifier {
     this.signal,
     this.alert, {
     this.storePhoto,
+    this.readsAllowed,
+    this.onVisible,
     this.alertPhoto,
     this.options,
     this.post,
     this.createLink,
     this.channel = documentChannel,
   });
+  final bool Function(String peer)? readsAllowed;
+  final void Function(String peer, String id)? onVisible;
+
+  void visible(TransferOffer f) {
+    if (!identical(current, f) ||
+        !f.incoming ||
+        f.inHistory ||
+        f.outcome != 'documentSaved' ||
+        !f.askRead ||
+        f._reported ||
+        readsAllowed?.call(f.peer) != true) {
+      return;
+    }
+    f._reported = true;
+    onVisible?.call(f.peer, f.id);
+  }
+
+  void acceptRead(String peer, String id) {
+    final f = current;
+    if (f == null ||
+        f.incoming ||
+        !f.started ||
+        !f.askRead ||
+        f.peer != peer ||
+        f.id != id ||
+        f.readByPeer ||
+        readsAllowed?.call(peer) != true) {
+      return;
+    }
+    f.readByPeer = true;
+    notifyListeners();
+  }
+
   final MethodChannel channel;
   final Future<bool> Function(
     TransferOffer offer,
@@ -237,6 +275,7 @@ class DirectDocuments extends ChangeNotifier {
           'key': b64(f._key),
           'repair': 1,
           'photo': f.photo,
+          if (f.askRead && readsAllowed?.call(f.peer) == true) 'askRead': true,
           'album': ?f.album,
           if (f.albumVideo) 'albumVideo': true,
         });
@@ -424,6 +463,7 @@ class DirectDocuments extends ChangeNotifier {
                   ).hasMatch(documentName(data['name'])))),
       repair: data['repair'] == 1,
     );
+    offer.askRead = data['askRead'] == true && readsAllowed?.call(peer) == true;
     current = offer;
     _timer = Timer(const Duration(minutes: 3), () {
       if (identical(current, offer) && !offer.started) cancel();
@@ -476,6 +516,7 @@ class DirectDocuments extends ChangeNotifier {
       return;
     }
     _timer?.cancel();
+    if (!offer.incoming) offer.askRead = readsAllowed?.call(offer.peer) == true;
     offer.started = true;
     offer._clock.start();
     notifyListeners();
@@ -534,6 +575,8 @@ class DirectDocuments extends ChangeNotifier {
       if (!offer.incoming && !offer.internet) {
         await signal(offer.peer, node!, {
           't': 'fileOffer',
+          if (offer.askRead && readsAllowed?.call(offer.peer) == true)
+            'askRead': true,
           'id': offer.id,
           'size': offer.size,
           'name': offer.name,

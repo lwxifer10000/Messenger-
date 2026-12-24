@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../core/app_state.dart';
+import '../translations.dart' show t;
 
 const bubbleChannel = MethodChannel('messenger/bubbles');
 
@@ -50,7 +51,15 @@ class ChatBubbles {
     }
     final chat = _chat(id);
     if (chat == null || chat['alerts'] == 'mentions') return null;
-    final preview = chat.lastText;
+    final preview = chat.lastText.trim().isNotEmpty
+        ? chat.lastText
+        : switch (chat.lastKind) {
+            'image' => t('photoMessage'),
+            'video' => t('videoMessage'),
+            'voice' => t('voiceMessage'),
+            'file' => t('documentLabel'),
+            _ => t('newMessage'),
+          };
     final photo = chat.type == 'group'
         ? chat.groupPhoto
         : state.contact(id)?.avatar;
@@ -114,6 +123,14 @@ class ChatBubbles {
       if (call.method == 'close') {
         _stop();
         return null;
+      }
+      if (call.method == 'candidates') {
+        // Rematch an opaque Android tag in-process only. Never hand a chat
+        // identifier to a launcher or trust a peer supplied by an Intent.
+        return [
+          for (final chat in state.chats)
+            if (snapshot(chat.id) != null) chat.id,
+        ];
       }
       final args = call.arguments;
       if (args is! Map || args['id'] is! String) return null;

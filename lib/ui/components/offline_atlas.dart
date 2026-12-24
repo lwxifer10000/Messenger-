@@ -203,8 +203,10 @@ class AtlasPainter extends CustomPainter {
     this.selected,
     this.gps,
     this.trails,
-    this.c,
-  );
+    this.c, {
+    this.chatPin = false,
+  });
+  final bool chatPin;
   final OfflineAtlas atlas;
   final AtlasCamera camera;
   final List<MapPin> pins;
@@ -325,6 +327,10 @@ class AtlasPainter extends CustomPainter {
       }
     }
     final busy = <Rect>[
+      if (chatPin) ...[
+        Rect.fromLTWH(mid.dx - 20, mid.dy - 47, 40, 52),
+        Rect.fromLTWH(size.width - 153, size.height - 32, 153, 32),
+      ],
       Rect.fromLTWH(0, size.height - 32, 116, 32),
       Rect.fromLTWH(size.width - 49, 0, 49, 146),
     ];
@@ -459,6 +465,7 @@ class AtlasPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(AtlasPainter old) =>
+      old.chatPin != chatPin ||
       old.camera != camera ||
       old.pins != pins ||
       old.selected != selected ||

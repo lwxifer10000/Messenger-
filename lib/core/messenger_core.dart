@@ -641,6 +641,13 @@ abstract class _Base {
         _filePeer(peer) && rtc.available(peer) ? rtc.options(peer) : null,
     alertPhoto: (id) => _alertOffer(id, 'notifPhoto'),
     storePhoto: _storeChatPhoto,
+    readsAllowed: _readsAllowed,
+    onVisible: (peer, id) {
+      final chat = chatOf(peer);
+      if (chat == null || !_readsAllowed(peer) || !_msgWireId(id)) return;
+      _queueReads(chat, {id});
+      fire(persistChat(chat));
+    },
     post: (peer, body) => mobile._post(peer, body),
     createLink: (token) => rtcFactory?.call() ?? AndroidRtcLink.file(token),
   );
@@ -678,6 +685,7 @@ abstract class _Base {
     final kind = offer.albumVideo ? 'video' : 'image';
     final photo = addMsg({
       'album': ?offer.album,
+      if (offer.askRead && _readsAllowed(peer)) 'askRead': true,
       'id': mid,
       'chatId': peer,
       'ts': now(),
@@ -706,7 +714,17 @@ abstract class _Base {
       await storage.del('blobs', aid);
       rethrow;
     }
-    if (valid()) touchChat(peer, '', photo.ts, offer.incoming ? 1 : 0, kind);
+    if (valid()) {
+      if (offer.incoming) {
+        _awaitVisibility(photo);
+      } else if (offer.readByPeer &&
+          photo['askRead'] == true &&
+          _readsAllowed(peer)) {
+        // A read can precede Android's local preview callback.
+        await _commitReceipt(photo, peer, read: true);
+      }
+      touchChat(peer, '', photo.ts, offer.incoming ? 1 : 0, kind);
+    }
     return true;
   }
 
@@ -2826,6 +2844,7 @@ abstract class _Base {
     }
     if (patch['readReceipts'] == false) {
       _delivery.readRevision++;
+      documents.current?.askRead = false;
       for (final timer in _delivery.readTimers.values) {
         timer.cancel();
       }

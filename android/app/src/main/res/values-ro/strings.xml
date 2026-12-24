@@ -19,6 +19,7 @@
     <string name="updated_text">Messenger a fost actualizat. Atinge pentru a deschide.</string>
     <string name="voice_active">Apel în desfășurare</string>
     <string name="voice_hangup">Încheie apelul</string>
+    <string name="bubble_unavailable">Deschide Messenger pentru a verifica sesiunea sau setările de notificări private.</string>
     <string name="bubble_reply">Răspunde</string>
     <string name="bubble_send">Trimite</string>
     <string name="bubble_open">Deschide în Messenger</string>

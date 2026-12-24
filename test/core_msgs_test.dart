@@ -345,6 +345,51 @@ void main() {
   });
 
   group('attachments, groups', () {
+    test(
+      'media, files and location have distinct authenticated read receipts',
+      () async {
+        final a = await user('Alice'), b = await user('Bob');
+        addTearDown(a.core.close);
+        addTearDown(b.core.close);
+        connect(a.mesh, b.mesh);
+        await a.core.addContactFromLink(b.link);
+        await unlock(a, b);
+        for (final u in [a, b]) {
+          await u.core.saveSettings({'readReceipts': true});
+        }
+        for (final kind in ['image', 'video', 'file', 'location']) {
+          final m = kind == 'location'
+              ? await a.core.sendText(b.id, 'geo:45.12345,26.12345')
+              : await a.core.sendAttachment(
+                  b.id,
+                  file(
+                    random(512),
+                    kind == 'video'
+                        ? 'video/mp4'
+                        : kind == 'image'
+                        ? 'image/png'
+                        : 'application/octet-stream',
+                  ),
+                  kind,
+                );
+          await waitFor(() => m.status == 'delivered', 5000);
+          expect(m['askRead'], true, reason: kind);
+          expect(m['readByPeer'], isNull);
+          final id = '${a.id}.${m.id}';
+          expect(
+            b.state.msgs(a.id)!.firstWhere((r) => r.id == id)['askRead'],
+            true,
+            reason: kind,
+          );
+          b.core.markRead(a.id, visibleIds: {id}, clearUnread: false);
+          await waitFor(() => m['readByPeer'] == true, 3500);
+          expect(
+            (await a.core.db.get('messages', m.id) as Map)['readByPeer'],
+            true,
+          );
+        }
+      },
+    );
     test('sends a 100 KB file through chunks', () async {
       final a = await user('Alice'), b = await user('Bob');
       await a.core.addContactFromLink(b.link);

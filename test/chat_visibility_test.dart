@@ -13,6 +13,7 @@ import 'package:ripplo/services/app_lock.dart';
 import 'package:ripplo/services/local_notifications.dart';
 import 'package:ripplo/ui/views/conversation_view.dart';
 
+import 'support/fixtures.dart' show fixturePng;
 import 'services/fake_mesh.dart';
 import 'services/sec_mesh.dart';
 import 'support/pump_screen.dart';
@@ -67,6 +68,53 @@ void main() {
     api.state.chats = [];
     api.state.settings.appLock = false;
     addTearDown(() => api.core.dbOrNull = null);
+  });
+
+  testWidgets('album swipe reports visible pages only, not hidden tiles', (
+    tester,
+  ) async {
+    const id = 'anaAlbum';
+    final chat = api.core.ensureChat(id, 'direct', 'Ana')..unread = 7;
+    api.state.contacts[id] = {'id': id, 'ik': 'test'};
+    api.state.settings['readReceipts'] = true;
+    addTearDown(() {
+      api.state.contacts.remove(id);
+      api.state.settings['readReceipts'] = false;
+    });
+    chat['unseenIds'] = [for (var i = 0; i < 7; i++) 'p$i'];
+    final image = fixturePng(32, 32);
+    for (var i = 0; i < 7; i++) {
+      await api.core.db.putBin('blobs', 'pic$i', image);
+      await api.core.db.putMsg({
+        'chatId': id,
+        'from': id,
+        'status': 'received',
+        'askRead': true,
+        'id': '$id.p$i',
+        'ts': 1700000000000 + i,
+        'album': '${'f' * 32}:$i',
+        'att': {
+          'kind': 'image',
+          'mime': 'image/png',
+          'attId': 'pic$i',
+          'size': image.length,
+        },
+      });
+    }
+    await pumpScreen(tester, const ChatView(id: id), theme: Brightness.dark);
+    await tester.pumpAndSettle();
+    expect(find.text('+2'), findsOneWidget);
+    expect(chat['unseenIds'], containsAll(['p5', 'p6']));
+    final screen = tester.state<ChatViewState>(find.byType(ChatView));
+    final rows = api.state.msgs(id)!;
+    screen.openMedia(rows[4], album: rows);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(-350, 0));
+    await tester.pumpAndSettle();
+    expect(chat['pendingReads'], contains('p5'));
+    expect(chat['unseenIds'], contains('p6'));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('only messages in the viewport produce read receipts', (

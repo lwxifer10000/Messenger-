@@ -14,6 +14,7 @@ import androidx.core.graphics.drawable.IconCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import io.github.nahida4479.ripplo.R
+import io.github.nahida4479.ripplo.mesh.Shared
 import java.lang.ref.WeakReference
 
 /** The system sees only the keyed notification tag. Chat IDs stay in this process. */
@@ -21,6 +22,7 @@ internal object ChatBubbles {
     private const val PREFIX = "messenger.chat."
     private val main = Handler(Looper.getMainLooper())
     private val peers = LinkedHashMap<String, String>()
+    private val portraits = mutableMapOf<String, String>()
     private var channel: MethodChannel? = null
     var visible = WeakReference<BubbleActivity>(null)
 
@@ -76,6 +78,7 @@ internal object ChatBubbles {
     @Synchronized fun forget(ctx: Context, tag: String) {
         if (!tag.startsWith(PREFIX)) return
         peers.remove(tag)
+        portraits.remove(tag)
         main.post { visible.get()?.takeIf { it.intent.identifier == tag }?.finish() }
         try {
             val manager = ctx.getSystemService(ShortcutManager::class.java) ?: return
@@ -88,6 +91,7 @@ internal object ChatBubbles {
 
     @Synchronized fun clear(ctx: Context) {
         peers.clear()
+        portraits.clear()
         conceal()
         // Keep unread alerts in the notification shade when the user opts out.
         try {
@@ -112,8 +116,26 @@ internal object ChatBubbles {
         } catch (_: RuntimeException) { Diag.w("Bubble shortcut cleanup unavailable") }
     }
 
-    // Only the active notification and authorized bubble get a photo.
-    // Persistent launcher shortcuts keep a generic icon.
+    // Android can render the shortcut instead of the bubble metadata.
+    // Revoke cached portraits as soon as the preview policy is restricted.
+    @Synchronized fun hidePreviews(ctx: Context) {
+        conceal()
+        try {
+            val manager = ctx.getSystemService(ShortcutManager::class.java) ?: return
+            val ids = manager.getShortcuts(ShortcutManager.FLAG_MATCH_DYNAMIC or ShortcutManager.FLAG_MATCH_CACHED)
+                .map { it.id }.filter { it.startsWith(PREFIX) }
+            if (ids.isNotEmpty()) {
+                manager.removeDynamicShortcuts(ids)
+                manager.removeLongLivedShortcuts(ids)
+            }
+        } catch (_: RuntimeException) {
+            Diag.w("Bubble portrait cleanup unavailable")
+        } finally {
+            peers.clear()
+            portraits.clear()
+        }
+    }
+
     fun portrait(encoded: String?): android.graphics.Bitmap? {
         if (encoded.isNullOrEmpty() || encoded.length > 24576) return null
         return try {
@@ -134,16 +156,19 @@ internal object ChatBubbles {
             val bitmap = portrait(avatar)
             val icon = bitmap?.let { IconCompat.createWithAdaptiveBitmap(it) }
                 ?: IconCompat.createWithResource(ctx, R.drawable.ic_notification_large)
-            if (peers[tag] != chat) {
+            val encoded = avatar?.takeIf { bitmap != null }
+            if (peers[tag] != chat || portraits[tag] != encoded) {
+                val shortcutIcon = bitmap?.let { Icon.createWithAdaptiveBitmap(it) }
+                    ?: Icon.createWithResource(ctx, R.drawable.ic_notification_large)
                 val shortcut = ShortcutInfo.Builder(ctx, tag)
                     .setShortLabel(label).setLongLived(true)
-                    .setPerson(android.app.Person.Builder().setName(label).setKey(tag).build())
-                    .setIcon(Icon.createWithResource(ctx, R.drawable.ic_notification_large))
+                    .setPerson(android.app.Person.Builder().setName(label).setKey(tag).setIcon(shortcutIcon).build())
+                    .setIcon(shortcutIcon)
                     .setIntent((ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return false).setIdentifier(tag))
                     .build()
                 shortcuts.pushDynamicShortcut(shortcut)
-                if (peers.size >= 24) peers.remove(peers.keys.first())
-                peers[tag] = chat
+                remember(tag, chat)
+                if (encoded == null) portraits.remove(tag) else portraits[tag] = encoded
             }
             // Android requires a mutable bubble PI. Its component and identity are
             // explicit. BubbleActivity ignores extras supplied by the caller.
@@ -171,10 +196,53 @@ internal object ChatBubbles {
         main.post { visible.get()?.takeIf { it.intent.identifier == tag }?.refresh() }
     }
 
+    @Synchronized private fun remember(tag: String, chat: String) {
+        if (peers.size >= 24 && tag !in peers) {
+            val expired = peers.keys.first()
+            peers.remove(expired)
+            portraits.remove(expired)
+        }
+        peers[tag] = chat
+    }
+
+    // Only a read may recover a lost in-memory mapping. Replies still require
+    // the live Dart watch and a fresh permission check on the same chat.
+    private fun restore(tag: String, link: MethodChannel, done: (Any?) -> Unit) {
+        val owner = visible.get() ?: return done(null)
+        val ctx = owner.applicationContext
+        link.invokeMethod("candidates", null, object : MethodChannel.Result {
+            override fun success(result: Any?) {
+                val ids = result as? List<*> ?: return done(null)
+                if (ids.isEmpty()) return done(null)
+                Thread({
+                    val peer = try {
+                        val db = Shared.db(ctx)
+                        ids.filterIsInstance<String>().firstOrNull { db.alertTag(it) == tag }
+                    } catch (_: Exception) {
+                        Diag.w("Bubble conversation lookup unavailable")
+                        null
+                    }
+                    main.post {
+                        if (peer == null || visible.get() !== owner || channel !== link ||
+                            owner.intent.identifier != tag || !enabled(ctx)) {
+                            done(null)
+                        } else {
+                            remember(tag, peer)
+                            owner.refresh()
+                        }
+                    }
+                }, "messenger-bubble-lookup").start()
+            }
+            override fun error(code: String, message: String?, details: Any?) = done(null)
+            override fun notImplemented() = done(null)
+        })
+    }
+
     fun request(tag: String, text: String?, done: (Any?) -> Unit) {
         val peer = synchronized(this) { peers[tag] }
         val link = channel
-        if (peer == null || link == null) return done(null)
+        if (link == null) return done(null)
+        if (peer == null) return if (text == null) restore(tag, link, done) else done(null)
         link.invokeMethod(if (text == null) "read" else "reply", mapOf("id" to peer, "text" to text),
             object : MethodChannel.Result {
                 override fun success(result: Any?) = done(if (channel === link) result else null)

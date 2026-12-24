@@ -52,8 +52,10 @@ class ChatPoint {
     'mlat': lat.toStringAsFixed(5),
     'mlon': lon.toStringAsFixed(5),
   });
-  Future<void> open() async {
-    final uri = mapLink;
+  Uri get appLink => Uri.parse('geo:$coordinates?q=$coordinates');
+  Future<void> openApp() => _launch(appLink);
+  Future<void> open() => _launch(mapLink);
+  Future<void> _launch(Uri uri) async {
     try {
       if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
     } catch (_) {}

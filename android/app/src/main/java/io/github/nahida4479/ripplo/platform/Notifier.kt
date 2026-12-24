@@ -160,8 +160,8 @@ internal object Notifier {
 
     @Synchronized
     fun maskPreviews(ctx: Context, mask: Boolean) {
+        if (mask && !maskMessages) ChatBubbles.hidePreviews(ctx) else if (mask) ChatBubbles.conceal()
         maskMessages = mask
-        if (mask) ChatBubbles.conceal()
         if (!mask) return
         // A preview posted before enabling the lock may still be visible.
         // Leave generic alerts, active calls and foreground services alone.

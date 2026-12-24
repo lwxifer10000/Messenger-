@@ -7,6 +7,7 @@ import '../../core/app_instances.dart' as api;
 import '../../translations.dart';
 import '../../services/file_guard.dart';
 import 'privacy_prompt.dart';
+import 'message_receipt.dart';
 import '../../util/document_name.dart';
 import '../../data/attachment_file_cache.dart' show deleteMedia;
 import '../shared_widgets.dart';
@@ -347,8 +348,9 @@ class DirectFileBar extends StatelessWidget {
     this.id, {
     super.key,
     this.canAutoReceive,
+    this.canReportRead,
   });
-  final bool Function()? canAutoReceive;
+  final bool Function()? canAutoReceive, canReportRead;
   final DirectDocuments documents;
   final String id;
   @override
@@ -359,6 +361,15 @@ class DirectFileBar extends StatelessWidget {
       if (f == null || f.peer != id) return const SizedBox.shrink();
       final c = context.rc;
       if (f.inHistory && f.outcome != null) return const SizedBox.shrink();
+      if (f.incoming && f.askRead && f.outcome == 'documentSaved') {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted &&
+              ModalRoute.isCurrentOf(context) != false &&
+              canReportRead?.call() == true) {
+            documents.visible(f);
+          }
+        });
+      }
       final ready = !f.started && f.outcome == null;
       final showPhoto = ready && f.photo && f.incoming;
       // Do not open an unsolicited peer-to-peer link for a background chat.
@@ -506,6 +517,15 @@ class DirectFileBar extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (!f.incoming && f.outcome == 'status_delivered')
+                  MessageReceipt(
+                    state: f.readByPeer
+                        ? ReceiptState.read
+                        : ReceiptState.delivered,
+                    sending: false,
+                    color: c.text2,
+                    label: f.readByPeer ? t('readByPeer') : status,
+                  ),
                 if (showPhoto) ...[
                   if (f.size > inlineFileMax)
                     RIconBtn(

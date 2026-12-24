@@ -907,6 +907,7 @@ void main() {
             final bridge = TestDefaultBinaryMessengerBinding
                 .instance
                 .defaultBinaryMessenger;
+            await a.core.saveSettings({'readReceipts': true});
             final commands = <MethodCall>[];
             final done = Completer<bool>();
             bridge.setMockMethodCallHandler(documentChannel, (command) async {
@@ -939,6 +940,7 @@ void main() {
                 if (video) 'albumVideo': true,
                 'key': convert.base64.encode(Uint8List(32)),
                 'photo': !video,
+                'askRead': true,
                 'ts': DateTime.now().millisecondsSinceEpoch,
               });
             } else {
@@ -990,6 +992,12 @@ void main() {
                 .msgs(b.id)!
                 .singleWhere((m) => m.att?.kind == (video ? 'video' : 'image'));
             expect(row['album'], tag);
+            expect(row['askRead'], true);
+            if (incoming) {
+              expect(a.core.chatOf(b.id)!['unseenIds'], contains(f.id));
+              a.core.markRead(b.id, visibleIds: {row.id});
+              expect(a.core.chatOf(b.id)!['pendingReads'], contains(f.id));
+            }
             expect(row.status, incoming ? 'received' : 'delivered');
             expect(row.att!.bytes, bytes);
             final saved = await a.core.db.get('messages', row.id) as Map;
@@ -1022,6 +1030,9 @@ void main() {
         );
       }
 
+      for (final u in [a, b]) {
+        await u.core.saveSettings({'readReceipts': true});
+      }
       final sender = a.core.documents, receiver = b.core.documents;
       expect(sender.preferInternet(b.id), isTrue);
       expect(sender.stage(b.id, 'document.pdf', 2000000001, 'token'), isFalse);
@@ -1054,6 +1065,10 @@ void main() {
       await Future.wait([send, save]);
       expect(sender.current!.outcome, 'status_delivered');
       expect(receiver.current!.outcome, 'documentSaved');
+      expect(sender.current!.readByPeer, false);
+      expect(receiver.current!.askRead, true);
+      receiver.visible(receiver.current!);
+      await waitFor(() => sender.current!.readByPeer, 5000);
     });
 
     test('encrypted audio and video in both directions on SimpleX', () async {

@@ -34,6 +34,7 @@ class BubbleActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.rgb(27, 28, 32)))
         tag = intent.identifier.orEmpty()
         if (!isLaunchedFromBubble || !tag.startsWith("messenger.chat.") || !ChatBubbles.enabled(this)) {
             finish()
@@ -96,7 +97,7 @@ class BubbleActivity : Activity() {
             addView(input, LinearLayout.LayoutParams(0, -2, 1f))
             addView(reply)
         }
-        root.addView(compose)
+        root.addView(compose, LinearLayout.LayoutParams(-1, -2))
         root.addView(button(R.string.bubble_open).apply {
             background = panel(Color.rgb(49, 52, 61))
             setOnClickListener {
@@ -118,7 +119,7 @@ class BubbleActivity : Activity() {
         photo.setImageDrawable(null)
         photo.visibility = View.GONE
         title.setText(R.string.app_name)
-        message.setText(R.string.new_message)
+        message.setText(R.string.bubble_unavailable)
         compose.visibility = View.GONE
         input.text.clear()
     }
@@ -129,6 +130,11 @@ class BubbleActivity : Activity() {
         active = true
         ChatBubbles.visible = WeakReference(this)
         refresh()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && active && !isFinishing && compose.visibility != View.VISIBLE) refresh()
     }
 
     override fun onPause() {
@@ -151,7 +157,7 @@ class BubbleActivity : Activity() {
             photo.setImageBitmap(portrait)
             photo.visibility = if (portrait == null) View.GONE else View.VISIBLE
             title.text = data["name"] as? String
-            message.text = data["preview"] as? String
+            message.text = (data["preview"] as? String)?.takeIf { it.isNotBlank() } ?: getString(R.string.new_message)
             compose.visibility = if (data["canReply"] == true) View.VISIBLE else View.GONE
         }
     }

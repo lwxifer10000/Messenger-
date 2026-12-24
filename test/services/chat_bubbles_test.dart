@@ -46,6 +46,7 @@ void main() {
       return response;
     }
 
+    expect(await invoke('candidates'), contains(id));
     expect(await invoke('reply'), isNot(true));
     expect(await invoke('read'), isA<Map>());
     expect(await invoke('reply', 'other'), isNot(true));
@@ -57,6 +58,7 @@ void main() {
     expect((await invoke('read') as Map)['avatar'], 'two');
     state.settings['privateAlerts'] = true;
     await tester.pump();
+    expect(await invoke('candidates'), isEmpty);
     expect(await invoke('read'), isNull);
     state.contact(id)!.avatar = null;
     state.settings['privateAlerts'] = false;
@@ -112,7 +114,16 @@ void main() {
         group ? 'groupImage' : 'contactImage',
       );
       expect(bubbles.snapshot(id)?.name, chat.name);
-      expect(bubbles.snapshot(id)?.preview, chat.lastText);
+      final prior = chat.lastText;
+      chat.lastText = 'text';
+      expect(bubbles.snapshot(id)?.preview, 'text');
+      chat.lastText = '';
+      for (final kind in ['image', 'file', 'voice', 'video']) {
+        chat['lastKind'] = kind;
+        expect(bubbles.snapshot(id)?.preview, isNotEmpty);
+      }
+      chat.remove('lastKind');
+      chat.lastText = prior;
       expect(bubbles.snapshot('invalid'), isNull);
       for (final flag in ['privateAlerts', 'appLock']) {
         s.settings[flag] = true;

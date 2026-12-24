@@ -33,10 +33,12 @@ class ChatMediaViewer extends StatelessWidget {
     super.key,
     required this.message,
     this.album,
+    this.onViewed,
     required this.close,
   });
 
   final Msg message;
+  final ValueChanged<Msg>? onViewed;
   final List<Msg>? album;
   final VoidCallback close;
 
@@ -53,6 +55,7 @@ class ChatMediaViewer extends StatelessWidget {
           },
           child: _AlbumPages(
             items: items,
+            onViewed: onViewed,
             initial: items.indexOf(message),
             close: close,
           ),
@@ -138,10 +141,12 @@ class ChatMediaViewer extends StatelessWidget {
 class _AlbumPages extends StatefulWidget {
   const _AlbumPages({
     required this.items,
+    this.onViewed,
     required this.initial,
     required this.close,
   });
   final List<Msg> items;
+  final ValueChanged<Msg>? onViewed;
   final int initial;
   final VoidCallback close;
   @override
@@ -169,7 +174,10 @@ class _AlbumPagesState extends State<_AlbumPages> {
           PageView.builder(
             controller: pages,
             itemCount: widget.items.length,
-            onPageChanged: (next) => setState(() => index = next),
+            onPageChanged: (next) {
+              setState(() => index = next);
+              widget.onViewed?.call(widget.items[next]);
+            },
             itemBuilder: (context, i) {
               final m = widget.items[i];
               final a = m.att;

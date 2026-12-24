@@ -62,7 +62,9 @@ class XftpTransfers {
       if (!current() || key == null || key.length != 32) {
         throw const SxException('xftpError');
       }
+      final askRead = _core._readsAllowed(peer);
       final packet = await _core.buildPacket(c, {
+        if (askRead) 'askRead': true,
         't': 'xftpV1',
         'id': id,
         'size': size,
@@ -82,6 +84,7 @@ class XftpTransfers {
         'ts': now(),
         'from': 'me',
         'status': 'xftpSending',
+        if (askRead) 'askRead': true,
         'total': 1,
         'delivered': 0,
         'undelivered': [peer],
@@ -155,6 +158,7 @@ class XftpTransfers {
         'id': '$peer.$id',
         'chatId': peer,
         'from': peer,
+        if (body['askRead'] == true) 'askRead': true,
         ..._fields(lane, file, name, size, key),
       },
       documentName(name),
@@ -222,6 +226,7 @@ class XftpTransfers {
           await _mobile._ack(m.chatId, _id(m), lane);
         },
       );
+      if (valid()) _core.state.touch();
       _failures.remove(m.id);
     } catch (_) {
       if (valid()) {

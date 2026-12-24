@@ -1014,6 +1014,7 @@ const Map<String, String> _en = {
   'gpsUnavailable': 'Location unavailable. You can paste coordinates instead.',
   'invalidPoint': 'Use latitude, longitude (for example 44.4268, 26.1025).',
   'openMap': 'Open map',
+  'openMapApp': 'Open app',
   'noMapApp':
       'No map app available. Copy the coordinates to use them elsewhere.',
   'copyPoint': 'Copy',
@@ -2510,6 +2511,7 @@ const Map<String, String> _ro = {
   'invalidPoint':
       'Folosește latitudine, longitudine (de exemplu 44.4268, 26.1025).',
   'openMap': 'Deschide harta',
+  'openMapApp': 'În aplicație',
   'noMapApp': 'Nu am găsit o aplicație de hărți. Poți copia coordonatele.',
   'copyPoint': 'Copiază',
   'chatDeleteLocal':
