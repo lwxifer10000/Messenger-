@@ -12,7 +12,7 @@ class Portrait extends CustomPainter {
   final double phase;
   // A bounded identifier in a JPEG comment. Older clients simply display
   // the still. Never decode animation data or load assets from a contact.
-  static const _tag = [0xff, 0xd8, 0xff, 0xfe, 0, 9, 77, 83, 71, 65, 86, 1];
+  static const _tag = [0xff, 0xd8, 0xff, 0xfe, 0, 9, 77, 83, 71, 65, 86, 2];
 
   static int? character(List<int> bytes) {
     if (bytes.length <= _tag.length + 2 ||
@@ -26,203 +26,347 @@ class Portrait extends CustomPainter {
       if (_tag[i] != bytes[i]) return null;
     }
     final id = bytes[_tag.length];
-    return id >= 0 && id < count ? id : null;
+    return id < count || (id >= groupStart && id < groupStart + groupCount)
+        ? id
+        : null;
   }
 
   final int id;
-  static const count = 48;
   static const palette = [
-    0xff4277c9,
-    0xff198e83,
-    0xffde7951,
-    0xff875db7,
-    0xffab4969,
-    0xff407590,
-    0xff7270c6,
-    0xff329a69,
+    0xff8f72ff,
+    0xffff6484,
+    0xff38cec3,
+    0xffff9a43,
+    0xff598aff,
+    0xffed65cc,
+    0xff89cf69,
+    0xff62c9ff,
   ];
+  static const count = 48, groupStart = 64, groupCount = 12;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(size.width / 100, size.height / 100);
+    canvas.clipPath(Path()..addOval(const Rect.fromLTWH(0, 0, 100, 100)));
     final family = id ~/ 8, n = id % 8;
-    const ink = Color(0xff242138), cream = Color(0xfffff1d8);
-    final base = Color(palette[n]);
-    final accent = Color(palette[(n + 3) % 8]);
+    const night = Color(0xff171430), snow = Color(0xfffff8ee);
+    final hue = Color(palette[n]);
+    final pale = Color.lerp(hue, snow, .52)!;
+    final dark = Color.lerp(hue, night, .72)!;
+    final coat = Color.lerp(hue, night, .48)!;
+    final skin = Color(
+      const [0xffffd6bd, 0xffbb7253, 0xfff0a671, 0xff894c41][n % 4],
+    );
     final hair = Color(
       const [
-        0xff3d2932,
-        0xff883838,
-        0xff201c2b,
-        0xffe39744,
-        0xff463147,
-        0xff703921,
-        0xffefe0cd,
-        0xff352e51,
+        0xff332443,
+        0xffffc66b,
+        0xff25354c,
+        0xffededfc,
+        0xff4741ab,
+        0xff9b2648,
+        0xff413361,
+        0xff316182,
       ][n],
     );
-    final skin = Color(
-      const [0xffffce9e, 0xffac6246, 0xffe09865, 0xff75422f][n % 4],
-    );
-    final face = family == 4
-        ? const Color(0xffc7e9ed)
-        : family == 3
-        ? Color(const [0xffed9243, 0xff9990a3, 0xffe5b181, 0xff878593][n % 4])
-        : skin;
-    void dot(double x, double y, double r, Color color) =>
-        canvas.drawCircle(Offset(x, y), r, Paint()..color = color);
-    void box(double x, double y, double w, double h, double r, Color color) =>
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, y, w, h),
-            Radius.circular(r),
-          ),
-          Paint()..color = color,
+    final angle = phase * math.pi * 2;
+    final wave = math.sin(angle),
+        bounce = math.sin(angle * 2),
+        wind = math.sin(angle + id);
+    final blink = 1 - .96 * (1 - (phase - .52).abs() * 24).clamp(0.0, 1.0);
+    void oval(double x, double y, double w, double h, Color c) =>
+        canvas.drawOval(
+          Rect.fromCenter(center: Offset(x, y), width: w, height: h),
+          Paint()..color = c,
         );
-    final lift = math.pow(math.sin(phase * math.pi), 2).toDouble();
-    final blink = (1 - (phase - .46).abs() * 12).clamp(0.0, 1.0);
-    canvas.drawCircle(
-      const Offset(50, 50),
-      50,
+    void fill(Path p, Color c) => canvas.drawPath(p, Paint()..color = c);
+    void line(Path p, Color c, double width) => canvas.drawPath(
+      p,
+      Paint()
+        ..color = c
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round,
+    );
+    void gem(double x, double y, double r, Color c) => fill(
+      Path()
+        ..moveTo(x, y - r)
+        ..lineTo(x + r * .36, y)
+        ..lineTo(x, y + r)
+        ..lineTo(x - r * .36, y)
+        ..close(),
+      c,
+    );
+    canvas.drawPaint(
       Paint()
         ..shader = ui.Gradient.linear(
-          const Offset(10, 4),
-          const Offset(85, 92),
-          [Color.lerp(base, cream, .32)!, base, Color.lerp(base, ink, .18)!],
-          const [0, .62, 1],
+          const Offset(12, 0),
+          const Offset(79, 98),
+          [dark, hue, pale],
+          const [0, .5, 1],
         ),
     );
-
-    canvas.clipPath(Path()..addOval(const Rect.fromLTWH(0, 0, 100, 100)));
-    for (final (x, y, r) in [
-      (12.0, 46.0, 3.8),
-      (87.0, 34.0, 5.6),
-      (81.0, 75.0, 3.0),
-    ]) {
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.scale(1 + lift * .35);
-      canvas.drawPath(
-        Path()
-          ..moveTo(0, -r)
-          ..quadraticBezierTo(1, -1, r, 0)
-          ..quadraticBezierTo(1, 1, 0, r)
-          ..quadraticBezierTo(-1, 1, -r, 0)
-          ..quadraticBezierTo(-1, -1, 0, -r),
-        Paint()..color = cream.withValues(alpha: .77),
+    oval(56 + wave * 5, 41, 71, 71, pale.withValues(alpha: .28));
+    for (var i = 0; i < 8; i++) {
+      gem(
+        (i * 37 + 9) % 100.0,
+        (i * 17 + 100 - phase * 100) % 100,
+        3 + math.sin(i + angle) * 1.5,
+        snow,
       );
-      canvas.restore();
     }
-    canvas.translate(50, 50 - 3 * lift);
-    canvas.rotate((n.isEven ? 1 : -1) * .12 * math.sin(phase * 2 * math.pi));
-    canvas.translate(-50, -50);
-    if (family == 1) box(14, 12, 72, 81, 33, hair);
-    dot(50, 112, 38, accent);
-    box(42, 68, 16, 19, 6, face);
-    for (final x in [22.0, 78.0]) {
-      dot(x, 53, 7, face);
-      if (family == 3) {
-        if (n.isEven) {
-          canvas.drawPath(
-            Path()
-              ..moveTo(x - 12, 36)
-              ..lineTo(x, 7)
-              ..lineTo(x + 13, 36)
-              ..close(),
-            Paint()..color = face,
-          );
-        } else {
-          dot(x, 26, 13, face);
-          dot(x, 26, 8, cream);
-        }
+    if (id >= groupStart) {
+      final kind = (id - groupStart) ~/ 4;
+      canvas.translate(50, 50);
+      canvas.rotate(wave * .1);
+      for (final direction in [-1, 1]) {
+        canvas.save();
+        canvas.rotate(direction * angle);
+        canvas.drawArc(
+          Rect.fromCircle(center: Offset.zero, radius: 36 + 5.0 * direction),
+          direction * 1.7,
+          3.8,
+          false,
+          Paint()
+            ..color = snow.withValues(alpha: .68)
+            ..strokeCap = StrokeCap.round
+            ..strokeWidth = 1.8
+            ..style = PaintingStyle.stroke,
+        );
+        gem(36 + 5.0 * direction, 0, 6, pale);
+        canvas.restore();
       }
-      if (family == 2) {
-        for (var j = 0; j < 4; j++) {
-          dot(x, 23 + j * 7.0, 13, accent);
+      canvas.scale(.96 + .065 * bounce);
+      oval(0, 0, 64, 64, dark);
+      if (kind == 0) {
+        for (final sign in [-1, 1]) {
+          final x = sign * 16.0;
+          oval(x, -4 + sign * wave * 3, 13, 13, hue);
+          oval(x, 10 + sign * wave * 3, 19, 14, hue);
         }
-      }
-    }
-    box(18, 19, 64, 63, family == 4 ? 16 : 30, Color.lerp(face, ink, .2)!);
-    box(18, 17, 64, 63, family == 4 ? 16 : 30, face);
-    if (family == 3 && n.isEven) {
-      for (final x in [22.0, 78.0]) {
-        canvas.drawPath(
+        oval(0, -9, 24, 24, dark);
+        oval(0, -9, 18, 18, snow);
+        oval(0, 13, 30, 22, dark);
+        oval(0, 13, 25, 18, snow);
+      } else if (kind == 1) {
+        canvas.rotate(-.53 + .15 * wind);
+        fill(
           Path()
-            ..moveTo(x - 6, 29)
-            ..lineTo(x, 14)
-            ..lineTo(x + 7, 27),
-          Paint()..color = const Color(0xffef9d93),
+            ..moveTo(-8, 8)
+            ..lineTo(0, 22 + bounce * 6)
+            ..lineTo(8, 8)
+            ..close(),
+          hue,
         );
-      }
-    }
-    if (family < 3) {
-      for (var i = 0; i < 5; i++) {
-        dot(
-          29 + i * 10.0,
-          26 - (i % 3) * 3.0,
-          11 + (n % 3).toDouble(),
-          family == 2 ? accent : hair,
+        fill(
+          Path()
+            ..moveTo(-11, 1)
+            ..lineTo(-18, 13)
+            ..lineTo(18, 13)
+            ..lineTo(11, 1)
+            ..quadraticBezierTo(12, -16, 0, -25)
+            ..quadraticBezierTo(-12, -16, -11, 1),
+          snow,
         );
-      }
-      if (family == 1) dot(71, 17, 13, hair);
-      if (family == 0 && n.isEven) box(31, 62, 38, 18, 9, hair);
-    }
-    if (family == 4) {
-      box(47, 9, 6, 14, 2, ink);
-      dot(50, 9, 6, accent);
-      box(25, 34, 50, 28, 12, ink);
-    }
-    if (family == 5) {
-      box(21, 12, 58, 25, 11, accent);
-      box(10, 30, 80, 7, 3, cream);
-      box(31, 75, 38, 9, 4, cream);
-    }
-    for (final x in [38.0, 62.0]) {
-      if (n % 3 == 1 && family != 4) {
-        dot(x, 48, 11, ink);
-        dot(x, 48, 9, cream);
-      }
-      final wink = x < 50 || id % 3 != 0 ? blink : 0.0;
-      final eye = family == 4 ? cream : ink;
-      canvas.save();
-      canvas.translate(x + lift * (n.isEven ? 1 : -1), 48);
-      canvas.scale(1.0, 1.0 - wink * .86);
-      dot(0, 0, 5.6, eye);
-      if (wink < .7) {
-        dot(-1.6, -2, 1.9, family == 4 ? base : cream);
-        dot(2.2, 1.7, .85, family == 4 ? accent : cream);
+        oval(0, -5, 13, 13, dark);
+        oval(0, -5, 8, 8, hue);
+      } else {
+        fill(
+          Path()
+            ..moveTo(-20, 10)
+            ..lineTo(-24, -12)
+            ..lineTo(-10, -3)
+            ..lineTo(0, -20)
+            ..lineTo(10, -3)
+            ..lineTo(24, -12)
+            ..lineTo(20, 10)
+            ..close(),
+          pale,
+        );
+        line(
+          Path()
+            ..moveTo(-17, 16)
+            ..lineTo(17, 16),
+          snow,
+          4,
+        );
+        gem(0, 0, 7 + bounce * 2, hue);
       }
       canvas.restore();
-      if (family != 4) {
-        box(
-          x < 50 ? 24 : 65,
-          n % 3 == 1 ? 60 : 56,
-          11,
-          5,
+      return;
+    }
+    canvas.translate(50 + wave * 2, 53 + bounce * 2);
+    canvas.rotate(.075 * wave);
+    canvas.translate(-50, -53);
+    oval(50, 103, 74, 57, night);
+    oval(50, 106, 65, 56, coat);
+    fill(
+      Path()
+        ..moveTo(30, 77)
+        ..lineTo(50, 97)
+        ..lineTo(70, 77)
+        ..close(),
+      pale,
+    );
+    final animal = family >= 4;
+    final pilot = family == 2, masked = family == 3;
+    final face = animal ? (family == 4 ? pale : hue) : skin;
+    if (family == 1) {
+      for (final x in [23.0, 77.0]) {
+        oval(x, 26 + wind * 3, 34, 36, hair);
+        oval(x - 2, 20 + wind * 3, 17, 7, pale.withValues(alpha: .55));
+      }
+    }
+    if (!animal) {
+      oval(
+        50,
+        48,
+        80,
+        78,
+        pilot
+            ? snow
+            : masked
+            ? dark
+            : hair,
+      );
+    }
+    for (final side in [-1, 1]) {
+      canvas.save();
+      if (side == 1) {
+        canvas.translate(100, 0);
+        canvas.scale(-1, 1);
+      }
+      if (family == 4) {
+        canvas.rotate(.035 * bounce);
+        fill(
+          Path()
+            ..moveTo(14, 49)
+            ..quadraticBezierTo(5, 2, 16, 10)
+            ..lineTo(46, 27)
+            ..close(),
+          pale,
+        );
+        fill(
+          Path()
+            ..moveTo(18, 37)
+            ..lineTo(15, 17)
+            ..lineTo(34, 28)
+            ..close(),
+          hue,
+        );
+      } else if (family == 5) {
+        oval(21, 29 + wind * 3, 36, 36, hue);
+        oval(21, 29 + wind * 3, 22, 22, dark);
+      } else if (pilot) {
+        oval(14, 54, 17, 34, night);
+        oval(13, 54, 10, 26, hue);
+      } else if (!masked) {
+        oval(18, 57, 15, 19, skin);
+      }
+      canvas.restore();
+    }
+    oval(50, 54, animal ? 82 : 67, animal ? 70 : 61, face);
+    if (family < 2) {
+      final fringe = Path()
+        ..moveTo(13, 59)
+        ..lineTo(9, 34)
+        ..lineTo(18, 35);
+      if (family == 0) {
+        fringe
+          ..lineTo(10 + wind * 4, 17)
+          ..lineTo(32, 23)
+          ..lineTo(30, 7)
+          ..lineTo(48, 17)
+          ..lineTo(65 + wind * 5, 3)
+          ..lineTo(65, 18)
+          ..lineTo(90, 14)
+          ..lineTo(82, 31);
+      } else {
+        fringe.quadraticBezierTo(44, 0, 82, 28);
+      }
+      fringe
+        ..lineTo(91, 33)
+        ..lineTo(84, 58)
+        ..lineTo(69, 32)
+        ..quadraticBezierTo(60, 45, 46 + wind * 3, 46)
+        ..lineTo(50, 33)
+        ..quadraticBezierTo(41, 45, 27, 46)
+        ..lineTo(32, 34)
+        ..close();
+      fill(fringe, hair);
+      line(
+        Path()
+          ..moveTo(24, 30)
+          ..quadraticBezierTo(36, 19, 47, 22),
+        snow.withValues(alpha: .4),
+        3,
+      );
+      if (family == 1) gem(76, 31, 9, snow);
+    }
+    if (pilot || masked) {
+      oval(50, 52, 71, masked ? 41 : 58, night);
+      if (masked) {
+        fill(
+          Path()
+            ..moveTo(16, 60)
+            ..quadraticBezierTo(50, 66, 84, 60)
+            ..lineTo(72, 81)
+            ..quadraticBezierTo(50, 94, 28, 81)
+            ..close(),
+          coat,
+        );
+        gem(50, 23, 9, pale);
+      } else {
+        line(
+          Path()
+            ..moveTo(23, 40)
+            ..quadraticBezierTo(30, 29, 44, 29),
+          snow.withValues(alpha: .55),
           3,
-          const Color(0x96ff737b),
         );
       }
-      if (family == 3 && n.isOdd) {
-        dot(x < 50 ? 29 : 71, 61, 1.1, ink);
-        dot(x < 50 ? 32 : 68, 63, 1.1, ink);
+    }
+    for (final side in [-1, 1]) {
+      canvas.save();
+      canvas.translate(50 + side * 15.0, 55);
+      canvas.scale(side.toDouble(), blink);
+      if (pilot || masked) {
+        oval(0, 0, 11, 15, hue.withValues(alpha: .45));
+        oval(0, 0, 6, 12, pale);
+      } else {
+        oval(0, 0, animal ? 13 : 18, 19, snow);
+        oval(wave * 1.6, 0, 13, 19, night);
+        oval(wave * 1.6, 3, 10, 11, coat);
+        oval(wave * 1.6, 6, 8, 4, hue);
+        oval(-3, -4, 5, 5, snow);
+        oval(3, 2, 2, 2, snow);
+        if (!animal) {
+          line(
+            Path()
+              ..moveTo(-8, -6)
+              ..quadraticBezierTo(0, -12, 11, -9 - bounce),
+            night,
+            2.4,
+          );
+        }
+      }
+      canvas.restore();
+      if (!pilot && !masked) {
+        oval(50 + side * 23.0, 66, 10, 4, const Color(0x88fa5376));
       }
     }
-    if (family == 3) {
-      dot(50, 63, 12, cream);
-      box(45, 55, 10, 7, 4, ink);
+    if (animal) oval(50, 65, 8, 5, night);
+    if (!masked) {
+      line(
+        Path()
+          ..moveTo(44, 70)
+          ..quadraticBezierTo(50, 75 + bounce * 3, 56, 70),
+        pilot ? pale : night,
+        2.4,
+      );
     }
-    if (family == 2) dot(50, 57, 7, const Color(0xffdb4157));
-    canvas.drawPath(
-      Path()
-        ..moveTo(43, 65)
-        ..quadraticBezierTo(50, (n.isEven ? 73 : 70) + 4 * lift, 57, 65),
-      Paint()
-        ..color = family == 0 && n.isEven ? cream : ink
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = 2.6,
-    );
+    gem(50, 94, 6 + wave * 2, hue);
+    gem(85 + wave * 4, 72 + bounce * 3, 7 + wind * 3, snow);
     canvas.restore();
   }
 
@@ -236,7 +380,9 @@ class Portrait extends CustomPainter {
     picture.dispose();
     try {
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      final still = await makeAvatar(bytes!.buffer.asUint8List());
+      final still = id >= groupStart
+          ? await makeGroupAvatar(bytes!.buffer.asUint8List())
+          : await makeAvatar(bytes!.buffer.asUint8List());
       final jpeg = unb64(still);
       if (jpeg.length + _tag.length - 1 > maxAvatar) return still;
       return b64([..._tag, id, ...jpeg.skip(2)]);
@@ -246,8 +392,7 @@ class Portrait extends CustomPainter {
   }
 }
 
-/// A short greeting on entry. Stagger the gallery instead of animating
-/// every character on every frame. Respect Android's reduced motion.
+/// Keep motion brief in lists and continuous in the chooser and profile.
 class CharacterAvatar extends StatefulWidget {
   const CharacterAvatar(
     this.id, {
@@ -284,7 +429,9 @@ class _CharacterAvatarState extends State<CharacterAvatar>
   @override
   void didUpdateWidget(CharacterAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.id != widget.id || oldWidget.gallery != widget.gallery) {
+    if (oldWidget.id != widget.id ||
+        oldWidget.gallery != widget.gallery ||
+        oldWidget.size != widget.size) {
       _schedule();
     }
   }
@@ -295,10 +442,19 @@ class _CharacterAvatarState extends State<CharacterAvatar>
     if (!_on) return;
     _delay = Timer(
       Duration(
-        milliseconds: widget.gallery ? widget.id * 105 : (widget.id % 5) * 90,
+        milliseconds: widget.gallery
+            ? (widget.id % Portrait.groupStart) * 24
+            : (widget.id % 5) * 90,
       ),
       () {
-        if (mounted && _on) _animation.forward();
+        if (!mounted || !_on) return;
+        if (widget.gallery ||
+            widget.size >= 76 ||
+            widget.id >= Portrait.groupStart) {
+          _animation.repeat(period: const Duration(milliseconds: 3200));
+        } else {
+          _animation.forward();
+        }
       },
     );
   }

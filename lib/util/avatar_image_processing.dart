@@ -126,3 +126,30 @@ Future<String> makeAvatar(Uint8List bytes) async {
   if (s == null) throw StateError('avatar too large');
   return s;
 }
+
+// Keep the group control envelope small, including the JPEG comment.
+bool validGroupPhoto(Object? data) =>
+    data is String && data.length <= 3600 && (data.isEmpty || isAvatar(data));
+String? _groupJpeg(Uint8List bytes) {
+  final src = _scaled(bytes);
+  if (src == null) return null;
+  for (final side in [128, 96, 72]) {
+    final image = img.copyResize(
+      src,
+      width: side,
+      height: side,
+      interpolation: img.Interpolation.average,
+    );
+    for (final q in [80, 60, 40]) {
+      final jpeg = img.encodeJpg(image, quality: q);
+      if (jpeg.length <= 2650) return b64(jpeg);
+    }
+  }
+  return null;
+}
+
+Future<String> makeGroupAvatar(Uint8List bytes) async {
+  final result = await compute(_groupJpeg, bytes);
+  if (result == null) throw StateError('bad avatar');
+  return result;
+}

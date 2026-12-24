@@ -1,3 +1,4 @@
+import 'components/scene_background.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -50,11 +51,13 @@ class RipploColors extends ThemeExtension<RipploColors> {
     required this.accent,
     required this.onAccent,
     required this.glow,
+    this.art,
     required this.accentSoft,
     required this.tabBg,
     required this.light,
   });
 
+  final BackdropArt? art;
   final Color bg,
       surface,
       surface2,
@@ -98,6 +101,7 @@ class RipploColors extends ThemeExtension<RipploColors> {
     bool amoled = false,
     Color accent = defaultAccent,
     Color? gradient,
+    BackdropArt? art,
   }) {
     final surface = light
         ? lightSurface
@@ -125,6 +129,7 @@ class RipploColors extends ThemeExtension<RipploColors> {
       ok: light ? lightOk : darkOk,
       accent: accent,
       onAccent: onAccentFor(accent),
+      art: art,
       glow: gradient ?? const Color(0x00000000),
       accentSoft: accent.withValues(alpha: .16),
       tabBg: surface.withValues(alpha: .82),
@@ -297,6 +302,7 @@ class RipploColors extends ThemeExtension<RipploColors> {
     ok: ok ?? this.ok,
     accent: accent ?? this.accent,
     onAccent: onAccent ?? this.onAccent,
+    art: art,
     glow: glow ?? this.glow,
     accentSoft: accentSoft ?? this.accentSoft,
     tabBg: tabBg ?? this.tabBg,
@@ -319,6 +325,7 @@ class RipploColors extends ThemeExtension<RipploColors> {
       ok: l(ok, other.ok),
       accent: l(accent, other.accent),
       onAccent: l(onAccent, other.onAccent),
+      art: t < .5 ? art : other.art,
       glow: l(glow, other.glow),
       accentSoft: l(accentSoft, other.accentSoft),
       tabBg: l(tabBg, other.tabBg),

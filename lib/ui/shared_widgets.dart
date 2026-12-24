@@ -1,3 +1,4 @@
+import 'components/scene_background.dart';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -292,15 +293,18 @@ class RPage extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           ColoredBox(color: c.bg),
-          Positioned(
-            left: 0,
-            top: 0,
-            right: 0,
-            height: kGlowHeight,
-            child: DecoratedBox(
-              decoration: BoxDecoration(gradient: c.pageGradient),
+          if (c.art != null)
+            SceneBackground(c.art!)
+          else
+            Positioned(
+              left: 0,
+              top: 0,
+              right: 0,
+              height: kGlowHeight,
+              child: DecoratedBox(
+                decoration: BoxDecoration(gradient: c.pageGradient),
+              ),
             ),
-          ),
           if (inset)
             Padding(
               padding: EdgeInsets.only(

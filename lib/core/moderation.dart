@@ -80,6 +80,8 @@ extension _GroupModeration on _Base {
     }
     final admin = g['owner'] == actor;
     switch (op) {
+      case 'groupPhoto':
+        return admin && target == actor && validGroupPhoto(v);
       case 'staffInvite':
         return admin && target == actor && v is bool;
       case 'unban':
@@ -201,6 +203,8 @@ extension _GroupModeration on _Base {
           _retireMember(next, target, pending);
         }
 
+      case 'groupPhoto':
+        next.put('groupPhoto', v == '' ? null : v);
       case 'posting':
         next['announcements'] = v == 'admin';
         next['posting'] = v;
@@ -248,7 +252,11 @@ extension _GroupModeration on _Base {
           (p) => !skip.contains(p) && (p != target || op != 'add'),
         ))
           {
-            'event': event,
+            // Existing clients already acknowledge advance, so an unknown
+            // picture cannot block later membership or role changes.
+            'event': op == 'groupPhoto'
+                ? {'op': 'advance', 'base': g.revision, 'groupPhoto': v}
+                : event,
             'to': [
               for (final p in next.members!)
                 if (!skip.contains(p) && (op != 'add' || p != target)) p,
@@ -298,6 +306,7 @@ extension _GroupModeration on _Base {
       'announcements',
       'roles',
       'muteUntil',
+      'groupPhoto',
       'groupChanges',
       'groupRevision',
       'requestMod',
@@ -387,6 +396,10 @@ extension _GroupModeration on _Base {
           final next = Chat(state.map(g))
             ..['groupRevision'] = base + 1
             ..remove('requestMod');
+          final photo = cmd['groupPhoto'];
+          if (validGroupPhoto(photo)) {
+            next.put('groupPhoto', photo == '' ? null : photo);
+          }
           await _saveControl(g, next);
         }
         if (base >= 0 && base < g.revision) {

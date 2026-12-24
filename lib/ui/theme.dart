@@ -1,3 +1,4 @@
+import 'components/scene_background.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'design_tokens.dart';
@@ -43,11 +44,13 @@ class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
     this.mode = 'system',
     this.accent = '#4f9cf9',
     this.gradient = '',
+    this.art,
   });
 
   String mode;
   String accent;
   String gradient;
+  BackdropArt? art;
 
   static Future<ThemeController> load([Prefs? prefs]) async {
     final p = prefs ?? await Prefs.load();
@@ -55,6 +58,9 @@ class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
     final a = p.theme['accent'];
     final g = p.theme['gradient'];
     return ThemeController(
+      art: BackdropArt.values
+          .where((item) => item.name == p.theme['art'])
+          .firstOrNull,
       mode: m is String && kThemeModes.contains(m) ? m : 'system',
       accent: a is String && _hex6.hasMatch(a) ? a.toLowerCase() : '#4f9cf9',
       gradient: g is String && _hex6.hasMatch(g) ? g.toLowerCase() : '',
@@ -83,18 +89,33 @@ class ThemeController extends ChangeNotifier with WidgetsBindingObserver {
     light: isLight,
     amoled: mode == 'amoled',
     accent: hexColor(accent),
-    gradient: gradient.isEmpty || mode == 'amoled' ? null : hexColor(gradient),
+    art: art,
+    gradient: art != null || gradient.isEmpty || mode == 'amoled'
+        ? null
+        : hexColor(gradient),
   );
 
   ThemeData get themeData => buildTheme(colors);
 
   void setMode(String v) => _set(() => mode = v);
   void setAccent(String hex) => _set(() => accent = hex.toLowerCase());
-  void setGradient(String hex) => _set(() => gradient = hex.toLowerCase());
+  void setGradient(String hex) => _set(() {
+    art = null;
+    gradient = hex.toLowerCase();
+  });
+  void setArt(BackdropArt value) => _set(() {
+    art = value;
+    gradient = '';
+  });
 
   void _set(void Function() f) {
     f();
-    Prefs.saveTheme({'mode': mode, 'accent': accent, 'gradient': gradient});
+    Prefs.saveTheme({
+      'mode': mode,
+      'accent': accent,
+      'gradient': gradient,
+      if (art != null) 'art': art!.name,
+    });
     notifyListeners();
   }
 }

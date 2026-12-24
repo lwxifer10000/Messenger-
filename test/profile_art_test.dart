@@ -1,0 +1,191 @@
+import 'package:ripplo/ui/components/chat_tools.dart';
+import 'package:ripplo/translations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:ripplo/ui/components/portraits.dart';
+import 'package:ripplo/ui/components/scene_background.dart';
+import 'package:ripplo/ui/avatar_widget.dart';
+import 'package:ripplo/ui/theme.dart';
+import 'package:ripplo/util/byte_encoding.dart';
+import 'package:ripplo/util/avatar_image_processing.dart';
+import 'package:ripplo/data/theme_language_prefs.dart';
+import 'support/pump_screen.dart';
+import 'support/fixtures.dart' show fixturePng;
+import 'core_msgs_test.dart' hide main;
+
+void main() {
+  setUpAll(setUpGoldens);
+  testWidgets(
+    'group picture entry opens all emblems, supports removal and respects ownership',
+    (tester) async {
+      final a = await user('Tess');
+      final g = a.core.ensureChat('team123', 'group', 'Team', [])
+        ..['owner'] = a.id;
+      final editor = TextEditingController();
+      final photo = await tester.runAsync(() => const Portrait(65).avatar());
+      g['groupPhoto'] = photo;
+      Future<void> show() => pumpScreen(
+        tester,
+        GroupOptions(
+          g,
+          a.state,
+          editor,
+          () {},
+          core: a.core,
+          onSearch: () {},
+          onShared: () {},
+          onToggle: (_) {},
+          onAlerts: (_) {},
+        ),
+        theme: Brightness.dark,
+      );
+      await show();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t('groupPicture')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(CharacterAvatar),
+        findsNWidgets(Portrait.groupCount + 1),
+      );
+      await expectGolden(tester, 'messenger', 'group-picture', Brightness.dark);
+      await tester.tap(find.text(t('removePhoto')));
+      await tester.pumpAndSettle();
+      expect(g.groupPhoto, isNull);
+      g['owner'] = 'someoneElse';
+      await show();
+      await tester.pumpAndSettle();
+      expect(find.text(t('groupPicture')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      editor.dispose();
+      await a.core.close();
+      await tester.pump(const Duration(seconds: 4));
+    },
+  );
+
+  testWidgets(
+    'all group emblems have a bounded JPEG and current animation ID',
+    (tester) async {
+      await tester.runAsync(() async {
+        for (
+          var i = Portrait.groupStart;
+          i < Portrait.groupStart + Portrait.groupCount;
+          i++
+        ) {
+          final photo = await Portrait(i).avatar();
+          expect(validGroupPhoto(photo), isTrue);
+          expect(Portrait.character(unb64(photo)), i);
+        }
+        final old = unb64(await const Portrait(3).avatar())..[11] = 1;
+        expect(Portrait.character(old), isNull);
+      });
+    },
+  );
+  testWidgets(
+    'profile opens animated artwork and a normal photo at full size',
+    (tester) async {
+      final art = await tester.runAsync(() => const Portrait(1).avatar());
+      final still = await tester.runAsync(
+        () => makeGroupAvatar(fixturePng(146, 168)),
+      );
+      for (final image in [art!, still!]) {
+        await pumpScreen(
+          tester,
+          Center(
+            child: ProfilePicture(name: 'Ana', photo: image, size: 80),
+          ),
+          theme: Brightness.dark,
+        );
+        await tester.tap(find.byType(ProfilePicture));
+        await tester.pumpAndSettle();
+        expect(find.byType(InteractiveViewer), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(InteractiveViewer),
+            matching: find.byType(CharacterAvatar),
+          ),
+          image == art ? findsOneWidget : findsNothing,
+        );
+        await tester.tap(find.byType(IconButton).last);
+        await tester.pumpAndSettle();
+        expect(find.byType(InteractiveViewer), findsNothing);
+      }
+    },
+  );
+  testWidgets('each theme scene paints and survives reload', (tester) async {
+    for (final item in BackdropArt.values) {
+      final th = await ThemeController.load(Prefs(theme: {'art': item.name}));
+      expect(th.colors.art, item);
+      await tester.pumpWidget(MaterialApp(home: SceneBackground(item)));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+      expect(tester.hasRunningAnimations, item.animated);
+      th.dispose();
+    }
+  });
+  testWidgets('profile animation keeps moving and stops for reduced motion', (
+    tester,
+  ) async {
+    Widget view(bool reduce) => MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: reduce),
+        child: const Center(child: CharacterAvatar(64, size: 250)),
+      ),
+    );
+    await tester.pumpWidget(view(false));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pumpWidget(view(true));
+    await tester.pump();
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+  test(
+    'only owner can set, replace and clear the shared photo across three peers',
+    () async {
+      nodes.clear();
+      final users = [await user('Ari'), await user('Bob'), await user('Dana')];
+      final [a, b, c] = users;
+      for (final u in users) {
+        addTearDown(u.core.close);
+      }
+      for (int i = 0; i < 3; i++) {
+        for (final v in users.skip(i + 1)) {
+          final u = users[i];
+          connect(u.mesh, v.mesh);
+          await u.core.addContactFromLink(v.link);
+          await unlock(u, v);
+        }
+      }
+      final g = await a.core.createGroup('Team', [b.id, c.id]);
+      await waitFor(() => users.every((u) => u.core.chatOf(g.id) != null));
+      final first = await makeGroupAvatar(fixturePng(170, 170));
+      expect(
+        await codeOf(b.core.moderate(g.id, 'groupPhoto', b.id, value: first)),
+        'read_only',
+      );
+      expect(
+        await codeOf(
+          a.core.moderate(g.id, 'groupPhoto', a.id, value: 'broken'),
+        ),
+        'read_only',
+      );
+      var rev = 0;
+      for (final photo in [
+        first,
+        await makeGroupAvatar(fixturePng(125, 110)),
+        '',
+      ]) {
+        await a.core.moderate(g.id, 'groupPhoto', a.id, value: photo);
+        rev++;
+        await waitFor(
+          () => users.every((u) => u.core.chatOf(g.id)?.revision == rev),
+        );
+        for (final u in users) {
+          expect(u.core.chatOf(g.id)!.groupPhoto, photo.isEmpty ? null : photo);
+        }
+      }
+      await a.core.moderate(g.id, 'role', b.id, value: 'moderator');
+      await waitFor(() => c.core.chatOf(g.id)?.role(b.id) == 'moderator');
+    },
+  );
+}

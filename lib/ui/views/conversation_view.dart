@@ -2578,7 +2578,7 @@ class ChatViewState extends State<ChatView> {
           children: [
             Avatar(
               name: name,
-              photo: contact?.avatar,
+              photo: isGroup ? chat?.groupPhoto : contact?.avatar,
               size: 40,
               group: isGroup,
             ),

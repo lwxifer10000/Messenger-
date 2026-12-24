@@ -1,3 +1,4 @@
+import 'group_picture.dart';
 import 'package:material_ui/material_ui.dart';
 import 'group_moderation.dart';
 import 'animated_symbol.dart';
@@ -552,8 +553,25 @@ class GroupOptions extends StatelessWidget {
           close,
           t('close'),
           decorateTitle: decorateTitle,
-          leading: Avatar(name: group.name, group: true, size: 40),
+          leading: group.groupPhoto == null
+              ? Avatar(name: group.name, group: true, size: 40)
+              : ProfilePicture(
+                  name: group.name,
+                  photo: group.groupPhoto,
+                  size: 40,
+                ),
         ),
+        if (core != null &&
+            selfId != null &&
+            selfId == owner &&
+            !group.frozen &&
+            !group.excluded)
+          REntry(
+            LucideIcons.picture,
+            t('groupPicture'),
+            opens: true,
+            onTap: () => chooseGroupPicture(context, core!, group, selfId),
+          ),
         if (group['description'] case final String about when about.isNotEmpty)
           RSheetText(about),
         if (group['announcements'] == true) RSheetText(t('ownerPosts')),

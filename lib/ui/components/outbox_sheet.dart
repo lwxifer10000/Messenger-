@@ -80,7 +80,12 @@ class _OutboxSheetState extends State<OutboxSheet> {
                   widget.openChat!(m.chatId);
                 },
           children: [
-            Avatar(name: chat?.name, group: chat?.type == 'group', size: 38),
+            Avatar(
+              name: chat?.name,
+              photo: chat?.groupPhoto,
+              group: chat?.type == 'group',
+              size: 38,
+            ),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

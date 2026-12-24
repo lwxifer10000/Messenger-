@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import '../translations.dart' show t;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -70,12 +71,10 @@ class _AvatarState extends State<Avatar> {
     ).toColor();
     const white = Color(0xFFFFFFFF);
     final Widget inner;
-    final character = _bytes == null || widget.group
-        ? null
-        : Portrait.character(_bytes!);
+    final character = _bytes == null ? null : Portrait.character(_bytes!);
     if (character != null) {
       inner = CharacterAvatar(character, size: size);
-    } else if (_bytes != null && !widget.group) {
+    } else if (_bytes != null) {
       inner = ClipOval(
         child: Image.memory(
           _bytes!,
@@ -142,6 +141,73 @@ class _AvatarState extends State<Avatar> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+Future<void> showProfilePicture(BuildContext context, String photo) =>
+    showDialog<void>(
+      context: context,
+      barrierColor: const Color(0xed080910),
+      builder: (ctx) => SafeArea(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.pop(ctx),
+            ),
+            Center(
+              child: LayoutBuilder(
+                builder: (_, bounds) {
+                  final size = bounds.biggest.shortestSide * .88;
+                  return InteractiveViewer(
+                    minScale: 1,
+                    maxScale: 3,
+                    clipBehavior: Clip.none,
+                    child: Avatar(photo: photo, size: size),
+                  );
+                },
+              ),
+            ),
+            Positioned(
+              top: 4,
+              right: 8,
+              child: IconButton(
+                tooltip: t('close'),
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Lucide(
+                  LucideIcons.x,
+                  color: Color(0xffffffff),
+                  size: 24,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+class ProfilePicture extends StatelessWidget {
+  const ProfilePicture({
+    super.key,
+    required this.name,
+    required this.photo,
+    required this.size,
+  });
+  final String? name, photo;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final avatar = Avatar(name: name, photo: photo, size: size);
+    if (photo?.isNotEmpty != true) return avatar;
+    return Semantics(
+      label: t('viewPhoto'),
+      button: true,
+      child: GestureDetector(
+        onTap: () => showProfilePicture(context, photo!),
+        child: avatar,
       ),
     );
   }

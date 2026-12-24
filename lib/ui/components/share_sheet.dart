@@ -165,7 +165,9 @@ class ShareSheet extends StatelessWidget {
                       children: [
                         Avatar(
                           name: c.name,
-                          photo: _state.contact(c.id)?.avatar,
+                          photo: c.type == 'group'
+                              ? c.groupPhoto
+                              : _state.contact(c.id)?.avatar,
                           group: c.type == 'group',
                           size: 40,
                         ),

@@ -1,3 +1,4 @@
+import '../components/scene_background.dart';
 import '../../services/private_clipboard.dart';
 import '../../services/chat_bubbles.dart' show bubbleChannel;
 import 'dart:async';
@@ -586,12 +587,15 @@ class _SettingsViewState extends State<SettingsView> {
       children: [
         RRow(
           children: [
-            Pressable(
-              label: t('changePhoto'),
-              onTap: _pickPhoto,
-              builder: (_, _) =>
-                  Avatar(name: p?.name, photo: p?.avatar, size: 52),
-            ),
+            if (hasPhoto)
+              ProfilePicture(name: p?.name, photo: p?.avatar, size: 76)
+            else
+              Pressable(
+                label: t('changePhoto'),
+                onTap: _pickPhoto,
+                builder: (_, _) =>
+                    Avatar(name: p?.name, photo: p?.avatar, size: 52),
+              ),
             Expanded(
               child: _draft == null
                   ? Pressable(
@@ -655,6 +659,8 @@ class _SettingsViewState extends State<SettingsView> {
               ]),
             ],
           ),
+        if (hasPhoto && _draft == null)
+          REntry(LucideIcons.picture, t('changePhoto'), onTap: _pickPhoto),
         if (hasPhoto && _draft == null)
           REntry(
             LucideIcons.bin,
@@ -763,16 +769,104 @@ class _SettingsViewState extends State<SettingsView> {
                             ? RSwatch(
                                 kind: RSwatchKind.none,
                                 label: t('none'),
-                                selected: th.gradient == g,
+                                selected: th.art == null && th.gradient == g,
                                 onTap: () => th.setGradient(g),
                               )
                             : RSwatch(
                                 color: hexColor(g),
                                 label: g,
-                                selected: th.gradient == g,
+                                selected: th.art == null && th.gradient == g,
                                 onTap: () => th.setGradient(g),
                               ),
                     ],
+                  ),
+                  const SizedBox(height: 12),
+                  LayoutBuilder(
+                    builder: (ctx, bounds) {
+                      final columns = (bounds.maxWidth / 132).floor().clamp(
+                        1,
+                        4,
+                      );
+                      final width =
+                          (bounds.maxWidth - (columns - 1) * 8) / columns;
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 10,
+                        children: [
+                          for (final art in BackdropArt.values)
+                            Semantics(
+                              selected: th.art == art,
+                              child: Pressable(
+                                label: t(art.label),
+                                onTap: () => th.setArt(art),
+                                builder: (context, down) => SizedBox(
+                                  width: width,
+                                  child: Column(
+                                    children: [
+                                      AnimatedContainer(
+                                        duration: motion(context, kMotion),
+                                        height: 70,
+                                        clipBehavior: Clip.antiAlias,
+                                        decoration: BoxDecoration(
+                                          color: context.rc.bg,
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ),
+                                          border: Border.all(
+                                            width: 2,
+                                            color: th.art == art || down
+                                                ? context.rc.actionText
+                                                : context.rc.divider,
+                                          ),
+                                        ),
+                                        child: Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            SceneBackground(art, preview: true),
+                                            if (th.art == art || art.animated)
+                                              Positioned(
+                                                right: 6,
+                                                top: 6,
+                                                child: DecoratedBox(
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                        color: Color(
+                                                          0x99000000,
+                                                        ),
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.all(5),
+                                                    child: Lucide(
+                                                      th.art == art
+                                                          ? LucideIcons.check
+                                                          : LucideIcons.play,
+                                                      color: const Color(
+                                                        0xffffffff,
+                                                      ),
+                                                      size: 14,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        t(art.label),
+                                        style: rs(context, RipploText.rowHint),
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -795,29 +889,44 @@ class _SettingsViewState extends State<SettingsView> {
       t('portraits'),
       t('portraitHint'),
       body: Builder(
-        builder: (ctx) => Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 6,
-          runSpacing: 8,
+        builder: (ctx) => Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            for (var i = 0; i < Portrait.count; i++)
-              Pressable(
-                label: '${t("portraits")} ${i + 1}',
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  try {
-                    await api.setAvatar(await Portrait(i).avatar());
-                  } catch (_) {
-                    toast(t('err_bad_avatar'));
-                  }
-                },
-                builder: (context, pressed) => AnimatedScale(
-                  duration: motion(context, kMotion),
-                  curve: kMotionCurve,
-                  scale: pressed ? kPressScale : 1,
-                  child: CharacterAvatar(i, size: 56, gallery: true),
-                ),
+            for (final (index, key) in [
+              'artAnime',
+              'artCinema',
+              'artCartoons',
+            ].indexed) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Text(t(key), style: rs(ctx, RipploText.rowLabel)),
               ),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 6,
+                runSpacing: 8,
+                children: [
+                  for (var i = index * 16; i < (index + 1) * 16; i++)
+                    Pressable(
+                      label: '${t("portraits")} ${i + 1}',
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        try {
+                          await api.setAvatar(await Portrait(i).avatar());
+                        } catch (_) {
+                          toast(t('err_bad_avatar'));
+                        }
+                      },
+                      builder: (context, pressed) => AnimatedScale(
+                        duration: motion(context, kMotion),
+                        curve: kMotionCurve,
+                        scale: pressed ? kPressScale : 1,
+                        child: CharacterAvatar(i, size: 56, gallery: true),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

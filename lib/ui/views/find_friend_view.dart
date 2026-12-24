@@ -436,7 +436,7 @@ class _FindFriendViewState extends State<FindFriendView>
               Avatar(
                 name: name,
                 group: chat.type == 'group',
-                photo: _photo(chat.id),
+                photo: chat.type == 'group' ? chat.groupPhoto : _photo(chat.id),
                 size: 32,
               ),
               const SizedBox(width: 8),

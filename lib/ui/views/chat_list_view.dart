@@ -606,7 +606,7 @@ class _ChatsViewState extends State<ChatsView> {
             else
               Avatar(
                 name: c.name,
-                photo: contact?.avatar,
+                photo: c.type == 'group' ? c.groupPhoto : contact?.avatar,
                 group: c.type == 'group',
               ),
             Expanded(

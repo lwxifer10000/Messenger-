@@ -1,3 +1,4 @@
+import '../components/scene_background.dart';
 import '../components/private_route_card.dart';
 import 'dart:io';
 
@@ -423,7 +424,7 @@ class _ContactViewState extends State<ContactView> {
           child: Column(
             children: gapped(
               [
-                Avatar(name: c.name, photo: c.avatar, size: 80),
+                ProfilePicture(name: c.name, photo: c.avatar, size: 80),
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: _Up(
@@ -600,15 +601,18 @@ class _ContactViewState extends State<ContactView> {
               fit: StackFit.expand,
               children: [
                 ColoredBox(color: rc.bg),
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  right: 0,
-                  height: kGlowHeight,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(gradient: rc.pageGradient),
+                if (rc.art != null)
+                  SceneBackground(rc.art!)
+                else
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    height: kGlowHeight,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(gradient: rc.pageGradient),
+                    ),
                   ),
-                ),
                 Padding(
                   padding: EdgeInsets.only(top: mq.top),
                   child: SingleChildScrollView(

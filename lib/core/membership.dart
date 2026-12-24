@@ -37,6 +37,7 @@ extension _Membership on _Base {
       'base': next.revision - 1,
       'name': next.name,
       'description': next['description'],
+      if (validGroupPhoto(next.groupPhoto)) 'groupPhoto': next.groupPhoto,
       'posting': next.posting,
       'staffInvite': next['staffInvite'] == true,
       'cards': cards,
@@ -133,6 +134,7 @@ extension _Membership on _Base {
         'owner': from,
         'members': [for (final c in cards) c.id],
         'groupRevision': rev,
+        if (validGroupPhoto(cmd['groupPhoto'])) 'groupPhoto': cmd['groupPhoto'],
         'joined': joined,
         'roles': roles,
         'muteUntil': mute,
@@ -154,6 +156,7 @@ extension _Membership on _Base {
       final next = Chat(state.map(existing))..remove('excluded');
       for (final k in [
         'members',
+        'groupPhoto',
         'groupRevision',
         'joined',
         'roles',

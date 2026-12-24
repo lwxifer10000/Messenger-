@@ -63,6 +63,8 @@ extension type Contact(ObsMap m) implements ObsMap {
 
 const muteMinutes = [5, 30, 60, 1440, 10080, 43200];
 extension type Chat(ObsMap m) implements ObsMap {
+  String? get groupPhoto =>
+      m['groupPhoto'] is String ? m['groupPhoto'] as String : null;
   bool get vaultHidden => m['vaultHidden'] == true;
   bool get recoveringAuthority => m['recoverAuthority'] == true;
   Map? get handoff => m['handoff'] as Map?;
