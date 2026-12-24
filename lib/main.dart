@@ -53,6 +53,13 @@ Future<void> main() async {
   )..start();
   final notifications = Notifications(
     conversation: bubbles.eligible,
+    allowChat: (id) {
+      final chat = api.core.chatOf(id);
+      return chat != null &&
+          !chat.vaultHidden &&
+          !chat.excluded &&
+          chat['alerts'] != 'off';
+    },
     mesh: mesh,
     visible: () =>
         Notifications.foreground() &&

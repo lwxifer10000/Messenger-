@@ -217,6 +217,12 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "signalForget" to ::signalForget,
         "groupNotice" to ::groupNotice,
         "notify" to ::notifyUser,
+        "dismissConversation" to { call ->
+            run(storeExec, call) {
+                Notifier.dismissConversation(context, call.getString("chatId", ""))
+                null
+            }
+        },
         "relayCallAlert" to ::relayCallAlert,
     )
 

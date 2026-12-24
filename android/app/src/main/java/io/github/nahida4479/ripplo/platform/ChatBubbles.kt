@@ -73,6 +73,19 @@ internal object ChatBubbles {
         main.post { visible.get()?.finish() }
     }
 
+    @Synchronized fun forget(ctx: Context, tag: String) {
+        if (!tag.startsWith(PREFIX)) return
+        peers.remove(tag)
+        main.post { visible.get()?.takeIf { it.intent.identifier == tag }?.finish() }
+        try {
+            val manager = ctx.getSystemService(ShortcutManager::class.java) ?: return
+            manager.removeDynamicShortcuts(listOf(tag))
+            manager.removeLongLivedShortcuts(listOf(tag))
+        } catch (_: RuntimeException) {
+            Diag.w("Could not remove conversation shortcut")
+        }
+    }
+
     @Synchronized fun clear(ctx: Context) {
         peers.clear()
         conceal()

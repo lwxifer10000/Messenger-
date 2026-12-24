@@ -1157,6 +1157,9 @@ class MeshBridge
     await _call('notify', {'title': title, 'body': body, 'chatId': ?chatId});
   }
 
+  Future<void> dismissConversation(String chatId) =>
+      _unlessMissing('dismissConversation', {'chatId': chatId});
+
   Future<void> notifyConversation(
     String title,
     String body,

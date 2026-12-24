@@ -179,6 +179,19 @@ internal object Notifier {
     }
 
     @Synchronized
+    fun dismissConversation(ctx: Context, chatId: String) {
+        if (chatId.isBlank()) return
+        val tag = Shared.db(ctx).alertTag(chatId)
+        try {
+            NotificationManagerCompat.from(ctx).cancel(tag, CHAT_ID)
+        } catch (_: RuntimeException) {
+            Diag.w("Could not dismiss conversation notification")
+        } finally {
+            ChatBubbles.forget(ctx, tag)
+        }
+    }
+
+    @Synchronized
     fun message(ctx: Context, chatId: String, title: String?, body: String?, conversation: Boolean = false) {
         if (!allowed(ctx)) return
         createChannels(ctx)

@@ -493,6 +493,8 @@ abstract class _Base {
     final chat = chatOf(id);
     if (silentNow ||
         chat == null ||
+        chat.vaultHidden ||
+        chat.excluded ||
         const {'off', 'mentions'}.contains(chat['alerts'])) {
       return;
     }
@@ -855,6 +857,11 @@ abstract class _Base {
       } catch (_) {
         chat.put('vaultHidden', old);
         rethrow;
+      }
+      // Only clear live notifications once the vault change is durable.
+      final platform = mesh;
+      if (hidden && platform is MeshBridge) {
+        await platform.dismissConversation(chat.id);
       }
     });
   }
