@@ -175,7 +175,9 @@ class _Journal extends MemoryRawStore {
     Uint8List value, {
     String? idx,
   }) async {
-    if (fail && store == 'kv' && key.contains('/inbox/')) {
+    if (fail &&
+        store == 'kv' &&
+        (key.contains('/inbox/') || key.contains('/overflow/'))) {
       failures.add(key);
       throw StateError('journal unavailable');
     }
@@ -391,7 +393,7 @@ void main() {
       );
     });
 
-    for (final count in [128]) {
+    for (final count in [128, 129]) {
       test('incoming call with journal backlog $count', () async {
         a.core.timing['smpReceiptCheck'] = 120000;
         b.mesh.emit('relayVisibility', {'background': true});

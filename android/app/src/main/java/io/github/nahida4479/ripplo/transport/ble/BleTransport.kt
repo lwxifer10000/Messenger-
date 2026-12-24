@@ -260,7 +260,8 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         val now = SystemClock.elapsedRealtime()
         val power = engine.power
         val age = now - lastAdvStart
-        val changeMode = advertiser != null && age >= 5000 && power.idleProfile() != lastAdvProfile
+        val changeMode = advertiser != null && power.idleProfile() != lastAdvProfile &&
+            BleScanPlan.advertisingChangeDue(age, power.effective() == PowerPolicy.SAVER)
         if (server != null && (changeMode ||
                 (age > 120000 && serverLinks.isEmpty() && engine.neighbors().isEmpty()))) restartAdvertising()
         if (now - lastCleanup >= 60000) {

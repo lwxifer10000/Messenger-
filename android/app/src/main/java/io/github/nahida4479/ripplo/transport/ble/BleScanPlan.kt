@@ -2,6 +2,11 @@ package io.github.nahida4479.ripplo.transport.ble
 
 /** All times are elapsed milliseconds. The scanner stays on between refreshes. */
 internal class BleScanPlan {
+    companion object {
+        fun advertisingChangeDue(age: Long, saver: Boolean) =
+            age >= (if (saver) 15_000L else 5_000L)
+    }
+
     private var started = 0L
     private var lastHit = 0L
     private var lowPower = false

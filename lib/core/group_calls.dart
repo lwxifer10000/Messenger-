@@ -22,6 +22,7 @@ class _Room {
     peers.remove(p);
     frames.remove(p);
     videoAt.remove(p);
+    awaitingProgress.remove(p);
     received.remove(p);
     sent.remove(p);
   }
@@ -32,6 +33,7 @@ class _Room {
   final last = <String, int>{}, seq = <String, int>{};
   final frames = <String, Uint8List>{};
   final videoAt = <String, int>{};
+  final awaitingProgress = <String>{};
   final player = GroupPlayout();
   final clock = Stopwatch()..start();
   final pending = <(String, int)>{};
@@ -273,10 +275,12 @@ class GroupCalls extends ChangeNotifier {
         for (final id in stale) {
           // After expiry, reject frames older than authenticated progress
           // from this sender. During live video allow cross-stream jitter.
+          final lastVideo = r.seq['$id/1'] ?? -1;
           for (final stream in [0, 2]) {
             final progress = r.seq['$id/$stream'] ?? -1;
             if (progress > (r.seq['$id/1'] ?? -1)) r.seq['$id/1'] = progress;
           }
+          if (r.seq['$id/1'] == lastVideo) r.awaitingProgress.add(id);
           r.videoAt.remove(id);
           r.frames.remove(id);
         }
@@ -713,6 +717,15 @@ class GroupCalls extends ChangeNotifier {
       // image must never overwrite a newer off signal (or vice versa).
       final key = '$peer/${kind == 3 ? 1 : kind}';
       if (kind > 3 || frame.seq <= (r.seq[key] ?? -1)) return;
+      // Without audio or presence progress during a complete outage,
+      // an unseen delayed image cannot by itself resume video or liveness.
+      if (r.awaitingProgress.contains(peer)) {
+        if (kind == 1) return;
+        if (frame.seq > (r.seq['$peer/1'] ?? -1)) {
+          r.awaitingProgress.remove(peer);
+          r.seq['$peer/1'] = frame.seq;
+        }
+      }
       r.seq[key] = frame.seq;
       r.last[peer] = r.clock.elapsedMilliseconds;
       if (kind == 2) return;

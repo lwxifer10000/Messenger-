@@ -1211,7 +1211,9 @@ class MobileFallback {
     for (final key in await _core.db.keysByPrefix('kv', _setting)) {
       final parts = key.substring(_setting.length + 1).split('/');
       if (parts.length == 3 &&
-          (parts[1] == 'inbox' || parts[1] == 'overflow') &&
+          (parts[1] == 'inbox' ||
+              parts[1] == 'overflow' ||
+              parts[1] == 'recovery') &&
           _msgWireId(parts.last)) {
         _pendingInbox[(parts.first, parts.last)] ??= (attempt: 0, next: 0);
       }
@@ -1222,9 +1224,13 @@ class MobileFallback {
   final _pendingInbox = <(String, String), ({int attempt, int next})>{};
   String _inboxKey(String id, String mid) => '${_key(id)}/inbox/$mid';
   String _overflowKey(String id, String mid) => '${_key(id)}/overflow/$mid';
+  // The recovery record is in the same encrypted, device-only namespace.
+  // Never send an acknowledgement for it until _commitInbox succeeds.
+  String _recoveryKey(String id, String mid) => '${_key(id)}/recovery/$mid';
   Future<bool> _journaled(String id, String mid) async =>
       await _core.db.has('kv', _inboxKey(id, mid)) ||
-      await _core.db.has('kv', _overflowKey(id, mid));
+      await _core.db.has('kv', _overflowKey(id, mid)) ||
+      await _core.db.has('kv', _recoveryKey(id, mid));
   // Same process only. Neither an acknowledgement nor durable storage.
   final _volatileInbox = <(String, String), Map<String, Object?>>{};
   void _rememberWrite(String id, String mid, Map<String, Object?> row) {
@@ -1308,6 +1314,10 @@ class MobileFallback {
                 var row = await _core.db.get('kv', key);
                 if (row == null) {
                   key = _overflowKey(id, mid);
+                  row = await _core.db.get('kv', key);
+                }
+                if (row == null) {
+                  key = _recoveryKey(id, mid);
                   row = await _core.db.get('kv', key);
                 }
                 if (_closed ||

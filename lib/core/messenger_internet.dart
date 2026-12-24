@@ -282,8 +282,19 @@ extension _Internet on _Base {
           if (!stillAuthorized()) return;
           try {
             await db.put('kv', key, row);
-          } catch (_) {
-            if (stillAuthorized()) mobile._rememberWrite(id, mid, row);
+          } catch (retryError) {
+            if (!stillAuthorized()) return;
+            // Keep the opened envelope across restart even if the primary
+            // journal is unavailable. Do not retain it in RAM on success.
+            try {
+              await db.put('kv', mobile._recoveryKey(id, mid), row);
+              mobile._volatileInbox.remove((id, mid));
+            } catch (recoveryError) {
+              diagLog(
+                'inbox recovery unavailable ${recoveryError.runtimeType}',
+              );
+              if (stillAuthorized()) mobile._rememberWrite(id, mid, row);
+            }
             rethrow;
           }
         }

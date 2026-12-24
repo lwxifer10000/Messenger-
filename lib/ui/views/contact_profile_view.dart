@@ -366,8 +366,15 @@ class _ContactViewState extends State<ContactView> {
   }
 
   Future<void> _retry() async {
+    final id = widget.id;
+    final ok = await api.verifyNearby(id);
+    if (!mounted || widget.id != id) return;
     toast(
-      await api.verifyNearby(widget.id) ? t('verifiedOk') : t('verifyFailed'),
+      _state.contact(id)?.conflict == true
+          ? t('conflictWarning')
+          : ok
+          ? t('verifiedOk')
+          : t('verifyFailed'),
     );
   }
 

@@ -35,6 +35,7 @@ void main() {
     'empty',
     'invalid',
     'videoLoss',
+    'completeGap',
     'start',
     'stop',
   ]) {
@@ -140,10 +141,12 @@ void main() {
 
         await waitFor(() => y.image(a.id) != null && z.image(a.id) != null);
         final link = a.mesh as HoldMesh;
-        if (scenario == 'videoLoss') {
+        if (scenario == 'videoLoss' || scenario == 'completeGap') {
           link.target = b.mesh.node;
           await waitFor(() => link.held != null);
+          if (scenario == 'completeGap') link.dropMediaFor = b.mesh.node;
           await waitFor(() => y.image(a.id) == null, 10500);
+          link.dropMediaFor = null;
           expect(z.image(a.id), isNotNull);
           expect(y.live, true);
           final held = link.held!;
@@ -153,7 +156,7 @@ void main() {
           await pause(250);
           expect(y.image(a.id), isNull);
           link.target = null;
-          await waitFor(() => y.image(a.id) != null);
+          await waitFor(() => y.image(a.id) != null, 4500);
           x.leave();
           return;
         }

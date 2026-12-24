@@ -511,6 +511,11 @@ void main() {
       );
       final ct = (await a.core.addContactFromLink(b.link, 'link'))!;
       await waitFor(() => ct.verification == 'nearby');
+      final e = await user('bob');
+      await a.core.addContactFromLink(e.link);
+      expect(ct.conflict, true);
+      expect(await a.core.verifyNearby(b.id), false);
+      expect(ct.identityVerified, false);
       final q = await user('Qia'), r = await user('Rob');
       connect(q.mesh, r.mesh);
       await waitFor(() => q.state.neighbors.firstOrNull?['card']);

@@ -1389,7 +1389,16 @@ class ChatViewState extends State<ChatView> {
   }
 
   Future<void> retryMesh() async {
-    toast(await api.verifyNearby(id) ? t('verifiedOk') : t('verifyFailed'));
+    final peer = id;
+    final ok = await api.verifyNearby(peer);
+    if (!mounted || peer != id) return;
+    toast(
+      contact?.conflict == true
+          ? t('conflictWarning')
+          : ok
+          ? t('verifiedOk')
+          : t('verifyFailed'),
+    );
   }
 
   void onText(String v) {

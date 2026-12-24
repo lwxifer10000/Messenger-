@@ -1593,7 +1593,11 @@ mixin _Msgs on _Base {
       chat.unread = 0;
       chat['readEpoch'] = (chat['readEpoch'] as int? ?? 0) + 1;
     }
-    if (clear || changed) fire(persistChat(chat));
+    if (clear) {
+      fire(_savePreview(chat));
+    } else if (changed) {
+      fire(persistChat(chat));
+    }
   }
 
   @override

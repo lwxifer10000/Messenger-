@@ -38,7 +38,9 @@ class _Storage extends MemoryRawStore {
     if (denyOverwrite && key.startsWith('smpFallback/')) {
       throw StateError('write');
     }
-    if (journalFailuresLeft > 0 && store == 'kv' && key.contains('/inbox/')) {
+    if (journalFailuresLeft > 0 &&
+        store == 'kv' &&
+        (key.contains('/inbox/') || key.contains('/overflow/'))) {
       journalFailuresLeft--;
       failures.add(key);
       throw StateError('journal unavailable');
@@ -166,6 +168,18 @@ class _Route extends DualMailbox {
   }
 }
 
+// The in-memory DevSignal test transport prefixes JSON with a marker
+// and 33 identity bytes. A receipt for the setup exchange is not a copy.
+int _wireCopies(Iterable<String> frames, String id) {
+  return frames.where((frame) {
+    if (!frame.startsWith('M1.')) return false;
+    final bytes = base64Decode(frame.substring(3));
+    expect(bytes.first, 0xee);
+    final body = jsonDecode(utf8.decode(bytes.sublist(34)));
+    return body['t'] == 'msg' && body['id'] == id;
+  }).length;
+}
+
 void main() {
   late _Route x, y;
   late User a, b;
@@ -224,6 +238,42 @@ void main() {
     }
   }
 
+  test(
+    'legacy name conflict requires explicit matching QR and respects failed proof',
+    () async {
+      await setup();
+      expect(await b.core.verifyByQr(a.id, a.link), true);
+      final peer = b.core.contactOf(a.id)!;
+      peer.conflict = true;
+      await b.core.markVerified(a.id);
+      expect(peer.conflict, true);
+      expect(await b.core.verifyByQr(a.id, b.link), false);
+      expect(await b.core.verifyByQr(a.id, a.link), true);
+      peer.conflict = true;
+      peer['proofConflict'] = true;
+      expect(await b.core.verifyByQr(a.id, a.link), false);
+      expect(peer.conflict, true);
+    },
+  );
+  test(
+    'receiver recovers a failed journal after restart with sender offline',
+    () async {
+      await setup();
+      a.core.timing['smpReceiptCheck'] = 120000;
+      b.mesh.emit('relayVisibility', {'background': true});
+      disk.journalFailuresLeft = 10000;
+      final m = await a.core.sendText(b.id, 'restart');
+      await waitFor(() => disk.failures.length >= 2, 8000);
+      await b.core.queue;
+      await a.core.mobile.disable();
+      await b.core.close();
+      disk.journalFailuresLeft = 0;
+      await b.core.init();
+      await waitFor(() => alerts.length == 1, 5500);
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+      expect(alerts.single.body, m.text);
+    },
+  );
   for (final same in [false, true]) {
     test('verified existing peer, same name=$same', () async {
       await setup();
@@ -253,7 +303,7 @@ void main() {
       expect(saved, true);
     });
   }
-  for (final count in [128]) {
+  for (final count in [128, 129]) {
     test('reverse direction receipt at $count', () async {
       await setup();
       a.core.timing['smpReceiptCheck'] = 120000;
@@ -1003,7 +1053,7 @@ void main() {
       expect(alerts.where((e) => e.body == m.text), isEmpty);
       disk.block = false;
       await waitFor(() => m.status == 'delivered', 5000);
-      expect(y.frames, hasLength(1));
+      expect(_wireCopies(y.frames, m.id), 1);
       expect(alerts.where((e) => e.body == m.text), hasLength(1));
       expect(b.state.msgs(a.id)!.where((e) => e.text == m.text), hasLength(1));
     },
@@ -1016,7 +1066,7 @@ void main() {
     final key = 'smpFallback/${b.id}/${a.id}/inbox/${m.id}';
     await waitFor(() => disk.failures.contains(key));
     await waitFor(() => m.status == 'delivered', 3500);
-    expect(y.frames, hasLength(1));
+    expect(_wireCopies(y.frames, m.id), 1);
     expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isTrue);
     expect(await b.core.db.get('kv', key), isNull);
     expect(alerts.where((e) => e.body == m.text), hasLength(1));

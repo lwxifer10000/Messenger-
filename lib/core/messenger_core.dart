@@ -960,6 +960,15 @@ abstract class _Base {
         final entry = await db.get('kv', key);
         if (chat != null &&
             entry is Map &&
+            entry['readOnly'] == true &&
+            entry['readEpoch'] is int &&
+            (entry['readEpoch'] as int) > (chat['readEpoch'] as int? ?? 0) &&
+            chat.lastTs == entry['ts']) {
+          chat['readEpoch'] = entry['readEpoch'];
+          chat.unread = 0;
+          await persistChat(chat);
+        } else if (chat != null &&
+            entry is Map &&
             entry['id'] is String &&
             entry['unread'] is int &&
             entry['ts'] is int &&
@@ -1038,14 +1047,30 @@ abstract class _Base {
       }
     } catch (e) {
       diagLog('chat preview storage failure ${e.runtimeType}');
-      if (valid() && messageId != null && chat.lastTs == ts) {
+      if (valid() && chat.lastTs == ts) {
         try {
-          await storage.put('kv', key, {
-            'id': messageId,
-            'unread': chat.unread,
-            'readEpoch': chat['readEpoch'] ?? 0,
-            'ts': ts,
-          });
+          // A read after a failed preview write must supersede the
+          // repair marker, even if the chat table is still unavailable.
+          String? repairId = messageId;
+          if (repairId == null && chat.unread == 0) {
+            final previous = await storage.get('kv', key);
+            if (previous is Map &&
+                previous['ts'] == ts &&
+                previous['id'] is String) {
+              repairId = previous['id'] as String;
+            }
+          }
+          if ((repairId != null ||
+                  (chat.unread == 0 && chat['readEpoch'] is int)) &&
+              valid() &&
+              chat.lastTs == ts) {
+            await storage.put('kv', key, {
+              if (repairId != null) 'id': repairId else 'readOnly': true,
+              'unread': chat.unread,
+              'readEpoch': chat['readEpoch'] ?? 0,
+              'ts': ts,
+            });
+          }
         } catch (error) {
           diagLog('preview marker failed ${error.runtimeType}');
         }

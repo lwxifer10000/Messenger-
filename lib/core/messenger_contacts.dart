@@ -871,6 +871,9 @@ mixin _Contacts on _Base {
   Future<bool> _verifyJob(String id) async {
     final c = contactOf(id);
     if (c == null) return false;
+    if (c.conflict && c['nameConflict'] != true && c.verifyState == 'failed') {
+      c['proofConflict'] = true;
+    }
     c.verifyState = 'checking';
     final end = now() + tm('verify');
     var ok = false;
@@ -886,6 +889,7 @@ mixin _Contacts on _Base {
           break;
         }
         if (r == 'bad') {
+          c['proofConflict'] = true;
           c.remove('nameConflict');
           c.conflict = true;
           break;
@@ -895,6 +899,12 @@ mixin _Contacts on _Base {
     }
     final cur = contactOf(id);
     if (cur == null || !identical(cur, c) || _delivery.closed) return false;
+    // Proof of key possession does not resolve a conflicting identity.
+    if (cur.conflict && ok) {
+      cur.verifyState = 'idle';
+      await persistContact(cur);
+      return false;
+    }
     if (ok) {
       if (cur.verification == 'none' || cur.verification == 'nearby') {
         cur.verification = cur.addedVia == 'qr' ? 'qr' : 'nearby';
@@ -930,10 +940,28 @@ mixin _Contacts on _Base {
   }
 
   @override
-  Future<bool> setVerified(String id, String level) async {
+  Future<bool> setVerified(String id, String level) =>
+      _recordVerification(id, level);
+
+  Future<bool> _recordVerification(
+    String id,
+    String level, {
+    bool explicitQr = false,
+  }) async {
     final c = contactOf(id);
     if (c == null) return false;
-    if (c.conflict && (level != 'qr' || c['nameConflict'] != true)) {
+    // Before 141 there was no reason field. Require an explicit match
+    // against the stored identity, never an automatic scan or manual tap.
+    final legacy =
+        explicitQr &&
+        c['nameConflict'] == null &&
+        c['proofConflict'] == null &&
+        c.verification == 'qr' &&
+        c.verifyState != 'failed';
+    if (c.conflict &&
+        (level != 'qr' ||
+            c['proofConflict'] == true ||
+            (c['nameConflict'] != true && !legacy))) {
       return false;
     }
     if (level == 'qr' && c.conflict) {
@@ -954,17 +982,23 @@ mixin _Contacts on _Base {
   @override
   Future<bool> verifyByQr(String id, Object? scanned) async {
     final c = contactOf(id);
-    if (c == null) return false;
+    if (c == null || c.ik == null) return false;
+    try {
+      if (deriveIds(unb64(c.ik!)).ripploId != id) return false;
+    } on FormatException {
+      return false;
+    }
     final text = '$scanned';
     final digits = text.replaceAll(_jsSpace, '');
     if (_digits60.hasMatch(digits)) {
       return digits == await safetyNumber(id) &&
           identical(contactOf(id), c) &&
-          await setVerified(id, 'qr');
+          await _recordVerification(id, 'qr', explicitQr: true);
     }
     try {
       final v = parseLink(text);
-      return b64(v.ik) == c.ik && await setVerified(id, 'qr');
+      return b64(v.ik) == c.ik &&
+          await _recordVerification(id, 'qr', explicitQr: true);
     } catch (_) {
       return false;
     }

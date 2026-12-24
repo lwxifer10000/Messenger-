@@ -355,6 +355,28 @@ void main() {
     expect(await core.db.hasMsg('${sender.id}.m1'), isTrue);
     expect(core.chatOf(sender.id)?.unread, 1);
   });
+  for (final failFirst in [true, false]) {
+    test(
+      'read survives failed chat metadata on restart initialFailure=$failFirst',
+      () async {
+        await core.addContactFromLink(sender.link);
+        final chat = core.chatOf(sender.id)!;
+        await core.persistChat(chat);
+        store.rejectChat = failFirst;
+        await core.handleOpened(envelope);
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(chat.unread, 1);
+        store.rejectChat = true;
+        core.markRead(sender.id);
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        await core.close();
+        store.rejectChat = false;
+        await core.init();
+        expect(core.chatOf(sender.id)?.unread, 0);
+        expect(await core.db.hasMsg('${sender.id}.m1'), true);
+      },
+    );
+  }
   test('audit126 newer read survives a stale preview marker', () async {
     await core.addContactFromLink(sender.link);
     final chat = core.chatOf(sender.id)!;
