@@ -984,10 +984,9 @@ class _SettingsViewState extends State<SettingsView> {
     Widget cast(
       BuildContext ctx,
       String key,
-      int first,
-      List<String> names, {
-      bool studio = false,
-    }) => Column(
+      int category,
+      List<String> names,
+    ) => Column(
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
@@ -996,34 +995,64 @@ class _SettingsViewState extends State<SettingsView> {
             child: Text(t(key), style: rs(ctx, RipploText.rowLabel)),
           ),
         ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: studio ? 10 : 6,
-          runSpacing: 8,
-          children: [
-            for (final (index, name) in names.indexed)
-              Pressable(
-                label: '$name · ${t(key)}',
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  try {
-                    await api.setAvatar(await Portrait(first + index).avatar());
-                  } catch (_) {
-                    toast(t('err_bad_avatar'));
-                  }
-                },
-                builder: (context, pressed) => AnimatedScale(
-                  duration: motion(context, kMotion),
-                  curve: kMotionCurve,
-                  scale: pressed ? kPressScale : 1,
-                  child: CharacterAvatar(
-                    first + index,
-                    size: studio ? 68 : 56,
-                    gallery: true,
-                  ),
+        LayoutBuilder(
+          builder: (context, bounds) {
+            const gap = 10.0;
+            // Keep complete rows even in split-screen, with at least 48 dp per target.
+            final columns = const [6, 4, 3, 2, 1].firstWhere(
+              (count) =>
+                  count == 1 ||
+                  count * (count == 6 ? 68 : 48) + (count - 1) * gap <=
+                      bounds.maxWidth,
+            );
+            final size = ((bounds.maxWidth - (columns - 1) * gap) / columns)
+                .clamp(48.0, 68.0)
+                .floorToDouble();
+            return Center(
+              child: SizedBox(
+                width: columns * size + (columns - 1) * gap,
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: gap,
+                  runSpacing: 8,
+                  children: [
+                    for (final (index, name) in names.indexed)
+                      Pressable(
+                        label: '$name · ${t(key)}',
+                        radius: size / 2,
+                        onLongPress: () => previewCharacter(
+                          ctx,
+                          Portrait.studioId(category, index),
+                          name,
+                        ),
+                        onTap: () async {
+                          Navigator.pop(ctx);
+                          try {
+                            await api.setAvatar(
+                              await Portrait(
+                                Portrait.studioId(category, index),
+                              ).avatar(),
+                            );
+                          } catch (_) {
+                            toast(t('err_bad_avatar'));
+                          }
+                        },
+                        builder: (context, pressed) => AnimatedScale(
+                          duration: motion(context, kMotion),
+                          curve: kMotionCurve,
+                          scale: pressed ? kPressScale : 1,
+                          child: CharacterAvatar(
+                            Portrait.studioId(category, index),
+                            size: size,
+                            gallery: true,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-          ],
+            );
+          },
         ),
       ],
     );
@@ -1035,25 +1064,7 @@ class _SettingsViewState extends State<SettingsView> {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final (index, entry) in Portrait.studio.indexed)
-              cast(
-                ctx,
-                entry.$1,
-                Portrait.studioStart + index * Portrait.castSize,
-                entry.$2,
-                studio: true,
-              ),
-            for (final (index, key) in [
-              'poseSmile',
-              'poseWink',
-              'poseHeart',
-              'poseLaugh',
-            ].indexed)
-              cast(
-                ctx,
-                key,
-                index * Portrait.names.length,
-                locale.value == 'ro' ? Portrait.namesRo : Portrait.names,
-              ),
+              cast(ctx, entry.$1, index, entry.$2),
           ],
         ),
       ),

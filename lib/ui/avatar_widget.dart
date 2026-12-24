@@ -147,47 +147,62 @@ class _AvatarState extends State<Avatar> {
 }
 
 Future<void> showProfilePicture(BuildContext context, String photo) =>
-    showDialog<void>(
-      context: context,
-      barrierColor: const Color(0xed080910),
-      builder: (ctx) => SafeArea(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => Navigator.pop(ctx),
-            ),
-            Center(
-              child: LayoutBuilder(
-                builder: (_, bounds) {
-                  final size = bounds.biggest.shortestSide * .88;
-                  return InteractiveViewer(
-                    minScale: 1,
-                    maxScale: 3,
-                    clipBehavior: Clip.none,
-                    child: Avatar(photo: photo, size: size),
-                  );
-                },
-              ),
-            ),
-            Positioned(
-              top: 4,
-              right: 8,
-              child: IconButton(
-                tooltip: t('close'),
-                onPressed: () => Navigator.pop(ctx),
-                icon: const Lucide(
-                  LucideIcons.x,
-                  color: Color(0xffffffff),
-                  size: 24,
-                ),
-              ),
-            ),
-          ],
-        ),
+    _pictureViewer(context, (size) => Avatar(photo: photo, size: size));
+
+Future<void> previewCharacter(BuildContext context, int id, String label) =>
+    _pictureViewer(
+      context,
+      (size) => Semantics(
+        image: true,
+        label: label,
+        child: CharacterAvatar(id, size: size, loop: true),
       ),
     );
+
+Future<void> _pictureViewer(
+  BuildContext context,
+  Widget Function(double) picture,
+) => showDialog<void>(
+  context: context,
+  barrierColor: const Color(0xed080910),
+  builder: (ctx) => SafeArea(
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Navigator.pop(ctx),
+        ),
+        Center(
+          child: LayoutBuilder(
+            builder: (_, bounds) {
+              final size = bounds.biggest.shortestSide * .88;
+              return InteractiveViewer(
+                minScale: 1,
+                maxScale: 3,
+                clipBehavior: Clip.none,
+                child: picture(size),
+              );
+            },
+          ),
+        ),
+        Positioned(
+          top: 4,
+          right: 8,
+          child: IconButton(
+            tooltip: t('close'),
+            onPressed: () => Navigator.pop(ctx),
+            icon: const Lucide(
+              LucideIcons.x,
+              color: Color(0xffffffff),
+              size: 24,
+            ),
+          ),
+        ),
+      ],
+    ),
+  ),
+);
 
 class ProfilePicture extends StatelessWidget {
   const ProfilePicture({

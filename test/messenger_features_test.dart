@@ -276,6 +276,70 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('REZULTATE · 1'), findsOneWidget);
   });
+  testWidgets(
+    'compact gallery previews without choosing and returns after pinch zoom',
+    (tester) async {
+      final sc = scene('settings-top');
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await pumpScreen(
+        tester,
+        settingsScreen(sc, Brightness.dark, controller),
+        theme: Brightness.dark,
+        scene: sc,
+      );
+      tester.view.physicalSize = const Size(640, 1400);
+      await tester.pumpAndSettle();
+      await openSettingsPanel(tester, 'profile');
+      await tester.tap(find.text(t('portraits')));
+      await tester.pumpAndSettle();
+      Finder avatar(int id) => find.byWidgetPredicate(
+        (w) => w is CharacterAvatar && w.id == id && w.gallery,
+      );
+      final first = avatar(Portrait.studioStart);
+      final fourth = avatar(Portrait.studioStart + 3);
+      expect(tester.getCenter(first).dy, tester.getCenter(fourth).dy);
+      expect(tester.getSize(first).width, greaterThanOrEqualTo(48));
+      await tester.longPress(first);
+      await tester.pumpAndSettle();
+      final viewer = find.byType(InteractiveViewer);
+      expect(viewer, findsOneWidget);
+      final enlarged = find.descendant(
+        of: viewer,
+        matching: find.byType(CharacterAvatar),
+      );
+      expect(tester.widget<CharacterAvatar>(enlarged).id, Portrait.studioStart);
+      final center = tester.getCenter(viewer);
+      final left = await tester.startGesture(
+        center - const Offset(25, 0),
+        pointer: 1,
+      );
+      final right = await tester.startGesture(
+        center + const Offset(25, 0),
+        pointer: 2,
+      );
+      for (final offset in [20.0, 45.0]) {
+        await left.moveTo(center - Offset(25 + offset, 0));
+        await right.moveTo(center + Offset(25 + offset, 0));
+        await tester.pump();
+      }
+      await left.up();
+      await right.up();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .renderObject<RenderBox>(enlarged)
+            .getTransformTo(null)
+            .getMaxScaleOnAxis(),
+        greaterThan(1),
+      );
+      await tester.tap(find.byType(IconButton).last);
+      await tester.pumpAndSettle();
+      expect(viewer, findsNothing);
+      expect(first, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('Romanian portrait chooser', (tester) async {
     locale.value = 'ro';
     final sc = scene('settings-top');
@@ -289,6 +353,21 @@ void main() {
     await tester.tap(find.text(t('portraits')));
     await tester.pumpAndSettle();
     expect(find.text(t('portraitHint')), findsOneWidget);
+    final gallery = tester
+        .widgetList<CharacterAvatar>(find.byType(CharacterAvatar))
+        .where((a) => a.gallery)
+        .map((a) => a.id)
+        .toList();
+    expect(gallery.toSet(), hasLength(60));
+    expect(Portrait.studio, hasLength(5));
+    for (final (category, entry) in Portrait.studio.indexed) {
+      expect(find.text(t(entry.$1)), findsOneWidget);
+      expect(entry.$2, hasLength(12));
+      for (final id in gallery.skip(category * 12).take(12)) {
+        expect(Portrait.studioCategory(id), category);
+      }
+    }
+    expect(gallery, hasLength(60));
     await expectGolden(tester, 'messenger', 'portraits', Brightness.dark);
   });
   test('AMOLED background', () {
@@ -333,7 +412,9 @@ void main() {
     await tester.pump();
     expect(calls, ['current', 'startCompass', 'stopCompass']);
   });
-  testWidgets('48 different compatible portraits', (tester) async {
+  testWidgets('48 legacy JPEGs remain compatible outside the picker', (
+    tester,
+  ) async {
     await tester.runAsync(() async {
       final pictures = <String>{};
       for (var i = 0; i < Portrait.count; i++) {

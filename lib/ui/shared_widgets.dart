@@ -67,6 +67,7 @@ class Pressable extends StatefulWidget {
     super.key,
     required this.builder,
     this.onTap,
+    this.onLongPress,
     this.radius = 0,
     this.label,
     this.toggled,
@@ -75,6 +76,7 @@ class Pressable extends StatefulWidget {
 
   final Widget Function(BuildContext context, bool pressed) builder;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final double radius;
   final String? label;
   final bool? toggled;
@@ -146,6 +148,7 @@ class _PressableState extends State<Pressable> {
           onTapUp: on ? (_) => _setPressed(false) : null,
           onTapCancel: on ? () => _setPressed(false) : null,
           onTap: widget.onTap,
+          onLongPress: on ? widget.onLongPress : null,
           child: w,
         ),
       ),

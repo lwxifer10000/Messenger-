@@ -46,34 +46,6 @@ class Portrait extends CustomPainter {
     0xff89cf69,
     0xff62c9ff,
   ];
-  static const names = [
-    'Alice',
-    'Sherlock Holmes',
-    'Dracula',
-    'Pinocchio',
-    'Puss in Boots',
-    'Sun Wukong',
-    'Captain Nemo',
-    'White Rabbit',
-    'Cheshire Cat',
-    'Snow Queen',
-    'Robin Hood',
-    'D’Artagnan',
-  ];
-  static const namesRo = [
-    'Alice',
-    'Sherlock Holmes',
-    'Dracula',
-    'Pinocchio',
-    'Motanul Încălțat',
-    'Sun Wukong',
-    'Căpitanul Nemo',
-    'Iepurele Alb',
-    'Pisica de Cheshire',
-    'Crăiasa Zăpezii',
-    'Robin Hood',
-    'D’Artagnan',
-  ];
   static const groups = [
     'Family',
     'Friends',
@@ -105,13 +77,100 @@ class Portrait extends CustomPainter {
   // Leave older personal and group JPEG identifiers intact.
   static const studioStart = 80;
   static const studio = [
-    ('castCinema', ['Nova', 'Rook', 'Zumi', 'Sol']),
-    ('castSeries', ['Iris', 'Onyx', 'Pip', 'Regina']),
-    ('castAnime', ['Rai', 'Kiko', 'Aki', 'Yuna']),
-    ('castGames', ['Bit', 'Jelly', 'Cobalt', 'Ember']),
-    ('castToons', ['Mochi', 'Pogo', 'Boba', 'Zig']),
+    (
+      'castCinema',
+      [
+        'Nova',
+        'Rook',
+        'Zumi',
+        'Sol',
+        'Flint',
+        'Pearl',
+        'Echo',
+        'Dusk',
+        'Atlas',
+        'Reef',
+        'Halo',
+        'Blaze',
+      ],
+    ),
+    (
+      'castSeries',
+      [
+        'Iris',
+        'Onyx',
+        'Pip',
+        'Regina',
+        'Chef',
+        'Kit',
+        'Finn',
+        'Lyra',
+        'Otto',
+        'Jazz',
+        'Tex',
+        'Vale',
+      ],
+    ),
+    (
+      'castAnime',
+      [
+        'Rai',
+        'Kiko',
+        'Aki',
+        'Yuna',
+        'Sora',
+        'Rin',
+        'Hana',
+        'Zen',
+        'Kumo',
+        'Iko',
+        'Ryu',
+        'Mei',
+      ],
+    ),
+    (
+      'castGames',
+      [
+        'Bit',
+        'Jelly',
+        'Cobalt',
+        'Ember',
+        'Hex',
+        'Tank',
+        'Glitch',
+        'Rune',
+        'Pixel',
+        'Boomer',
+        'Giga',
+        'Moss',
+      ],
+    ),
+    (
+      'castToons',
+      [
+        'Mochi',
+        'Pogo',
+        'Boba',
+        'Zig',
+        'Taffy',
+        'Mango',
+        'Nori',
+        'Lulu',
+        'Biscuit',
+        'Dot',
+        'Waffle',
+        'Sprout',
+      ],
+    ),
   ];
-  static const castSize = 4;
+  static const castSize = 12;
+  // The original four in each collection already have stable IDs 80–99.
+  static int studioId(int category, int slot) =>
+      studioStart +
+      (slot < 4 ? category * 4 + slot : 20 + category * 8 + slot - 4);
+  static int studioCategory(int id) => id < studioStart + 20
+      ? (id - studioStart) ~/ 4
+      : (id - studioStart - 20) ~/ 8;
   static bool isStudio(int id) =>
       id >= studioStart && id < studioStart + studio.length * castSize;
   static const count = 48, groupStart = 64, groupCount = 12;
