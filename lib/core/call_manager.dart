@@ -368,6 +368,16 @@ class Calls {
     });
     _adapt(c);
     if (c.media != null && !c.media!.localOnDemand) unawaited(c.media!.start());
+    // Only the initiator's explicit gesture can request local capture.
+    // Consume it once, never on a media restart or a remote offer.
+    if (c.role == 0 && state.call?['startCamera'] == true) {
+      _set({'startCamera': false});
+      if (!state.lockedCall && c.video != null) {
+        c.video!.toggle();
+      } else {
+        _set({'videoProblem': 'callVideoNetwork'});
+      }
+    }
     js.fire(speaker());
     c.watch = Timer.periodic(const Duration(seconds: 1), (_) => _tick(c));
   }
@@ -776,7 +786,7 @@ class Calls {
     });
   }
 
-  Future<void> start(String peer) async {
+  Future<void> start(String peer, {bool video = false}) async {
     if (_cur != null) throw RipploError('call_busy');
     if (!supported()) throw RipploError('call_unsupported');
     try {
@@ -793,6 +803,8 @@ class Calls {
     _cur = c;
     state.call = {
       'peer': peer,
+      if (video) 'startCamera': true,
+      if (video) 'videoRequested': true,
       'dir': 'out',
       'status': 'ringing',
       'internetPath': _internetPath(c),
@@ -811,6 +823,7 @@ class Calls {
       signal(peer, {
         't': 'call',
         'k': 'offer',
+        if (video) 'wantVideo': 1,
         if (c.wifiHandover) 'wifiRtc': 1,
         if (camera is FrameCamera) ...{'video': 1, 'hd': 1},
         if (camera is AndroidCallCamera && directConfig != null) ...{
@@ -868,6 +881,7 @@ class Calls {
       'peer': f,
       'dir': 'in',
       if (viaRelay) 'relayOffer': true,
+      if (msg['wantVideo'] == 1) 'videoRequested': true,
       'status': 'ringing',
       'internetPath': _internetPath(c),
       'muted': false,

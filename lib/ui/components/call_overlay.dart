@@ -237,7 +237,11 @@ class _CallOverlayState extends State<CallOverlay> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
-      onPause: () => _video?.stop(),
+      onPause: () {
+        final call = _state.call;
+        if (call?['startCamera'] == true) call!['startCamera'] = false;
+        _video?.stop();
+      },
       onResume: () => _video?.restoreView(),
     );
     _pip.setMethodCallHandler((action) async {
@@ -364,6 +368,9 @@ class _CallOverlayState extends State<CallOverlay> {
     if (c.status == 'ended') return t('call_${c.reason}');
     if (c.status == 'connecting') {
       return t(c['retryingIce'] == true ? 'rtcRetrying' : 'callConnecting');
+    }
+    if (c['videoRequested'] == true) {
+      return t(c.dir == 'in' ? 'incomingVideoCall' : 'videoCall');
     }
     return t(c.dir == 'in' ? 'incomingCall' : 'calling');
   }
@@ -756,6 +763,7 @@ class _CallOverlayState extends State<CallOverlay> {
                               const {
                                 'callDirectUnavailable',
                                 'callAwareUnavailable',
+                                'callVideoNetwork',
                               }.contains(c['videoProblem']))
                             Text(
                               t(c['videoProblem'] as String),

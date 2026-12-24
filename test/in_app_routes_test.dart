@@ -14,6 +14,12 @@ class _Local extends Core {
   _Local(RipploState state) : super(mesh: FakeMesh(), state: state);
   CallAccess? access;
   String? called;
+  String? videoPeer;
+  @override
+  Future<void> startVideoCall(String id) async {
+    videoPeer = id;
+  }
+
   @override
   CallAccess? callAccess(String id) => access;
   @override
@@ -194,6 +200,20 @@ void main() {
       expect(core.called, isNull);
       await tap(tester, t('callAction'));
       expect(core.called, peer.id);
+      expect(core.videoPeer, isNull);
+      core.access = const CallAccess(SimplexCallStatus.connecting);
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is RIconBtn && w.label == t('videoCall'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(core.videoPeer, isNull);
+      core.access = const CallAccess(SimplexCallStatus.ready);
+      core.state.touch();
+      await tester.pumpAndSettle();
+      await tap(tester, t('videoCall'));
+      expect(core.videoPeer, peer.id);
       expect(calls, isEmpty);
     },
   );

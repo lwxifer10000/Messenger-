@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/ui/components/backup_card.dart';
@@ -20,6 +21,8 @@ class NativeMesh implements bridge.Mesh, bridge.RecoveryPrivacy {
   Map<String, Object?> status = {'enabled': false, 'lastAt': 0, 'folder': null};
   int created = 0;
   bool allowed = true;
+  Completer<String>? pending;
+  int attempts = 0;
   bool truncated = false;
   @override
   Future<({bool biometric, bool deviceCredential})> authAvailable() async =>
@@ -32,7 +35,15 @@ class NativeMesh implements bridge.Mesh, bridge.RecoveryPrivacy {
   Future<Map<String, Object?>> backupStatus() async => status;
 
   @override
+  Future<String> backupShowCode() async {
+    expect(secure.last, isTrue);
+    return '111112222233333444446666655555';
+  }
+
+  @override
   Future<String> backupEnable() async {
+    attempts++;
+    if (pending != null) return pending!.future;
     status = {'enabled': true, 'lastAt': 0, 'folder': null};
     expect(secure.last, isTrue);
     return '111112222233333444446666655555';
@@ -113,6 +124,42 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(AutofillGroup), findsNothing);
     expect(find.byType(SelectableText), findsNothing);
+  });
+
+  testWidgets(
+    'activation gives immediate feedback and allows retry after auth failure',
+    (tester) async {
+      final mesh = NativeMesh()..pending = Completer<String>();
+      await pumpCard(tester, mesh);
+      await tester.tap(find.text(t('backupEnable')));
+      await tester.pump();
+      expect(find.text(t('backupPreparing')), findsOneWidget);
+      expect(mesh.attempts, 1);
+      mesh.pending!.completeError(
+        const bridge.MeshError('auth_failed', 'auth_failed'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(t('bk_auth_failed')), findsOneWidget);
+      mesh.pending = null;
+      await tester.tap(find.text(t('backupEnable')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('11111 22222'), findsOneWidget);
+      expect(mesh.attempts, 2);
+      ui.reset();
+    },
+  );
+
+  testWidgets('interrupted setup reuses the enrolled secret on retry', (
+    tester,
+  ) async {
+    final mesh = NativeMesh();
+    await pumpCard(tester, mesh);
+    mesh.status['enabled'] = true;
+    await tester.tap(find.text(t('backupEnable')));
+    await tester.pumpAndSettle();
+    expect(mesh.attempts, 0);
+    expect(find.textContaining('11111 22222'), findsOneWidget);
+    expect(find.text(t('codeWritten')), findsOneWidget);
   });
 
   testWidgets('without a screen lock no recovery secret is created', (

@@ -2060,11 +2060,15 @@ abstract class _Base {
       state.settings['directConsent'] != true &&
       rtc.options(id)?.relayOnly == false;
 
-  Future<void> startCall(String id) async {
+  Future<void> startCall(String id) => _startCall(id, false);
+
+  Future<void> startVideoCall(String id) => _startCall(id, true);
+
+  Future<void> _startCall(String id, bool video) async {
     if (!canCall(contactOf(id))) throw RipploError('call_no_contact');
     if (needsCallConsent(id)) throw RipploError('call_no_link');
     if (groupCalls.busy) throw RipploError('call_busy');
-    return calls.start(id);
+    return calls.start(id, video: video);
   }
 
   Future<void> acceptCall() async {
