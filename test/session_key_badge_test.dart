@@ -919,6 +919,8 @@ void main() {
     await flush(tester);
     expect(find.text(t('chatsPinned').toUpperCase()), findsOneWidget);
     expectCleanList();
+    await tester.tap(find.byKey(const ValueKey('chats.search')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(EditableText), carol.name);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey(kBobId)), findsNothing);
@@ -1003,6 +1005,8 @@ void main() {
       scroll.jumpTo(0);
       await tester.pumpAndSettle();
       expectCleanList();
+      await tester.tap(find.byKey(const ValueKey('chats.search')));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(EditableText), 'Person');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();

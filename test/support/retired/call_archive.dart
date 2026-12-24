@@ -3,8 +3,8 @@ import 'dart:convert' show jsonEncode, jsonDecode;
 import 'dart:io';
 import 'dart:typed_data';
 
-import '../crypto/database_vault.dart';
-import '../util/byte_encoding.dart';
+import 'package:ripplo/crypto/database_vault.dart';
+import 'package:ripplo/util/byte_encoding.dart';
 
 typedef RecordingInfo = ({String id, String group, int created, int expires});
 typedef RecordedFrame = ({int ms, int source, bool video, Uint8List bytes});

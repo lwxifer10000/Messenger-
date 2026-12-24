@@ -1,17 +1,7 @@
 package io.github.nahida4479.ripplo.bridge
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Color
-import android.graphics.pdf.PdfRenderer
 import android.media.MediaDataSource
-import android.media.MediaPlayer
-import android.os.ParcelFileDescriptor
-import android.view.Surface
-import io.flutter.view.TextureRegistry
-import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
-import java.io.File
 
 internal class MemoryVideo(private val data: ByteArray) : MediaDataSource() {
     override fun getSize() = data.size.toLong()
@@ -23,85 +13,6 @@ internal class MemoryVideo(private val data: ByteArray) : MediaDataSource() {
         return count
     }
     override fun close() { data.fill(0) }
-}
-
-internal class VaultMovie(textures: TextureRegistry, bytes: ByteArray) {
-    private val source = MemoryVideo(bytes)
-    private val entry = textures.createSurfaceTexture()
-    private val surface = Surface(entry.surfaceTexture())
-    private val player = MediaPlayer()
-    private var ready = false
-    private var failed = false
-    private var pending: MethodChannel.Result? = null
-    fun open(result: MethodChannel.Result) {
-        pending = result
-        player.setOnErrorListener { _, _, _ ->
-            failed = true
-            pending?.error("video", null, null)
-            pending = null
-            true
-        }
-        player.setOnPreparedListener {
-            val width = it.videoWidth
-            val height = it.videoHeight
-            if (width in 1..8192 && height in 1..8192 && it.duration > 0) {
-                entry.surfaceTexture().setDefaultBufferSize(width, height)
-                ready = true
-                pending?.success(mapOf("texture" to entry.id(), "width" to width,
-                    "height" to height, "duration" to it.duration))
-            } else pending?.error("video", null, null)
-            pending = null
-        }
-        player.setSurface(surface)
-        player.setDataSource(source)
-        player.prepareAsync()
-    }
-    fun control(action: String, ms: Int?): Map<String,Any> {
-        check(ready && !failed)
-        when(action) {
-            "play" -> player.start()
-            "pause" -> player.pause()
-            "seek" -> player.seekTo(requireNotNull(ms).coerceIn(0,player.duration))
-            "status" -> Unit
-            else -> error("invalid control")
-        }
-        return mapOf("position" to player.currentPosition, "playing" to player.isPlaying)
-    }
-    fun close() {
-        pending?.error("closed",null,null)
-        pending = null
-        player.release()
-        surface.release()
-        entry.release()
-        source.close()
-    }
-}
-
-// PdfRenderer needs a seekable descriptor. Unlink the empty file first.
-internal fun vaultPage(ctx: Context, data: ByteArray, page: Int): Map<String,Any> {
-    val temp = File.createTempFile("page",null,ctx.cacheDir)
-    try {
-        ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_WRITE).use { fd ->
-            check(temp.delete())
-            ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(fd.fileDescriptor)).use { it.write(data) }
-            PdfRenderer(ParcelFileDescriptor.dup(fd.fileDescriptor)).use { pdf ->
-                require(page in 0 until pdf.pageCount)
-                pdf.openPage(page).use { p ->
-                    require(p.width > 0 && p.height > 0)
-                    val scale = 1800.0 / maxOf(p.width,p.height)
-                    val bitmap = Bitmap.createBitmap(maxOf(1,(p.width*scale).toInt()),
-                        maxOf(1,(p.height*scale).toInt()),Bitmap.Config.ARGB_8888)
-                    try {
-                        bitmap.eraseColor(Color.WHITE)
-                        p.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val out = ByteArrayOutputStream()
-                        check(bitmap.compress(Bitmap.CompressFormat.PNG,100,out))
-                        return mapOf("pages" to pdf.pageCount, "data" to out.toByteArray())
-                    } finally { bitmap.recycle() }
-                }
-            }
-        }
-    } finally { temp.delete(); data.fill(0) }
 }
 
 // Text preview only. Never unpack paths, interpret relationships, run macros,

@@ -1,13 +1,13 @@
 import 'dart:async';
-import '../util/document_name.dart';
-import 'direct_document.dart' show inlineFileMax;
-import 'diagnostic_log.dart';
+import 'package:ripplo/util/document_name.dart';
+import 'package:ripplo/core/direct_document.dart' show inlineFileMax;
+import 'package:ripplo/core/diagnostic_log.dart';
 import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:typed_data';
 
-import '../crypto/database_vault.dart';
-import '../data/app_database.dart';
-import '../util/byte_encoding.dart';
+import 'package:ripplo/crypto/database_vault.dart';
+import 'package:ripplo/data/app_database.dart';
+import 'package:ripplo/util/byte_encoding.dart';
 
 const _root = 'ultraVault/';
 const _notes = '${_root}notes';

@@ -11,7 +11,7 @@ import 'package:ripplo/crypto/database_vault.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/simplex/chat.dart';
 import 'package:ripplo/simplex/rtc.dart';
-import 'package:ripplo/ui/components/private_vault_view.dart';
+import 'support/retired/private_vault_view.dart';
 import 'support/pump_screen.dart';
 import 'simplex_test.dart' show Mailbox;
 import 'group_calls_test.dart' show GroupTestAudio;

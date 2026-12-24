@@ -497,29 +497,29 @@ class ChatViewState extends State<ChatView> {
       label: t('search'),
       onDismiss: () => showTool(null),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: RField(
-                search: true,
-                compactSearch: true,
-                hint: t('search'),
-                label: t('search'),
-                onChanged: (v) => setState(() {
-                  query = v.trim().toLowerCase();
-                  _scanTool();
-                }),
-              ),
-            ),
-            const SizedBox(width: 4),
-            RIconBtn(
-              icon: LucideIcons.x,
-              label: t('close'),
-              onTap: () => showTool(null),
-            ),
-          ],
+        RField(
+          search: true,
+          compactSearch: true,
+          hint: t('search'),
+          label: t('search'),
+          textInputAction: TextInputAction.search,
+          onCloseSearch: () => showTool(null),
+          onChanged: (v) => setState(() {
+            query = v.trim().toLowerCase();
+            _scanTool();
+          }),
         ),
-        if (chat != null && query.isEmpty) ChatActions(chat!, _option),
+        if (chat != null && query.isEmpty)
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: motion(context, kMotion),
+            curve: kMotionCurve,
+            builder: (_, value, child) => Transform.translate(
+              offset: Offset(0, 5 * (1 - value)),
+              child: Opacity(opacity: value, child: child),
+            ),
+            child: ChatActions(chat!, _option),
+          ),
         if (query.isNotEmpty) ...[
           RSection(
             '${t("searchResults")} · ${results.length == 40 ? "40+" : results.length}',
@@ -1261,6 +1261,105 @@ class ChatViewState extends State<ChatView> {
     return m.status == 'delivered' && hops > 1
         ? t('viaPhones', {'n': hops - 1})
         : t('status_${m.status}');
+  }
+
+  Widget _deliveryPanel(Msg m) {
+    final c = context.rc;
+    final delivered =
+        m.status == 'delivered' && !m.awaitingRelay && !m.externalCopy;
+    final route = delivered && !isGroup ? routeName(m['deliveryRoute']) : null;
+    final detail = route != null && m['readByPeer'] == true
+        ? '${statusLabel(m)} · $route'
+        : statusLabel(m);
+    final icon = switch (route == null ? null : m['deliveryRoute']) {
+      'bluetooth' => LucideIcons.bluetooth,
+      'localWifi' || 'wifi' => LucideIcons.wifi,
+      _ => delivered ? LucideIcons.checkCheck : LucideIcons.historyClock,
+    };
+    Widget capsule(
+      String text,
+      LucideData glyph,
+      Color tone, {
+      bool pressed = false,
+    }) {
+      return AnimatedContainer(
+        duration: motion(context, kMotion),
+        curve: kMotionCurve,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(
+            color: tone.withValues(alpha: pressed ? .55 : .24),
+          ),
+          gradient: LinearGradient(
+            colors: [
+              Color.alphaBlend(
+                tone.withValues(alpha: pressed ? .22 : .1),
+                c.surface2,
+              ),
+              c.surface2,
+            ],
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Lucide(glyph, color: tone, size: 15),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                text,
+                style: _s(context, 12, tone, w: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('delivery-panel-${m.id}'),
+      tween: Tween(begin: 0, end: 1),
+      duration: motion(context, kMotion),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, child) => Opacity(
+        opacity: v,
+        child: Transform.translate(
+          offset: Offset(0, -6 * (1 - v)),
+          child: child,
+        ),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: capsule(detail, icon, c.actionText),
+          ),
+          if (!m.awaitingRelay && !m.externalCopy && !m.unsent)
+            Pressable(
+              label: t('unsend'),
+              radius: kRadiusPill,
+              onTap: () => confirmUnsend(m),
+              builder: (_, pressed) => ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: capsule(
+                    t('unsend'),
+                    LucideIcons.reply,
+                    c.danger,
+                    pressed: pressed,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   void confirmUnsend(Msg m) {
@@ -2948,21 +3047,7 @@ class ChatViewState extends State<ChatView> {
         ),
       );
     } else if (out && shown == m.id) {
-      below = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(statusLabel(m), style: _s(context, 11, c.text2)),
-          ),
-          if (!m.awaitingRelay)
-            RBtn(
-              text: t('unsend'),
-              sm: true,
-              kind: RBtnKind.ghost,
-              onTap: () => confirmUnsend(m),
-            ),
-        ],
-      );
+      below = _deliveryPanel(m);
     } else {
       below = null;
     }

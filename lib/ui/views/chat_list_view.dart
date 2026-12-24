@@ -77,6 +77,12 @@ class ChatsView extends StatefulWidget {
 class _ChatsViewState extends State<ChatsView> {
   final _search = TextEditingController();
   bool _archive = false;
+  bool _searching = false;
+  void _closeSearch() {
+    _search.clear();
+    _searching = false;
+  }
+
   final _selection = <String>{};
   String? _focusedChat;
   bool get _live => widget.state == null || identical(_state, api.state);
@@ -294,7 +300,9 @@ class _ChatsViewState extends State<ChatsView> {
       final requests = [
         for (final id in s.contacts.keys)
           if (s.contact(id) case final c?
-              when c.request == 'in' && c.name.toLowerCase().contains(q))
+              when !s.hidesChat(id) &&
+                  c.request == 'in' &&
+                  c.name.toLowerCase().contains(q))
             c,
       ];
       final profile = s.profile;
@@ -308,12 +316,14 @@ class _ChatsViewState extends State<ChatsView> {
           (mq.padding.bottom + kPageBottomReserve);
       final split = list.any((c) => c['pinned'] == true);
       return PopScope(
-        canPop: _selection.isEmpty && !_archive,
+        canPop: _selection.isEmpty && !_archive && !_searching,
         onPopInvokedWithResult: (popped, _) {
           if (popped) return;
           setState(() {
             if (_selection.isNotEmpty) {
               _selection.clear();
+            } else if (_searching) {
+              _closeSearch();
             } else if (_archive) {
               _archive = false;
             }
@@ -325,6 +335,20 @@ class _ChatsViewState extends State<ChatsView> {
           children: [
             if (_selection.isNotEmpty)
               _selectionBar()
+            else if (_searching)
+              RHdr(
+                children: [
+                  RIconBtn(
+                    label: t('back'),
+                    icon: LucideIcons.chevronLeft,
+                    onTap: () => setState(_closeSearch),
+                  ),
+                  HeaderSearch(
+                    controller: _search,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ],
+              )
             else
               RHdr(
                 children: [
@@ -337,7 +361,30 @@ class _ChatsViewState extends State<ChatsView> {
                       size: 36,
                     ),
                   ),
-                  RHdrTitle(t('chats')),
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          t('chats'),
+                          style: rs(context, RipploText.h1).copyWith(
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -.6,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Tooltip(
+                    message: t('search'),
+                    child: RIconBtn(
+                      key: const ValueKey('chats.search'),
+                      label: t('search'),
+                      icon: LucideIcons.search,
+                      onTap: () => setState(() => _searching = true),
+                    ),
+                  ),
                   RIconBtn(
                     icon: LucideIcons.qrCode,
                     label: t('addContact'),
@@ -362,14 +409,6 @@ class _ChatsViewState extends State<ChatsView> {
                     ),
                   ),
                 ],
-              ),
-            if (_selection.isEmpty)
-              RField(
-                search: true,
-                hint: t('search'),
-                label: t('search'),
-                controller: _search,
-                onChanged: (_) => setState(() {}),
               ),
             if (!_archive && _selection.isEmpty && q.isEmpty && queued > 0)
               RListRow(

@@ -12,7 +12,11 @@ class ChatLink {
   final String? provider, id;
   String get host => uri.host.replaceFirst(RegExp(r'^www\.'), '');
   bool get video => provider != null;
+  bool get supportsVideoPreview =>
+      provider == 'youtube' || provider == 'tiktok';
   String get title {
+    if (provider == 'instagram') return 'Instagram';
+    if (provider == 'facebook') return 'Facebook';
     if (provider == 'youtube') return 'YouTube';
     if (provider == 'tiktok') return 'TikTok';
     final last = uri.pathSegments.where((x) => x.isNotEmpty).lastOrNull;
@@ -20,7 +24,7 @@ class ChatLink {
   }
 
   static final _finder = RegExp(
-    r'''(?:https?://|www\.|(?:m\.|vm\.|vt\.)?(?:youtu\.be|youtube\.com|tiktok\.com)/)[^\s<>"'«»“”]+''',
+    r'''(?:https?://|www\.|(?:m\.|vm\.|vt\.)?(?:youtu\.be|youtube\.com|tiktok\.com|instagram\.com|facebook\.com)/)[^\s<>"'«»“”]+''',
     caseSensitive: false,
   );
   static Iterable<({int start, int end, ChatLink link})> scan(
@@ -74,6 +78,31 @@ class ChatLink {
       }
       if (id != null && RegExp(r'^[\w-]{11}$').hasMatch(id)) {
         return ChatLink(uri, provider: 'youtube', id: id);
+      }
+      if (const {'www.instagram.com', 'instagram.com'}.contains(h)) {
+        final reel = RegExp(
+          r'^/reel/([A-Za-z0-9_-]{5,32})/?$',
+        ).firstMatch(uri.path);
+        if (reel != null) {
+          return ChatLink(uri, provider: 'instagram', id: reel[1]);
+        }
+      }
+      if (const {
+        'www.facebook.com',
+        'm.facebook.com',
+        'facebook.com',
+      }.contains(h)) {
+        final video = RegExp(
+          r'^/(?:reel|(?:[A-Za-z0-9._-]+/)?videos)/([0-9]{5,24})/?$',
+        ).firstMatch(uri.path);
+        final fbId =
+            video?[1] ??
+            (const {'/watch', '/watch/', '/video.php'}.contains(uri.path)
+                ? uri.queryParameters['v']
+                : null);
+        if (fbId != null && RegExp(r'^[0-9]{5,24}$').hasMatch(fbId)) {
+          return ChatLink(uri, provider: 'facebook', id: fbId);
+        }
       }
       if (tikHost(h)) {
         final match = RegExp(
@@ -147,12 +176,28 @@ LinkDetails parseLinkDetails((String, Uri) input) {
     doc.querySelector('title')?.text ?? '',
   ]);
   final desc = best([meta('og:description'), meta('description')]);
-  final image = best([meta('og:image'), meta('twitter:image')]);
+  // Signed poster URLs often exceed the 200-character display text limit.
   Uri? url;
-  try {
-    if (image.isNotEmpty) url = base.resolve(image);
-  } on FormatException {
-    url = null;
+  for (final tag in [
+    'og:image:secure_url',
+    'og:image',
+    'og:image:url',
+    'twitter:image',
+    'twitter:image:src',
+  ]) {
+    final raw = meta(tag).trim();
+    if (raw.isEmpty || raw.length > 4096) continue;
+    try {
+      final candidate = base.resolve(raw);
+      if (candidate.scheme == 'https' &&
+          webAddress(candidate) &&
+          candidate.toString().length <= 4096) {
+        url = candidate;
+        break;
+      }
+    } on FormatException {
+      continue;
+    }
   }
   return (
     title: title,
@@ -183,6 +228,21 @@ bool publicAddress(InternetAddress address) {
       !(a == 192 && (n == 168 || n == 0 || n == 88)) &&
       !(a == 198 && (n == 18 || n == 19 || n == 51)) &&
       !(a == 203 && n == 0 && b[2] == 113);
+}
+
+ChatLink? tikTokPageLink(String page) {
+  final doc = html.parse(page);
+  for (final raw in [
+    doc.querySelector('link[rel="canonical"]')?.attributes['href'],
+    doc.querySelector('meta[property="og:url"]')?.attributes['content'],
+  ]) {
+    if (raw == null) continue;
+    final video = ChatLink.parse(raw);
+    if (video != null && video.provider == 'tiktok' && video.id != null) {
+      return video;
+    }
+  }
+  return null;
 }
 
 class LinkReader {
@@ -282,30 +342,23 @@ class LinkReader {
     );
     final found = ChatLink.parse(uri.toString());
     if (found?.id != null) return found!.id;
-    final doc = html.parse(utf8.decode(bytes, allowMalformed: true));
-    final canonical =
-        doc.querySelector('link[rel="canonical"]')?.attributes['href'] ??
-        doc.querySelector('meta[property="og:url"]')?.attributes['content'];
-    final result = canonical == null ? null : ChatLink.parse(canonical);
-    return result?.provider == 'tiktok' ? result?.id : null;
+    return tikTokPageLink(utf8.decode(bytes, allowMalformed: true))?.id;
   }
 
   // Automatic requests are reconstructed from the video identifier. Strip
   // referral parameters and never follow a redirect to an arbitrary host.
   Future<VideoDetails> videoPreview(ChatLink link) async {
     final provider = link.provider;
-    if (provider == null) throw const FormatException();
+    if (!link.supportsVideoPreview || provider == null) {
+      throw const FormatException();
+    }
     var video = link;
     if (video.id == null) {
       final clean = Uri.https(link.uri.host, link.uri.path);
       final (uri, page) = await _fetch(clean, short: true, provider: provider);
       final resolved = ChatLink.parse(uri.toString());
       if (resolved?.id == null) {
-        final canonical = html
-            .parse(utf8.decode(page, allowMalformed: true))
-            .querySelector('link[rel="canonical"]')
-            ?.attributes['href'];
-        video = ChatLink.parse(canonical ?? '') ?? link;
+        video = tikTokPageLink(utf8.decode(page, allowMalformed: true)) ?? link;
       } else {
         video = resolved!;
       }
@@ -343,22 +396,45 @@ class LinkReader {
     } catch (_) {
       // A YouTube poster can be loaded independently of oEmbed.
     }
-    if (!youtube && cover == null) {
-      final (base, page) = await _fetch(remote, provider: provider);
-      final metadata = await compute(parseLinkDetails, (
-        utf8.decode(page, allowMalformed: true),
-        base,
-      ));
-      if (title.isEmpty) title = metadata.title;
-      cover = metadata.image;
+    // An oEmbed response can outlive its signed CDN URL. On failure use
+    // one alternate poster under the same host policy and overall timeout.
+    Future<VideoDetails> poster(Uri uri) async {
+      final (_, bytes) = await _fetch(uri, picture: true, provider: provider);
+      if (bytes.isEmpty) throw const FormatException('empty poster');
+      return ((title: title, description: author, image: null), bytes);
     }
-    if (cover == null) throw const FormatException();
-    final (_, bytes) = await _fetch(cover, picture: true, provider: provider);
-    return ((title: title, description: author, image: null), bytes);
+
+    if (cover != null) {
+      try {
+        return await poster(cover);
+      } on Exception {
+        // Try the provider's alternate image below.
+      }
+    }
+    if (youtube) {
+      return poster(Uri.https('i.ytimg.com', '/vi/$id/mqdefault.jpg'));
+    }
+    final (base, page) = await _fetch(remote, provider: provider);
+    final metadata = await compute(parseLinkDetails, (
+      utf8.decode(page, allowMalformed: true),
+      base,
+    ));
+    if (title.isEmpty) title = metadata.title;
+    final alternative = metadata.image;
+    if (alternative == null || alternative == cover) {
+      throw const FormatException('poster unavailable');
+    }
+    return poster(alternative);
   }
 
   Future<(LinkDetails, Uint8List?)> preview(ChatLink link) async {
-    final (base, data) = await _fetch(link.uri.replace(scheme: 'https'));
+    final provider = link.video ? link.provider : null;
+    final target = switch (provider) {
+      'instagram' => Uri.https('www.instagram.com', '/reel/${link.id}/'),
+      'facebook' => Uri.https('www.facebook.com', '/watch/', {'v': link.id!}),
+      _ => link.uri.replace(scheme: 'https'),
+    };
+    final (base, data) = await _fetch(target, provider: provider);
     final details = await compute(parseLinkDetails, (
       utf8.decode(data, allowMalformed: true),
       base,
@@ -369,7 +445,7 @@ class LinkReader {
         : details.image;
     if (cover != null) {
       try {
-        bytes = (await _fetch(cover, picture: true)).$2;
+        bytes = (await _fetch(cover, picture: true, provider: provider)).$2;
       } catch (_) {}
     }
     if (details.title.isEmpty && details.description.isEmpty && bytes == null) {
@@ -386,6 +462,17 @@ bool videoHost(String provider, String host, bool picture) {
     return picture
         ? host == 'i.ytimg.com' || host == 'img.youtube.com'
         : host == 'www.youtube.com';
+  }
+  if (provider == 'instagram' || provider == 'facebook') {
+    final domain = provider == 'instagram' ? 'instagram.com' : 'facebook.com';
+    if (host == domain ||
+        host == 'www.$domain' ||
+        (provider == 'facebook' && host == 'm.facebook.com')) {
+      return true;
+    }
+    return picture &&
+        (host.endsWith('.fbcdn.net') ||
+            (provider == 'instagram' && host.endsWith('.cdninstagram.com')));
   }
   if (provider != 'tiktok') return false;
   if (!picture) return tikHost(host);
@@ -432,8 +519,13 @@ class VideoPreviewPool {
     }
   });
 
+  String _key(ChatLink link) =>
+      '${link.provider}/${link.id ?? link.uri.host + link.uri.path}';
+
+  void discard(ChatLink link) => _cache.remove(_key(link));
+
   Future<VideoDetails> load(ChatLink link) {
-    final key = '${link.provider}/${link.id ?? link.uri.host + link.uri.path}';
+    final key = _key(link);
     final cached = _cache.remove(key);
     if (cached != null && cached.$1.isAfter(DateTime.now())) {
       _cache[key] = cached;

@@ -4,7 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ripplo/core/call_archive.dart';
+import '../test/support/retired/call_archive.dart';
 import 'package:ripplo/core/call_audio_engine.dart';
 import 'package:ripplo/core/group_media.dart';
 import 'package:ripplo/crypto/call_frame_encryption.dart';

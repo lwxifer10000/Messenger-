@@ -302,17 +302,7 @@ class _CallsViewState extends State<CallsView> {
             ),
           ),
         if (searching)
-          Expanded(
-            child: TextField(
-              autofocus: true,
-              style: rs(context, RipploText.body),
-              decoration: InputDecoration(
-                hintText: t('search'),
-                border: InputBorder.none,
-              ),
-              onChanged: (v) => setState(() => query = v),
-            ),
-          )
+          HeaderSearch(onChanged: (v) => setState(() => query = v))
         else ...[
           RHdrTitle(
             picking
@@ -353,14 +343,35 @@ class _CallsViewState extends State<CallsView> {
               ]),
               color: c.text,
             ),
-            initialValue: filter,
+            position: PopupMenuPosition.under,
+            offset: const Offset(0, 4),
+            elevation: 5,
+            color: c.surface,
+            surfaceTintColor: const Color(0x00000000),
+            shadowColor: const Color(0x4D000000),
+            constraints: const BoxConstraints(minWidth: 188, maxWidth: 256),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+              side: BorderSide(color: c.actionText.withValues(alpha: .18)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            menuPadding: const EdgeInsets.all(6),
+            popUpAnimationStyle: AnimationStyle(
+              duration: motion(context, kMotion),
+              reverseDuration: motion(
+                context,
+                const Duration(milliseconds: 130),
+              ),
+              curve: kMotionCurve,
+              reverseCurve: Curves.easeInCubic,
+            ),
             onSelected: (v) => setState(() => filter = v),
             itemBuilder: (_) => [
               for (final key in filters)
-                CheckedPopupMenuItem(
+                PopupMenuItem<String>(
+                  padding: EdgeInsets.zero,
                   value: key,
-                  checked: filter == key,
-                  child: Text(t(key)),
+                  child: _FilterChoice(label: key, selected: key == filter),
                 ),
             ],
           ),
@@ -480,4 +491,81 @@ class _CallsViewState extends State<CallsView> {
       },
     ),
   );
+}
+
+class _FilterChoice extends StatelessWidget {
+  const _FilterChoice({required this.label, required this.selected});
+  final String label;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final tint = selected
+        ? c.actionText
+        : label == 'callsMissed'
+        ? Color.lerp(c.danger, c.text, .22)!
+        : c.text2;
+    final icon = switch (label) {
+      'callsAll' => LucideIcons.historyClock,
+      'callsMissed' => LucideIcons.phoneOff,
+      _ => LucideIcons.phone,
+    };
+    return Semantics(
+      selected: selected,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: selected
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                gradient: LinearGradient(
+                  colors: [
+                    c.action.withValues(alpha: .20),
+                    c.action.withValues(alpha: .07),
+                  ],
+                ),
+                border: Border.all(color: c.actionText.withValues(alpha: .22)),
+              )
+            : null,
+        child: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(11),
+                color: tint.withValues(alpha: .10),
+              ),
+              child: label == 'galleryVideo'
+                  ? CallGlyph(CallSymbol.video, tint, size: 18)
+                  : Lucide(icon, color: tint, size: 18),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                t(label),
+                style:
+                    rs(
+                      context,
+                      RipploText.body,
+                      selected ? c.actionText : c.text,
+                    ).copyWith(
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 20,
+              child: selected
+                  ? Lucide(LucideIcons.check, color: c.actionText, size: 18)
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -32,6 +32,28 @@ class DocumentIOTest {
         assertTrue(page.contains("send('unMute')"))
     }
 
+    @Test fun cleanPlaybackUsesDeviceMediaVolumeAndRequestsFacebookAutoplay() {
+        val tt = VideoProvider.embed("tiktok", "1234567890123456")!!
+        for (flag in listOf("progress_bar", "play_button", "volume_control", "fullscreen_button", "timestamp"))
+            assertTrue(tt.contains("&$flag=0"))
+        val yt = VideoProvider.embed("youtube", "qxX-9_ghdEr")!!
+        assertFalse(yt.contains("cc_load_policy=1"))
+        assertTrue(PlayerPage.render(true, yt, "https://org.meshchat.messenger", false)
+            .contains("player.setVolume(100);player.unMute()"))
+        val fb = VideoProvider.embed("facebook", "123456789")!!
+        assertTrue(fb.contains("show_text=false&autoplay=true"))
+        val ig = VideoProvider.embed("instagram", "Abc-123_x")!!
+        assertEquals("https://www.instagram.com/reel/Abc-123_x/embed/", ig)
+        assertFalse(PlayerPage.providerFrame(ig, "Instagram").contains("<button"))
+        assertEquals("https://www.instagram.com/reel/Abc-123_x/", VideoProvider.publicPage("instagram", "Abc-123_x"))
+        assertEquals("https://www.youtube.com/watch?v=qxX-9_ghdEr", VideoProvider.publicPage("youtube","qxX-9_ghdEr"))
+        assertNull(VideoProvider.publicPage("facebook","12345&redirect=other"))
+        assertNull(VideoProvider.embed("instagram", "../reel/1234"))
+        assertNull(VideoProvider.embed("facebook", "123456&example"))
+        assertFalse(VideoProvider.sameSite("facebook", "www.facebook.com.example.org"))
+        assertFalse(VideoProvider.sameSite("instagram", "www.facebook.com"))
+    }
+
     @Test fun videoPlayerUsesOnlyKnownHostsAndIdentifiers() {
         assertTrue(VideoProvider.embed("youtube", "qxX-9_ghdEr")!!.startsWith("https://www.youtube-nocookie.com/embed/"))
         assertTrue(VideoProvider.embed("tiktok", "1234567890123456789")!!.startsWith("https://www.tiktok.com/player/v1/"))

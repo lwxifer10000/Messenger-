@@ -123,33 +123,12 @@ const Map<String, String> _en = {
   'gcDisconnected':
       'Group call stopped. A participant or connection is unavailable.',
   'gcCameraError': 'Camera unavailable',
-  'gcStartManual': 'Start recording',
-  'gcReady': 'Everyone has agreed. Recording is off.',
-  'gcApproved': 'Waiting for everyone’s consent',
-  'gcPending': 'Recording request',
-  'gcNotice':
-      '{name} wants to record audio and shared video on their device for {n} day(s). Recording requires everyone’s consent. Withdrawing stops further recording.',
-  'gcAgree': 'I agree to recording',
-  'gcStop': 'Stop recording and withdraw consent',
   'gcInvitation':
       '{name} invited you on local Wi-Fi. Joining enables your microphone. Your camera stays off until you turn it on.',
   'gcConnecting': 'Waiting for participants on local Wi-Fi…',
   'gcWaiting': 'Waiting',
   'gcJoin': 'Join with microphone',
   'gcLeave': 'Leave call',
-  'gcRecord': 'Record',
-  'gcExplain':
-      'Save audio and shared video encrypted on this device. Choose retention in days. Once everyone agrees, you can start recording manually.',
-  'gcDays': '{n} d',
-  'gcAsk': 'I agree · Ask everyone',
-  'gcLibrary': 'Private recordings',
-  'gcUnlock': 'Unlock private call recordings',
-  'gcPlay': 'Play recording',
-  'gcStopPlay': 'Stop playback',
-  'gcEmpty': 'No recordings',
-  'gcDelete': 'Delete this recording permanently?',
-  'gcArchiveError': 'Recording or playback failed. Check secure storage.',
-
   'callsTab': 'Calls',
   'videoCall': 'Video call',
   'incomingVideoCall': 'Incoming video call',
@@ -227,9 +206,9 @@ const Map<String, String> _en = {
   'privatePhotos': 'Media privacy',
   'privatePhotosHint':
       'Gallery removes GPS metadata. Original files may include it. Sensitive clipboard entries expire after 60 seconds when Android permits.',
-  'askVideo': 'Ask before loading online video',
+  'askVideo': 'Ask before loading video previews',
   'askVideoHint':
-      'Ask before contacting YouTube or TikTok. Automatic previews pause while this is enabled.',
+      'Ask before fetching thumbnails. Tapping a video opens it directly and reveals your IP to the platform.',
   'guardExternal':
       'Maximum Privacy · This link or preview can connect outside Messenger’s Tor route and reveal your IP. Continue?',
   'guardQuarantine':
@@ -1063,7 +1042,7 @@ const Map<String, String> _en = {
   'linkLoad': 'Load link preview',
   'linkLoading': 'Loading preview…',
   'linkFailed': 'Preview unavailable',
-  'playerPage': 'Website',
+  'playerPage': 'Video page',
   'diagPeers': 'Nearby',
   'diagTraffic': 'Radio traffic',
   'diagQueue': 'Pending',
@@ -1558,34 +1537,12 @@ const Map<String, String> _ro = {
   'gcDisconnected':
       'Apelul s-a oprit. Un participant sau o conexiune nu mai este disponibilă.',
   'gcCameraError': 'Camera nu este disponibilă',
-  'gcStartManual': 'Pornește înregistrarea',
-  'gcReady': 'Toți au acceptat. Înregistrarea este oprită.',
-  'gcApproved': 'Se așteaptă acordul tuturor',
-  'gcPending': 'Cerere de înregistrare',
-  'gcNotice':
-      '{name} dorește să înregistreze sunetul și imaginile transmise pe dispozitivul său pentru {n} zile. Este necesar acordul tuturor. Retragerea acordului oprește înregistrarea.',
-  'gcAgree': 'Accept înregistrarea',
-  'gcStop': 'Oprește înregistrarea și retrage acordul',
   'gcInvitation':
       '{name} te invită prin Wi-Fi local. Intrarea activează microfonul. Camera rămâne oprită până când o pornești.',
   'gcConnecting': 'Se așteaptă participanții prin Wi-Fi local…',
   'gcWaiting': 'În așteptare',
   'gcJoin': 'Intră cu microfonul pornit',
   'gcLeave': 'Părăsește apelul',
-  'gcRecord': 'Înregistrează',
-  'gcExplain':
-      'Salvează sunetul și imaginile transmise, criptate pe acest dispozitiv. Alege perioada în zile. După acordul tuturor, poți porni manual înregistrarea.',
-  'gcDays': '{n} z',
-  'gcAsk': 'Sunt de acord · Cere acordul tuturor',
-  'gcLibrary': 'Înregistrări private',
-  'gcUnlock': 'Deblochează înregistrările private',
-  'gcPlay': 'Redă înregistrarea',
-  'gcStopPlay': 'Oprește redarea',
-  'gcEmpty': 'Nu există înregistrări',
-  'gcDelete': 'Ștergi definitiv această înregistrare?',
-  'gcArchiveError':
-      'Înregistrarea sau redarea a eșuat. Verifică stocarea securizată.',
-
   'callsTab': 'Apeluri',
   'videoCall': 'Apel video',
   'incomingVideoCall': 'Apel video primit',
@@ -1666,9 +1623,9 @@ const Map<String, String> _ro = {
   'privatePhotos': 'Confidențialitate media',
   'privatePhotosHint':
       'Galeria elimină datele GPS. Fișierele originale le pot păstra. Copiile sensibile se șterg din clipboard după 60 de secunde, când Android permite.',
-  'askVideo': 'Confirmă videoclipurile externe',
+  'askVideo': 'Confirmă previzualizările video',
   'askVideoHint':
-      'Cere acordul înainte de accesarea YouTube sau TikTok. Previzualizările automate sunt suspendate între timp.',
+      'Cere acordul pentru miniaturi. La atingerea unui videoclip, playerul se deschide direct și platforma îți poate vedea IP-ul.',
   'guardExternal':
       'Maximum Privacy · Linkul sau previzualizarea poate folosi o conexiune în afara rutei Tor din Messenger și îți poate dezvălui adresa IP. Continui?',
   'guardQuarantine':
@@ -2522,7 +2479,7 @@ const Map<String, String> _ro = {
   'linkLoad': 'Încarcă previzualizarea',
   'linkLoading': 'Se încarcă previzualizarea…',
   'linkFailed': 'Previzualizare indisponibilă',
-  'playerPage': 'Pagina video',
+  'playerPage': 'Pagină video',
   'diagPeers': 'În apropiere',
   'diagTraffic': 'Trafic radio',
   'diagQueue': 'În așteptare',

@@ -3,6 +3,15 @@ package io.github.nahida4479.ripplo.bridge
 // The provider owns its frame. Messenger's accessible controls occupy a
 // separate row, use the public APIs, and do not obscure the video.
 internal object PlayerPage {
+    // Meta owns playback and audio controls. Do not overlay a second set of controls. Only VideoProvider URLs reach here.
+    fun providerFrame(url: String, title: String): String = """
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta name="referrer" content="no-referrer">
+        <style>body{margin:0;background:#000;display:grid;place-items:center;height:100vh}
+        iframe{display:block;border:0;width:100%;height:100%;max-width:${if (title == "Instagram") "540px" else "100%"}}</style>
+        <iframe title="$title" src="${url.replace("&","&amp;")}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+    """.trimIndent()
+
     fun render(youtube: Boolean, url: String, origin: String, ro: Boolean): String {
         val src = if (youtube) "$url&origin=$origin" else url
         val ratio = if (youtube) "16/9" else "9/16"
@@ -59,7 +68,10 @@ toggle.onclick=()=>{
 };
 // Keep a tap during loading local until the provider can accept it.
 function applySound(){
- if(yt)muted?player.mute():player.unMute();
+ if(yt){
+  if(muted)player.mute();
+  else {player.setVolume(100);player.unMute()}
+ }
  else if(muted)send('mute');
  else send('unMute');
 }
@@ -82,7 +94,6 @@ if(yt){
     ready=true;
     player=e.target;
     // Unity gain inside the iframe. Android applies the device level once.
-    player.setVolume(100);
     applySound();
     player.playVideo();
     setInterval(()=>{progress(player.getCurrentTime(),player.getDuration());volume(player.isMuted())},400);

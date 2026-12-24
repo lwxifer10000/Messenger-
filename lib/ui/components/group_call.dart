@@ -4,8 +4,6 @@ import 'call_overlay.dart' show groupPipAction, callInPip;
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import '../../core/messenger_core.dart';
-import '../../core/call_archive.dart';
-import '../../core/group_media.dart';
 import '../../translations.dart';
 import '../shared_widgets.dart';
 import '../ui_request_state.dart';
@@ -119,8 +117,6 @@ class GroupOverlay extends StatefulWidget {
 class _GroupOverlayState extends State<GroupOverlay> {
   GroupCalls get calls => widget.core.groupCalls;
   late final AppLifecycleListener life;
-  int days = 7;
-  bool choosing = false;
   String? removing;
   bool adding = false;
   static const pip = MethodChannel('messenger/callPip');
@@ -150,10 +146,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
   }
 
   Future<void> minimize() async {
-    if (!calls.live ||
-        mini != null ||
-        calls.requested ||
-        widget.core.state.lockedCall) {
+    if (!calls.live || mini != null || widget.core.state.lockedCall) {
       return;
     }
     final id = calls.sessionId;
@@ -205,8 +198,6 @@ class _GroupOverlayState extends State<GroupOverlay> {
         }
       } else if (calls.candidate != null) {
         calls.answerAddition(false);
-      } else if (calls.requested) {
-        calls.stopRecording();
       } else if (lastMute != calls.muted) {
         lastMute = calls.muted;
         unawaited(updatePip('update', params));
@@ -215,8 +206,6 @@ class _GroupOverlayState extends State<GroupOverlay> {
     if (calls.group == null) {
       adding = false;
       removing = null;
-      choosing = false;
-      days = 7;
     }
     if (calls.problem != null) {
       toast(t(calls.problem!));
@@ -288,69 +277,12 @@ class _GroupOverlayState extends State<GroupOverlay> {
         child: SafeArea(
           child: Column(
             children: [
-              if (calls.recording)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 9,
-                        height: 9,
-                        decoration: BoxDecoration(
-                          color: c.danger,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'REC',
-                        style: rs(context, RipploText.listName, c.danger),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: RBtn(
-                          text: t('gcStop'),
-                          kind: RBtnKind.danger,
-                          onTap: calls.stopRecording,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
                     RSheetTitle(core.chatOf(group)?.name ?? 'Messenger'),
                     RSheetText(t(calls.video ? 'gcVideo' : 'gcVoice')),
-                    if (calls.requested && !calls.recording) ...[
-                      Text(
-                        t(
-                          calls.manualRecordingRequest != null
-                              ? 'gcReady'
-                              : calls.approved
-                              ? 'gcApproved'
-                              : 'gcPending',
-                        ),
-                        style: rs(context, RipploText.listName, c.danger),
-                      ),
-                      RSheetText(
-                        t('gcNotice', {'name': host, 'n': calls.retention}),
-                      ),
-                      if (calls.manualRecordingRequest
-                          case final String request)
-                        RBtn(
-                          text: t('gcStartManual'),
-                          onTap: () => calls.startRecording(request),
-                        ),
-                      if (!calls.approved)
-                        RBtn(text: t('gcAgree'), onTap: calls.agree),
-                      RBtn(
-                        text: t(calls.approved ? 'gcStop' : 'decline'),
-                        kind: RBtnKind.danger,
-                        onTap: calls.stopRecording,
-                      ),
-                    ],
                     if (calls.incoming)
                       RSheetText(
                         t(calls.online ? 'gcNetInvite' : 'gcInvitation', {
@@ -494,7 +426,7 @@ class _GroupOverlayState extends State<GroupOverlay> {
                               icon: LucideIcons.refreshCw,
                               onTap: () => calls.camera(flip: true),
                             ),
-                          if (!calls.requested && calls.candidate == null)
+                          if (calls.candidate == null)
                             RIconBtn(
                               label: t('callPip'),
                               onTap: minimize,
@@ -510,33 +442,8 @@ class _GroupOverlayState extends State<GroupOverlay> {
                               text: t('gcAdd'),
                               onTap: () => setState(() => adding = !adding),
                             ),
-                          if (calls.canRequest)
-                            RBtn(
-                              text: t('gcRecord'),
-                              sm: true,
-                              kind: RBtnKind.ghost,
-                              onTap: () => setState(() => choosing = !choosing),
-                            ),
                         ],
                       ),
-                    if (choosing && calls.canRequest) ...[
-                      RSheetText(t('gcExplain')),
-                      RSeg<int>(
-                        options: [
-                          for (final n in CallArchive.days)
-                            (n, t('gcDays', {'n': n})),
-                        ],
-                        value: days,
-                        onChanged: (n) => setState(() => days = n),
-                      ),
-                      RBtn(
-                        text: t('gcAsk'),
-                        onTap: () {
-                          setState(() => choosing = false);
-                          calls.requestRecording(days);
-                        },
-                      ),
-                    ],
                     const SizedBox(height: 12),
                     RBtn(
                       block: true,
@@ -552,185 +459,5 @@ class _GroupOverlayState extends State<GroupOverlay> {
         ),
       );
     },
-  );
-}
-
-Future<void> recordings(BuildContext context, Core core) async {
-  final calls = core.groupCalls, store = calls.archive;
-  if (store == null || calls.busy || core.state.call != null) return;
-  try {
-    if (!await core.mesh.authenticate(t('gcUnlock')) ||
-        !context.mounted ||
-        calls.busy ||
-        store != calls.archive ||
-        core.state.call != null) {
-      return;
-    }
-    calls.playing = true;
-    try {
-      var unreadable = false;
-      final files = await store.list(onUnreadable: (_) => unreadable = true);
-      if (context.mounted && store == calls.archive) {
-        if (unreadable) toast(t('gcArchiveError'));
-        await showGeneralDialog<void>(
-          context: context,
-          pageBuilder: (ctx, _, _) => _Library(core, store, files),
-        );
-      }
-    } finally {
-      calls.playing = false;
-    }
-  } catch (_) {
-    toast(t('gcArchiveError'));
-  }
-}
-
-class _Library extends StatefulWidget {
-  const _Library(this.core, this.store, this.files);
-  final Core core;
-  final CallArchive store;
-  final List<RecordingInfo> files;
-  @override
-  State<_Library> createState() => _LibraryState();
-}
-
-class _LibraryState extends State<_Library> {
-  late final AppLifecycleListener life;
-  final frames = <int, Uint8List>{};
-  GroupPlayout? player;
-  String? active, confirm;
-  @override
-  void initState() {
-    super.initState();
-    life = AppLifecycleListener(
-      onInactive: () {
-        stop();
-        if (mounted) Navigator.pop(context);
-      },
-    );
-  }
-
-  void stop() {
-    final old = player;
-    player = null;
-    active = null;
-    frames.clear();
-    if (old != null) {
-      unawaited(
-        old.close().catchError((Object e) => toast(t('gcArchiveError'))),
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    life.dispose();
-    stop();
-    super.dispose();
-  }
-
-  Future<void> play(String id) async {
-    stop();
-    final current = GroupPlayout();
-    setState(() {
-      player = current;
-      active = id;
-      confirm = null;
-    });
-    final clock = Stopwatch()..start();
-    try {
-      await for (final f in widget.store.play(id)) {
-        if (current != player) break;
-        final wait = f.ms - clock.elapsedMilliseconds;
-        if (wait > 0) await Future<void>.delayed(Duration(milliseconds: wait));
-        if (current != player ||
-            widget.store != widget.core.groupCalls.archive) {
-          break;
-        }
-        if (f.video) {
-          setState(() => frames[f.source] = f.bytes);
-        } else {
-          await current.play(f.source, f.bytes);
-        }
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-    } catch (_) {
-      if (mounted) toast(t('gcArchiveError'));
-    } finally {
-      if (mounted && player == current) setState(stop);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => RSheet(
-    onDismiss: () => Navigator.pop(context),
-    children: [
-      RSheetTitle(t('gcLibrary')),
-      if (widget.files.isEmpty) RSheetText(t('gcEmpty')),
-      if (frames.isNotEmpty)
-        Wrap(
-          children: [
-            for (final f in frames.values)
-              SizedBox(width: 135, height: 120, child: _image(f)),
-          ],
-        ),
-      for (final info in widget.files) ...[
-        RListRow(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  RListName(
-                    widget.core.chatOf(info.group)?.name ?? t('gcLibrary'),
-                  ),
-                  Text(
-                    DateTime.fromMillisecondsSinceEpoch(
-                      info.created,
-                    ).toString().substring(0, 16),
-                  ),
-                ],
-              ),
-            ),
-            RIconBtn(
-              label: t(active == info.id ? 'gcStopPlay' : 'gcPlay'),
-              icon: active == info.id ? LucideIcons.x : LucideIcons.play,
-              onTap: () {
-                if (active == info.id) {
-                  setState(stop);
-                } else {
-                  play(info.id);
-                }
-              },
-            ),
-            RIconBtn(
-              label: t('delete'),
-              icon: LucideIcons.bin,
-              onTap: () =>
-                  setState(() => confirm = confirm == info.id ? null : info.id),
-            ),
-          ],
-        ),
-        if (confirm == info.id)
-          RBtn(
-            text: t('gcDelete'),
-            kind: RBtnKind.danger,
-            onTap: () async {
-              if (active == info.id) setState(stop);
-              try {
-                await widget.store.delete(info.id);
-                if (mounted) setState(() => widget.files.remove(info));
-              } catch (_) {
-                toast(t('gcArchiveError'));
-              }
-            },
-          ),
-      ],
-      RBtn(
-        text: t('close'),
-        kind: RBtnKind.ghost,
-        onTap: () => Navigator.pop(context),
-      ),
-    ],
   );
 }

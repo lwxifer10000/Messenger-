@@ -6,7 +6,7 @@ import 'support/fixtures.dart' show fixturePng;
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
-import 'package:ripplo/core/call_archive.dart';
+import 'support/retired/call_archive.dart';
 import 'package:ripplo/core/call_audio_engine.dart';
 import 'package:ripplo/crypto/database_vault.dart';
 import 'package:ripplo/data/app_database.dart';
@@ -416,7 +416,7 @@ void main() {
   for (final (size, outage) in [(3, false), (4, false), (3, true)]) {
     for (final video in [false, true]) {
       test(
-        '$size engines, media, consent, refusal, revocation and departure video=$video outage=$outage',
+        '$size engines, media, media without capture and departure video=$video outage=$outage',
         () async {
           final users = <User>[];
           final voices = <GroupTestAudio>[];
@@ -456,7 +456,6 @@ void main() {
           );
           final rooms = users.map((u) => u.core.groupCalls).toList();
           final [x, y, z] = rooms.take(3).toList();
-          x.archive = store;
           await waitFor(
             () => users.every(
               (u) => users.every(
@@ -542,61 +541,10 @@ void main() {
           await waitFor(
             () => voices[1].played.contains(9) && voices[2].played.contains(9),
           );
-          x.requestRecording(7);
-          await waitFor(() => rooms.skip(1).every((r) => r.requested));
-          y.agree();
-          await pause(40);
-          expect(x.recording, false);
-          z.stopRecording();
-          await waitFor(() => rooms.every((r) => !r.requested));
-          expect(dir.listSync(), isEmpty);
-          x.requestRecording(1);
-          await waitFor(() => rooms.skip(1).every((r) => r.requested));
-          y.agree();
-          z.agree();
-          if (size == 4) {
-            await pause(60);
-            expect(x.recording, false);
-            rooms.last.agree();
-          }
-          await waitFor(() => x.manualRecordingRequest != null);
-          final old = x.manualRecordingRequest!;
-          await pause(100);
-          expect(rooms.every((r) => !r.recording), isTrue);
-          expect(dir.listSync(), isEmpty);
-          expect(y.manualRecordingRequest, isNull);
-          await y.startRecording(old);
-          expect(y.recording, isFalse);
-          y.stopRecording();
-          await waitFor(() => rooms.every((r) => !r.requested));
-          await x.startRecording(old);
-          expect(dir.listSync(), isEmpty);
-          x.requestRecording(1);
-          await waitFor(() => rooms.skip(1).every((r) => r.requested));
-          for (final peer in rooms.skip(1)) {
-            peer.agree();
-          }
-          await waitFor(() => x.manualRecordingRequest != null);
-          await x.startRecording(old);
-          expect(dir.listSync(), isEmpty);
-          final token = x.manualRecordingRequest!;
-          await Future.wait([x.startRecording(token), x.startRecording(token)]);
-          await waitFor(() => rooms.every((r) => r.recording));
           voices[1].say(8);
           await waitFor(() => voices[0].played.contains(8));
-          if (video) await pause(430);
-          y.stopRecording();
-          await waitFor(() => !x.recording && !z.requested);
-          await waitFor(
-            () => dir.listSync().any((f) => f.path.endsWith('.rec')),
-          );
-          final info = (await store.list()).single;
-          expect(info.expires - clock, 86400000);
-          final frames = await store.play(info.id).toList();
-          expect(frames.where((f) => !f.video).single.source, 1);
-          expect(frames.any((f) => f.video && f.source == 0), video);
+          expect(dir.listSync(), isEmpty);
           if (video) {
-            expect(frames.firstWhere((f) => f.video).bytes, jpeg);
             await x.camera();
             await waitFor(() => y.image(a.id) == null);
           }
@@ -605,7 +553,6 @@ void main() {
             await waitFor(
               () => x.participants.length == 3 && y.participants.length == 3,
             );
-            expect(x.canRequest, false);
           }
           x.removeParticipant(c.id);
           await waitFor(() => !z.busy);

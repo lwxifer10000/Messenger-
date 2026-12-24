@@ -1,15 +1,12 @@
 import 'xftp_receipt.dart';
 import '../routing/private_routes.dart';
-import 'private_vault.dart';
 import '../simplex/onion.dart';
 import '../simplex/tor.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
-import 'package:path_provider/path_provider.dart';
 import 'group_media.dart';
 import 'subscription_sampler.dart';
 import 'group_frames.dart';
-import 'call_archive.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -606,8 +603,6 @@ abstract class _Base {
   final RawStore? raw;
   late final Calls calls;
 
-  PrivateVault? privateVault;
-  PrivateRooms? privateRooms;
   Db? dbOrNull;
   BluetoothReferences? bluetoothReferences;
   Db get db => dbOrNull!;
@@ -841,29 +836,6 @@ abstract class _Base {
 
   Future<void> persistContact(Contact c) async {
     if (identical(contactOf(c.id), c)) await db.put('contacts', c.id, c);
-  }
-
-  Future<void> vaultVisibility(Notebook session, Chat chat, bool hidden) async {
-    final vault = privateVault;
-    if (vault == null) throw StateError('unavailable');
-    await vault.serial(() async {
-      vault.requireMain(session);
-      if (!identical(chatOf(chat.id), chat)) throw StateError('chat changed');
-      final old = chat['vaultHidden'];
-      chat.put('vaultHidden', hidden ? true : null);
-      if (hidden) mobile.clearPrivateRoutes(chat.id);
-      try {
-        await persistChat(chat);
-      } catch (_) {
-        chat.put('vaultHidden', old);
-        rethrow;
-      }
-      // Only clear live notifications once the vault change is durable.
-      final platform = mesh;
-      if (hidden && platform is MeshBridge) {
-        await platform.dismissConversation(chat.id);
-      }
-    });
   }
 
   Future<void> persistChat(Chat c) => db.put('chats', c.id, c);
@@ -1285,45 +1257,10 @@ abstract class _Base {
     internet = InternetRoutes(changed: _routesChanged);
     final vault = await createVault(mesh);
     state.insecureStorage = vault.insecure;
-    await groupCalls.prepare(vault);
     state.devCrypto = mesh.devCrypto;
     own = await mesh.signalInit();
     _lastPreKeyCheck = now();
     dbOrNull = await openDb(dbName, vault, mesh, raw: raw);
-    privateRooms?.close();
-    privateVault?.close();
-    if (!vault.insecure) {
-      final local = privateVault = PrivateVault(db);
-      privateRooms = PrivateRooms(
-        local,
-        (id, packet, valid) async {
-          if (!valid() || !mobile.available(id) || !mobile._known(id)) return;
-          await mobile._post(
-            id,
-            packet,
-            needed: () => valid() && mobile._known(id),
-          );
-        },
-        roster: (id, revision, author, receipt) {
-          final g = chatOf(id);
-          if (g == null ||
-              g.type != 'group' ||
-              g.excluded ||
-              g.frozen ||
-              g.revision != revision ||
-              (!receipt && !g.canPost(author ?? me.id))) {
-            return null;
-          }
-          return g.members
-              ?.whereType<String>()
-              .where((p) => p != me.id)
-              .toSet();
-        },
-      );
-    } else {
-      privateRooms = null;
-      privateVault = null;
-    }
     if (!vault.insecure) bluetoothReferences = BluetoothReferences(db);
     final settings = await db.get('kv', 'settings');
     if (settings is Map) {
@@ -1353,6 +1290,10 @@ abstract class _Base {
     state.chats = [for (final (_, v) in await db.all('chats')) v];
     // Remove only the obsolete per-chat label, preserving archive and pin state.
     for (final chat in state.chats) {
+      final platform = mesh;
+      if (chat.vaultHidden && platform is MeshBridge) {
+        fire(platform.dismissConversation(chat.id));
+      }
       if (chat.containsKey('folder')) {
         chat.remove('folder');
         await persistChat(chat);
@@ -1452,7 +1393,6 @@ abstract class _Base {
         await mobile._restore(false);
       }
     }
-    unawaited(privateRooms?.sweep());
     state.ready = true;
     _resumeAuthority();
   }
@@ -1676,8 +1616,6 @@ abstract class _Base {
   }
 
   Future<void> close() async {
-    privateRooms?.close();
-    privateVault?.close();
     for (final timer in _inboxRetries.values) {
       timer.cancel();
     }

@@ -79,9 +79,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Elena'), findsOneWidget);
-      expect(find.bySemanticsLabel(t('gcLibrary')), findsNothing);
+      expect(find.bySemanticsLabel('Private recordings'), findsNothing);
       expect(find.textContaining('Apel pierdut'), findsOneWidget);
       await expectGolden(tester, 'calls', 'recent', theme);
+      await tester.tap(find.byKey(const ValueKey('calls.filters')));
+      await tester.pumpAndSettle();
+      await expectGolden(tester, 'calls', 'filters', theme);
+      await tester.tap(find.text(t('callsAll')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(t('search')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'elena');

@@ -26,31 +26,26 @@ class _Room {
   }
 
   final identities = <String, String?>{};
-  bool announced = false;
   final sent = <String, Uint8List>{};
   final received = <String, Uint8List>{};
   final last = <String, int>{}, seq = <String, int>{};
   final frames = <String, Uint8List>{};
   final player = GroupPlayout();
   final clock = Stopwatch()..start();
-  final votes = <String>{}, finished = <String>{};
   final pending = <int>{};
   Timer? invitationTimer;
-  Timer? timer, deadline, cameraTimer;
+  Timer? timer, cameraTimer;
   CallAudio? audio;
   String? candidate, proposal, extensionId;
   final approvals = <String>{};
   Timer? proposalTimer;
-  String? request;
-  RecordingWriter? writer;
   bool joined = false,
       joining = false,
       muted = false,
       front = true,
       opening = false,
-      shooting = false,
-      starting = false;
-  int serial = 0, keep = 7;
+      shooting = false;
+  int serial = 0;
   int? started;
   bool get host => members.first == self;
   bool get live => joined && (started != null || complete);
@@ -77,19 +72,9 @@ class GroupCalls extends ChangeNotifier {
       host &&
       live &&
       !recovering &&
-      !requested &&
       _room!.members.length == 3 &&
       _room!.peers.length == 2;
-  bool get canRequest =>
-      candidate == null &&
-      host &&
-      live &&
-      !recovering &&
-      !requested &&
-      archive != null &&
-      _room!.peers.length == _room!.members.length - 1;
-  bool get busy => _room != null || playing;
-  bool playing = false;
+  bool get busy => _room != null;
   String? problem;
   bool get live => _room?.live == true;
   bool get incoming => _room != null && !_room!.host && !_room!.joined;
@@ -97,44 +82,12 @@ class GroupCalls extends ChangeNotifier {
   bool get video => _room?.video == true;
   bool get cameraOn => _room?.cameraTimer != null;
   bool get muted => _room?.muted == true;
-  bool get requested => _room?.request != null;
-  bool get recording => _room?.announced == true;
-  bool get approved => _room?.votes.contains(_room?.self) == true;
   String? get group => _room?.group;
   List<String> get participants =>
       _room == null ? [] : [_room!.self, ..._room!.peers];
   bool connected(String peer) =>
       peer == _room?.self ? _room!.joined : _room?.ready(peer) == true;
   Uint8List? image(String id) => _room?.frames[id];
-  CallArchive? archive;
-  Timer? _expiry;
-  Future<void> prepare(Vault vault) async {
-    if (vault.insecure || !Platform.isAndroid || !_core.mesh.isNative) return;
-    try {
-      final root = await getApplicationSupportDirectory();
-      final store = CallArchive(
-        Directory('${root.path}/group-recordings'),
-        vault,
-      );
-      archive = store;
-      void unreadable(Object e) =>
-          diagLog('recording unreadable ${e.runtimeType}');
-      await store.list(startup: true, onUnreadable: unreadable);
-      if (archive == store) {
-        _expiry = Timer.periodic(const Duration(hours: 1), (_) {
-          fire(
-            store.list(onUnreadable: unreadable).catchError((Object e) {
-              diagLog('recording expiry failed ${e.runtimeType}');
-              return <RecordingInfo>[];
-            }),
-          );
-        });
-      }
-    } catch (e) {
-      diagLog('recording storage failed ${e.runtimeType}');
-    }
-  }
-
   bool eligible(
     String group,
     String peer, {
@@ -315,7 +268,6 @@ class GroupCalls extends ChangeNotifier {
             )
             .toList();
         if (expired.isNotEmpty) {
-          stopRecording();
           _clearProposal(r);
           for (final p in expired) {
             if (r.host) _all(r, 'remove', {'peer': p});
@@ -350,11 +302,6 @@ class GroupCalls extends ChangeNotifier {
         }
       }
       if (r.live) {
-        if (r.host && r.announced) {
-          // Heartbeats confirm the current recording epoch if a control was lost.
-          _broadcast(r, 2, Uint8List.fromList([1]));
-          return;
-        }
         _broadcast(r, 2, Uint8List(0));
       } else {
         for (final peer in r.peers) {
@@ -577,7 +524,6 @@ class GroupCalls extends ChangeNotifier {
       action = 'leave';
     }
     if (action == 'leave') {
-      stopRecording();
       _clearProposal(r);
       r.drop(from);
       // A fellow invitee declining is not a cancellation by the host.
@@ -610,154 +556,14 @@ class GroupCalls extends ChangeNotifier {
       _changed(r);
       return;
     }
-    final token = m['vote'];
-    if (!r.live ||
-        token is! String ||
-        !RegExp(r'^[a-f0-9]{32}$').hasMatch(token) ||
-        r.finished.contains(token)) {
-      return;
-    }
-    if (action == 'stop' && from == r.members.first || action == 'no') {
-      r.finished.add(token);
-      if (r.request == token) stopRecording();
-    } else if (action == 'ask' &&
-        candidate == null &&
-        r.complete &&
+    // Old clients require an explicit refusal. Never agree to capture.
+    final vote = m['vote'];
+    if (action == 'ask' &&
         from == r.members.first &&
-        r.request == null &&
-        r.peers.length == r.members.length - 1 &&
-        CallArchive.days.contains(m['days'])) {
-      r.keep = m['days'] as int;
-      _ask(r, token);
-    } else if (action == 'go' &&
-        from == r.members.first &&
-        approved &&
-        r.request == token) {
-      r.announced = true;
-      notifyListeners();
-    } else if (action == 'yes' && r.host && r.request == token) {
-      // Receiving consent must never start capture.
-      if (r.votes.add(from)) notifyListeners();
-    }
-  }
-
-  void _ask(_Room r, String token) {
-    r.request = token;
-    r.deadline = Timer(const Duration(seconds: 30), () {
-      // Even a local yes must expire if the host's decision never arrives.
-      if (_room == r && r.request == token && !r.announced) stopRecording();
-    });
-    notifyListeners();
-  }
-
-  int get retention => _room?.keep ?? 7;
-  void requestRecording(int days) {
-    final r = _room;
-    if (r == null ||
-        !r.live ||
-        !r.host ||
-        !r.complete ||
-        requested ||
-        archive == null ||
-        !CallArchive.days.contains(days) ||
-        r.peers.length != r.members.length - 1 ||
-        !_valid(r)) {
-      return;
-    }
-    final token = hex(random(16));
-    r.keep = days;
-    r.votes.add(r.self);
-    _ask(r, token);
-    _all(r, 'ask', {'vote': token, 'days': days});
-  }
-
-  void agree() {
-    final r = _room;
-    if (r == null || r.host || !requested || !_valid(r) || !r.live) return;
-    r.votes.add(r.self);
-    fire(_send(r, r.members.first, 'yes', {'vote': r.request}));
-    notifyListeners();
-  }
-
-  bool _readyToRecord(_Room r, String token) =>
-      r.host &&
-      r.live &&
-      r.complete &&
-      r.request == token &&
-      r.deadline?.isActive == true &&
-      r.candidate == null &&
-      r.peers.isNotEmpty &&
-      r.peers.length == r.members.length - 1 &&
-      r.members.every(r.votes.contains) &&
-      r.writer == null &&
-      !r.announced &&
-      archive != null &&
-      _valid(r);
-
-  // Bind the button to this exact request, including its retention and roster.
-  String? get manualRecordingRequest {
-    final r = _room, token = r?.request;
-    if (r == null || token == null || r.starting || !_readyToRecord(r, token)) {
-      return null;
-    }
-    return token;
-  }
-
-  Future<void> startRecording(String token) async {
-    final r = _room;
-    if (r == null || manualRecordingRequest != token) return;
-    r.starting = true;
-    notifyListeners();
-    try {
-      final w = await archive!.begin(r.group, r.keep);
-      if (!_readyToRecord(r, token)) {
-        await w.finish();
-        return;
-      }
-      r.writer = w;
-      r.announced = true;
-      _all(r, 'go', {'vote': token});
-      r.deadline?.cancel();
-      notifyListeners();
-    } catch (e) {
-      if (_room == r && r.request == token) {
-        stopRecording();
-        _report('gcArchiveError');
-      }
-    } finally {
-      r.starting = false;
-      if (_room == r) notifyListeners();
-    }
-  }
-
-  void stopRecording() {
-    final r = _room, token = r?.request;
-    if (r == null || token == null) return;
-    r.finished.add(token);
-    r.request = null;
-    r.announced = false;
-    r.deadline?.cancel();
-    r.votes.clear();
-    final w = r.writer;
-    r.writer = null;
-    if (w != null) {
-      fire(
-        w.finish().catchError((Object e) {
-          _report('gcArchiveError');
-        }),
-      );
-    }
-    _all(r, r.host ? 'stop' : 'no', {'vote': token});
-    notifyListeners();
-  }
-
-  void _save(_Room r, String source, int kind, Uint8List bytes) {
-    if (r.writer == null || kind > 1 || !_valid(r)) return;
-    try {
-      r.writer!.add(r.members.indexOf(source), kind == 1, bytes);
-    } catch (e) {
-      stopRecording();
-      _report('gcArchiveError');
+        r.live &&
+        vote is String &&
+        RegExp(r'^[a-f0-9]{32}$').hasMatch(vote)) {
+      fire(_send(r, from, 'no', {'vote': vote}));
     }
   }
 
@@ -765,15 +571,13 @@ class GroupCalls extends ChangeNotifier {
     if (!_valid(r) || !r.live || !r.pending.add(kind)) return;
     final id = unhex(r.id);
     final seq = r.serial++;
-    final token = approved && (r.announced || kind == 2)
-        ? unhex(r.request!)
-        : Uint8List(16);
+    // Keep the 16 reserved bytes for older media decoders.
+    final token = Uint8List(16);
     final plain = concat([
       Uint8List.fromList([kind]),
       token,
       data,
     ]);
-    _save(r, r.self, kind, data);
     fire(
       Future.wait([
         for (final p in r.peers.where(r.ready)) _frame(r, p, id, seq, plain),
@@ -864,26 +668,8 @@ class GroupCalls extends ChangeNotifier {
       if (kind > 3 || frame.seq <= (r.seq[key] ?? -1)) return;
       r.seq[key] = frame.seq;
       r.last[peer] = r.clock.elapsedMilliseconds;
+      if (kind == 2) return;
       final data = Uint8List.sublistView(frame.plain, 17);
-      final vote = hex(Uint8List.sublistView(frame.plain, 1, 17));
-      if (kind == 2) {
-        if (r.request != null &&
-            vote == r.request &&
-            approved &&
-            peer == r.members.first &&
-            !r.announced &&
-            data.length == 1 &&
-            data.first == 1) {
-          r.announced = true;
-          notifyListeners();
-        }
-        if (r.announced &&
-            vote != r.request &&
-            (r.host || peer == r.members.first)) {
-          stopRecording();
-        }
-        return;
-      }
       if (kind == 3) {
         r.frames.remove(peer);
         notifyListeners();
@@ -901,7 +687,6 @@ class GroupCalls extends ChangeNotifier {
           r.audio!.play(frames);
         }
       }
-      if (vote == r.request) _save(r, peer, kind, data);
     } catch (e) {
       diagLog('group frame rejected ${e.runtimeType}');
     }
@@ -937,7 +722,6 @@ class GroupCalls extends ChangeNotifier {
   void removeParticipant(String id) {
     final r = _room;
     if (r == null || !r.host || !r.peers.contains(id)) return;
-    stopRecording();
     _all(r, 'remove', {'peer': id});
     _clearProposal(r);
     r.drop(id);
@@ -1012,7 +796,6 @@ class GroupCalls extends ChangeNotifier {
   void leave() {
     final r = _room;
     if (r == null) return;
-    stopRecording();
     if (!r.host) _notice(0);
     _old.add(r.id);
     if (_old.length > 128) _old.remove(_old.first);
@@ -1020,7 +803,6 @@ class GroupCalls extends ChangeNotifier {
     r.invitationTimer?.cancel();
     r.timer?.cancel();
     r.cameraTimer?.cancel();
-    r.deadline?.cancel();
     _all(r, 'leave');
     _room = null;
     if (_core.mesh.isNative) {
@@ -1039,7 +821,5 @@ class GroupCalls extends ChangeNotifier {
 
   void close() {
     leave();
-    _expiry?.cancel();
-    archive = null;
   }
 }

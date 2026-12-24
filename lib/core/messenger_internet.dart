@@ -138,22 +138,6 @@ extension _Internet on _Base {
         }
         return;
       }
-      if (body['t'] == 'vaultText1' ||
-          body['t'] == 'vaultSaved1' ||
-          body['t'] == 'burnText1' ||
-          body['t'] == 'burnSaved1') {
-        final rooms = privateRooms;
-        final identity = b64(r.ik);
-        bool authorized() =>
-            !session.closed &&
-            identical(contactOf(id), peer) &&
-            mobile._known(id) &&
-            peer?.ik == identity;
-        if (rooms != null && authorized()) {
-          accepted = await rooms.accept(id, body, authorized);
-        }
-        return;
-      }
       if (body['t'] == 'readV1') {
         await _acceptReads(id, body['ids']);
         accepted = true;

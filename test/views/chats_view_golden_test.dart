@@ -38,6 +38,30 @@ Widget chatsScreen(Scene s) => Stack(
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets(
+    'search takes over the header and back restores all conversations',
+    (tester) async {
+      final s = scene('chats-list');
+      await pumpScreen(
+        tester,
+        chatsScreen(s),
+        theme: Brightness.dark,
+        scene: s,
+      );
+      expect(find.byType(EditableText), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('chats.search')));
+      await tester.pumpAndSettle();
+      final input = find.byType(EditableText);
+      expect(tester.widget<EditableText>(input).focusNode.hasFocus, isTrue);
+      await tester.enterText(input, 'no-match-000');
+      await tester.pumpAndSettle();
+      expect(find.text(s.state.chats.first.name), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(input, findsNothing);
+      expect(find.text(s.state.chats.first.name), findsWidgets);
+    },
+  );
   testWidgets('four tabs AMOLED', (tester) async {
     final s = scene('chats-list');
     await pumpScreen(

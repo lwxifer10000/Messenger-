@@ -1278,6 +1278,28 @@ class RSwitch extends StatelessWidget {
   }
 }
 
+class HeaderSearch extends StatelessWidget {
+  const HeaderSearch({super.key, this.controller, required this.onChanged});
+  final TextEditingController? controller;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: TextField(
+      controller: controller,
+      autofocus: true,
+      style: rs(context, RipploText.body),
+      cursorColor: context.rc.actionText,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: t('search'),
+        border: InputBorder.none,
+      ),
+      onChanged: onChanged,
+    ),
+  );
+}
+
 class RField extends StatefulWidget implements Margined {
   const RField({
     super.key,
@@ -1289,6 +1311,7 @@ class RField extends StatefulWidget implements Margined {
     this.enabled = true,
     this.search = false,
     this.compactSearch = false,
+    this.onCloseSearch,
     this.obscure = false,
     this.privateInput = false,
     this.maxLength,
@@ -1310,6 +1333,7 @@ class RField extends StatefulWidget implements Margined {
   final bool enabled;
   final bool search;
   final bool compactSearch;
+  final VoidCallback? onCloseSearch;
   final bool obscure;
   final bool privateInput;
   final int? maxLength;
@@ -1375,7 +1399,9 @@ class _RFieldState extends State<RField> {
       duration: motion(context, kMotion),
       curve: kMotionCurve,
       constraints: BoxConstraints(minHeight: compact ? 48 : kFieldMin),
-      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : kFieldPadX),
+      padding: compact
+          ? const EdgeInsetsDirectional.only(start: 15, end: 2)
+          : const EdgeInsets.symmetric(horizontal: kFieldPadX),
       alignment: Alignment.centerLeft,
       decoration: compact
           ? BoxDecoration(
@@ -1399,6 +1425,7 @@ class _RFieldState extends State<RField> {
         child: TextField(
           controller: widget.controller,
           focusNode: _node,
+          textAlignVertical: compact ? TextAlignVertical.center : null,
           enabled: widget.enabled,
           autofillHints: widget.autofillHints,
           obscureText: widget.obscure,
@@ -1419,6 +1446,15 @@ class _RFieldState extends State<RField> {
           cursorColor: c.text,
           decoration: InputDecoration(
             isCollapsed: true,
+            suffixIcon: widget.onCloseSearch == null
+                ? null
+                : RIconBtn(
+                    icon: LucideIcons.x,
+                    label: t('close'),
+                    size: 19,
+                    color: c.actionText,
+                    onTap: widget.onCloseSearch,
+                  ),
             prefixIcon: widget.search
                 ? Align(
                     alignment: Alignment.centerLeft,

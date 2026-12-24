@@ -84,8 +84,6 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     @Volatile private var active: DirectFile? = null
     private var savedVideo: Pair<String, Uri>? = null
     private lateinit var application: Context
-    private var vaultMovie: VaultMovie? = null
-    private lateinit var textures: io.flutter.view.TextureRegistry
     private var movie: MovieDialog? = null
     private var activePipe: FilePipe? = null
     private val main = Handler(Looper.getMainLooper())
@@ -183,7 +181,6 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         application = binding.applicationContext
-        textures = binding.textureRegistry
         channel = MethodChannel(binding.binaryMessenger, "messenger/documents").also {
             it.setMethodCallHandler(this)
         }
@@ -193,8 +190,6 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
         channel?.setMethodCallHandler(null)
         channel = null
         savedVideo = null
-        vaultMovie?.close()
-        vaultMovie = null
         movie?.dismiss()
         pending = null
         picked?.temporary?.delete()
@@ -212,8 +207,6 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
-        vaultMovie?.close()
-        vaultMovie = null
         movie?.dismiss()
         movie = null
         host?.removeActivityResultListener(this)
@@ -298,39 +291,6 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
 
     @Suppress("DEPRECATION")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method == "vaultPage"  || call.method == "vaultText") {
-            val ctx = host?.activity?.applicationContext ?: return result.error("unavailable", null, null)
-            val bytes = call.argument<ByteArray>("bytes") ?: return result.error("invalid",null,null)
-            val page = call.argument<Int>("page") ?: return result.error("invalid",null,null)
-            worker.execute {
-                try {
-                    val rendered = if (call.method == "vaultText") VaultText.extract(bytes,call.argument<String>("kind").orEmpty()) else vaultPage(ctx,bytes,page)
-                    main.post { result.success(rendered) }
-                } catch (_: Exception) { main.post { result.error("page",null,null) } }
-            }
-            return
-        }
-        if (call.method == "vaultMovie") {
-            try {
-                when (val action = call.argument<String>("action")) {
-                    "open" -> {
-                        val bytes = requireNotNull(call.argument<ByteArray>("bytes"))
-                        check(host != null && bytes.size in 1..DocumentIO.LIMIT)
-                        vaultMovie?.close()
-                        vaultMovie = VaultMovie(textures, bytes)
-                        vaultMovie!!.open(result)
-                    }
-                    "close" -> { vaultMovie?.close(); vaultMovie = null; result.success(null) }
-                    else -> result.success(requireNotNull(vaultMovie).control(requireNotNull(action),call.argument<Int>("ms")))
-                }
-            } catch (_: Exception) {
-                if (call.argument<String>("action") == "open" && vaultMovie != null) {
-                    vaultMovie?.close()
-                    vaultMovie = null
-                } else result.error("video",null,null)
-            }
-            return
-        }
         if (call.method == "privateVideo"  || call.method == "privateImage") {
             val ctx = host?.activity?.applicationContext ?: return result.error("unavailable", null, null)
             val bytes = call.arguments as? ByteArray ?: return result.error("invalid", null, null)

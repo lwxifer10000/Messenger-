@@ -43,9 +43,7 @@ extension _GroupTransport on GroupCalls {
       return;
     }
     if (m['a'] == 'propose' && from == r.members.first && candidate == null) {
-      if (requested ||
-          !r.complete ||
-          !eligible(r.group, peer, online: r.online)) {
+      if (!r.complete || !eligible(r.group, peer, online: r.online)) {
         fire(_send(r, from, 'refuse', {'peer': peer, 'proposal': token}));
       } else {
         _propose(r, peer, token);
@@ -69,7 +67,6 @@ extension _GroupTransport on GroupCalls {
   void _append(_Room r, String peer) {
     r.extensionId = r.proposal;
     _clearProposal(r);
-    stopRecording();
     r.members.add(peer);
     r.peers.add(peer);
     r.identities[peer] = _core.contactOf(peer)?.ik;
@@ -96,7 +93,6 @@ extension _GroupTransport on GroupCalls {
     if (l.open) {
       if (ms - l.openedAt < 9000 || ms - (r.last[peer] ?? 0) < 8000) return;
       l.close();
-      stopRecording();
       _changed(r);
     }
     if (!_core.rtc.available(peer)) return;
@@ -125,7 +121,6 @@ extension _GroupTransport on GroupCalls {
       if (m['retry'] == true) {
         if (r.clock.elapsedMilliseconds - l.attempt >= 3000) {
           l.close();
-          stopRecording();
           _changed(r);
           _checkLink(r, peer);
         }
@@ -155,7 +150,6 @@ extension _GroupTransport on GroupCalls {
     String? offer,
   ) {
     if (!_valid(r) || !_core.rtc.available(peer)) return;
-    if (l.open) stopRecording();
     l.close();
     l.revision = rev;
     l.attempt = r.clock.elapsedMilliseconds;
@@ -173,7 +167,6 @@ extension _GroupTransport on GroupCalls {
         r.last.putIfAbsent(peer, () => l.openedAt);
       } else {
         l.close();
-        stopRecording();
       }
       _changed(r);
     }

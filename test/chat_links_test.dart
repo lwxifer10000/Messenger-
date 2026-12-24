@@ -1,3 +1,4 @@
+import 'support/fixtures.dart' show fixturePng;
 import 'package:ripplo/core/app_instances.dart' as api;
 import 'dart:async';
 import 'dart:io';
@@ -27,9 +28,67 @@ class _SlowLink extends LinkReader {
 
 void main() {
   const yt = 'jNQXAC9IVRw';
+  test('Meta embeds accept only known hosts and canonical video IDs', () {
+    for (final url in [
+      'https://www.facebook.com/reel/123456789/',
+      'https://m.facebook.com/watch/?v=123456789',
+      'facebook.com/user/videos/123456789/',
+    ]) {
+      final link = ChatLink.parse(url)!;
+      expect(link.provider, 'facebook');
+      expect(link.id, '123456789');
+      expect(link.supportsVideoPreview, isFalse);
+    }
+    final reel = ChatLink.parse(
+      'https://www.instagram.com/reel/Abc_12-xy/?igsh=abc',
+    )!;
+    expect(reel.provider, 'instagram');
+    expect(reel.id, 'Abc_12-xy');
+    expect(reel.supportsVideoPreview, isFalse);
+    for (final url in [
+      'instagram.com.invalid/reel/Abc_12-xy/',
+      'facebook.com/watch?v=12345%26extra',
+      'instagram.com/reel/Abc%2F123',
+      'facebook.com/share/r/abcdef',
+    ]) {
+      expect(ChatLink.parse(url)?.video, isFalse);
+    }
+  });
   setUp(() {
     // Existing playback tests exercise an explicit opt-in.
     api.state.settings['askVideo'] = false;
+  });
+  testWidgets('a failed poster can be retried from the same message', (
+    tester,
+  ) async {
+    var attempts = 0;
+    final pool = VideoPreviewPool((link) async {
+      attempts++;
+      return (
+        (title: 'Clip', description: '', image: null),
+        attempts == 1 ? Uint8List(0) : fixturePng(90, 60),
+      );
+    });
+    await pumpScreen(
+      tester,
+      SizedBox(
+        width: 280,
+        child: LinkedMessage(
+          'https://youtu.be/$yt',
+          const Color(0xffffffff),
+          pool: pool,
+        ),
+      ),
+      theme: Brightness.dark,
+    );
+    await tester.tap(find.text(t('linkLoad')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(t('retry')), findsOneWidget);
+    await tester.tap(find.textContaining(t('retry')));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.text('Clip'), findsOneWidget);
+    expect(find.byType(Image), findsWidgets);
   });
   testWidgets('privacy prompt blocks automatic and cancelled online previews', (
     tester,
@@ -63,17 +122,16 @@ void main() {
       settle: false,
     );
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.text('YouTube'));
+    expect(calls, isEmpty);
+    await tester.tap(find.text(t('linkLoad')));
     await tester.pumpAndSettle();
     expect(find.text(t('videoNotice')), findsOneWidget);
-    expect(calls, isEmpty);
     await tester.tap(find.text(t('cancel')));
     await tester.pumpAndSettle();
     expect(calls, isEmpty);
     await tester.tap(find.text('YouTube'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(t('continue')));
-    await tester.pumpAndSettle();
+    expect(find.text(t('videoNotice')), findsNothing);
     expect(calls, ['player']);
   });
   setUpAll(setUpGoldens);
@@ -275,6 +333,32 @@ void main() {
     expect(parsed.description, 'Salut!');
     expect(parsed.image.toString(), 'https://exemplu.ro/cover.jpg');
   });
+  test(
+    'signed thumbnail is not truncated and TikTok short pages accept og:url',
+    () {
+      final url =
+          'https://preview.cdninstagram.com/p.jpg?signature=${'a' * 340}&expires=123';
+      final meta = parseLinkDetails((
+        '<meta property="og:image" content="$url">',
+        Uri.parse('https://www.instagram.com/'),
+      ));
+      expect(meta.image.toString(), url);
+      expect(videoHost('instagram', meta.image!.host, true), isTrue);
+      expect(videoHost('facebook', 'example.fbcdn.net.invalid', true), isFalse);
+      expect(
+        tikTokPageLink(
+          '<meta property="og:url" content="https://www.tiktok.com/@demo/video/7341234567890123456">',
+        )?.id,
+        '7341234567890123456',
+      );
+      expect(
+        tikTokPageLink(
+          '<meta property="og:url" content="https://youtu.be/$yt">',
+        ),
+        isNull,
+      );
+    },
+  );
   test('video preview removes trackers and restricts thumbnail redirects', () {
     final youtube = ChatLink.parse('https://youtu.be/$yt?si=private')!;
     expect(
@@ -466,6 +550,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls.map((c) => c.arguments['id']), [yt, tt]);
     expect(calls.map((c) => c.method), ['play', 'play']);
+    expect(calls.first.arguments['close'], 'Înapoi');
+    expect(calls.first.arguments['page'], 'Pagină video');
     expect(calls.first.arguments.toString(), isNot(contains('private')));
     expect(tester.takeException(), isNull);
   });

@@ -1,3 +1,4 @@
+import 'package:ripplo/ui/ui_request_state.dart' show ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/ui/views/conversation_view.dart';
@@ -99,6 +100,40 @@ Future<void> pumpChat(
 
 void main() {
   setUpAll(setUpGoldens);
+  for (final theme in Brightness.values) {
+    testWidgets('delivery panel ${theme.name}', (tester) async {
+      await pumpChat(tester, 'chat-messages', theme);
+      final state = tester.state<ChatViewState>(find.byType(ChatView));
+      final msg = state.st
+          .msgs(state.widget.id)!
+          .firstWhere((m) => m.text == 'Coffee at 10:30 then');
+      msg['deliveryRoute'] = 'bluetooth';
+      msg['status'] = 'delivered';
+      msg['readByPeer'] = true;
+      await tester.tapAt(
+        tester.getBottomLeft(find.byKey(state.keys[msg.id]!)) +
+            const Offset(26, -15),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Bluetooth'), findsOneWidget);
+      expect(find.text('Unsend'), findsOneWidget);
+      await expectGolden(tester, 'chat', 'delivery-panel', theme);
+      await tester.tap(find.text('Unsend'));
+      await tester.pumpAndSettle();
+      expect(ui.confirm, isNotNull);
+      ui.confirm = null;
+    });
+    testWidgets('inline search and actions ${theme.name}', (tester) async {
+      await pumpChat(tester, 'chat-messages', theme);
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is RIconBtn && w.icon == LucideIcons.search,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await expectGolden(tester, 'chat', 'inline-search', theme);
+    });
+  }
   testWidgets(
     'compact search filters messages and closes without losing the chat',
     (tester) async {

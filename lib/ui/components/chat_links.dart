@@ -44,11 +44,8 @@ Future<void> openChatLink(
 }) async {
   _cancelPendingLink?.call();
   if (!await _allowDestination(context, link) || !context.mounted) return;
-  if (link.video &&
-      api.state.settings.askVideo &&
-      (!await confirmPrivacy(context, 'videoNotice') || !context.mounted)) {
-    return;
-  }
+  // Playback requires a deliberate tap. The separate preview preference
+  // still gates thumbnail requests. Destination checks above apply to both.
   _cancelPendingLink?.call();
   LinkReader? reader;
   AppLifecycleListener? lifecycle;
@@ -89,7 +86,7 @@ Future<void> openChatLink(
               'id': id,
               'ro': locale.value == 'ro',
               'provider': link.provider,
-              'close': t('close'),
+              'close': t('back'),
               'page': t('playerPage'),
             }) !=
             true) {
@@ -203,7 +200,7 @@ class _LinkedMessageState extends State<LinkedMessage> {
         for (final link in unique.values.take(3))
           _LinkCard(
             link,
-            widget.autoVideo && link.video,
+            widget.autoVideo && link.supportsVideoPreview,
             widget.pool,
             key: ValueKey((link.uri, widget.autoVideo)),
           ),
@@ -262,6 +259,8 @@ class _LinkCardState extends State<_LinkCard> {
     super.dispose();
   }
 
+  bool previewFailed = false;
+
   Future<void> _load({bool automatic = false}) async {
     if (loading) return;
     final target = widget.link;
@@ -282,15 +281,17 @@ class _LinkCardState extends State<_LinkCard> {
     _requested = true;
     _position?.removeListener(_schedule);
     _timer?.cancel();
-    setState(() => loading = true);
+    setState(() {
+      loading = true;
+      previewFailed = false;
+    });
     try {
-      final (result, bytes) = widget.link.video
+      final (result, bytes) = widget.link.supportsVideoPreview
           ? await (widget.pool ?? VideoPreviewPool.shared).load(widget.link)
           : await (active = LinkReader())
                 .preview(widget.link)
                 .timeout(const Duration(seconds: 12));
       if (!mounted) return;
-      info = result;
       if (bytes != null) {
         final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
         try {
@@ -310,8 +311,15 @@ class _LinkCardState extends State<_LinkCard> {
           buffer.dispose();
         }
       }
+      if (target.video && cover == null) {
+        throw const FormatException('missing poster');
+      }
+      info = result;
     } catch (_) {
-      if (mounted && info == null && !automatic) toast(t('linkFailed'));
+      if (target.supportsVideoPreview) {
+        (widget.pool ?? VideoPreviewPool.shared).discard(target);
+      }
+      if (mounted && !automatic) previewFailed = true;
     } finally {
       active?.close();
       active = null;
@@ -367,7 +375,24 @@ class _LinkCardState extends State<_LinkCard> {
                             bytes,
                             fit: BoxFit.cover,
                             cacheWidth: 520,
-                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                            errorBuilder: (_, _, _) {
+                              // Header decoding may succeed even for a truncated frame.
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (!mounted || !identical(cover, bytes)) {
+                                  return;
+                                }
+                                if (link.supportsVideoPreview) {
+                                  (widget.pool ?? VideoPreviewPool.shared)
+                                      .discard(link);
+                                }
+                                setState(() {
+                                  cover = null;
+                                  info = null;
+                                  previewFailed = true;
+                                });
+                              });
+                              return const SizedBox.shrink();
+                            },
                           ),
                           if (link.video)
                             Center(
@@ -494,7 +519,11 @@ class _LinkCardState extends State<_LinkCard> {
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        t(!loading ? 'linkLoad' : 'linkLoading'),
+                        loading
+                            ? t('linkLoading')
+                            : previewFailed
+                            ? '${t('linkFailed')} · ${t('retry')}'
+                            : t('linkLoad'),
                         style: TextStyle(
                           color: c.actionText,
                           fontSize: 12,

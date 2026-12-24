@@ -2,7 +2,7 @@ import 'support/retired/legacy_vault.dart' as legacy;
 import 'dart:typed_data';
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ripplo/core/private_vault.dart';
+import 'support/retired/private_vault.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/crypto/database_vault.dart';
 
