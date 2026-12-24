@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ripplo/ui/components/chat_tools.dart';
 import 'package:ripplo/translations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -186,6 +187,113 @@ void main() {
       }
       await a.core.moderate(g.id, 'role', b.id, value: 'moderator');
       await waitFor(() => c.core.chatOf(g.id)?.role(b.id) == 'moderator');
+    },
+  );
+
+  test(
+    'saved scene survives controller recreation and is cleared by a gradient',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final th = ThemeController();
+      addTearDown(th.dispose);
+      th.setArt(BackdropArt.sakura);
+      await Future<void>.delayed(Duration.zero);
+      final restored = await ThemeController.load();
+      addTearDown(restored.dispose);
+      expect(restored.colors.art, BackdropArt.sakura);
+      restored.setGradient('#1e3a8a');
+      await Future<void>.delayed(Duration.zero);
+      final next = await ThemeController.load();
+      addTearDown(next.dispose);
+      expect(next.colors.art, isNull);
+      expect(next.gradient, '#1e3a8a');
+    },
+  );
+  testWidgets(
+    'background pauses offstage and respects reduced motion on return',
+    (tester) async {
+      Widget view(bool active, bool reduce) => MaterialApp(
+        home: TickerMode(
+          enabled: active,
+          child: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduce),
+            child: const SceneBackground(BackdropArt.aurora),
+          ),
+        ),
+      );
+      for (final (active, reduce) in [
+        (true, false),
+        (false, false),
+        (true, true),
+        (true, false),
+      ]) {
+        await tester.pumpWidget(view(active, reduce));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.hasRunningAnimations, active && !reduce);
+      }
+    },
+  );
+  test(
+    'group photo follows late join, offline catch-up and re-admission',
+    () async {
+      nodes.clear();
+      final users = [
+        await user('Ada'),
+        await user('Ben'),
+        await user('Cora'),
+        await user('Dani'),
+      ];
+      for (final u in users) {
+        addTearDown(u.core.close);
+      }
+      for (int i = 0; i < users.length; i++) {
+        final u = users[i];
+        for (final v in users.skip(i + 1)) {
+          connect(u.mesh, v.mesh);
+          await u.core.addContactFromLink(v.link);
+          await unlock(u, v);
+        }
+      }
+      final [a, b, c, d] = users;
+      final g = await a.core.createGroup('Friends', [b.id, c.id]);
+      Future<void> sync(int revision, int count) => waitFor(
+        () =>
+            users
+                .take(count)
+                .every((u) => u.core.chatOf(g.id)?.revision == revision) &&
+            (g['pendingMod'] as List? ?? []).isEmpty,
+      );
+      await sync(0, 3);
+      final photo = await makeGroupAvatar(fixturePng(156, 152));
+      await a.core.moderate(g.id, 'groupPhoto', a.id, value: photo);
+      await sync(1, 3);
+      await a.core.moderate(g.id, 'add', d.id);
+      await sync(2, 4);
+      final joined = d.core.chatOf(g.id)!;
+      expect(joined.groupPhoto, photo);
+      d.mesh.offline = true;
+      final second = await makeGroupAvatar(fixturePng(72, 113));
+      expect(second, isNot(photo));
+      await a.core.moderate(g.id, 'groupPhoto', a.id, value: second);
+      await waitFor(() => c.core.chatOf(g.id)?.groupPhoto == second);
+      expect(joined.groupPhoto, photo);
+      d.mesh.offline = false;
+      a.core.resendFor(d.id);
+      await sync(3, 4);
+      expect(joined.groupPhoto, second);
+      await a.core.moderate(g.id, 'remove', d.id);
+      await sync(4, 4);
+      expect(joined.excluded, isTrue);
+      await a.core.moderate(g.id, 'groupPhoto', a.id, value: '');
+      await sync(5, 3);
+      expect(joined.revision, 4);
+      await a.core.moderate(g.id, 'add', d.id);
+      await sync(6, 4);
+      expect(joined.excluded, isFalse);
+      expect(joined.groupPhoto, isNull);
+      final msg = await d.core.sendText(g.id, 'back');
+      await waitFor(() => msg.status == 'delivered');
+      expect(msg.delivered, 3);
     },
   );
 }
