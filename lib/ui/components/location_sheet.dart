@@ -156,20 +156,33 @@ class _LocationBubbleState extends State<LocationBubble> {
     return SizedBox(
       width: widget.compact ? null : 288,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: widget.compact
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           if (widget.compact) ...[
-            Text(
-              t('location'),
-              style: TextStyle(fontWeight: FontWeight.w700, color: color),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Lucide(locationPin, size: 18, color: color),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    t('location'),
+                    style: TextStyle(fontWeight: FontWeight.w700, color: color),
+                  ),
+                ),
+              ],
             ),
-            Text(point.coordinates),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Text(point.coordinates),
+            ),
             Wrap(
               spacing: 16,
               children: [
                 _action(t('openMap'), point.open),
-                _action(t('openMapApp'), point.openApp),
                 if (widget.radar != null) _action(t('radar'), widget.radar!),
                 _action(t('copyPoint'), copy),
               ],
@@ -182,6 +195,7 @@ class _LocationBubbleState extends State<LocationBubble> {
                 final atlas = snapshot.data;
                 final place = atlas?.nearbyName(point);
                 return Semantics(
+                  label: place == null ? null : t('location'),
                   button: supported && !snapshot.hasError,
                   expanded: expanded,
                   child: GestureDetector(
