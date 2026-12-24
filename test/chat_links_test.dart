@@ -400,6 +400,111 @@ void main() {
     expect(attempts, 2);
   });
 
+  for (final queued in [false, true]) {
+    testWidgets(
+      'auto preview waits for visible chat before network access (queued: $queued)',
+      (tester) async {
+        final busy = Completer<VideoDetails>();
+        final requests = <String>[];
+        final pool = VideoPreviewPool((link) async {
+          requests.add(link.id!);
+          if (link.id != yt) return busy.future;
+          return (
+            (title: 'Ready', description: '', image: null),
+            fixturePng(90, 60),
+          );
+        });
+        final pending = [
+          if (queued)
+            for (final id in ['aaaaaaaaaaa', 'bbbbbbbbbbb'])
+              pool.load(ChatLink.parse('https://youtu.be/$id')!),
+        ];
+        void lifecycle(AppLifecycleState state) =>
+            tester.binding.handleAppLifecycleStateChanged(state);
+        addTearDown(() => lifecycle(AppLifecycleState.resumed));
+        await pumpScreen(
+          tester,
+          SizedBox(
+            width: 280,
+            child: LinkedMessage(
+              'https://youtu.be/$yt',
+              const Color(0xffffffff),
+              autoVideo: true,
+              pool: pool,
+            ),
+          ),
+          theme: Brightness.dark,
+          settle: false,
+        );
+        if (queued) {
+          await tester.pump(const Duration(milliseconds: 260));
+          await tester.pump();
+          expect(find.text(t('linkLoading')), findsOneWidget);
+        }
+        lifecycle(AppLifecycleState.inactive);
+        busy.complete(((title: 'Busy', description: '', image: null), null));
+        await Future.wait(pending);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        expect(requests, isNot(contains(yt)));
+        lifecycle(AppLifecycleState.resumed);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(requests.where((id) => id == yt), hasLength(1));
+        expect(find.text('Ready'), findsOneWidget);
+      },
+    );
+  }
+  testWidgets(
+    'covered chat waits for return and does not retry failed metadata on each resume',
+    (tester) async {
+      var attempts = 0;
+      final pool = VideoPreviewPool((link) async {
+        attempts++;
+        throw const FormatException();
+      });
+      final key = GlobalKey();
+      await pumpScreen(
+        tester,
+        SizedBox(
+          key: key,
+          width: 280,
+          child: LinkedMessage(
+            'https://youtu.be/$yt',
+            const Color(0xffffffff),
+            autoVideo: true,
+            pool: pool,
+          ),
+        ),
+        theme: Brightness.dark,
+        settle: false,
+      );
+      final nav = Navigator.of(key.currentContext!);
+      unawaited(
+        nav.push<void>(
+          MaterialPageRoute(builder: (_) => const SizedBox.shrink()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(attempts, 0);
+      nav.pop();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(attempts, 1);
+      for (var i = 0; i < 5; i++) {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(attempts, 1);
+    },
+  );
   testWidgets(
     'queued automatic thumbnail never contacts provider after leaving chat',
     (tester) async {

@@ -228,31 +228,52 @@ class _LinkCardState extends State<_LinkCard> {
   Timer? _timer;
   ScrollPosition? _position;
   bool _requested = false;
+  AppLifecycleListener? _lifecycle;
+  bool _current = false;
+  Size _screen = Size.zero;
+
+  bool get _foreground {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return mounted &&
+        _current &&
+        (state == null || state == AppLifecycleState.resumed);
+  }
+
+  bool get _visible {
+    if (!_foreground) return false;
+    final tile = context.findRenderObject() as RenderBox?;
+    if (tile == null || !tile.attached || !tile.hasSize) return false;
+    final bounds = tile.localToGlobal(Offset.zero) & tile.size;
+    return bounds.overlaps(Offset.zero & _screen);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!widget.auto || _requested) return;
+    if (!widget.auto) return;
+    _current =
+        ModalRoute.isCurrentOf(context) != false &&
+        TickerMode.valuesOf(context).enabled;
+    _screen = MediaQuery.sizeOf(context);
+    _lifecycle ??= AppLifecycleListener(onStateChange: (_) => _schedule());
     _position?.removeListener(_schedule);
     _position = Scrollable.maybeOf(context)?.position;
-    _position?.addListener(_schedule);
+    if (!_requested) _position?.addListener(_schedule);
     _schedule();
   }
 
   void _schedule() {
     _timer?.cancel();
-    if (_requested) return;
+    if (_requested || !_foreground) return;
     _timer = Timer(const Duration(milliseconds: 220), () {
-      if (!mounted || info != null || _requested) return;
-      final tile = context.findRenderObject() as RenderBox?;
-      if (tile == null || !tile.attached || !tile.hasSize) return;
-      final bounds = tile.localToGlobal(Offset.zero) & tile.size;
-      if (!bounds.overlaps(Offset.zero & MediaQuery.sizeOf(context))) return;
+      if (_requested || info != null || !_visible) return;
       unawaited(_load(automatic: true));
     });
   }
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
     _timer?.cancel();
     _position?.removeListener(_schedule);
     active?.close();
@@ -267,7 +288,7 @@ class _LinkCardState extends State<_LinkCard> {
     final epoch = playbackEpoch.value;
     final maximum = api.state.settings.maximum;
     final asked = api.state.settings.askVideo;
-    bool canStart() =>
+    bool permitted() =>
         mounted &&
         widget.link.uri == target.uri &&
         playbackEpoch.value == epoch &&
@@ -277,6 +298,7 @@ class _LinkCardState extends State<_LinkCard> {
             (widget.auto &&
                 !api.state.settings.maximum &&
                 !api.state.settings.askVideo));
+    bool canStart() => permitted() && (!automatic || _visible);
     if (!await _allowDestination(context, target, automatic: automatic) ||
         !mounted ||
         widget.link.uri != target.uri ||
@@ -307,7 +329,7 @@ class _LinkCardState extends State<_LinkCard> {
           : await (active = LinkReader())
                 .preview(widget.link)
                 .timeout(const Duration(seconds: 12));
-      if (!canStart()) return;
+      if (!permitted() || automatic && !_visible) return;
       if (result.title.isNotEmpty || result.description.isNotEmpty) {
         info = result;
       }
@@ -343,7 +365,20 @@ class _LinkCardState extends State<_LinkCard> {
     } finally {
       active?.close();
       active = null;
-      if (mounted) setState(() => loading = false);
+      if (mounted) {
+        setState(() => loading = false);
+        // A queued card can become hidden before a worker becomes free.
+        // Re-arm only interrupted previews, never retry a provider error in a loop.
+        if (automatic &&
+            info == null &&
+            cover == null &&
+            !_visible &&
+            permitted()) {
+          _requested = false;
+          _position?.addListener(_schedule);
+          _schedule();
+        }
+      }
     }
   }
 
