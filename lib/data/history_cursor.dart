@@ -57,7 +57,7 @@ class HistoryCursor {
       _changed[id] = row?['chatId'] == chatId ? row : null;
       return;
     }
-    if (row == null || row['chatId'] != chatId) {
+    if (row == null || _db.deleting.contains(id) || row['chatId'] != chatId) {
       if (_refs.remove(id) != null) _sorted = null;
     } else {
       _refs[id] = _Ref(row, _refs[id]?.sequence ?? _seq++);
@@ -75,7 +75,7 @@ class HistoryCursor {
         }
         for (final row in page) {
           final id = row['id'] as String;
-          _refs[id] = _Ref(row, _seq++);
+          if (!_db.deleting.contains(id)) _refs[id] = _Ref(row, _seq++);
         }
       }
     } catch (_) {
@@ -165,7 +165,9 @@ class HistoryCursor {
       );
       rows.addAll(batch.whereType<HistoryRow>());
     }
-    rows.removeWhere((r) => !_refs.containsKey(r['id']));
+    rows.removeWhere(
+      (r) => !_refs.containsKey(r['id']) || _db.deleting.contains(r['id']),
+    );
     ids.removeWhere((id) => !_refs.containsKey(id));
     return HistorySlice(rows, ids, start > 0, end < sorted.length, through);
   }
@@ -179,14 +181,20 @@ class HistoryCursor {
     final hits = <HistoryRow>[];
     await for (final page in _db._pages(chatId)) {
       if (_closed || !current()) return [];
-      hits.addAll(page.where(accept));
+      hits.addAll(
+        page.where((row) => !_db.deleting.contains(row['id']) && accept(row)),
+      );
       if (hits.length > limit) {
-        hits.removeWhere((r) => !_refs.containsKey(r['id']));
+        hits.removeWhere(
+          (r) => !_refs.containsKey(r['id']) || _db.deleting.contains(r['id']),
+        );
         hits.sort((a, b) => _compare(_refs[b['id']]!, _refs[a['id']]!));
         if (hits.length > limit) hits.length = limit;
       }
     }
-    hits.removeWhere((r) => !_refs.containsKey(r['id']));
+    hits.removeWhere(
+      (r) => !_refs.containsKey(r['id']) || _db.deleting.contains(r['id']),
+    );
     hits.sort((a, b) => _compare(_refs[b['id']]!, _refs[a['id']]!));
     return hits;
   }

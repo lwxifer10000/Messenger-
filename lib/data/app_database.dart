@@ -413,6 +413,15 @@ class Db {
   // Reconcile local commits that raced the opaque native page cursor.
   // Hide only the exact rows of an interrupted deletion while cleanup retries.
   final deleting = <String>{};
+  void hideDeleting(Set<String> ids) {
+    for (final id in ids) {
+      if (!deleting.add(id)) continue;
+      for (final notify in _readers) {
+        notify(id, null);
+      }
+    }
+  }
+
   Future<List<HistoryRow>> msgs(
     String chatId, {
     bool includeDeleting = false,

@@ -224,6 +224,14 @@ class GroupCalls extends ChangeNotifier {
     if (left > 0 && _valid(r)) _notice(left);
   }
 
+  bool _awaitingProof(_Room r, String peer, int ms) {
+    final pending = r.challenges[peer];
+    final last = r.last[peer] ?? 0;
+    // Preserve the first authenticated challenge's round-trip window after
+    // an outage. Even repeated challenges cannot extend the hard deadline.
+    return pending != null && ms - pending.at <= 12000 && ms - last <= 24000;
+  }
+
   bool _expired(_Room r) {
     if (!identical(_room, r)) return true;
     if (r.live || r.clock.elapsedMilliseconds < r.invitationBudget) {
@@ -301,8 +309,7 @@ class GroupCalls extends ChangeNotifier {
                   ms - (r.last[p] ?? 0) > (r.online ? 65000 : 12000) &&
                   // A fresh challenge gets a bounded grace period. Repeated
                   // stale frames cannot keep a participant alive indefinitely.
-                  !(r.challenges.containsKey(p) &&
-                      ms - (r.last[p] ?? 0) <= 18000),
+                  !_awaitingProof(r, p, ms),
             )
             .toList();
         if (expired.isNotEmpty) {

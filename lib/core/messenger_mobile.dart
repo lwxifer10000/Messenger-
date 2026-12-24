@@ -1310,15 +1310,34 @@ class MobileFallback {
     final key = (id, mid);
     if (!_inboxBlocked) {
       // Retain compact bytes rather than a second base64 representation.
-      _volatileInbox.putIfAbsent(
-        key,
-        () => {...row, 'data': unb64(row['data'] as String)},
-      );
+      _volatileInbox.putIfAbsent(key, () {
+        final bytes = unb64(row['data'] as String);
+        // Local, per-record only. No compression on the wire or in the vault.
+        if (bytes.length >= 1024) {
+          try {
+            final packed = ZLibEncoder(level: 1).convert(bytes);
+            if (packed.length + 64 < bytes.length) {
+              return {
+                ...row,
+                'data': Uint8List.fromList(packed),
+                'packed': true,
+              };
+            }
+          } on Exception catch (error) {
+            diagLog('inbox compression unavailable ${error.runtimeType}');
+          }
+        }
+        return {...row, 'data': bytes};
+      });
     }
   }
 
   Map<String, Object?> _journalRow(Map<String, Object?> memory) {
-    return {...memory, 'data': b64(memory['data'] as Uint8List)};
+    final bytes = memory['data'] as Uint8List;
+    final plain = memory['packed'] == true
+        ? Uint8List.fromList(zlib.decode(bytes))
+        : bytes;
+    return {...memory, 'data': b64(plain)}..remove('packed');
   }
 
   // Reserve room for a full burst. Stop consuming SMP pages before
@@ -1335,7 +1354,9 @@ class MobileFallback {
     var budget = _burst * 8192;
     for (final row in _volatileInbox.values) {
       budget -= 2048 + (row['data'] as Uint8List).length;
-      if (budget <= 0) return true;
+      // Allow bounded progress to in-band control packets even when a
+      // burst of incompressible data just filled the ordinary budget.
+      if (budget <= -128 * 1024) return true;
     }
     return false;
   }
@@ -1453,8 +1474,17 @@ class MobileFallback {
                 // Validate every candidate independently. A malformed primary
                 // must never mask (or erase) an authenticated recovery row.
                 var committed = false;
+                var unreadable = false;
                 for (final key in _copies(id, mid)) {
-                  final row = await _core.db.get('kv', key);
+                  final Object? row;
+                  try {
+                    row = await _core.db.get('kv', key);
+                  } catch (error) {
+                    _storageErrors++;
+                    unreadable = true;
+                    diagLog('inbox copy read failed ${error.runtimeType}');
+                    continue;
+                  }
                   if (row == null || (row is Map && row['discarded'] == true)) {
                     continue;
                   }
@@ -1488,6 +1518,10 @@ class MobileFallback {
                   if (!await _saveCandidate(id, mid, peer.ik!, held)) {
                     throw StateError('unconfirmed volatile inbox');
                   }
+                  committed = true;
+                }
+                if (!committed && unreadable) {
+                  throw StateError('inbox retry pending');
                 }
                 await _finishInbox(id, mid);
               } catch (error) {

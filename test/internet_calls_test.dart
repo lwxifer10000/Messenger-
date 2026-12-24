@@ -402,6 +402,7 @@ void main() {
     });
 
     for (final (count, unavailable, history) in [
+      (224, true, true),
       (128, true, true),
       (128, false, false),
       (129, false, false),
@@ -419,7 +420,7 @@ void main() {
           for (int i = 0; i < count; i++) {
             await a.core.sendText(
               b.id,
-              'held-$i${history && count == 128 ? '漢' * 960 : ''}',
+              'held-$i${history && (count == 128 || count == 224) ? '漢' * 960 : ''}',
             );
           }
           await waitFor(() => disk.failures.toSet().length == count, 45000);

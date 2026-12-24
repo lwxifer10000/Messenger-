@@ -24,7 +24,11 @@ internal class StartBackoff {
 
 internal class RadioWake {
     private var seen = false
-    fun accept(on: Boolean, permissionGranted: Boolean): Boolean {
+    fun accept(on: Boolean, permissionGranted: Boolean, allowed: Boolean = true): Boolean {
+        if (!allowed) {
+            seen = false
+            return false
+        }
         if (permissionGranted) return on
         val wake = on && !seen
         seen = on
@@ -44,9 +48,12 @@ internal abstract class Transport(val ctx: Context, val engine: MeshEngine) {
     private val wake = RadioWake()
 
     @Synchronized
-    fun retryUnavailable(medium: String? = null, on: Boolean = true, permissionGranted: Boolean = false) {
+    fun retryUnavailable(
+        medium: String? = null, on: Boolean = true,
+        permissionGranted: Boolean = false, allowed: Boolean = true
+    ) {
         if (medium != null && medium != name()) return
-        if (medium != null && !wake.accept(on, permissionGranted)) return
+        if (medium != null && !wake.accept(on, permissionGranted, allowed)) return
         if (!running && unavailable && !isUnsupported) {
             start()
         }

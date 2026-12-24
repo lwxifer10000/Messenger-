@@ -72,11 +72,17 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     internal fun retryUnavailable(medium: String? = null, on: Boolean = true) {
         sched.execute {
             synchronized(this) {
+                if (medium != null && !on) {
+                    transports.forEach { it.retryUnavailable(medium, false) }
+                    return@synchronized
+                }
                 val granted = grantedRadios()
                 val changed = if (medium == null) granted - lastGranted else setOf(medium)
                 if (medium == null) lastGranted = granted
                 if (running && !nearbyOff) {
-                    for (radio in changed) transports.forEach { it.retryUnavailable(radio, on, medium == null) }
+                    for (radio in changed) transports.forEach {
+                        it.retryUnavailable(radio, on, medium == null, allowed = radio in granted)
+                    }
                 }
             }
         }

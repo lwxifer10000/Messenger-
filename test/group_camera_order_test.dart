@@ -65,6 +65,7 @@ void main() {
     'oldBurst',
     'sustainedLag',
     'roundTripLag',
+    'resumeAfterGap',
     'start',
     'stop',
   ]) {
@@ -170,13 +171,21 @@ void main() {
 
         await waitFor(() => y.image(a.id) != null && z.image(a.id) != null);
         final link = a.mesh as HoldMesh;
-        if (scenario == 'sustainedLag' || scenario == 'roundTripLag') {
+        final gap = scenario == 'resumeAfterGap';
+        if (scenario == 'sustainedLag' || scenario == 'roundTripLag' || gap) {
+          if (gap) {
+            final other = b.mesh as HoldMesh;
+            link.dropMediaFor = b.mesh.node;
+            other.dropMediaFor = a.mesh.node;
+            await pause(6500);
+            link.dropMediaFor = other.dropMediaFor = null;
+          }
           addTearDown(() {
             link.done = true;
           });
           link.slow = b.mesh.node;
           link.delay = 3100;
-          if (scenario == 'roundTripLag') {
+          if (scenario == 'roundTripLag' || gap) {
             final other = b.mesh as HoldMesh;
             addTearDown(() {
               other.done = true;
@@ -184,7 +193,7 @@ void main() {
             other.slow = a.mesh.node;
             other.delay = link.delay = 5100;
           }
-          await pause(scenario == 'roundTripLag' ? 16400 : 14400);
+          await pause(scenario == 'roundTripLag' || gap ? 16400 : 14400);
           expect(link.forwarded, greaterThan(0));
           expect(y.participants.contains(a.id), true);
           expect(y.image(a.id), isNotNull);

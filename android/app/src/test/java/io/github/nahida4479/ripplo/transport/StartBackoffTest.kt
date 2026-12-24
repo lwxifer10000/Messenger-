@@ -5,6 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StartBackoffTest {
+    @Test fun missingPermissionSuppressesRadioFlapping() {
+        val gate = RadioWake()
+        repeat(360) {
+            assertTrue(!gate.accept(false, false))
+            assertTrue(!gate.accept(true, false, allowed = false))
+        }
+        assertTrue(gate.accept(true, true, allowed = true))
+    }
     @Test fun radioWakeOnlyOnEdgesOrNewPermission() {
         val gate = RadioWake()
         assertTrue(gate.accept(true, false))

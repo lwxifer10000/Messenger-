@@ -1512,7 +1512,42 @@ void main() {
       }
     });
   }
-  for (final bad in ['wrongType', 'wrongIdentity', 'readOnly']) {
+  test(
+    'deferred deletion excludes old search hits and preserves the new chat',
+    () async {
+      await setup();
+      final old = await a.core.sendText(b.id, 'old-searchable-value');
+      await waitFor(() => old.status == 'delivered', 8000);
+      await b.core.queue;
+      disk.interrupt = 20;
+      await expectLater(b.core.deleteChat(a.id), throwsStateError);
+      await b.core.close();
+      await b.core.init();
+      final cursor = await b.core.db.history(a.id);
+      addTearDown(cursor.close);
+      expect(
+        await cursor.matches(
+          (r) => r['text'] == 'old-searchable-value',
+          40,
+          current: () => true,
+        ),
+        isEmpty,
+      );
+      await waitFor(() => b.core.mobile.available(a.id), 5000);
+      final fresh = await a.core.sendText(b.id, 'new arrival');
+      await waitFor(() => fresh.status == 'delivered', 6000);
+      await pause(3100);
+      expect(b.core.chatOf(a.id)?.lastText, 'new arrival');
+      disk.interrupt = 0;
+      await pause(4500);
+      expect(
+        await b.core.db.has('kv', 'smpFallback/${b.id}/deleting/${a.id}'),
+        isFalse,
+      );
+      expect(b.core.chatOf(a.id)?.lastText, 'new arrival');
+    },
+  );
+  for (final bad in ['wrongType', 'wrongIdentity', 'readOnly', 'badJson']) {
     test('recovery with primary $bad', () async {
       await setup();
       a.core.timing['smpReceiptCheck'] = 120000;
@@ -1529,6 +1564,13 @@ void main() {
         'ik': bad == 'wrongIdentity' ? 'unrelated' : row['ik'],
         'data': bad == 'wrongType' ? 4 : '!',
       });
+      if (bad == 'badJson') {
+        await b.core.db.putBin(
+          'kv',
+          '$p/inbox/${m.id}',
+          Uint8List.fromList([123]),
+        );
+      }
       disk.denyPrimary = bad == 'readOnly';
       await a.core.mobile.disable();
       await pause(5500);

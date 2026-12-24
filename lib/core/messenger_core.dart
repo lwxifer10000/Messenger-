@@ -2442,8 +2442,28 @@ abstract class _Base {
           diagLog('pending delete ${error.runtimeType}');
           if (pass == 0) continue;
           deferred = true;
-          db.deleting.addAll(ids);
-          state.chats = state.chats.where((c) => c.id != chat).toList();
+          db.hideDeleting(ids);
+          state.msgs(chat)?.removeWhere((m) => ids.contains(m.id));
+          for (final id in ids) {
+            state.outbox.remove(id);
+          }
+          // Retrying an old plan must not erase a later arrival or its badge.
+          final current = chatOf(chat);
+          if (current != null) {
+            try {
+              final remaining = await db.msgs(chat);
+              if (remaining.isEmpty) {
+                state.chats = state.chats.where((c) => c.id != chat).toList();
+              } else {
+                _restoreMessagePreview(current, remaining);
+              }
+            } catch (readError) {
+              diagLog(
+                'pending visibility check failed ${readError.runtimeType}',
+              );
+              state.chats = state.chats.where((c) => c.id != chat).toList();
+            }
+          }
         }
       }
     }
