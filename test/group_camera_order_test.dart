@@ -9,10 +9,15 @@ import 'core_msgs_test.dart' hide main;
 import 'group_calls_test.dart' show GroupTestAudio;
 
 class HoldMesh extends FakeMesh {
-  String? target;
+  String? target, dropMediaFor;
+  int dropped = 0;
   Uint8List? held;
   @override
   Future<void> sendApp(String node, Uint8List payload) async {
+    if (node == dropMediaFor && payload.isNotEmpty && payload.first == 7) {
+      dropped++;
+      return;
+    }
     if (node == target && payload.length > 500) {
       held ??= payload;
       return;
@@ -23,10 +28,13 @@ class HoldMesh extends FakeMesh {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final fault in [false, true]) {
+  for (final scenario in ['late', 'failure', 'loss']) {
+    final fault = scenario == 'failure';
     test(
       fault
           ? 'camera failure clears all last frames'
+          : scenario == 'loss'
+          ? 'group camera off recovers after a dropped stop signal'
           : 'late group frame cannot undo camera off',
       () async {
         const video = true, size = 3;
@@ -121,6 +129,13 @@ void main() {
           await pause(450);
 
           expect(y.image(a.id), isNull);
+        } else if (scenario == 'loss') {
+          link.dropMediaFor = b.mesh.node;
+          await x.camera();
+          await waitFor(() => z.image(a.id) == null && link.dropped > 0);
+          expect(y.image(a.id), isNotNull);
+          link.dropMediaFor = null;
+          await waitFor(() => y.image(a.id) == null, 5500);
         } else {
           link.target = b.mesh.node;
           await waitFor(() => link.held != null);

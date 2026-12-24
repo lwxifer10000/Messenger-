@@ -308,7 +308,10 @@ class GroupCalls extends ChangeNotifier {
         }
       }
       if (r.live) {
-        _broadcast(r, 2, Uint8List(0));
+        // Camera-off also refreshes peer liveness. Repeat it in place of
+        // the keepalive so a lost stop signal heals after reconnection.
+        final cameraOff = r.video && r.cameraTimer == null;
+        _broadcast(r, cameraOff ? 3 : 2, Uint8List(0));
       } else {
         for (final peer in r.peers) {
           if (!r.received.containsKey(peer)) {
@@ -697,8 +700,7 @@ class GroupCalls extends ChangeNotifier {
       if (kind == 2) return;
       final data = Uint8List.sublistView(frame.plain, 17);
       if (kind == 3) {
-        r.frames.remove(peer);
-        notifyListeners();
+        if (r.frames.remove(peer) != null) notifyListeners();
         return;
       }
       if (kind == 1) {
