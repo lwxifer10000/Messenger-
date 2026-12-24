@@ -1462,6 +1462,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             r.put("ik", enc(o.ik))
             r.put("plaintext", enc(o.plaintext))
             if (call.getBoolean("localInbox", false)) {
+                r.put("localArrivalMs", System.currentTimeMillis())
                 r.put("fromLora", call.getBoolean("fromLora", false))
                 try {
                     if (Opener.retainable(JSONObject(String(o.plaintext, Charsets.UTF_8)))) {

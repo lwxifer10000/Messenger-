@@ -97,6 +97,33 @@ void main() {
     addTearDown(sender.core.close);
   });
 
+  test('restart before native replay', () async {
+    await core.addContactFromLink(sender.link);
+    await core.persistChat(core.chatOf(sender.id)!);
+    envelope['localArrivalMs'] = DateTime.now().millisecondsSinceEpoch;
+    store.full = true;
+    await expectLater(core.handleOpened(envelope), throwsStateError);
+    store.full = false;
+    await Future<void>.delayed(const Duration(milliseconds: 15));
+    await core.handleOpened({
+      ...fixture.record(sender, {'t': 'msg', 'id': 'm2', 'text': 'Nou'}, false),
+      'inboxReceipt': 't2',
+    });
+    await core.persistChat(core.chatOf(sender.id)!);
+    await core.close();
+    await core.init();
+    await core.handleOpened(envelope);
+    await core.queue;
+
+    expect(core.chatOf(sender.id)?.lastText, 'Nou');
+    expect((await core.loadMessages(sender.id)).map((row) => row.text), [
+      'Salut',
+      'Nou',
+    ]);
+    for (final id in ['m1', 'm2']) {
+      expect(await core.db.hasMsg('${sender.id}.$id'), true);
+    }
+  });
   test('regression 137 retry order', () async {
     await core.addContactFromLink(sender.link);
     store.full = true;

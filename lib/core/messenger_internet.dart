@@ -255,7 +255,12 @@ extension _Internet on _Base {
           mobile._known(id) &&
           peer?.ik == identity;
       try {
-        final row = {'ik': identity, 'data': b64(r.plaintext)};
+        final arrival = now();
+        final row = {
+          'ik': identity,
+          'data': b64(r.plaintext),
+          'localArrivalMs': arrival,
+        };
         try {
           await db.put('kv', key, row);
         } catch (error) {
@@ -274,6 +279,7 @@ extension _Internet on _Base {
           body,
           chat,
           lane,
+          localArrival: arrival,
           onionSaved: onionSaved ?? privateSaved,
         );
         await db.del('kv', key);
@@ -294,12 +300,13 @@ extension _Internet on _Base {
     Map body,
     String chat,
     int? lane, {
+    int? localArrival,
     void Function(String)? onionSaved,
   }) async {
     final session = _delivery;
     final local = '$id.${body['id']}';
     final text = body['text'];
-    await processOpened(r, false);
+    await processOpened(r, false, localArrival: localArrival);
     await db.waitForMessage(local);
     final saved = await db.get('messages', local);
     final accepted =

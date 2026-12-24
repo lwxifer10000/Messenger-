@@ -2617,11 +2617,12 @@ abstract class _Base {
   void clearTyping(String chatId, String from);
   void onTyping(Contact c, Map<String, Object?> msg);
   Future<void> sendTyping(String chatId);
-  Future<void> onAppMessage(String f, Object? msg);
+  Future<void> onAppMessage(String f, Object? msg, {int? localArrival});
   Future<void> receive(
     Map<String, Object?> m,
     String preview, [
     String? notifyBody,
+    int? localArrival,
   ]);
   Future<void> onGroup(String f, Map<String, Object?> msg);
   Future<void> removeMessage(String chatId, String localId);
@@ -2647,8 +2648,8 @@ abstract class _Base {
 
   Future<void> onSealed(Uint8List payload);
   Future<void> handleOpened(Map<String, Object?> rec);
-  Future<void> processOpened(Opened r, bool silent);
-  Future<void> processOpenedInner(Opened r);
+  Future<void> processOpened(Opened r, bool silent, {int? localArrival});
+  Future<void> processOpenedInner(Opened r, {int? localArrival});
   Future<void> onOpenFailed(Object e);
   Future<Contact> addContact({
     required String id,

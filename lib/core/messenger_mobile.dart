@@ -1296,12 +1296,16 @@ class MobileFallback {
                     if (deriveIds(ik).ripploId != id) {
                       throw const FormatException();
                     }
+                    final stamp = row['localArrivalMs'];
                     await _core._commitInbox(
                       id,
                       (ik: ik, tag: hex(deriveIds(ik).tag), plaintext: plain),
                       body,
                       chat,
                       null,
+                      localArrival: stamp is int && stamp > 0 && stamp <= now()
+                          ? stamp
+                          : null,
                     );
                   }
                 }

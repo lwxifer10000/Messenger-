@@ -104,6 +104,7 @@ internal object Opener {
                 .put("tag", SignalCore.hex(o.tag))
                 .put("ik", Base64.encodeToString(o.ik, Base64.NO_WRAP))
                 .put("plaintext", Base64.encodeToString(o.plaintext, Base64.NO_WRAP))
+                .put("localArrivalMs", System.currentTimeMillis())
                 .put("notified", notified)
             Result(Shared.seal(key, rec.toString().toByteArray(StandardCharsets.UTF_8), "inbox"), callId, retain)
         } catch (e: Exception) {

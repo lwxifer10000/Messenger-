@@ -929,7 +929,7 @@ mixin _Msgs on _Base {
   }
 
   @override
-  Future<void> onAppMessage(String f, Object? msg) async {
+  Future<void> onAppMessage(String f, Object? msg, {int? localArrival}) async {
     if (msg is! Map) return;
     final m = Map<String, Object?>.from(msg);
     final id = m['id'];
@@ -953,16 +953,21 @@ mixin _Msgs on _Base {
                 !validReaction(text))) {
           return;
         }
-        await receive({
-          'reaction': ?reaction,
-          'id': '$f.$id',
-          if (chatId != f && m['epoch'] is int) 'epoch': m['epoch'],
-          'chatId': chatId,
-          'from': f,
-          'text': text,
-          if (m['askRead'] == true && chatId == f) 'askRead': true,
-          're': ?re,
-        }, meshPixels(text) == null ? text : t('meshPhoto'));
+        await receive(
+          {
+            'reaction': ?reaction,
+            'id': '$f.$id',
+            if (chatId != f && m['epoch'] is int) 'epoch': m['epoch'],
+            'chatId': chatId,
+            'from': f,
+            'text': text,
+            if (m['askRead'] == true && chatId == f) 'askRead': true,
+            're': ?re,
+          },
+          meshPixels(text) == null ? text : t('meshPhoto'),
+          null,
+          localArrival,
+        );
       case 'att':
         final sender = contactOf(f);
         if (sender != null &&
@@ -1065,11 +1070,12 @@ mixin _Msgs on _Base {
     Map<String, Object?> m,
     String preview, [
     String? notifyBody,
+    int? localArrival,
   ]) async {
     final mid = m['id'] as String;
     if (unsent.contains(mid) || await db.hasMsg(mid)) return;
     final arrivals = _delivery.failedArrivals;
-    final original = arrivals[mid];
+    final original = arrivals[mid] ?? localArrival;
     final msg = addMsg({...m, 'ts': original ?? now(), 'status': 'received'});
     final chatId = m['chatId'] as String, from = m['from'] as String;
     final att = m['att'];
@@ -1079,7 +1085,10 @@ mixin _Msgs on _Base {
       arrivals.remove(mid);
       if (original != null) {
         final rows = state.msgs(chatId);
-        if (rows != null && rows.remove(msg)) {
+        if (rows != null &&
+            rows.length > 1 &&
+            rows[rows.length - 2].ts > original &&
+            rows.remove(msg)) {
           final index = rows.indexWhere((row) => row.ts > original);
           rows.insert(index < 0 ? rows.length : index, msg);
         }
@@ -1124,7 +1133,10 @@ mixin _Msgs on _Base {
       _awaitVisibility(msg);
       clearTyping(chatId, from);
       final current = chatOf(chatId);
-      if (original != null && current != null && current.lastTs > original) {
+      if (original != null &&
+          current != null &&
+          current.lastTs > original &&
+          (current.lastText.isNotEmpty || current.lastKind != null)) {
         current.unread++;
         fire(_savePreview(current));
       } else {

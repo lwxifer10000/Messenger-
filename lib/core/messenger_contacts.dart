@@ -59,7 +59,15 @@ mixin _Contacts on _Base {
     try {
       fromLora = previous || rec['fromLora'] == true;
       if (!committed) {
-        await processOpened(r, truthy(rec['notified']));
+        // Only the locally sealed envelope supplies this timestamp.
+        final stamp = rec['localArrivalMs'];
+        await processOpened(
+          r,
+          truthy(rec['notified']),
+          localArrival: stamp is int && stamp > 0 && stamp <= now()
+              ? stamp
+              : null,
+        );
         committed = true;
       }
       if (leased) {
@@ -120,17 +128,17 @@ mixin _Contacts on _Base {
   }
 
   @override
-  Future<void> processOpened(Opened r, bool silent) async {
+  Future<void> processOpened(Opened r, bool silent, {int? localArrival}) async {
     silentNow = silent;
     try {
-      await processOpenedInner(r);
+      await processOpenedInner(r, localArrival: localArrival);
     } finally {
       silentNow = false;
     }
   }
 
   @override
-  Future<void> processOpenedInner(Opened r) async {
+  Future<void> processOpenedInner(Opened r, {int? localArrival}) async {
     final ids = deriveIds(r.ik);
     final f = ids.ripploId;
     if (hex(ids.tag) != r.tag || f == me.id) return;
@@ -364,7 +372,7 @@ mixin _Contacts on _Base {
       return;
     }
     if (kind == 'accept') return;
-    await onAppMessage(f, msg);
+    await onAppMessage(f, msg, localArrival: localArrival);
     if (m?['savedV1'] == true &&
         identical(contactOf(f), c) &&
         c.request == null) {

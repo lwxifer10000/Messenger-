@@ -1000,7 +1000,9 @@ void main() {
       for (final value in [a.id, b.id, m.id, m.text!]) {
         expect(report, isNot(contains(value)));
       }
+      final beforeRestart = DateTime.now().millisecondsSinceEpoch;
       await b.core.close();
+      await pause(40);
       expect(m.status, isNot('delivered'));
       disk.block = false;
       final next = Core(
@@ -1018,6 +1020,8 @@ void main() {
       expect(await next.db.get('kv', key), isNull);
       expect(await next.db.hasMsg('${a.id}.${m.id}'), true);
       expect(alerts.where((e) => e.body == m.text), hasLength(1));
+      final row = await next.db.get('messages', '${a.id}.${m.id}') as Map;
+      expect(row['ts'], lessThanOrEqualTo(beforeRestart));
     },
   );
   test(
