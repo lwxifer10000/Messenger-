@@ -1727,6 +1727,8 @@ abstract class _Base {
       timer.cancel();
     }
     _chatRepairs.clear();
+    _deleteRetry?.cancel();
+    _deleteRetry = null;
     _receiptWrites.clear();
     _pausedInbox.clear();
     groupCalls.close();
@@ -2417,19 +2419,49 @@ abstract class _Base {
 
   String get _deletePrefix => 'smpFallback/${me.id}/deleting';
 
-  Future<void> _resumeDeletes() async {
+  Timer? _deleteRetry;
+  Future<void> _resumeDeletes([int attempt = 0]) async {
+    var deferred = false;
     for (final key in await db.keysByPrefix('kv', _deletePrefix)) {
       final plan = await db.get('kv', key);
-      if (plan is Map && plan['chat'] is String && plan['ids'] is List) {
-        await _finishDelete(
-          plan['chat'] as String,
-          (plan['ids'] as List).cast<String>().toSet(),
-        );
+      if (plan is! Map || plan['chat'] is! String || plan['ids'] is! List) {
+        continue;
       }
+      final chat = plan['chat'] as String;
+      if (key != '$_deletePrefix/$chat') continue;
+      final ids = (plan['ids'] as List).cast<String>().toSet();
+      // Legacy plans never recorded inbox membership. Do not infer it
+      // from today's journal, which may contain later messages.
+      final inbox = plan['inbox'] as List? ?? const [];
+      for (var pass = 0; pass < 2; pass++) {
+        try {
+          await _finishDelete(chat, ids, inbox);
+          db.deleting.removeAll(ids);
+          break;
+        } catch (error) {
+          diagLog('pending delete ${error.runtimeType}');
+          if (pass == 0) continue;
+          deferred = true;
+          db.deleting.addAll(ids);
+          state.chats = state.chats.where((c) => c.id != chat).toList();
+        }
+      }
+    }
+    if (deferred && attempt < 6 && !_delivery.closed) {
+      _deleteRetry?.cancel();
+      _deleteRetry = Timer(Duration(seconds: 2 << attempt), () {
+        if (!_delivery.closed) enqueue(() => _resumeDeletes(attempt + 1));
+      });
     }
   }
 
   Future<void> _deleteChat(String chatId) async {
+    if (await db.has('kv', '$_deletePrefix/$chatId')) {
+      await _resumeDeletes();
+      if (await db.has('kv', '$_deletePrefix/$chatId')) {
+        throw StateError('previous deletion pending');
+      }
+    }
     final rows = await db.msgs(chatId);
     // Finish all fallible marker writes before changing any live message.
     for (final m in rows) {
@@ -2443,11 +2475,13 @@ abstract class _Base {
       }
     }
     final ids = rows.map((m) => m['id'] as String).toSet();
+    final inbox = await mobile._snapshotInbox(chatId);
     await db.put('kv', '$_deletePrefix/$chatId', {
+      'inbox': inbox,
       'chat': chatId,
       'ids': ids.toList(),
     });
-    await _finishDelete(chatId, ids);
+    await _finishDelete(chatId, ids, inbox);
     try {
       await _compactMarkers();
     } catch (error) {
@@ -2455,11 +2489,11 @@ abstract class _Base {
     }
   }
 
-  Future<void> _finishDelete(String chatId, Set<String> ids) async {
-    final rows = await db.msgs(chatId);
+  Future<void> _finishDelete(String chatId, Set<String> ids, List inbox) async {
+    final rows = await db.msgs(chatId, includeDeleting: true);
+    await mobile._discardChatInbox(inbox);
     final newer = rows.any((m) => !ids.contains(m['id']));
     if (!newer) {
-      await mobile._discardChatInbox(chatId);
       _chatRepairs.remove(chatId)?.cancel();
       await db.del('kv', '$_previewPrefix/$chatId');
     }

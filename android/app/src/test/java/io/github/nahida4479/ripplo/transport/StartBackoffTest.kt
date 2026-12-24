@@ -5,6 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StartBackoffTest {
+    @Test fun radioWakeOnlyOnEdgesOrNewPermission() {
+        val gate = RadioWake()
+        assertTrue(gate.accept(true, false))
+        repeat(720) { assertTrue(!gate.accept(true, false)) }
+        assertTrue(gate.accept(true, true))
+        assertTrue(!gate.accept(false, false))
+        assertTrue(gate.accept(true, false))
+    }
     @Test fun boundedRetriesAndRecovery() {
         val retry = StartBackoff()
         val attempts = mutableListOf<Int>()

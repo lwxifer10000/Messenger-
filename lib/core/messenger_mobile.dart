@@ -1243,8 +1243,9 @@ class MobileFallback {
 
   // Serialized with receipt and replay. A peer can also send to several
   // groups, so only discard envelopes addressed to the deleted conversation.
-  Future<void> _discardChatInbox(String chat) async {
+  Future<List<List<String>>> _snapshotInbox(String chat) async {
     final db = _core.db;
+    final snapshot = <List<String>>[];
     final jobs = {..._pendingInbox.keys, ..._volatileInbox.keys};
     for (final key in await db.keysByPrefix('kv', _setting)) {
       final parts = key.substring(_setting.length + 1).split('/');
@@ -1266,22 +1267,36 @@ class MobileFallback {
         }
       }
 
-      var discard = matches(_volatileInbox[job]);
+      if (_volatileInbox[job] != null &&
+          matches(_journalRow(_volatileInbox[job]!))) {
+        snapshot.add([id, mid]);
+        continue;
+      }
       for (final key in _copies(id, mid)) {
-        if (!matches(await db.get('kv', key))) continue;
-        discard = true;
-        try {
-          await db.del('kv', key);
-        } catch (error) {
-          diagLog('inbox delete deferred ${error.runtimeType}');
-          // Abort history deletion if even the inert replacement fails.
-          await db.put('kv', key, {'discarded': true});
+        if (matches(await db.get('kv', key))) {
+          snapshot.add([id, mid]);
+          break;
         }
       }
-      if (discard) {
-        _volatileInbox.remove(job);
-        _pendingInbox.remove(job);
+    }
+    return snapshot;
+  }
+
+  Future<void> _discardChatInbox(List jobs) async {
+    for (final job in jobs.cast<List>()) {
+      final id = job.first as String;
+      final mid = job.last as String;
+      for (final key in _copies(id, mid)) {
+        if (!await _core.db.has('kv', key)) continue;
+        try {
+          await _core.db.del('kv', key);
+        } catch (error) {
+          diagLog('inbox delete deferred ${error.runtimeType}');
+          await _core.db.put('kv', key, {'discarded': true});
+        }
       }
+      _volatileInbox.remove((id, mid));
+      _pendingInbox.remove((id, mid));
     }
   }
 
@@ -1293,7 +1308,17 @@ class MobileFallback {
   final _volatileInbox = <(String, String), Map<String, Object?>>{};
   void _rememberWrite(String id, String mid, Map<String, Object?> row) {
     final key = (id, mid);
-    if (!_inboxBlocked) _volatileInbox.putIfAbsent(key, () => row);
+    if (!_inboxBlocked) {
+      // Retain compact bytes rather than a second base64 representation.
+      _volatileInbox.putIfAbsent(
+        key,
+        () => {...row, 'data': unb64(row['data'] as String)},
+      );
+    }
+  }
+
+  Map<String, Object?> _journalRow(Map<String, Object?> memory) {
+    return {...memory, 'data': b64(memory['data'] as Uint8List)};
   }
 
   // Reserve room for a full burst. Stop consuming SMP pages before
@@ -1304,10 +1329,12 @@ class MobileFallback {
   // for job metadata. Small messages leave space for incoming signalling.
   // Stop before opening another packet when the bounded reserve is spent.
   bool get _inboxBlocked {
-    if (!_inboxFull) return false;
+    // Allow one bounded page of lookahead after a large burst. A control
+    // envelope costs no slot. Never open a packet without room for data.
+    if (_volatileInbox.length < _burst + 16) return false;
     var budget = _burst * 8192;
     for (final row in _volatileInbox.values) {
-      budget -= 2048 + 2 * (row['data'] as String).length;
+      budget -= 2048 + (row['data'] as Uint8List).length;
       if (budget <= 0) return true;
     }
     return false;
@@ -1443,7 +1470,8 @@ class MobileFallback {
                   }
                   _storageErrors++;
                   diagLog('invalid inbox copy isolated');
-                  await _core.db.put('kv', key, {'discarded': true});
+                  // Invalid copies are never committed. Clean them together
+                  // only after checking every alternative, even on read-only KV.
                 }
                 if (_closed ||
                     !_known(id) ||
@@ -1451,7 +1479,7 @@ class MobileFallback {
                   continue;
                 }
                 if (!committed && _volatileInbox[k] != null) {
-                  final held = _volatileInbox[k]!;
+                  final held = _journalRow(_volatileInbox[k]!);
                   try {
                     await _core.db.put('kv', _inboxKey(id, mid), held);
                   } catch (error) {

@@ -19,7 +19,7 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
     }
 
     private val prefs = ctx.getSharedPreferences("ripplo_power", Context.MODE_PRIVATE)
-    var radioChanged: ((String) -> Unit)? = null
+    var radioChanged: ((String, Boolean) -> Unit)? = null
     private var receiver: BroadcastReceiver? = null
 
     @Volatile var screenOn = true
@@ -43,16 +43,26 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
         screenOn = pm.isInteractive
         val r = object : BroadcastReceiver() {
+            private val enabled = mutableSetOf<String>()
+            private fun edge(name: String, on: Boolean) {
+                if (if (on) enabled.add(name) else enabled.remove(name)) {
+                    radioChanged?.invoke(name, on)
+                }
+            }
             override fun onReceive(c: Context, i: Intent) {
                 val before = fullLocks()
                 when (i.action) {
                     android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED -> {
-                        if (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1) ==
-                            android.bluetooth.BluetoothAdapter.STATE_ON) radioChanged?.invoke("ble")
+                        when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
+                            android.bluetooth.BluetoothAdapter.STATE_ON -> edge("ble", true)
+                            android.bluetooth.BluetoothAdapter.STATE_OFF -> edge("ble", false)
+                        }
                     }
                     android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION -> {
-                        if (i.getIntExtra(android.net.wifi.WifiManager.EXTRA_WIFI_STATE, -1) ==
-                            android.net.wifi.WifiManager.WIFI_STATE_ENABLED) radioChanged?.invoke("wifi-direct")
+                        when (i.getIntExtra(android.net.wifi.WifiManager.EXTRA_WIFI_STATE, -1)) {
+                            android.net.wifi.WifiManager.WIFI_STATE_ENABLED -> edge("wifi-direct", true)
+                            android.net.wifi.WifiManager.WIFI_STATE_DISABLED -> edge("wifi-direct", false)
+                        }
                     }
                     Intent.ACTION_SCREEN_ON -> screenOn = true
                     Intent.ACTION_SCREEN_OFF -> screenOn = false

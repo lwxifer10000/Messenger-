@@ -53,7 +53,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     private var lonelySince = 0L
     private var lastForegroundScan = 0L
     internal val power = PowerPolicy(ctx) { applyPower() }.also {
-        it.radioChanged = { medium -> retryUnavailable(medium) }
+        it.radioChanged = { medium, on -> retryUnavailable(medium, on) }
     }
 
     private fun grantedRadios(): Set<String> = buildSet {
@@ -69,14 +69,14 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     private var lastGranted = grantedRadios()
 
-    internal fun retryUnavailable(medium: String? = null) {
+    internal fun retryUnavailable(medium: String? = null, on: Boolean = true) {
         sched.execute {
             synchronized(this) {
                 val granted = grantedRadios()
                 val changed = if (medium == null) granted - lastGranted else setOf(medium)
                 if (medium == null) lastGranted = granted
                 if (running && !nearbyOff) {
-                    for (radio in changed) transports.forEach { it.retryUnavailable(radio) }
+                    for (radio in changed) transports.forEach { it.retryUnavailable(radio, on, medium == null) }
                 }
             }
         }

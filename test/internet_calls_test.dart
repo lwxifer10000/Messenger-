@@ -402,6 +402,7 @@ void main() {
     });
 
     for (final (count, unavailable, history) in [
+      (128, true, true),
       (128, false, false),
       (129, false, false),
       (129, true, false),
@@ -416,7 +417,10 @@ void main() {
           b.mesh.emit('relayVisibility', {'background': true});
           disk.fail = true;
           for (int i = 0; i < count; i++) {
-            await a.core.sendText(b.id, 'held-$i');
+            await a.core.sendText(
+              b.id,
+              'held-$i${history && count == 128 ? '漢' * 960 : ''}',
+            );
           }
           await waitFor(() => disk.failures.toSet().length == count, 45000);
           await b.core.queue;

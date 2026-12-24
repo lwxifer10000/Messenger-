@@ -208,6 +208,7 @@ class Db {
       putBin(store, key, utf8(jsonEncode(obj)));
 
   Future<Object?> get(String store, String key) async {
+    if (store == 'messages' && deleting.contains(key)) return null;
     final b = await getBin(store, key);
     return b == null ? null : jsonDecode(unutf8(b));
   }
@@ -221,7 +222,8 @@ class Db {
 
   Future<List<(String, Object?)>> all(String store) async => Future.wait([
     for (final (k, v) in await _raw.all(store))
-      _vault.open(v, _aad(store, k)).then((b) => (k, jsonDecode(unutf8(b)))),
+      if (store != 'messages' || !deleting.contains(k))
+        _vault.open(v, _aad(store, k)).then((b) => (k, jsonDecode(unutf8(b)))),
   ]);
 
   Future<List<String>> keysByPrefix(String store, String prefix) =>
@@ -409,7 +411,12 @@ class Db {
 
   // Full reads are still needed by operations such as reply redaction.
   // Reconcile local commits that raced the opaque native page cursor.
-  Future<List<HistoryRow>> msgs(String chatId) async {
+  // Hide only the exact rows of an interrupted deletion while cleanup retries.
+  final deleting = <String>{};
+  Future<List<HistoryRow>> msgs(
+    String chatId, {
+    bool includeDeleting = false,
+  }) async {
     final rows = <String, HistoryRow>{};
     final changes = <String, HistoryRow?>{};
     void update(String id, HistoryRow? row) {
@@ -435,6 +442,7 @@ class Db {
         rows[entry.key] = row;
       }
     }
+    if (!includeDeleting) rows.removeWhere((id, _) => deleting.contains(id));
     final list = rows.values.toList();
     num ts(HistoryRow m) => m['ts'] is num ? m['ts'] as num : 0;
     final native = _nativePages != null;

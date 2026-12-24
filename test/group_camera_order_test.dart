@@ -64,6 +64,7 @@ void main() {
     'partialGap',
     'oldBurst',
     'sustainedLag',
+    'roundTripLag',
     'start',
     'stop',
   ]) {
@@ -169,13 +170,21 @@ void main() {
 
         await waitFor(() => y.image(a.id) != null && z.image(a.id) != null);
         final link = a.mesh as HoldMesh;
-        if (scenario == 'sustainedLag') {
+        if (scenario == 'sustainedLag' || scenario == 'roundTripLag') {
           addTearDown(() {
             link.done = true;
           });
           link.slow = b.mesh.node;
           link.delay = 3100;
-          await pause(14400);
+          if (scenario == 'roundTripLag') {
+            final other = b.mesh as HoldMesh;
+            addTearDown(() {
+              other.done = true;
+            });
+            other.slow = a.mesh.node;
+            other.delay = link.delay = 5100;
+          }
+          await pause(scenario == 'roundTripLag' ? 16400 : 14400);
           expect(link.forwarded, greaterThan(0));
           expect(y.participants.contains(a.id), true);
           expect(y.image(a.id), isNotNull);

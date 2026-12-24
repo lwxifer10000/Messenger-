@@ -298,7 +298,11 @@ class GroupCalls extends ChangeNotifier {
                   (r.addedAt == null ||
                       p != r.members.last ||
                       ms - r.addedAt! > 45000) &&
-                  ms - (r.last[p] ?? 0) > (r.online ? 65000 : 12000),
+                  ms - (r.last[p] ?? 0) > (r.online ? 65000 : 12000) &&
+                  // A fresh challenge gets a bounded grace period. Repeated
+                  // stale frames cannot keep a participant alive indefinitely.
+                  !(r.challenges.containsKey(p) &&
+                      ms - (r.last[p] ?? 0) <= 18000),
             )
             .toList();
         if (expired.isNotEmpty) {
@@ -755,7 +759,7 @@ class GroupCalls extends ChangeNotifier {
         if (kind == 5) {
           final pending = r.challenges[peer];
           if (pending == null ||
-              ms - pending.at > 9500 ||
+              ms - pending.at > 12000 ||
               !equal(pending.nonce, Uint8List.sublistView(frame.plain, 17))) {
             return;
           }
@@ -777,7 +781,7 @@ class GroupCalls extends ChangeNotifier {
         r.clockOffsets[peer] = baseline;
         if (kind != 3 && offset - baseline > 2500) {
           final pending = r.challenges[peer];
-          if (pending == null || ms - pending.at > 9500) {
+          if (pending == null || ms - pending.at > 12000) {
             final nonce = random(16);
             r.challenges[peer] = (at: ms, nonce: nonce);
             _clockProof(r, peer, 4, nonce);

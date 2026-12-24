@@ -21,8 +21,14 @@ class _Storage extends MemoryRawStore {
   bool denyDisable = false;
   int failMark = 0, marks = 0;
   bool denyOverwrite = false;
+  int interrupt = 0;
+  bool denyPrimary = false;
   @override
   Future<void> del(String store, String key) async {
+    if (store == 'messages' && interrupt > 0) {
+      interrupt--;
+      throw StateError('interrupted');
+    }
     if (denyCleanup &&
         store == 'kv' &&
         (key.contains('/inbox/') || key.contains('/recovery/'))) {
@@ -45,6 +51,9 @@ class _Storage extends MemoryRawStore {
   }) async {
     if (key.startsWith('smpFallback/deletedText/') && ++marks == failMark) {
       throw StateError('marker write refused');
+    }
+    if (denyPrimary && key.contains('/inbox/')) {
+      throw StateError('read only journal');
     }
     if (denyOverwrite && key.startsWith('smpFallback/')) {
       throw StateError('write');
@@ -1464,7 +1473,46 @@ void main() {
       expect(marked, 0);
     });
   }
-  for (final bad in ['wrongType', 'wrongIdentity']) {
+  for (final pending in [false, true]) {
+    test('resume interrupted delete with newer inbox=$pending', () async {
+      await setup();
+      a.core.timing['smpReceiptCheck'] = 120000;
+      final old = await a.core.sendText(b.id, 'old');
+      await waitFor(() => old.status == 'delivered', 8000);
+      await b.core.queue;
+      disk.interrupt = 1;
+      await expectLater(b.core.deleteChat(a.id), throwsStateError);
+      String? fresh;
+      if (pending) {
+        disk.journalFailuresLeft = 2;
+        final m = await a.core.sendText(b.id, 'new');
+        fresh = '${a.id}.${m.id}';
+        await waitFor(() => disk.failures.length >= 2, 8000);
+        await b.core.queue;
+        expect(
+          await b.core.db.has(
+            'kv',
+            'smpFallback/${b.id}/${a.id}/recovery/${m.id}',
+          ),
+          true,
+        );
+      }
+      await a.core.mobile.disable();
+      await b.core.close();
+      disk.interrupt = pending ? 0 : 3;
+      await b.core.init();
+      expect(
+        await b.core.db.msgs(a.id),
+        isNot(contains(predicate<Map>((m) => m['id'] == '${a.id}.${old.id}'))),
+      );
+      await pause(4500);
+      expect(await b.core.db.hasMsg('${a.id}.${old.id}'), false);
+      if (fresh != null) {
+        expect(await b.core.db.hasMsg(fresh), true);
+      }
+    });
+  }
+  for (final bad in ['wrongType', 'wrongIdentity', 'readOnly']) {
     test('recovery with primary $bad', () async {
       await setup();
       a.core.timing['smpReceiptCheck'] = 120000;
@@ -1481,6 +1529,7 @@ void main() {
         'ik': bad == 'wrongIdentity' ? 'unrelated' : row['ik'],
         'data': bad == 'wrongType' ? 4 : '!',
       });
+      disk.denyPrimary = bad == 'readOnly';
       await a.core.mobile.disable();
       await pause(5500);
       final saved = await b.core.db.hasMsg('${a.id}.${m.id}');
