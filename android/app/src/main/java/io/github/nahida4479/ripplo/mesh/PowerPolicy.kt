@@ -19,6 +19,7 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
     }
 
     private val prefs = ctx.getSharedPreferences("ripplo_power", Context.MODE_PRIVATE)
+    var radioChanged: (() -> Unit)? = null
     private var receiver: BroadcastReceiver? = null
 
     @Volatile var screenOn = true
@@ -45,6 +46,8 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
             override fun onReceive(c: Context, i: Intent) {
                 val before = fullLocks()
                 when (i.action) {
+                    android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED,
+                    android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION -> radioChanged?.invoke()
                     Intent.ACTION_SCREEN_ON -> screenOn = true
                     Intent.ACTION_SCREEN_OFF -> screenOn = false
                     Intent.ACTION_BATTERY_CHANGED -> readBattery(i)
@@ -53,6 +56,8 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
             }
         }
         val f = IntentFilter()
+        f.addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
+        f.addAction(android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION)
         f.addAction(Intent.ACTION_SCREEN_ON)
         f.addAction(Intent.ACTION_SCREEN_OFF)
         f.addAction(Intent.ACTION_BATTERY_CHANGED)

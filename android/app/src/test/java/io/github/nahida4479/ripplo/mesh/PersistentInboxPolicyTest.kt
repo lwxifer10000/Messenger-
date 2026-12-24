@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PersistentInboxPolicyTest {
+    @Test fun coldResumeRequiresOriginalCiphertextAndAuthenticatedIdentity() {
+        val id = ByteArray(16) { 7 }
+        val pending = PersistentInboxPolicy.binding("previous", id)
+        check(PersistentInboxPolicy.matches("previous", pending, id.copyOf()))
+        check(!PersistentInboxPolicy.matches("previous", pending, ByteArray(16)))
+        check(!PersistentInboxPolicy.matches("different", pending, id))
+        check(!PersistentInboxPolicy.matches("previous", null, ByteArray(0)))
+        check(PersistentInboxPolicy.matches("previous", null, id))
+    }
+
     @Test fun transientStartupFailuresHaveABoundedRetryBudget() {
         assertEquals(listOf(2000L, 8000L, 32000L, 128000L, null),
             (0..4).map { PersistentInboxPolicy.retryDelay(it, true, true) })

@@ -1,5 +1,14 @@
 # Istoric Messenger
 
+## 0.66.144 · Android ARM64 · 6744 · Test
+
+- Mesajele deja primite și șterse local nu reapar la recuperarea unei confirmări pierdute. Se păstrează un marcaj local fără conținut.
+- Dacă jurnalele SimpleX sunt indisponibile, Messenger încearcă imediat salvarea în istoricul criptat și verifică rezultatul înaintea confirmării.
+- O intrare locală cu date nevalide este izolată la recuperare și nu mai blochează ștergerea altui chat.
+- Apelurile de grup între versiuni compatibile filtrează loturile media întârziate folosind timpul relativ autentificat.
+- La pornirea la rece, Messenger poate revalida identitatea pentru recepția în fundal după o eroare temporară de acces la cheie.
+- Bluetooth și Wi-Fi Direct verifică mai rar disponibilitatea când lipsesc permisiunile sau adaptorul este oprit. Verificarea se reia la schimbarea stării radio sau a permisiunilor.
+
 ## 0.66.143 · Android ARM64 · 6743 · Test
 
 - Ștergerea conversației neutralizează intrările locale restante chiar dacă eliminarea lor eșuează.

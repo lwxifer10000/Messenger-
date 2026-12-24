@@ -30,6 +30,15 @@ internal abstract class Transport(val ctx: Context, val engine: MeshEngine) {
     private var isUnsupported = false
 
     private val retry = StartBackoff()
+    private var unavailable = false
+
+    @Synchronized
+    fun retryUnavailable() {
+        if (!running && unavailable && !isUnsupported) {
+            retry.reset()
+            start()
+        }
+    }
     protected open fun readyToStart(): Boolean = true
 
     abstract fun name(): String
@@ -54,8 +63,9 @@ internal abstract class Transport(val ctx: Context, val engine: MeshEngine) {
         if (running || isUnsupported) return
         var attempted = false
         try {
-            if (!readyToStart()) {
-                retry.reset()
+            unavailable = !readyToStart()
+            if (unavailable) {
+                retry.failed()
                 return
             }
             attempted = true

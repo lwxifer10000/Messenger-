@@ -1073,7 +1073,11 @@ mixin _Msgs on _Base {
     int? localArrival,
   ]) async {
     final mid = m['id'] as String;
-    if (unsent.contains(mid) || await db.hasMsg(mid)) return;
+    if (unsent.contains(mid) ||
+        await db.hasMsg(mid) ||
+        await _deletedText(mid)) {
+      return;
+    }
     final arrivals = _delivery.failedArrivals;
     final original = arrivals[mid] ?? localArrival;
     final msg = addMsg({...m, 'ts': original ?? now(), 'status': 'received'});

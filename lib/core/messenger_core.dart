@@ -2371,6 +2371,14 @@ abstract class _Base {
     return result;
   }
 
+  // Local-only evidence of a previously committed text. Wire IDs are
+  // already sender-scoped. Do not retain content or expose IDs in KV keys.
+  String _deletedTextKey(String local) =>
+      'smpFallback/deletedText/${c.sha256.convert(utf8('${me.id}/$local'))}';
+
+  Future<bool> _deletedText(String local) =>
+      db.has('kv', _deletedTextKey(local));
+
   Future<void> _deleteChat(String chatId) async {
     await mobile._discardChatInbox(chatId);
     _chatRepairs.remove(chatId)?.cancel();
@@ -2380,6 +2388,14 @@ abstract class _Base {
       state.outbox.remove(msg.id);
     }
     for (final m in await db.msgs(chatId)) {
+      final local = m['id'] as String;
+      if (m['status'] == 'received' &&
+          m['from'] is String &&
+          local.startsWith('${m['from']}.') &&
+          m['att'] == null &&
+          m['text'] is String) {
+        await db.put('kv', _deletedTextKey(local), true);
+      }
       final att = m['att'];
       if (att is Map && att['attId'] is String) {
         await db.del('blobs', att['attId'] as String);

@@ -673,6 +673,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         }
         pausedAt = null
         if (live === this) {
+            engine.retryUnavailable()
             engine.power.hostActivity(true, voiceActive)
             engine.restoreVisibility()
             releaseIdleRelay()
@@ -1872,6 +1873,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray): Boolean {
         if (videoCamera?.permissionResult(requestCode, grantResults) == true) return true
         if (requestCode != REQ_PERMS) return false
+        if (::engine.isInitialized) engine.retryUnavailable()
         val call = pending.remove(REQ_PERMS) ?: return false
         val result = states()
         // Only the service-created engine, after opt-in and Keystore recovery.

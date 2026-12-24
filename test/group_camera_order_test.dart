@@ -11,10 +11,18 @@ import 'group_calls_test.dart' show GroupTestAudio;
 class HoldMesh extends FakeMesh {
   String? target, dropMediaFor;
   int dropped = 0;
+  final delayed = <Uint8List>[];
+  Future<void> replay(String node) async {
+    for (final frame in delayed.toList()) {
+      await super.sendApp(node, frame);
+    }
+  }
+
   Uint8List? held, latest;
   @override
   Future<void> sendApp(String node, Uint8List payload) async {
     if (node == dropMediaFor && payload.isNotEmpty && payload.first == 7) {
+      if (delayed.length < 30) delayed.add(payload);
       dropped++;
       return;
     }
@@ -38,6 +46,7 @@ void main() {
     'videoLoss',
     'completeGap',
     'partialGap',
+    'oldBurst',
     'start',
     'stop',
   ]) {
@@ -143,6 +152,22 @@ void main() {
 
         await waitFor(() => y.image(a.id) != null && z.image(a.id) != null);
         final link = a.mesh as HoldMesh;
+        if (scenario == 'oldBurst') {
+          link.dropMediaFor = b.mesh.node;
+          await pause(3000);
+          final old = link.delayed.length;
+          expect(old, greaterThan(1));
+          await waitFor(() => y.image(a.id) == null, 10500);
+          expect(z.image(a.id), isNotNull);
+          link.delayed.length = old;
+          await link.replay(b.mesh.node);
+          await pause(300);
+          expect(y.image(a.id), isNull);
+          link.dropMediaFor = null;
+          await waitFor(() => y.image(a.id) != null, 4500);
+          x.leave();
+          return;
+        }
         if (['videoLoss', 'completeGap', 'partialGap'].contains(scenario)) {
           link.target = b.mesh.node;
           await waitFor(() => link.held != null);

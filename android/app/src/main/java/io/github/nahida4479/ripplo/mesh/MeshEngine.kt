@@ -52,7 +52,17 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     private var tickCount = 0
     private var lonelySince = 0L
     private var lastForegroundScan = 0L
-    internal val power = PowerPolicy(ctx) { applyPower() }
+    internal val power = PowerPolicy(ctx) { applyPower() }.also {
+        it.radioChanged = { retryUnavailable() }
+    }
+
+    internal fun retryUnavailable() {
+        sched.execute {
+            synchronized(this) {
+                if (running && !nearbyOff) transports.forEach { it.retryUnavailable() }
+            }
+        }
+    }
     private val lock = Any()
     private val selections = HashMap<String, LinkSelection>()
     private val byNode = HashMap<String, MutableList<Link>>()
@@ -138,7 +148,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             synchronized(this) {
                 if (generation == resumeGeneration && running && background() && self.contentEquals(selfTag)) {
                     val sealed = sealResume(self)
-                    if (sealed != null && prefs.edit().putString("sealedTag", sealed).commit()) {
+                    if (sealed != null && prefs.edit().putString("sealedTag", sealed).remove("pendingTag").commit()) {
                         authenticatedTag = self.copyOf()
                     } else {
                         retryResume(self, generation, attempt + 1)
@@ -162,11 +172,20 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             .putBoolean("background", background)
             .putBoolean("nearbyOff", pause).putBoolean("directMesh", direct)
         val sealed = if (background) sealResume(self) else null
-        // Only retain a tag sealed or authenticated for this identity in this process.
-        if (sealed != null) edit.putString("sealedTag", sealed)
-        else if (!PersistentInboxPolicy.keepPrevious(background, authenticatedTag, self)) {
-            edit.remove("sealedTag")
-            authenticatedTag = null
+        val previous = prefs.getString("sealedTag", null)
+        edit.remove("pendingTag")
+        when {
+            sealed != null -> edit.putString("sealedTag", sealed)
+            PersistentInboxPolicy.keepPrevious(background, authenticatedTag, self) -> Unit
+            background && authenticatedTag == null && !other && !previous.isNullOrBlank() -> {
+                // Cold start before opening the old tag. It is not authorized
+                // until both authentication and the requested identity match.
+                edit.putString("pendingTag", PersistentInboxPolicy.binding(previous, self))
+            }
+            else -> {
+                edit.remove("sealedTag")
+                authenticatedTag = null
+            }
         }
         check(edit.commit())
         if (sealed != null) authenticatedTag = self.copyOf()
@@ -219,7 +238,10 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         } catch (_: javax.crypto.AEADBadTagException) {
             return false
         }
-        if (self.size != 16) return false
+        if (!PersistentInboxPolicy.matches(saved, prefs.getString("pendingTag", null), self)) {
+            Diag.w("mesh resume rejected identity mismatch")
+            return false
+        }
         authenticatedTag = self.copyOf()
         start(self, true, false, pause = nearbyOff)
         return true
@@ -267,7 +289,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             resumeRetry?.cancel(false)
             authenticatedTag = null
             setHello("", true)
-            prefs.edit().remove("selfTag").remove("sealedTag").remove("helloCard").apply()
+            prefs.edit().remove("selfTag").remove("sealedTag").remove("pendingTag").remove("helloCard").apply()
             ctx.stopService(Intent(ctx, MeshService::class.java))
         }
     }

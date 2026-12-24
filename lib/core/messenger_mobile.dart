@@ -1256,8 +1256,14 @@ class MobileFallback {
       final (id, mid) = job;
       bool matches(dynamic row) {
         if (row is! Map || row['data'] is! String) return false;
-        final body = jsonDecode(unutf8(unb64(row['data'] as String)));
-        return body is Map && body['id'] == mid && (body['g'] ?? id) == chat;
+        try {
+          final body = jsonDecode(unutf8(unb64(row['data'] as String)));
+          return body is Map && body['id'] == mid && (body['g'] ?? id) == chat;
+        } on FormatException {
+          // Unclassifiable data must never be attributed to another chat.
+          diagLog('invalid local inbox envelope isolated');
+          return false;
+        }
       }
 
       var discard = matches(_volatileInbox[job]);
@@ -1363,17 +1369,16 @@ class MobileFallback {
                       await _core.db.put('kv', key, memory);
                       _volatileInbox.remove(k);
                     } catch (error) {
-                      if (!_inboxBlocked) rethrow;
-                      diagLog('inbox saturated ${error.runtimeType}');
+                      diagLog('inbox journal unavailable ${error.runtimeType}');
                     }
                   }
                 }
                 var row = _volatileInbox[k] ?? await _core.db.get('kv', key);
-                if (row == null) {
+                if (row == null || (row is Map && row['discarded'] == true)) {
                   key = _overflowKey(id, mid);
                   row = await _core.db.get('kv', key);
                 }
-                if (row == null) {
+                if (row == null || (row is Map && row['discarded'] == true)) {
                   key = _recoveryKey(id, mid);
                   row = await _core.db.get('kv', key);
                 }
@@ -1385,8 +1390,18 @@ class MobileFallback {
                 if (row is Map &&
                     row['ik'] == peer.ik &&
                     row['data'] is String) {
-                  final plain = unb64(row['data'] as String);
-                  final body = jsonDecode(unutf8(plain));
+                  late final Uint8List plain;
+                  late final dynamic body;
+                  try {
+                    plain = unb64(row['data'] as String);
+                    body = jsonDecode(unutf8(plain));
+                  } on FormatException {
+                    _storageErrors++;
+                    diagLog('invalid inbox copy quarantined');
+                    await _core.db.put('kv', key, {'discarded': true});
+                    _stageRetry(id, mid);
+                    continue;
+                  }
                   final chat = body is Map<String, dynamic>
                       ? _core.routeChat(id, body)
                       : null;

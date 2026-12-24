@@ -23,6 +23,7 @@ class _Room {
     frames.remove(p);
     videoAt.remove(p);
     awaitingProgress.remove(p);
+    clockOffsets.remove(p);
     received.remove(p);
     sent.remove(p);
   }
@@ -33,6 +34,7 @@ class _Room {
   final last = <String, int>{}, seq = <String, int>{};
   final frames = <String, Uint8List>{};
   final videoAt = <String, int>{};
+  final clockOffsets = <String, int>{};
   final awaitingProgress = <String>{};
   final player = GroupPlayout();
   final clock = Stopwatch()..start();
@@ -611,7 +613,11 @@ class GroupCalls extends ChangeNotifier {
     final id = unhex(r.id);
     final seq = r.serial++;
     // Keep the 16 reserved bytes for older media decoders.
+    // Authenticated monotonic media time. Legacy decoders skip this area.
     final token = Uint8List(16);
+    ByteData.sublistView(token)
+      ..setUint32(0, 0x4d534701)
+      ..setUint64(4, r.clock.elapsedMilliseconds);
     final plain = concat([
       Uint8List.fromList([kind]),
       token,
@@ -717,6 +723,17 @@ class GroupCalls extends ChangeNotifier {
       // image must never overwrite a newer off signal (or vice versa).
       final key = '$peer/${kind == 3 ? 1 : kind}';
       if (kind > 3 || frame.seq <= (r.seq[key] ?? -1)) return;
+      // Compare elapsed times, never wall clocks. An old burst may carry
+      // increasing sequence numbers, including a delayed heartbeat.
+      final stamp = ByteData.sublistView(frame.plain);
+      if (stamp.getUint32(1) == 0x4d534701) {
+        final sent = stamp.getUint64(5);
+        if (sent < 0 || sent > 0xffffffff) return;
+        final offset = r.clock.elapsedMilliseconds - sent;
+        final baseline = min(offset, r.clockOffsets[peer] ?? offset);
+        r.clockOffsets[peer] = baseline;
+        if (kind != 3 && offset - baseline > 2500) return;
+      }
       // Without audio or presence progress during a complete outage,
       // an unseen delayed image cannot by itself resume video or liveness.
       if (r.awaitingProgress.contains(peer)) {

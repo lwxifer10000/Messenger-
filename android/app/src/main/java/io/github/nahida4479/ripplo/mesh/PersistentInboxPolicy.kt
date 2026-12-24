@@ -10,6 +10,17 @@ internal object PersistentInboxPolicy {
     fun keepPrevious(enabled: Boolean, authenticated: ByteArray?, current: ByteArray) =
         enabled && current.contentEquals(authenticated)
 
+    // Bind a pending revalidation to both the existing ciphertext and
+    // requested identity. The comparison never replaces Keystore.open.
+    fun binding(saved: String, current: ByteArray): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        digest.update(saved.toByteArray(Charsets.UTF_8))
+        return java.util.Base64.getEncoder().encodeToString(digest.digest(current))
+    }
+
+    fun matches(saved: String, pending: String?, opened: ByteArray) =
+        opened.size == 16 && (pending == null || pending == binding(saved, opened))
+
     fun resume(enabled: Boolean, sealedTag: String?) =
         enabled && !sealedTag.isNullOrBlank()
 

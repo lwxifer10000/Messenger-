@@ -9,6 +9,7 @@ extension _Internet on _Base {
     final local = '$id.$mid';
     await db.waitForMessage(local);
     final row = await db.get('messages', local);
+    if (row == null && !unsent.contains(local)) return _deletedText(local);
     return !unsent.contains(local) &&
         row is Map &&
         row['from'] == id &&
@@ -258,6 +259,13 @@ extension _Internet on _Base {
           ? mobile._overflowKey(id, mid)
           : mobile._inboxKey(id, mid);
       if (unsent.contains(local)) return;
+      if (await _deletedText(local)) {
+        if (enabled() && identical(contactOf(id), peer) && mobile._known(id)) {
+          await mobile._ack(id, mid, lane);
+          accepted = true;
+        }
+        return;
+      }
       final identity = b64(r.ik);
       bool stillAuthorized() =>
           !session.closed &&
@@ -295,12 +303,9 @@ extension _Internet on _Base {
               );
               if (stillAuthorized()) mobile._rememberWrite(id, mid, row);
             }
-            // At saturation the message store may still work. Keep the
-            // last slot until the normal authenticated save is verified.
-            if (!mobile._inboxBlocked ||
-                !mobile._volatileInbox.containsKey((id, mid))) {
-              rethrow;
-            }
+            // A durable recovery row owns its normal retry. If all journals
+            // failed, try the message store now, even for the first packet.
+            if (!mobile._volatileInbox.containsKey((id, mid))) rethrow;
           }
         }
         if (!stillAuthorized()) return;

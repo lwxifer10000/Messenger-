@@ -16,6 +16,7 @@ import 'simplex_test.dart' hide main;
 class _Storage extends MemoryRawStore {
   final failures = <String>[];
   bool block = false;
+  bool denyRecovery = false;
   bool denyCleanup = false;
   bool denyDisable = false;
   bool denyOverwrite = false;
@@ -43,6 +44,9 @@ class _Storage extends MemoryRawStore {
   }) async {
     if (denyOverwrite && key.startsWith('smpFallback/')) {
       throw StateError('write');
+    }
+    if (denyRecovery && store == 'kv' && key.contains('/recovery/')) {
+      throw StateError('recovery unavailable');
     }
     if (journalFailuresLeft > 0 &&
         store == 'kv' &&
@@ -309,6 +313,51 @@ void main() {
       expect(saved, true);
     });
   }
+
+  test('lost receipt does not resurrect deleted text on peer repair', () async {
+    await setup();
+    a.core.timing['smpReceiptCheck'] = 1300;
+    b.mesh.emit('relayVisibility', {'background': true});
+    y.hold = true;
+    final m = await a.core.sendText(b.id, 'held');
+    await waitFor(() => alerts.length == 1 && y.submissions.isNotEmpty, 6000);
+    await b.core.queue;
+    await b.core.deleteChat(a.id);
+    y.hold = false;
+    await waitFor(() => m.status == 'delivered', 15000);
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), false);
+    expect(alerts, hasLength(1));
+    await a.core.sendText(b.id, 'new');
+    await waitFor(() => alerts.length == 2, 6000);
+    expect(alerts.last.body, 'new');
+  });
+  test('malformed unrelated journal cannot block deletion', () async {
+    await setup();
+    final m = await a.core.sendText(b.id, 'private');
+    await waitFor(() => m.status == 'delivered', 8000);
+    final key =
+        'smpFallback/${b.id}/${a.id}/inbox/0123456789abcdef0123456789abcdef';
+    await b.core.db.put('kv', key, {'data': '!'});
+    await b.core.deleteChat(a.id);
+    expect(await b.core.db.has('kv', key), true);
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), false);
+  });
+  test(
+    'message store survives restart when all journals refuse writes',
+    () async {
+      await setup();
+      disk.journalFailuresLeft = 10000;
+      disk.denyRecovery = true;
+      b.mesh.emit('relayVisibility', {'background': true});
+      final m = await a.core.sendText(b.id, 'durable');
+      await waitFor(() => m.status == 'delivered', 8000);
+      await a.core.mobile.disable();
+      await b.core.close();
+      await b.core.init();
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+      expect(alerts, hasLength(1));
+    },
+  );
   for (final mode in ['primary', 'recovery', 'duplicate']) {
     test('deletion survives failed cleanup or redelivery ($mode)', () async {
       await setup();
