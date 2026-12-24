@@ -1227,6 +1227,58 @@ class MobileFallback {
   // The recovery record is in the same encrypted, device-only namespace.
   // Never send an acknowledgement for it until _commitInbox succeeds.
   String _recoveryKey(String id, String mid) => '${_key(id)}/recovery/$mid';
+  Iterable<String> _copies(String id, String mid) => [
+    _inboxKey(id, mid),
+    _overflowKey(id, mid),
+    _recoveryKey(id, mid),
+  ];
+
+  Future<void> _finishInbox(String id, String mid) async {
+    _volatileInbox.remove((id, mid));
+    for (final key in _copies(id, mid)) {
+      if (await _core.db.has('kv', key)) await _core.db.del('kv', key);
+    }
+    _pendingInbox.remove((id, mid));
+  }
+
+  // Serialized with receipt and replay. A peer can also send to several
+  // groups, so only discard envelopes addressed to the deleted conversation.
+  Future<void> _discardChatInbox(String chat) async {
+    final db = _core.db;
+    final jobs = {..._pendingInbox.keys, ..._volatileInbox.keys};
+    for (final key in await db.keysByPrefix('kv', _setting)) {
+      final parts = key.substring(_setting.length + 1).split('/');
+      if (parts.length == 3 && _copies(parts.first, parts.last).contains(key)) {
+        jobs.add((parts.first, parts.last));
+      }
+    }
+    for (final job in jobs) {
+      final (id, mid) = job;
+      bool matches(dynamic row) {
+        if (row is! Map || row['data'] is! String) return false;
+        final body = jsonDecode(unutf8(unb64(row['data'] as String)));
+        return body is Map && body['id'] == mid && (body['g'] ?? id) == chat;
+      }
+
+      var discard = matches(_volatileInbox[job]);
+      for (final key in _copies(id, mid)) {
+        if (!matches(await db.get('kv', key))) continue;
+        discard = true;
+        try {
+          await db.del('kv', key);
+        } catch (error) {
+          diagLog('inbox delete deferred ${error.runtimeType}');
+          // Abort history deletion if even the inert replacement fails.
+          await db.put('kv', key, {'discarded': true});
+        }
+      }
+      if (discard) {
+        _volatileInbox.remove(job);
+        _pendingInbox.remove(job);
+      }
+    }
+  }
+
   Future<bool> _journaled(String id, String mid) async =>
       await _core.db.has('kv', _inboxKey(id, mid)) ||
       await _core.db.has('kv', _overflowKey(id, mid)) ||
@@ -1307,11 +1359,16 @@ class MobileFallback {
                   if (peer.ik != memory['ik']) {
                     _volatileInbox.remove(k);
                   } else {
-                    await _core.db.put('kv', key, memory);
-                    _volatileInbox.remove(k);
+                    try {
+                      await _core.db.put('kv', key, memory);
+                      _volatileInbox.remove(k);
+                    } catch (error) {
+                      if (!_inboxBlocked) rethrow;
+                      diagLog('inbox saturated ${error.runtimeType}');
+                    }
                   }
                 }
-                var row = await _core.db.get('kv', key);
+                var row = _volatileInbox[k] ?? await _core.db.get('kv', key);
                 if (row == null) {
                   key = _overflowKey(id, mid);
                   row = await _core.db.get('kv', key);
@@ -1342,7 +1399,7 @@ class MobileFallback {
                       throw const FormatException();
                     }
                     final stamp = row['localArrivalMs'];
-                    await _core._commitInbox(
+                    final accepted = await _core._commitInbox(
                       id,
                       (ik: ik, tag: hex(deriveIds(ik).tag), plaintext: plain),
                       body,
@@ -1352,10 +1409,12 @@ class MobileFallback {
                           ? stamp
                           : null,
                     );
+                    if (!accepted && _volatileInbox.containsKey(k)) {
+                      throw StateError('inbox retry unconfirmed');
+                    }
                   }
                 }
-                await _core.db.del('kv', key);
-                _pendingInbox.remove(k);
+                await _finishInbox(id, mid);
               } catch (error) {
                 _storageErrors++;
                 // Keep the original until save, opt-out or session teardown.

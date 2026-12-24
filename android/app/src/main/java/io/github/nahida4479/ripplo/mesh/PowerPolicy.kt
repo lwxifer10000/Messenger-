@@ -14,7 +14,7 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
         const val SAVER = "saver"
         const val LOW_BATTERY = 20
         internal fun interactive(mode: String, screen: Boolean, visible: Boolean, media: Boolean, fileBusy: Boolean) =
-            screen && (mode != SAVER || visible || media || fileBusy)
+            screen && (mode == ALWAYS || visible || media || fileBusy)
         private const val LONELY_STEP_MS = 10L * 60L * 1000L
     }
 

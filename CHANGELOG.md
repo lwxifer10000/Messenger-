@@ -1,5 +1,14 @@
 # Istoric Messenger
 
+## 0.66.143 · Android ARM64 · 6743 · Test
+
+- Ștergerea conversației neutralizează intrările locale restante chiar dacă eliminarea lor eșuează.
+- La salvarea unui mesaj retrimis, SimpleX curăță și copiile de recuperare ale aceluiași mesaj.
+- Android păstrează eticheta validată pentru aceeași identitate la o eroare temporară de resigilare și reîncearcă limitat.
+- Apelurile video de grup așteaptă progres nou după expirarea imaginii, inclusiv după întreruperi parțiale.
+- La saturarea jurnalelor SimpleX, aplicația încearcă salvarea directă în istoricul criptat pentru a putea procesa confirmări și apeluri dacă istoricul încă permite scrierea.
+- Modul Echilibrat reduce menținerea procesorului activ și căutările de dispozitive când Messenger este inactiv în fundal, pe baterie.
+
 ## 0.66.142 · Android ARM64 · 6742 · Test
 
 - SimpleX salvează local mesajele într-o zonă de recuperare criptată dacă jurnalul principal refuză scrierea. Confirmările și apelurile pot continua și la 129 de mesaje în așteptare dacă zona de recuperare permite scrierea.

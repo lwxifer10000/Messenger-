@@ -166,6 +166,7 @@ class _Camera implements FrameCamera {
 }
 
 class _Journal extends MemoryRawStore {
+  bool denyRecovery = false;
   bool fail = false;
   final failures = <String>{};
   @override
@@ -175,6 +176,9 @@ class _Journal extends MemoryRawStore {
     Uint8List value, {
     String? idx,
   }) async {
+    if (denyRecovery && store == 'kv' && key.contains('/recovery/')) {
+      throw StateError('recovery unavailable');
+    }
     if (fail &&
         store == 'kv' &&
         (key.contains('/inbox/') || key.contains('/overflow/'))) {
@@ -393,24 +397,33 @@ void main() {
       );
     });
 
-    for (final count in [128, 129]) {
-      test('incoming call with journal backlog $count', () async {
-        a.core.timing['smpReceiptCheck'] = 120000;
-        b.mesh.emit('relayVisibility', {'background': true});
-        disk.fail = true;
-        for (int i = 0; i < count; i++) {
-          await a.core.sendText(b.id, 'held-$i');
-        }
-        await waitFor(() => disk.failures.toSet().length == count, 45000);
-        await b.core.queue;
-        final n = y.frames.length;
-        await a.core.startCall(b.id);
-        await pause(4500);
-        final rang = b.state.call?.status == 'ringing';
-        a.core.hangUp();
-        expect(y.frames.length, greaterThan(n));
-        expect(rang, true);
-      }, timeout: const Timeout(Duration(seconds: 80)));
+    for (final (count, unavailable) in [
+      (128, false),
+      (129, false),
+      (129, true),
+    ]) {
+      test(
+        'incoming call with journal backlog $count unavailable=$unavailable',
+        () async {
+          disk.denyRecovery = unavailable;
+          a.core.timing['smpReceiptCheck'] = 120000;
+          b.mesh.emit('relayVisibility', {'background': true});
+          disk.fail = true;
+          for (int i = 0; i < count; i++) {
+            await a.core.sendText(b.id, 'held-$i');
+          }
+          await waitFor(() => disk.failures.toSet().length == count, 45000);
+          await b.core.queue;
+          final n = y.frames.length;
+          await a.core.startCall(b.id);
+          await pause(4500);
+          final rang = b.state.call?.status == 'ringing';
+          a.core.hangUp();
+          expect(y.frames.length, greaterThan(n));
+          expect(rang, true);
+        },
+        timeout: const Timeout(Duration(seconds: 80)),
+      );
     }
 
     test(

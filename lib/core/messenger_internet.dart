@@ -295,10 +295,14 @@ extension _Internet on _Base {
               );
               if (stillAuthorized()) mobile._rememberWrite(id, mid, row);
             }
-            rethrow;
+            // At saturation the message store may still work. Keep the
+            // last slot until the normal authenticated save is verified.
+            if (!mobile._inboxBlocked ||
+                !mobile._volatileInbox.containsKey((id, mid))) {
+              rethrow;
+            }
           }
         }
-        mobile._volatileInbox.remove((id, mid));
         if (!stillAuthorized()) return;
         accepted = await _commitInbox(
           id,
@@ -309,8 +313,10 @@ extension _Internet on _Base {
           localArrival: arrival,
           onionSaved: onionSaved ?? privateSaved,
         );
-        await db.del('kv', key);
-        mobile._pendingInbox.remove((id, mid));
+        if (!accepted && mobile._volatileInbox.containsKey((id, mid))) {
+          throw StateError('inbox save unconfirmed');
+        }
+        await mobile._finishInbox(id, mid);
       } catch (error) {
         mobile._storageErrors++;
         if (!session.closed && mobile._known(id)) mobile._stageRetry(id, mid);

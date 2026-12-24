@@ -11,7 +11,7 @@ import 'group_calls_test.dart' show GroupTestAudio;
 class HoldMesh extends FakeMesh {
   String? target, dropMediaFor;
   int dropped = 0;
-  Uint8List? held;
+  Uint8List? held, latest;
   @override
   Future<void> sendApp(String node, Uint8List payload) async {
     if (node == dropMediaFor && payload.isNotEmpty && payload.first == 7) {
@@ -19,6 +19,7 @@ class HoldMesh extends FakeMesh {
       return;
     }
     if (node == target && payload.length > 500) {
+      latest = payload;
       held ??= payload;
       return;
     }
@@ -36,6 +37,7 @@ void main() {
     'invalid',
     'videoLoss',
     'completeGap',
+    'partialGap',
     'start',
     'stop',
   ]) {
@@ -141,9 +143,14 @@ void main() {
 
         await waitFor(() => y.image(a.id) != null && z.image(a.id) != null);
         final link = a.mesh as HoldMesh;
-        if (scenario == 'videoLoss' || scenario == 'completeGap') {
+        if (['videoLoss', 'completeGap', 'partialGap'].contains(scenario)) {
           link.target = b.mesh.node;
           await waitFor(() => link.held != null);
+          if (scenario == 'partialGap') {
+            await pause(2400);
+            link.held = link.latest;
+            link.dropMediaFor = b.mesh.node;
+          }
           if (scenario == 'completeGap') link.dropMediaFor = b.mesh.node;
           await waitFor(() => y.image(a.id) == null, 10500);
           link.dropMediaFor = null;

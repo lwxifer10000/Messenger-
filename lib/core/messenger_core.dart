@@ -2363,7 +2363,18 @@ abstract class _Base {
     return r;
   }
 
-  Future<void> deleteChat(String chatId) async {
+  Future<void> deleteChat(String chatId) {
+    final result = queue.then((_) => _deleteChat(chatId));
+    queue = result.catchError((Object error) {
+      diagLog('chat deletion failed ${error.runtimeType}');
+    });
+    return result;
+  }
+
+  Future<void> _deleteChat(String chatId) async {
+    await mobile._discardChatInbox(chatId);
+    _chatRepairs.remove(chatId)?.cancel();
+    await db.del('kv', '$_previewPrefix/$chatId');
     for (final msg in state.msgs(chatId) ?? const <Msg>[]) {
       msg.unsent = true;
       state.outbox.remove(msg.id);
@@ -2393,7 +2404,7 @@ abstract class _Base {
     if (rtc.supported) await rtc._forget(id);
     await mobile._forget(id);
     await db.del('relays', id);
-    await deleteChat(id);
+    await _deleteChat(id);
     final c = contactOf(id);
     state.contacts.remove(id);
     await db.del('contacts', id);

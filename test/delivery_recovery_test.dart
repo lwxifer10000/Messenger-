@@ -16,10 +16,16 @@ import 'simplex_test.dart' hide main;
 class _Storage extends MemoryRawStore {
   final failures = <String>[];
   bool block = false;
+  bool denyCleanup = false;
   bool denyDisable = false;
   bool denyOverwrite = false;
   @override
   Future<void> del(String store, String key) async {
+    if (denyCleanup &&
+        store == 'kv' &&
+        (key.contains('/inbox/') || key.contains('/recovery/'))) {
+      throw StateError('cleanup failed');
+    }
     if (denyDisable && store == 'kv' && key.startsWith('smpFallback/')) {
       throw StateError('disk');
     }
@@ -301,6 +307,43 @@ void main() {
       expect(b.core.contactOf(a.id)?.identityVerified, true);
       expect(fromB, isNull);
       expect(saved, true);
+    });
+  }
+  for (final mode in ['primary', 'recovery', 'duplicate']) {
+    test('deletion survives failed cleanup or redelivery ($mode)', () async {
+      await setup();
+      a.core.timing['smpReceiptCheck'] = 120000;
+      b.mesh.emit('relayVisibility', {'background': true});
+      disk.denyCleanup = mode != 'duplicate';
+      disk.journalFailuresLeft = mode == 'primary' ? 0 : 2;
+      final m = await a.core.sendText(b.id, 'held');
+      final id = '${a.id}.${m.id}';
+      if (mode == 'duplicate') {
+        await waitFor(() => disk.failures.length >= 2, 8000);
+        await b.core.queue;
+        y.frames.add(y.frames.last);
+        await b.core.mobile.sync();
+      }
+      await waitFor(() => m.status == 'delivered', 8000);
+      await b.core.queue;
+      expect(await b.core.db.hasMsg(id), true);
+      if (mode == 'duplicate') {
+        expect(
+          await b.core.db.has(
+            'kv',
+            'smpFallback/${b.id}/${a.id}/recovery/${m.id}',
+          ),
+          false,
+        );
+      }
+      await a.core.mobile.disable();
+      await b.core.deleteChat(a.id);
+      await b.core.close();
+      disk.denyCleanup = false;
+      await b.core.init();
+      await pause(2200);
+      expect(await b.core.db.hasMsg(id), false);
+      expect(alerts, hasLength(1));
     });
   }
   for (final count in [128, 129]) {

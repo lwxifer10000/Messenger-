@@ -120,6 +120,34 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         jsAttached = v
     }
 
+    private var resumeRetry: ScheduledFuture<*>? = null
+    private var resumeGeneration = 0L
+    private var authenticatedTag: ByteArray? = null
+
+    private fun sealResume(self: ByteArray): String? = try {
+        val protected = Shared.seal(Shared.metadataKey(ctx), self, "mesh/resume-v1")
+        android.util.Base64.encodeToString(protected, android.util.Base64.NO_WRAP)
+    } catch (error: Exception) {
+        Diag.w("mesh resume unavailable " + error.javaClass.simpleName)
+        null
+    }
+
+    private fun retryResume(self: ByteArray, generation: Long, attempt: Int) {
+        val delay = PersistentInboxPolicy.retryDelay(attempt, background(), true) ?: return
+        resumeRetry = sched.schedule({
+            synchronized(this) {
+                if (generation == resumeGeneration && running && background() && self.contentEquals(selfTag)) {
+                    val sealed = sealResume(self)
+                    if (sealed != null && prefs.edit().putString("sealedTag", sealed).commit()) {
+                        authenticatedTag = self.copyOf()
+                    } else {
+                        retryResume(self, generation, attempt + 1)
+                    }
+                }
+            }
+        }, delay, TimeUnit.MILLISECONDS)
+    }
+
     @Synchronized
     fun start(self: ByteArray, background: Boolean, launchService: Boolean,
               pause: Boolean = nearbyOff, direct: Boolean = directMesh) {
@@ -128,14 +156,21 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         nearbyOff = pause
         directMesh = direct
         if (pause || other) setHello("", true)
+        resumeRetry?.cancel(false)
+        val generation = ++resumeGeneration
         val edit = prefs.edit().remove("selfTag").remove("helloCard").remove("helloHidden")
-            .remove("sealedTag").putBoolean("background", background)
+            .putBoolean("background", background)
             .putBoolean("nearbyOff", pause).putBoolean("directMesh", direct)
-        if (background) runCatching {
-            val protected = Shared.seal(Shared.metadataKey(ctx), self, "mesh/resume-v1")
-            edit.putString("sealedTag", android.util.Base64.encodeToString(protected, android.util.Base64.NO_WRAP))
+        val sealed = if (background) sealResume(self) else null
+        // Only retain a tag sealed or authenticated for this identity in this process.
+        if (sealed != null) edit.putString("sealedTag", sealed)
+        else if (!PersistentInboxPolicy.keepPrevious(background, authenticatedTag, self)) {
+            edit.remove("sealedTag")
+            authenticatedTag = null
         }
         check(edit.commit())
+        if (sealed != null) authenticatedTag = self.copyOf()
+        else if (background) retryResume(self.copyOf(), generation, 0)
         if (!changed && running && self.contentEquals(selfTag)) {
             if (launchService) MeshService.launch(ctx)
             return
@@ -185,6 +220,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             return false
         }
         if (self.size != 16) return false
+        authenticatedTag = self.copyOf()
         start(self, true, false, pause = nearbyOff)
         return true
     }
@@ -227,6 +263,9 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         for (l in all) l.close()
         router = null
         if (clear) {
+            resumeGeneration++
+            resumeRetry?.cancel(false)
+            authenticatedTag = null
             setHello("", true)
             prefs.edit().remove("selfTag").remove("sealedTag").remove("helloCard").apply()
             ctx.stopService(Intent(ctx, MeshService::class.java))

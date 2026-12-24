@@ -10,7 +10,23 @@ class IdleProfileTest {
         assertTrue(PowerPolicy.interactive(mode, true, true, false, false))
         assertTrue(PowerPolicy.interactive(mode, true, false, true, false))
         assertTrue(PowerPolicy.interactive(mode, true, false, false, true))
-        assertTrue(PowerPolicy.interactive(PowerPolicy.BALANCED, true, false, false, false))
+        assertTrue(PowerPolicy.interactive(PowerPolicy.ALWAYS, true, false, false, false))
+    }
+
+    @Test fun balancedReleasesIdleLocksButKeepsForegroundAndTransfersActive() {
+        val mode = PowerPolicy.BALANCED
+        assertFalse(PowerPolicy.interactive(mode, true, false, false, false))
+        assertTrue(PowerPolicy.interactive(mode, true, true, false, false))
+        assertTrue(PowerPolicy.interactive(mode, true, false, true, false))
+        assertTrue(PowerPolicy.interactive(mode, true, false, false, true))
+    }
+
+    @Test fun onlyKeepAuthenticatedResumeForSameIdentity() {
+        val tag = ByteArray(16)
+        assertTrue(PersistentInboxPolicy.keepPrevious(true, tag, tag.copyOf()))
+        assertFalse(PersistentInboxPolicy.keepPrevious(false, tag, tag))
+        assertFalse(PersistentInboxPolicy.keepPrevious(true, null, tag))
+        assertFalse(PersistentInboxPolicy.keepPrevious(true, tag, ByteArray(16) { 1 }))
     }
 
     @Test fun onlyIdleOnBatteryUsesReducedRates() {

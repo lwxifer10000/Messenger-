@@ -7,6 +7,9 @@ internal object PersistentInboxPolicy {
 
     // Authentication is still required by resumeFromPrefs. Nearby discovery
     // is a separate opt-in and is never enabled by an inbox restart.
+    fun keepPrevious(enabled: Boolean, authenticated: ByteArray?, current: ByteArray) =
+        enabled && current.contentEquals(authenticated)
+
     fun resume(enabled: Boolean, sealedTag: String?) =
         enabled && !sealedTag.isNullOrBlank()
 

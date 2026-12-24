@@ -261,7 +261,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
         val power = engine.power
         val age = now - lastAdvStart
         val changeMode = advertiser != null && power.idleProfile() != lastAdvProfile &&
-            BleScanPlan.advertisingChangeDue(age, power.effective() == PowerPolicy.SAVER)
+            BleScanPlan.advertisingChangeDue(age, power.effective() != PowerPolicy.ALWAYS)
         if (server != null && (changeMode ||
                 (age > 120000 && serverLinks.isEmpty() && engine.neighbors().isEmpty()))) restartAdvertising()
         if (now - lastCleanup >= 60000) {
@@ -276,7 +276,7 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
                 }
             }
         }
-        if (!boostCoded && scanPlan.refresh(now, power.lowPowerScan(), power.effective() == PowerPolicy.SAVER)) restartScan()
+        if (!boostCoded && scanPlan.refresh(now, power.lowPowerScan(), power.effective() != PowerPolicy.ALWAYS)) restartScan()
     }
 
     override fun probe() {

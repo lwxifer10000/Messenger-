@@ -275,12 +275,12 @@ class GroupCalls extends ChangeNotifier {
         for (final id in stale) {
           // After expiry, reject frames older than authenticated progress
           // from this sender. During live video allow cross-stream jitter.
-          final lastVideo = r.seq['$id/1'] ?? -1;
+          // Progress before expiry cannot prove that the stream resumed.
           for (final stream in [0, 2]) {
             final progress = r.seq['$id/$stream'] ?? -1;
             if (progress > (r.seq['$id/1'] ?? -1)) r.seq['$id/1'] = progress;
           }
-          if (r.seq['$id/1'] == lastVideo) r.awaitingProgress.add(id);
+          r.awaitingProgress.add(id);
           r.videoAt.remove(id);
           r.frames.remove(id);
         }
