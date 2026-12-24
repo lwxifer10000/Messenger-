@@ -687,7 +687,10 @@ class GroupCalls extends ChangeNotifier {
       if (!_valid(r) || !r.peers.contains(peer) || frame.plain.length < 17) {
         return;
       }
-      final kind = frame.plain[0], key = '$peer/$kind';
+      final kind = frame.plain[0];
+      // Camera frames and camera-off share one ordered stream. A late
+      // image must never overwrite a newer off signal (or vice versa).
+      final key = '$peer/${kind == 3 ? 1 : kind}';
       if (kind > 3 || frame.seq <= (r.seq[key] ?? -1)) return;
       r.seq[key] = frame.seq;
       r.last[peer] = r.clock.elapsedMilliseconds;
@@ -800,10 +803,20 @@ class GroupCalls extends ChangeNotifier {
             notifyListeners();
           }
         } catch (e) {
+          if (!identical(r.cameraTimer, timer) || !identical(_room, r)) return;
           timer.cancel();
           r.cameraTimer = null;
-          await _camera.stop();
-          _report('gcCameraError');
+          r.frames.remove(r.self);
+          _broadcast(r, 3, Uint8List(0));
+          r.opening = true;
+          try {
+            await _camera.stop();
+          } catch (error) {
+            diagLog('group camera cleanup failed ${error.runtimeType}');
+          } finally {
+            r.opening = false;
+            if (identical(_room, r)) _report('gcCameraError');
+          }
         } finally {
           r.shooting = false;
         }

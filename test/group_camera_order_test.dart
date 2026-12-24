@@ -1,0 +1,144 @@
+import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
+import 'package:ripplo/core/group_media.dart';
+import 'support/fixtures.dart' show fixturePng;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ripplo/core/messenger_core.dart';
+import 'package:ripplo/data/app_database.dart';
+import 'core_msgs_test.dart' hide main;
+import 'group_calls_test.dart' show GroupTestAudio;
+
+class HoldMesh extends FakeMesh {
+  String? target;
+  Uint8List? held;
+  @override
+  Future<void> sendApp(String node, Uint8List payload) async {
+    if (node == target && payload.length > 500) {
+      held ??= payload;
+      return;
+    }
+    await super.sendApp(node, payload);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  for (final fault in [false, true]) {
+    test(
+      fault
+          ? 'camera failure clears all last frames'
+          : 'late group frame cannot undo camera off',
+      () async {
+        const video = true, size = 3;
+        nodes.clear();
+        var failCamera = false;
+        final users = <User>[];
+        final voices = <GroupTestAudio>[];
+        for (final name in ['Ana', 'Dan', 'Ion', 'Mara'].take(size)) {
+          final mesh = HoldMesh();
+          final voice = GroupTestAudio();
+          voices.add(voice);
+          final core = Core(
+            mesh: mesh,
+            raw: MemoryRawStore(),
+            timing: timing,
+            notifier: (_) {},
+            audio: CoreAudio(
+              supported: () => true,
+              ensureMic: () async {},
+              create: () async => voice,
+            ),
+          );
+          await core.init();
+          await core.createProfile(name);
+          users.add(User(mesh, core, core.me.id, core.myInviteLink()));
+          addTearDown(core.close);
+        }
+        for (int i = 0; i < size; i++) {
+          for (final v in users.skip(i + 1)) {
+            final u = users[i];
+            await u.core.addContactFromLink(v.link);
+            await unlock(u, v);
+            connect(u.mesh, v.mesh);
+          }
+        }
+        final [a, b, c] = users.take(3).toList();
+        final ids = users.skip(1).map((u) => u.id).toList();
+        final team = await a.core.createGroup('Team', ids);
+        await waitFor(() => users.every((u) => u.core.chatOf(team.id) != null));
+        final rooms = users.map((u) => u.core.groupCalls).toList();
+        final [x, y, z] = rooms.take(3).toList();
+        await waitFor(
+          () => users.every(
+            (u) => users.every(
+              (v) => u == v || u.core.groupCalls.eligible(team.id, v.id),
+            ),
+          ),
+        );
+        final jpeg = Uint8List.fromList([
+          0,
+          ...img.encodeJpg(img.decodePng(fixturePng(160, 120))!),
+        ]);
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var starts = 0;
+        messenger.setMockMethodCallHandler(GroupPlayout.channel, (call) async {
+          switch (call.method) {
+            case 'permission':
+              return true;
+            case 'groupCamera':
+              starts++;
+              return true;
+            case 'groupImage':
+              if (failCamera) throw PlatformException(code: 'camera');
+              return jpeg;
+            case 'groupCameraOff':
+              return null;
+            default:
+              throw StateError(call.method);
+          }
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(GroupPlayout.channel, null),
+        );
+        a.state.settings['relayOnly'] = true;
+        expect(x.eligible(team.id, b.id), isFalse);
+        await expectLater(x.start(team.id, ids, video), throwsA(anything));
+        a.state.settings['relayOnly'] = false;
+        await x.start(team.id, ids, video);
+        await waitFor(() => rooms.skip(1).every((r) => r.incoming));
+        await y.accept();
+        expect(x.live, false);
+        await z.accept();
+
+        await waitFor(() => rooms.every((r) => r.live), 5000);
+
+        await waitFor(() => y.image(a.id) != null && z.image(a.id) != null);
+        final link = a.mesh as HoldMesh;
+        if (fault) {
+          failCamera = true;
+          await waitFor(() => x.problem == 'gcCameraError');
+          await pause(450);
+
+          expect(y.image(a.id), isNull);
+        } else {
+          link.target = b.mesh.node;
+          await waitFor(() => link.held != null);
+          await x.camera();
+          await waitFor(() => y.image(a.id) == null && z.image(a.id) == null);
+          link.target = null;
+          await link.sendApp(b.mesh.node, link.held!);
+          await pause(500);
+
+          expect(y.image(a.id), isNull);
+        }
+        expect(starts, 1);
+        expect(x.cameraOn, isFalse);
+        expect(x.image(a.id), isNull);
+        expect(z.image(a.id), isNull);
+        expect(rooms.every((room) => room.live), isTrue);
+        x.leave();
+      },
+    );
+  }
+}
