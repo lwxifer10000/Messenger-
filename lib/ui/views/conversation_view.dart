@@ -309,6 +309,7 @@ class ChatViewState extends State<ChatView> {
   Msg? viewer;
   String? tool;
   String? callReason;
+  bool videoRoute = false;
   String? lastCallOffer;
   bool get canShowCallRoutes =>
       (Platform.isAndroid || widget.callCore != null) &&
@@ -318,7 +319,7 @@ class ChatViewState extends State<ChatView> {
 
   Core get _callCore => widget.callCore ?? api.core;
 
-  bool offerCallRoutes(String reason) {
+  bool offerCallRoutes(String reason, {bool video = false}) {
     if (!mounted ||
         !canShowCallRoutes ||
         contact?.conflict == true ||
@@ -328,6 +329,7 @@ class ChatViewState extends State<ChatView> {
       return false;
     }
     callReason = reason;
+    videoRoute = video;
     showTool('callRoutes');
     return true;
   }
@@ -1163,7 +1165,6 @@ class ChatViewState extends State<ChatView> {
     }
     if (widget.live && Platform.isAndroid && c != null) {
       if (api.core.mobile.joining(c.id)) return t('joiningSimplex');
-      if (api.core.rtc.available(c.id)) return t('rtcEnabled');
     }
     if (c != null && c.loraAt > 0 && js.now() - c.loraAt < 30 * 60000) {
       return t('viaLora');
@@ -1203,7 +1204,15 @@ class ChatViewState extends State<ChatView> {
 
   String subLine() {
     if (isGroup) return t('members', {'n': (chat?.members?.length ?? 0) + 1});
-    return routeLine() ?? t('outOfRange');
+    final route = routeLine();
+    if (route != null) return route;
+    if (widget.live &&
+        Platform.isAndroid &&
+        contact != null &&
+        api.core.rtc.available(id)) {
+      return '';
+    }
+    return t('outOfRange');
   }
 
   String? get banner {
@@ -1213,11 +1222,11 @@ class ChatViewState extends State<ChatView> {
     return c.identityVerified ? null : 'amber';
   }
 
-  Future<void> call() async {
+  Future<void> call({bool video = false}) async {
     if (canShowCallRoutes &&
         _neighborHit() == null &&
         _callCore.callAccess(id)?.ready != true &&
-        offerCallRoutes('err_call_no_link')) {
+        offerCallRoutes('err_call_no_link', video: video)) {
       return;
     }
     try {
@@ -1231,10 +1240,17 @@ class ChatViewState extends State<ChatView> {
         await _callCore.saveSettings({'directConsent': true});
         if (!mounted || id != peer) return;
       }
-      await _callCore.startCall(peer);
+      if (video) {
+        await _callCore.startVideoCall(peer);
+      } else {
+        await _callCore.startCall(peer);
+      }
     } catch (e) {
       final code = e is RipploError ? e.code : 'call_unsupported';
-      if (code == 'call_no_link' && offerCallRoutes('err_call_no_link')) return;
+      if (code == 'call_no_link' &&
+          offerCallRoutes('err_call_no_link', video: video)) {
+        return;
+      }
       toast(t('err_$code'));
     }
   }
@@ -2369,6 +2385,7 @@ class ChatViewState extends State<ChatView> {
             CallRoutes(
               access: _callCore.callAccess(id),
               reason: callReason!,
+              video: videoRoute,
               configure: () => showRtcSettings(context, _callCore.rtc, id),
               profile: () {
                 showTool(null);
@@ -2378,7 +2395,7 @@ class ChatViewState extends State<ChatView> {
               call: st.call == null
                   ? () {
                       showTool(null);
-                      fire(call());
+                      fire(call(video: videoRoute));
                     }
                   : null,
               close: () => showTool(null),
@@ -2478,12 +2495,13 @@ class ChatViewState extends State<ChatView> {
                       ),
                     ),
                   ),
-                  Text(
-                    subLine(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: rs(context, RipploText.caption, c.text2),
-                  ),
+                  if (subLine() case final line when line.isNotEmpty)
+                    Text(
+                      line,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: rs(context, RipploText.caption, c.text2),
+                    ),
                 ],
               ),
             ),
@@ -2543,6 +2561,11 @@ class ChatViewState extends State<ChatView> {
           stroke: 2,
           label: t('callAction'),
           onTap: st.call == null ? () => fire(call()) : null,
+        ),
+        RIconBtn(
+          label: t('videoCall'),
+          onTap: st.call == null ? () => fire(call(video: true)) : null,
+          child: CallGlyph(CallSymbol.video, context.rc.text, size: 22),
         ),
       ],
     ];

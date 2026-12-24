@@ -116,6 +116,20 @@ class _ProfilesState extends State<SecurityProfiles> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Lucide(
+                              switch (p) {
+                                SecurityProfile.performance =>
+                                  LucideIcons.radioTower,
+                                SecurityProfile.balanced =>
+                                  LucideIcons.shieldCheck,
+                                SecurityProfile.maximum => LucideIcons.lock,
+                              },
+                              size: 19,
+                              color: choice == p ? c.onAction : c.text2,
+                            ),
+                          ),
                           if (current == p && !widget.core.profileIncomplete)
                             Padding(
                               padding: const EdgeInsets.only(right: 4),
@@ -416,26 +430,51 @@ class _Monitor extends StatelessWidget {
       onDismiss: close!,
       children: [
         RActionHeader(t('monitorTitle'), close!, t('close')),
-        Center(
-          child: _Pulse(color, confirmed: strong, critical: critical),
-        ),
-        Center(
-          child: Text(
-            summary,
-            textAlign: TextAlign.center,
-            style: rs(context, RipploText.rowLabel, color),
+        AnimatedContainer(
+          duration: motion(context, kMotion),
+          curve: kMotionCurve,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: LinearGradient(
+              colors: [
+                Color.alphaBlend(color.withValues(alpha: .13), c.surface),
+                c.surface,
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            border: Border.all(color: color.withValues(alpha: .28)),
           ),
-        ),
-        if (group) RHint(t('monitorLocal')),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Center(
-            child: GestureDetector(onTap: profile, child: evidence),
+          padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
+          child: Row(
+            children: [
+              _Pulse(color, confirmed: strong, critical: critical),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      summary,
+                      style: rs(
+                        context,
+                        RipploText.rowLabel,
+                        color,
+                      ).copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    if (group) RHint(t('monitorLocal')),
+                    const SizedBox(height: 6),
+                    GestureDetector(onTap: profile, child: evidence),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
         if (state.insecureStorage) RHint(t('monitorStorage'), color: c.warn),
         if (chat?.recoveringAuthority == true)
           RHint(t('recoverHint'), color: c.warn),
+        const SizedBox(height: 10),
         SecurityProfiles(core),
         RSection(t('monitorChecks')),
         RCard(
@@ -532,38 +571,42 @@ class _Monitor extends StatelessWidget {
                 t('onionHint'),
                 core.mobile.onionAvailable ? info : c.warn,
               ),
-            row(
-              LucideIcons.wifi,
-              'Wi-Fi',
-              count(wifi),
-              t('monitorNearby'),
-              wifi > 0 ? info : c.text2,
-            ),
-            row(
-              LucideIcons.bluetooth,
-              'Bluetooth',
-              count(bluetooth),
-              t('monitorNearby'),
-              bluetooth > 0 ? info : c.text2,
-            ),
-            row(
-              LucideIcons.radioTower,
-              'LoRa',
-              count(radio),
-              t('monitorRadio'),
-              radio > 0 ? info : c.text2,
-            ),
-            row(
-              LucideIcons.phone,
-              'TURN',
-              count(turn),
-              t('monitorTurn'),
-              turn > 0 ? info : c.text2,
-            ),
+            if (wifi > 0)
+              row(
+                LucideIcons.wifi,
+                'Wi-Fi',
+                count(wifi),
+                t('monitorNearby'),
+                wifi > 0 ? info : c.text2,
+              ),
+            if (bluetooth > 0)
+              row(
+                LucideIcons.bluetooth,
+                'Bluetooth',
+                count(bluetooth),
+                t('monitorNearby'),
+                bluetooth > 0 ? info : c.text2,
+              ),
+            if (radio > 0)
+              row(
+                LucideIcons.radioTower,
+                'LoRa',
+                count(radio),
+                t('monitorRadio'),
+                radio > 0 ? info : c.text2,
+              ),
+            if (turn > 0)
+              row(
+                LucideIcons.phone,
+                'TURN',
+                count(turn),
+                t('monitorTurn'),
+                turn > 0 ? info : c.text2,
+              ),
           ],
         ),
-        RSection(t('monitorPrivacy')),
-        RCard(
+        const SizedBox(height: 10),
+        _PrivacySection(
           children: [
             for (final (icon, key, on) in [
               (LucideIcons.lock, 'privateAlerts', prefs.privateAlerts),
@@ -589,6 +632,37 @@ class _Monitor extends StatelessWidget {
   }
 }
 
+class _PrivacySection extends StatefulWidget {
+  const _PrivacySection({required this.children});
+  final List<Widget> children;
+  @override
+  State<_PrivacySection> createState() => _PrivacySectionState();
+}
+
+class _PrivacySectionState extends State<_PrivacySection> {
+  bool expanded = false;
+  @override
+  Widget build(BuildContext context) => RCard(
+    children: [
+      REntry(
+        LucideIcons.lock,
+        t('monitorPrivacy'),
+        trailing: AnimatedRotation(
+          turns: expanded ? 0.25 : 0,
+          duration: motion(context, kMotion),
+          child: Lucide(
+            LucideIcons.chevronRight,
+            size: 18,
+            color: context.rc.text2,
+          ),
+        ),
+        onTap: () => setState(() => expanded = !expanded),
+      ),
+      if (expanded) ...widget.children,
+    ],
+  );
+}
+
 class _Detail extends StatefulWidget {
   const _Detail(this.icon, this.label, this.value, this.hint, this.color);
   final LucideData icon;
@@ -605,7 +679,16 @@ class _DetailState extends State<_Detail> {
     widget.icon,
     widget.label,
     iconColor: widget.color,
-    trailing: RHint(widget.value, color: widget.color),
+    trailing: AnimatedContainer(
+      duration: motion(context, kMotion),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: widget.color.withValues(alpha: expanded ? 0.17 : 0.09),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: widget.color.withValues(alpha: .19)),
+      ),
+      child: RHint(widget.value, color: widget.color),
+    ),
     subtitle: expanded ? RHint(widget.hint) : null,
     onTap: () => setState(() => expanded = !expanded),
   );

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../components/backup_card.dart';
+import '../components/group_call.dart' show recordings;
 import '../components/private_vault_view.dart';
 import '../components/session_key_badge.dart';
 import '../components/app_icon.dart' show AppIcon;
@@ -2156,6 +2157,13 @@ class _SettingsViewState extends State<SettingsView> {
               opens: true,
               onTap: () => showPrivateVault(context),
             ),
+            if (api.core.groupCalls.archive != null)
+              REntry(
+                LucideIcons.phone,
+                t('gcLibrary'),
+                opens: true,
+                onTap: () => recordings(context, api.core),
+              ),
             REntry(
               LucideIcons.lock,
               locale.value == 'ro' ? 'Importă în seif' : 'Import to vault',

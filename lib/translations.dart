@@ -151,6 +151,11 @@ const Map<String, String> _en = {
   'gcArchiveError': 'Recording or playback failed. Check secure storage.',
 
   'callsTab': 'Calls',
+  'videoCall': 'Video call',
+  'incomingVideoCall': 'Incoming video call',
+  'newCall': 'New call',
+  'backupPreparing': 'Preparing encrypted backup…',
+  'backupIdentity': 'Confirm your identity to view the recovery code.',
   'contactsTab': 'Contacts',
   'callsAll': 'All',
   'callsMissed': 'Missed',
@@ -1564,6 +1569,12 @@ const Map<String, String> _ro = {
       'Înregistrarea sau redarea a eșuat. Verifică stocarea securizată.',
 
   'callsTab': 'Apeluri',
+  'videoCall': 'Apel video',
+  'incomingVideoCall': 'Apel video primit',
+  'newCall': 'Apel nou',
+  'backupPreparing': 'Se pregătește copia criptată…',
+  'backupIdentity':
+      'Confirmă-ți identitatea pentru a vedea codul de recuperare.',
   'contactsTab': 'Contacte',
   'callsAll': 'Toate',
   'callsMissed': 'Pierdute',

@@ -309,6 +309,7 @@ Widget _view(RipploApp a, String location, Key key) {
       return RadioArrivalView(bridge.mesh, router.back, key: key);
     case '/calls':
       return CallsView(
+        openSettings: () => router.push('/settings'),
         key: key,
         state: state,
         core: a.live ? api.core : null,

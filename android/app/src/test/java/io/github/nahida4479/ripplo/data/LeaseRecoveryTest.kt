@@ -180,4 +180,47 @@ class LeaseRecoveryTest {
   assertTrue(q.confirm(restarted.first().receipt!!))
   assertTrue(q.hasRoom())
  }
+
+ @Test fun failedOpenYieldsToOtherPagesAndRetriesOnce() {
+  val file = folder.newFile()
+  val q = Inbox(file)
+  val ids = List(40) { q.storeLeased(ByteArray(60000))!!.receipt!! }
+  val first = q.drain(restart = true)
+  assertEquals(17, first.size)
+  for (row in first) assertTrue(q.deferOpen(row.receipt!!))
+  assertEquals(40L, q.drainDelay())
+  val seen = mutableListOf<String>()
+  while (q.needsDrain()) {
+   for (row in q.drain(retainedOnly = true)) {
+    val id = requireNotNull(row.receipt)
+    seen.add(id)
+    assertTrue(q.confirm(id))
+   }
+  }
+  assertEquals(ids.drop(17), seen)
+  assertNotNull(q.retryReleased(ids.first()))
+  assertFalse(q.deferOpen(ids.first()))
+  assertNull(q.retryReleased(ids.first()))
+  assertEquals(ids.take(17), Inbox(file).drain().map { it.receipt })
+ }
+
+ @Test fun transientKeyFailureWithoutAnotherPage() {
+  val q = Inbox(folder.newFile())
+  val token = q.storeLeased(ByteArray(80))!!.receipt!!
+  assertTrue(q.deferOpen(token))
+  assertTrue(q.drain().isEmpty())
+  assertEquals(token, q.retryReleased(token)?.receipt)
+  assertTrue(q.confirm(token))
+  assertTrue(q.drain().isEmpty())
+ }
+
+ @Test fun pausedMessagesPassCallWithoutConsumingIt() {
+  val q = Inbox(folder.newFile())
+  assertTrue(q.addOpened(ByteArray(80), "call"))
+  val ids = List(20) { q.storeLeased(ByteArray(80))!!.receipt!! }
+  ids.forEach { assertTrue(q.release(it)) }
+  assertEquals(ids, q.drain(retainedOnly = true).map { it.receipt })
+  ids.forEach { assertTrue(q.confirm(it)) }
+  assertEquals("~call", q.drain().single().from)
+ }
 }

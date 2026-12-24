@@ -79,8 +79,18 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Elena'), findsOneWidget);
+      expect(find.bySemanticsLabel(t('gcLibrary')), findsNothing);
       expect(find.textContaining('Apel pierdut'), findsOneWidget);
       await expectGolden(tester, 'calls', 'recent', theme);
+      await tester.tap(find.byTooltip(t('search')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'elena');
+      await tester.pumpAndSettle();
+      expect(find.text('Matei'), findsNothing);
+      expect(find.text('Elena'), findsOneWidget);
+      await tester.tap(find.byTooltip(t('back')));
+      await tester.pumpAndSettle();
+      expect(find.text('Matei'), findsOneWidget);
       tester.view.physicalSize = const Size(640, 1280);
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       await tester.pumpAndSettle();

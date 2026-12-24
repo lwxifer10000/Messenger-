@@ -1559,6 +1559,82 @@ class RTabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.rc;
     final sab = MediaQuery.paddingOf(context).bottom;
+    if (current == '/calls') {
+      return Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        child: Material(
+          color: c.surface,
+          child: SafeArea(
+            top: false,
+            child: Row(
+              children: [
+                for (final tab in items)
+                  Expanded(
+                    child: Pressable(
+                      label: tab.alert && alertLabel != null
+                          ? '${tab.label}, $alertLabel'
+                          : tab.label,
+                      selected: tab.path == current,
+                      onTap: () => onSelect(tab.path),
+                      builder: (context, pressed) => ExcludeSemantics(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AnimatedContainer(
+                                duration: motion(context, kMotion),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 17,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tab.path == current
+                                      ? Color.alphaBlend(
+                                          c.accent.withValues(alpha: .14),
+                                          c.surface2,
+                                        )
+                                      : pressed
+                                      ? c.surface2
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Badge(
+                                  isLabelVisible: tab.alert,
+                                  child: Lucide(
+                                    tab.icon,
+                                    size: 21,
+                                    color: c.text,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                tab.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: rs(context, RipploText.tab, c.text)
+                                    .copyWith(
+                                      fontSize: 12,
+                                      fontWeight: tab.path == current
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final radius = BorderRadius.circular(kRadiusPill);
     return Positioned(
       left: 0,

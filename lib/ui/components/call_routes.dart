@@ -13,12 +13,14 @@ class CallRoutes extends StatelessWidget {
     required this.call,
     required this.close,
     required this.reason,
+    this.video = false,
   });
 
   final CallAccess? access;
   final VoidCallback configure, profile, reconnect, close;
   final VoidCallback? call;
   final String reason;
+  final bool video;
 
   @override
   Widget build(BuildContext context) {
@@ -68,7 +70,12 @@ class CallRoutes extends StatelessWidget {
                 ),
             ],
           ),
-          if (ready) RBtn(text: t('callAction'), block: true, onTap: call),
+          if (ready)
+            RBtn(
+              text: t(video ? 'videoCall' : 'callAction'),
+              block: true,
+              onTap: call,
+            ),
         ],
         RBtn(text: t('cancel'), kind: RBtnKind.ghost, onTap: close),
       ],

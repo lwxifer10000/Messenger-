@@ -79,6 +79,9 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
   bool _busy = false;
   String? _progress;
   String? _failure;
+  String? _activationError;
+  bool _activating = false;
+  int _statusRequest = 0;
   bridge.Unsub? _unlisten;
   final _input = TextEditingController();
   final _restoreCode = TextEditingController();
@@ -130,8 +133,9 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
 
   Future<void> _refresh() async {
     try {
+      final request = ++_statusRequest;
       final s = await _mesh.backupStatus();
-      if (mounted) {
+      if (mounted && request == _statusRequest) {
         setState(() {
           _status = s;
           _failure = s['lastError'] is String
@@ -244,30 +248,60 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
 
   Future<void> _reveal({required bool setup}) => _run(() async {
     final mesh = _mesh;
-    final methods = await mesh.authAvailable();
-    if (!mounted || _hidden) return;
-    if (!methods.biometric && !methods.deviceCredential) {
-      toast(t('screenLockRequired'));
-      return;
-    }
-    // Fail closed on platforms unable to protect a recovery window.
-    final privacy = mesh as bridge.RecoveryPrivacy;
+    setState(() {
+      _activating = true;
+      _activationError = null;
+    });
     try {
-      await _window.protect(privacy);
+      final methods = await mesh.authAvailable().timeout(
+        const Duration(seconds: 10),
+      );
       if (!mounted || _hidden) return;
-      final code = setup
-          ? await mesh.backupEnable()
-          : await mesh.backupShowCode();
+      if (!methods.biometric && !methods.deviceCredential) {
+        setState(() => _activationError = 'screenLockRequired');
+        toast(t('screenLockRequired'));
+        return;
+      }
+      final privacy = mesh as bridge.RecoveryPrivacy;
+      await _window.protect(privacy).timeout(const Duration(seconds: 10));
+      if (!mounted || _hidden) return;
+      // Do not generate a second secret after an interrupted enrolment.
+      final status = await mesh.backupStatus().timeout(
+        const Duration(seconds: 10),
+      );
+      if (!mounted || _hidden) return;
+      final enabled = status['enabled'] == true;
+      final code =
+          await (setup && !enabled
+                  ? mesh.backupEnable()
+                  : mesh.backupShowCode())
+              .timeout(const Duration(minutes: 2));
       if (!mounted || _hidden) return;
       if (!RegExp(r'^[0-9]{30}$').hasMatch(code)) throw StateError('bad_code');
       setState(() {
         _code = code;
-        _setup = setup;
+        _setup =
+            setup || (status['folder'] == null && (status['lastAt'] ?? 0) == 0);
         _step = 'code';
       });
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _activationError = backupErrorKey(
+            e is bridge.MeshError ? e.code : null,
+          ),
+        );
+      }
+      rethrow;
     } finally {
       if (_step != 'code') _window.release();
-      if (mounted && setup) await _refresh();
+      if (mounted) {
+        setState(() {
+          _activating = false;
+          if (_hidden) _activationError ??= 'backupIdentity';
+        });
+        if (setup) unawaited(_refresh());
+      }
     }
   });
 
@@ -688,6 +722,22 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (_activating) ...[
+                  const LinearProgressIndicator(),
+                  Semantics(
+                    liveRegion: true,
+                    child: _hint(t('backupPreparing')),
+                  ),
+                  _hint(t('backupIdentity')),
+                ],
+                if (_activationError != null)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      t(_activationError!),
+                      style: rs(context, RipploText.rowHint, context.rc.danger),
+                    ),
+                  ),
                 if (_progress != null) _hint(t(_progress!)),
                 if (_failure != null)
                   Text(

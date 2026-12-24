@@ -186,6 +186,21 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   }
 
+  testWidgets('video invitation starts only the consenting caller camera', (
+    tester,
+  ) async {
+    await a.calls.start('b', video: true);
+    expect(a.camera.starts, isEmpty);
+    await b.calls.onSignal('a', a.signals.first);
+    expect(b.state.call?['videoRequested'], true);
+    await b.calls.accept();
+    await a.calls.onSignal('b', b.signals.first);
+    await tester.pump();
+    expect(a.camera.starts, hasLength(1));
+    expect(b.camera.starts, isEmpty);
+    await end(tester);
+  });
+
   testWidgets('audit126 late outgoing accept', (tester) async {
     var ms = 0;
     a = _Phone(elapsedMs: () => ms);

@@ -13,6 +13,11 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'videoCall',
+      'incomingVideoCall',
+      'newCall',
+      'backupPreparing',
+      'backupIdentity',
       'dismissSheet',
       'monitorTitle',
       'monitorChecks',
