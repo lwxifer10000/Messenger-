@@ -360,7 +360,7 @@ void main() {
       left.other = right;
       right.other = left;
       x = Mailbox();
-      y = Mailbox();
+      y = _Paged()..usePages = false;
       x.other = y;
       y.other = x;
       a = await make('Mara', voiceA, cameraA, client: x, rtc: () => left);
@@ -529,6 +529,96 @@ void main() {
     }
 
     test(
+      'paged cancellation queued offline across 101 items stays silent',
+      () async {
+        (y as _Paged).usePages = true;
+        network(b, 'none', 3);
+        await waitFor(() => !y.running);
+        final start = y.frames.length;
+        await a.core.startCall(b.id);
+        await waitFor(() => y.frames.length == start + 1);
+        a.core.hangUp();
+        await waitFor(() => y.frames.length == start + 2);
+        final marker = await a.core.sendText(b.id, 'still reachable');
+        for (int i = 0; i < 98; i++) {
+          await a.core.sendText(b.id, 'after-$i');
+        }
+        await waitFor(() => y.frames.length == start + 101, 10000);
+        network(b, 'wifi', 4);
+        await waitFor(() => marker.status == 'delivered', 6000);
+        await b.core.queue;
+        expect((b.mesh as _AlertMesh).alerts, isEmpty);
+        expect(b.state.call, isNull);
+        expect(right.started, isFalse);
+        await call();
+      },
+    );
+
+    test('paged live offer survives a network switch between pages', () async {
+      final paged = y as _Paged;
+      paged.usePages = true;
+      network(b, 'none', 3);
+      await waitFor(() => !y.running);
+      final start = y.frames.length;
+      await a.core.startCall(b.id);
+      await waitFor(() => y.frames.length == start + 1);
+      for (int i = 0; i < 100; i++) {
+        await a.core.sendText(b.id, 'pending-$i');
+      }
+      await waitFor(() => y.frames.length == start + 101, 10000);
+      paged.onForward = () => network(b, 'mobile', 5);
+      network(b, 'wifi', 4);
+      await waitFor(() => b.state.call?.status == 'ringing', 12000);
+      expect(paged.onForward, isNull);
+      expect(
+        (b.mesh as _AlertMesh).alerts.where((e) => e.$3 == 'ringing'),
+        hasLength(1),
+      );
+      a.core.hangUp();
+      await waitFor(() => b.state.call?.status != 'ringing', 8000);
+    });
+
+    test(
+      'paged catch-up uses linear reads and returns ordered items',
+      () async {
+        final engine = _Paged();
+        engine.frames.addAll(List.generate(5000, (i) => 'M1.$i'));
+        var cursor = 0;
+        final seen = <String>[];
+        while (cursor < 5000) {
+          final page = await engine.packets(3, cursor);
+          expect(page.cursor, greaterThan(cursor));
+          seen.addAll(page.frames);
+          cursor = page.cursor;
+        }
+        expect(seen, List.generate(5000, (i) => '$i'));
+        expect(engine.reads, lessThanOrEqualTo(101));
+      },
+    );
+
+    test(
+      'paged slow bootstrap resumes without skipping the oldest item',
+      () async {
+        final engine = _Paged()..delay = 120;
+        engine.frames.addAll(List.generate(5000, (i) => 'M1.$i'));
+        final first = await engine
+            .packets(3, 0)
+            .timeout(const Duration(seconds: 5));
+        expect(first.cursor, 0);
+        expect(first.frames, isEmpty);
+        final reads = engine.reads;
+        await pause(300);
+        expect(engine.reads, reads);
+        final resumed = await engine
+            .packets(3, 0)
+            .timeout(const Duration(seconds: 5));
+        expect(resumed.frames.first, '0');
+        expect(resumed.cursor, greaterThan(0));
+        expect(engine.reads, lessThan(56));
+      },
+    );
+
+    test(
       'queued SMP offer followed by its cancellation stays silent',
       () async {
         network(b, 'none', 3);
@@ -588,6 +678,45 @@ void main() {
       timeout: const Timeout(Duration(seconds: 120)),
     );
 
+    for (final compact in [true, false]) {
+      test('paged priority when journal full compact=$compact', () async {
+        (y as _Paged).usePages = true;
+        disk.denyHistory = disk.denyRecovery = disk.fail = true;
+        a.core.timing['smpReceiptCheck'] = 120000;
+        b.mesh.emit('relayVisibility', {'background': true});
+        final sent = <Msg>[];
+        for (int i = 0; i < 540; i++) {
+          final text = compact
+              ? 'ok'
+              : String.fromCharCodes(
+                  List.generate(
+                    960,
+                    (j) => 0x4e00 + ((i * 379 + j * 3671 + j * j) % 20000),
+                  ),
+                );
+          sent.add(await a.core.sendText(b.id, 'held-$i$text'));
+        }
+        await waitFor(() => disk.failures.length >= 400, 45000);
+        await b.core.queue;
+        await a.core.startCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing', 7500);
+        expect(sent.where((m) => m.status == 'delivered'), isEmpty);
+        a.core.hangUp();
+        await waitFor(() => b.state.call?.status != 'ringing', 7500);
+        expect(sent.where((m) => m.status == 'delivered'), isEmpty);
+        disk.denyHistory = disk.denyRecovery = disk.fail = false;
+        await waitFor(() => sent.every((m) => m.status == 'delivered'), 45000);
+        final ids = (await b.core.db.msgs(a.id))
+            .where((r) => r['text']?.toString().startsWith('held-') == true)
+            .map((r) => r['id']);
+        expect(ids, hasLength(540));
+        expect(ids.toSet(), hasLength(540));
+        expect(
+          (b.mesh as _AlertMesh).alerts.where((e) => e.$3 == 'ringing'),
+          hasLength(1),
+        );
+      }, timeout: const Timeout(Duration(seconds: 120)));
+    }
     test(
       'a cancellation arriving before the SMP offer cannot start ringing',
       () async {
@@ -1680,4 +1809,52 @@ void main() {
       a.core.hangUp();
     });
   });
+}
+
+class _Paged extends Mailbox implements SimplexTransport {
+  late final chat = SimplexChat(this);
+  int reads = 0;
+  void Function()? onForward;
+  int delay = 0;
+  bool usePages = true;
+  @override
+  Future<Map> command(String cmd) async {
+    reads++;
+    if (delay > 0) await pause(delay);
+    final before = RegExp('before=([0-9]+)').firstMatch(cmd);
+    final after = RegExp('after=([0-9]+)').firstMatch(cmd);
+    if (after != null && onForward != null) {
+      final switchRoute = onForward;
+      onForward = null;
+      switchRoute!();
+      await pause(120);
+    }
+    final start = after == null ? null : int.parse(after[1]!);
+    final end = start != null && start + 100 < frames.length
+        ? start + 100
+        : before == null
+        ? frames.length
+        : int.parse(before[1]!) - 1;
+    return {
+      'result': {
+        'type': 'apiChat',
+        'chat': {
+          'chatItems': [
+            for (int i = start ?? (end > 100 ? end - 100 : 0); i < end; i++)
+              {
+                'meta': {'itemId': i + 1},
+                'content': {
+                  'type': 'rcvMsgContent',
+                  'msgContent': {'type': 'text', 'text': frames[i]},
+                },
+              },
+          ],
+        },
+      },
+    };
+  }
+
+  @override
+  Future<({int cursor, List<String> frames})> packets(int id, int after) =>
+      usePages ? chat.packets(id, after) : super.packets(id, after);
 }

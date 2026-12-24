@@ -437,9 +437,12 @@ class SimplexChat {
 
   // Include non-message rows in the cursor so a page of control events
   // cannot block messages that arrived while this phone was disconnected.
+  // Only an exclusive upper bound for bootstrap. Never a delivery cursor.
+  // Keep no message bodies while a slow first scan yields to the next tick.
+  final _bootstrapBefore = <int, int>{};
+
   Future<({int cursor, List<String> frames})> packets(int id, int after) async {
-    // after=0 is not a valid item ID. On first contact find the oldest
-    // pending page instead of discarding messages beyond the newest 100.
+    final elapsed = Stopwatch()..start();
     Future<List> page(String range) async {
       final result = await _ask('/_get chat @$id ${range}count=100', {
         'apiChat',
@@ -447,11 +450,33 @@ class SimplexChat {
       return result['chat']['chatItems'] as List;
     }
 
-    var items = await page('');
-    while (items.length == 100 && items.first['meta']['itemId'] > after) {
-      final older = await page('before=${items.first['meta']['itemId']} ');
-      if (older.isEmpty || older.last['meta']['itemId'] <= after) break;
-      if (older.first['meta']['itemId'] >= items.first['meta']['itemId']) {
+    // Use the same forward range as history(). Zero is not a valid item ID.
+    final resume = _bootstrapBefore.remove(id);
+    var items = await page(
+      after > 0
+          ? 'after=$after '
+          : resume == null
+          ? ''
+          : 'before=$resume ',
+    );
+    if (after == 0 && resume != null && items.isEmpty) {
+      // The boundary was deleted while suspended. Rediscover it next time.
+      return (cursor: 0, frames: const <String>[]);
+    }
+    while (after == 0 && items.length == 100) {
+      final first = items.first['meta']['itemId'] as int;
+      if (first <= 0) throw const SxException('sxRequestFailed');
+      if (elapsed.elapsedMilliseconds >= 4000) {
+        if (_bootstrapBefore.length >= 128) {
+          _bootstrapBefore.remove(_bootstrapBefore.keys.first);
+        }
+        // Re-read its first item so the oldest page is never skipped.
+        _bootstrapBefore[id] = items[1]['meta']['itemId'] as int;
+        return (cursor: 0, frames: const <String>[]);
+      }
+      final older = await page('before=$first ');
+      if (older.isEmpty) break;
+      if (older.first['meta']['itemId'] >= first) {
         throw const SxException('sxRequestFailed');
       }
       items = older;

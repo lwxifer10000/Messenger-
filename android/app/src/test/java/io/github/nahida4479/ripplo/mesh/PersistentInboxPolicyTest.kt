@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PersistentInboxPolicyTest {
+    @Test fun liveMeshRetriesFailedInboxAfterFastBudget() {
+        assertEquals(300000L, PersistentInboxPolicy.inboxRetry(4, true, true, true))
+        assertEquals(128000L, PersistentInboxPolicy.inboxRetry(3, true, true, true))
+        assertNull(PersistentInboxPolicy.inboxRetry(4, false, true, true))
+        assertNull(PersistentInboxPolicy.inboxRetry(4, true, false, true))
+        assertNull(PersistentInboxPolicy.inboxRetry(4, true, true, false))
+    }
+
     @Test fun coldResumeRequiresOriginalCiphertextAndAuthenticatedIdentity() {
         val id = ByteArray(16) { 7 }
         val pending = PersistentInboxPolicy.binding("previous", id)

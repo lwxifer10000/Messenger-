@@ -990,10 +990,15 @@ class MobileFallback {
     ].join('\n');
   }
 
+  // An offer may be separated from its cancellation by a native page boundary.
+  // The target is the snapshot at receipt, not a moving end of conversation.
+  final _waitingOffers =
+      <int, ({int until, List<Future<void> Function()> jobs})>{};
   final _laneRetry =
       <int, ({int failures, int next, int? blockedAt, int review})>{};
-  void _resetHealth() {
+  void _resetHealth({bool keepOffers = false}) {
     _laneRetry.clear();
+    if (!keepOffers) _waitingOffers.clear();
     _subscriptions.clear();
     _observedAt.clear();
     _recentChecks.clear();
@@ -1987,7 +1992,7 @@ class MobileFallback {
       window.networkChanged();
     }
     _nextTorCheck = 0;
-    _resetHealth();
+    _resetHealth(keepOffers: true);
     for (final binding in _private.values) {
       binding.link.wakeNostr();
     }
@@ -2297,6 +2302,7 @@ class MobileFallback {
       final peers = reboundPeers ?? await _snapshot(engine);
       if (!current()) return;
       final links = {for (final p in peers) p.connection: p};
+      _waitingOffers.removeWhere((k, _) => !links.containsKey(k));
       _laneRetry.removeWhere((k, _) => !links.containsKey(k));
       await _processInvites(engine, links, current);
       if (!current()) return;
@@ -2360,65 +2366,126 @@ class MobileFallback {
                       .packets(peer.id, last)
                       .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
             if (!current() || !available(id)) break;
-            final offers = <Future<void> Function()>[];
-            try {
-              for (final packet in page.frames) {
-                if (!available(id)) break;
-                try {
-                  if (packet.startsWith('A1.') || packet.startsWith('A2.')) {
-                    continue;
-                  }
-                  if (packet.startsWith('J1.') || packet.startsWith('J2.')) {
-                    // A lost confirmation can be replayed only to the same
-                    // authenticated peer for the original, identical request.
-                    if (row['reply'] is String &&
-                        row['requestHash'] == _hashJoin(packet) &&
-                        (row['until'] as int) > now() &&
-                        (row['confirmedAt'] ?? 0) + 5000 <= now()) {
-                      row['replyPending'] = true;
-                    }
-                    continue;
-                  }
-                  if (blocked && packet.startsWith('X1.')) continue;
-                  SxFile? xfile;
-                  var payload = packet;
-                  if (packet.startsWith('X1.')) {
-                    final parts = packet.split('.');
-                    if (parts.length != 3) continue;
-                    final item = int.tryParse(parts[1]);
-                    if (item == null || item <= 0) continue;
-                    xfile = await engine
-                        .fileInfo(peer.id, item)
-                        .timeout(
-                          Duration(milliseconds: _core.tm('smpHandoff')),
-                        );
-                    if (xfile == null ||
-                        xfile.outgoing ||
-                        xfile.caption != 'X1.${parts.last}') {
-                      continue;
-                    }
-                    payload = parts.last;
-                  }
-                  await _core._relayInput(
-                    id,
-                    unb64(payload),
-                    xfile: xfile,
-                    () => available(id),
-                    lane: peer.id,
-                    deferOffer: offers.add,
-                    onBlocked: () => blocked = true,
-                  );
-                } on FormatException {
-                  continue;
+            void defer(Future<void> Function() present) {
+              final batch = _waitingOffers.putIfAbsent(
+                slot,
+                () => (until: peer.latest, jobs: <Future<void> Function()>[]),
+              );
+              if (batch.jobs.length < 8) {
+                batch.jobs.add(present);
+                if (peer.latest > batch.until) {
+                  _waitingOffers[slot] = (until: peer.latest, jobs: batch.jobs);
                 }
               }
-            } finally {
-              // Consume authenticated cancellations from the same page before
-              // presenting an offer. Never advance past a skipped data packet.
-              for (final present in offers) {
+            }
+
+            // Do not let ordinary short messages consume the signalling reserve
+            // before reaching the newest frames. Bound both lookahead and RAM.
+            final tail = <String>[];
+            void consider(String packet) {
+              if (packet.length > 2732 || packet.contains('.')) return;
+              if (tail.length == 6) tail.removeAt(0);
+              tail.add(packet);
+            }
+
+            for (final packet in page.frames) {
+              if (!current() || !available(id)) break;
+              try {
+                if (packet.startsWith('A1.') || packet.startsWith('A2.')) {
+                  continue;
+                }
+                if (packet.startsWith('J1.') || packet.startsWith('J2.')) {
+                  // A lost confirmation can be replayed only to the same
+                  // authenticated peer for the original, identical request.
+                  if (row['reply'] is String &&
+                      row['requestHash'] == _hashJoin(packet) &&
+                      (row['until'] as int) > now() &&
+                      (row['confirmedAt'] ?? 0) + 5000 <= now()) {
+                    row['replyPending'] = true;
+                  }
+                  continue;
+                }
+                if (blocked || _inboxBlocked()) {
+                  blocked = true;
+                  consider(packet);
+                  continue;
+                }
+                SxFile? xfile;
+                var payload = packet;
+                if (packet.startsWith('X1.')) {
+                  final parts = packet.split('.');
+                  if (parts.length != 3) continue;
+                  final item = int.tryParse(parts[1]);
+                  if (item == null || item <= 0) continue;
+                  xfile = await engine
+                      .fileInfo(peer.id, item)
+                      .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
+                  if (xfile == null ||
+                      xfile.outgoing ||
+                      xfile.caption != 'X1.${parts.last}') {
+                    continue;
+                  }
+                  payload = parts.last;
+                }
+                await _core._relayInput(
+                  id,
+                  unb64(payload),
+                  xfile: xfile,
+                  () => available(id),
+                  lane: peer.id,
+                  deferOffer: defer,
+                  onBlocked: () => blocked = true,
+                );
+              } on FormatException {
+                continue;
+              }
+            }
+            if (!current() || !available(id)) break;
+            if (!current() || !available(id)) break;
+            var scanned = page.cursor;
+            if (blocked) {
+              final clock = Stopwatch()..start();
+              for (var n = 0; n < 8 && scanned < peer.latest; n++) {
+                final left = _core.tm('smpHandoff') - clock.elapsedMilliseconds;
+                if (left <= 0 || !current() || !available(id)) break;
+                final next = await engine
+                    .packets(peer.id, scanned)
+                    .timeout(Duration(milliseconds: left));
+                if (next.cursor <= scanned) break;
+                scanned = next.cursor;
+                for (final packet in next.frames) {
+                  consider(packet);
+                }
+              }
+              if (scanned >= peer.latest && current() && available(id)) {
+                for (final packet in tail) {
+                  try {
+                    final bytes = unb64(packet);
+                    if (bytes.length > 2048) continue;
+                    await _core._relayInput(
+                      id,
+                      bytes,
+                      () => current() && available(id),
+                      lane: peer.id,
+                      deferOffer: defer,
+                      onBlocked: () {},
+                    );
+                  } on FormatException {
+                    continue;
+                  }
+                }
+              }
+            }
+            final pendingOffers = _waitingOffers[slot];
+            if (pendingOffers != null &&
+                scanned >= pendingOffers.until &&
+                current() &&
+                available(id)) {
+              _waitingOffers.remove(slot);
+              for (final present in pendingOffers.jobs) {
                 _core.enqueue(present);
               }
-              if (offers.isNotEmpty) await _core.queue;
+              await _core.queue;
             }
             if (blocked) throw StateError('inbox busy');
             // A confirmation can fail before reaching SMP. Commit the pending

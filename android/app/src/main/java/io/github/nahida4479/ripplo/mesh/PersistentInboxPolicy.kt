@@ -5,6 +5,12 @@ internal object PersistentInboxPolicy {
     fun retryDelay(attempt: Int, enabled: Boolean, transient: Boolean): Long? =
         if (enabled && transient && attempt in 0..3) 2000L shl (attempt * 2) else null
 
+    // A running mesh alone does not mean that the Flutter inbox is running.
+    // No alarm or wake lock. Opt-out and a superseding request cancel this check.
+    fun inboxRetry(attempt: Int, enabled: Boolean, transient: Boolean, running: Boolean): Long? =
+        retryDelay(attempt, enabled, transient)
+            ?: if (running && enabled && transient && attempt >= 4) 300_000L else null
+
     // Authentication is still required by resumeFromPrefs. Nearby discovery
     // is a separate opt-in and is never enabled by an inbox restart.
     fun keepPrevious(enabled: Boolean, authenticated: ByteArray?, current: ByteArray) =

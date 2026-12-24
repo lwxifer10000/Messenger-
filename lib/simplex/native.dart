@@ -254,6 +254,7 @@ class NativeSimplex implements SimplexTransport {
         command != null &&
         (command == '/reconnect' ||
             command.startsWith('/_network info ') ||
+            command.startsWith('/_get chat @') ||
             command.startsWith('/_get chats '));
     if (guarded && !_maintenance.add(command)) {
       throw StateError('SimpleX maintenance pending');

@@ -31,10 +31,10 @@ class MeshService : Service() {
                     if (io.github.nahida4479.ripplo.MainActivity.resumeInbox(applicationContext)) return@post
                     transient = true
                 }
-                val delay = PersistentInboxPolicy.retryDelay(attempt, engine.background(), transient)
+                val delay = PersistentInboxPolicy.inboxRetry(attempt, engine.background(), transient, engine.isRunning())
                 if (delay != null) {
                     handler.postDelayed({
-                        if (request == id && active && engine.background()) resume(engine, id, attempt + 1)
+                        if (request == id && active && engine.background()) resume(engine, id, minOf(4, attempt + 1))
                         else if (request == id && !engine.isRunning()) stopSelf(id)
                     }, delay)
                 } else if (!engine.isRunning()) stopSelf(id)
