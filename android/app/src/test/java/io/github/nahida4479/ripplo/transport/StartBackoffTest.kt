@@ -5,6 +5,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StartBackoffTest {
+    @Test fun unavailableRadioBacksOffUntilGrantOrSafetyRetry() {
+        val gate = StartBackoff()
+        val checks = mutableListOf<Int>()
+        repeat(720) {
+            if (gate.due()) {
+                checks.add(it)
+                gate.failed(unavailable = true)
+            }
+        }
+        assertEquals(17, checks.size)
+        assertEquals(60, checks.last() - checks[checks.lastIndex - 1])
+        gate.reset()
+        assertTrue(gate.due())
+    }
+
     @Test fun missingPermissionSuppressesRadioFlapping() {
         val gate = RadioWake()
         repeat(360) {

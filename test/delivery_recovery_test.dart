@@ -903,6 +903,28 @@ void main() {
     expect(y.polls - start, lessThan(4));
   });
 
+  test('Doze exit recovers silent inbox while still in background', () async {
+    final events = StreamController<void>.broadcast();
+    addTearDown(events.close);
+    await setup(activity: events.stream);
+    await waitFor(() => b.core.mobile.subscribed == 1);
+    b.core.timing['smpBackground'] = 30000;
+    a.core.timing['smpReceiptCheck'] = 60000;
+    b.mesh.emit('relayVisibility', {'background': true});
+    await pause(350);
+    final before = y.reconnects;
+    final m = await a.core.sendText(b.id, 'maintenance window');
+    await waitFor(() => y.frames.isNotEmpty);
+    await pause(150);
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), false);
+    b.mesh.emit('relayIdleExit', {});
+    await waitFor(() => m.status == 'delivered', 2000);
+    expect(b.core.mobile.deliveryReport(), contains('background=true'));
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
+    expect(y.reconnects, before);
+    expect(alerts.where((e) => e.body == m.text), hasLength(1));
+  });
+
   test('healthy resume reads the inbox without global SMP reconnect', () async {
     final events = StreamController<void>.broadcast();
     addTearDown(events.close);
@@ -1018,6 +1040,7 @@ void main() {
       final before = y.polls;
       for (var i = 3; i < 23; i++) {
         route(i, false);
+        b.mesh.emit('relayIdleExit', {});
         await pause(60);
       }
       final extra = y.polls - before;
@@ -1229,6 +1252,33 @@ void main() {
     expect(b.state.msgs(a.id)!.where((e) => e.text == m.text), hasLength(1));
     expect(alerts.where((e) => e.body == m.text), hasLength(1));
     expect(await a.core.db.pendingMessages(), isEmpty);
+  });
+
+  test('verified journal releases RAM before history recovers', () async {
+    await setup();
+    a.core.timing['smpReceiptCheck'] = 120000;
+    b.mesh.emit('relayVisibility', {'background': true});
+    disk.block = true;
+    disk.denyRecovery = true;
+    disk.journalFailuresLeft = 10000;
+    final m = await a.core.sendText(b.id, 'held');
+    await waitFor(
+      () => b.core.mobile.deliveryReport().contains('volatileInbox=1 '),
+    );
+    await b.core.queue;
+    disk.journalFailuresLeft = 0;
+    await waitFor(
+      () => b.core.mobile.deliveryReport().contains('volatileInbox=0 '),
+      6500,
+    );
+    final key = 'smpFallback/${b.id}/${a.id}/inbox/${m.id}';
+    expect(await b.core.db.get('kv', key), isNotNull);
+    expect(m.status, isNot('delivered'));
+    expect(alerts, isEmpty);
+    disk.block = false;
+    await waitFor(() => m.status == 'delivered', 15000);
+    expect(alerts, hasLength(1));
+    expect(await b.core.db.hasMsg('${a.id}.${m.id}'), true);
   });
 
   test('durable journal prevents redundant peer repair while saving', () async {
@@ -1553,6 +1603,7 @@ void main() {
     'readOnly',
     'badJson',
     'badReaction',
+    'foreignReference',
   ]) {
     test('recovery with primary $bad', () async {
       await setup();
@@ -1570,11 +1621,16 @@ void main() {
         'ik': bad == 'wrongIdentity' ? 'unrelated' : row['ik'],
         'data': bad == 'wrongType' ? 4 : '!',
       });
-      if (bad == 'badReaction') {
+      if (bad == 'badReaction' || bad == 'foreignReference') {
         final body =
             jsonDecode(utf8.decode(base64.decode(row['data'] as String)))
                 as Map;
         body['reaction'] = -1;
+        if (bad == 'foreignReference') {
+          body['reaction'] = 1;
+          body['text'] = '👍';
+          body['re'] = {'who': 'AAAAAAAAAAAAAAAA', 'id': m.id};
+        }
         await b.core.db.put('kv', '$p/inbox/${m.id}', {
           ...row,
           'data': base64.encode(utf8.encode(jsonEncode(body))),

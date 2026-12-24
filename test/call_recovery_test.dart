@@ -1317,6 +1317,28 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('reopened transport alone cannot extend recovery indefinitely', (
+    tester,
+  ) async {
+    await a.connect(b);
+    b.voice.speak();
+    await tester.pump();
+    await a.calls.onMedia(b.sent.single, 'b');
+    final id = a.state.call!.id!;
+    a.path = null;
+    a.calls.reconnectingRtc('b', id);
+    await tick(tester, 16);
+    expect(a.state.call?.status, 'active');
+    a.path = (medium: 'mobile', kbps: 4000, rttMs: 50);
+    a.calls.transportReady('b', id);
+    await tick(tester, 13);
+    expect(a.state.call?['repairRtc'], true);
+    a.calls.reconnectingRtc('b', id);
+    await tick(tester);
+    expect(a.state.call?.reason, 'lost');
+    await end(tester);
+  });
+
   testWidgets('WebRTC recovery is bounded by the last authenticated audio', (
     tester,
   ) async {

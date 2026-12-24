@@ -24,6 +24,8 @@ extension _Internet on _Base {
     bool Function() active, {
     int? lane,
     SxFile? xfile,
+    void Function(Future<void> Function())? deferOffer,
+    void Function()? onBlocked,
     void Function(String)? onionSaved,
     String? onionReceipt,
     PrivateRoute? privateRoute,
@@ -44,7 +46,11 @@ extension _Internet on _Base {
           (!mesh.devCrypto && payload[0] != 1)) {
         return;
       }
-      if (mobile._inboxBlocked) {
+      // Look ahead through this SMP page for small signalling packets.
+      // Even if it turns out to be data, reserve room before Signal open.
+      if (mobile._inboxBlocked(
+        reserve: onBlocked != null && xfile == null && payload.length <= 2048,
+      )) {
         backpressure = true;
         return;
       }
@@ -165,7 +171,18 @@ extension _Internet on _Base {
         return;
       }
       if (body['t'] == 'rtcCall') {
-        await rtc._receive(id, body);
+        if (body['k'] == 'offer' && deferOffer != null) {
+          deferOffer(() async {
+            if (!session.closed &&
+                identical(contactOf(id), peer) &&
+                mobile._known(id) &&
+                equal(r.ik, unb64(contactOf(id)!.ik!))) {
+              await rtc._receive(id, body);
+            }
+          });
+        } else {
+          await rtc._receive(id, body);
+        }
         accepted = true;
         return;
       }
@@ -331,7 +348,10 @@ extension _Internet on _Base {
     await queue;
     // Leave the lane cursor unchanged. Its existing bounded backoff
     // retries the encrypted page after storage recovers.
-    if (backpressure && lane != null) throw StateError('inbox busy');
+    if (backpressure && lane != null) {
+      if (onBlocked == null) throw StateError('inbox busy');
+      onBlocked();
+    }
     return accepted;
   }
 

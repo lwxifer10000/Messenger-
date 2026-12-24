@@ -232,7 +232,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         Shared.onSessionChanged = { tag ->
             emit("signalSessionChanged", JSONObject().put("tag", tag))
         }
-        routeWatch = DefaultRouteWatch(context) { generation, kind, validated ->
+        routeWatch = DefaultRouteWatch(context, { emit("relayIdleExit", JSONObject()) }) { generation, kind, validated ->
             emit("networkRoute", JSONObject().put("generation", generation)
                 .put("kind", kind).put("validated", validated))
         }

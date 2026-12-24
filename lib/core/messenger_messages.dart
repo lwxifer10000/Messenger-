@@ -261,6 +261,7 @@ mixin _Msgs on _Base {
 
   // The envelope authenticates the reply's author, not the quoted words.
   // Never take an excerpt or a file type from the received reference.
+  @override
   Future<Map<String, Object?>?> _verifiedReply(
     String chatId,
     Object? raw, {

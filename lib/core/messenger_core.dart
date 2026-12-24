@@ -1654,6 +1654,7 @@ abstract class _Base {
         }
       }),
     );
+    unsubs.add(mesh.on('relayIdleExit', (_) => mobile._idleExit()));
     unsubs.add(
       mesh.on('relayVisibility', (event) {
         mobile._visibility(event);
@@ -2815,6 +2816,11 @@ abstract class _Base {
   Map<String, Object?> textBody(Msg m, String? group);
   Map<String, Object?>? localRef(String chatId, String localId);
   Map<String, Object?>? parseRe(Object? raw);
+  Future<Map<String, Object?>?> _verifiedReply(
+    String chatId,
+    Object? raw, {
+    bool reaction = false,
+  });
   Future<({bool ok, int? hops})> sendDevLog(String to, String text);
   Future<void> queueDevLog(String to, String text);
   Future<void> flushPendingLogs();

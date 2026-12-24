@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart' show MethodCall, StandardMethodCodec;
+import 'package:ripplo/core/app_state.dart' show Msg;
 import 'package:ripplo/core/direct_document.dart';
 import 'package:image/image.dart' as img;
 import 'package:ripplo/core/call_audio_engine.dart';
@@ -30,7 +31,7 @@ class _LoopRtc implements RtcLink {
   late void Function(Uint8List) receive;
   late void Function(bool) connection;
   bool started = false, closed = false, reject = false, opened = false;
-  bool stall = false;
+  bool stall = false, dropFrames = false;
   Completer<void>? gathering;
   RtcOptions? options;
   final sent = <Uint8List>[];
@@ -66,7 +67,7 @@ class _LoopRtc implements RtcLink {
   Future<bool> send(Uint8List frame) async {
     if (closed || other.closed) return false;
     sent.add(frame);
-    other.receive(frame);
+    if (!dropFrames) other.receive(frame);
     return true;
   }
 
@@ -526,6 +527,66 @@ void main() {
         expect(left.started, isFalse);
       });
     }
+
+    test(
+      'queued SMP offer followed by its cancellation stays silent',
+      () async {
+        network(b, 'none', 3);
+        await waitFor(() => !y.running);
+        final start = y.frames.length;
+        await a.core.startCall(b.id);
+        await waitFor(() => y.frames.length == start + 1);
+        a.core.hangUp();
+        await waitFor(() => y.frames.length == start + 2);
+        final marker = await a.core.sendText(b.id, 'still reachable');
+        network(b, 'wifi', 4);
+        await waitFor(() => marker.status == 'delivered', 6000);
+        await b.core.queue;
+        expect((b.mesh as _AlertMesh).alerts, isEmpty);
+        expect(b.state.call, isNull);
+        expect(right.started, isFalse);
+        await call();
+      },
+    );
+
+    test(
+      'incoming call during a saturated journal preserves skipped messages',
+      () async {
+        disk.denyHistory = disk.denyRecovery = disk.fail = true;
+        a.core.timing['smpReceiptCheck'] = 120000;
+        b.mesh.emit('relayVisibility', {'background': true});
+        final sent = <Msg>[];
+        for (int i = 0; i < 422; i++) {
+          final text = String.fromCharCodes(
+            List.generate(
+              960,
+              (j) => 0x4e00 + ((i * 379 + j * 3671 + j * j) % 20000),
+            ),
+          );
+          sent.add(await a.core.sendText(b.id, 'held-$i$text'));
+        }
+        await waitFor(() => disk.failures.length >= 400, 45000);
+        await b.core.queue;
+        await a.core.startCall(b.id);
+        await waitFor(() => b.state.call?.status == 'ringing', 7500);
+        expect(sent.where((m) => m.status == 'delivered'), isEmpty);
+        a.core.hangUp();
+        await waitFor(() => b.state.call?.status != 'ringing', 7500);
+        expect(sent.where((m) => m.status == 'delivered'), isEmpty);
+        disk.denyHistory = disk.denyRecovery = disk.fail = false;
+        await waitFor(() => sent.every((m) => m.status == 'delivered'), 45000);
+        final ids = (await b.core.db.msgs(a.id))
+            .where((r) => r['text']?.toString().startsWith('held-') == true)
+            .map((r) => r['id']);
+        expect(ids, hasLength(422));
+        expect(ids.toSet(), hasLength(422));
+        expect(
+          (b.mesh as _AlertMesh).alerts.where((e) => e.$3 == 'ringing'),
+          hasLength(1),
+        );
+      },
+      timeout: const Timeout(Duration(seconds: 120)),
+    );
 
     test(
       'a cancellation arriving before the SMP offer cannot start ringing',
@@ -1147,6 +1208,64 @@ void main() {
       expect(left.started, false);
       expect(a.core.rtc.connected, false);
     });
+
+    test(
+      'caller video survives delayed media after Wi-Fi to cellular handover',
+      () async {
+        network(a, 'wifi', 3);
+        await waitFor(
+          () =>
+              a.core.internet.path == InternetPath.wifi &&
+              a.core.rtc.available(b.id),
+          15000,
+        );
+        await call();
+        await speak(20);
+        final id = a.state.call!.id;
+        a.core.calls.video!.toggle();
+        b.core.calls.video!.toggle();
+        await waitFor(
+          () =>
+              a.core.calls.video!.remote.value != null &&
+              b.core.calls.video!.remote.value != null,
+        );
+        final old = left;
+        newLinks();
+        left.dropFrames = right.dropFrames = true;
+        network(a, 'none', 4);
+        await waitFor(() => a.core.internet.path == InternetPath.none);
+        old.connection(false);
+        await pause(15500);
+        network(a, 'mobile', 5);
+        await waitFor(
+          () =>
+              left.started &&
+              right.started &&
+              a.core.rtc.connected &&
+              b.core.rtc.connected,
+          10000,
+        );
+        // ICE is up, but neither side has received authenticated media yet.
+        await pause(1250);
+        expect(a.state.call?.id, id);
+        expect(a.state.call?['repairRtc'], true);
+        expect(b.state.call?.id, id);
+        left.dropFrames = right.dropFrames = false;
+        await speak(33);
+        expect(a.state.call!['cameraOn'], true);
+        expect(b.state.call!['cameraOn'], true);
+        await waitFor(
+          () =>
+              a.core.calls.video!.remote.value != null &&
+              b.core.calls.video!.remote.value != null,
+          5000,
+        );
+        expect(a.state.call!['reconnecting'], false);
+        expect(b.state.call!['reconnecting'], false);
+        expect(alerts(), 1);
+      },
+      timeout: const Timeout(Duration(seconds: 60)),
+    );
 
     test(
       'live handover restores encrypted audio and video in the same call',

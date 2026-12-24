@@ -1,5 +1,9 @@
 part of 'messenger_core.dart';
 
+class _HistoryCoolingDown implements Exception {
+  const _HistoryCoolingDown();
+}
+
 typedef _HeldEnvelope = ({String ik, int arrival, Uint8List data, bool packed});
 
 /// Native Briar chat and sealed Messenger fallback use distinct BSP groups.
@@ -986,7 +990,8 @@ class MobileFallback {
     ].join('\n');
   }
 
-  final _laneRetry = <int, ({int failures, int next})>{};
+  final _laneRetry =
+      <int, ({int failures, int next, int? blockedAt, int review})>{};
   void _resetHealth() {
     _laneRetry.clear();
     _subscriptions.clear();
@@ -1311,7 +1316,7 @@ class MobileFallback {
   // Records avoid retaining a separate map and base64 string for every retry.
   final _volatileInbox = <(String, String), _HeldEnvelope>{};
   void _rememberWrite(String id, String mid, Map<String, Object?> row) {
-    if (_inboxBlocked) return;
+    if (_inboxBlocked(reserve: true)) return;
     _volatileInbox.putIfAbsent((id, mid), () {
       final bytes = unb64(row['data'] as String);
       final identity = row['ik'] as String;
@@ -1350,9 +1355,11 @@ class MobileFallback {
   // Bound both the number of pending jobs and their retained bytes. Control
   // packets share the encrypted stream, so stop BEFORE opening a packet if
   // there is no space for another data record. No change to wire ordering.
-  bool get _inboxBlocked {
-    if (_volatileInbox.length >= 4 * _burst) return true;
-    var budget = _burst * 8192 + 128 * 1024;
+  bool _inboxBlocked({bool reserve = false}) {
+    // At most 16 additional compact data jobs or 64 KiB of estimated
+    // storage. A size hint is never evidence of a packet's type or sender.
+    if (_volatileInbox.length >= 4 * _burst + (reserve ? 16 : 0)) return true;
+    var budget = _burst * 8192 + (reserve ? 192 : 128) * 1024;
     for (final held in _volatileInbox.values) {
       // Allow for IDs, the compact record, map entries and retry metadata.
       budget -= 1024 + held.data.length;
@@ -1376,6 +1383,11 @@ class MobileFallback {
     );
     _resumeInbox(earlier: _pendingInbox[k]!.next);
   }
+
+  // A backlog can contain hundreds of independently scheduled retries.
+  // Cool down history writes only. Journal repair, live traffic and the
+  // normal per-message retry schedule remain independent.
+  int _failedCommits = 0, _commitAfter = 0;
 
   Future<bool> _saveCandidate(
     String id,
@@ -1401,15 +1413,18 @@ class MobileFallback {
         (body['text'] as String).length > maxText) {
       return false;
     }
-    if (!_validReactionFields(
-      body['reaction'],
-      body['text'] as String,
-      _core.parseRe(body['re']),
-    )) {
-      return false;
-    }
     final chat = _core.routeChat(id, body);
     if (chat == null) return false;
+    // Reject invalid references before attempting a commit. Storage errors
+    // still propagate to retry, independently of malformed copies.
+    if (body['reaction'] != null &&
+        !_validReactionFields(
+          body['reaction'],
+          body['text'] as String,
+          await _core._verifiedReply(chat, body['re'], reaction: true),
+        )) {
+      return false;
+    }
     final local = '$id.$mid';
     if (_core.unsent.contains(local) || await _core._deletedText(local)) {
       return true;
@@ -1423,15 +1438,29 @@ class MobileFallback {
       throw StateError('inbox identity unavailable');
     }
     final stamp = row['localArrivalMs'];
-    final accepted = await _core._commitInbox(
-      id,
-      (ik: ik, tag: hex(ids.tag), plaintext: plain),
-      body,
-      chat,
-      null,
-      localArrival: stamp is int && stamp > 0 && stamp <= now() ? stamp : null,
-    );
-    if (!accepted) throw StateError('inbox save unconfirmed');
+    if (_retryClock.elapsedMilliseconds < _commitAfter) {
+      throw const _HistoryCoolingDown();
+    }
+    try {
+      final accepted = await _core._commitInbox(
+        id,
+        (ik: ik, tag: hex(ids.tag), plaintext: plain),
+        body,
+        chat,
+        null,
+        localArrival: stamp is int && stamp > 0 && stamp <= now()
+            ? stamp
+            : null,
+      );
+      if (!accepted) throw StateError('inbox save unconfirmed');
+
+      _failedCommits = _commitAfter = 0;
+    } catch (_) {
+      if (++_failedCommits >= 3) {
+        _commitAfter = _retryClock.elapsedMilliseconds + 500;
+      }
+      rethrow;
+    }
     return true;
   }
 
@@ -1518,7 +1547,19 @@ class MobileFallback {
                 if (!committed && _volatileInbox[k] != null) {
                   final held = _journalRow(_volatileInbox[k]!);
                   try {
-                    await _core.db.put('kv', _inboxKey(id, mid), held);
+                    final key = _inboxKey(id, mid);
+                    await _core.db.put('kv', key, held);
+                    final saved = await _core.db.get('kv', key);
+                    // The encrypted journal now owns the retry. This is not
+                    // a delivery receipt and does not complete the job.
+                    if (saved is Map &&
+                        saved['ik'] == held['ik'] &&
+                        saved['data'] == held['data'] &&
+                        saved['localArrivalMs'] == held['localArrivalMs'] &&
+                        saved['discarded'] != true &&
+                        identical(_volatileInbox[k], memory)) {
+                      _volatileInbox.remove(k);
+                    }
                   } catch (error) {
                     diagLog('inbox journal unavailable ${error.runtimeType}');
                   }
@@ -1531,6 +1572,8 @@ class MobileFallback {
                   throw StateError('inbox retry pending');
                 }
                 await _finishInbox(id, mid);
+              } on _HistoryCoolingDown {
+                if (!_closed && _known(id)) _stageRetry(id, mid);
               } catch (error) {
                 _storageErrors++;
                 // Keep the original until save, opt-out or session teardown.
@@ -1546,6 +1589,14 @@ class MobileFallback {
         });
       },
     );
+  }
+
+  void _idleExit() {
+    if (!_background || !_allowed || offline) return;
+    // Keep the background policy and any transport retry deadlines. Mark an
+    // inbox pass even if a native query is still in flight.
+    _notified = true;
+    fire(sync());
   }
 
   void _visibility(Map<String, Object?> event) {
@@ -1750,6 +1801,7 @@ class MobileFallback {
   }
 
   Future<void> _disable() async {
+    _failedCommits = _commitAfter = 0;
     _volatileInbox.clear();
     clearPrivateRoutes();
     _core.rtc._cancel();
@@ -1866,6 +1918,7 @@ class MobileFallback {
 
   Future<void> _close() async {
     _closed = true;
+    _failedCommits = _commitAfter = 0;
     _volatileInbox.clear();
     _routeWake?.cancel();
     _routeWake = null;
@@ -2277,10 +2330,14 @@ class MobileFallback {
           final slot = peer.connection;
           final lastError = _laneRetry[slot];
           if (lastError != null &&
-              lastError.next > _retryClock.elapsedMilliseconds) {
+              lastError.next > _retryClock.elapsedMilliseconds &&
+              (lastError.blockedAt == null ||
+                  lastError.review > _retryClock.elapsedMilliseconds ||
+                  (lastError.blockedAt == peer.latest && _inboxBlocked()))) {
             continue;
           }
           _laneRetry.remove(slot);
+          var blocked = false;
           try {
             final key = slot == entry.value ? _key(id) : '${_key(id)}/$slot';
             final row = await _core.db.get('kv', key);
@@ -2303,51 +2360,67 @@ class MobileFallback {
                       .packets(peer.id, last)
                       .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
             if (!current() || !available(id)) break;
-            for (final packet in page.frames) {
-              if (!available(id)) break;
-              try {
-                if (packet.startsWith('A1.') || packet.startsWith('A2.')) {
-                  continue;
-                }
-                if (packet.startsWith('J1.') || packet.startsWith('J2.')) {
-                  // A lost confirmation can be replayed only to the same
-                  // authenticated peer for the original, identical request.
-                  if (row['reply'] is String &&
-                      row['requestHash'] == _hashJoin(packet) &&
-                      (row['until'] as int) > now() &&
-                      (row['confirmedAt'] ?? 0) + 5000 <= now()) {
-                    row['replyPending'] = true;
-                  }
-                  continue;
-                }
-                SxFile? xfile;
-                var payload = packet;
-                if (packet.startsWith('X1.')) {
-                  final parts = packet.split('.');
-                  if (parts.length != 3) continue;
-                  final item = int.tryParse(parts[1]);
-                  if (item == null || item <= 0) continue;
-                  xfile = await engine
-                      .fileInfo(peer.id, item)
-                      .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
-                  if (xfile == null ||
-                      xfile.outgoing ||
-                      xfile.caption != 'X1.${parts.last}') {
+            final offers = <Future<void> Function()>[];
+            try {
+              for (final packet in page.frames) {
+                if (!available(id)) break;
+                try {
+                  if (packet.startsWith('A1.') || packet.startsWith('A2.')) {
                     continue;
                   }
-                  payload = parts.last;
+                  if (packet.startsWith('J1.') || packet.startsWith('J2.')) {
+                    // A lost confirmation can be replayed only to the same
+                    // authenticated peer for the original, identical request.
+                    if (row['reply'] is String &&
+                        row['requestHash'] == _hashJoin(packet) &&
+                        (row['until'] as int) > now() &&
+                        (row['confirmedAt'] ?? 0) + 5000 <= now()) {
+                      row['replyPending'] = true;
+                    }
+                    continue;
+                  }
+                  if (blocked && packet.startsWith('X1.')) continue;
+                  SxFile? xfile;
+                  var payload = packet;
+                  if (packet.startsWith('X1.')) {
+                    final parts = packet.split('.');
+                    if (parts.length != 3) continue;
+                    final item = int.tryParse(parts[1]);
+                    if (item == null || item <= 0) continue;
+                    xfile = await engine
+                        .fileInfo(peer.id, item)
+                        .timeout(
+                          Duration(milliseconds: _core.tm('smpHandoff')),
+                        );
+                    if (xfile == null ||
+                        xfile.outgoing ||
+                        xfile.caption != 'X1.${parts.last}') {
+                      continue;
+                    }
+                    payload = parts.last;
+                  }
+                  await _core._relayInput(
+                    id,
+                    unb64(payload),
+                    xfile: xfile,
+                    () => available(id),
+                    lane: peer.id,
+                    deferOffer: offers.add,
+                    onBlocked: () => blocked = true,
+                  );
+                } on FormatException {
+                  continue;
                 }
-                await _core._relayInput(
-                  id,
-                  unb64(payload),
-                  xfile: xfile,
-                  () => available(id),
-                  lane: peer.id,
-                );
-              } on FormatException {
-                continue;
               }
+            } finally {
+              // Consume authenticated cancellations from the same page before
+              // presenting an offer. Never advance past a skipped data packet.
+              for (final present in offers) {
+                _core.enqueue(present);
+              }
+              if (offers.isNotEmpty) await _core.queue;
             }
+            if (blocked) throw StateError('inbox busy');
             // A confirmation can fail before reaching SMP. Commit the pending
             // flag with the cursor, and retry even on a completely idle inbox.
             final pending = row['replyPending'] == true;
@@ -2387,6 +2460,10 @@ class MobileFallback {
             final wait = 500 << failures;
             _laneRetry[slot] = (
               failures: failures,
+              // A cancellation may arrive while the skipped data page is
+              // backing off. Revisit new traffic at most once per second.
+              blockedAt: blocked ? peer.latest : null,
+              review: _retryClock.elapsedMilliseconds + 1000,
               next:
                   _retryClock.elapsedMilliseconds +
                   wait +

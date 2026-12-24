@@ -1,6 +1,11 @@
 package io.github.nahida4479.ripplo.bridge
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.PowerManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.LinkProperties
@@ -12,6 +17,7 @@ import android.os.Looper
 internal class RouteChanges {
     private data class Snapshot(val handle: Long?, val transport: String, val usable: Boolean, val link: Int)
     private var last: Snapshot? = null
+    val usable: Boolean get() = last?.usable == true
     var generation = 0L
         private set
 
@@ -24,12 +30,57 @@ internal class RouteChanges {
     }
 }
 
+/** Only a real exit (including a maintenance window) warrants a check. */
+internal class IdleTransitions {
+    private var idle = false
+    fun update(current: Boolean): Boolean {
+        val exited = idle && !current
+        idle = current
+        return exited
+    }
+}
+
 /** Observe Android's default without binding the process or requesting a second network. */
-internal class DefaultRouteWatch(context: Context, private val publish: (Long, String, Boolean) -> Unit) {
+internal class DefaultRouteWatch(
+    private val context: Context,
+    private val idleExit: () -> Unit,
+    private val publish: (Long, String, Boolean) -> Unit) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val changes = RouteChanges()
     private var registered = false
+    private val power = context.getSystemService(PowerManager::class.java)
+    private var listening = false
+    private val idle = IdleTransitions()
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!listening || intent.action != PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED) return
+            val current = power?.isDeviceIdleMode ?: return
+            if (!idle.update(current)) return
+            // A route change already triggers its own recovery. A maintenance
+            // window on an unchanged, validated route otherwise goes unnoticed.
+            val before = changes.generation
+            read(false)
+            if (before == changes.generation && changes.usable) idleExit()
+        }
+    }
+
+    private fun observeIdle() {
+        if (listening || power == null) return
+        val filter = IntentFilter(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+        try {
+            idle.update(power.isDeviceIdleMode)
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                context.registerReceiver(receiver, filter)
+            }
+            listening = true
+        } catch (_: SecurityException) {
+            // Keep the network callback and existing maintenance schedule.
+        }
+    }
+
     private val blockedNetworks = mutableSetOf<Network>()
     private val refresh = Runnable { if (registered) read(false) }
     private val callback = object : ConnectivityManager.NetworkCallback() {
@@ -66,6 +117,7 @@ internal class DefaultRouteWatch(context: Context, private val publish: (Long, S
                 registered = true
             }
             read(true)
+            observeIdle()
         } catch (_: RuntimeException) {
             // The existing retry timer still works if callbacks are unavailable.
         }
@@ -102,6 +154,14 @@ internal class DefaultRouteWatch(context: Context, private val publish: (Long, S
     fun stop() {
         if (!registered) return
         registered = false
+        if (listening) {
+            listening = false
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: IllegalArgumentException) {
+                // Already unregistered during engine shutdown.
+            }
+        }
         blockedNetworks.clear()
         main.removeCallbacks(refresh)
         try {

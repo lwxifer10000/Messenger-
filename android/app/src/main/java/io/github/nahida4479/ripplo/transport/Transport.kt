@@ -10,9 +10,10 @@ import io.github.nahida4479.ripplo.platform.Diag
 internal class StartBackoff {
     private var failures = 0
     private var skip = 0
-    fun failed() {
-        failures = minOf(failures + 1, 6)
-        skip = minOf(24, 1 shl (failures - 1)) - 1
+    fun failed(unavailable: Boolean = false) {
+        failures = minOf(failures + 1, 7)
+        // Permission and radio changes also wake the transport immediately.
+        skip = minOf(if (unavailable) 60 else 24, 1 shl (failures - 1)) - 1
     }
     fun reset() { failures = 0; skip = 0 }
     fun due(): Boolean {
@@ -84,7 +85,7 @@ internal abstract class Transport(val ctx: Context, val engine: MeshEngine) {
         try {
             unavailable = !readyToStart()
             if (unavailable) {
-                retry.failed()
+                retry.failed(unavailable = true)
                 return
             }
             attempted = true

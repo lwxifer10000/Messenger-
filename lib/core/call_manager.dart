@@ -431,10 +431,13 @@ class Calls {
               ? network?.call() ?? link!.medium
               : link?.medium ?? '';
         },
-        waitForHandover: () =>
-            c.live &&
-            !hasNeighbor(c.peer, c.node) &&
-            wifiRole(c.peer, c.idB64) != null,
+        waitForHandover: () {
+          if (!c.live) return false;
+          final online = state.call?['simplexCall'] == true;
+          if (online && c.reconnecting) return true;
+          return !hasNeighbor(c.peer, c.node) &&
+              (online || wifiRole(c.peer, c.idB64) != null);
+        },
         speed: () => path?.call(c.peer, c.node)?.kbps ?? 0,
         internet: () => _internetPath(c),
         rttMs: () => path?.call(c.peer, c.node)?.rttMs ?? 0,
@@ -447,6 +450,7 @@ class Calls {
     switch (name) {
       case 'connected':
         c.lastRx = _elapsed;
+        c.goneAt = 0;
         c.reconnecting = false;
         c.discardPending();
         c.video?.directConnected();
@@ -710,18 +714,26 @@ class Calls {
     }
     final present = hasNeighbor(c.peer, c.node);
     if (!present && c.goneAt == 0) c.goneAt = now;
+    // A replacement data channel can open before the first authenticated
+    // audio frame or native media connection. During that settling period
+    // recoverRtc deliberately pauses retries. Keep the original deadline
+    // measured from lastRx, even across multiple replacement channels.
+    final awaitingMedia = repairing || state.call?['repairRtc'] == true;
     if (silence >=
-            (repairing
+            (awaitingMedia
                 ? _t['recovery']!
                 : c.heard
                 ? _t['silence']!
                 : _t['first']!) ||
-        !repairing && c.goneAt != 0 && now - c.goneAt >= _t['gone']!) {
+        !awaitingMedia && c.goneAt != 0 && now - c.goneAt >= _t['gone']!) {
       _finish(c, 'lost', 'end');
       return;
     }
     if (!present || c.heard && now - c.lastRx >= 2000) {
       c.reconnecting = true;
+      // The stationary peer can detect silence one tick before ICE repair.
+      // Pause its existing stream before adaptation drops quality to zero.
+      if (state.call?['simplexCall'] == true) c.video?.suspendForHandover();
     }
     if (c.lost >= 2 && c.lost * 10 >= c.received + c.lost) {
       c.slowTicks = 3;
