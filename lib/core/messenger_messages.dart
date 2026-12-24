@@ -5,6 +5,14 @@ final _msgShaRe = RegExp(r'^[0-9a-f]{64}$');
 final _msgGroupRe = RegExp(r'^[A-Za-z0-9_-]{6,32}$');
 final _msgWaveRe = RegExp(r'^[A-Za-z0-9+/]*={0,2}$');
 
+bool _validReactionFields(Object? reaction, String text, Map? ref) =>
+    reaction == null ||
+    (reaction is int &&
+        reaction >= 1 &&
+        reaction <= 0x7fffffff &&
+        ref != null &&
+        validReaction(text));
+
 bool _msgWireId(Object? v) => v is String && wireIdRe.hasMatch(v);
 
 num _msgNum(num v) =>
@@ -945,12 +953,7 @@ mixin _Msgs on _Base {
           m['re'],
           reaction: reaction != null,
         );
-        if (reaction != null &&
-            (reaction is! int ||
-                reaction < 1 ||
-                reaction > 0x7fffffff ||
-                re == null ||
-                !validReaction(text))) {
+        if (!_validReactionFields(reaction, text, re)) {
           return;
         }
         await receive(

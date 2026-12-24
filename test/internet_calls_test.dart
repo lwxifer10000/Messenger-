@@ -403,6 +403,7 @@ void main() {
 
     for (final (count, unavailable, history) in [
       (224, true, true),
+      (290, true, true),
       (128, true, true),
       (128, false, false),
       (129, false, false),
@@ -420,10 +421,20 @@ void main() {
           for (int i = 0; i < count; i++) {
             await a.core.sendText(
               b.id,
-              'held-$i${history && (count == 128 || count == 224) ? '漢' * 960 : ''}',
+              count == 290
+                  ? 'held-$i${String.fromCharCodes(List.generate(960, (j) => 0x4e00 + ((i * 379 + j * 3671 + j * j) % 20000)))}'
+                  : 'held-$i${history && (count == 128 || count == 224) ? '漢' * 960 : ''}',
             );
           }
-          await waitFor(() => disk.failures.toSet().length == count, 45000);
+          if (count == 290) {
+            await waitFor(
+              () =>
+                  b.core.mobile.deliveryReport().contains('volatileInbox=290'),
+              45000,
+            );
+          } else {
+            await waitFor(() => disk.failures.toSet().length == count, 45000);
+          }
           await b.core.queue;
           final n = y.frames.length;
           await a.core.startCall(b.id);

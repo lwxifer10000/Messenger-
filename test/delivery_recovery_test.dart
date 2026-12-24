@@ -1547,7 +1547,13 @@ void main() {
       expect(b.core.chatOf(a.id)?.lastText, 'new arrival');
     },
   );
-  for (final bad in ['wrongType', 'wrongIdentity', 'readOnly', 'badJson']) {
+  for (final bad in [
+    'wrongType',
+    'wrongIdentity',
+    'readOnly',
+    'badJson',
+    'badReaction',
+  ]) {
     test('recovery with primary $bad', () async {
       await setup();
       a.core.timing['smpReceiptCheck'] = 120000;
@@ -1564,6 +1570,16 @@ void main() {
         'ik': bad == 'wrongIdentity' ? 'unrelated' : row['ik'],
         'data': bad == 'wrongType' ? 4 : '!',
       });
+      if (bad == 'badReaction') {
+        final body =
+            jsonDecode(utf8.decode(base64.decode(row['data'] as String)))
+                as Map;
+        body['reaction'] = -1;
+        await b.core.db.put('kv', '$p/inbox/${m.id}', {
+          ...row,
+          'data': base64.encode(utf8.encode(jsonEncode(body))),
+        });
+      }
       if (bad == 'badJson') {
         await b.core.db.putBin(
           'kv',

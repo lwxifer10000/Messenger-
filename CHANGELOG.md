@@ -1,5 +1,10 @@
 # Istoric Messenger
 
+## 0.66.148 · Android ARM64 · 6748 · Test
+
+- Când stocarea refuză scrierile, Messenger păstrează mai compact mesajele în memorie pentru ca semnalizarea apelurilor să poată continua în timpul unui val de mesaje. La saturarea cozii, apelurile pot întârzia în continuare.
+- La recuperarea mesajelor, o reacție cu format invalid în jurnalul principal nu mai blochează citirea unei copii valide. Livrarea se confirmă după salvare.
+
 ## 0.66.147 · Android ARM64 · 6747 · Test
 
 - Când Messenger reia o ștergere întreruptă, conversația rămâne în listă dacă a primit între timp mesaje noi.

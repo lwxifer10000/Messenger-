@@ -1,5 +1,7 @@
 part of 'messenger_core.dart';
 
+typedef _HeldEnvelope = ({String ik, int arrival, Uint8List data, bool packed});
+
 /// Native Briar chat and sealed Messenger fallback use distinct BSP groups.
 class MobileFallback {
   MobileFallback._(this._core, this._open);
@@ -1305,58 +1307,56 @@ class MobileFallback {
       await _core.db.has('kv', _overflowKey(id, mid)) ||
       await _core.db.has('kv', _recoveryKey(id, mid));
   // Same process only. Neither an acknowledgement nor durable storage.
-  final _volatileInbox = <(String, String), Map<String, Object?>>{};
+  // Keep the original identity and arrival time even across contact changes.
+  // Records avoid retaining a separate map and base64 string for every retry.
+  final _volatileInbox = <(String, String), _HeldEnvelope>{};
   void _rememberWrite(String id, String mid, Map<String, Object?> row) {
-    final key = (id, mid);
-    if (!_inboxBlocked) {
-      // Retain compact bytes rather than a second base64 representation.
-      _volatileInbox.putIfAbsent(key, () {
-        final bytes = unb64(row['data'] as String);
-        // Local, per-record only. No compression on the wire or in the vault.
-        if (bytes.length >= 1024) {
-          try {
-            final packed = ZLibEncoder(level: 1).convert(bytes);
-            if (packed.length + 64 < bytes.length) {
-              return {
-                ...row,
-                'data': Uint8List.fromList(packed),
-                'packed': true,
-              };
-            }
-          } on Exception catch (error) {
-            diagLog('inbox compression unavailable ${error.runtimeType}');
+    if (_inboxBlocked) return;
+    _volatileInbox.putIfAbsent((id, mid), () {
+      final bytes = unb64(row['data'] as String);
+      final identity = row['ik'] as String;
+      final arrival = row['localArrivalMs'] as int;
+      if (bytes.length >= 1024) {
+        try {
+          final packed = ZLibEncoder(level: 1).convert(bytes);
+          if (packed.length + 64 < bytes.length) {
+            return (
+              ik: identity,
+              arrival: arrival,
+              data: Uint8List.fromList(packed),
+              packed: true,
+            );
           }
+        } on Exception catch (error) {
+          diagLog('inbox compression unavailable ${error.runtimeType}');
         }
-        return {...row, 'data': bytes};
-      });
-    }
+      }
+      return (ik: identity, arrival: arrival, data: bytes, packed: false);
+    });
   }
 
-  Map<String, Object?> _journalRow(Map<String, Object?> memory) {
-    final bytes = memory['data'] as Uint8List;
-    final plain = memory['packed'] == true
-        ? Uint8List.fromList(zlib.decode(bytes))
-        : bytes;
-    return {...memory, 'data': b64(plain)}..remove('packed');
-  }
+  Map<String, Object?> _journalRow(_HeldEnvelope memory) => {
+    'ik': memory.ik,
+    'localArrivalMs': memory.arrival,
+    'data': b64(
+      memory.packed
+          ? Uint8List.fromList(zlib.decode(memory.data))
+          : memory.data,
+    ),
+  };
 
-  // Reserve room for a full burst. Stop consuming SMP pages before
-  // decrypting another packet when there is no recovery slot.
   static const _burst = 128;
   bool get _inboxFull => _volatileInbox.length >= _burst;
-  // Budget the backlog by retained size, including a conservative allowance
-  // for job metadata. Small messages leave space for incoming signalling.
-  // Stop before opening another packet when the bounded reserve is spent.
+  // Bound both the number of pending jobs and their retained bytes. Control
+  // packets share the encrypted stream, so stop BEFORE opening a packet if
+  // there is no space for another data record. No change to wire ordering.
   bool get _inboxBlocked {
-    // Allow one bounded page of lookahead after a large burst. A control
-    // envelope costs no slot. Never open a packet without room for data.
-    if (_volatileInbox.length < _burst + 16) return false;
-    var budget = _burst * 8192;
-    for (final row in _volatileInbox.values) {
-      budget -= 2048 + (row['data'] as Uint8List).length;
-      // Allow bounded progress to in-band control packets even when a
-      // burst of incompressible data just filled the ordinary budget.
-      if (budget <= -128 * 1024) return true;
+    if (_volatileInbox.length >= 4 * _burst) return true;
+    var budget = _burst * 8192 + 128 * 1024;
+    for (final held in _volatileInbox.values) {
+      // Allow for IDs, the compact record, map entries and retry metadata.
+      budget -= 1024 + held.data.length;
+      if (budget <= 0) return true;
     }
     return false;
   }
@@ -1399,6 +1399,13 @@ class MobileFallback {
         body['t'] != 'msg' ||
         body['text'] is! String ||
         (body['text'] as String).length > maxText) {
+      return false;
+    }
+    if (!_validReactionFields(
+      body['reaction'],
+      body['text'] as String,
+      _core.parseRe(body['re']),
+    )) {
       return false;
     }
     final chat = _core.routeChat(id, body);
@@ -1468,7 +1475,7 @@ class MobileFallback {
               }
               try {
                 final memory = _volatileInbox[k];
-                if (memory != null && peer.ik != memory['ik']) {
+                if (memory != null && peer.ik != memory.ik) {
                   _volatileInbox.remove(k);
                 }
                 // Validate every candidate independently. A malformed primary
