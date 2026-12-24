@@ -1,4 +1,5 @@
 package io.github.nahida4479.ripplo.transport.ble
+import android.annotation.SuppressLint
 
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
@@ -109,11 +110,16 @@ internal class BleTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
 
     override fun name(): String = "ble"
 
-    override fun startImpl() {
+    override fun readyToStart(): Boolean {
         if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) throw UnsupportedOperationException("no ble")
         if (!has(Manifest.permission.BLUETOOTH_SCAN) || !has(Manifest.permission.BLUETOOTH_ADVERTISE) ||
             !has(Manifest.permission.BLUETOOTH_CONNECT)
-        ) throw SecurityException("ble permissions")
+        ) return false
+        return (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager?)?.adapter?.isEnabled == true
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun startImpl() {
         val m = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager?
         mgr = m
         val a = m?.adapter

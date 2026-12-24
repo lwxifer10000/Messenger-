@@ -28,11 +28,11 @@ class HoldMesh extends FakeMesh {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final scenario in ['late', 'failure', 'loss']) {
-    final fault = scenario == 'failure';
+  for (final scenario in ['late', 'failure', 'loss', 'empty', 'invalid']) {
+    final fault = !['late', 'loss'].contains(scenario);
     test(
       fault
-          ? 'camera failure clears all last frames'
+          ? 'camera failure clears all last frames ($scenario)'
           : scenario == 'loss'
           ? 'group camera off recovers after a dropped stop signal'
           : 'late group frame cannot undo camera off',
@@ -98,6 +98,8 @@ void main() {
               starts++;
               return true;
             case 'groupImage':
+              if (failCamera && scenario == 'empty') return null;
+              if (failCamera && scenario == 'invalid') return Uint8List(20);
               if (failCamera) throw PlatformException(code: 'camera');
               return jpeg;
             case 'groupCameraOff':
@@ -125,7 +127,7 @@ void main() {
         final link = a.mesh as HoldMesh;
         if (fault) {
           failCamera = true;
-          await waitFor(() => x.problem == 'gcCameraError');
+          await waitFor(() => x.problem == 'gcCameraError', 6500);
           await pause(450);
 
           expect(y.image(a.id), isNull);

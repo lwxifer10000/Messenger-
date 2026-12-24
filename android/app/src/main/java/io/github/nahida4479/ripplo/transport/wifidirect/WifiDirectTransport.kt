@@ -56,10 +56,15 @@ internal class WifiDirectTransport(ctx: Context, engine: MeshEngine) : Transport
     override fun name(): String = "wifi-direct"
 
     @SuppressLint("MissingPermission")
-    override fun startImpl() {
-        if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)) throw IllegalStateException("no p2p")
+    override fun readyToStart(): Boolean {
+        if (!ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)) throw UnsupportedOperationException("no p2p")
         val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
-        if (!has(perm)) throw SecurityException("wifi permission")
+        if (!has(perm)) return false
+        return true
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun startImpl() {
         val m = ctx.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager?
         manager = m
         if (m == null) throw IllegalStateException("no p2p")

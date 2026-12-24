@@ -97,6 +97,39 @@ void main() {
     addTearDown(sender.core.close);
   });
 
+  for (final offset in [-5000, 0, 10]) {
+    test('audit138 unread after metadata fault offset=$offset', () async {
+      await core.addContactFromLink(sender.link);
+      final chat = core.chatOf(sender.id)!;
+      await core.handleOpened({
+        ...fixture.record(sender, {
+          't': 'msg',
+          'id': 'm2',
+          'text': 'Nou',
+        }, false),
+        'inboxReceipt': 't2',
+      });
+      await core.persistChat(chat);
+      final t = chat.lastTs;
+      if (offset > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      envelope['localArrivalMs'] = t + offset;
+      store.rejectChat = true;
+      await core.handleOpened(envelope);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(mesh.confirmed, contains('local-token'));
+      expect(chat.unread, 2);
+      expect(store.rejected, greaterThan(0));
+      await core.close();
+      store.rejectChat = false;
+      await core.init();
+      final after = core.chatOf(sender.id)!;
+      expect(await core.db.hasMsg('${sender.id}.m1'), true);
+      expect(after.unread, 2);
+      expect(after.lastText, offset < 0 ? 'Nou' : 'Salut');
+    });
+  }
   test('restart before native replay', () async {
     await core.addContactFromLink(sender.link);
     await core.persistChat(core.chatOf(sender.id)!);

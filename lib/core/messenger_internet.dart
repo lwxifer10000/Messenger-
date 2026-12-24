@@ -270,8 +270,14 @@ extension _Internet on _Base {
           mobile._storageErrors++;
           diagLog('simplex inbox write failed ${error.runtimeType}');
           if (!stillAuthorized()) return;
-          await db.put('kv', key, row);
+          try {
+            await db.put('kv', key, row);
+          } catch (_) {
+            if (stillAuthorized()) mobile._rememberWrite(id, mid, row);
+            rethrow;
+          }
         }
+        mobile._volatileInbox.remove((id, mid));
         if (!stillAuthorized()) return;
         accepted = await _commitInbox(
           id,

@@ -540,6 +540,7 @@ class MobileFallback {
     _lastSync = _lastProbeScan = 0;
     _core.state.touch();
     if (!use) {
+      _volatileInbox.removeWhere((k, _) => k.$1 == id);
       clearPrivateRoutes(id);
       await _forgetReserve(id);
       for (final entry in _invites.entries.toList()) {
@@ -1218,6 +1219,13 @@ class MobileFallback {
 
   final _pendingInbox = <(String, String), ({int attempt, int next})>{};
   String _inboxKey(String id, String mid) => '${_key(id)}/inbox/$mid';
+  // Same process only. Neither an acknowledgement nor durable storage.
+  final _volatileInbox = <(String, String), Map<String, Object?>>{};
+  void _rememberWrite(String id, String mid, Map<String, Object?> row) {
+    final key = (id, mid);
+    if (_volatileInbox.length < 32) _volatileInbox.putIfAbsent(key, () => row);
+  }
+
   Timer? _inboxTimer;
   int _inboxDeadline = 0;
   bool _resumingInbox = false;
@@ -1274,6 +1282,15 @@ class MobileFallback {
               }
               final key = _inboxKey(id, mid);
               try {
+                final memory = _volatileInbox[k];
+                if (memory != null) {
+                  if (peer.ik != memory['ik']) {
+                    _volatileInbox.remove(k);
+                  } else {
+                    await _core.db.put('kv', key, memory);
+                    _volatileInbox.remove(k);
+                  }
+                }
                 final row = await _core.db.get('kv', key);
                 if (_closed ||
                     !_known(id) ||
@@ -1313,7 +1330,8 @@ class MobileFallback {
                 _pendingInbox.remove(k);
               } catch (error) {
                 _storageErrors++;
-                _stageRetry(id, mid);
+                if (job.attempt >= 6) _volatileInbox.remove(k);
+                if (!_closed && _known(id)) _stageRetry(id, mid);
                 diagLog('simplex inbox retry failed ${error.runtimeType}');
               }
             }
@@ -1524,6 +1542,7 @@ class MobileFallback {
   }
 
   Future<void> _disable() async {
+    _volatileInbox.clear();
     clearPrivateRoutes();
     _core.rtc._cancel();
     _enabled = false;
@@ -1639,6 +1658,7 @@ class MobileFallback {
 
   Future<void> _close() async {
     _closed = true;
+    _volatileInbox.clear();
     _routeWake?.cancel();
     _routeWake = null;
     clearPrivateRoutes();
@@ -1662,6 +1682,7 @@ class MobileFallback {
     }
     _resetHealth();
     _ready.remove(id);
+    _volatileInbox.removeWhere((k, _) => k.$1 == id);
     _pendingInbox.removeWhere((k, _) => k.$1 == id);
     _stranded.removeWhere((k, _) => k.$1 == id);
     _askedReceipt.removeWhere((k, _) => k.$1 == id);

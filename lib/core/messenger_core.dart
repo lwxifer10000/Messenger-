@@ -963,15 +963,22 @@ abstract class _Base {
             entry['id'] is String &&
             entry['unread'] is int &&
             entry['ts'] is int &&
-            chat.lastTs < (entry['ts'] as int)) {
+            (chat.lastTs < (entry['ts'] as int) ||
+                (chat.lastTs == entry['ts'] &&
+                    entry['readEpoch'] != null &&
+                    entry['readEpoch'] == (chat['readEpoch'] ?? 0) &&
+                    chat.unread < (entry['unread'] as int)))) {
           final row = await db.get('messages', entry['id'] as String);
           if (row is Map<String, Object?> &&
               row['chatId'] == chat.id &&
-              row['ts'] == entry['ts'] &&
+              (row['ts'] == entry['ts'] ||
+                  (entry['readEpoch'] != null &&
+                      row['ts'] is int &&
+                      (row['ts'] as int) < (entry['ts'] as int))) &&
               row['status'] == 'received' &&
               row['unsent'] != true &&
               row['reaction'] == null) {
-            _restoreMessagePreview(chat, [row]);
+            if (row['ts'] == entry['ts']) _restoreMessagePreview(chat, [row]);
             chat.unread = entry['unread'] as int;
             await persistChat(chat);
           }
@@ -1010,6 +1017,7 @@ abstract class _Base {
           await storage.put('kv', key, {
             'id': messageId,
             'unread': chat.unread,
+            'readEpoch': chat['readEpoch'] ?? 0,
             'ts': ts,
           });
         } catch (error) {

@@ -789,17 +789,24 @@ class GroupCalls extends ChangeNotifier {
         await _camera.stop();
         return;
       }
+      var lastValid = r.clock.elapsedMilliseconds;
       r.cameraTimer = Timer.periodic(const Duration(milliseconds: 160), (
         timer,
       ) async {
         if (r.shooting || !_valid(r)) return;
         r.shooting = true;
         try {
-          final image = await _camera.next();
-          if (timer.isActive &&
-              image != null &&
-              isVideoImage(image) &&
-              _valid(r)) {
+          final image = await _camera.next().timeout(
+            const Duration(seconds: 4),
+          );
+          if (!timer.isActive || !_valid(r)) return;
+          if (image == null || !isVideoImage(image)) {
+            // A single empty read between captures is normal.
+            if (r.clock.elapsedMilliseconds - lastValid >= 4000) {
+              throw StateError('group camera stalled');
+            }
+          } else {
+            lastValid = r.clock.elapsedMilliseconds;
             r.frames[r.self] = image;
             _broadcast(r, 1, image);
             notifyListeners();

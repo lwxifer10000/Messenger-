@@ -473,52 +473,83 @@ class _BriarCheckState extends State<_BriarCheck> {
 
   bool reviewHistory = false;
   Timer? refresh;
+  late final AppLifecycleListener _lifecycle;
+  bool _visible = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible = TickerMode.valuesOf(context).enabled;
+    _scheduleRefresh();
+  }
+
+  void _scheduleRefresh() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!_visible ||
+        live == null ||
+        (state != null && state != AppLifecycleState.resumed)) {
+      refresh?.cancel();
+      refresh = null;
+      return;
+    }
+    if (refresh != null) return;
+    refresh = Timer.periodic(
+      const Duration(milliseconds: 800),
+      (_) => _refresh(),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && refresh != null) _refresh();
+    });
+  }
+
   Object? snapshot;
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: (_) => _scheduleRefresh());
     unawaited(history());
-    refresh = Timer.periodic(const Duration(milliseconds: 800), (_) {
-      final session = live;
-      if (session == null) return;
-      if (session.closed) {
-        setState(() {
-          live = null;
-          attachment = null;
-          ttl = 0;
-          rows = [];
-          fingerprint = '';
-        });
-        if (!busy) unawaited(history());
-        return;
-      }
-      final state = (
-        session,
-        session.revision,
-        session.minor,
-        session.chunks,
-        session.canRelay,
-        session.entries.where(session.expired).length,
-        session.offersLeft,
-        session.unsupported,
-        session.ready,
-        session.automatic,
-        session.connected,
-        session.issue,
-      );
-      if (snapshot == state) return;
-      snapshot = state;
+  }
+
+  void _refresh() {
+    final session = live;
+    if (session == null) return;
+    if (session.closed) {
       setState(() {
-        if (!session.ready) reviewHistory = false;
-        fingerprint = session.author;
-        rows = session.entries.where((r) => !session.expired(r)).toList();
-        if (page * 10 >= rows.length) page = 0;
-        if (session.issue != null) {
-          issue = session.issue;
-        } else if (session.ready) {
-          issue = null;
-        }
+        live = null;
+        _scheduleRefresh();
+        attachment = null;
+        ttl = 0;
+        rows = [];
+        fingerprint = '';
       });
+      if (!busy) unawaited(history());
+      return;
+    }
+    final state = (
+      session,
+      session.revision,
+      session.minor,
+      session.chunks,
+      session.canRelay,
+      session.entries.where(session.expired).length,
+      session.offersLeft,
+      session.unsupported,
+      session.ready,
+      session.automatic,
+      session.connected,
+      session.issue,
+    );
+    if (snapshot == state) return;
+    snapshot = state;
+    setState(() {
+      if (!session.ready) reviewHistory = false;
+      fingerprint = session.author;
+      rows = session.entries.where((r) => !session.expired(r)).toList();
+      if (page * 10 >= rows.length) page = 0;
+      if (session.issue != null) {
+        issue = session.issue;
+      } else if (session.ready) {
+        issue = null;
+      }
     });
   }
 
@@ -528,6 +559,7 @@ class _BriarCheckState extends State<_BriarCheck> {
       if (mounted && window != null && !window.closed) {
         setState(() {
           live = window;
+          _scheduleRefresh();
           fingerprint = window.author;
           rows = List.of(window.entries);
           page = 0;
@@ -567,6 +599,7 @@ class _BriarCheckState extends State<_BriarCheck> {
     if (!mounted) return;
     setState(() {
       live = session;
+      _scheduleRefresh();
       own = null;
       peer.clear();
     });
@@ -604,6 +637,7 @@ class _BriarCheckState extends State<_BriarCheck> {
   @override
   void dispose() {
     refresh?.cancel();
+    _lifecycle.dispose();
     draft.dispose();
     peer.dispose();
     super.dispose();

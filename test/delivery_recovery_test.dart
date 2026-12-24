@@ -897,6 +897,27 @@ void main() {
     expect(alerts.where((e) => e.body == m.text), hasLength(1));
   });
 
+  test(
+    'audit138 receiver recovers after two write errors while sender unavailable',
+    () async {
+      await setup();
+      a.core.timing['smpReceiptCheck'] = 60000;
+      b.mesh.emit('relayVisibility', {'background': true});
+      disk.journalFailuresLeft = 2;
+      final m = await a.core.sendText(b.id, 'delayed');
+      await waitFor(() => disk.failures.length == 2, 4000);
+      await b.core.queue;
+      await a.core.mobile.disable();
+      await pause(3500);
+      final saved = await b.core.db.hasMsg('${a.id}.${m.id}');
+      expect(saved, true);
+      expect(alerts.where((e) => e.body == m.text), hasLength(1));
+      expect(
+        b.state.msgs(a.id)!.where((row) => row.text == m.text),
+        hasLength(1),
+      );
+    },
+  );
   test('persistent journal failure never confirms an unsaved text', () async {
     await setup();
     a.core.timing['smpReceiptCheck'] = 60000;

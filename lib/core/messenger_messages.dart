@@ -1138,7 +1138,7 @@ mixin _Msgs on _Base {
           current.lastTs > original &&
           (current.lastText.isNotEmpty || current.lastKind != null)) {
         current.unread++;
-        fire(_savePreview(current));
+        fire(_savePreview(current, 0, msg.id));
       } else {
         touchChat(
           chatId,
@@ -1589,7 +1589,10 @@ mixin _Msgs on _Base {
     final clear = clearUnread && chat.unread != 0;
     if (!clear && visibleIds == null) return;
     final changed = _chatVisible(chat, visibleIds);
-    if (clear) chat.unread = 0;
+    if (clear) {
+      chat.unread = 0;
+      chat['readEpoch'] = (chat['readEpoch'] as int? ?? 0) + 1;
+    }
     if (clear || changed) fire(persistChat(chat));
   }
 
