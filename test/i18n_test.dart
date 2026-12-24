@@ -13,6 +13,15 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'livePeople',
+      'liveShare',
+      'liveConsent',
+      'liveActive',
+      'liveStop',
+      'liveUnavailable',
+      'liveEmpty',
+      'liveLocal',
+      'liveFix',
       'emojiRude',
       'emojiRomania',
       'setCommunication',

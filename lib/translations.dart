@@ -289,7 +289,7 @@ const Map<String, String> _en = {
   'btPermission': 'Allow Nearby devices and turn on Bluetooth.',
   'btClose': 'Under 1 m',
   'btFar': 'Over 30 m',
-  'livePeople': 'Live',
+  'livePeople': 'Live locations',
   'liveShare': 'Share live · 15 min',
   'liveConsent':
       'Send your precise GPS position to {name} about every 5 seconds for up to 15 minutes? Sharing ends when you leave Radar and Compass or put the app in the background. The recipient may keep a copy.',
@@ -1759,7 +1759,7 @@ const Map<String, String> _ro = {
       'Permite accesul la dispozitivele din apropiere și activează Bluetooth.',
   'btClose': 'Sub 1 m',
   'btFar': 'Peste 30 m',
-  'livePeople': 'Live',
+  'livePeople': 'În direct',
   'liveShare': 'Partajează live · 15 min',
   'liveConsent':
       'Trimiți poziția GPS precisă către {name} aproximativ la fiecare 5 secunde, timp de cel mult 15 minute? Partajarea se oprește când ieși din Radar și Busolă sau treci în fundal. Destinatarul poate păstra o copie.',
