@@ -154,6 +154,8 @@ const Map<String, String> _en = {
   'videoCall': 'Video call',
   'incomingVideoCall': 'Incoming video call',
   'newCall': 'New call',
+  'backupStatusTimeout':
+      'Backup status could not be refreshed. Reopen this screen to check it.',
   'backupPreparing': 'Preparing encrypted backup…',
   'backupIdentity': 'Confirm your identity to view the recovery code.',
   'contactsTab': 'Contacts',
@@ -1572,6 +1574,8 @@ const Map<String, String> _ro = {
   'videoCall': 'Apel video',
   'incomingVideoCall': 'Apel video primit',
   'newCall': 'Apel nou',
+  'backupStatusTimeout':
+      'Starea copiei nu a putut fi actualizată. Redeschide acest ecran pentru verificare.',
   'backupPreparing': 'Se pregătește copia criptată…',
   'backupIdentity':
       'Confirmă-ți identitatea pentru a vedea codul de recuperare.',

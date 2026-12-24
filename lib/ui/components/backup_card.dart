@@ -132,9 +132,9 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
   }
 
   Future<void> _refresh() async {
+    final request = ++_statusRequest;
     try {
-      final request = ++_statusRequest;
-      final s = await _mesh.backupStatus();
+      final s = await _mesh.backupStatus().timeout(const Duration(seconds: 10));
       if (mounted && request == _statusRequest) {
         setState(() {
           _status = s;
@@ -144,12 +144,12 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
         });
       }
     } catch (e) {
-      if (mounted) {
-        setState(
-          () =>
-              _failure = backupErrorKey(e is bridge.MeshError ? e.code : null),
-        );
-      }
+      if (!mounted || request != _statusRequest) return;
+      setState(() {
+        _failure = e is TimeoutException
+            ? 'backupStatusTimeout'
+            : backupErrorKey(e is bridge.MeshError ? e.code : null);
+      });
     }
   }
 

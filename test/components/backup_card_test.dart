@@ -31,8 +31,13 @@ class NativeMesh implements bridge.Mesh, bridge.RecoveryPrivacy {
   @override
   bool get isNative => true;
 
+  Completer<Map<String, Object?>>? nextStatus;
   @override
-  Future<Map<String, Object?>> backupStatus() async => status;
+  Future<Map<String, Object?>> backupStatus() async {
+    final pending = nextStatus;
+    nextStatus = null;
+    return pending == null ? status : await pending.future;
+  }
 
   @override
   Future<String> backupShowCode() async {
@@ -90,6 +95,40 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets('stale status failure cannot overwrite successful setup', (
+    tester,
+  ) async {
+    final stale = Completer<Map<String, Object?>>();
+    final mesh = NativeMesh()..nextStatus = stale;
+    await pumpCard(tester, mesh);
+    await tester.tap(find.text(t('backupEnable')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('11111 22222'), findsOneWidget);
+    stale.completeError(const bridge.MeshError('storage', 'storage'));
+    await tester.pumpAndSettle();
+    expect(find.text(t('bk_storage')), findsNothing);
+  });
+
+  testWidgets('a stalled post-export status does not lock the controls', (
+    tester,
+  ) async {
+    final mesh = NativeMesh();
+    mesh.status['enabled'] = true;
+    await pumpCard(tester, mesh);
+    mesh.nextStatus = Completer<Map<String, Object?>>();
+    await tester.tap(find.text(t('backupNow')));
+    await tester.pump();
+    expect(mesh.created, 1);
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    expect(find.text(t('backupStatusTimeout')), findsOneWidget);
+    await tester.tap(find.text(t('backupNow')));
+    await tester.pumpAndSettle();
+    expect(mesh.created, 2);
+    expect(find.text(t('backupStatusTimeout')), findsNothing);
+    ui.reset();
+  });
 
   testWidgets(
     'recovery digits are hidden when Messenger goes into the background',
