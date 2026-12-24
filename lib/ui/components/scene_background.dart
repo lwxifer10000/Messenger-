@@ -34,6 +34,23 @@ enum BackdropArt {
   bool get animated => intensity > 0;
 }
 
+/// Recheck clipping when the enclosing page changes size without scrolling.
+class SceneViewport extends StatelessWidget {
+  const SceneViewport({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, box) => _SceneBounds(bounds: box, child: child),
+  );
+}
+
+class _SceneBounds extends InheritedWidget {
+  const _SceneBounds({required this.bounds, required super.child});
+  final BoxConstraints bounds;
+  @override
+  bool updateShouldNotify(_SceneBounds oldWidget) => bounds != oldWidget.bounds;
+}
+
 class SceneBackground extends StatefulWidget {
   const SceneBackground(
     this.art, {
@@ -89,6 +106,9 @@ class _SceneState extends State<SceneBackground>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (widget.vivid) {
+      context.dependOnInheritedWidgetOfExactType<_SceneBounds>();
+    }
     final scroll = Scrollable.maybeOf(context)?.position;
     if (scroll != _scroll) {
       _scroll?.removeListener(_check);

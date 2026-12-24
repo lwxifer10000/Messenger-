@@ -17,6 +17,50 @@ import 'core_msgs_test.dart' hide main;
 
 void main() {
   setUpAll(setUpGoldens);
+  testWidgets('resize without scroll', (tester) async {
+    final h = ValueNotifier<double>(200);
+    addTearDown(h.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: ValueListenableBuilder<double>(
+            valueListenable: h,
+            builder: (context, height, child) => SizedBox(
+              width: 80,
+              height: height,
+              child: SceneViewport(child: child!),
+            ),
+            child: const SingleChildScrollView(
+              child: Column(
+                children: [
+                  SizedBox(height: 110),
+                  SizedBox(
+                    width: 80,
+                    height: 80,
+                    child: SceneBackground(BackdropArt.orbit, vivid: true),
+                  ),
+                  SizedBox(height: 320),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.hasRunningAnimations, isTrue);
+    h.value = 80;
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(tester.hasRunningAnimations, isFalse);
+    h.value = 200;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.hasRunningAnimations, isTrue);
+  });
+
   testWidgets('regression 137 offscreen preview', (tester) async {
     final sc = ScrollController();
     addTearDown(sc.dispose);

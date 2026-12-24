@@ -2785,7 +2785,9 @@ class _SettingsViewState extends State<SettingsView> {
               duration: motion(context, const Duration(milliseconds: 190)),
               curve: Curves.easeOutCubic,
               tween: Tween(begin: 0, end: 1),
-              child: page,
+              child: panel == _Panel.appearance
+                  ? SceneViewport(child: page)
+                  : page,
               builder: (_, v, child) => Transform.translate(
                 offset: Offset((home ? -10 : 14) * (1 - v), 0),
                 child: Opacity(opacity: .65 + .35 * v, child: child),
