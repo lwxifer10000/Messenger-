@@ -963,11 +963,13 @@ abstract class _Base {
             entry['id'] is String &&
             entry['unread'] is int &&
             entry['ts'] is int &&
+            (entry['readEpoch'] == null ||
+                entry['readEpoch'] == (chat['readEpoch'] ?? 0)) &&
             (chat.lastTs < (entry['ts'] as int) ||
-                (chat.lastTs == entry['ts'] &&
-                    entry['readEpoch'] != null &&
-                    entry['readEpoch'] == (chat['readEpoch'] ?? 0) &&
-                    chat.unread < (entry['unread'] as int)))) {
+                (entry['readEpoch'] != null &&
+                    chat.unread < (entry['unread'] as int) &&
+                    (chat.lastTs == entry['ts'] ||
+                        (chat.lastText.isEmpty && chat.lastKind == null))))) {
           final row = await db.get('messages', entry['id'] as String);
           if (row is Map<String, Object?> &&
               row['chatId'] == chat.id &&
@@ -978,7 +980,24 @@ abstract class _Base {
               row['status'] == 'received' &&
               row['unsent'] != true &&
               row['reaction'] == null) {
-            if (row['ts'] == entry['ts']) _restoreMessagePreview(chat, [row]);
+            if (row['ts'] == entry['ts']) {
+              _restoreMessagePreview(chat, [row]);
+            } else if (chat.lastTs != entry['ts'] ||
+                (chat.lastText.isEmpty && chat.lastKind == null)) {
+              // A delayed arrival may have updated only the count after
+              // a newer preview also failed. Recover its exact timestamp.
+              final candidates = (await db.msgs(chat.id))
+                  .where(
+                    (m) =>
+                        m['ts'] == entry['ts'] &&
+                        m['reaction'] == null &&
+                        m['unsent'] != true,
+                  )
+                  .toList();
+              if (candidates.isNotEmpty) {
+                _restoreMessagePreview(chat, candidates);
+              }
+            }
             chat.unread = entry['unread'] as int;
             await persistChat(chat);
           }

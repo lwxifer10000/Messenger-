@@ -237,6 +237,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                 .put("kind", kind).put("validated", validated))
         }
         engine = MeshEngine.get(context)
+        engine.power.hostActivity(foreground, voiceActive)
         engine.setListener(this)
         Diag.sink = Diag.StageSink { medium, node, stage, detail ->
             if (activity == null) return@StageSink
@@ -260,6 +261,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         events = e
         val ca = CallAudio(context, binding.binaryMessenger) { active ->
             voiceActive = active
+            if (live === this) engine.power.hostActivity(foreground || visiblePip, active)
             if (!active) alertHandler.post { releaseIdleRelay() }
             if (live === this && !foreground) {
                 if (active) attachInbox() else engine.setJsAttached(false)
@@ -297,6 +299,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         videoCamera = null
         if (live !== this) return
         clearRelayOffer()
+        engine.power.hostActivity(false, false)
         live = null
         Shared.onSessionChanged = null
         Diag.sink = null
@@ -629,6 +632,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     fun stopPipVideo() {
         videoCamera?.pauseGroup()
         visiblePip = false
+        if (::engine.isInitialized && live === this) engine.power.hostActivity(foreground, voiceActive)
         directHost?.pauseCamera()
     }
 
@@ -637,6 +641,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         proximity?.stop()
         visiblePip = inPip
         foreground = false
+        if (::engine.isInitialized && live === this) engine.power.hostActivity(inPip, voiceActive)
         releaseIdleRelay()
         if (live === this) {
             pausedAt = SystemClock.elapsedRealtime()
@@ -668,6 +673,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         }
         pausedAt = null
         if (live === this) {
+            engine.power.hostActivity(true, voiceActive)
             engine.restoreVisibility()
             releaseIdleRelay()
         }

@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class IdleProfileTest {
+    @Test fun saverDoesNotEquateAnotherVisibleAppWithMessenger() {
+        val mode = PowerPolicy.SAVER
+        assertFalse(PowerPolicy.interactive(mode, true, false, false, false))
+        assertTrue(PowerPolicy.interactive(mode, true, true, false, false))
+        assertTrue(PowerPolicy.interactive(mode, true, false, true, false))
+        assertTrue(PowerPolicy.interactive(mode, true, false, false, true))
+        assertTrue(PowerPolicy.interactive(PowerPolicy.BALANCED, true, false, false, false))
+    }
+
     @Test fun onlyIdleOnBatteryUsesReducedRates() {
         assertEquals(IdleProfile.NORMAL, IdleProfile.choose(PowerPolicy.ALWAYS, false, false))
         assertEquals(IdleProfile.NORMAL, IdleProfile.choose(PowerPolicy.SAVER, false, true))

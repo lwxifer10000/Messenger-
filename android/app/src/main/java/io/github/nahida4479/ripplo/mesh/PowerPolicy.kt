@@ -13,6 +13,8 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
         const val BALANCED = "balanced"
         const val SAVER = "saver"
         const val LOW_BATTERY = 20
+        internal fun interactive(mode: String, screen: Boolean, visible: Boolean, media: Boolean, fileBusy: Boolean) =
+            screen && (mode != SAVER || visible || media || fileBusy)
         private const val LONELY_STEP_MS = 10L * 60L * 1000L
     }
 
@@ -82,15 +84,31 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
         else -> mode
     }
 
-    private fun active(): Boolean = screenOn || charging
+    @Volatile private var visible = false
+    @Volatile private var media = false
+    @Volatile private var fileBusy = false
 
-    fun idleProfile(): IdleProfile = IdleProfile.choose(effective(), screenOn, charging)
+    fun hostActivity(shown: Boolean, inCall: Boolean) {
+        visible = shown
+        media = inCall
+        onChange()
+    }
+
+    fun fileActivity(busy: Boolean) {
+        fileBusy = busy
+        onChange()
+    }
+
+    private fun interactive() = interactive(effective(), screenOn, visible, media, fileBusy)
+    private fun active(): Boolean = interactive() || charging
+
+    fun idleProfile(): IdleProfile = IdleProfile.choose(effective(), interactive(), charging)
 
     fun fullLocks(): Boolean = effective() == ALWAYS || active()
 
-    fun lowPowerScan(): Boolean = effective() != ALWAYS && !screenOn
+    fun lowPowerScan(): Boolean = effective() != ALWAYS && !interactive()
 
-    fun relayAllowed(): Boolean = effective() != SAVER || active()
+    fun relayAllowed(): Boolean = effective() != SAVER || screenOn || charging
 
     fun probeTicks(hasNeighbors: Boolean, lonelyMs: Long): Int {
         val base = when (effective()) {

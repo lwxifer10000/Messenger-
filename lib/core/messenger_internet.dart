@@ -29,6 +29,7 @@ extension _Internet on _Base {
     void Function(String)? privateSaved,
   }) async {
     bool accepted = false;
+    bool backpressure = false;
     final session = _delivery;
     bool enabled() =>
         !session.closed &&
@@ -40,6 +41,10 @@ extension _Internet on _Base {
       if (!enabled() ||
           payload.isEmpty ||
           (!mesh.devCrypto && payload[0] != 1)) {
+        return;
+      }
+      if (mobile._inboxFull) {
+        backpressure = true;
         return;
       }
       final Opened r;
@@ -297,6 +302,9 @@ extension _Internet on _Base {
       }
     });
     await queue;
+    // Leave the lane cursor unchanged. Its existing bounded backoff
+    // retries the encrypted page after storage recovers.
+    if (backpressure && lane != null) throw StateError('inbox busy');
     return accepted;
   }
 

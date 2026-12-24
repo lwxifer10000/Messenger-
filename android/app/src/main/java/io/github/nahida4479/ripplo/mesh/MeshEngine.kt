@@ -633,8 +633,12 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     private val fileSession = java.util.concurrent.atomic.AtomicReference<DirectFile?>()
 
     fun transferring() = fileSession.get() != null
-    fun startFile(session: DirectFile) = fileSession.compareAndSet(null, session)
-    fun endFile(session: DirectFile) = fileSession.compareAndSet(session, null)
+    fun startFile(session: DirectFile) = fileSession.compareAndSet(null, session).also {
+        if (it) power.fileActivity(transferring())
+    }
+    fun endFile(session: DirectFile) = fileSession.compareAndSet(session, null).also {
+        if (it) power.fileActivity(transferring())
+    }
 
     fun sendFile(node: String, size: Long, payload: ByteArray): Boolean {
         if (loraOnly || payload.firstOrNull() != DirectFile.TAG) return false

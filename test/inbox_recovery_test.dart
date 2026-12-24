@@ -97,6 +97,44 @@ void main() {
     addTearDown(sender.core.close);
   });
 
+  for (final old in [true, false]) {
+    for (final reverse in [true, false]) {
+      test(
+        'two arrivals with chat write failure old=$old reverse=$reverse',
+        () async {
+          await core.addContactFromLink(sender.link);
+          final chat = core.chatOf(sender.id)!;
+          await core.persistChat(chat);
+          await Future<void>.delayed(const Duration(milliseconds: 35));
+          final t = DateTime.now().millisecondsSinceEpoch - (old ? 1500 : 0);
+          store.rejectChat = true;
+          await core.handleOpened({
+            ...fixture.record(sender, {
+              't': 'msg',
+              'id': 'm2',
+              'text': 'Nou',
+            }, false),
+            'inboxReceipt': 't2',
+            'localArrivalMs': t,
+          });
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          envelope['localArrivalMs'] = t + (reverse ? -10 : 10);
+          await core.handleOpened(envelope);
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          final preview = chat.lastText;
+          expect(preview, reverse ? 'Nou' : 'Salut');
+          expect(mesh.confirmed.length, 2);
+          expect(store.rejected, greaterThan(0));
+          await core.close();
+          store.rejectChat = false;
+          await core.init();
+          final after = core.chatOf(sender.id)!;
+          expect(after.unread, 2);
+          expect(after.lastText, preview);
+        },
+      );
+    }
+  }
   for (final offset in [-5000, 0, 10]) {
     test('audit138 unread after metadata fault offset=$offset', () async {
       await core.addContactFromLink(sender.link);

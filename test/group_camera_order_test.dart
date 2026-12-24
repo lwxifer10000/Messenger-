@@ -28,7 +28,16 @@ class HoldMesh extends FakeMesh {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final scenario in ['late', 'failure', 'loss', 'empty', 'invalid']) {
+  for (final scenario in [
+    'late',
+    'failure',
+    'loss',
+    'empty',
+    'invalid',
+    'videoLoss',
+    'start',
+    'stop',
+  ]) {
     final fault = !['late', 'loss'].contains(scenario);
     test(
       fault
@@ -96,6 +105,9 @@ void main() {
               return true;
             case 'groupCamera':
               starts++;
+              if (scenario == 'start' && starts == 2) {
+                await pause(9000);
+              }
               return true;
             case 'groupImage':
               if (failCamera && scenario == 'empty') return null;
@@ -103,6 +115,9 @@ void main() {
               if (failCamera) throw PlatformException(code: 'camera');
               return jpeg;
             case 'groupCameraOff':
+              if (scenario == 'stop' && failCamera) {
+                await pause(9000);
+              }
               return null;
             default:
               throw StateError(call.method);
@@ -125,6 +140,32 @@ void main() {
 
         await waitFor(() => y.image(a.id) != null && z.image(a.id) != null);
         final link = a.mesh as HoldMesh;
+        if (scenario == 'videoLoss') {
+          link.target = b.mesh.node;
+          await waitFor(() => link.held != null);
+          await waitFor(() => y.image(a.id) == null, 10500);
+          expect(z.image(a.id), isNotNull);
+          expect(y.live, true);
+          link.target = null;
+          await waitFor(() => y.image(a.id) != null);
+          x.leave();
+          return;
+        }
+        if (scenario == 'start' || scenario == 'stop') {
+          if (scenario == 'start') {
+            await x.camera();
+            await x.camera();
+          } else {
+            failCamera = true;
+          }
+          await waitFor(() => x.problem == 'gcCameraError', 6000);
+          expect(x.cameraOn, false);
+          failCamera = false;
+          await x.camera();
+          await waitFor(() => x.cameraOn && y.image(a.id) != null);
+          x.leave();
+          return;
+        }
         if (fault) {
           failCamera = true;
           await waitFor(() => x.problem == 'gcCameraError', 6500);

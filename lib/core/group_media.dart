@@ -36,23 +36,27 @@ class GroupPlayout {
 }
 
 class GroupCamera {
-  Future<bool> retain(CallAudio mic,String? label)async{
-    final session=mic is OpusCallAudio?mic.activeVoiceToken:null;
-    if(session==null)return false;
-    return await GroupPlayout.channel.invokeMethod<bool>('keepCamera',{'session':session,'label':label})==true;
+  Future<bool> retain(CallAudio mic, String? label) async {
+    final session = mic is OpusCallAudio ? mic.activeVoiceToken : null;
+    if (session == null) return false;
+    return await GroupPlayout.channel.invokeMethod<bool>('keepCamera', {
+          'session': session,
+          'label': label,
+        }) ==
+        true;
   }
 
+  Future<bool> permission() => AndroidCallCamera().permission();
   Future<bool> start(bool front) async {
-    if (!await AndroidCallCamera().permission()) return false;
-    return await GroupPlayout.channel.invokeMethod<bool>(
-          'groupCamera',
-          front,
-        ) ==
+    return await GroupPlayout.channel
+            .invokeMethod<bool>('groupCamera', front)
+            .timeout(const Duration(seconds: 3)) ==
         true;
   }
 
   Future<Uint8List?> next() =>
       GroupPlayout.channel.invokeMethod<Uint8List>('groupImage');
-  Future<void> stop() =>
-      GroupPlayout.channel.invokeMethod<void>('groupCameraOff');
+  Future<void> stop() => GroupPlayout.channel
+      .invokeMethod<void>('groupCameraOff')
+      .timeout(const Duration(seconds: 2));
 }

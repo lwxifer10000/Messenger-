@@ -978,7 +978,7 @@ class MobileFallback {
       'onionAttempts=$_onionAttempts onionConfirmed=$_onionConfirmed onionFallbacks=$_onionFallbacks onionCooling=${_onion?.cooling ?? 0}',
       'paired=$count unpaired=$unpaired lanes=$lanes subscribed=$subscribed pendingSubscription=$suspended',
       'bleLinks=${_core.state.neighbors.where((n) => const {"ble", "l2cap"}.contains(n.medium)).length} savedWaiters=${_core._delivery.saved.length} localChecks=${_core._delivery.localChecks} savedReceipts=${_core._delivery.savedReceipts}',
-      'outbox=${_core.state.outbox.length} pendingReceipts=${_receipts.length} pendingInbox=${_pendingInbox.length} proofChecks=$_retryChecks',
+      'outbox=${_core.state.outbox.length} pendingReceipts=${_receipts.length} pendingInbox=${_pendingInbox.length} volatileInbox=${_volatileInbox.length} proofChecks=$_retryChecks',
       'syncFailures=$_syncFailures wakeErrors=$_wakeErrors pageErrors=$_pageErrors openErrors=$_openErrors storageErrors=$_storageErrors',
       'rebinds=$_rebinds lastReconnectRequestSeconds=${age(_lastReconnect)} lastSavedSeconds=${age(_lastSaved)}',
     ].join('\n');
@@ -1223,8 +1223,12 @@ class MobileFallback {
   final _volatileInbox = <(String, String), Map<String, Object?>>{};
   void _rememberWrite(String id, String mid, Map<String, Object?> row) {
     final key = (id, mid);
-    if (_volatileInbox.length < 32) _volatileInbox.putIfAbsent(key, () => row);
+    if (!_inboxFull) _volatileInbox.putIfAbsent(key, () => row);
   }
+
+  // Reserve room for a full burst. Stop consuming SMP pages before
+  // decrypting another packet when there is no recovery slot.
+  bool get _inboxFull => _volatileInbox.length >= 128;
 
   Timer? _inboxTimer;
   int _inboxDeadline = 0;
@@ -1330,7 +1334,8 @@ class MobileFallback {
                 _pendingInbox.remove(k);
               } catch (error) {
                 _storageErrors++;
-                if (job.attempt >= 6) _volatileInbox.remove(k);
+                // Keep the original until save, opt-out or session teardown.
+                // _stageRetry already caps the retry rate.
                 if (!_closed && _known(id)) _stageRetry(id, mid);
                 diagLog('simplex inbox retry failed ${error.runtimeType}');
               }
@@ -1508,7 +1513,10 @@ class MobileFallback {
     final idle =
         (_background || _receipts.isEmpty) &&
         (_background || !_hasWork) &&
-        _invites.isEmpty &&
+        (_invites.isEmpty ||
+            (_background &&
+                _receiver != null &&
+                _invites.values.every((row) => row['peer'] == null))) &&
         _retryReply.isEmpty;
     // A captive or unvalidated default route cannot deliver an SMP upload.
     // Android's validated route callback immediately reschedules and syncs.

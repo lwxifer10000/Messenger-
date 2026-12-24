@@ -76,6 +76,12 @@ class _Route extends DualMailbox {
 
   int onlineDelay = 0;
   Completer<void>? stallNetwork;
+  bool freshInvite = false;
+  @override
+  Future<({int connection, String link})> invite({String? host}) async =>
+      freshInvite
+      ? (connection: 88, link: 'simplex:/invitation#test')
+      : await super.invite(host: host);
   int snapshots = 0;
   @override
   Future<void> network(String transport, {required bool online}) async {
@@ -218,6 +224,56 @@ void main() {
     }
   }
 
+  for (final count in [1, 34]) {
+    test('storage backlog $count', () async {
+      await setup();
+      a.core.timing['smpReceiptCheck'] = 120000;
+      b.mesh.emit('relayVisibility', {'background': true});
+      disk.journalFailuresLeft = 10000;
+      final ids = <String>[];
+      for (int i = 0; i < count; i++) {
+        final m = await a.core.sendText(b.id, 'delayed-$i');
+        ids.add('${a.id}.${m.id}');
+      }
+      await waitFor(() => disk.failures.toSet().length >= count, 30000);
+      await b.core.queue;
+      await a.core.mobile.disable();
+      disk.journalFailuresLeft = 0;
+      await pause(9500);
+      int saved = 0;
+      for (final id in ids) {
+        if (await b.core.db.hasMsg(id)) saved++;
+      }
+      expect(saved, count);
+      expect(alerts.length, count);
+      expect(b.core.mobile.deliveryReport(), contains('volatileInbox=0'));
+    }, timeout: const Timeout(Duration(seconds: 70)));
+  }
+  test(
+    'idle background snapshots before and after a pending invitation',
+    () async {
+      final events = StreamController<void>.broadcast();
+      addTearDown(events.close);
+      await setup(activity: events.stream);
+      b.core.timing.addAll(defaultTiming);
+      b.mesh.emit('relayVisibility', {'background': true});
+      await pause(900);
+      final n = y.snapshots;
+      await pause(17000);
+      final idle = y.snapshots - n;
+      y.freshInvite = true;
+      await b.core.mobile.createInvite();
+      await b.core.mobile.sync();
+      await pause(900);
+      final m = y.snapshots;
+      await pause(17000);
+      final pending = y.snapshots - m;
+      expect(idle, greaterThan(0));
+      expect(pending, greaterThan(0));
+      expect(pending, lessThanOrEqualTo(idle + 1));
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
   test('slow current route remains usable without another handover', () async {
     await setup();
     b.core.timing.addAll(defaultTiming);

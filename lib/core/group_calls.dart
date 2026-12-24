@@ -21,6 +21,7 @@ class _Room {
     links.remove(p)?.close();
     peers.remove(p);
     frames.remove(p);
+    videoAt.remove(p);
     received.remove(p);
     sent.remove(p);
   }
@@ -30,6 +31,7 @@ class _Room {
   final received = <String, Uint8List>{};
   final last = <String, int>{}, seq = <String, int>{};
   final frames = <String, Uint8List>{};
+  final videoAt = <String, int>{};
   final player = GroupPlayout();
   final clock = Stopwatch()..start();
   final pending = <(String, int)>{};
@@ -264,6 +266,16 @@ class GroupCalls extends ChangeNotifier {
       }
       if (r.live) {
         final ms = r.clock.elapsedMilliseconds;
+        // Audio and keepalives must not prolong a frozen video frame.
+        final stale = r.videoAt.keys
+            .where((id) => ms - r.videoAt[id]! >= 6000)
+            .toList();
+        for (final id in stale) {
+          r.videoAt.remove(id);
+          r.frames.remove(id);
+        }
+        if (stale.isNotEmpty) notifyListeners();
+        if (!identical(_room, r)) return;
         final expired = r.peers
             .where(
               (p) =>
@@ -700,11 +712,13 @@ class GroupCalls extends ChangeNotifier {
       if (kind == 2) return;
       final data = Uint8List.sublistView(frame.plain, 17);
       if (kind == 3) {
+        r.videoAt.remove(peer);
         if (r.frames.remove(peer) != null) notifyListeners();
         return;
       }
       if (kind == 1) {
         if (!r.video || !isVideoImage(data)) return;
+        r.videoAt[peer] = r.clock.elapsedMilliseconds;
         r.frames[peer] = data;
         notifyListeners();
       } else {
@@ -784,7 +798,15 @@ class GroupCalls extends ChangeNotifier {
         r.front = !r.front;
       }
       if (!_valid(r)) return;
-      if (!await _camera.start(r.front)) throw StateError('camera');
+      if (!await _camera.permission()) throw StateError('camera permission');
+      if (!_valid(r)) return;
+      try {
+        if (!await _camera.start(r.front)) throw StateError('camera');
+      } on TimeoutException {
+        // Queue stop behind the native start before allowing another tap.
+        if (identical(_room, r)) await _camera.stop();
+        rethrow;
+      }
       if (!_valid(r)) {
         await _camera.stop();
         return;
@@ -832,7 +854,7 @@ class GroupCalls extends ChangeNotifier {
       });
       notifyListeners();
     } catch (e) {
-      _report('gcCameraError');
+      if (identical(_room, r)) _report('gcCameraError');
     } finally {
       r.opening = false;
     }
