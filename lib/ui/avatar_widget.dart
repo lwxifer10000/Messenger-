@@ -73,7 +73,7 @@ class _AvatarState extends State<Avatar> {
     final Widget inner;
     final character = _bytes == null ? null : Portrait.character(_bytes!);
     if (character != null) {
-      inner = CharacterAvatar(character, size: size);
+      inner = CharacterAvatar(character, size: size, loop: true);
     } else if (_bytes != null) {
       inner = ClipOval(
         child: Image.memory(

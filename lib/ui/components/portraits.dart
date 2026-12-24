@@ -12,7 +12,7 @@ class Portrait extends CustomPainter {
   final double phase;
   // A bounded identifier in a JPEG comment. Older clients simply display
   // the still. Never decode animation data or load assets from a contact.
-  static const _tag = [0xff, 0xd8, 0xff, 0xfe, 0, 9, 77, 83, 71, 65, 86, 2];
+  static const _tag = [0xff, 0xd8, 0xff, 0xfe, 0, 9, 77, 83, 71, 65, 86, 3];
 
   static int? character(List<int> bytes) {
     if (bytes.length <= _tag.length + 2 ||
@@ -42,33 +42,93 @@ class Portrait extends CustomPainter {
     0xff89cf69,
     0xff62c9ff,
   ];
+  static const names = [
+    'Alice',
+    'Sherlock Holmes',
+    'Dracula',
+    'Pinocchio',
+    'Puss in Boots',
+    'Sun Wukong',
+    'Captain Nemo',
+    'White Rabbit',
+    'Cheshire Cat',
+    'Snow Queen',
+    'Robin Hood',
+    'D’Artagnan',
+  ];
+  static const namesRo = [
+    'Alice',
+    'Sherlock Holmes',
+    'Dracula',
+    'Pinocchio',
+    'Motanul Încălțat',
+    'Sun Wukong',
+    'Căpitanul Nemo',
+    'Iepurele Alb',
+    'Pisica de Cheshire',
+    'Crăiasa Zăpezii',
+    'Robin Hood',
+    'D’Artagnan',
+  ];
+  static const groups = [
+    'Family',
+    'Friends',
+    'Travel',
+    'Football',
+    'Gaming',
+    'Music',
+    'Work',
+    'Coffee',
+    'School',
+    'Pets',
+    'Hiking',
+    'Cinema',
+  ];
+  static const groupsRo = [
+    'Familie',
+    'Prieteni',
+    'Călătorii',
+    'Fotbal',
+    'Jocuri',
+    'Muzică',
+    'Serviciu',
+    'Cafea',
+    'Școală',
+    'Animale',
+    'Drumeții',
+    'Film',
+  ];
   static const count = 48, groupStart = 64, groupCount = 12;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(size.width / 100, size.height / 100);
     canvas.clipPath(Path()..addOval(const Rect.fromLTWH(0, 0, 100, 100)));
-    final family = id ~/ 8, n = id % 8;
-    const night = Color(0xff171430), snow = Color(0xfffff8ee);
-    final hue = Color(palette[n]);
-    final pale = Color.lerp(hue, snow, .52)!;
-    final dark = Color.lerp(hue, night, .72)!;
-    final coat = Color.lerp(hue, night, .48)!;
-    final skin = Color(
-      const [0xffffd6bd, 0xffbb7253, 0xfff0a671, 0xff894c41][n % 4],
-    );
-    final hair = Color(
+    // Artwork is rendered locally. Only an allowlisted ID and a JPEG travel.
+    final group = id >= groupStart;
+    final n = group ? id - groupStart : id % 12;
+    const night = Color(0xff171430),
+        snow = Color(0xfffff8ee),
+        gold = Color(0xffffcf55),
+        coral = Color(0xffff5470);
+    final hue = Color(
       const [
-        0xff332443,
-        0xffffc66b,
-        0xff25354c,
-        0xffededfc,
-        0xff4741ab,
-        0xff9b2648,
-        0xff413361,
-        0xff316182,
+        0xffff735c,
+        0xff9261ed,
+        0xff399dfa,
+        0xff0fbaa3,
+        0xff5964ed,
+        0xffea509e,
+        0xff1a81b8,
+        0xffed9544,
+        0xff9980eb,
+        0xffe95367,
+        0xff52bb70,
+        0xff4c78c7,
       ][n],
     );
+    final pale = Color.lerp(hue, snow, .52)!;
+    final dark = Color.lerp(hue, night, .72)!;
     final angle = phase * math.pi * 2;
     final wave = math.sin(angle),
         bounce = math.sin(angle * 2),
@@ -79,6 +139,14 @@ class Portrait extends CustomPainter {
           Rect.fromCenter(center: Offset(x, y), width: w, height: h),
           Paint()..color = c,
         );
+    void box(double x, double y, double w, double h, double r, Color c) =>
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, y, w, h),
+            Radius.circular(r),
+          ),
+          Paint()..color = c,
+        );
     void fill(Path p, Color c) => canvas.drawPath(p, Paint()..color = c);
     void line(Path p, Color c, double width) => canvas.drawPath(
       p,
@@ -86,7 +154,8 @@ class Portrait extends CustomPainter {
         ..color = c
         ..style = PaintingStyle.stroke
         ..strokeWidth = width
-        ..strokeCap = StrokeCap.round,
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
     );
     void gem(double x, double y, double r, Color c) => fill(
       Path()
@@ -97,16 +166,29 @@ class Portrait extends CustomPainter {
         ..close(),
       c,
     );
+    void heart(double x, double y, double s, Color c) {
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.scale(s);
+      fill(
+        Path()
+          ..moveTo(0, 10)
+          ..cubicTo(-22, -5, -7, -15, 0, -6)
+          ..cubicTo(7, -15, 22, -5, 0, 10),
+        c,
+      );
+      canvas.restore();
+    }
+
     canvas.drawPaint(
       Paint()
         ..shader = ui.Gradient.linear(
-          const Offset(12, 0),
+          const Offset(15, 4),
           const Offset(79, 98),
-          [dark, hue, pale],
-          const [0, .5, 1],
+          [pale, hue, dark],
+          const [0, .45, 1],
         ),
     );
-    oval(56 + wave * 5, 41, 71, 71, pale.withValues(alpha: .28));
     for (var i = 0; i < 8; i++) {
       gem(
         (i * 37 + 9) % 100.0,
@@ -115,258 +197,571 @@ class Portrait extends CustomPainter {
         snow,
       );
     }
-    if (id >= groupStart) {
-      final kind = (id - groupStart) ~/ 4;
-      canvas.translate(50, 50);
-      canvas.rotate(wave * .1);
-      for (final direction in [-1, 1]) {
-        canvas.save();
-        canvas.rotate(direction * angle);
-        canvas.drawArc(
-          Rect.fromCircle(center: Offset.zero, radius: 36 + 5.0 * direction),
-          direction * 1.7,
-          3.8,
-          false,
-          Paint()
-            ..color = snow.withValues(alpha: .68)
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = 1.8
-            ..style = PaintingStyle.stroke,
-        );
-        gem(36 + 5.0 * direction, 0, 6, pale);
-        canvas.restore();
-      }
-      canvas.scale(.96 + .065 * bounce);
-      oval(0, 0, 64, 64, dark);
-      if (kind == 0) {
-        for (final sign in [-1, 1]) {
-          final x = sign * 16.0;
-          oval(x, -4 + sign * wave * 3, 13, 13, hue);
-          oval(x, 10 + sign * wave * 3, 19, 14, hue);
-        }
-        oval(0, -9, 24, 24, dark);
-        oval(0, -9, 18, 18, snow);
-        oval(0, 13, 30, 22, dark);
-        oval(0, 13, 25, 18, snow);
-      } else if (kind == 1) {
-        canvas.rotate(-.53 + .15 * wind);
-        fill(
-          Path()
-            ..moveTo(-8, 8)
-            ..lineTo(0, 22 + bounce * 6)
-            ..lineTo(8, 8)
-            ..close(),
-          hue,
-        );
-        fill(
-          Path()
-            ..moveTo(-11, 1)
-            ..lineTo(-18, 13)
-            ..lineTo(18, 13)
-            ..lineTo(11, 1)
-            ..quadraticBezierTo(12, -16, 0, -25)
-            ..quadraticBezierTo(-12, -16, -11, 1),
-          snow,
-        );
-        oval(0, -5, 13, 13, dark);
-        oval(0, -5, 8, 8, hue);
-      } else {
-        fill(
-          Path()
-            ..moveTo(-20, 10)
-            ..lineTo(-24, -12)
-            ..lineTo(-10, -3)
-            ..lineTo(0, -20)
-            ..lineTo(10, -3)
-            ..lineTo(24, -12)
-            ..lineTo(20, 10)
-            ..close(),
-          pale,
-        );
-        line(
-          Path()
-            ..moveTo(-17, 16)
-            ..lineTo(17, 16),
-          snow,
-          4,
-        );
-        gem(0, 0, 7 + bounce * 2, hue);
+    if (group) {
+      canvas.translate(50, 50 + 2 * bounce);
+      canvas.rotate(wave * .065);
+      switch (n) {
+        case 0: // Home
+          box(-24, -6, 48, 34, 6, snow);
+          line(
+            Path()
+              ..moveTo(-32, -2)
+              ..lineTo(0, -29)
+              ..lineTo(32, -2),
+            dark,
+            9,
+          );
+          heart(0, 9, 1 + .12 * bounce, coral);
+        case 1: // Friends
+          for (final i in [-1, 1, 0]) {
+            final x = 21.0 * i,
+                y = (i == 0 ? -9.0 : 0.0) + 4 * math.sin(angle + i * 2);
+            final c = i == 0
+                ? snow
+                : i == 1
+                ? gold
+                : pale;
+            oval(x, y + 15, 29, 25, dark);
+            oval(x, y + 15, 25, 21, c);
+            oval(x, y - 4, 24, 24, dark);
+            oval(x, y - 4, 20, 20, c);
+            for (final sign in [-1, 1]) {
+              oval(x + sign * 4, y - 4, 3, 5 * blink, night);
+            }
+          }
+        case 2: // Travel
+          canvas.rotate(-.8 + wave * .22);
+          fill(
+            Path()
+              ..moveTo(0, -36)
+              ..quadraticBezierTo(7, -35, 6, -12)
+              ..lineTo(32, 5)
+              ..lineTo(32, 12)
+              ..lineTo(5, 5)
+              ..lineTo(3, 23)
+              ..lineTo(13, 30)
+              ..lineTo(13, 34)
+              ..lineTo(0, 31)
+              ..lineTo(-13, 34)
+              ..lineTo(-13, 30)
+              ..lineTo(-3, 23)
+              ..lineTo(-5, 5)
+              ..lineTo(-32, 12)
+              ..lineTo(-32, 5)
+              ..lineTo(-6, -12)
+              ..quadraticBezierTo(-7, -35, 0, -36),
+            snow,
+          );
+          box(-4, -21, 8, 6, 3, dark);
+          for (final x in [-19.0, 19.0]) {
+            box(x, 16 + wave * 4, 2, 12, 1, pale);
+          }
+        case 3: // Football
+          canvas.rotate(angle);
+          oval(0, 0, 62, 62, snow);
+          final pentagon = Path();
+          for (var i = 0; i < 5; i++) {
+            final a = i * math.pi * 2 / 5;
+            final x = math.sin(a), y = math.cos(a);
+            if (i == 0) {
+              pentagon.moveTo(12 * x, 12 * y);
+            } else {
+              pentagon.lineTo(12 * x, 12 * y);
+            }
+            line(
+              Path()
+                ..moveTo(11 * x, 11 * y)
+                ..lineTo(24 * x, 24 * y),
+              night,
+              2,
+            );
+            oval(26 * x, 26 * y, 11, 11, night);
+          }
+          fill(pentagon..close(), night);
+        case 4: // Gaming
+          line(
+            Path()
+              ..moveTo(0, -12)
+              ..quadraticBezierTo(0, -31, 17 + wave * 5, -28),
+            night,
+            4,
+          );
+          fill(
+            Path()
+              ..moveTo(-17, -18)
+              ..lineTo(17, -18)
+              ..quadraticBezierTo(30, -18, 34, 16)
+              ..quadraticBezierTo(32, 34, 14, 13)
+              ..lineTo(-14, 13)
+              ..quadraticBezierTo(-32, 34, -34, 16)
+              ..quadraticBezierTo(-30, -18, -17, -18),
+            snow,
+          );
+          box(-24, -5, 19, 6, 2, dark);
+          box(-18, -11, 6, 19, 2, dark);
+          oval(12, 2, 9 + bounce, 9 + bounce, coral);
+          oval(21, -6, 9 - bounce, 9 - bounce, Color(0xff00a389));
+        case 5: // Music
+          for (var i = -3; i <= 3; i++) {
+            final h = 31 + 18 * math.sin(angle * 2 + i);
+            box(i * 10.0 - 3, -h / 2, 6, h, 3, pale.withValues(alpha: .5));
+          }
+          line(
+            Path()
+              ..moveTo(-12, 13)
+              ..lineTo(-12, -19)
+              ..lineTo(18, -26)
+              ..lineTo(18, 6),
+            snow,
+            6,
+          );
+          for (final x in [-18.0, 12.0]) {
+            oval(x, x < 0 ? 16 : 9, 20, 16, snow);
+          }
+        case 6: // Work
+          box(-14, -26, 28, 18, 6, dark);
+          box(-9, -21, 18, 12, 3, hue);
+          box(-31, -15, 62, 43, 7, dark);
+          box(-31, -16, 62, 23, 7, snow);
+          box(-6, 1 + bounce * 2, 12, 13, 3, gold);
+        case 7: // Coffee
+          line(
+            Path()
+              ..moveTo(18, -6)
+              ..cubicTo(42, -12, 37, 15, 18, 13),
+            snow,
+            6,
+          );
+          box(-26, -11, 49, 37, 13, snow);
+          oval(-1, -9, 45, 11, dark);
+          for (final x in [-11.0, 1.0, 13.0]) {
+            line(
+              Path()
+                ..moveTo(x, -19)
+                ..quadraticBezierTo(x + 7 * wind, -24, x, -32 + bounce * 2),
+              snow,
+              3,
+            );
+          }
+          heart(-1, 9, .65, coral);
+        case 8: // School
+          line(
+            Path()
+              ..moveTo(28, -3)
+              ..lineTo(29 + wind * 5, 17),
+            gold,
+            3,
+          );
+          oval(29 + wind * 5, 19, 7, 10, gold);
+          box(-21, -7, 42, 30, 7, dark);
+          fill(
+            Path()
+              ..moveTo(-37, -6)
+              ..lineTo(0, -26)
+              ..lineTo(37, -6)
+              ..lineTo(0, 11)
+              ..close(),
+            snow,
+          );
+          oval(0, -7, 10, 7, hue);
+        case 9: // Pets
+          for (var i = 0; i < 4; i++) {
+            final y =
+                (i == 0 || i == 3 ? -8.0 : -20.0) + 3 * math.sin(angle + i);
+            oval(i * 16.0 - 24, y, 13, 17, snow);
+          }
+          oval(0, 13, 43, 32, snow);
+          heart(0, 13, .83, coral);
+        case 10: // Hiking
+          oval(13 + wave * 8, -16, 27, 27, gold);
+          fill(
+            Path()
+              ..moveTo(-38, 24)
+              ..lineTo(-8, -27)
+              ..lineTo(9, 1)
+              ..lineTo(19, -13)
+              ..lineTo(37, 24)
+              ..close(),
+            dark,
+          );
+          fill(
+            Path()
+              ..moveTo(-22, -3)
+              ..lineTo(-8, -27)
+              ..lineTo(6, -4)
+              ..lineTo(-5, -10)
+              ..lineTo(-12, -4)
+              ..lineTo(-14, -9)
+              ..close(),
+            snow,
+          );
+        case 11: // Film
+          box(-28, -10, 56, 39, 5, night);
+          fill(
+            Path()
+              ..moveTo(-6, -2)
+              ..lineTo(12, 9)
+              ..lineTo(-6, 20)
+              ..close(),
+            snow,
+          );
+          canvas.translate(-28, -11);
+          canvas.rotate(-.24 * (1 + math.cos(angle)));
+          box(0, -11, 56, 12, 2, snow);
+          for (var i = 0; i < 4; i++) {
+            line(
+              Path()
+                ..moveTo(4 + i * 13, -2)
+                ..lineTo(10 + i * 13, -9),
+              night,
+              4,
+            );
+          }
       }
       canvas.restore();
       return;
     }
-    canvas.translate(50 + wave * 2, 53 + bounce * 2);
-    canvas.rotate(.075 * wave);
-    canvas.translate(-50, -53);
-    oval(50, 103, 74, 57, night);
-    oval(50, 106, 65, 56, coat);
-    fill(
-      Path()
-        ..moveTo(30, 77)
-        ..lineTo(50, 97)
-        ..lineTo(70, 77)
-        ..close(),
-      pale,
+    // Twelve public-domain literary characters, each with four expressions.
+    final expression = id ~/ 12;
+    const pearl = Color(0xffe6f4ff), brown = Color(0xff6d3428);
+    final skin = Color(
+      const [
+        0xffffd6b1,
+        0xffdb9c69,
+        0xffd5daf8,
+        0xfff9cd8d,
+        0xffe18a33,
+        0xffb46738,
+        0xffe7b079,
+        0xfffffefe,
+        0xffdd9354,
+        0xffd3ecf7,
+        0xffbb733b,
+        0xffdda579,
+      ][n],
     );
-    final animal = family >= 4;
-    final pilot = family == 2, masked = family == 3;
-    final face = animal ? (family == 4 ? pale : hue) : skin;
-    if (family == 1) {
-      for (final x in [23.0, 77.0]) {
-        oval(x, 26 + wind * 3, 34, 36, hair);
-        oval(x - 2, 20 + wind * 3, 17, 7, pale.withValues(alpha: .55));
-      }
-    }
-    if (!animal) {
-      oval(
-        50,
-        48,
-        80,
-        78,
-        pilot
-            ? snow
-            : masked
-            ? dark
-            : hair,
-      );
-    }
-    for (final side in [-1, 1]) {
-      canvas.save();
-      if (side == 1) {
-        canvas.translate(100, 0);
-        canvas.scale(-1, 1);
-      }
-      if (family == 4) {
-        canvas.rotate(.035 * bounce);
-        fill(
-          Path()
-            ..moveTo(14, 49)
-            ..quadraticBezierTo(5, 2, 16, 10)
-            ..lineTo(46, 27)
-            ..close(),
-          pale,
-        );
-        fill(
-          Path()
-            ..moveTo(18, 37)
-            ..lineTo(15, 17)
-            ..lineTo(34, 28)
-            ..close(),
-          hue,
-        );
-      } else if (family == 5) {
-        oval(21, 29 + wind * 3, 36, 36, hue);
-        oval(21, 29 + wind * 3, 22, 22, dark);
-      } else if (pilot) {
-        oval(14, 54, 17, 34, night);
-        oval(13, 54, 10, 26, hue);
-      } else if (!masked) {
-        oval(18, 57, 15, 19, skin);
-      }
-      canvas.restore();
-    }
-    oval(50, 54, animal ? 82 : 67, animal ? 70 : 61, face);
-    if (family < 2) {
-      final fringe = Path()
-        ..moveTo(13, 59)
-        ..lineTo(9, 34)
-        ..lineTo(18, 35);
-      if (family == 0) {
-        fringe
-          ..lineTo(10 + wind * 4, 17)
-          ..lineTo(32, 23)
-          ..lineTo(30, 7)
-          ..lineTo(48, 17)
-          ..lineTo(65 + wind * 5, 3)
-          ..lineTo(65, 18)
-          ..lineTo(90, 14)
-          ..lineTo(82, 31);
-      } else {
-        fringe.quadraticBezierTo(44, 0, 82, 28);
-      }
-      fringe
-        ..lineTo(91, 33)
-        ..lineTo(84, 58)
-        ..lineTo(69, 32)
-        ..quadraticBezierTo(60, 45, 46 + wind * 3, 46)
-        ..lineTo(50, 33)
-        ..quadraticBezierTo(41, 45, 27, 46)
-        ..lineTo(32, 34)
-        ..close();
-      fill(fringe, hair);
-      line(
+    final hair = Color(
+      const [
+        0xff86401e,
+        0xff421e22,
+        0xff1a1529,
+        0xffb86628,
+        0xff963912,
+        0xff312235,
+        0xff47241e,
+        0xfff7f0ff,
+        0xff753822,
+        0xfff9fcff,
+        0xff9a3e18,
+        0xff402636,
+      ][n],
+    );
+    if (expression == 2) heart(79, 24 + wave * 4, 1.3, coral);
+    canvas.translate(50 + wave * 2, 53 + bounce * 2);
+    canvas.rotate((expression == 3 ? .16 : .085) * wave);
+    canvas.translate(-50, -53);
+    oval(50, 101, 79, 49, dark);
+    if (n == 2) {
+      fill(
         Path()
-          ..moveTo(24, 30)
-          ..quadraticBezierTo(36, 19, 47, 22),
-        snow.withValues(alpha: .4),
-        3,
+          ..moveTo(28, 92)
+          ..lineTo(4, 51)
+          ..lineTo(50, 67)
+          ..lineTo(96, 51)
+          ..lineTo(73, 92)
+          ..close(),
+        coral,
       );
-      if (family == 1) gem(76, 31, 9, snow);
     }
-    if (pilot || masked) {
-      oval(50, 52, 71, masked ? 41 : 58, night);
-      if (masked) {
+    if (n == 0 || n == 9) oval(50, 57, 79, 83, hair);
+    if (n == 4 || n == 8) {
+      for (final x in [21.0, 79.0]) {
         fill(
           Path()
-            ..moveTo(16, 60)
-            ..quadraticBezierTo(50, 66, 84, 60)
-            ..lineTo(72, 81)
-            ..quadraticBezierTo(50, 94, 28, 81)
+            ..moveTo(x - 13, 43)
+            ..lineTo(x, 7 + wind * 3)
+            ..lineTo(x + 14, 38)
             ..close(),
-          coat,
+          skin,
         );
-        gem(50, 23, 9, pale);
-      } else {
+      }
+    }
+    if (n == 7) {
+      for (final x in [35.0, 65.0]) {
+        oval(x, 26 + wave * 4, 19, 51, snow);
+        oval(x, 23 + wave * 4, 9, 36, coral);
+      }
+    }
+    for (final x in [17.0, 83.0]) {
+      oval(x, 55, n == 5 ? 24 : 13, n == 5 ? 28 : 17, skin);
+    }
+    oval(50, 51, 70, 71, n == 5 ? hair : skin);
+    if (n == 5) {
+      oval(36, 51, 36, 39, skin);
+      oval(64, 51, 36, 39, skin);
+      oval(50, 67, 48, 35, skin);
+    }
+    if (n == 11 || n == 6) oval(50, 72, 60, 44, hair);
+    if (![4, 5, 7, 8].contains(n)) {
+      fill(
+        Path()
+          ..moveTo(15, 54)
+          ..cubicTo(2, 0, 94, -4, 85, 54)
+          ..quadraticBezierTo(75, 48, 69, 32)
+          ..lineTo(50, n == 2 ? 48 : 30)
+          ..quadraticBezierTo(40, 43, 27, 42)
+          ..close(),
+        hair,
+      );
+    }
+    switch (n) {
+      case 0: // Alice
         line(
           Path()
-            ..moveTo(23, 40)
-            ..quadraticBezierTo(30, 29, 44, 29),
-          snow.withValues(alpha: .55),
-          3,
+            ..moveTo(19, 38)
+            ..quadraticBezierTo(45, 0, 80, 34),
+          pale,
+          5,
         );
-      }
-    }
-    for (final side in [-1, 1]) {
-      canvas.save();
-      canvas.translate(50 + side * 15.0, 55);
-      canvas.scale(side.toDouble(), blink);
-      if (pilot || masked) {
-        oval(0, 0, 11, 15, hue.withValues(alpha: .45));
-        oval(0, 0, 6, 12, pale);
-      } else {
-        oval(0, 0, animal ? 13 : 18, 19, snow);
-        oval(wave * 1.6, 0, 13, 19, night);
-        oval(wave * 1.6, 3, 10, 11, coat);
-        oval(wave * 1.6, 6, 8, 4, hue);
-        oval(-3, -4, 5, 5, snow);
-        oval(3, 2, 2, 2, snow);
-        if (!animal) {
+        for (final sign in [-1, 1]) {
+          oval(62 + sign * 10, 20 + sign * wave * 2, 22, 18, coral);
+        }
+        oval(62, 20, 10, 12, snow);
+      case 1: // Holmes
+        oval(49, 29, 67, 43, brown);
+        for (final x in [27.0, 41.0, 55.0, 69.0]) {
           line(
             Path()
-              ..moveTo(-8, -6)
-              ..quadraticBezierTo(0, -12, 11, -9 - bounce),
+              ..moveTo(x, 16)
+              ..lineTo(x, 35),
+            gold.withValues(alpha: .5),
+            2,
+          );
+        }
+        box(14, 24, 71, 5, 2, night);
+        oval(54, 34, 81, 12, brown);
+      case 2: // Dracula
+        for (final sign in [-1, 1]) {
+          line(
+            Path()
+              ..moveTo(50 + sign * 10, 49)
+              ..lineTo(50 + sign * 24, 43),
+            hair,
+            4,
+          );
+        }
+      case 3: // Pinocchio
+        fill(
+          Path()
+            ..moveTo(18, 33)
+            ..lineTo(59, 4)
+            ..lineTo(78, 33)
+            ..close(),
+          gold,
+        );
+        box(12, 27, 75, 8, 4, coral);
+        oval(74 + wind * 2, 16, 10, 25, snow);
+      case 4: // Puss in Boots
+        oval(46, 27, 56, 39, night);
+        box(19, 21, 54, 9, 4, coral);
+        oval(49, 33, 90, 12, night);
+        line(
+          Path()
+            ..moveTo(67, 28)
+            ..quadraticBezierTo(80, 5, 92 + wave * 4, 12),
+          snow,
+          6,
+        );
+      case 5: // Sun Wukong
+        line(
+          Path()
+            ..moveTo(15, 37)
+            ..quadraticBezierTo(24, 22, 49, 32)
+            ..quadraticBezierTo(70, 21, 85, 37),
+          gold,
+          6,
+        );
+        for (final x in [44.0, 56.0]) {
+          oval(x, 34, 13, 12, gold);
+        }
+        gem(50, 30, 8, coral);
+      case 6: // Captain Nemo
+        oval(50, 23, 74, 32, pearl);
+        box(18, 26, 64, 11, 4, night);
+        oval(50, 37, 56, 10, dark);
+        gem(50, 23, 10, gold);
+      case 7: // White Rabbit
+        for (final sign in [-1, 1]) {
+          oval(50 + sign * 11, 91, 23, 17, coral);
+        }
+        oval(50, 90, 12, 12, gold);
+      case 8: // Cheshire Cat
+        for (final x in [37.0, 50.0, 63.0]) {
+          fill(
+            Path()
+              ..moveTo(x - 5, 21)
+              ..lineTo(x, 38)
+              ..lineTo(x + 5, 21)
+              ..close(),
+            hair,
+          );
+        }
+      case 9: // Snow Queen
+        fill(
+          Path()
+            ..moveTo(26, 32)
+            ..lineTo(17, 11)
+            ..lineTo(40, 22)
+            ..lineTo(50, 1)
+            ..lineTo(60, 22)
+            ..lineTo(83, 11)
+            ..lineTo(74, 32)
+            ..close(),
+          const Color(0xff558dda),
+        );
+        gem(50, 24, 13 + wave * 3, snow);
+      case 10: // Robin Hood
+        fill(
+          Path()
+            ..moveTo(11, 35)
+            ..quadraticBezierTo(39, -4, 89, 13)
+            ..lineTo(73, 34)
+            ..close(),
+          dark,
+        );
+        line(
+          Path()
+            ..moveTo(16, 32)
+            ..lineTo(78, 30),
+          hue,
+          8,
+        );
+        line(
+          Path()
+            ..moveTo(67, 29)
+            ..lineTo(87 + wave * 4, 9),
+          coral,
+          7,
+        );
+      case 11: // D'Artagnan
+        box(19, 7, 58, 27, 9, night);
+        box(19, 23, 58, 8, 2, gold);
+        oval(48, 34, 90, 12, night);
+        line(
+          Path()
+            ..moveTo(68, 31)
+            ..quadraticBezierTo(76, 8, 94, 12 + wave * 4),
+          pearl,
+          6,
+        );
+    }
+    for (final side in [-1, 1]) {
+      final x = 50 + side * 15.0;
+      if (n == 7 || n == 1 && side == 1) oval(x, 55, 28, 28, gold);
+      if (expression == 1 && side == 1 || expression == 3) {
+        line(
+          Path()
+            ..moveTo(x - 8, 56)
+            ..quadraticBezierTo(x, 47 - bounce * 3, x + 8, 56),
+          night,
+          3.8,
+        );
+      } else if (expression == 2) {
+        heart(x, 55, .91 + .08 * bounce, coral);
+      } else {
+        canvas.save();
+        canvas.translate(x, 55);
+        canvas.scale(1, blink);
+        oval(0, 0, 22, 21, snow);
+        oval(wave * 3, 0, 14, 19, n == 2 ? coral : dark);
+        oval(wave * 3, 0, 9, 14, night);
+        oval(-3, -4, 5, 5, snow);
+        oval(3, 3, 2, 2, snow);
+        canvas.restore();
+      }
+      if ([4, 7, 8].contains(n)) {
+        for (final y in [65.0, 70.0]) {
+          line(
+            Path()
+              ..moveTo(50 + side * 17, y)
+              ..lineTo(50 + side * 40, y + (y - 67) * 2 + wind * 3),
             night,
-            2.4,
+            1.7,
           );
         }
       }
-      canvas.restore();
-      if (!pilot && !masked) {
-        oval(50 + side * 23.0, 66, 10, 4, const Color(0x88fa5376));
-      }
     }
-    if (animal) oval(50, 65, 8, 5, night);
-    if (!masked) {
+    final grin = n == 8 || expression == 3;
+    if (grin) {
+      fill(
+        Path()
+          ..moveTo(31, 68)
+          ..quadraticBezierTo(50, 73, 69, 68)
+          ..quadraticBezierTo(50, 97 + bounce * 4, 31, 68),
+        night,
+      );
+      oval(50, 78, 15, 5, coral);
       line(
         Path()
-          ..moveTo(44, 70)
-          ..quadraticBezierTo(50, 75 + bounce * 3, 56, 70),
-        pilot ? pale : night,
-        2.4,
+          ..moveTo(37, 71)
+          ..quadraticBezierTo(50, 75, 63, 71),
+        snow,
+        3,
+      );
+    } else {
+      line(
+        Path()
+          ..moveTo(41, 72)
+          ..quadraticBezierTo(50, 80 + bounce * 4, 59, 72),
+        n == 6 || n == 11 ? snow : night,
+        3,
       );
     }
-    gem(50, 94, 6 + wave * 2, hue);
-    gem(85 + wave * 4, 72 + bounce * 3, 7 + wind * 3, snow);
+    if (n == 2) {
+      for (final x in [43.0, 57.0]) {
+        fill(
+          Path()
+            ..moveTo(x - 3, 72)
+            ..lineTo(x, 81)
+            ..lineTo(x + 3, 72)
+            ..close(),
+          snow,
+        );
+      }
+    }
+    if (n == 3) box(47, 62, 21 + wave * 10, 7, 4, const Color(0xffbd5e32));
+    if (n == 6 || n == 11) {
+      for (final s in [-1, 1]) {
+        line(
+          Path()
+            ..moveTo(50, 66)
+            ..quadraticBezierTo(50 + s * 14, 75, 50 + s * 22, 64 + wave * 3),
+          brown,
+          6,
+        );
+      }
+    }
+    if ([4, 7, 8].contains(n)) oval(50, 65, 10, 7, night);
+    if (n == 1) {
+      final x = 66 + 5 * wave;
+      line(
+        Path()
+          ..moveTo(x + 8, 66)
+          ..lineTo(x + 25, 88),
+        brown,
+        7,
+      );
+      oval(x, 55, 32, 32, pearl.withValues(alpha: .36));
+      canvas.drawCircle(
+        Offset(x, 55),
+        16,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..color = gold,
+      );
+    }
+    gem(83, 36 + wave * 8, 6 + bounce * 3, snow);
     canvas.restore();
   }
 
@@ -399,10 +794,11 @@ class CharacterAvatar extends StatefulWidget {
     super.key,
     required this.size,
     this.gallery = false,
+    this.loop = false,
   });
   final int id;
   final double size;
-  final bool gallery;
+  final bool gallery, loop;
   @override
   State<CharacterAvatar> createState() => _CharacterAvatarState();
 }
@@ -415,12 +811,65 @@ class _CharacterAvatarState extends State<CharacterAvatar>
   );
   bool _on = false;
   Timer? _delay;
+  late final AppLifecycleListener _lifecycle;
+  ScrollPosition? _scroll;
+  bool _enabled = false, _pending = false;
+  Size _screen = Size.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: (_) => _check());
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final on =
+    _enabled =
         TickerMode.valuesOf(context).enabled &&
-        !MediaQuery.disableAnimationsOf(context);
+        !MediaQuery.disableAnimationsOf(context) &&
+        ModalRoute.isCurrentOf(context) != false;
+    _screen = MediaQuery.sizeOf(context);
+    final position = Scrollable.maybeOf(context)?.position;
+    if (position != _scroll) {
+      _scroll?.removeListener(_check);
+      _scroll = position;
+      _scroll?.addListener(_check);
+    }
+    _check();
+  }
+
+  void _check() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!_enabled || (state != null && state != AppLifecycleState.resumed)) {
+      _setPlaying(false);
+      return;
+    }
+    if (_scroll == null) {
+      _setPlaying(true);
+      return;
+    }
+    if (_pending) return;
+    _pending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pending = false;
+      if (!mounted || !_enabled || _scroll == null) return;
+      final current = WidgetsBinding.instance.lifecycleState;
+      if (current != null && current != AppLifecycleState.resumed) return;
+      final box = context.findRenderObject();
+      _setPlaying(
+        box is RenderBox &&
+            box.attached &&
+            box.hasSize &&
+            (Offset.zero & _screen).overlaps(
+              box.localToGlobal(Offset.zero) & box.size,
+            ),
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _setPlaying(bool on) {
     if (_on == on) return;
     _on = on;
     _schedule();
@@ -431,6 +880,7 @@ class _CharacterAvatarState extends State<CharacterAvatar>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.id != widget.id ||
         oldWidget.gallery != widget.gallery ||
+        oldWidget.loop != widget.loop ||
         oldWidget.size != widget.size) {
       _schedule();
     }
@@ -448,7 +898,8 @@ class _CharacterAvatarState extends State<CharacterAvatar>
       ),
       () {
         if (!mounted || !_on) return;
-        if (widget.gallery ||
+        if (widget.loop ||
+            widget.gallery ||
             widget.size >= 76 ||
             widget.id >= Portrait.groupStart) {
           _animation.repeat(period: const Duration(milliseconds: 3200));
@@ -462,6 +913,8 @@ class _CharacterAvatarState extends State<CharacterAvatar>
   @override
   void dispose() {
     _delay?.cancel();
+    _scroll?.removeListener(_check);
+    _lifecycle.dispose();
     _animation.dispose();
     super.dispose();
   }

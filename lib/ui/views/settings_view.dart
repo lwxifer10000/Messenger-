@@ -716,170 +716,266 @@ class _SettingsViewState extends State<SettingsView> {
     },
   );
 
+  int? _artLevel;
   Widget _appearance() {
     final th = widget.theme;
     final custom = !kAccents.contains(th.accent);
-    return RCard(
-      pad: true,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: gapped(
-            [
-              _choices<String>(
+    final level = _artLevel ?? th.art?.intensity ?? 0;
+    Widget section(String title, LucideData icon, List<Widget> controls) =>
+        RCard(
+          pad: true,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: gapped(
                 [
-                  for (final m in const ['system', 'dark', 'light', 'amoled'])
-                    (m, t('mode_$m')),
-                ],
-                th.mode,
-                th.setMode,
-                86,
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _hint(t('accent')),
-                  RSwatches(
+                  Row(
                     children: [
-                      for (final a in kAccents)
-                        RSwatch(
-                          color: hexColor(a),
-                          label: a,
-                          selected: th.accent == a,
-                          onTap: () => th.setAccent(a),
+                      Lucide(icon, size: 20, color: context.rc.actionText),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            t(title),
+                            style: rs(context, RipploText.titleMedium),
+                          ),
                         ),
-                      RSwatch(
-                        kind: RSwatchKind.rainbow,
-                        label: t('customColor'),
-                        selected: custom,
-                        onTap: _customColor,
                       ),
                     ],
                   ),
+                  ...controls,
                 ],
+                12,
+                vertical: true,
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _hint(t('background')),
-                  RSwatches(
-                    children: [
-                      for (final g in kGradients)
-                        g.isEmpty
-                            ? RSwatch(
-                                kind: RSwatchKind.none,
-                                label: t('none'),
-                                selected: th.art == null && th.gradient == g,
-                                onTap: () => th.setGradient(g),
-                              )
-                            : RSwatch(
-                                color: hexColor(g),
-                                label: g,
-                                selected: th.art == null && th.gradient == g,
-                                onTap: () => th.setGradient(g),
-                              ),
-                    ],
+            ),
+          ],
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        section('language', LucideIcons.messageCircle, [
+          RSeg<String>(
+            options: const [('en', 'English'), ('ro', 'Română')],
+            value: locale.value,
+            onChanged: setLocale,
+          ),
+        ]),
+        const SizedBox(height: 12),
+        section('displayTheme', LucideIcons.quietMoon, [
+          _choices<String>(
+            [
+              for (final m in const ['system', 'dark', 'light', 'amoled'])
+                (m, t('mode_$m')),
+            ],
+            th.mode,
+            th.setMode,
+            86,
+          ),
+        ]),
+        const SizedBox(height: 12),
+        section('accent', LucideIcons.pencil, [
+          RSwatches(
+            children: [
+              for (final a in kAccents)
+                RSwatch(
+                  color: hexColor(a),
+                  label: a,
+                  selected: th.accent == a,
+                  onTap: () => th.setAccent(a),
+                ),
+              RSwatch(
+                kind: RSwatchKind.rainbow,
+                label: t('customColor'),
+                selected: custom,
+                onTap: _customColor,
+              ),
+            ],
+          ),
+        ]),
+        const SizedBox(height: 12),
+        section('background', LucideIcons.picture, [
+          RSwatches(
+            children: [
+              for (final g in kGradients)
+                g.isEmpty
+                    ? RSwatch(
+                        kind: RSwatchKind.none,
+                        label: t('none'),
+                        selected: th.art == null && th.gradient == g,
+                        onTap: () => th.setGradient(g),
+                      )
+                    : RSwatch(
+                        color: hexColor(g),
+                        label: g,
+                        selected: th.art == null && th.gradient == g,
+                        onTap: () => th.setGradient(g),
+                      ),
+            ],
+          ),
+
+          if (th.art case final art?) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: SizedBox(
+                height: 144,
+                child: ColoredBox(
+                  color: const Color(0xff171929),
+                  child: AnimatedSwitcher(
+                    duration: motion(context, kMotion),
+                    child: SizedBox.expand(
+                      key: ValueKey(art),
+                      child: SceneBackground(art, vivid: true),
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  LayoutBuilder(
-                    builder: (ctx, bounds) {
-                      final columns = (bounds.maxWidth / 132).floor().clamp(
-                        1,
-                        4,
-                      );
-                      final width =
-                          (bounds.maxWidth - (columns - 1) * 8) / columns;
-                      return Wrap(
-                        spacing: 8,
-                        runSpacing: 10,
-                        children: [
-                          for (final art in BackdropArt.values)
-                            Semantics(
-                              selected: th.art == art,
-                              child: Pressable(
-                                label: t(art.label),
-                                onTap: () => th.setArt(art),
-                                builder: (context, down) => SizedBox(
-                                  width: width,
-                                  child: Column(
-                                    children: [
-                                      AnimatedContainer(
-                                        duration: motion(context, kMotion),
-                                        height: 70,
-                                        clipBehavior: Clip.antiAlias,
-                                        decoration: BoxDecoration(
-                                          color: context.rc.bg,
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                          border: Border.all(
-                                            width: 2,
-                                            color: th.art == art || down
-                                                ? context.rc.actionText
-                                                : context.rc.divider,
-                                          ),
+                ),
+              ),
+            ),
+            Text(
+              t(art.label),
+              style: rs(context, RipploText.rowLabel),
+              textAlign: TextAlign.center,
+            ),
+          ],
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (index, key) in [
+                'artStill',
+                'artAnimated',
+                'artUltra',
+              ].indexed)
+                Pressable(
+                  selected: level == index,
+                  radius: 24,
+                  onTap: () => setState(() => _artLevel = index),
+                  builder: (ctx, down) => AnimatedContainer(
+                    duration: motion(ctx, kMotion),
+                    curve: kMotionCurve,
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(24),
+                      color: level == index
+                          ? ctx.rc.action
+                          : ctx.rc.surface2.withValues(alpha: down ? 0.55 : 1),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          t(key),
+                          textAlign: TextAlign.center,
+                          style: rs(
+                            ctx,
+                            RipploText.rowHint,
+                            level == index ? ctx.rc.onAction : ctx.rc.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          AnimatedSwitcher(
+            duration: motion(context, kMotion),
+            child: KeyedSubtree(
+              key: ValueKey(level),
+              child: LayoutBuilder(
+                builder: (ctx, bounds) {
+                  final columns = (bounds.maxWidth / 132).floor().clamp(1, 4);
+                  final width = (bounds.maxWidth - (columns - 1) * 8) / columns;
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 10,
+                    children: [
+                      for (final art in BackdropArt.values.where(
+                        (art) => art.intensity == level,
+                      ))
+                        Semantics(
+                          selected: th.art == art,
+                          child: Pressable(
+                            label: t(art.label),
+                            onTap: () => th.setArt(art),
+                            builder: (context, down) => AnimatedScale(
+                              scale: down ? 0.95 : 1,
+                              duration: motion(context, kMotion),
+                              child: SizedBox(
+                                width: width,
+                                child: Column(
+                                  children: [
+                                    AnimatedContainer(
+                                      duration: motion(context, kMotion),
+                                      height: 86,
+                                      clipBehavior: Clip.antiAlias,
+                                      decoration: BoxDecoration(
+                                        color: context.rc.bg,
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                          width: 2,
+                                          color: th.art == art || down
+                                              ? context.rc.actionText
+                                              : context.rc.divider,
                                         ),
-                                        child: Stack(
-                                          fit: StackFit.expand,
-                                          children: [
-                                            SceneBackground(art, preview: true),
-                                            if (th.art == art || art.animated)
-                                              Positioned(
-                                                right: 6,
-                                                top: 6,
-                                                child: DecoratedBox(
-                                                  decoration:
-                                                      const BoxDecoration(
-                                                        color: Color(
-                                                          0x99000000,
-                                                        ),
-                                                        shape: BoxShape.circle,
-                                                      ),
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.all(5),
-                                                    child: Lucide(
-                                                      th.art == art
-                                                          ? LucideIcons.check
-                                                          : LucideIcons.play,
-                                                      color: const Color(
-                                                        0xffffffff,
-                                                      ),
-                                                      size: 14,
+                                      ),
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          SceneBackground(art, preview: true),
+                                          if (th.art == art || art.animated)
+                                            Positioned(
+                                              right: 6,
+                                              top: 6,
+                                              child: DecoratedBox(
+                                                decoration: const BoxDecoration(
+                                                  color: Color(0x99000000),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(
+                                                    5,
+                                                  ),
+                                                  child: Lucide(
+                                                    th.art == art
+                                                        ? LucideIcons.check
+                                                        : LucideIcons.play,
+                                                    color: const Color(
+                                                      0xffffffff,
                                                     ),
+                                                    size: 14,
                                                   ),
                                                 ),
                                               ),
-                                          ],
-                                        ),
+                                            ),
+                                        ],
                                       ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        t(art.label),
-                                        style: rs(context, RipploText.rowHint),
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ],
-                                  ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      t(art.label),
+                                      style: rs(context, RipploText.rowHint),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
-              RSeg<String>(
-                options: const [('en', 'English'), ('ro', 'Română')],
-                value: locale.value,
-                onChanged: setLocale,
-              ),
-            ],
-            16,
-            vertical: true,
+            ),
           ),
-        ),
+        ]),
       ],
     );
   }
@@ -893,9 +989,10 @@ class _SettingsViewState extends State<SettingsView> {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final (index, key) in [
-              'artAnime',
-              'artCinema',
-              'artCartoons',
+              'poseSmile',
+              'poseWink',
+              'poseHeart',
+              'poseLaugh',
             ].indexed) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 10),
@@ -906,9 +1003,14 @@ class _SettingsViewState extends State<SettingsView> {
                 spacing: 6,
                 runSpacing: 8,
                 children: [
-                  for (var i = index * 16; i < (index + 1) * 16; i++)
+                  for (
+                    var i = index * Portrait.names.length;
+                    i < (index + 1) * Portrait.names.length;
+                    i++
+                  )
                     Pressable(
-                      label: '${t("portraits")} ${i + 1}',
+                      label:
+                          '${(locale.value == "ro" ? Portrait.namesRo : Portrait.names)[i % Portrait.names.length]} · ${t(key)}',
                       onTap: () async {
                         Navigator.pop(ctx);
                         try {

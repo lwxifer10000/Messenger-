@@ -56,8 +56,9 @@ Future<void> chooseGroupPicture(
                         i++
                       )
                         Pressable(
-                          label:
-                              '${t("groupPicture")} ${i - Portrait.groupStart + 1}',
+                          label: (locale.value == 'ro'
+                              ? Portrait.groupsRo
+                              : Portrait.groups)[i - Portrait.groupStart],
                           onTap: () => Navigator.pop(ctx, i),
                           builder: (context, down) => AnimatedScale(
                             duration: motion(context, kMotion),
