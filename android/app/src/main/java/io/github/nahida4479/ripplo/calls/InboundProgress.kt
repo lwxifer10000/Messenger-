@@ -27,8 +27,8 @@ internal class InboundProgress {
                 since = now
                 lastIncrease = null
             }
-            // Video must have decoded at least one frame with the camera on.
-            if (sender == null) return if (value > 0) now - since else 0
+            // An active remote camera gets a longer grace period for its first keyframe.
+            if (sender == null) return if (value > 0 || now - since >= 12000L) now - since else 0
             // Audio requires continuing remote transmission. A missing or
             // unchanged sender report alone cannot distinguish mute from loss.
             val increased = sender > sent

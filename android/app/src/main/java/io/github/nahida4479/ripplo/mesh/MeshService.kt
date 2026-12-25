@@ -33,12 +33,35 @@ class MeshService : Service() {
                 }
                 val delay = PersistentInboxPolicy.inboxRetry(attempt, engine.background(), transient, engine.isRunning())
                 if (delay != null) {
-                    handler.postDelayed({
+                    val retry = Runnable {
+                        waiting = null
                         if (request == id && active && engine.background()) resume(engine, id, PersistentInboxPolicy.nextAttempt(attempt))
                         else if (request == id && !engine.isRunning()) stopSelf(id)
-                    }, delay)
+                    }
+                    if (delay >= 30000L) {
+                        if (!registered) registered = runCatching {
+                            ContextCompat.registerReceiver(this, unlock, android.content.IntentFilter(Intent.ACTION_USER_PRESENT),
+                                ContextCompat.RECEIVER_NOT_EXPORTED)
+                            true
+                        }.getOrDefault(false)
+                        waiting = retry
+                    }
+                    handler.postDelayed(retry, delay)
                 } else if (!engine.isRunning()) stopSelf(id)
             }
+        }
+    }
+
+    // Only during an existing user-enabled foreground service. No alarm,
+    // extra service start, or authentication bypass on unlock.
+    private var waiting: Runnable? = null
+    private var registered = false
+    private val unlock = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_USER_PRESENT) return
+            val task = waiting ?: return
+            handler.removeCallbacks(task)
+            task.run()
         }
     }
 
@@ -52,6 +75,7 @@ class MeshService : Service() {
         }
         active = true
         request = startId
+        waiting = null
         handler.removeCallbacksAndMessages(null)
         val engine = MeshEngine.get(this)
         if (!engine.isRunning() || engine.background()) resume(engine, startId, 0)
@@ -69,7 +93,10 @@ class MeshService : Service() {
     override fun onDestroy() {
         Diag.w("service destroyed")
         request = -1
+        waiting = null
         handler.removeCallbacksAndMessages(null)
+        if (registered) unregisterReceiver(unlock)
+        registered = false
         active = false
         val release = onInboxStopped
         onInboxStopped = null

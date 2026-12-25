@@ -820,6 +820,17 @@ void main() {
         await tester.pump();
       }
       expect(changes, 0);
+      a.state.call!['cameraOn'] = true;
+      for (var i = 0; i < 30; i++) {
+        await notify('videoStats', <String, Object?>{'fps': 30});
+        await tester.pump();
+      }
+      expect(changes, 1);
+      await notify('videoStats', <String, Object?>{'fps': 20});
+      await tester.pump();
+      expect(changes, 2);
+      a.state.call!['cameraOn'] = false;
+      changes = 0;
       await notify('uploadLimited', false);
       await tester.pump();
       expect(changes, 1);

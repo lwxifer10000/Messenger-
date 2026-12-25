@@ -34,15 +34,20 @@ internal object Opener {
         private val alert: (() -> Unit)?
     ) {
         fun store(inbox: Inbox, deliver: ((Inbox.Item) -> Boolean)?): Boolean {
-            val item = if (retain && deliver != null) {
-                inbox.storeLeased(sealed) ?: return false
+            val item = if (retain && (deliver != null || alert != null)) {
+                inbox.storeLeased(sealed, alert != null) ?: return false
             } else {
                 if (!inbox.addOpened(sealed, callId, retain)) return false
                 null
             }
             // Only alert after append and sync. A failing Android notification
             // must not prevent the receiver from committing the leased row.
-            try { alert?.invoke() } catch (_: Exception) {}
+            try {
+                alert?.invoke()
+                if (item != null && alert != null) inbox.alerted(item)
+            } catch (_: Exception) {
+                // Pending marker allows the normal Dart notification policy to retry.
+            }
             if (item != null) {
                 val accepted = try { deliver?.invoke(item) == true } catch (_: Exception) { false }
                 if (!accepted) inbox.requeue(item)
@@ -130,6 +135,7 @@ internal object Opener {
                 .put("plaintext", Base64.encodeToString(o.plaintext, Base64.NO_WRAP))
                 .put("localArrivalMs", System.currentTimeMillis())
                 .put("notified", notified)
+                .put("alertRequested", alert != null)
             Result(Shared.seal(key, rec.toString().toByteArray(StandardCharsets.UTF_8), "inbox"), callId, retain, alert)
         } catch (e: Exception) {
             null

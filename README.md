@@ -1,16 +1,20 @@
-# Messenger 0.66.156
+# Messenger 0.66.157
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.156 · Note și verificări](VERSIUNE-0.66.156.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.157 · Note și verificări](VERSIUNE-0.66.157.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.156 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.156) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.157 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.157) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.156 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.156/Messenger-v0.66.156-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.156.md)
+[APK public 0.66.157 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.157/Messenger-v0.66.157-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.157.md)
+
+## Ce se schimbă în 0.66.157
+
+Am revizuit recepția în fundal, recuperarea apelurilor și consumul în timpul partajării locației. [Modificări și limite](VERSIUNE-0.66.157.md)
 
 ## Ce se schimbă în 0.66.156
 

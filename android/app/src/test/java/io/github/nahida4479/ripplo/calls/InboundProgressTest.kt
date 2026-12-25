@@ -10,6 +10,13 @@ class InboundProgressTest {
     private fun audio(second: Int, sent: Long?, received: Long = 2) =
         progress.sample(second * 1000L, "audio", received, sent, null, null)
 
+    @Test fun firstFrameTimeoutRequiresContinuousActiveCamera() {
+        for (i in 0..10 step 2) assertEquals(0L, video(i, 0))
+        assertEquals(12000L, video(12, 0))
+        assertEquals(0L, video(14, 1))
+        for (i in 16..40 step 2) assertEquals(0L, video(i, 0, null))
+    }
+
     @Test fun frozenFramesDespiteActiveControl() {
         for (i in 0..10 step 2) assertEquals(0L, video(i, 0))
         for (i in 12..16 step 2) assertEquals(0L, video(i, 25))

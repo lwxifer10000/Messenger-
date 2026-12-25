@@ -12,9 +12,9 @@ class PersistentInboxPolicyTest {
         assertEquals(300000L, PersistentInboxPolicy.inboxRetry(4, true, true, false))
     }
 
-    @Test fun coldStartupGetsOnlyOneLateRetry() {
+    @Test fun coldStartupGetsBoundedDelayedRetries() {
         var attempt = 0
-        for (delay in listOf(2000L, 8000L, 32000L, 128000L, 300000L)) {
+        for (delay in listOf(2000L, 8000L, 32000L, 128000L, 300000L, 600000L)) {
             assertEquals(delay, PersistentInboxPolicy.inboxRetry(attempt, true, true, false))
             assertNull(PersistentInboxPolicy.inboxRetry(attempt, false, true, false))
             assertNull(PersistentInboxPolicy.inboxRetry(attempt, true, false, false))

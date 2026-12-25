@@ -14,8 +14,10 @@ internal class Inbox(private val file: File) {
     constructor(ctx: Context) : this(File(ctx.filesDir, "mesh_inbox.bin"))
 
     class Item(val packet: ByteArray, val from: String) {
+        var alertPending = from.startsWith(ALERT_PENDING)
+            internal set
         fun opened(): Boolean = from.startsWith(OPENED)
-        val receipt: String? = if (from.startsWith(RETAINED)) from.substring(RETAINED.length) else null
+        val receipt: String? = if (retained(from)) from.substring(RETAINED.length) else null
     }
 
     companion object {
@@ -26,6 +28,8 @@ internal class Inbox(private val file: File) {
         // '!' nor '.' can start the standard Base64 call IDs used by Opener.
         const val OPENED = "~"
         private const val RETAINED = "~!"
+        private const val ALERT_PENDING = "~?"
+        private fun retained(from: String) = from.startsWith(RETAINED) || from.startsWith(ALERT_PENDING)
         private const val DONE = "~."
     }
 
@@ -36,6 +40,7 @@ internal class Inbox(private val file: File) {
     private val pending = HashMap<String, Long>()
     private val leased = HashSet<String>()
     private val retried = HashSet<String>()
+    private val lateRetries = HashSet<String>()
 
     private fun load(): Boolean = count >= 0 || readAll() != null
 
@@ -64,8 +69,8 @@ internal class Inbox(private val file: File) {
 
     // A truncated final append must not hide every later message. A real I/O
     // error, unlike EOF, must never cause us to overwrite an unreadable file.
-    private class Row(val from: String, val offset: Long, val size: Int, val chunk: Boolean) {
-        val receipt = if (from.startsWith(RETAINED)) from.substring(RETAINED.length) else null
+    private class Row(val from: String, val offset: Long, val size: Int, val tag: Int) {
+        val receipt = if (retained(from)) from.substring(RETAINED.length) else null
     }
 
     private fun readAll(classifyChunks: Boolean = false): List<Row>? {
@@ -88,17 +93,17 @@ internal class Inbox(private val file: File) {
                         // DATA tag 2 only stages an attachment fragment by ID and
                         // index. Dart accepts its descriptor before or after it.
                         // Inspect the envelope only, never raw ciphertext as text.
-                        val chunk = classifyChunks && !from.startsWith(OPENED) &&
+                        val tag = if (classifyChunks && !from.startsWith(OPENED) &&
                             size in (Packet.HEADER + 1)..Packet.MAX_PACKET &&
                             input.readUnsignedShort() == (0x100 or Packet.DATA) &&
-                            input.skipBytes(Packet.HEADER - 2) == Packet.HEADER - 2 &&
-                            input.readUnsignedByte() == 2
+                            input.skipBytes(Packet.HEADER - 2) == Packet.HEADER - 2)
+                            input.readUnsignedByte() else -1
                         input.seek(offset + size)
                         if (from.startsWith(DONE)) {
                             skipped++
                             continue
                         }
-                        val item = Row(from, offset, size, chunk)
+                        val item = Row(from, offset, size, tag)
                         rows.add(item)
                         // writeUTF writes two length bytes, followed by '~' and '!'.
                         item.receipt?.let { offsets[it] = start + 3 }
@@ -195,9 +200,9 @@ internal class Inbox(private val file: File) {
     // Append and acquire the delivery lease atomically. No history ACK is
     // possible until the encrypted bytes have reached durable storage.
     @Synchronized
-    fun storeLeased(sealed: ByteArray): Item? {
+    fun storeLeased(sealed: ByteArray, alert: Boolean = false): Item? {
         val token = UUID.randomUUID().toString()
-        val item = Item(sealed, RETAINED + token)
+        val item = Item(sealed, (if (alert) ALERT_PENDING else RETAINED) + token)
         if (!append(sealed, item.from, MAX)) return null
         leased.add(token)
         return item
@@ -224,14 +229,33 @@ internal class Inbox(private val file: File) {
                 out.writeInt(packet.size)
                 out.write(packet)
                 out.flush()
-                if (from.startsWith(RETAINED)) stream.fd.sync()
+                if (retained(from)) stream.fd.sync()
             }
-            if (from.startsWith(RETAINED)) pending[from.substring(RETAINED.length)] = start + 3
+            if (retained(from)) pending[from.substring(RETAINED.length)] = start + 3
             count++
             true
         } catch (_: IOException) {
             count = -1
             false
+        }
+    }
+
+    // Change only the fixed-width delivery marker after notification dispatch.
+    // On crash the encrypted record remains eligible for normal alert policy.
+    @Synchronized
+    fun alerted(item: Item) {
+        val token = item.receipt ?: return
+        if (!item.alertPending || token !in leased) return
+        val offset = pending[token] ?: return
+        try {
+            RandomAccessFile(file, "rw").use {
+                it.seek(offset)
+                it.writeByte('!'.code)
+            }
+            item.alertPending = false
+        } catch (_: IOException) {
+            // Already dispatched in this process. Do not ring twice on handoff.
+            item.alertPending = false
         }
     }
 
@@ -253,11 +277,12 @@ internal class Inbox(private val file: File) {
     fun needsDrain() = more && page.isEmpty()
 
     @Synchronized
-    fun drain(restart: Boolean = false, retainedOnly: Boolean = false): List<Item> {
+    fun drain(restart: Boolean = false, retainedOnly: Boolean = false, acceptData: Boolean = false): List<Item> {
         require(!restart || !retainedOnly)
         if (restart) {
             leased.clear()
             retried.clear()
+            lateRetries.clear()
             page.clear()
             deferredUntil.clear()
         }
@@ -275,10 +300,12 @@ internal class Inbox(private val file: File) {
             // Sealed messages, transfer controls and unknown records still
             // form ordering barriers, including after process death.
             if (retainedOnly && row.receipt == null) {
-                if (row.chunk || (row.from.startsWith(OPENED) && row.from.length > OPENED.length)) continue
-                break
+                if (row.tag == 2 || (row.from.startsWith(OPENED) && row.from.length > OPENED.length)) continue
+                // Only an attached background consumer with a usable key
+                // can process sealed DATA and transfer controls in order.
+                if (!acceptData || (row.tag != 1 && row.tag != 3)) break
             }
-            if (bytes + row.size > MAX_ITEM) {
+            if ((retainedOnly && acceptData && selected.size >= 32) || bytes + row.size > MAX_ITEM) {
                 more = true
                 break
             }
@@ -346,18 +373,25 @@ internal class Inbox(private val file: File) {
         return receipt !in retried
     }
 
+    @Synchronized
+    fun allowLateRetry(receipt: String): Boolean =
+        receipt in pending && receipt !in leased && receipt in retried && lateRetries.add(receipt)
+
     // One extra attempt per attachment after Dart exhausted its own retries.
     // Read only the original sealed row, never unrelated calls or legacy frames.
     @Synchronized
-    fun retryReleased(receipt: String): Item? {
-        if (receipt in leased || receipt in retried || !load()) return null
+    fun retryReleased(receipt: String, late: Boolean = false): Item? {
+        if (receipt in leased || !load()) return null
+        if (late) {
+            if (receipt !in lateRetries || deferredUntil.remove(receipt) == null) return null
+        } else if (receipt in retried) return null
         val offset = pending[receipt] ?: return null
         val item = try {
             RandomAccessFile(file, "r").use { input ->
                 // pending points at '!' after the two-byte UTF length and '~'.
                 input.seek(offset - 3)
                 val from = input.readUTF()
-                if (from != RETAINED + receipt) return null
+                if (from != RETAINED + receipt && from != ALERT_PENDING + receipt) return null
                 val size = input.readInt()
                 if (size !in Packet.HEADER..MAX_ITEM) return null
                 val bytes = ByteArray(size)
@@ -390,6 +424,7 @@ internal class Inbox(private val file: File) {
         pending.remove(receipt)
         deferredUntil.remove(receipt)
         retried.remove(receipt)
+        lateRetries.remove(receipt)
         count--
         discarded++
         if (count == 0 && file.delete()) {

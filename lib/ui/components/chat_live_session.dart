@@ -27,6 +27,8 @@ class ChatLiveSession extends ChangeNotifier {
   final ValueChanged<String> failed;
   final int Function() now;
   final _token = DateTime.now().microsecondsSinceEpoch.toString();
+  ChatPoint? _lastSent;
+  int _lastSentAt = 0;
   Timer? _deadline, _ticker, _next;
   int? _end;
   bool active = false, ready = false;
@@ -124,6 +126,18 @@ class ChatLiveSession extends ChangeNotifier {
     final generation = ++_generation;
     if (point != null) {
       _lastFix = now();
+      final previous = _lastSent;
+      if (ready &&
+          previous != null &&
+          now() - _lastSentAt < 9000 &&
+          (point.lat - previous.lat).abs() < 0.000035 &&
+          (point.lon - previous.lon).abs() < 0.000035 &&
+          (point.accuracy ?? 0) >= (previous.accuracy ?? 0) - 3) {
+        notifyListeners();
+        if (active) _schedule(5);
+        return;
+      }
+      final sentAt = now();
       // A transport timeout can leave the packet in flight. Withdraw even
       // if the send has not completed, but never contact a peer for a
       // rejected permission prompt or a session that got no fix.
@@ -135,6 +149,10 @@ class ChatLiveSession extends ChangeNotifier {
         ).timeout(const Duration(seconds: 14));
         if (!active || generation != _generation) return;
         ready = delivered;
+        if (delivered) {
+          _lastSent = point;
+          _lastSentAt = sentAt;
+        }
       } catch (_) {
         ready = false;
       } finally {
@@ -148,8 +166,12 @@ class ChatLiveSession extends ChangeNotifier {
       return;
     }
     notifyListeners();
+    if (active) _schedule(point == null ? 2 : 5);
+  }
+
+  void _schedule(int seconds) {
     if (active) {
-      _next = Timer(Duration(seconds: point == null ? 2 : 5), () {
+      _next = Timer(Duration(seconds: seconds), () {
         unawaited(
           _sample().catchError((Object error) {
             if (active) {

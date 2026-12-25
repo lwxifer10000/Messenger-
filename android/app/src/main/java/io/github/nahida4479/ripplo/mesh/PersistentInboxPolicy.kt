@@ -5,15 +5,20 @@ internal object PersistentInboxPolicy {
     fun retryDelay(attempt: Int, enabled: Boolean, transient: Boolean): Long? =
         if (enabled && transient && attempt in 0..3) 2000L shl (attempt * 2) else null
 
-    // Give cold startup one final delayed retry. Saturating at 4 would
+    // Bound delayed cold retries, including a final ten-minute grace period. Saturating at 4 would
     // accidentally keep the foreground service alive indefinitely on failure.
-    fun nextAttempt(attempt: Int) = minOf(5, attempt + 1)
+    fun nextAttempt(attempt: Int) = minOf(6, attempt + 1)
 
     // A running mesh alone does not mean that the Flutter inbox is running.
     // No alarm or wake lock. Opt-out and a superseding request cancel this check.
     fun inboxRetry(attempt: Int, enabled: Boolean, transient: Boolean, running: Boolean): Long? =
         retryDelay(attempt, enabled, transient)
-            ?: if (enabled && transient && (attempt == 4 || (running && attempt > 4))) 300_000L else null
+            ?: when {
+                !enabled || !transient -> null
+                attempt == 4 || (running && attempt > 4) -> 300_000L
+                attempt == 5 -> 600_000L
+                else -> null
+            }
 
     // Authentication is still required by resumeFromPrefs. Nearby discovery
     // is a separate opt-in and is never enabled by an inbox restart.

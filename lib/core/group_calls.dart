@@ -18,10 +18,39 @@ class _GroupRoutes {
   final local = _GroupPath(), net = _GroupPath();
   String? node, medium;
   int overlapUntil = 0;
+  // A small challenge can cross a path that drops full JPEGs. Remember
+  // only sequence numbers, never another copy of camera data.
+  final videoSent = <int, int>{};
+  int lastVideoAck = -1, lastVideoReply = -2000, receivedVideo = -1;
+  int? waitingSince;
+  int lastLocalVideo = -10000;
+  bool needsBackup(int ms) =>
+      waitingSince != null && ms - waitingSince! >= 3000;
+
+  void sentVideo(int seq, int ms) {
+    if (ms - lastLocalVideo > 2500) {
+      videoSent.clear();
+      waitingSince = ms;
+    }
+    lastLocalVideo = ms;
+    waitingSince ??= ms;
+    videoSent[seq] = ms;
+    videoSent.removeWhere((_, time) => ms - time > 3000);
+  }
+
+  void acknowledge(int seq, int ms) {
+    final sent = videoSent.remove(seq);
+    if (sent == null || seq <= lastVideoAck || ms - sent > 2500) return;
+    lastVideoAck = seq;
+    waitingSince = ms;
+  }
+
   void observe(String? next, String? type) {
     if (node == next && medium == type) return;
     node = next;
     medium = type;
+    videoSent.clear();
+    waitingSince = null;
     local.challenge = null;
     local.confirmed = -10000;
   }
@@ -789,7 +818,17 @@ class GroupCalls extends ChangeNotifier {
         continue;
       }
       final path = net ? routes.net : routes.local;
-      path.issued = r.clock.elapsedMilliseconds;
+      final ms = r.clock.elapsedMilliseconds;
+      // Keep local failover fast. Only thin the healthy standby channel.
+      if (net &&
+          routes.local.fresh(ms) &&
+          path.fresh(ms) &&
+          !routes.needsBackup(ms) &&
+          ms >= routes.overlapUntil &&
+          ms - path.issued < 3500) {
+        continue;
+      }
+      path.issued = ms;
       final nonce = path.challenge = random(16);
       _routePacket(r, peer, net, 6, nonce);
     }
@@ -901,11 +940,16 @@ class GroupCalls extends ChangeNotifier {
                 (routes.local.fresh(ms) ||
                     link?.open != true ||
                     !routes.net.fresh(ms));
+      if (useLocal && local && data.first == 1) routes?.sentVideo(seq, ms);
+      if (data.first == 3) routes?.waitingSince = null;
       final useNet =
           viaNet ??
           (routes == null
               ? r.online
-              : !local || !routes.local.fresh(ms) || ms < routes.overlapUntil);
+              : !local ||
+                    !routes.local.fresh(ms) ||
+                    ms < routes.overlapUntil ||
+                    (data.first == 1 && routes.needsBackup(ms)));
       if (viaNet != null && routes == null) return;
       final writes = <Future<void>>[];
       if (useNet && link != null && link.open) {
@@ -971,6 +1015,29 @@ class GroupCalls extends ChangeNotifier {
       }
       if (online != r.online && !_adaptive(r, peer)) return;
       final kind = frame.plain[0];
+      if (!online && _adaptive(r, peer) && r.video) {
+        final routes = r.routes[peer]!;
+        final at = r.clock.elapsedMilliseconds;
+        if (kind == 8 && frame.plain.length == 18 && frame.plain[1] == 0) {
+          routes.acknowledge(
+            ByteData.sublistView(frame.plain).getUint64(2),
+            at,
+          );
+          return;
+        }
+        // A duplicate from the local link may arrive after WebRTC won
+        // the race. Confirm it without displaying or playing it twice.
+        if (kind == 1 &&
+            frame.seq > routes.receivedVideo &&
+            at - routes.lastVideoReply >= 1400 &&
+            isVideoImage(Uint8List.sublistView(frame.plain, 17))) {
+          routes.receivedVideo = frame.seq;
+          routes.lastVideoReply = at;
+          final reply = Uint8List(16);
+          ByteData.sublistView(reply).setUint64(0, frame.seq);
+          _routePacket(r, peer, false, 8, reply);
+        }
+      }
       if (kind == 6 || kind == 7) {
         if (frame.plain.length == 18 &&
             frame.plain[1] == (online ? 1 : 0) &&

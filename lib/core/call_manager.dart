@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' show min, max;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:cryptography/cryptography.dart';
 
 import '../crypto/call_frame_encryption.dart';
@@ -501,7 +502,10 @@ class Calls {
       case 'viaTurn':
         if (state.call?['viaTurn'] != data) _set({'viaTurn': data});
       case 'videoStats':
-        if (data is Map && state.call?['cameraOn'] == true) {
+        final previous = state.call?['videoStats'];
+        if (data is Map &&
+            state.call?['cameraOn'] == true &&
+            !(previous is Map && mapEquals(previous, data))) {
           _set({'videoStats': data});
         }
       case 'uploadLimited':

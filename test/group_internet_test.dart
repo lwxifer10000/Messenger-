@@ -126,6 +126,19 @@ class _Mail extends Mailbox {
   }
 }
 
+class _SelectiveMesh extends StableMesh {
+  String? impaired;
+  int dropped = 0;
+  @override
+  Future<void> sendApp(String node, Uint8List payload) async {
+    if (node == impaired && payload.length > 150) {
+      dropped++;
+      return;
+    }
+    await super.sendApp(node, payload);
+  }
+}
+
 class _Rtc implements RtcLink {
   _Rtc(this.owner);
   final int owner;
@@ -340,7 +353,7 @@ void main() {
         );
         for (int i = 0; i < 4; i++) {
           final index = i;
-          final m = StableMesh(),
+          final m = _SelectiveMesh(),
               mail = await client(index),
               voice = realRtc ? _LabAudio() : GroupTestAudio();
           voices.add(voice);
@@ -483,6 +496,16 @@ void main() {
           }
 
           await check(1);
+          // Control packets still pass while only A's JPEGs to B are lost.
+          await pause(4500);
+          final mesh = a.mesh as _SelectiveMesh;
+          mesh.impaired = trio[1].mesh.node;
+          await pause(8500);
+          expect(mesh.dropped, greaterThan(0));
+          expect(rooms[1].image(a.id), isNotNull);
+          expect(rooms[2].image(a.id), isNotNull);
+          expect(rooms.every((r) => r.live && r.sessionId == id), true);
+          mesh.impaired = null;
           // Only A-B loses local connectivity. A-C still uses Wi-Fi Direct.
           pair(a, trio[1], null);
           a.mesh.emit('networkRoute', {'kind': 'mobile', 'generation': 2});

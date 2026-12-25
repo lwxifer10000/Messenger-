@@ -44,6 +44,40 @@ class BackgroundJournalTest {
         }
     }
 
+    @Test fun attachedConsumerDrainsKnownDataInOrderOnly() {
+        val q = Inbox(folder.newFile())
+        for (i in 0..34) assertTrue(q.add(frame(if (i % 2 == 0) 1 else 3), "peer$i"))
+        assertTrue(q.addOpened(ByteArray(80), null, true))
+        assertTrue(q.add(frame(2, Packet.APP), "unknown"))
+        val first = q.drain(retainedOnly = true, acceptData = true)
+        assertEquals((0..31).map { "peer$it" }, first.map { it.from })
+        assertTrue(q.needsDrain())
+        val rest = q.drain(retainedOnly = true, acceptData = true)
+        assertEquals(listOf("peer32","peer33","peer34"), rest.take(3).map { it.from })
+        assertTrue(q.confirm(rest.last().receipt!!))
+        assertEquals("unknown", q.drain().single().from)
+    }
+
+    @Test fun lateRecoveryIsBoundedAndKeepsTheOriginalReceipt() {
+        val q = Inbox(folder.newFile())
+        val id = q.storeLeased(ByteArray(80))!!.receipt!!
+        assertTrue(q.deferOpen(id))
+        assertNotNull(q.retryReleased(id))
+        assertFalse(q.deferOpen(id))
+        assertTrue(q.allowLateRetry(id))
+        assertEquals(id, q.retryReleased(id, late = true)!!.receipt)
+        assertFalse(q.deferOpen(id))
+        assertFalse(q.allowLateRetry(id))
+        assertEquals(id, q.drain(restart = true).single().receipt)
+    }
+
+    @Test fun successfulAlertClearsPendingMarkerOnDisk() {
+        val file = folder.newFile()
+        val q = Inbox(file)
+        assertTrue(Opener.Result(ByteArray(80), null, true) {}.store(q, null))
+        assertFalse(Inbox(file).drain(retainedOnly = true).single().alertPending)
+    }
+
     @Test fun unclassifiedRecordsRemainBarriers() {
         for (raw in listOf(frame(1), frame(3), frame(2, Packet.APP), frame(2).apply { this[0] = 0 })) {
             val q = Inbox(folder.newFile())
@@ -92,6 +126,7 @@ class BackgroundJournalTest {
             false
         })
         assertEquals(listOf("stored", "deliver"), events)
+        assertTrue(Inbox(file).drain(retainedOnly = true).single().alertPending)
         val replay = q.drain(retainedOnly = true).single()
         assertTrue(q.confirm(replay.receipt!!))
         assertTrue(Inbox(file).drain().isEmpty())

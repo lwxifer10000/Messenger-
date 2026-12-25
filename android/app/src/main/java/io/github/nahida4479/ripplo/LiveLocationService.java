@@ -22,7 +22,18 @@ public final class LiveLocationService extends Service implements LocationListen
     private static LiveLocationService instance;
     private final Handler timer = new Handler(Looper.getMainLooper());
     private LocationManager gps;
-    private Location point;
+    private Location point, anchor;
+    private boolean stationary;
+
+    private void requestFixes(boolean idle) {
+        LocationRequest.Builder request = new LocationRequest.Builder(idle ? 8000L : 5000L)
+                .setQuality(idle ? LocationRequest.QUALITY_BALANCED_POWER_ACCURACY :
+                        LocationRequest.QUALITY_HIGH_ACCURACY);
+        if (end != Long.MAX_VALUE)
+            request.setDurationMillis(Math.max(1L, end - SystemClock.elapsedRealtime()));
+        gps.requestLocationUpdates(LocationManager.GPS_PROVIDER, request.build(), getMainExecutor(), this);
+        stationary = idle;
+    }
     private long startNanos, end;
     private String session;
 
@@ -101,11 +112,8 @@ public final class LiveLocationService extends Service implements LocationListen
             if (!gps.isProviderEnabled(LocationManager.GPS_PROVIDER) || SystemClock.elapsedRealtime() >= end)
                 stop(token);
             else {
-                LocationRequest.Builder request = new LocationRequest.Builder(5000L)
-                        .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY);
-                if (end != Long.MAX_VALUE)
-                    request.setDurationMillis(Math.max(1L, end - SystemClock.elapsedRealtime()));
-                gps.requestLocationUpdates(LocationManager.GPS_PROVIDER, request.build(), getMainExecutor(), this);
+                anchor = null;
+                requestFixes(false);
             }
         } catch (RuntimeException unavailable) {
             stop(token);
@@ -118,7 +126,15 @@ public final class LiveLocationService extends Service implements LocationListen
         if (instance != this || !session.equals(owner)) return;
         if (location.hasAccuracy() && location.getAccuracy() > 0 && !location.isMock()
                 && (point == null || location.getElapsedRealtimeNanos() > point.getElapsedRealtimeNanos()))
+        {
             point = new Location(location);
+            if (anchor == null || anchor.distanceTo(point) > 10f ||
+                    (point.hasSpeed() && point.getSpeed() > 1f)) anchor = point;
+            boolean idle = point.getElapsedRealtimeNanos() - anchor.getElapsedRealtimeNanos() >= 30000000000L;
+            if (idle != stationary) {
+                try { requestFixes(idle); } catch (RuntimeException unavailable) { stop(session); }
+            }
+        }
     }
     @Override public void onProviderDisabled(String provider) { stop(session); }
     private void release() {
@@ -127,7 +143,7 @@ public final class LiveLocationService extends Service implements LocationListen
             try { gps.removeUpdates(this); } catch (RuntimeException ignored) {}
         }
         if (instance == this) instance = null;
-        point = null;
+        point = anchor = null;
         gps = null;
         stopForeground(STOP_FOREGROUND_REMOVE);
     }

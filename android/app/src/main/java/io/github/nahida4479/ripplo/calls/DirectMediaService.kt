@@ -450,7 +450,7 @@ class DirectMediaService : Service() {
                     post {
                         if (!disrupted) {
                             val stalled = progress.sample(sampledAt, voice?.id, packets, sentPackets,
-                                if (remotePaused) null else picture?.id, frames)
+                                if (remotePaused) null else picture?.id ?: "awaiting-video", frames ?: 0L)
                             if (stalled > 0) emit("mediaStall", stalled)
                         }
                         emit("mediaRoute", when (route) {
