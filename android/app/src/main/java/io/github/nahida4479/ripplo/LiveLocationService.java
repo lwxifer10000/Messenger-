@@ -74,7 +74,7 @@ public final class LiveLocationService extends Service implements LocationListen
         }
     }
 
-    static Object sample(String token) {
+    static Object sample(String token, boolean fresh) {
         if (token == null || !token.equals(owner)) return false;
         LiveLocationService s = instance;
         if (s == null || !token.equals(s.session)) return null;
@@ -82,6 +82,12 @@ public final class LiveLocationService extends Service implements LocationListen
                 s.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             stop(token);
             return false;
+        }
+        if (fresh && s.stationary) {
+            try {
+                s.requestFixes(false);
+                s.anchor = null;
+            } catch (RuntimeException unavailable) { stop(token); return false; }
         }
         Location l = s.point;
         long now = SystemClock.elapsedRealtimeNanos();

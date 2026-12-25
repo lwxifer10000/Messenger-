@@ -191,7 +191,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
             result.success(LiveLocationService.healthy(call.argument("token"))
                     ? "running" : "stopped");
         } else if ("liveFix".equals(call.method)) {
-            result.success(LiveLocationService.sample(call.argument("token")));
+            result.success(LiveLocationService.sample(call.argument("token"), Boolean.TRUE.equals(call.argument("fresh"))));
         } else if ("liveStop".equals(call.method)) {
             String token = call.argument("token");
             if (launch != null && token != null && token.equals(launch.argument("token"))) finish("cancelled", null);

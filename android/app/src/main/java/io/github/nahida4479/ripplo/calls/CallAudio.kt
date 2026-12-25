@@ -57,6 +57,7 @@ internal class CallAudio(
     private var selectedSpeaker = false
     private var playoutLimit = VoicePlayout.MAX_FRAMES
     private var restartedOutput = false
+    private var routeObserver: AudioManager.OnCommunicationDeviceChangedListener? = null
     private var session: String? = null
     internal var onVoiceStop: (() -> Unit)? = null
     internal var onDirectMute: ((Boolean) -> Unit)? = null
@@ -124,6 +125,14 @@ internal class CallAudio(
                     Ringer.stop()
                     start(call.argument<Boolean>("raw") ?: false)
                     session = token
+                    val manager = ctx.getSystemService(AudioManager::class.java)
+                    val observer = AudioManager.OnCommunicationDeviceChangedListener {
+                        if (session == token) methods?.invokeMethod("audioRouteChanged", token)
+                    }
+                    runCatching {
+                        requireNotNull(manager).addOnCommunicationDeviceChangedListener(ctx.mainExecutor, observer)
+                        routeObserver = observer
+                    }
                     activeChanged(true)
                     VoiceService.start(ctx, token) {
                         if (session == token) {
@@ -459,6 +468,10 @@ internal class CallAudio(
     private fun stopAll() {
         val token = session
         session = null
+        routeObserver?.let { listener ->
+            runCatching { ctx.getSystemService(AudioManager::class.java)?.removeOnCommunicationDeviceChangedListener(listener) }
+            routeObserver = null
+        }
         onDirectMute = null
         if (token != null) {
             onVoiceStop?.invoke()

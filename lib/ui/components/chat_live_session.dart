@@ -14,6 +14,7 @@ class ChatLiveSession extends ChangeNotifier {
     required this.failed,
     required this.now,
     this.elapsedMs,
+    this.hasRoute,
     required this.state,
     required this.peer,
   });
@@ -25,6 +26,9 @@ class ChatLiveSession extends ChangeNotifier {
   final RipploState state;
   final String peer;
   final bool Function() allowed;
+  final bool Function()? hasRoute;
+  int _failedSends = 0, _slowMs = 0;
+  bool _waitingForRoute = false;
   final Future<bool> Function(ChatPoint?, bool Function()) publish;
   final ValueChanged<String> failed;
   final int Function() now;
@@ -89,6 +93,11 @@ class ChatLiveSession extends ChangeNotifier {
         stop();
         return;
       }
+      if (_waitingForRoute && hasRoute?.call() == true) {
+        _waitingForRoute = false;
+        _next?.cancel();
+        _readNext();
+      }
       final expired = latest != null && _ticks - _fixTick > 15000;
       if (expired) latest = null;
       if (hasListeners && (expired || _end != null)) notifyListeners();
@@ -144,7 +153,10 @@ class ChatLiveSession extends ChangeNotifier {
 
   Future<Object?> _health() => _gps
       .invokeMethod<Object?>('liveHealth', {'token': _token})
-      .timeout(const Duration(seconds: 2));
+      .timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => throw PlatformException(code: 'timeout'),
+      );
 
   int _emptyReads = 0;
 
@@ -153,12 +165,16 @@ class ChatLiveSession extends ChangeNotifier {
       stop();
       return;
     }
+    _waitingForRoute = false;
     final sampleAt = now();
     final started = _ticks;
     Object? value;
     try {
       value = await _gps
-          .invokeMethod<Object?>('liveFix', {'token': _token})
+          .invokeMethod<Object?>('liveFix', {
+            'token': _token,
+            if (_slowMs >= 5000) 'fresh': true,
+          })
           .timeout(
             const Duration(seconds: 3),
             onTimeout: () => throw PlatformException(code: 'timeout'),
@@ -214,6 +230,14 @@ class ChatLiveSession extends ChangeNotifier {
           sampleAt -
           (value is List && value.length == 4 ? value.last as int : 0);
       _fixTick = started - (sampleAt - _lastFix);
+      // A slow route needs a newer sensor sample. Do not refresh the
+      // timestamp of an old fix or queue it beyond its original lifetime.
+      if (_slowMs > 0 && _ticks - _fixTick + _slowMs >= 15000) {
+        ready = false;
+        notifyListeners();
+        _schedule(3);
+        return;
+      }
       final previous = _lastSent;
       if (ready &&
           previous != null &&
@@ -235,6 +259,7 @@ class ChatLiveSession extends ChangeNotifier {
       });
       confirmed = false;
       _published = true;
+      final sendStart = _ticks;
       try {
         final delivered = await publish(
           point,
@@ -249,6 +274,10 @@ class ChatLiveSession extends ChangeNotifier {
       } catch (_) {
         ready = false;
       } finally {
+        if (active && generation == _generation) {
+          _slowMs = ready ? 0 : (_ticks - sendStart).clamp(0, 12000);
+          _failedSends = ready ? 0 : math.min(4, _failedSends + 1);
+        }
         _pendingFix?.cancel();
         _generation++;
       }
@@ -267,6 +296,15 @@ class ChatLiveSession extends ChangeNotifier {
         final delay = (5000 - (_ticks - started)).clamp(250, 5000);
         _next = Timer(Duration(milliseconds: delay), _readNext);
       } else {
+        if (point != null) {
+          _waitingForRoute = hasRoute?.call() == false;
+          _schedule(
+            _slowMs >= 5000 && !_waitingForRoute
+                ? 2
+                : const [5, 5, 10, 20, 30][_failedSends],
+          );
+          return;
+        }
         // Retry intermittent channel failures within the same bounded
         // window, without increasing the polling rate in a GPS dead zone.
         _schedule(

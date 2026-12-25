@@ -385,7 +385,14 @@ internal class Inbox(private val file: File, private val pageClock: () -> Long =
         // reserve is occupied, never open another raw packet. A late commit
         // below reschedules the ordered drain, even after the page expires.
         val recover = overflow.isNotEmpty() && overflow.all { retained(it.from) }
-        for (row in if (recover) overflow else rows) {
+        // If the overflow is entirely in flight, release capacity by committing
+        // earlier sealed history copies. Never open raw rows without space.
+        val candidates = when {
+            !recover -> rows
+            overflow.any { it.receipt !in leased || (watch[it.receipt] ?: Long.MAX_VALUE) <= at } -> overflow
+            else -> rows.take(MAX).filter { retained(it.from) }
+        }
+        for (row in candidates) {
             val receipt = row.receipt
             if (receipt in deferredUntil || (receipt in leased &&
                     (watch[receipt] ?: Long.MAX_VALUE) > at)) continue

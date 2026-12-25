@@ -164,15 +164,18 @@ class BackgroundJournalTest {
         val recovered = Inbox(file) { clock }
         val batch = recovered.drain(retainedOnly = true, acceptData = true)
         assertEquals(staged, batch.map { it.receipt })
+        batch.drop(1).forEach { assertTrue(recovered.confirm(it.receipt!!)) }
         clock = 61000000000L
-        assertTrue(recovered.drain(retainedOnly = true, acceptData = true).isEmpty())
-        assertNull(recovered.drainDelay())
+        val older = recovered.drain(retainedOnly = true, acceptData = true)
+        assertEquals(32, older.size)
+        assertTrue(older.all { it.opened() && it.receipt !in staged })
         assertEquals(239000L, recovered.recoveryDelay())
-        batch.forEach { assertTrue(recovered.confirm(it.receipt!!)) }
+        older.forEach { assertTrue(recovered.confirm(it.receipt!!)) }
         assertEquals(40L, recovered.drainDelay())
         assertEquals(raw.map { it.receipt },
             recovered.drain(retainedOnly = true, acceptData = true).map { it.receipt })
         assertNotNull(recovered.storeLeased(ByteArray(80), handoff = true))
+        assertTrue(recovered.confirm(batch.first().receipt!!))
     }
 
     @Test fun missingKeySchedulesAnotherOrderedRead() {

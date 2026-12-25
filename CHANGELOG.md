@@ -1,5 +1,14 @@
 # Istoric Messenger
 
+## 0.66.166 · Android ARM64 · 6766 · Test
+
+- Când jurnalul Android este plin și o confirmare întârzie, Messenger poate elibera spațiu procesând copii deja deschise, păstrând înregistrarea neconfirmată.
+- Live Location tolerează o întârziere temporară la verificarea serviciului Android și oprește sesiunea dacă erorile persistă.
+- În apelurile de grup, Messenger așteaptă până la 300 ms pentru confirmările locale lente, reducând copiile audio inutile prin internet.
+- Live Location mărește progresiv intervalul dintre încercările eșuate, până la 30 de secunde, și cere o poziție nouă la reapariția rutei.
+- Pe rute lente, Messenger cere actualizări GPS mai dese dacă poziția ar expira în tranzit. Limita de prospețime rămâne 15 secunde.
+- În apelurile individuale, Android anunță schimbările ieșirii audio. Messenger păstrează o verificare de rezervă la 15 secunde.
+
 ## 0.66.165 · Android ARM64 · 6765 · Test
 
 - Dacă lipsește confirmarea internă de salvare, Messenger poate relua procesarea de două ori, cu același identificator.

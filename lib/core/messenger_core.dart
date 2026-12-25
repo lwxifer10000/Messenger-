@@ -526,6 +526,9 @@ abstract class _Base {
       state.settings.autoAttachments &&
       !state.insecureStorage &&
       _activeContact(peer);
+  bool hasPositionRoute(String id) =>
+      _localLink(id) != null || mobile.available(id);
+
   bool canSharePosition(String id) => _activeContact(id);
   bool _activeContact(String id) {
     final chat = chatOf(id);

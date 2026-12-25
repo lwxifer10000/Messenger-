@@ -199,7 +199,7 @@ class MethodChannelCallAudio implements CallAudioBackend {
   final MethodChannel _m;
   final EventChannel _e;
   final _session = hex(random(16));
-  void Function()? onSystemEnd;
+  void Function()? onSystemEnd, onRouteChanged;
   bool _listening = false;
 
   @override
@@ -210,6 +210,11 @@ class MethodChannelCallAudio implements CallAudioBackend {
   Future<void> start({required bool raw}) async {
     _listening = true;
     _m.setMethodCallHandler((call) async {
+      if (_listening &&
+          call.method == 'audioRouteChanged' &&
+          call.arguments == _session) {
+        onRouteChanged?.call();
+      }
       if (_listening &&
           call.method == 'audioEnded' &&
           call.arguments == _session) {
@@ -233,6 +238,7 @@ class MethodChannelCallAudio implements CallAudioBackend {
     if (!_listening) return;
     _listening = false;
     _m.setMethodCallHandler(null);
+    onRouteChanged = null;
     onSystemEnd = null;
   }
 
@@ -304,6 +310,11 @@ class OpusCallAudio implements CallAudio, AdaptiveAudio, LossConcealment {
       return null;
     }
     return backend.route(on);
+  }
+
+  set onRouteChanged(void Function() callback) {
+    final backend = _backend;
+    if (backend is MethodChannelCallAudio) backend.onRouteChanged = callback;
   }
 
   set onSystemEnd(void Function() callback) {

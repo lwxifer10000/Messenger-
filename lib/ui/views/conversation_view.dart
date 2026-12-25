@@ -620,6 +620,7 @@ class ChatViewState extends State<ChatView> {
     final owner = st.profile?.ripploId;
     late final ChatLiveSession session;
     session = ChatLiveSession(
+      hasRoute: () => core.hasPositionRoute(peer),
       state: st,
       peer: peer,
       now: () => js.now(),

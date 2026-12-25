@@ -22,6 +22,60 @@ void main() {
     locale.value = 'ro';
   });
 
+  for (final mode in ['health', 'offline', 'slow']) {
+    testWidgets('live sampling recovers from $mode', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var elapsed = 0, healthChecks = 0, freshRequests = 0;
+      final sends = <int>[];
+      final blocked = Completer<Object?>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'liveHealth') {
+          healthChecks++;
+          return blocked.future;
+        }
+        if (call.method != 'liveFix') return true;
+        if (mode == 'health' && elapsed > 0 && elapsed < 15000) return null;
+        if (call.arguments['fresh'] == true) freshRequests++;
+        return [45.0, 27, 6, mode == 'slow' && elapsed < 13000 ? 9000 : 0];
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final session = ChatLiveSession(
+        state: scene('chat-messages').state,
+        peer: kBobId,
+        allowed: () => true,
+        hasRoute: () => mode != 'offline' || elapsed >= 22000,
+        elapsedMs: () => elapsed,
+        now: () => elapsed,
+        failed: fail,
+        publish: (point, valid) async {
+          if (point == null) return true;
+          sends.add(elapsed);
+          if (mode == 'slow' && sends.length == 1) {
+            await Future<void>.delayed(const Duration(seconds: 9));
+            return false;
+          }
+          return mode != 'offline' || elapsed >= 22000;
+        },
+      );
+      addTearDown(session.dispose);
+      session.start(15);
+      await tester.pump();
+      for (var i = 1; i <= 25; i++) {
+        elapsed = i * 1000;
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(session.active && session.ready, isTrue);
+      if (mode == 'offline') expect(sends, [0, 5000, 15000, 22000]);
+      if (mode == 'health') expect(healthChecks, 1);
+      if (mode == 'slow') {
+        expect(freshRequests, greaterThan(0));
+        expect(sends[1], 14000);
+      }
+      session.stop();
+      blocked.complete('running');
+      await tester.pump();
+    });
+  }
   testWidgets('live selection requires a separate confirmation', (
     tester,
   ) async {

@@ -44,7 +44,7 @@ class _GroupRoutes {
     // Keep the retry just beyond the measured ACK on slow local links.
     // Leave room for the second path before the next batch plays.
     final rtt = ms - at;
-    final target = (rtt + (rtt >= 150 ? 12 : 22)).clamp(35, 255);
+    final target = (rtt + (rtt >= 150 ? 12 : 22)).clamp(35, 300);
     retryMs = target > retryMs ? target : (retryMs * 7 + target) ~/ 8;
     lastAudioAck = seq;
     audioAckAt = at;
@@ -981,7 +981,7 @@ class GroupCalls extends ChangeNotifier {
           move.retryMs >= 150 ? 235 : 210,
         );
         data[15] = dual ? transit.clamp(0, 245) : 0;
-        data[16] = dual ? move.retryMs : 0;
+        data[16] = dual ? min(255, move.retryMs) : 0;
       }
       final bytes = await sealFrame(
         importCallKey(r.sent[peer]!),
@@ -1039,7 +1039,7 @@ class GroupCalls extends ChangeNotifier {
                   r.links[peer] != link ||
                   !link.open ||
                   routes.audioSent[seq] != ms ||
-                  r.clock.elapsedMilliseconds - ms > 300) {
+                  r.clock.elapsedMilliseconds - ms > 325) {
                 return;
               }
               fire(link.rtc!.send(packet));

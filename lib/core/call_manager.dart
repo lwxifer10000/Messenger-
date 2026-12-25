@@ -82,7 +82,7 @@ class _Call {
   int stable = 0;
   int bitrate = 0;
   int muteGeneration = 0;
-  int lastRx = 0;
+  int lastRx = 0, nextRouteCheck = 0;
   int? mediaDisconnectedAt, lastStallRepair;
   int liveAt = 0;
   Timer? ringTimer;
@@ -365,6 +365,9 @@ class Calls {
       }
       final audio = c.audio!;
       if (audio is OpusCallAudio) {
+        audio.onRouteChanged = () {
+          if (identical(_cur, c) && c.live) js.fire(speaker());
+        };
         audio.onSystemEnd = () {
           if (identical(_cur, c) && !c.done) hangup();
         };
@@ -728,6 +731,13 @@ class Calls {
     }
   }
 
+  // Backstop for devices that miss communication-device callbacks.
+  void _checkRoute(_Call c, int now) {
+    if (now < c.nextRouteCheck || state.call?['speaker'] == null) return;
+    c.nextRouteCheck = now + 15000;
+    js.fire(speaker());
+  }
+
   void _tick(_Call c) {
     if (!c.live) return;
     final now = _elapsed;
@@ -776,7 +786,7 @@ class Calls {
     }
     if (c.nativeMedia) {
       c.video?.tick(3);
-      if (state.call?['speaker'] != null) js.fire(speaker());
+      _checkRoute(c, now);
       _set({'videoLevel': 3, 'callMedium': path?.call(c.peer, c.node)?.medium});
       return;
     }
@@ -822,7 +832,7 @@ class Calls {
     _adapt(c);
     // Check capture independently of the remote stream. Both peers may
     // stop producing frames, even while the LAN still works.
-    if (state.call?['speaker'] != null) js.fire(speaker());
+    _checkRoute(c, now);
     final st = c.audio!.stats();
     final mic = (st['mic'] as num?) ?? 0;
     final out = (st['out'] as num?) ?? 0;
