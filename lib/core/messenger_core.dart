@@ -1781,7 +1781,11 @@ abstract class _Base {
     unsubs.add(
       mesh.on(
         'packet',
-        (e) => onPacket(e['packet'] as Uint8List, e['from'] as String?),
+        (e) => onPacket(
+          e['packet'] as Uint8List,
+          e['from'] as String?,
+          e['rawReceipt'] as String?,
+        ),
       ),
     );
     unsubs.add(mesh.on('neighbor', onNeighbor));
@@ -1831,8 +1835,8 @@ abstract class _Base {
       switch (item) {
         case InboxOpened(:final opened):
           enqueue(() => handleOpened(opened));
-        case InboxPacket(:final packet, :final from):
-          onPacket(packet, from);
+        case InboxPacket(:final packet, :final from, :final rawReceipt):
+          onPacket(packet, from, rawReceipt);
       }
     }
     fire(flushUnsends());
@@ -2031,7 +2035,38 @@ abstract class _Base {
     }
   }
 
-  void onPacket(Uint8List bytes, String? from) {
+  // The token is local bridge metadata, never read from wire payloads.
+  void _leasedPacket(
+    Packet packet,
+    String? from,
+    String receipt,
+    MeshBridge bridge,
+  ) {
+    final id = hex(packet.id);
+    enqueue(() async {
+      final previous = fromLora;
+      try {
+        if (!seenIds.contains(id)) {
+          fromLora = isLoraNode(from);
+          if (packet.payload.first == _transferTag) {
+            if (!fromLora) await _onTransfer(packet.payload);
+          } else {
+            await onSealed(packet.payload, durable: true);
+          }
+          seenIds.add(id);
+          if (seenIds.length > 2000) seenIds.remove(seenIds.first);
+        }
+        await bridge.confirmInbox(receipt);
+      } catch (_) {
+        await bridge.releaseInbox(receipt);
+        rethrow;
+      } finally {
+        fromLora = previous;
+      }
+    });
+  }
+
+  void onPacket(Uint8List bytes, String? from, [String? rawReceipt]) {
     Packet p;
     try {
       p = decodePacket(bytes);
@@ -2041,6 +2076,11 @@ abstract class _Base {
     final id = hex(p.id);
     switch (p.type) {
       case PacketType.data:
+        final bridge = mesh;
+        if (rawReceipt != null && bridge is MeshBridge) {
+          _leasedPacket(p, from, rawReceipt, bridge);
+          return;
+        }
         if (seenIds.contains(id)) return;
         seenIds.add(id);
         if (seenIds.length > 2000) seenIds.remove(seenIds.first);
@@ -3022,7 +3062,7 @@ abstract class _Base {
   Future<void> onChunk(Packet p);
   Future<void> tryFinish(String aid);
 
-  Future<void> onSealed(Uint8List payload);
+  Future<void> onSealed(Uint8List payload, {bool durable = false});
   Future<void> handleOpened(Map<String, Object?> rec);
   Future<void> processOpened(Opened r, bool silent, {int? localArrival});
   Future<void> processOpenedInner(Opened r, {int? localArrival});

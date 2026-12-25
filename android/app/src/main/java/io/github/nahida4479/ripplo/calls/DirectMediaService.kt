@@ -414,6 +414,9 @@ class DirectMediaService : Service() {
                     val voice = all.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "audio" }
                     val picture = all.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" }
                     val sender = all[voice?.members?.get("remoteId")]?.takeIf { it.type == "remote-outbound-rtp" }
+                        ?: voice?.let { inbound -> all.values.firstOrNull {
+                            it.type == "remote-outbound-rtp" && it.members["localId"] == inbound.id
+                        } }
                     val packets = (voice?.members?.get("packetsReceived") as? Number)?.toLong()
                     val sentPackets = (sender?.members?.get("packetsSent") as? Number)?.toLong()
                     val frames = (picture?.members?.get("framesDecoded") as? Number)?.toLong()

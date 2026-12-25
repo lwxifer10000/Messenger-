@@ -24,6 +24,25 @@ class _GroupRoutes {
   int lastVideoAck = -1, lastVideoReply = -2000, receivedVideo = -1;
   int? waitingSince;
   int lastLocalVideo = -10000;
+  final audioSent = <int, int>{};
+  int audioAckAt = -10000,
+      lastAudioAck = -1,
+      lastAudioReply = -10000,
+      receivedAudio = -1;
+  bool audioBackup(int ms) => ms - audioAckAt >= 1200;
+
+  void sentAudio(int seq, int ms) {
+    audioSent[seq] = ms;
+    audioSent.removeWhere((_, at) => ms - at > 1600);
+  }
+
+  void acknowledgeAudio(int seq, int ms) {
+    final at = audioSent.remove(seq);
+    if (at == null || seq <= lastAudioAck || ms - at > 1200) return;
+    lastAudioAck = seq;
+    audioAckAt = at;
+  }
+
   ({int at, Uint8List packet})? lastLocalAudio;
   bool needsBackup(int ms) =>
       waitingSince != null && ms - waitingSince! >= 3000;
@@ -52,6 +71,8 @@ class _GroupRoutes {
     medium = type;
     videoSent.clear();
     lastLocalAudio = null;
+    audioSent.clear();
+    audioAckAt = -10000;
     waitingSince = null;
     local.challenge = null;
     local.confirmed = -10000;
@@ -965,6 +986,7 @@ class GroupCalls extends ChangeNotifier {
                 (routes.local.fresh(ms) ||
                     link?.open != true ||
                     !routes.net.fresh(ms));
+      if (useLocal && local && data.first == 0) routes?.sentAudio(seq, ms);
       if (useLocal && local && data.first == 1) routes?.sentVideo(seq, ms);
       if (data.first == 3) routes?.waitingSince = null;
       final useNet =
@@ -974,6 +996,7 @@ class GroupCalls extends ChangeNotifier {
               : !local ||
                     !routes.local.fresh(ms) ||
                     ms < routes.overlapUntil ||
+                    (data.first == 0 && routes.audioBackup(ms)) ||
                     (data.first == 1 && routes.needsBackup(ms)));
       if (viaNet != null && routes == null) return;
       final writes = <Future<void>>[];
@@ -1043,9 +1066,29 @@ class GroupCalls extends ChangeNotifier {
       }
       if (online != r.online && !_adaptive(r, peer)) return;
       final kind = frame.plain[0];
-      if (!online && _adaptive(r, peer) && r.video) {
+      if (!online && _adaptive(r, peer)) {
         final routes = r.routes[peer]!;
         final at = r.clock.elapsedMilliseconds;
+        // Acknowledge local receipt even when the internet copy arrived
+        // first. The normal replay guard still protects playback.
+        if (kind == 9 && frame.plain.length == 18 && frame.plain[1] == 0) {
+          routes.acknowledgeAudio(
+            ByteData.sublistView(frame.plain).getUint64(2),
+            at,
+          );
+          return;
+        }
+        if (kind == 0 &&
+            frame.seq > routes.receivedAudio &&
+            at - routes.lastAudioReply >= 500) {
+          unpackFrames(Uint8List.sublistView(frame.plain, 17));
+          routes.receivedAudio = frame.seq;
+          routes.lastAudioReply = at;
+          final reply = Uint8List(16);
+          ByteData.sublistView(reply).setUint64(0, frame.seq);
+          _routePacket(r, peer, false, 9, reply);
+        }
+        if (!r.video && (kind == 1 || kind == 8)) return;
         if (kind == 8 && frame.plain.length == 18 && frame.plain[1] == 0) {
           routes.acknowledge(
             ByteData.sublistView(frame.plain).getUint64(2),

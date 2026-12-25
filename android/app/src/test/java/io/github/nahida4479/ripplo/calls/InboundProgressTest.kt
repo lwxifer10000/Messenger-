@@ -39,6 +39,20 @@ class InboundProgressTest {
         for (i in 44..64 step 2) assertEquals(0L, audio(i, i.toLong(), i.toLong()))
     }
 
+    @Test fun sparseReportsStillProveOngoingTransmission() {
+        for (i in 0..14 step 2) assertEquals(0L, audio(i, i / 8L))
+        assertEquals(8000L, audio(16, 2))
+        assertEquals(0L, audio(18, 3, 5))
+        for (i in 20..60 step 2) assertEquals(0L, audio(i, null))
+    }
+
+    @Test fun reportsCanDisappearBetweenUpdates() {
+        for (i in 0..14 step 2) assertEquals(0L, audio(i, if (i % 8 == 0) i.toLong() else null))
+        assertEquals(8000L, audio(16, 16))
+        assertEquals(0L, audio(18, null))
+        assertEquals(0L, audio(20, 20, 8))
+    }
+
     @Test fun audioRequiresRepeatedEvidenceAcrossSixSeconds() {
         for (i in 0..6 step 2) assertEquals(0L, audio(i, i.toLong()))
         assertEquals(6000L, audio(8, 8))

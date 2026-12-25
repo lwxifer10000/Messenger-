@@ -735,7 +735,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                 continue
             }
             val data = if (item.opened()) openedJson(item, key!!) ?: continue
-                       else packetJson(item.packet, item.from)
+                       else packetJson(item.packet, item.from).put("rawReceipt", item.receipt)
             postMessage(if (item.opened()) "opened" else "packet", data,
                 stored = item.receipt != null || (retainedOnly && !item.opened())) {
                 // Retain the original sealed record, including its notification flag.
@@ -827,6 +827,15 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     private fun deliverStored(item: Inbox.Item) {
+        if (!item.opened()) {
+            postMessage("packet", packetJson(item.packet, item.from).put("rawReceipt", item.receipt), stored = true) {
+                drainExec.execute {
+                    engine.requeue(item)
+                    live?.deliverInbox()
+                }
+            }
+            return
+        }
         val key = keyOrNull()
         if (key == null) {
             deferOpen(item)
@@ -1291,7 +1300,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private fun confirmInbox(call: Call) {
         val receipt = call.getString("receipt") ?: return call.reject("receipt")
         if (call.getBoolean("release", false)) {
-            if (engine.releaseInbox(receipt)) scheduleReleased(receipt)
+            engine.storageRetry(receipt)?.let { late -> scheduleReleased(receipt, late = late) }
             continueDrain()
             return call.resolve()
         }
@@ -1315,6 +1324,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             } else {
                 o.put("packet", enc(item.packet))
                 o.put("from", item.from)
+                o.put("rawReceipt", item.receipt)
             }
             arr.put(o)
         }

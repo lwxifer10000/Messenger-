@@ -9,16 +9,28 @@ mixin _Contacts on _Base {
   ];
 
   @override
-  Future<void> onSealed(Uint8List payload) async {
+  Future<void> onSealed(Uint8List payload, {bool durable = false}) async {
     final bridge = mesh;
     if (bridge is MeshBridge && Platform.isAndroid) {
       Map<String, Object?> rec;
       try {
         rec = await bridge.openLocalInbox(payload, fromLora);
       } catch (e) {
+        if (durable &&
+            !(e is MeshError &&
+                const {'bad_message', 'no_session'}.contains(e.code))) {
+          rethrow;
+        }
         return onOpenFailed(e);
       }
-      return handleOpened(rec);
+      try {
+        await handleOpened(rec);
+      } catch (_) {
+        // The sealed copy has its own durable retry chain. Never open
+        // the same Signal packet again just because history is busy.
+        if (!durable || rec['inboxReceipt'] is! String) rethrow;
+      }
+      return;
     }
     Opened r;
     try {

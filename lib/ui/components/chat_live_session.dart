@@ -28,7 +28,7 @@ class ChatLiveSession extends ChangeNotifier {
   final int Function() now;
   final _token = DateTime.now().microsecondsSinceEpoch.toString();
   ChatPoint? _lastSent;
-  int _lastSentAt = 0;
+  int _lastSentAt = 0, _misses = 0;
   Timer? _deadline, _ticker, _next;
   int? _end;
   bool active = false, ready = false;
@@ -66,8 +66,9 @@ class ChatLiveSession extends ChangeNotifier {
         stop();
         return;
       }
-      if (now() - _lastFix > 15000) latest = null;
-      if (hasListeners) notifyListeners();
+      final expired = latest != null && now() - _lastFix > 15000;
+      if (expired) latest = null;
+      if (hasListeners && (expired || _end != null)) notifyListeners();
     });
     unawaited(_begin(minutes == 0 ? null : duration.inMilliseconds));
   }
@@ -122,9 +123,11 @@ class ChatLiveSession extends ChangeNotifier {
         accuracy.toDouble(),
       );
     }
+    final hadPoint = latest != null || ready;
     latest = point;
     final generation = ++_generation;
     if (point != null) {
+      _misses = 0;
       _lastFix = now();
       final previous = _lastSent;
       if (ready &&
@@ -165,8 +168,11 @@ class ChatLiveSession extends ChangeNotifier {
       stop();
       return;
     }
-    notifyListeners();
-    if (active) _schedule(point == null ? 2 : 5);
+    if (point != null || hadPoint) notifyListeners();
+    if (active) {
+      if (point == null && _misses < 4) _misses++;
+      _schedule(const [5, 2, 4, 8, 10][_misses]);
+    }
   }
 
   void _schedule(int seconds) {

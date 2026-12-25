@@ -13,11 +13,12 @@ import java.util.UUID
 internal class Inbox(private val file: File) {
     constructor(ctx: Context) : this(File(ctx.filesDir, "mesh_inbox.bin"))
 
-    class Item(val packet: ByteArray, val from: String) {
+    class Item(val packet: ByteArray, source: String) {
+        val from = if (raw(source)) source.substring(RAW_END) else source
         var alertPending = from.startsWith(ALERT_PENDING)
             internal set
         fun opened(): Boolean = from.startsWith(OPENED)
-        val receipt: String? = if (retained(from)) from.substring(RETAINED.length) else null
+        val receipt: String? = token(source)
     }
 
     companion object {
@@ -30,6 +31,15 @@ internal class Inbox(private val file: File) {
         private const val RETAINED = "~!"
         private const val ALERT_PENDING = "~?"
         private fun retained(from: String) = from.startsWith(RETAINED) || from.startsWith(ALERT_PENDING)
+        // Preserve the original sender after the fixed-width local UUID.
+        private const val RAW = "~:"
+        private const val RAW_END = 38
+        private fun raw(s: String) = s.startsWith(RAW) && s.length >= RAW_END
+        private fun token(s: String): String? = when {
+            raw(s) -> s.substring(RAW.length, RAW_END)
+            retained(s) -> s.substring(RETAINED.length)
+            else -> null
+        }
         private const val DONE = "~."
     }
 
@@ -70,7 +80,7 @@ internal class Inbox(private val file: File) {
     // A truncated final append must not hide every later message. A real I/O
     // error, unlike EOF, must never cause us to overwrite an unreadable file.
     private class Row(val from: String, val offset: Long, val size: Int, val tag: Int) {
-        val receipt = if (retained(from)) from.substring(RETAINED.length) else null
+        val receipt = token(from)
     }
 
     private fun readAll(classifyChunks: Boolean = false): List<Row>? {
@@ -289,7 +299,7 @@ internal class Inbox(private val file: File) {
         if (page.isNotEmpty()) return emptyList()
         more = false
         if (count == 0) return emptyList()
-        val rows = readAll(classifyChunks = retainedOnly) ?: return emptyList()
+        val rows = readAll(classifyChunks = retainedOnly || acceptData) ?: return emptyList()
         val selected = ArrayList<Row>()
         var bytes = 0
         val now = System.nanoTime()
@@ -299,6 +309,7 @@ internal class Inbox(private val file: File) {
             // Calls and attachment chunks stay on disk for foreground replay.
             // Sealed messages, transfer controls and unknown records still
             // form ordering barriers, including after process death.
+            if (retainedOnly && raw(row.from) && !acceptData) break
             if (retainedOnly && row.receipt == null) {
                 if (row.tag == 2 || (row.from.startsWith(OPENED) && row.from.length > OPENED.length)) continue
                 // Only an attached background consumer with a usable key
@@ -313,21 +324,26 @@ internal class Inbox(private val file: File) {
             bytes += row.size
         }
         if (selected.isEmpty()) return emptyList()
+        // Commit raw leases before sending anything across the Flutter bridge.
+        // On restart the same token and peer are recovered from the journal.
+        val promoted = if (acceptData) selected.filter { it.tag == 1 || it.tag == 3 }
+            .associateWith { Row(RAW + UUID.randomUUID() + it.from, it.offset, it.size, it.tag) }
+            else emptyMap()
         val items = try {
             RandomAccessFile(file, "r").use { input ->
                 selected.map { row ->
                     input.seek(row.offset)
                     val data = ByteArray(row.size)
                     input.readFully(data)
-                    Item(data, row.from)
+                    Item(data, (promoted[row] ?: row).from)
                 }
             }
         } catch (_: IOException) {
             return emptyList()
         }
-        val consume = selected.filter { it.receipt == null }.toHashSet()
-        val result = if (consume.isNotEmpty()) {
-            val keep = rows.filterNot { it in consume }
+        val consume = selected.filter { it.receipt == null && it !in promoted }.toHashSet()
+        val result = if (consume.isNotEmpty() || promoted.isNotEmpty()) {
+            val keep = rows.filterNot { it in consume }.map { promoted[it] ?: it }
             // Only try alternate staging after a failed pass. Never consume a
             // legacy record without atomically replacing its journal first.
             if (replace(keep) || (retryRewrite && selected.first().receipt == null &&
@@ -337,7 +353,7 @@ internal class Inbox(private val file: File) {
             } else {
                 more = !retryRewrite
                 retryRewrite = true
-                items.takeWhile { it.receipt != null }
+                items.take(selected.takeWhile { it.receipt != null }.size)
             }
         } else {
             if (!more && discarded > 0) replace(rows)
@@ -362,6 +378,18 @@ internal class Inbox(private val file: File) {
             deferredUntil[receipt] = System.nanoTime() + 300_000_000_000L
         }
         return true
+    }
+
+    // Share the bounded retry budget between Dart storage and native open errors.
+    @Synchronized
+    fun storageRetry(receipt: String): Boolean? {
+        if (!release(receipt)) return null
+        deferredUntil[receipt] = System.nanoTime() + 300_000_000_000L
+        return when {
+            receipt !in retried -> false
+            allowLateRetry(receipt) -> true
+            else -> null
+        }
     }
 
     // A key/read failure is not a consumer detach. Move past this row
@@ -391,7 +419,7 @@ internal class Inbox(private val file: File) {
                 // pending points at '!' after the two-byte UTF length and '~'.
                 input.seek(offset - 3)
                 val from = input.readUTF()
-                if (from != RETAINED + receipt && from != ALERT_PENDING + receipt) return null
+                if (token(from) != receipt) return null
                 val size = input.readInt()
                 if (size !in Packet.HEADER..MAX_ITEM) return null
                 val bytes = ByteArray(size)

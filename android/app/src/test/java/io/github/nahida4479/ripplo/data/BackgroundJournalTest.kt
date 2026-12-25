@@ -51,11 +51,46 @@ class BackgroundJournalTest {
         assertTrue(q.add(frame(2, Packet.APP), "unknown"))
         val first = q.drain(retainedOnly = true, acceptData = true)
         assertEquals((0..31).map { "peer$it" }, first.map { it.from })
+        assertFalse(q.needsDrain())
+        for (row in first) assertTrue(q.confirm(row.receipt!!))
         assertTrue(q.needsDrain())
         val rest = q.drain(retainedOnly = true, acceptData = true)
         assertEquals(listOf("peer32","peer33","peer34"), rest.take(3).map { it.from })
-        assertTrue(q.confirm(rest.last().receipt!!))
+        for (row in rest) assertTrue(q.confirm(row.receipt!!))
         assertEquals("unknown", q.drain().single().from)
+    }
+
+    @Test fun interruptedRawHandoffKeepsBytesAndSenderUntilConfirmed() {
+        val file = folder.newFile()
+        val q = Inbox(file)
+        val frames = List(33) { frame(if (it % 2 == 0) 1 else 3) }
+        frames.forEachIndexed { i, frame -> assertTrue(q.add(frame, "peer$i")) }
+        val first = q.drain(retainedOnly = true, acceptData = true)
+        assertEquals(32, first.size)
+        assertTrue(q.confirm(first[0].receipt!!))
+        val next = Inbox(file)
+        val again = next.drain(restart = true, acceptData = true)
+        assertEquals(32, again.size)
+        assertEquals(first[1].receipt, again[0].receipt)
+        again.forEachIndexed { i, item ->
+            assertFalse(item.opened())
+            assertArrayEquals(frames[i+1],item.packet)
+            assertEquals("peer" + (i+1), item.from)
+            assertTrue(next.confirm(item.receipt!!))
+        }
+        assertTrue(Inbox(file).drain().isEmpty())
+    }
+
+    @Test fun storageGetsTwoBoundedRetries() {
+        val q = Inbox(folder.newFile())
+        assertTrue(q.add(frame(3), "sender"))
+        val id = q.drain(acceptData = true).single().receipt!!
+        assertEquals(false, q.storageRetry(id))
+        assertEquals("sender", q.retryReleased(id)!!.from)
+        assertEquals(true, q.storageRetry(id))
+        assertEquals(id, q.retryReleased(id, late = true)!!.receipt)
+        assertNull(q.storageRetry(id))
+        assertNull(q.drainDelay())
     }
 
     @Test fun lateRecoveryIsBoundedAndKeepsTheOriginalReceipt() {

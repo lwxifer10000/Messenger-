@@ -496,16 +496,32 @@ void main() {
           }
 
           await check(1);
-          // Control packets still pass while only A's JPEGs to B are lost.
+          // Control packets still pass while large local media batches are lost.
           await pause(4500);
           final mesh = a.mesh as _SelectiveMesh;
           mesh.impaired = trio[1].mesh.node;
-          await pause(8500);
+          for (var i = 0; i < 20; i++) {
+            voices[0].say(15 + i);
+            await pause(400);
+          }
+
+          await pause(500);
+          for (var i = 1; i <= 2; i++) {
+            expect(
+              voices[i].played.where((v) => v >= 15 && v < 35),
+              orderedEquals(List.generate(20, (j) => j + 15)),
+            );
+          }
           expect(mesh.dropped, greaterThan(0));
           expect(rooms[1].image(a.id), isNotNull);
           expect(rooms[2].image(a.id), isNotNull);
           expect(rooms.every((r) => r.live && r.sessionId == id), true);
           mesh.impaired = null;
+          voices[0].say(36);
+          await pause(500);
+          for (final voice in voices.skip(1).take(2)) {
+            expect(voice.played.where((v) => v == 36), hasLength(1));
+          }
           // Only A-B loses local connectivity. A-C still uses Wi-Fi Direct.
           pair(a, trio[1], null);
           a.mesh.emit('networkRoute', {'kind': 'mobile', 'generation': 2});

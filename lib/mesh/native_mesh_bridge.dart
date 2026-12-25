@@ -14,7 +14,8 @@ sealed class InboxItem {
 }
 
 final class InboxPacket extends InboxItem {
-  const InboxPacket(this.packet, this.from);
+  const InboxPacket(this.packet, this.from, [this.rawReceipt]);
+  final String? rawReceipt;
 
   final Uint8List packet;
   final String from;
@@ -336,6 +337,7 @@ List<(String, Uint8List)> _rows(Object? v) => (v as List)
 Map<String, Object?> _inbound(Map<String, Object?> e) => {
   'packet': unb64(e['packet'] as String),
   'from': e['from'],
+  if (e['rawReceipt'] is String) 'rawReceipt': e['rawReceipt'],
 };
 
 /// Android supplies an opaque receipt for retained texts and attachment descriptors.
@@ -897,7 +899,11 @@ class MeshBridge
       final m = _map(e);
       final o = m['opened'];
       if (o is Map) return InboxOpened(_map(o));
-      return InboxPacket(unb64(m['packet'] as String), m['from'] as String);
+      return InboxPacket(
+        unb64(m['packet'] as String),
+        m['from'] as String,
+        m['rawReceipt'] as String?,
+      );
     }).toList();
   }
 

@@ -155,6 +155,43 @@ void main() {
     });
   }
   testWidgets(
+    'no GPS fix backs off without waking unlimited session listeners',
+    (tester) async {
+      int reads = 0, events = 0, now = 0;
+      final platform = tester.binding.defaultBinaryMessenger;
+      platform.setMockMethodCallHandler(channel, (c) async {
+        if (c.method == 'liveFix') {
+          reads++;
+          return null;
+        }
+        return true;
+      });
+      final session = ChatLiveSession(
+        state: scene('chat-messages').state,
+        peer: kBobId,
+        allowed: () => true,
+        now: () => now,
+        failed: fail,
+        publish: (point, valid) async => true,
+      );
+      session.addListener(() => events++);
+      session.start(0);
+      await tester.pump();
+      for (var i = 0; i < 600; i++) {
+        now += 1000;
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(reads, 62);
+      expect(events, 0);
+      expect(session.active, isTrue);
+      expect(session.ready, isFalse);
+      session.stop();
+      await tester.pump();
+      session.dispose();
+      platform.setMockMethodCallHandler(channel, null);
+    },
+  );
+  testWidgets(
     'stationary live pin refreshes and movement resumes immediately',
     (tester) async {
       final platform = tester.binding.defaultBinaryMessenger;
