@@ -10,6 +10,7 @@ import re
 import sqlite3
 import tempfile
 import unittest
+import check_restore_journal
 
 
 DATA = (Path(__file__).resolve().parents[1] /
@@ -35,8 +36,11 @@ class HistorySQL(unittest.TestCase):
         self.upsert = re.search(r'const val INSERT = "([^"]+)"', src)[1]
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
-        for sql in re.findall(r'db.execSQL\("(CREATE [^"]+)"', src):
-            self.db.execute(sql)
+        check_restore_journal.create(self.db)
+
+    def test_interrupted_restore_decisions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            check_restore_journal.check(Path(directory) / "restore.db")
 
     def test_active_backup_snapshot_and_restore_rollback(self):
         # Use the exact Android SELECTs and DDL with two WAL connections.
