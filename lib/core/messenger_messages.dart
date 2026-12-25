@@ -789,7 +789,10 @@ mixin _Msgs on _Base {
           (m) =>
               !m.attachmentMissing &&
               _eligible(m, id, false) &&
-              (_direct(id) || (_canRelay(m) && !mobile.pending(m, id))),
+              (_direct(id) ||
+                  (_canRelay(m) &&
+                      !mobile.pending(m, id) &&
+                      !mobile._privateWaiting(id, m))),
         )) {
       return;
     }
@@ -916,11 +919,7 @@ mixin _Msgs on _Base {
       if (!reachable()) return;
       if (!radio && !_reachable(id) && m.chatId != id) continue;
       if (!radio && !_direct(id) && !_canRelay(m)) continue;
-      if (!radio &&
-          !_direct(id) &&
-          (!mobile.available(id) ||
-              (m.privateSubmitted && mobile._canUsePrivate(id))) &&
-          mobile._privateWaiting(id, m.id)) {
+      if (!radio && !_direct(id) && mobile._privateWaiting(id, m)) {
         continue;
       }
       if (review && !_reviewable(m, id)) continue;

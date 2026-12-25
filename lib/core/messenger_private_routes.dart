@@ -64,9 +64,29 @@ extension _PrivateDelivery on MobileFallback {
         );
   }
 
-  bool _privateWaiting(String id, String mid) =>
-      (_nativeBriar(id)?.retries[mid]?.at ?? _private[id]?.next[mid]?.at ?? 0) >
-      _retryClock.elapsedMilliseconds;
+  static const _maxPrivateAttempts = 6;
+  static const _retryJitter = 10000;
+
+  bool _privateWaiting(String id, Msg m) {
+    final due =
+        _nativeBriar(id)?.retries[m.id]?.at ?? _private[id]?.next[m.id]?.at;
+    if (due != null) {
+      return due > _retryClock.elapsedMilliseconds &&
+          (!available(id) || (m.privateSubmitted && _canUsePrivate(id)));
+    }
+    // A restart discards monotonic deadlines. Use the saved deadline only
+    // for the original peer and never extend it on a network change.
+    final saved = m['nostrRetryAt'];
+    if (saved is! int ||
+        m.chatId != id ||
+        m['privateSubmission'] != PrivateRoute.nostr.name ||
+        !selected(id)) {
+      return false;
+    }
+    final remaining = saved - now();
+    return remaining > 0 &&
+        remaining <= (30000 << _maxPrivateAttempts) + _retryJitter;
+  }
 
   Future<bool> _tryPrivate(
     String id,
@@ -102,6 +122,7 @@ extension _PrivateDelivery on MobileFallback {
           attempts: attempts,
         );
         message.remove('smpRejected');
+        message.remove('nostrRetryAt');
         message['privateSubmission'] = PrivateRoute.briar.name;
         return true;
       }
@@ -136,14 +157,16 @@ extension _PrivateDelivery on MobileFallback {
     if (binding.next.length >= 256) {
       binding.next.remove(binding.next.keys.first);
     }
-    final attempts = min(6, (due?.attempts ?? 0) + 1);
+    final attempts = min(_maxPrivateAttempts, (due?.attempts ?? 0) + 1);
+    final delay = (30000 << attempts) + Random.secure().nextInt(_retryJitter);
     message.remove('smpRejected');
     message['privateSubmission'] = route.name;
+    message.put(
+      'nostrRetryAt',
+      route == PrivateRoute.nostr ? now() + delay : null,
+    );
     binding.next[message.id] = (
-      at:
-          _retryClock.elapsedMilliseconds +
-          (30000 << attempts) +
-          Random.secure().nextInt(10000),
+      at: _retryClock.elapsedMilliseconds + delay,
       attempts: attempts,
       offset: binding.link.routes.indexOf(route) + 1,
     );
@@ -233,8 +256,7 @@ extension _PrivateDelivery on MobileFallback {
                 m['manualRetryOnly'] != true &&
                 _core._canRelay(m) &&
                 !pending(m, id) &&
-                (binding.next[m.id]?.at ?? 0) <=
-                    _retryClock.elapsedMilliseconds,
+                !_privateWaiting(id, m),
           )) {
         _core.resendFor(id);
       }

@@ -172,3 +172,9 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 |---|---|---|
 | Mesaje text blocate pe legături locale | offline_queue_test, outbox_regression_test, restore_continuity_test, outbox_view_test și core_msgs_test, 84 de teste trecute | Simulare de legătură revenită fără semnal nou, reîncărcare din stocare, pauză, retrimitere manuală, evitarea duplicatelor și temporizarea reîncercărilor. Testarea pe Android fizic rămâne deschisă. |
 | Recuperare internet pentru mesaje text individuale | 102 teste trecute în reserve_restore, simplex, native_nostr, private_routes, offline_queue și outbox_regression. Analiza Flutter fără probleme. | Transporturi simulate. Verificate respingerea SimpleX, reîncercarea, trecerea la Nostr, salvarea la destinatar, confirmarea și închiderea unei conexiuni întârziate. Rămân probele pe telefoane cu relee reale. |
+
+## După 0.66.169 · Nostr
+
+| Domeniu | Probe | Limite |
+|---|---|---|
+| Repornire cu un mesaj în așteptarea confirmării | Înainte de remediere, două trimiteri. După remediere, o singură trimitere înainte de termen și reluare automată la revenirea în prim-plan după expirare. 115 teste Flutter trecute în șapte suite, analiză fără probleme. | Instanțe de test, rețea simulată și termen expirat simulat. Rămâne proba cu Android și relee reale. |

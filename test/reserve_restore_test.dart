@@ -109,20 +109,25 @@ void main() {
       await waitFor(() => m.status == 'delivered', 4000);
       expect(await a.core.db.isQueued(m.id), isFalse);
       expect(m['deliveryRoute'], 'nostr');
+      expect(m['nostrRetryAt'], isNull);
     },
   );
   test(
-    'Nostr opt-in survives a core restart but disconnect revokes it',
+    'Nostr restart preserves retry deadline until expiry and disconnect revokes opt-in',
     () async {
       const channel = MethodChannel('messenger/nativeRoutes');
       final binary =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       final opens = <Map>[];
+      final sends = <Uint8List>[];
       binary.setMockMethodCallHandler(channel, (call) async {
         switch (call.method) {
           case 'open':
             opens.add(call.arguments as Map);
             return 'handle-${opens.length}';
+          case 'send':
+            sends.add(call.arguments['frame'] as Uint8List);
+            return true;
           case 'read':
             return <Uint8List>[];
           case 'close':
@@ -172,6 +177,12 @@ void main() {
         await first.db.keysByPrefix('kv', 'nostr-reserve-v1'),
         hasLength(1),
       );
+      a.mesh.offline = b.mesh.offline = true;
+      a.state.neighbors.clear();
+      final pending = await first.sendText(b.id, 'pending before restart');
+      await waitFor(() => pending.privateSubmitted);
+      await waitFor(() => pending.status == 'out_of_range');
+      expect(sends, hasLength(1));
       await first.close();
       final next = start();
       await next.init();
@@ -180,6 +191,21 @@ void main() {
       await waitFor(() => next.mobile.privateRoutes(b.id) == 'nostr');
       expect(opens, hasLength(2));
       expect(opens.last, opens.first);
+      await waitFor(
+        () => next.state.outbox[pending.id]?.privateSubmitted == true,
+      );
+      next.resendFor(b.id);
+      path(user(next), 'wifi', 3);
+      await pause(700);
+      expect(sends, hasLength(1));
+      expect(await next.db.isQueued(pending.id), isTrue);
+      final restored = next.state.outbox[pending.id]!;
+      expect(restored['nostrRetryAt'], isA<int>());
+      restored['nostrRetryAt'] = 1;
+      mesh.emit('relayVisibility', {'background': true});
+      mesh.emit('relayVisibility', {'background': false});
+      await waitFor(() => sends.length == 2, 4000);
+      expect(await next.db.isQueued(pending.id), isTrue);
       await next.mobile.disconnectRoute(b.id, PrivateRoute.nostr);
       next.mobile.clearPrivateRoutes();
       await next.mobile.sync();

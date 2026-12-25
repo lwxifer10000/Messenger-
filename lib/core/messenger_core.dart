@@ -1130,7 +1130,13 @@ abstract class _Base {
         if (left.isEmpty) 'status': 'delivered',
       };
       final remove = [
-        if (left.isEmpty) ...['smpAt', 'smpItems', 'smpVia'],
+        if (left.isEmpty) ...[
+          'smpAt',
+          'smpItems',
+          'smpVia',
+          'smpRejected',
+          'nostrRetryAt',
+        ],
         if (route != null) 'privateSubmission',
       ];
       final row = <String, Object?>{...msg, ...fields};

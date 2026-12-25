@@ -261,3 +261,7 @@ La revenirea în aplicație și în ciclul de întreținere existent, Messenger 
 La o respingere explicită a trimiterii prin SimpleX, Messenger încearcă mai întâi o altă rută SimpleX disponibilă. Pentru mesajele text individuale eligibile, dacă rezerva Nostr este autorizată, aplicația poate încerca rutele private configurate înainte să repete trimiterea prin aceeași conexiune SimpleX. Starea de respingere se salvează în coada existentă. Un răspuns incert nu activează această prioritate.
 
 Confirmarea de la destinatar rămâne necesară. Deschiderea unei conexiuni native Nostr are o limită de 20 de secunde, iar conexiunile deschise după expirare sunt închise. Rămâne proba cu două dispozitive Android, relee reale și ecranul stins.
+
+## După 0.66.169 · confirmarea mesajelor prin Nostr
+
+Mesajul trimis prin Nostr păstrează în coada locală termenul următoarei încercări. La repornire, Messenger folosește timpul rămas și ignoră termenele care depășesc limita maximă de reîncercare. Confirmarea destinatarului sau preluarea de către o altă rută elimină termenul Nostr. Verificarea reutilizează ciclurile existente, fără un serviciu nou.

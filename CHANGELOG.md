@@ -1,5 +1,11 @@
 # Istoric Messenger
 
+## 0.66.170 · Android ARM64 · 6770 · Test
+
+- Messenger păstrează în coada locală termenul următoarei încercări pentru mesajele trimise prin Nostr care așteaptă confirmarea destinatarului.
+- Repornirea aplicației și schimbarea rețelei nu mai declanșează o retrimitere prematură prin Nostr. După expirarea intervalului, aplicația poate relua automat livrarea la revenirea în prim-plan.
+- Confirmarea livrării sau preluarea mesajului de către SimpleX ori Briar elimină termenul Nostr. Verificarea folosește ciclurile existente, fără un serviciu suplimentar.
+
 ## 0.66.169 · Android ARM64 · 6769 · Test
 
 - La revenirea în aplicație și în timpul verificărilor periodice, Messenger reia mesajele text blocate pe legături locale. Pauzele cresc până la 30 de minute dacă legătura rămâne indisponibilă.

@@ -3138,6 +3138,7 @@ class MobileFallback {
       _askedReceipt.remove((id, message.id));
       if (_epoch != sendingEpoch) _trackUpload(id, message, item);
       message.remove('privateSubmission');
+      message.remove('nostrRetryAt');
       message.remove('smpRejected');
       final routes = message['smpVia'];
       message['smpVia'] = <String, Object?>{
