@@ -1,5 +1,19 @@
 import 'dart:async';
 
+/// Preserve the last local time reference through a wall-clock jump.
+/// No peer time is trusted, and a fresh OS estimate always wins.
+class LiveClock {
+  final _elapsed = Stopwatch()..start();
+  int? _origin;
+  int offset(int wall, int? reference) {
+    final ticks = _elapsed.elapsedMilliseconds;
+    if (reference != null) _origin = wall + reference - ticks;
+    _origin ??= wall - ticks;
+    final delta = _origin! + ticks - wall;
+    return reference ?? (delta.abs() > 2000 ? delta : 0);
+  }
+}
+
 typedef LivePosition = ({
   double lat,
   double lon,
@@ -25,6 +39,19 @@ class LivePositions {
       return null;
     }
     return p;
+  }
+
+  // Re-ack only the identical, still-visible sample. Never extend its TTL.
+  bool matches(String id, String identity, Map body, int now) {
+    final pin = get(id, identity, now);
+    return pin != null &&
+        body['g'] == null &&
+        body['stop'] != true &&
+        body['ts'] is int &&
+        body['ts'] == _last[id] &&
+        body['lat'] == pin.lat &&
+        body['lon'] == pin.lon &&
+        body['accuracy'] == pin.accuracy;
   }
 
   bool receive(

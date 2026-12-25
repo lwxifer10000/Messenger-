@@ -636,6 +636,9 @@ class ChatViewState extends State<ChatView> {
         identity,
         active: valid,
         timestamp: point == null ? js.now() : session.lastFix,
+        onConfirmed: () {
+          if (point != null && valid()) session.confirmed = true;
+        },
         point: point == null
             ? null
             : (lat: point.lat, lon: point.lon, accuracy: point.accuracy!),
@@ -662,7 +665,13 @@ class ChatViewState extends State<ChatView> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                t(session.ready ? 'chatLive' : 'chatLiveWaiting'),
+                t(
+                  !session.ready
+                      ? 'chatLiveWaiting'
+                      : session.confirmed
+                      ? 'chatLive'
+                      : 'chatLiveUnconfirmed',
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),

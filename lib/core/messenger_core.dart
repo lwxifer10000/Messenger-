@@ -1,3 +1,4 @@
+import 'live_position.dart' show LiveClock;
 import 'xftp_receipt.dart';
 import '../routing/private_routes.dart';
 import '../simplex/onion.dart';
@@ -537,16 +538,18 @@ abstract class _Base {
         contactOf(id)?.request == null;
   }
 
+  final _liveTime = LiveClock();
+
   Future<int> _liveClockOffset() async {
-    if (!Platform.isAndroid || !mesh.isNative) return 0;
-    try {
-      return await const MethodChannel('messenger/chat_location')
-              .invokeMethod<int>('liveClockOffset')
-              .timeout(const Duration(milliseconds: 500)) ??
-          0;
-    } catch (_) {
-      return 0;
+    int? reference;
+    if (Platform.isAndroid && mesh.isNative) {
+      try {
+        reference = await const MethodChannel('messenger/chat_location')
+            .invokeMethod<int>('liveClockOffset')
+            .timeout(const Duration(milliseconds: 500));
+      } catch (_) {}
     }
+    return _liveTime.offset(now(), reference);
   }
 
   final _positionAcks = <(String, String, String), Completer<void>>{};
@@ -564,7 +567,10 @@ abstract class _Base {
       clockOffset: offset,
     );
     final token = body['receipt'];
-    if (!accepted || !local || token is! String || token.length != 32) return;
+    if (!local || token is! String || token.length != 32) return;
+    if (!accepted && !state.livePositions.matches(id, identity, body, now())) {
+      return;
+    }
     final link = _localLink(id);
     if (link == null) return;
     final sealed = await _sealFor(
@@ -591,12 +597,14 @@ abstract class _Base {
     String identity, {
     required bool Function() active,
     required int timestamp,
+    void Function()? onConfirmed,
     ({double lat, double lon, int accuracy})? point,
   }) async {
     bool allowed() =>
         active() &&
         canSharePosition(id) &&
         contactOf(id)?.ik == identity &&
+        now() - timestamp >= -3000 &&
         now() - timestamp < 15000;
     if (!allowed()) return false;
     final offset = await _liveClockOffset();
@@ -636,7 +644,9 @@ abstract class _Base {
               )
               .timeout(const Duration(seconds: 2));
           await ack.future.timeout(const Duration(milliseconds: 900));
-          return allowed();
+          if (!allowed()) return false;
+          onConfirmed?.call();
+          return true;
         } catch (_) {
           // A lost write or ACK permits one ephemeral mobile attempt below.
         } finally {

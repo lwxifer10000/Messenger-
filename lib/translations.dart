@@ -1091,6 +1091,7 @@ const Map<String, String> _en = {
   'chatLiveStop': 'Stop',
   'chatLivePin': 'Tap the map to select a point. Pinch to zoom.',
   'chatLiveTools': 'Radar · Live map',
+  'chatLiveUnconfirmed': 'Live · unconfirmed',
   'chatLiveWaiting': 'Preparing to share…',
   'currentPoint': 'Current location',
   'pasteCoords': 'Paste coordinates',
@@ -2614,6 +2615,7 @@ const Map<String, String> _ro = {
   'chatLivePin':
       'Atinge harta pentru a alege un punct. Mărește cu două degete.',
   'chatLiveTools': 'Radar · Hartă live',
+  'chatLiveUnconfirmed': 'Live · neconfirmat',
   'chatLiveWaiting': 'Se pregătește partajarea…',
   'currentPoint': 'Locația mea',
   'pasteCoords': 'Lipește coordonatele',

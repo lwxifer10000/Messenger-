@@ -45,7 +45,8 @@ class ChatLiveSession extends ChangeNotifier {
       elapsedMs?.call() ??
       math.max(_elapsed.elapsedMilliseconds, (_ticker?.tick ?? 0) * 1000);
   int? _end;
-  bool active = false, ready = false;
+  bool active = false, ready = false, confirmed = false;
+  int _readErrors = 0;
   ChatPoint? latest;
   int _lastFix = 0, _generation = 0;
   int get lastFix => _lastFix;
@@ -97,12 +98,23 @@ class ChatLiveSession extends ChangeNotifier {
 
   Future<void> _begin(int? duration) async {
     try {
-      final ok = await _gps.invokeMethod<bool>('liveStart', {
+      final start = _gps.invokeMethod<bool>('liveStart', {
         'token': _token,
         'duration': duration,
         'title': t('chatLive'),
         'stop': t('chatLiveStop'),
       });
+      final ok = await start.timeout(
+        const Duration(seconds: 15),
+        onTimeout: () async {
+          // Android may still be showing the permission prompt. Keep the
+          // original operation alive in that case, without launching a second one.
+          final pending = await _gps
+              .invokeMethod<bool>('livePermissionPending', {'token': _token})
+              .timeout(const Duration(seconds: 2), onTimeout: () => false);
+          return pending == true ? await start : false;
+        },
+      );
       if (!active) return;
       if (ok != true) {
         stop();
@@ -128,9 +140,20 @@ class ChatLiveSession extends ChangeNotifier {
     }
     final sampleAt = now();
     final started = _ticks;
-    final value = await _gps
-        .invokeMethod<Object?>('liveFix', {'token': _token})
-        .timeout(const Duration(seconds: 3), onTimeout: () => null);
+    Object? value;
+    try {
+      value = await _gps
+          .invokeMethod<Object?>('liveFix', {'token': _token})
+          .timeout(const Duration(seconds: 3), onTimeout: () => null);
+      _readErrors = 0;
+    } on PlatformException catch (error) {
+      if (!const {'temporary', 'timeout', 'unavailable'}.contains(error.code) ||
+          ++_readErrors > 4) {
+        rethrow;
+      }
+      // Use the ordinary missing-fix backoff. Revocation is never retried.
+      value = null;
+    }
     if (!_valid || value == false) {
       stop();
       return;
@@ -178,6 +201,7 @@ class ChatLiveSession extends ChangeNotifier {
       _pendingFix = Timer(const Duration(milliseconds: 200), () {
         if (_valid && generation == _generation) notifyListeners();
       });
+      confirmed = false;
       _published = true;
       try {
         final delivered = await publish(
@@ -231,10 +255,24 @@ class ChatLiveSession extends ChangeNotifier {
     );
   }
 
-  Future<void> _withdraw() async {
+  Future<void> _stopNative() async {
     try {
-      await _gps.invokeMethod<void>('liveStop', {'token': _token});
-    } catch (_) {}
+      await _gps
+          .invokeMethod<void>('liveStop', {'token': _token})
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Retry only our own grant; Android ignores obsolete tokens.
+      try {
+        await _gps
+            .invokeMethod<void>('liveStop', {'token': _token})
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _withdraw() async {
+    // A stalled platform channel must not delay the remote withdrawal.
+    unawaited(_stopNative());
     if (!_published) return;
     try {
       await publish(null, () => _current?.peer != peer);

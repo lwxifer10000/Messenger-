@@ -10,7 +10,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.UUID
 
-internal class Inbox(private val file: File) {
+internal class Inbox(private val file: File, private val pageClock: () -> Long = System::nanoTime) {
     constructor(ctx: Context) : this(File(ctx.filesDir, "mesh_inbox.bin"))
 
     class Item(val packet: ByteArray, source: String) {
@@ -236,7 +236,9 @@ internal class Inbox(private val file: File) {
             packet[0].toInt() == 1 && packet[1].toInt() == Packet.DATA &&
             (packet[Packet.HEADER].toInt() == 1 || packet[Packet.HEADER].toInt() == 3)
         val source = if (tracked) RAW + UUID.randomUUID() + from else from
-        if (!append(packet, source, MAX - RESERVE)) return false
+        // Even 1800 queued fragments must leave room for text and control.
+        // Keep 128 slots exclusively for opened records and calls.
+        if (!append(packet, source, MAX - if (tracked) 128 else RESERVE)) return false
         if (tracked) more = true
         return true
     }
@@ -291,6 +293,15 @@ internal class Inbox(private val file: File) {
     }
     private var more = false
     private val page = HashSet<String>()
+    private var pageStarted = 0L
+
+    // A stalled callback must not indefinitely block unrelated rows.
+    // Keep leases intact so late callbacks still confirm the original token.
+    @Synchronized
+    fun pageDelay(): Long? {
+        if (page.isEmpty()) return null
+        return (60000L - (pageClock() - pageStarted) / 1000000L).coerceAtLeast(0L)
+    }
     private val deferredUntil = HashMap<String, Long>()
 
     // Keep an asynchronous yield between pages. Only rewrite failures need
@@ -317,7 +328,10 @@ internal class Inbox(private val file: File) {
             deferredUntil.clear()
             awaitingKey.clear()
         }
-        if (page.isNotEmpty()) return emptyList()
+        if (page.isNotEmpty()) {
+            if (pageDelay() != 0L) return emptyList()
+            page.clear()
+        }
         blockedOnKey = false
         more = false
         if (count == 0) { failures = 0; return emptyList() }
@@ -401,6 +415,7 @@ internal class Inbox(private val file: File) {
         if (!retryRewrite) {
             if (blocked) postpone() else failures = 0
         }
+        if (more) pageStarted = pageClock()
         for (item in result) item.receipt?.let {
             if (!item.opened()) rawLeases.add(it)
             leased.add(it)

@@ -10,7 +10,7 @@ bool _groupLocal(String? medium) =>
 class _GroupPath {
   Uint8List? challenge;
   int issued = 0, confirmed = -10000, answered = -10000;
-  int requestSeq = -1;
+  int requestSeq = -1, roundTrip = 0;
   bool fresh(int ms) => ms - confirmed < 4000;
 }
 
@@ -922,6 +922,7 @@ class GroupCalls extends ChangeNotifier {
     // local connectivity. Both copies carry exactly the same sealed frame.
     if (!net && !path.fresh(ms)) routes.overlapUntil = ms + 3000;
     path.challenge = null;
+    path.roundTrip = ms - path.issued;
     path.confirmed = ms;
     r.last[peer] = ms;
     if (ready != r.ready(peer)) _changed(r);
@@ -968,6 +969,13 @@ class GroupCalls extends ChangeNotifier {
       // Never mutate the shared broadcast buffer for another participant.
       if (data.first == 0 && move != null && data.length >= 17) {
         data = Uint8List.fromList(data);
+        // Budget for the second path as well as the local ACK. A small
+        // probe may underestimate the transit time of full speech packets.
+        final transit = max(
+          move.net.roundTrip ~/ 2,
+          move.retryMs >= 150 ? 120 : 0,
+        );
+        data[15] = transit.clamp(0, 150);
         data[16] = move.retryMs;
       }
       final bytes = await sealFrame(
@@ -1238,7 +1246,9 @@ class GroupCalls extends ChangeNotifier {
         };
         // Keep the normal delay on fast links, allowing a late repair
         // before the next batch advances the replay watermark.
-        final hold = stamped ? (frame.plain[16] + 10).clamp(95, 220) : 95;
+        final hold = stamped
+            ? (frame.plain[16] + frame.plain[15] + 10).clamp(95, 350)
+            : 95;
         Timer(Duration(milliseconds: hold), () {
           if (queue.isEmpty) return;
           final first = queue.keys.reduce(min);

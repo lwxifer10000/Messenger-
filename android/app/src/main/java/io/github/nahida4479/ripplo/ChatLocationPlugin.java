@@ -156,7 +156,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
 
     // Read Android's existing time estimates. Never start GPS or make a
     // network request to correct a clock, and never trust a peer's offset.
-    private static long clockOffset() {
+    private static Long clockOffset() {
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             try {
                 return SystemClock.currentNetworkTimeClock().millis() - System.currentTimeMillis();
@@ -167,13 +167,17 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         try {
             return SystemClock.currentGnssTimeClock().millis() - System.currentTimeMillis();
         } catch (RuntimeException unavailable) {
-            return 0L;
+            return null;
         }
     }
 
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
         if ("liveClockOffset".equals(call.method)) {
             result.success(clockOffset());
+        } else if ("livePermissionPending".equals(call.method)) {
+            String token = call.argument("token");
+            result.success(launch != null && pending != null && token != null &&
+                    token.equals(launch.argument("token")) && !authorized());
         } else if ("liveFix".equals(call.method)) {
             result.success(LiveLocationService.sample(call.argument("token")));
         } else if ("liveStop".equals(call.method)) {

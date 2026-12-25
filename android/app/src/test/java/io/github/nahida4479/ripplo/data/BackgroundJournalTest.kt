@@ -69,6 +69,30 @@ class BackgroundJournalTest {
         assertEquals(1, Inbox(file).drain().size)
     }
 
+    @Test fun fragmentsLeaveSpaceForRawMessagesAndControls() {
+        val q = Inbox(folder.newFile())
+        repeat(1800) { assertTrue(q.add(frame(2), "sender")) }
+        assertFalse(q.add(frame(2), "sender"))
+        assertTrue(q.add(frame(1), "peer"))
+        assertTrue(q.add(frame(3), "peer"))
+        assertEquals(2, q.drain(retainedOnly = true, acceptData = true).size)
+    }
+
+    @Test fun lostCallbackDoesNotBlockAnotherPageOrDuplicateDelivery() {
+        var clock = 0L
+        val q = Inbox(folder.newFile()) { clock }
+        repeat(34) { assertTrue(q.add(frame(1), "peer")) }
+        val page = q.drain(retainedOnly = true, acceptData = true)
+        page.drop(1).forEach { assertTrue(q.confirm(it.receipt!!)) }
+        assertTrue(q.drain().isEmpty())
+        clock = 60000000000L
+        val next = q.drain(retainedOnly = true, acceptData = true)
+        assertEquals(2, next.size)
+        assertTrue(q.confirm(page.first().receipt!!))
+        next.forEach { assertTrue(q.confirm(it.receipt!!)) }
+        assertTrue(q.drain().isEmpty())
+    }
+
     @Test fun missingKeySchedulesAnotherOrderedRead() {
         val q = Inbox(folder.newFile())
         assertTrue(q.add(frame(1), "peer"))
