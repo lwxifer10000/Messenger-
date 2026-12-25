@@ -70,9 +70,11 @@ public final class LiveLocationService extends Service implements LocationListen
             return false;
         }
         Location l = s.point;
+        long now = SystemClock.elapsedRealtimeNanos();
         if (l == null || !NavigationReadings.fresh(s.startNanos, l.getElapsedRealtimeNanos(),
-                SystemClock.elapsedRealtimeNanos())) return null;
-        return Arrays.asList(l.getLatitude(), l.getLongitude(), (double) l.getAccuracy());
+                now)) return null;
+        return Arrays.asList(l.getLatitude(), l.getLongitude(), (double) l.getAccuracy(),
+                (now - l.getElapsedRealtimeNanos()) / 1_000_000L);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {

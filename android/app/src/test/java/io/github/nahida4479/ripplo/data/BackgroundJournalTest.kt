@@ -9,6 +9,21 @@ import org.junit.rules.TemporaryFolder
 
 class BackgroundJournalTest {
     @get:Rule val folder = TemporaryFolder()
+    @Test fun newDataAndKeyRecoveryWakeAttachedConsumer() {
+        val q = Inbox(folder.newFile())
+        assertTrue(q.drain().isEmpty())
+        assertTrue(q.add(frame(1), "peer"))
+        assertEquals(40L, q.drainDelay())
+        val raw = q.drain(retainedOnly = true, acceptData = true).single()
+        assertTrue(q.confirm(raw.receipt!!))
+        assertTrue(q.addOpened(ByteArray(80), null, true))
+        val id = q.drain().single().receipt!!
+        assertTrue(q.deferOpen(id, missingKey = true))
+        assertTrue(q.keyAvailable())
+        assertEquals(id, q.drain().single().receipt)
+        assertFalse(q.keyAvailable())
+    }
+
     @Test fun fullJournalAllowsOnlyBoundedRawHandoff() {
         val file = folder.newFile()
         val q = Inbox(file)
@@ -45,7 +60,13 @@ class BackgroundJournalTest {
     @Test fun repeatedRewriteFailuresBackOffUntilStorageReturns() {
         val file = folder.newFile()
         val q = Inbox(file)
-        assertTrue(q.add(frame(3), "peer"))
+        // Exercise migration of the pre-161, unmarked on-disk format.
+        java.io.DataOutputStream(file.outputStream()).use {
+            val packet = frame(3)
+            it.writeUTF("peer")
+            it.writeInt(packet.size)
+            it.write(packet)
+        }
         val blocks = listOf(".tmp", ".compact").map { java.io.File(file.path + it) }
         blocks.forEach { assertTrue(it.mkdir()) }
         for (delay in listOf(1500L, 3000L, 6000L)) {

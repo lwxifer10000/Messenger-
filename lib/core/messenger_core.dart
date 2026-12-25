@@ -596,16 +596,21 @@ abstract class _Base {
     if (nearby != null) {
       final sealed = await _sealFor(contactOf(id)!, utf8(jsonEncode(body)));
       if (!allowed() || _localLink(id)?.node != nearby.node) return false;
-      await mesh.sendApp(
-        nearby.node,
-        concat([
-          Uint8List.fromList([typingTag]),
-          sealed,
-        ]),
-      );
-      return true;
+      try {
+        await mesh.sendApp(
+          nearby.node,
+          concat([
+            Uint8List.fromList([typingTag]),
+            sealed,
+          ]),
+        );
+        return true;
+      } catch (_) {
+        // A dead local writer may precede the neighbor-down event.
+        if (!allowed()) return false;
+      }
     }
-    if (!mobile.available(id)) return false;
+    if (!allowed() || !mobile.available(id)) return false;
     var submitted = false;
     await mobile._post(
       id,

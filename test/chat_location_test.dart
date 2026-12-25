@@ -55,6 +55,32 @@ void main() {
     await tester.tap(find.text(t('chatLiveStart')));
     expect(starts, [0]);
   });
+  testWidgets(
+    'live duration ignores wall jumps and keeps GPS observation age',
+    (tester) async {
+      var wall = 100000;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'liveFix' ? [45.0, 27, 4, 8000] : true,
+      );
+      final session = ChatLiveSession(
+        state: scene('chat-messages').state,
+        peer: kBobId,
+        allowed: () => true,
+        now: () => wall,
+        failed: fail,
+        publish: (point, valid) async => valid(),
+      );
+      session.start(15);
+      await tester.pump();
+      expect(session.lastFix, 92000);
+      wall += 3600000;
+      await tester.pump(const Duration(seconds: 2));
+      expect(session.active, isTrue);
+      session.dispose();
+      await tester.pump();
+    },
+  );
   for (final minutes in [15, 30, 60, 1440, 0]) {
     testWidgets('live session expiry and withdrawal $minutes', (tester) async {
       var now = 1000;
@@ -68,6 +94,7 @@ void main() {
         peer: kBobId,
         allowed: () => true,
         now: () => now,
+        elapsedMs: () => now - 1000,
         failed: fail,
         publish: (point, valid) async {
           if (!valid()) return false;
@@ -283,6 +310,7 @@ void main() {
         peer: kBobId,
         allowed: () => true,
         now: () => now,
+        elapsedMs: () => now,
         failed: fail,
         publish: (point, valid) async {
           if (point == null) {
@@ -339,6 +367,7 @@ void main() {
           state: state,
           peer: kBobId,
           allowed: () => permitted,
+          elapsedMs: () => now,
           now: () => now,
           failed: fail,
           publish: (point, valid) async {

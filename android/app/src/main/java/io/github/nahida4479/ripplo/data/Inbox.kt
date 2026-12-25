@@ -231,7 +231,15 @@ internal class Inbox(private val file: File) {
     }
 
     @Synchronized
-    fun add(packet: ByteArray, from: String): Boolean = append(packet, from, MAX - RESERVE)
+    fun add(packet: ByteArray, from: String): Boolean {
+        val tracked = packet.size in (Packet.HEADER + 1)..Packet.MAX_PACKET &&
+            packet[0].toInt() == 1 && packet[1].toInt() == Packet.DATA &&
+            (packet[Packet.HEADER].toInt() == 1 || packet[Packet.HEADER].toInt() == 3)
+        val source = if (tracked) RAW + UUID.randomUUID() + from else from
+        if (!append(packet, source, MAX - RESERVE)) return false
+        if (tracked) more = true
+        return true
+    }
 
     private fun append(packet: ByteArray, from: String, limit: Int): Boolean {
         if (!load() || count >= limit || packet.size !in Packet.HEADER..MAX_ITEM) return false
@@ -244,9 +252,9 @@ internal class Inbox(private val file: File) {
                 out.writeInt(packet.size)
                 out.write(packet)
                 out.flush()
-                if (retained(from)) stream.fd.sync()
+                if (token(from) != null) stream.fd.sync()
             }
-            if (retained(from)) pending[from.substring(RETAINED.length)] = start + 3
+            token(from)?.let { pending[it] = start + 3 }
             count++
             true
         } catch (_: IOException) {
@@ -306,6 +314,7 @@ internal class Inbox(private val file: File) {
             lateRetries.clear()
             page.clear()
             deferredUntil.clear()
+            awaitingKey.clear()
         }
         if (page.isNotEmpty()) return emptyList()
         more = false
@@ -427,8 +436,19 @@ internal class Inbox(private val file: File) {
     // A key/read failure is not a consumer detach. Move past this row
     // and request at most one targeted retry until the next attachment.
     @Synchronized
-    fun deferOpen(receipt: String): Boolean {
+    fun keyAvailable(): Boolean {
+        val ready = awaitingKey.any { it in pending && it !in leased }
+        for (id in awaitingKey) deferredUntil.remove(id)
+        awaitingKey.clear()
+        return ready
+    }
+
+    private val awaitingKey = HashSet<String>()
+
+    @Synchronized
+    fun deferOpen(receipt: String, missingKey: Boolean = false): Boolean {
         if (!release(receipt)) return false
+        if (missingKey) awaitingKey.add(receipt) else awaitingKey.remove(receipt)
         deferredUntil[receipt] = System.nanoTime() + 300_000_000_000L
         return receipt !in retried
     }
@@ -484,6 +504,7 @@ internal class Inbox(private val file: File) {
         rawLeases.remove(receipt)
         page.remove(receipt)
         pending.remove(receipt)
+        awaitingKey.remove(receipt)
         deferredUntil.remove(receipt)
         retried.remove(receipt)
         lateRetries.remove(receipt)

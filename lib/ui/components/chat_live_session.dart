@@ -13,6 +13,7 @@ class ChatLiveSession extends ChangeNotifier {
     required this.publish,
     required this.failed,
     required this.now,
+    this.elapsedMs,
     required this.state,
     required this.peer,
   });
@@ -38,6 +39,9 @@ class ChatLiveSession extends ChangeNotifier {
       ? _lastSent
       : null;
   Timer? _deadline, _ticker, _next, _pendingFix;
+  final _elapsed = Stopwatch();
+  final int Function()? elapsedMs;
+  int get _ticks => elapsedMs?.call() ?? _elapsed.elapsedMilliseconds;
   int? _end;
   bool active = false, ready = false;
   ChatPoint? latest;
@@ -45,8 +49,8 @@ class ChatLiveSession extends ChangeNotifier {
   int get lastFix => _lastFix;
   bool _started = false, _published = false;
   int? get remaining =>
-      _end == null ? null : ((_end! - now()) / 1000).ceil().clamp(0, 86400);
-  bool get _valid => active && (_end == null || now() < _end!) && allowed();
+      _end == null ? null : ((_end! - _ticks) / 1000).ceil().clamp(0, 86400);
+  bool get _valid => active && (_end == null || _ticks < _end!) && allowed();
 
   static bool _withinNoise(ChatPoint a, ChatPoint b) {
     final radius = math.min(a.accuracy ?? 4, b.accuracy ?? 4).clamp(4, 15);
@@ -68,7 +72,8 @@ class ChatLiveSession extends ChangeNotifier {
     state.touch();
     final duration = Duration(minutes: minutes);
     if (minutes != 0) {
-      _end = now() + duration.inMilliseconds;
+      _elapsed.start();
+      _end = duration.inMilliseconds;
       _deadline = Timer(duration, stop);
     }
     _events.setMethodCallHandler((call) async {
@@ -128,11 +133,14 @@ class ChatLiveSession extends ChangeNotifier {
       return;
     }
     ChatPoint? point;
-    if (value case [
-      num lat,
-      num lon,
-      num accuracy,
-    ] when accuracy.isFinite && accuracy > 0) {
+    if (value case [num lat, num lon, num accuracy, ...final extra]
+        when (extra.isEmpty ||
+                (extra.length == 1 &&
+                    extra.first is int &&
+                    (extra.first as int) >= 0 &&
+                    (extra.first as int) <= 10000)) &&
+            accuracy.isFinite &&
+            accuracy > 0) {
       point = ChatPoint.checked(
         lat.toDouble(),
         lon.toDouble(),
@@ -144,7 +152,9 @@ class ChatLiveSession extends ChangeNotifier {
     final generation = ++_generation;
     if (point != null) {
       _misses = 0;
-      _lastFix = now();
+      _lastFix =
+          sampleAt -
+          (value is List && value.length == 4 ? value.last as int : 0);
       final previous = _lastSent;
       if (ready &&
           previous != null &&
@@ -155,7 +165,7 @@ class ChatLiveSession extends ChangeNotifier {
         if (active) _schedule(5);
         return;
       }
-      final sentAt = now();
+      final sentAt = _lastFix;
       // A transport timeout can leave the packet in flight. Withdraw even
       // if the send has not completed, but never contact a peer for a
       // rejected permission prompt or a session that got no fix.
@@ -231,6 +241,7 @@ class ChatLiveSession extends ChangeNotifier {
 
   void stop() {
     if (!active) return;
+    _elapsed.stop();
     active = ready = false;
     _generation++;
     _current = null;

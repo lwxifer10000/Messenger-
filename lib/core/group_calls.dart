@@ -29,6 +29,8 @@ class _GroupRoutes {
       lastAudioAck = -1,
       lastAudioReply = -10000,
       receivedAudio = -1;
+  int retryMs = 55;
+  final pendingAudio = <int, Future<void> Function()>{};
   bool audioBackup(int ms) => ms - audioAckAt >= 1200;
 
   void sentAudio(int seq, int ms) {
@@ -39,6 +41,8 @@ class _GroupRoutes {
   void acknowledgeAudio(int seq, int ms) {
     final at = audioSent.remove(seq);
     if (at == null || seq <= lastAudioAck || ms - at > 1200) return;
+    final target = (ms - at + 22).clamp(35, 210);
+    retryMs = target > retryMs ? target : (retryMs * 7 + target) ~/ 8;
     lastAudioAck = seq;
     audioAckAt = at;
   }
@@ -1009,14 +1013,13 @@ class GroupCalls extends ChangeNotifier {
           // Cover silent media loss before the route timeout. Never open a
           // connection for a retry or re-encrypt with another sequence.
           if (!useNet && link != null && link.open) {
-            Timer(const Duration(milliseconds: 70), () {
+            Timer(Duration(milliseconds: routes.retryMs), () {
               if (!_valid(r) ||
                   !r.peers.contains(peer) ||
                   !_adaptive(r, peer) ||
                   r.links[peer] != link ||
                   !link.open ||
-                  routes.audioSent.remove(seq) != ms ||
-                  routes.lastAudioAck >= seq ||
+                  routes.audioSent[seq] != ms ||
                   r.clock.elapsedMilliseconds - ms > 250) {
                 return;
               }
@@ -1202,6 +1205,37 @@ class GroupCalls extends ChangeNotifier {
           r.awaitingProgress.remove(peer);
           r.seq['$peer/1'] = frame.seq;
         }
+      }
+      // Hold only dual-path speech briefly so a repaired packet can
+      // precede the next local batch. Commit replay state at playout.
+      if (kind == 0 && _adaptive(r, peer)) {
+        final routes = r.routes[peer]!;
+        final queue = routes.pendingAudio;
+        final seq = frame.seq;
+        if (queue.containsKey(seq) || queue.length >= 12) return;
+        final payload = Uint8List.sublistView(frame.plain, 17);
+        final batches = unpackFrames(payload);
+        queue[seq] = () async {
+          if (!_valid(r) ||
+              !r.peers.contains(peer) ||
+              r.routes[peer] != routes ||
+              seq <= (r.seq[key] ?? -1)) {
+            return;
+          }
+          r.seq[key] = seq;
+          r.last[peer] = r.clock.elapsedMilliseconds;
+          if (_core.mesh.isNative) {
+            await r.player.play(r.members.indexOf(peer), payload);
+          } else {
+            r.audio!.play(batches);
+          }
+        };
+        Timer(const Duration(milliseconds: 95), () {
+          if (queue.isEmpty) return;
+          final first = queue.keys.reduce(min);
+          fire(queue.remove(first)!());
+        });
+        return;
       }
       r.seq[key] = frame.seq;
       r.last[peer] = r.clock.elapsedMilliseconds;

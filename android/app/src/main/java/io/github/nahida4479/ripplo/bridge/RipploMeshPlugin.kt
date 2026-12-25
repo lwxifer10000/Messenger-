@@ -452,13 +452,13 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         call.resolve(r)
     }
 
-    private fun deferOpen(item: Inbox.Item) {
+    private fun deferOpen(item: Inbox.Item, missingKey: Boolean = false) {
         val token = item.receipt
         if (token == null) {
             engine.requeue(item)
             return
         }
-        if (engine.deferInboxOpen(token)) scheduleReleased(token, 15000L)
+        if (engine.deferInboxOpen(token, missingKey)) scheduleReleased(token, 15000L)
         else if (engine.allowLateRetry(token)) scheduleReleased(token, late = true)
         continueDrain()
     }
@@ -726,12 +726,13 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         val retainedOnly = !canDeliver()
         if (retainedOnly && !keepsInbox()) return
         val key = keyOrNull()
+        if (key != null) engine.keyAvailable()
         val items = engine.drainInbox(retainedOnly = retainedOnly, acceptData = retainedOnly && key != null)
         continueDrain()
         if (items.isEmpty()) return
         for (item in items) {
             if (item.opened() && key == null) {
-                deferOpen(item)
+                deferOpen(item, missingKey = true)
                 continue
             }
             val data = if (item.opened()) openedJson(item, key!!) ?: continue
@@ -820,6 +821,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     // While paused, native Signal processing and notification happen first.
     // Only durable message records may cross to the existing Dart isolate.
+    override fun onDataStored() {
+        if (canDeliver() || keepsInbox()) continueDrain()
+    }
+
     override fun onStored(item: Inbox.Item): Boolean {
         if (!keepsInbox()) return false
         drainExec.execute { deliverStored(item) }
@@ -838,7 +843,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         }
         val key = keyOrNull()
         if (key == null) {
-            deferOpen(item)
+            deferOpen(item, missingKey = true)
             return
         }
         val record = openedJson(item, key) ?: return
@@ -1342,6 +1347,9 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         storeExec.execute {
             try {
                 call.resolve(JSONObject().put("key", enc(Shared.dbKey(context))))
+                if (live === this && ::engine.isInitialized) drainExec.execute {
+                    if ((canDeliver() || keepsInbox()) && engine.keyAvailable()) deliverInbox()
+                }
             } catch (e: Exception) {
                 call.reject("key unavailable")
             }

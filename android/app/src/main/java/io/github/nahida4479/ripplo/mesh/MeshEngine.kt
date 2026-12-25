@@ -32,6 +32,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         fun onPacket(packet: ByteArray, from: String)
         fun onNeighbor(node: String, up: Boolean, medium: String, kbps: Long)
         fun acceptsControl(): Boolean = false
+        fun onDataStored() {}
         fun onStored(item: Inbox.Item): Boolean = false
         fun onLora() {}
         fun onLoraReach(dest: String) {}
@@ -798,6 +799,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             }
         }
         if (!inbox.add(p.encode(), from)) return false
+        if (p.payload.firstOrNull()?.toInt() in listOf(1, 3)) listener?.onDataStored()
         if (p.payload.isNotEmpty() && p.payload[0].toInt() == 1) Notifier.newMessage(ctx)
         return true
     }
@@ -807,7 +809,8 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     fun inboxDrainDelay() = inbox.drainDelay()
     fun stageInbox(sealed: ByteArray): String? = inbox.storeLeased(sealed, handoff = true)?.receipt
-    fun deferInboxOpen(receipt: String) = inbox.deferOpen(receipt)
+    fun deferInboxOpen(receipt: String, missingKey: Boolean) = inbox.deferOpen(receipt, missingKey)
+    fun keyAvailable() = inbox.keyAvailable()
     fun storageRetry(receipt: String) = inbox.storageRetry(receipt)
     fun allowLateRetry(receipt: String) = inbox.allowLateRetry(receipt)
     fun retryReleasedInbox(receipt: String, late: Boolean) = inbox.retryReleased(receipt, late)

@@ -618,7 +618,8 @@ class ChatViewState extends State<ChatView> {
     }
     final peer = id, core = _callCore;
     final owner = st.profile?.ripploId;
-    final session = ChatLiveSession(
+    late final ChatLiveSession session;
+    session = ChatLiveSession(
       state: st,
       peer: peer,
       now: () => js.now(),
@@ -634,7 +635,7 @@ class ChatViewState extends State<ChatView> {
         peer,
         identity,
         active: valid,
-        timestamp: js.now(),
+        timestamp: point == null ? js.now() : session.lastFix,
         point: point == null
             ? null
             : (lat: point.lat, lon: point.lon, accuracy: point.accuracy!),
