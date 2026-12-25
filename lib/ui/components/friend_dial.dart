@@ -398,7 +398,7 @@ class _Face extends CustomPainter {
         letter.dispose();
       }
     }
-    if (radar) return;
+    if (radar && !oriented) return;
     // The white index stays fixed to the top of the handset. The red
     // needle follows north, independently of the selected destination.
     canvas.drawPath(
@@ -444,11 +444,18 @@ class _Face extends CustomPainter {
         canvas.restore();
       }
 
-      needle(0, .70, bearing == null ? .105 : .048, c.danger, tail: true);
+      needle(
+        0,
+        .70,
+        radar ? .035 : (bearing == null ? .105 : .048),
+        c.danger,
+        tail: !radar,
+      );
       if (bearing != null) {
-        needle(bearing!, .55, .108, c.action);
+        needle(bearing!, radar ? .61 : .55, radar ? .065 : .108, c.action);
       }
     }
+    if (radar) return;
     canvas.drawCircle(
       Offset.zero,
       r * (.09 + wave * .19),

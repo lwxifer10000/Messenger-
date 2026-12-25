@@ -52,15 +52,82 @@ const locationPin = LucideData('LocationPin', [
   3,
 ]);
 
+/// A live fix is shown only while the direct session is current. No map
+/// provider receives a position until the user chooses an external action.
+class LiveMapCard extends StatelessWidget {
+  const LiveMapCard(
+    this.point, {
+    super.key,
+    required this.outgoing,
+    required this.openContacts,
+    this.radar,
+  });
+  final ChatPoint point;
+  final bool outgoing;
+  final VoidCallback openContacts;
+  final VoidCallback? radar;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final fg = outgoing ? c.onAction : c.text;
+    return Align(
+      alignment: outgoing ? Alignment.centerRight : Alignment.centerLeft,
+      child: FractionallySizedBox(
+        widthFactor: .84,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: outgoing ? c.action : c.surface2,
+            borderRadius: BorderRadius.circular(21),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Lucide(LucideIcons.pulse, size: 19, color: fg),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      t('chatLive'),
+                      style: TextStyle(color: fg, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (point.accuracy != null)
+                    Text(
+                      '±${point.accuracy} m',
+                      style: TextStyle(color: fg, fontSize: 12),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              LocationBubble(
+                point,
+                fg,
+                radar: radar,
+                openContacts: openContacts,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class LocationBubble extends StatefulWidget {
   const LocationBubble(
     this.point,
     this.color, {
     super.key,
     this.radar,
+    this.openContacts,
     this.compact = false,
   });
   final VoidCallback? radar;
+  final VoidCallback? openContacts;
   final bool compact;
   final ChatPoint point;
   final Color color;
@@ -105,7 +172,7 @@ class _LocationBubbleState extends State<LocationBubble>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.compact != widget.compact) syncMotion();
     if (oldWidget.point.message != point.message) {
-      expanded = false;
+      if (widget.openContacts == null) expanded = false;
       copied = false;
       copyId++;
     }
@@ -207,7 +274,7 @@ class _LocationBubbleState extends State<LocationBubble>
             ),
           ] else ...[
             FutureBuilder<OfflineAtlas>(
-              future: _chatAtlas,
+              future: chatAtlas,
               initialData: _geometry,
               builder: (context, snapshot) {
                 final atlas = snapshot.data;
@@ -288,6 +355,51 @@ class _LocationBubbleState extends State<LocationBubble>
                                                     ),
                                                   ),
                                                 ),
+                                                if (widget.openContacts != null)
+                                                  Positioned(
+                                                    top: 4,
+                                                    right: 4,
+                                                    child: RIconBtn(
+                                                      key: const ValueKey(
+                                                        'expand-live-map',
+                                                      ),
+                                                      label: t(
+                                                        'openContactsMap',
+                                                      ),
+                                                      onTap:
+                                                          widget.openContacts,
+                                                      child: DecoratedBox(
+                                                        decoration:
+                                                            BoxDecoration(
+                                                              color: c.surface
+                                                                  .withValues(
+                                                                    alpha: .95,
+                                                                  ),
+                                                              shape: BoxShape
+                                                                  .circle,
+                                                              border: Border.all(
+                                                                color: c.action
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          .65,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets.all(
+                                                                8,
+                                                              ),
+                                                          child: Lucide(
+                                                            LucideIcons
+                                                                .enlargeMap,
+                                                            size: 23,
+                                                            color: c.actionText,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
                                                 Align(
                                                   alignment:
                                                       Alignment.bottomRight,
@@ -884,7 +996,7 @@ class _PinMap extends StatefulWidget {
 }
 
 class _PinMapState extends State<_PinMap> {
-  late final atlas = _chatAtlas;
+  late final atlas = chatAtlas;
   late AtlasCamera camera = AtlasCamera(
     projectPoint(widget.point.lat, widget.point.lon),
     widget.manual ? 2 : 7,
@@ -987,7 +1099,8 @@ class _PinMapState extends State<_PinMap> {
 
 // Share public geometry only. No chat coordinates are cached.
 OfflineAtlas? _geometry;
-final _chatAtlas = OfflineAtlas.load().then((atlas) => _geometry = atlas);
+OfflineAtlas? get cachedChatAtlas => _geometry;
+final chatAtlas = OfflineAtlas.load().then((atlas) => _geometry = atlas);
 
 // Paint independently of the offline atlas. Ripples indicate the shared
 // coordinate, never a new GPS fix.

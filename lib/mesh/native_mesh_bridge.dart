@@ -1160,22 +1160,18 @@ class MeshBridge
   Future<void> dismissConversation(String chatId) =>
       _unlessMissing('dismissConversation', {'chatId': chatId});
 
-  Future<void> notifyConversation(
+  Future<void> notifyBuzz(
     String title,
     String body,
     String chatId, {
-    String? avatar,
-    bool buzz = false,
     bool pulseOnly = false,
   }) async {
     await _call('notify', {
-      if (buzz) 'buzz': true,
+      'buzz': true,
       if (pulseOnly) 'pulseOnly': true,
       'title': title,
       'body': body,
       'chatId': chatId,
-      'conversation': true,
-      if (avatar != null && avatar.length <= 24576) 'avatar': avatar,
     });
   }
 

@@ -1,3 +1,4 @@
+import 'nearby_people_view.dart' show LiveContactsMap;
 import '../components/buzz_message.dart';
 import '../components/chat_live_session.dart';
 import '../../util/document_name.dart';
@@ -2495,14 +2496,6 @@ class ChatViewState extends State<ChatView> {
       children: [
         if (_selected.isEmpty) _header(context) else _selectionBar(),
         if (sharing != null) _sharingBar(sharing),
-        if (received != null)
-          RBtn(
-            sm: true,
-            kind: RBtnKind.ghost,
-            icon: LucideIcons.pulse,
-            text: "${t('chatLive')} · ${t('radar')}",
-            onTap: () => showTool('liveRadar'),
-          ),
         if (_pin case final item?) _pinnedBar(item),
         // Lay out the keyboard and composer first. A large security warning
         // must remain visible and scrollable without pushing actions offscreen.
@@ -2525,7 +2518,20 @@ class ChatViewState extends State<ChatView> {
                         child: _banner(context, c, warning),
                       ),
                     ),
-                  Expanded(child: _log(context, c, visible)),
+                  Expanded(
+                    child: _log(
+                      context,
+                      c,
+                      visible,
+                      received == null
+                          ? null
+                          : ChatPoint.checked(
+                              received.lat,
+                              received.lon,
+                              received.accuracy,
+                            ),
+                    ),
+                  ),
                   // Keep dismissal and transfer actions reachable above the
                   // keyboard even when a quote and media are staged together.
                   if (compactPreviews && previews.isNotEmpty)
@@ -2760,6 +2766,49 @@ class ChatViewState extends State<ChatView> {
                   onTap: tinyBusy ? null : () => setState(() => tiny = null),
                 ),
               ],
+            ),
+          if (tool == 'liveMapIn' || tool == 'liveMapOut')
+            Material(
+              color: c.bg,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    RHdr(
+                      children: [
+                        RIconBtn(
+                          icon: LucideIcons.chevronLeft,
+                          label: t('back'),
+                          onTap: () => showTool(null),
+                        ),
+                        Expanded(
+                          child: Text(
+                            "${t('contactsTab')} · ${t('chatLive')}",
+                            style: rs(context, RipploText.titleLarge),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (sharing != null) _sharingBar(sharing),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: ListenableBuilder(
+                          listenable: Listenable.merge([st, sharing]),
+                          builder: (context, _) => LiveContactsMap(
+                            state: st,
+                            visible: _locationAllowed,
+                            initialPeer: tool == 'liveMapOut' ? 'me' : id,
+                            local: sharing,
+                            full: true,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           if (tool == 'liveRadar')
             ChatRadar(
@@ -3166,7 +3215,12 @@ class ChatViewState extends State<ChatView> {
     ),
   );
 
-  Widget _log(BuildContext context, RipploColors c, List<Msg> list) {
+  Widget _log(
+    BuildContext context,
+    RipploColors c,
+    List<Msg> list,
+    ChatPoint? received,
+  ) {
     return LayoutBuilder(
       builder: (context, bc) {
         final colors = isGroup
@@ -3296,6 +3350,40 @@ class ChatViewState extends State<ChatView> {
               onTap: () => fire(_open()),
             ),
           );
+        }
+        if (page?.later != true) {
+          if (received != null) {
+            items.add(
+              LiveMapCard(
+                received,
+                key: ValueKey('live-in-$id'),
+                openContacts: () => showTool('liveMapIn'),
+                outgoing: false,
+                radar: () => showTool('liveRadar'),
+              ),
+            );
+          }
+          final session = _liveSession;
+          if (session != null && session.active) {
+            items.add(
+              ListenableBuilder(
+                key: ValueKey('live-out-$id'),
+                listenable: session,
+                builder: (context, _) {
+                  final point = session.latest;
+                  if (!session.active || !session.ready || point == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return LiveMapCard(
+                    point,
+                    outgoing: true,
+                    openContacts: () => showTool('liveMapOut'),
+                    radar: () => showTool('liveRadar'),
+                  );
+                },
+              ),
+            );
+          }
         }
         if (typers.isNotEmpty) items.add(_typing(context, c));
         return OverflowBox(
@@ -3450,9 +3538,19 @@ class ChatViewState extends State<ChatView> {
       bottomLeft: !out && belowSame ? joined : end,
       bottomRight: out && belowSame ? joined : end,
     );
+    final buzz =
+        m['buzz'] == true &&
+        m.text == buzzText &&
+        m.att == null &&
+        chat?.change(m.id) == null &&
+        !m.unsent;
     Widget bubble = _SnapBox(
-      color: out ? c.action : c.surface2,
-      radius: radius,
+      color: buzz
+          ? Color.alphaBlend(const Color(0x243e167c), c.surface2)
+          : out
+          ? c.action
+          : c.surface2,
+      radius: buzz ? BorderRadius.circular(20) : radius,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: DefaultTextStyle(
@@ -3862,9 +3960,9 @@ class ChatViewState extends State<ChatView> {
       kids.add(
         BuzzMessage(
           key: ValueKey(m.id),
-          color: fg,
+          color: c.light ? const Color(0xff441778) : const Color(0xffeddcff),
           stamp: m.ts,
-          meta: _meta(context, m, fg),
+          meta: _meta(context, m, c.text),
         ),
       );
       return kids;

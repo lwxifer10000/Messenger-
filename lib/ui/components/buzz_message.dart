@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../util/js_compat.dart' as js;
 import '../shared_widgets.dart';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
@@ -20,34 +21,46 @@ class BuzzMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final animate =
         !MediaQuery.disableAnimationsOf(context) &&
-        (DateTime.now().millisecondsSinceEpoch - stamp).abs() < 5000;
+        (js.now() - stamp).abs() < 5000;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: animate ? 0.0 : 1.0, end: 1.0),
-      duration: animate ? const Duration(milliseconds: 840) : Duration.zero,
+      duration: animate ? const Duration(milliseconds: 1660) : Duration.zero,
       builder: (context, t, child) {
         final phase = t * 3;
-        final strength = math.sin(phase * math.pi).abs() * (1 - t);
-        return Transform.translate(
-          offset: Offset(math.sin(phase * math.pi * 4) * strength * 3, 0),
-          child: CustomPaint(painter: _Ripples(t), child: child),
+        final strength = math.pow(math.sin(phase * math.pi), 2).toDouble();
+        final shift = math.sin(phase * math.pi * 8) * strength;
+        return CustomPaint(
+          painter: _Ripples(t),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Transform.translate(
+                offset: Offset(3 * shift, 0),
+                child: Transform.rotate(
+                  angle: .19 * shift,
+                  child: Transform.scale(
+                    scale: 1 + .23 * strength,
+                    child: ComposerGlyph(ComposerIcon.buzz, color, size: 25),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Buzz!',
+                style: TextStyle(
+                  color: color,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: FittedBox(fit: BoxFit.scaleDown, child: meta),
+              ),
+            ],
+          ),
         );
       },
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 7,
-        children: [
-          ComposerGlyph(ComposerIcon.buzz, color, size: 25),
-          Text(
-            'Buzz!',
-            style: TextStyle(
-              color: color,
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          meta,
-        ],
-      ),
     );
   }
 }
@@ -57,20 +70,36 @@ class _Ripples extends CustomPainter {
   final double progress;
   @override
   void paint(Canvas canvas, Size size) {
-    if (progress >= 1) return;
-    for (var i = 0; i < 3; i++) {
-      final phase = (progress * 5 - i) / 3;
-      if (phase <= 0 || phase >= 1) continue;
-      final rect = (Offset.zero & size).inflate(4 + phase * 18);
-      final stroke = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2 - phase
-        ..color = const Color(0xffc598ff).withValues(alpha: .85 * (1 - phase));
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)),
-        stroke,
-      );
+    final phase = progress * 3;
+    final power = math.sin(phase * math.pi).abs();
+    final rect = Rect.fromLTRB(-12, -8, size.width + 12, size.height + 8);
+    final frame = RRect.fromRectAndRadius(rect, const Radius.circular(20));
+    const violet = Color(0xffc394ff);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+    if (progress < 1) {
+      line.color = violet.withValues(alpha: .68 * power);
+      line.maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+      line.strokeWidth = 4;
+      canvas.drawRRect(frame, line);
+      line.maskFilter = null;
+      line.strokeWidth = 1.4;
+      for (var i = 0; i < 2; i++) {
+        final f = (phase + i * .5) % 1;
+        line.color = violet.withValues(alpha: power * (1 - f) * .85);
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: rect.center,
+            width: rect.width * (.72 + f * .42),
+            height: rect.height * (1 + f * 1.22),
+          ),
+          line,
+        );
+      }
     }
+    line.color = violet.withValues(alpha: .54 + .46 * power);
+    canvas.drawRRect(frame, line);
   }
 
   @override

@@ -11,7 +11,6 @@ import 'navigation_stack.dart';
 import 'data/backup_metadata.dart';
 import 'services/deep_link_handler.dart';
 import 'services/app_lock.dart';
-import 'services/chat_bubbles.dart';
 import 'data/attachment_file_cache.dart';
 import 'services/local_notifications.dart';
 import 'services/notification_open_intent.dart';
@@ -45,31 +44,7 @@ Future<void> main() async {
     state: state,
     saveSettings: api.saveSettings,
   );
-  final bubbles = ChatBubbles(
-    state,
-    lock,
-    () => lock.locked,
-    (id, text) => api.sendText(id, text),
-    quote: (id, text, mid) => api.sendText(id, text, mid),
-    onSeen: (id, ids) =>
-        api.core.markRead(id, visibleIds: ids, clearUnread: false),
-    load: (id) async {
-      await api.core.loadMessages(id);
-    },
-    palette: () {
-      final c = theme.colors;
-      return {
-        'bg': c.bg.toARGB32(),
-        'surface': c.surface2.toARGB32(),
-        'fg': c.text.toARGB32(),
-        'accent': c.action.toARGB32(),
-        'onAccent': c.onAction.toARGB32(),
-      };
-    },
-  )..start();
   final notifications = Notifications(
-    conversation: bubbles.eligible,
-    conversationPhoto: (id) => bubbles.snapshot(id)?.avatar,
     allowChat: (id) {
       final chat = api.core.chatOf(id);
       return chat != null &&

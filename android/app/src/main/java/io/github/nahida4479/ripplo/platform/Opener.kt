@@ -171,7 +171,6 @@ internal object Opener {
                         Shared.readRow(ctx, key, "kv", "profile")?.optString("name").orEmpty()
                     }) return arrayOf("1", null)
             }
-            var avatar = contact?.opt("avatar") as? String
             var chatId = id
             var title = name
             if (msg.has("g")) {
@@ -189,7 +188,6 @@ internal object Opener {
                 }
                 // The inbox still receives this message. Do not ring later on replay.
                 if (!allowed) return arrayOf("1", null)
-                avatar = chat.opt("groupPhoto") as? String
                 chatId = g
                 title = Ids.clean(chat.optString("name")) + ": " + name
             }
@@ -197,7 +195,7 @@ internal object Opener {
                 title = app
                 body = ctx.getString(R.string.new_message)
             }
-            Notifier.message(ctx, chatId, title, body, conversation = contact != null && !stranger, avatar = if (appLock || pending) null else avatar)
+            Notifier.message(ctx, chatId, title, body)
             return arrayOf("1", null)
         }
         if (type == "invite") {

@@ -2804,7 +2804,6 @@ abstract class _Base {
             'privateAlerts': true,
             'readReceipts': false,
             'autoAttachments': false,
-            'expandedChat': false,
             'autoVideoPreview': false,
           });
         } finally {
@@ -2815,7 +2814,6 @@ abstract class _Base {
           'privateAlerts': true,
           'readReceipts': false,
           'autoAttachments': false,
-          'expandedChat': false,
           'autoVideoPreview': false,
         });
       } else if (!wasMaximum) {
@@ -2854,7 +2852,6 @@ abstract class _Base {
         'privateAlerts',
         'readReceipts',
         'autoAttachments',
-        'expandedChat',
         'autoVideoPreview',
         'autoUpdate',
         'relayOnly',
@@ -2892,7 +2889,6 @@ abstract class _Base {
       'directConsent',
       'autoUpdate',
       'autoAttachments',
-      'expandedChat',
       'autoVideoPreview',
       'readReceipts',
       'backgroundRelay',

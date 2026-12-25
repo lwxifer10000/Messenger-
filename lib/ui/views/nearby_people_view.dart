@@ -1,3 +1,11 @@
+import '../../services/street_route.dart';
+import '../components/radar.dart' show direction;
+import '../components/location_sensors.dart' show ChatPoint, GpsRequest;
+import '../components/chat_live_session.dart';
+import 'dart:math' as math;
+import '../components/location_sheet.dart'
+    show chatAtlas, cachedChatAtlas, locationPin;
+import '../components/offline_atlas.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +22,8 @@ import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../../util/js_compat.dart';
 import '../../util/coded_link_check.dart';
+
+part 'live_contacts_map.dart';
 
 const Map<String, String> _medium = {
   'ble': 'BLE',
@@ -336,7 +346,7 @@ class _PeopleViewState extends State<PeopleView> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_state, locale]),
+    listenable: Listenable.merge([_state, locale, widget.lock]),
     builder: (context, _) {
       final s = _state;
       final c = context.rc;
@@ -365,17 +375,25 @@ class _PeopleViewState extends State<PeopleView> {
               ],
             ),
             modes,
-            FindFriendView(
-              state: s,
-              references: widget.live
-                  ? api.core.bluetoothReferences
-                  : widget.references,
-              live: widget.live,
-              lock: widget.lock,
-              openChat: widget.openChat,
-              radar: _mode == 1,
-              showCompass: () => _switch(2),
-            ),
+            if (_mode == 2)
+              LiveContactsMap(
+                state: s,
+                visible:
+                    _current &&
+                    widget.lock?.locked != true &&
+                    !s.lockedCall &&
+                    s.call == null,
+              )
+            else
+              FindFriendView(
+                state: s,
+                references: widget.live
+                    ? api.core.bluetoothReferences
+                    : widget.references,
+                live: widget.live,
+                lock: widget.lock,
+                openChat: widget.openChat,
+              ),
           ],
         );
       }
@@ -577,7 +595,7 @@ class _PeopleModes extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.rc;
     final duration = motion(context, const Duration(milliseconds: 240));
-    final labels = [t('friendList'), t('friendNearby'), t('compass')];
+    final labels = [t('friendList'), t('friendNearby'), t('chatLive')];
     return DecoratedBox(
       decoration: BoxDecoration(
         color: c.surface,
@@ -588,7 +606,7 @@ class _PeopleModes extends StatelessWidget {
         padding: const EdgeInsets.all(4),
         child: Row(
           children: [
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < labels.length; i++)
               Expanded(
                 child: Pressable(
                   label: labels[i],
@@ -659,26 +677,7 @@ class _PeopleModes extends StatelessWidget {
                                     .8,
                                     .8,
                                   ]),
-                                  LucideData('ContactCompass', [
-                                    6,
-                                    12,
-                                    12,
-                                    10,
-                                    10,
-                                    0,
-                                    17,
-                                    7,
-                                    1,
-                                    14,
-                                    14,
-                                    1,
-                                    7,
-                                    17,
-                                    1,
-                                    10,
-                                    10,
-                                    5,
-                                  ]),
+                                  LucideIcons.foldedMap,
                                 ][i],
                                 color: color,
                                 size: 21,

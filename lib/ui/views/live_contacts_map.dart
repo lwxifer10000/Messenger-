@@ -1,0 +1,945 @@
+part of 'nearby_people_view.dart';
+
+/// Uses only authenticated, expiring positions from the direct chat channel.
+/// Viewing the atlas neither starts GPS nor requests a remote map tile.
+class LiveContactsMap extends StatefulWidget {
+  const LiveContactsMap({
+    super.key,
+    required this.state,
+    required this.visible,
+    this.initialPeer,
+    this.local,
+    this.full = false,
+  });
+  final String? initialPeer;
+  final ChatLiveSession? local;
+  final bool full;
+  final RipploState state;
+  final bool visible;
+  @override
+  State<LiveContactsMap> createState() => _LiveContactsMapState();
+}
+
+class _LiveContactsMapState extends State<LiveContactsMap>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  );
+  bool foreground =
+      WidgetsBinding.instance.lifecycleState == null ||
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  final gps = GpsRequest();
+  final request = RouteRequest();
+  final footer = ScrollController();
+  void revealDirections() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !footer.hasClients || (!consent && route == null)) return;
+      final end = footer.position.maxScrollExtent;
+      final offset = consent ? end : math.min(end, 122.0);
+      if (MediaQuery.disableAnimationsOf(context)) {
+        footer.jumpTo(offset);
+      } else {
+        footer.animateTo(
+          offset,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  Timer? refresh, expiry;
+  ChatPoint? own;
+  String? gpsError;
+  bool locating = false, consent = false, fetching = false, failed = false;
+  String? selected;
+  late bool focused;
+  AtlasCamera? manual, start;
+  Offset anchor = Offset.zero;
+  int revision = 0;
+  StreetRoute? route;
+  ChatPoint? from, to;
+  String? peerKey;
+
+  @override
+  void initState() {
+    super.initState();
+    selected = widget.initialPeer;
+    focused = selected != null;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void clearRoute() {
+    request.cancel();
+    revision++;
+    route = null;
+    from = to = null;
+    peerKey = null;
+    consent = fetching = failed = false;
+  }
+
+  void stopGPS() {
+    refresh?.cancel();
+    expiry?.cancel();
+    gps.cancel();
+    own = null;
+    locating = false;
+    gpsError = null;
+    clearRoute();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    setState(() {
+      foreground = state == AppLifecycleState.resumed;
+      if (!foreground && state != AppLifecycleState.inactive) stopGPS();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    stopGPS();
+    footer.dispose();
+    pulse.dispose();
+    super.dispose();
+  }
+
+  Future<void> locate() async {
+    if (!widget.visible ||
+        !foreground ||
+        locating ||
+        widget.local?.active == true) {
+      return;
+    }
+    setState(() {
+      locating = true;
+      gpsError = null;
+    });
+    final fix = await gps.read(chatPoint: true);
+    if (!mounted || fix == null) return;
+    if (!widget.visible || widget.local?.active == true) {
+      setState(stopGPS);
+      return;
+    }
+    setState(() {
+      locating = false;
+      gpsError = fix.point == null ? fix.error : null;
+      own = fix.point;
+      expiry?.cancel();
+      if (own == null) {
+        clearRoute();
+        return;
+      }
+      refresh = Timer(const Duration(seconds: 6), locate);
+      expiry = Timer(const Duration(seconds: 18), () {
+        if (mounted) {
+          setState(() {
+            own = null;
+            clearRoute();
+          });
+        }
+      });
+    });
+  }
+
+  void focus(String? id) => setState(() {
+    clearRoute();
+    selected = id;
+    focused = id != null;
+    manual = start = null;
+  });
+
+  Future<void> directions(ChatPoint origin, SharedPin target) async {
+    if (!consent ||
+        fetching ||
+        widget.state.settings.maximum ||
+        !widget.visible ||
+        !foreground) {
+      return;
+    }
+    final token = ++revision;
+    setState(() {
+      fetching = true;
+      failed = consent = false;
+      peerKey = widget.state.contact(target.from)?.ik;
+      from = origin;
+      to = target.point;
+    });
+    try {
+      final result = await request.driving(origin, target.point);
+      if (!mounted || token != revision) return;
+      setState(() {
+        route = result;
+        revealDirections();
+        manual = null;
+        focused = true;
+      });
+    } catch (_) {
+      if (mounted && token == revision) setState(() => failed = true);
+    } finally {
+      if (mounted && token == revision) setState(() => fetching = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final active =
+        foreground && widget.visible && TickerMode.valuesOf(context).enabled;
+    final local = widget.local;
+    if (!widget.visible ||
+        !TickerMode.valuesOf(context).enabled ||
+        (local?.active == true && own != null)) {
+      stopGPS();
+    }
+    final pins = active
+        ? livePins(widget.state, widget.state.chats, null)
+        : <SharedPin>[];
+    final me = local?.active == true
+        ? (local?.ready == true ? local?.latest : null)
+        : own;
+    if (!active ||
+        (selected != null &&
+            selected != 'me' &&
+            !pins.any((p) => p.from == selected))) {
+      clearRoute();
+      selected = null;
+      focused = false;
+      manual = start = null;
+    }
+    if (!active) {
+      pulse.stop();
+      return const SizedBox.shrink();
+    }
+    if (pins.isEmpty && me == null) {
+      manual = start = null;
+    }
+    if (selected == 'me' && (me == null || pins.isNotEmpty)) {
+      selected = null;
+      focused = false;
+    }
+    selected ??= pins.firstOrNull?.from;
+    final target = pins.where((p) => p.from == selected).firstOrNull;
+    if (me == null ||
+        target == null ||
+        widget.state.settings.maximum ||
+        from != null &&
+            (peerKey != widget.state.contact(target.from)?.ik ||
+                direction(from!, me).meters > 35 ||
+                direction(to!, target.point).meters > 35)) {
+      clearRoute();
+    }
+    final moving =
+        (pins.isNotEmpty || me != null) &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (moving && !pulse.isAnimating) pulse.repeat();
+    if (!moving && pulse.isAnimating) pulse.stop();
+    Offset project(ChatPoint p) => projectPoint(p.lat, p.lon);
+    final points = [
+      if (me != null) project(me),
+      for (final pin in pins)
+        if (!focused || pin.from == selected) project(pin.point),
+      if (route != null) ...route!.path.map(project),
+    ];
+    final camera =
+        manual ??
+        AtlasCamera.fit(points, maxZoom: points.length == 1 ? 8.6 : 16);
+    final mq = MediaQuery.of(context);
+    final height = widget.full
+        ? double.infinity
+        : math.max(
+            350.0,
+            mq.size.height - mq.padding.top - RTabBar.clearance(context) - 160,
+          );
+    return SizedBox(
+      height: height,
+      child: Column(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: ColoredBox(
+                color: c.surface2,
+                child: FutureBuilder<OfflineAtlas>(
+                  future: chatAtlas,
+                  initialData: cachedChatAtlas,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Center(child: Text(t('atlasError')));
+                    }
+                    final atlas = snapshot.data;
+                    if (atlas == null) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    return LayoutBuilder(
+                      builder: (context, box) {
+                        final center = box.biggest.center(Offset.zero);
+                        Offset at(ChatPoint point) =>
+                            center + camera.offset(project(point));
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            GestureDetector(
+                              key: const ValueKey('live-atlas'),
+                              behavior: HitTestBehavior.opaque,
+                              onScaleStart: (d) {
+                                start = camera;
+                                anchor = d.localFocalPoint - center;
+                              },
+                              onScaleUpdate: (d) {
+                                if (start != null) {
+                                  setState(
+                                    () => manual = start!.move(
+                                      anchor,
+                                      d.localFocalPoint - center,
+                                      math.log(math.max(.01, d.scale)) /
+                                          math.ln2,
+                                    ),
+                                  );
+                                }
+                              },
+                              onDoubleTap: () => focus(null),
+                              child: RepaintBoundary(
+                                child: CustomPaint(
+                                  painter: AtlasPainter(
+                                    atlas,
+                                    camera,
+                                    const [],
+                                    null,
+                                    null,
+                                    null,
+                                    c,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (me != null && target != null)
+                              IgnorePointer(
+                                child: CustomPaint(
+                                  painter: _RouteLine(
+                                    route?.path.map(at).toList() ??
+                                        [at(me), at(target.point)],
+                                    c.action,
+                                    route != null,
+                                  ),
+                                ),
+                              ),
+                            for (final pin in pins)
+                              if ((Offset.zero & box.biggest)
+                                  .inflate(28)
+                                  .contains(at(pin.point)))
+                                Positioned(
+                                  key: ValueKey(pin.from),
+                                  left: at(pin.point).dx - 32,
+                                  top: at(pin.point).dy - 32,
+                                  child: Pressable(
+                                    label: pin.name,
+                                    radius: 32,
+                                    onTap: () => focus(pin.from),
+                                    builder: (_, pressed) => SizedBox.square(
+                                      dimension: 64,
+                                      child: CustomPaint(
+                                        painter: _LivePulse(
+                                          pulse,
+                                          pin.from == selected
+                                              ? c.ok
+                                              : c.action,
+                                        ),
+                                        child: Center(
+                                          child: Container(
+                                            padding: const EdgeInsets.all(2.5),
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: pin.from == selected
+                                                  ? c.ok
+                                                  : c.action,
+                                            ),
+                                            child: Avatar(
+                                              name: pin.name,
+                                              photo: widget.state
+                                                  .contact(pin.from)
+                                                  ?.avatar,
+                                              size: pressed
+                                                  ? 29
+                                                  : pin.from == selected
+                                                  ? 37
+                                                  : 30,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            if (me != null)
+                              Positioned(
+                                left: at(me).dx - 32,
+                                top: at(me).dy - 32,
+                                child: IgnorePointer(
+                                  child: Semantics(
+                                    label: t('mapMe'),
+                                    child: SizedBox.square(
+                                      key: const ValueKey('my-live-dot'),
+                                      dimension: 64,
+                                      child: CustomPaint(
+                                        painter: _LivePulse(
+                                          pulse,
+                                          const Color(0xff489bff),
+                                        ),
+                                        child: Center(
+                                          child: Container(
+                                            width: 20,
+                                            height: 20,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: const Color(0xff147aff),
+                                              border: Border.all(
+                                                width: 3,
+                                                color: const Color(0xffffffff),
+                                              ),
+                                              boxShadow: const [
+                                                BoxShadow(
+                                                  color: Color(0x802080ff),
+                                                  blurRadius: 10,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            Positioned(
+                              left: 10,
+                              top: 10,
+                              right: 10,
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: c.surface.withValues(alpha: .95),
+                                        borderRadius: BorderRadius.circular(22),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Lucide(
+                                            LucideIcons.pulse,
+                                            color: pins.isEmpty
+                                                ? c.text2
+                                                : c.ok,
+                                            size: 19,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Flexible(
+                                            child: Text(
+                                              '${t("livePeople")} · ${pins.length}',
+                                              style: rs(
+                                                context,
+                                                RipploText.rowLabel,
+                                                c.text,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+
+                                  _MapAction(
+                                    compact: true,
+                                    icon: LucideIcons.enlargeMap,
+                                    label: t('mapFitAll'),
+                                    onTap: () => focus(null),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Positioned(
+                              right: 8,
+                              bottom: 6,
+                              child: Container(
+                                color: c.bg.withValues(alpha: .85),
+                                padding: const EdgeInsets.all(3),
+                                child: Text(
+                                  'Natural Earth · © GeoNames',
+                                  style: TextStyle(fontSize: 10, color: c.text),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: widget.full ? mq.size.height * .32 : height * .40,
+            ),
+            child: SingleChildScrollView(
+              primary: false,
+              controller: footer,
+              child: _footer(context, pins, target, me),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String meters(double n) =>
+      n < 1000 ? '${n.round()} m' : '${(n / 1000).toStringAsFixed(2)} km';
+  Widget _footer(
+    BuildContext context,
+    List<SharedPin> pins,
+    SharedPin? target,
+    ChatPoint? me,
+  ) {
+    final c = context.rc;
+    final fix = target != null && me != null
+        ? direction(me, target.point)
+        : null;
+    final compass = locale.value == 'ro'
+        ? ['N', 'NE', 'E', 'SE', 'S', 'SV', 'V', 'NV']
+        : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    final uncertain =
+        fix == null ||
+        fix.meters <= (me?.accuracy ?? 0) + (target?.point.accuracy ?? 0);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (pins.isEmpty)
+            RHint(t('liveEmpty'))
+          else
+            SizedBox(
+              height: 54,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: pins.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, i) {
+                  final p = pins[i];
+                  final on = p.from == selected;
+                  return Pressable(
+                    key: ValueKey('${p.from}-selector'),
+                    label: p.name,
+                    selected: on,
+                    onTap: () => focus(p.from),
+                    builder: (_, pressed) => AnimatedScale(
+                      scale: pressed ? .95 : 1,
+                      duration: motion(context, kMotion),
+                      child: AnimatedContainer(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        duration: motion(context, kMotion),
+                        decoration: BoxDecoration(
+                          color: on
+                              ? c.action.withValues(alpha: .14)
+                              : c.surface2,
+                          border: Border.all(color: on ? c.action : c.surface),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Row(
+                          children: [
+                            AnimatedContainer(
+                              duration: motion(context, kMotion),
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: on ? c.action : c.surface2,
+                                ),
+                              ),
+                              child: Avatar(
+                                name: p.name,
+                                photo: widget.state.contact(p.from)?.avatar,
+                                size: 32,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth:
+                                    MediaQuery.sizeOf(context).width * .45,
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      p.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: rs(
+                                        context,
+                                        RipploText.rowLabel,
+                                        c.text,
+                                      ),
+                                    ),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      '${_clock(p.time)} · ±${p.point.accuracy} m',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: rs(
+                                        context,
+                                        RipploText.sub,
+                                        c.text2,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          if (fix != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+              child: Text(
+                uncertain
+                    ? t('mapNear')
+                    : '${t("mapDirect")} · ${meters(fix.meters)} · ${compass[(fix.degrees / 45).round() % 8]} ${fix.degrees.round() % 360}°',
+                style: rs(context, RipploText.rowLabel, c.text),
+              ),
+            ),
+          if (gpsError != null) RHint(t(gpsError!)),
+          if (failed) RHint(t('mapFailed')),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (widget.local?.active != true && (me != null || locating)) ...[
+                _MapAction(
+                  compact: true,
+                  tracking: me != null,
+                  icon: me == null ? LucideIcons.x : locationPin,
+                  label: t('friendStop'),
+                  onTap: () => setState(stopGPS),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: me == null && widget.local?.active != true
+                    ? _MapAction(
+                        primary: true,
+                        icon: locationPin,
+                        busy: locating,
+                        label: t(locating ? 'gpsWaiting' : 'mapMe'),
+                        onTap: locating ? null : locate,
+                      )
+                    : target != null &&
+                          !widget.state.settings.maximum &&
+                          !uncertain
+                    ? _MapAction(
+                        primary: true,
+                        icon: LucideIcons.send,
+                        busy: fetching,
+                        label: t('mapRoute'),
+                        onTap: fetching
+                            ? null
+                            : () => setState(() {
+                                consent = !consent;
+                                if (consent) revealDirections();
+                              }),
+                      )
+                    : Text(
+                        t(
+                          widget.local?.active == true
+                              ? 'chatLive'
+                              : 'mapLocal',
+                        ),
+                      ),
+              ),
+              if (target != null) ...[
+                const SizedBox(width: 8),
+                _MapAction(
+                  compact: true,
+                  icon: LucideIcons.foldedMap,
+                  label: t('openMap'),
+                  onTap: () {
+                    final fresh = livePins(
+                      widget.state,
+                      widget.state.chats,
+                      null,
+                    ).where((p) => p.from == target.from).firstOrNull;
+                    if (widget.visible && foreground && fresh != null) {
+                      unawaited(fresh.point.open());
+                    }
+                  },
+                ),
+              ],
+            ],
+          ),
+          if (consent && target != null && me != null) ...[
+            RHint(t('mapConsent')),
+            Row(
+              children: [
+                Expanded(
+                  child: _MapAction(
+                    icon: LucideIcons.x,
+                    label: t('cancel'),
+                    onTap: () => setState(clearRoute),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _MapAction(
+                    primary: true,
+                    icon: LucideIcons.check,
+                    label: t('continue'),
+                    onTap: () => directions(me, target),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (fetching) const LinearProgressIndicator(),
+          if (route case final r?) ...[
+            Text(
+              '${t("mapRoad")} · ${meters(r.meters)}',
+              style: rs(context, RipploText.rowLabel, c.text),
+            ),
+            const RHint('OSRM · © OpenStreetMap contributors'),
+            for (final step in r.steps)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  [
+                    t(step.turn),
+                    if (step.street.isNotEmpty) step.street,
+                    if (step.meters > 0) meters(step.meters),
+                  ].join(' · '),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RouteLine extends CustomPainter {
+  const _RouteLine(this.points, this.color, this.road);
+  final List<Offset> points;
+  final Color color;
+  final bool road;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final pen = Paint()
+      ..color = color
+      ..strokeWidth = road ? 4 : 2
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    if (road) {
+      canvas.drawPath(Path()..addPolygon(points, false), pen);
+      return;
+    }
+    final delta = points.last - points.first;
+    if (delta.distance == 0) return;
+    final unit = delta / delta.distance;
+    final origin = size.center(Offset.zero);
+    final shift =
+        ((origin - points.first).dx * unit.dx +
+        (origin - points.first).dy * unit.dy);
+    for (
+      double d = math.max(0.0, shift - size.longestSide);
+      d < math.min(shift + size.longestSide, delta.distance);
+      d += 10
+    ) {
+      canvas.drawLine(
+        points.first + unit * d,
+        points.first + unit * math.min(d + 5, delta.distance),
+        pen,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RouteLine old) =>
+      points != old.points || color != old.color || road != old.road;
+}
+
+class _LivePulse extends CustomPainter {
+  _LivePulse(this.clock, this.tint) : super(repaint: clock);
+  final Animation<double> clock;
+  final Color tint;
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final offset in [0.0, .5]) {
+      final t = (clock.value + offset) % 1;
+      canvas.drawCircle(
+        size.center(Offset.zero),
+        19 + 13 * t,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4 - t
+          ..color = tint.withValues(alpha: .8 * (1 - t)),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LivePulse old) => old.tint != tint || old.clock != clock;
+}
+
+/// Shared by the Contacts map and the expanded live card in chat.
+class _MapAction extends StatelessWidget {
+  const _MapAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.primary = false,
+    this.compact = false,
+    this.tracking = false,
+    this.busy = false,
+  });
+  final LucideData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool primary, compact, tracking, busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.rc;
+    final ink = primary
+        ? c.onAction
+        : tracking
+        ? (c.light ? const Color(0xff145ac5) : const Color(0xff80bdff))
+        : c.actionText;
+    final base = primary
+        ? c.action
+        : Color.alphaBlend(
+            ink.withValues(alpha: tracking ? .16 : .07),
+            c.surface2,
+          );
+    final duration = motion(context, const Duration(milliseconds: 160));
+    return Pressable(
+      label: label,
+      radius: 17,
+      onTap: onTap,
+      builder: (context, pressed) {
+        final glyph = Lucide(
+          busy ? LucideIcons.refreshCw : icon,
+          size: 21,
+          color: ink,
+        );
+        return AnimatedScale(
+          scale: pressed ? .94 : 1,
+          curve: Curves.easeOutCubic,
+          duration: duration,
+          child: AnimatedContainer(
+            duration: duration,
+            width: compact ? 48 : null,
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 0 : 10,
+              vertical: 8,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(17),
+              border: Border.all(
+                color: ink.withValues(
+                  alpha: pressed
+                      ? .68
+                      : tracking
+                      ? .48
+                      : .19,
+                ),
+              ),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.alphaBlend(
+                    ink.withValues(alpha: pressed ? .15 : .045),
+                    base,
+                  ),
+                  base,
+                ],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: c.action.withValues(
+                    alpha: primary ? (pressed ? .24 : .13) : 0,
+                  ),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: ExcludeSemantics(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AnimatedRotation(
+                    turns: pressed ? -.06 : 0,
+                    duration: duration,
+                    child: busy
+                        ? RSpin(child: glyph)
+                        : TweenAnimationBuilder<double>(
+                            key: ValueKey(icon),
+                            duration: motion(
+                              context,
+                              const Duration(milliseconds: 360),
+                            ),
+                            tween: Tween(begin: 0, end: 1),
+                            builder: (_, v, child) => Transform.scale(
+                              scale: 1 + .18 * math.sin(math.pi * v),
+                              child: child,
+                            ),
+                            child: glyph,
+                          ),
+                  ),
+                  if (!compact) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: rs(context, RipploText.rowLabel, ink),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

@@ -168,8 +168,6 @@ void main() {
               child: FindFriendView(
                 state: state,
                 live: true,
-                radar: true,
-                showCompass: () {},
                 core: core,
                 lock: lock,
               ),
@@ -391,7 +389,7 @@ void main() {
       expect(find.byType(TextField), findsNothing);
       await tester.tap(find.text('Radar'));
       await tester.pumpAndSettle();
-      expect(calls, isEmpty);
+      expect(calls, ['startCompass']);
       await tester.tap(find.text(t('friendStart')));
       await tester.pumpAndSettle();
       expect(
@@ -399,17 +397,16 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(t('northFixed')), findsOneWidget);
-      expect(calls, ['current', 'startCompass']);
-      await tester.tap(find.text(t('compass')));
-      await tester.pumpAndSettle();
-      expect(tester.widget<FriendDial>(find.byType(FriendDial)).radar, isFalse);
+      expect(calls, ['startCompass', 'current', 'startCompass']);
+      expect(find.text(t('compass')), findsNothing);
+      expect(tester.widget<FriendDial>(find.byType(FriendDial)).radar, isTrue);
       await tester.pump(const Duration(seconds: 5));
-      expect(calls, ['current', 'startCompass', 'current']);
+      expect(calls, ['startCompass', 'current', 'startCompass', 'current']);
       await tester.tap(find.text(t('friendList')));
       await tester.pumpAndSettle();
       expect(calls.last, 'stopCompass');
       await tester.pump(const Duration(seconds: 33));
-      expect(calls.length, 4);
+      expect(calls.length, 5);
       expect(list.length, count);
     },
   );
@@ -436,7 +433,7 @@ void main() {
       theme: Brightness.dark,
       scene: sc,
     );
-    await tester.tap(find.text(t('compass')));
+    await tester.tap(find.text(t('friendNearby')));
     await tester.pumpAndSettle();
     await tester.tap(find.text(t('friendStart')));
     await tester.pumpAndSettle();
@@ -475,7 +472,7 @@ void main() {
         theme: Brightness.light,
         scene: sc,
       );
-      await tester.tap(find.text(t('compass')));
+      await tester.tap(find.text(t('friendNearby')));
       await tester.pumpAndSettle();
       await tester.tap(find.text(t('friendStart')));
       await tester.pumpAndSettle();
@@ -606,7 +603,13 @@ void main() {
       pending.complete([44, 26, 4]);
       await tester.pump(const Duration(seconds: 31));
       await tester.pumpAndSettle();
-      expect(calls, ['current', 'cancel', 'startCompass']);
+      expect(calls, [
+        'startCompass',
+        'current',
+        'cancel',
+        'stopCompass',
+        'startCompass',
+      ]);
       expect(
         tester.widget<FriendDial>(find.byType(FriendDial)).magnetic,
         isTrue,

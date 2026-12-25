@@ -290,6 +290,7 @@ void main() {
     );
     expect(find.bySemanticsLabel(t('openMap')), findsOneWidget);
     expect(find.text('openstreetmap.org'), findsNothing);
+    expect(find.byKey(const ValueKey('expand-live-map')), findsNothing);
     expect(find.bySemanticsLabel(t('openMapApp')), findsOneWidget);
     expect(find.text('44.42680,26.10250'), findsOneWidget);
     expect(

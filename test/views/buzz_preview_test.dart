@@ -38,6 +38,8 @@ void main() {
         theme: Brightness.dark,
         scene: sc,
         accent: '#42e0ff',
+        settle: false,
+        disableAnimations: false,
         wrap: (child) => RepaintBoundary(key: key, child: child),
       );
       final buzz = find.byKey(const ValueKey('composer-buzz'));

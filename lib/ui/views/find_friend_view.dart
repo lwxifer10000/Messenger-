@@ -108,8 +108,6 @@ class FindFriendView extends StatefulWidget {
     super.key,
     required this.state,
     required this.live,
-    required this.radar,
-    required this.showCompass,
     this.openChat,
     this.lock,
     this.references,
@@ -117,8 +115,7 @@ class FindFriendView extends StatefulWidget {
   });
   final Core? core;
   final RipploState state;
-  final bool live, radar;
-  final VoidCallback showCompass;
+  final bool live;
   final ValueChanged<String>? openChat;
   final AppLock? lock;
   final BluetoothReferences? references;
@@ -289,7 +286,7 @@ class _FindFriendViewState extends State<FindFriendView>
     if (!_enabled) {
       _stop();
     } else if (_origin == null && !_bluetooth) {
-      if (widget.radar || (!_all && _chatId == null)) {
+      if (!_all && _chatId == null) {
         _heading.stop();
       } else if (!_heading.active) {
         _heading.start();
@@ -340,7 +337,6 @@ class _FindFriendViewState extends State<FindFriendView>
       _loadFailed = false;
       _loading = widget.live;
     });
-    widget.showCompass();
     if (widget.live) await _read(chat.id, token);
     if (!mounted ||
         !_enabled ||
@@ -802,9 +798,8 @@ class _FindFriendViewState extends State<FindFriendView>
             key: ValueKey(state.profile?.ripploId),
             references: widget.references,
             state: state,
-            radar: widget.radar,
+            radar: true,
             active: _enabled,
-            showCompass: widget.showCompass,
             directions: (id) {
               final direct = chats
                   .where((c) => c.type == 'direct' && c.id == id)
@@ -872,7 +867,7 @@ class _FindFriendViewState extends State<FindFriendView>
           const SizedBox(height: 14),
           FriendDial(
             live: _all,
-            radar: widget.radar,
+            radar: true,
             active: _enabled,
             heading: _heading,
             pins: marks,
@@ -882,7 +877,6 @@ class _FindFriendViewState extends State<FindFriendView>
             myPhoto: state.profile?.avatar,
             onPin: (id) {
               setState(() => _select(pins.firstWhere((p) => p.from == id)));
-              widget.showCompass();
             },
           ),
           const SizedBox(height: 16),
@@ -899,12 +893,12 @@ class _FindFriendViewState extends State<FindFriendView>
               [
                 target!.name,
                 if (bearing.isNotEmpty) bearing,
-                if (widget.radar) "${t('radius')} ${_distance(scale)}",
+                "${t('radius')} ${_distance(scale)}",
               ].join(' · '),
               textAlign: TextAlign.center,
               style: rs(context, RipploText.bodyMedium),
             ),
-          if (!_all && !widget.radar) ...[
+          if (!_all) ...[
             if (origin == null || (fix != null && fix.meters > accuracy))
               TurnHint(_heading, fix?.degrees),
             if (target != null)
@@ -983,7 +977,6 @@ class _FindFriendViewState extends State<FindFriendView>
                   RRow(
                     onTap: () {
                       setState(() => _select(p));
-                      widget.showCompass();
                     },
                     children: [
                       Avatar(name: p.name, photo: _photo(p.from), size: 38),

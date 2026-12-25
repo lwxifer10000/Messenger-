@@ -10,16 +10,12 @@ class Notifications {
     required this.mesh,
     bool Function()? visible,
     this.hidePreview,
-    this.conversation,
-    this.conversationPhoto,
     this.allowChat,
   }) : _visible = visible ?? foreground;
 
   final Mesh mesh;
   final bool Function() _visible;
   final bool Function()? hidePreview;
-  final bool Function(String)? conversation;
-  final String? Function(String)? conversationPhoto;
   final bool Function(String)? allowChat;
   String? _openChat;
 
@@ -67,15 +63,13 @@ class Notifications {
       }
       final redact = hidePreview?.call() == true;
       final id = n.chatId;
-      if (mesh is MeshBridge && id != null && conversation?.call(id) == true) {
+      if (buzz && mesh is MeshBridge && id != null) {
         if (allowChat?.call(id) == false) return;
-        await (mesh as MeshBridge).notifyConversation(
+        await (mesh as MeshBridge).notifyBuzz(
           redact ? 'Messenger' : n.title,
           redact ? t('newMessage') : n.body,
           id,
-          buzz: buzz,
-          pulseOnly: buzz && _visible() && _openChat == id,
-          avatar: redact ? null : conversationPhoto?.call(id),
+          pulseOnly: _visible() && _openChat == id,
         );
         return;
       }

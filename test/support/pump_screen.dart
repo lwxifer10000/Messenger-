@@ -36,6 +36,7 @@ Future<void> pumpScreen(
   int? nowMs,
   Widget Function(Widget child)? wrap,
   bool settle = true,
+  bool disableAnimations = true,
 }) async {
   final view = tester.view;
   view.devicePixelRatio = 2;
@@ -46,7 +47,7 @@ Future<void> pumpScreen(
   tester.platformDispatcher.textScaleFactorTestValue = 1;
   tester.platformDispatcher.platformBrightnessTestValue = theme;
   tester.platformDispatcher.accessibilityFeaturesTestValue =
-      const FakeAccessibilityFeatures(disableAnimations: true);
+      FakeAccessibilityFeatures(disableAnimations: disableAnimations);
   debugFontFamily = 'Roboto';
   final prevNow = js.now;
   final clock = nowMs ?? scene?.nowMs;

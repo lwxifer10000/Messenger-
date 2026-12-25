@@ -1,6 +1,5 @@
 import '../components/scene_background.dart';
 import '../../services/private_clipboard.dart';
-import '../../services/chat_bubbles.dart' show bubbleChannel;
 import 'dart:async';
 import 'dart:io' show Platform;
 
@@ -2217,9 +2216,6 @@ class _SettingsViewState extends State<SettingsView> {
       _draftCtl.clear();
     });
     if (panel == _Panel.developer) unawaited(_loadDev());
-    if (panel == _Panel.alerts && _android && _mesh.isNative) {
-      unawaited(_bubbles('enabled'));
-    }
   }
 
   Future<void> _selectPower(PowerMode next) async {
@@ -2263,21 +2259,6 @@ class _SettingsViewState extends State<SettingsView> {
     } catch (error) {
       diagLog('radio status failed ${error.runtimeType}');
       if (mounted && revision == _radioRevision) toast(t('radioHealth'));
-    }
-  }
-
-  bool? _bubbleEnabled;
-  bool _bubbleBusy = false;
-  Future<void> _bubbles(String method, [bool? value]) async {
-    if (_bubbleBusy) return;
-    setState(() => _bubbleBusy = true);
-    try {
-      final result = await bubbleChannel.invokeMethod<Object?>(method, value);
-      if (mounted && result is bool) setState(() => _bubbleEnabled = result);
-    } on Exception {
-      if (mounted) toast(t('bubbleError'));
-    } finally {
-      if (mounted) setState(() => _bubbleBusy = false);
     }
   }
 
@@ -2563,7 +2544,7 @@ class _SettingsViewState extends State<SettingsView> {
       RCard(
         children: [
           _menuItem(_Panel.chats, t('setChatsHint'), first: true),
-          _menuItem(_Panel.alerts, t('bubbleMenuHint')),
+          _menuItem(_Panel.alerts, t('alertMenuHint')),
           _menuItem(_Panel.calls, t('relayOnly')),
         ],
       ),
@@ -2627,42 +2608,6 @@ class _SettingsViewState extends State<SettingsView> {
               }
               await _saveOption('buzzAlerts', on);
             }, leading: const RIconFrame(LucideIcons.bell)),
-            REntry(
-              LucideIcons.messageCircle,
-              t('bubbleTitle'),
-              onTap: _bubbleBusy || _bubbleEnabled == null
-                  ? null
-                  : () => _bubbles('enable', !_bubbleEnabled!),
-              subtitle: RHint(
-                t(
-                  s.settings.appLock || s.settings.privateAlerts
-                      ? 'bubblePrivate'
-                      : 'bubbleHint',
-                ),
-              ),
-              trailing: RSwitch(
-                label: t('bubbleTitle'),
-                value: _bubbleEnabled == true,
-                onChanged: _bubbleBusy || _bubbleEnabled == null
-                    ? null
-                    : (v) => _bubbles('enable', v),
-              ),
-            ),
-            if (_bubbleEnabled == true &&
-                (s.settings.privateAlerts || s.settings.appLock))
-              _toggle(
-                t('expandedChat'),
-                t('expandedChatHint'),
-                s.settings.expandedChat,
-                (on) => _saveOption('expandedChat', on),
-                leading: const RIconFrame(LucideIcons.messageCircle),
-              ),
-            REntry(
-              LucideIcons.channelSliders,
-              t('bubbleSystem'),
-              opens: true,
-              onTap: () => _bubbles('settings'),
-            ),
           ],
         ],
       ),

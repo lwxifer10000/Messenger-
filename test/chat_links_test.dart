@@ -97,7 +97,7 @@ void main() {
     expect(find.text('Clip'), findsOneWidget);
     expect(find.byType(Image), findsWidgets);
   });
-  testWidgets('privacy prompt blocks automatic and cancelled online previews', (
+  testWidgets('manual preview starts once without a second prompt', (
     tester,
   ) async {
     api.state.settings['askVideo'] = true;
@@ -132,14 +132,12 @@ void main() {
     expect(calls, isEmpty);
     await tester.tap(find.text(t('linkLoad')));
     await tester.pumpAndSettle();
-    expect(find.text(t('videoNotice')), findsOneWidget);
-    await tester.tap(find.text(t('cancel')));
-    await tester.pumpAndSettle();
-    expect(calls, isEmpty);
+    expect(find.text(t('videoNotice')), findsNothing);
+    expect(calls, ['metadata']);
     await tester.tap(find.text('YouTube'));
     await tester.pumpAndSettle();
     expect(find.text(t('videoNotice')), findsNothing);
-    expect(calls, ['player']);
+    expect(calls, ['metadata', 'player']);
   });
   setUpAll(setUpGoldens);
   const tt = '7331234567890123456';

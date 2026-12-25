@@ -233,14 +233,12 @@ class BluetoothRadar extends StatefulWidget {
     required this.state,
     required this.radar,
     required this.active,
-    required this.showCompass,
     this.directions,
     this.references,
   });
   final RipploState state;
   final BluetoothReferences? references;
   final bool radar, active;
-  final VoidCallback showCompass;
   final Widget? Function(String id)? directions;
   @override
   State<BluetoothRadar> createState() => _BluetoothRadarState();
@@ -752,7 +750,6 @@ class _BluetoothRadarState extends State<BluetoothRadar>
                 RRow(
                   onTap: () {
                     _select(peers[id]!.id);
-                    if (widget.radar) widget.showCompass();
                   },
                   children: [
                     Avatar(

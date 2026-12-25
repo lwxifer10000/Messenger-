@@ -1,5 +1,14 @@
 # Messenger Ultra — matrice de implementare
 
+## Verificări 0.66.155
+
+| Domeniu | Probe | Limite |
+|---|---|---|
+| Poziții live, distanță, hartă în chat | live_map_test, chat_location_test, live_position_test | Date de test. Partajare din conversația individuală activă. Fără urmărire în fundal. |
+| Traseu auto | live_map_test, live_route_test (date OSRM, © OpenStreetMap contributors) | Interpretarea răspunsului OSRM și confirmarea în interfață. Serviciul public poate fi indisponibil. Recalculare manuală dacă unul dintre puncte se mută peste 35 m. |
+| Radar și busolă | find_friend_test, proximity_test | Calibrarea și precizia senzorilor depind de telefon. |
+| Notificări și Buzz | settings_navigation_test, buzz_preview_test, buzz_test | Eliminarea bulelor înlocuiește intrarea istorică de mai jos. Vibrația depinde de setările Android. |
+
 ## Verificări 0.66.154
 
 | Domeniu | Probe | Limite |

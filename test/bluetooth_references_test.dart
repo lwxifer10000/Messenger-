@@ -206,7 +206,6 @@ void main() {
               state: state,
               radar: true,
               active: true,
-              showCompass: () {},
               references: BluetoothReferences(database(raw)),
             ),
           ),

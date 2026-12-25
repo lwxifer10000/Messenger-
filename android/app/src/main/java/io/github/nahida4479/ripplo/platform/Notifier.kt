@@ -24,8 +24,13 @@ import io.github.nahida4479.ripplo.calls.VoiceService
 internal object Notifier {
     const val CH_RELAY = "mesh_relay"
     const val CH_MESSAGES = "messages"
-    private const val CH_BUZZ = "buzz_v1"
-    private val buzzPattern = longArrayOf(0, 65, 75, 65, 75, 65)
+    private const val CH_BUZZ = "buzz_v2"
+    // Android alternates delay and vibration, beginning with a delay.
+    private val buzzPattern = longArrayOf(
+        0, 65, 75, 65, 75, 65,
+        240, 65, 75, 65, 75, 65,
+        240, 65, 75, 65, 75, 65
+    )
 
     private fun buzzAllowed(ctx: Context): Boolean {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
@@ -80,17 +85,43 @@ internal object Notifier {
             .setLargeIcon(large(ctx))
             .setColor(ACCENT)
 
+    private fun retireShortcuts(ctx: Context, nm: NotificationManager) {
+        try {
+            val prefs = ctx.getSharedPreferences("chat_bubbles", Context.MODE_PRIVATE)
+            if (!prefs.contains("enabled")) return
+            val manager = ctx.getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
+            val ids = manager.getShortcuts(android.content.pm.ShortcutManager.FLAG_MATCH_DYNAMIC or
+                android.content.pm.ShortcutManager.FLAG_MATCH_CACHED)
+                .map { it.id }.filter { it.startsWith("messenger.chat.") }
+            if (ids.isNotEmpty()) {
+                manager.removeDynamicShortcuts(ids)
+                manager.removeLongLivedShortcuts(ids)
+            }
+            for (notice in nm.activeNotifications) {
+                if (notice.id == CHAT_ID && notice.tag?.startsWith("messenger.chat.") == true &&
+                    notice.notification.bubbleMetadata != null) nm.cancel(notice.tag, notice.id)
+            }
+            prefs.edit().remove("enabled").apply()
+        } catch (_: RuntimeException) { Diag.w("Conversation shortcut cleanup deferred") }
+    }
+
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)!!
+        retireShortcuts(ctx, nm)
         nm.createNotificationChannel(
             NotificationChannel(CH_RELAY, ctx.getString(R.string.channel_relay), NotificationManager.IMPORTANCE_MIN).apply {
                 setShowBadge(false)
             }
         )
-        nm.createNotificationChannel(NotificationChannel(CH_BUZZ, "Buzz", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        // Vibration patterns are immutable after channel creation. Carry over
+        // restrictions when migrating users of the original Buzz channel.
+        val oldBuzz = nm.getNotificationChannel("buzz_v1")
+        val priority = oldBuzz?.importance?.coerceIn(0, NotificationManager.IMPORTANCE_DEFAULT)
+            ?: NotificationManager.IMPORTANCE_DEFAULT
+        nm.createNotificationChannel(NotificationChannel(CH_BUZZ, "Buzz", priority).apply {
             setSound(null, null)
             vibrationPattern = buzzPattern
-            enableVibration(true)
+            enableVibration(oldBuzz?.shouldVibrate() != false)
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         })
         nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, ctx.getString(R.string.channel_messages), NotificationManager.IMPORTANCE_HIGH))
@@ -192,7 +223,6 @@ internal object Notifier {
 
     @Synchronized
     fun maskPreviews(ctx: Context, mask: Boolean) {
-        if (mask && !maskMessages) ChatBubbles.hidePreviews(ctx) else if (mask) ChatBubbles.conceal()
         maskMessages = mask
         if (!mask) return
         // A preview posted before enabling the lock may still be visible.
@@ -218,13 +248,11 @@ internal object Notifier {
             NotificationManagerCompat.from(ctx).cancel(tag, CHAT_ID)
         } catch (_: RuntimeException) {
             Diag.w("Could not dismiss conversation notification")
-        } finally {
-            ChatBubbles.forget(ctx, tag)
         }
     }
 
     @Synchronized
-    fun message(ctx: Context, chatId: String, title: String?, body: String?, conversation: Boolean = false, avatar: String? = null, buzz: Boolean = false, pulseOnly: Boolean = false) {
+    fun message(ctx: Context, chatId: String, title: String?, body: String?, buzz: Boolean = false, pulseOnly: Boolean = false) {
         if (!allowed(ctx)) return
         createChannels(ctx)
         val vibrate = buzz && runCatching { buzzAllowed(ctx) }.getOrDefault(false)
@@ -257,18 +285,10 @@ internal object Notifier {
             .setPublicVersion(generic)
             .setContentIntent(openChat(ctx, id, chatId, null, tag))
         val notice = plain()
-        val bubble = conversation && ChatBubbles.bind(ctx, tag, chatId, safeTitle, safeBody, notice, if (maskMessages) null else avatar)
         try {
             NotificationManagerCompat.from(ctx).notify(tag, id, notice.build())
-            if (bubble) ChatBubbles.posted(tag)
         } catch (_: SecurityException) {
             // Permission may have been revoked since allowed().
-        } catch (failure: RuntimeException) {
-            if (!bubble) throw failure
-            Diag.w("Falling back to standard notification")
-            try {
-                NotificationManagerCompat.from(ctx).notify(tag, id, plain().build())
-            } catch (_: SecurityException) { Diag.w("Message notification permission revoked") }
         }
     }
 

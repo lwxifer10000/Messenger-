@@ -1,5 +1,11 @@
 # Messenger Ultra — registru de lucru
 
+## 0.66.155 · Test
+
+- Contacte include radar cu orientare magnetică și harta pozițiilor live. Harta mare se poate deschide și direct din cardul live. Poziția proprie cerută pentru măsurare rămâne locală.
+- Distanța directă și direcția se calculează local. Traseul auto opțional trimite ambele puncte către OSRM numai după confirmare, în afara profilului Maximum Privacy. Verificarea pe două telefoane și validarea pe teren rămân deschise.
+- Bulele Android au fost eliminate. Buzz folosește trei serii a câte trei impulsuri. Previzualizarea video se încarcă la cerere fără dialog suplimentar. Platforma poate vedea IP-ul și identificatorul clipului.
+
 ## 0.66.154 · Test
 
 - Buzz individual cu trei impulsuri, limită de 5 secunde și animație în interiorul butonului.

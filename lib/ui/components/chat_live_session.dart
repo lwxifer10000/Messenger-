@@ -20,6 +20,7 @@ class ChatLiveSession extends ChangeNotifier {
   bool active = false, ready = false;
   ChatPoint? latest;
   int _lastFix = 0;
+  int get lastFix => _lastFix;
   bool _started = false;
   int? get remaining =>
       _end == null ? null : ((_end! - now()) / 1000).ceil().clamp(0, 86400);

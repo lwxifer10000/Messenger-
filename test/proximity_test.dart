@@ -488,7 +488,7 @@ void main() {
       await tester.tap(find.text(t('friendDistance', {'distance': '10 m'})));
       await tester.pumpAndSettle();
       final dial = tester.widget<FriendDial>(find.byType(FriendDial));
-      expect(dial.radar, isFalse);
+      expect(dial.radar, isTrue);
       expect(dial.magnetic, isTrue);
       expect(dial.proximity, 10);
       await tester.tap(find.text(t('friendList')));

@@ -155,14 +155,7 @@ const Map<String, String> _en = {
 
   'identityConfirmed': 'Identity verified',
   'setCommunication': 'Communication',
-  'bubbleMenuHint': 'Previews and chat bubbles',
-  'bubbleTitle': 'Chat bubbles',
-  'bubbleHint':
-      'Show the latest message and reply from a floating bubble. Android can store a conversation shortcut.',
-  'bubblePrivate':
-      'Private alerts or App Lock hide the outer avatar. Android can store a conversation shortcut.',
-  'bubbleSystem': 'Allow bubbles in Android',
-  'bubbleError': 'Bubble settings are unavailable on this device.',
+  'alertMenuHint': 'Message previews and Buzz',
   'setPersonal': 'Personal',
   'setConnection': 'Connections',
   'setSystem': 'System',
@@ -211,9 +204,9 @@ const Map<String, String> _en = {
   'privatePhotos': 'Media privacy',
   'privatePhotosHint':
       'Gallery removes GPS metadata. Original files may include it. Sensitive clipboard entries expire after 60 seconds when Android permits.',
-  'askVideo': 'Ask before loading video previews',
+  'askVideo': 'Load video previews on tap only',
   'askVideoHint':
-      'Ask before fetching thumbnails. Tapping a video opens it directly and reveals your IP to the platform.',
+      'The platform can see your IP when you load a preview or play a video.',
   'guardExternal':
       'Maximum Privacy · This link or preview can connect outside Messenger’s Tor route and reveal your IP. Continue?',
   'guardQuarantine':
@@ -1073,6 +1066,26 @@ const Map<String, String> _en = {
   'chooseMapPin': 'Choose a point on the offline map',
   'fileLimit': 'Up to 10 attachments per selection. Choose fewer files.',
   'nearPin': 'Near {place}',
+  'mapMe': 'My location',
+  'mapLocal': 'Only on this device',
+  'mapFitAll': 'Show all positions',
+  'mapDirect': 'Straight line',
+  'mapNear': 'Within GPS accuracy',
+  'mapRoute': 'Driving directions',
+  'mapRoad': 'By road',
+  'mapConsent':
+      'OSRM will receive both positions and your IP address for this route. Only continue with the other person’s permission.',
+  'mapFailed': 'Route unavailable. Straight-line distance is still shown.',
+  'routeRight': 'Turn right',
+  'routeSlightLeft': 'Bear left',
+  'routeSlightRight': 'Bear right',
+  'routeLeft': 'Turn left',
+  'routeStraight': 'Continue',
+  'routeArrive': 'Destination',
+  'routeRound': 'Roundabout',
+  'routeBack': 'U-turn',
+  'routeStart': 'Start',
+  'openContactsMap': 'Open live map in Contacts',
   'chatLive': 'Live location',
   'chatLiveStart': 'Start sharing',
   'chatLiveConsent':
@@ -1104,13 +1117,10 @@ const Map<String, String> _en = {
   'readByPeer': 'Read',
   'buzzWait': 'Please wait 5 seconds between Buzz messages.',
   'buzzHint':
-      'Three short vibrations for a new Buzz from a contact. Respects muted chats and Do Not Disturb.',
+      'Three rounds of three short vibrations for a new Buzz from a contact. Respects muted chats and Do Not Disturb.',
   'autoAttachments': 'Auto-accept attachments',
   'autoAttachmentsHint':
       'Save new files, audio, videos and photos from accepted contacts privately in chat. Up to 100 MiB per offer, including on mobile data. No automatic export.',
-  'expandedChat': 'Messages in expanded bubbles',
-  'expandedChatHint':
-      'Show the avatar, recent messages and reply box when Messenger and the phone are unlocked. Private notifications keep the outer icon generic.',
   'autoVideoPreview': 'Automatic video previews',
   'autoVideoHint':
       'YouTube and TikTok can see your IP when loading received thumbnails.',
@@ -1648,15 +1658,7 @@ const Map<String, String> _ro = {
 
   'identityConfirmed': 'Identitate verificată',
   'setCommunication': 'Comunicare',
-  'bubbleMenuHint': 'Previzualizări și bule de chat',
-  'bubbleTitle': 'Bule de chat',
-  'bubbleHint':
-      'Vezi ultimul mesaj și răspunde din bula plutitoare. Android poate păstra o scurtătură a conversației.',
-  'bubblePrivate':
-      'Când ascunzi notificările sau activezi blocarea aplicației, avatarul exterior rămâne ascuns. Android poate păstra o scurtătură a conversației.',
-  'bubbleSystem': 'Permite bulele în Android',
-  'bubbleError':
-      'Setările pentru bule nu sunt disponibile pe acest dispozitiv.',
+  'alertMenuHint': 'Previzualizări și Buzz',
   'setPersonal': 'Personal',
   'setConnection': 'Conexiuni',
   'setSystem': 'Sistem',
@@ -1706,9 +1708,9 @@ const Map<String, String> _ro = {
   'privatePhotos': 'Confidențialitate media',
   'privatePhotosHint':
       'Galeria elimină datele GPS. Fișierele originale le pot păstra. Copiile sensibile se șterg din clipboard după 60 de secunde, când Android permite.',
-  'askVideo': 'Confirmă previzualizările video',
+  'askVideo': 'Previzualizări video doar la atingere',
   'askVideoHint':
-      'Cere acordul pentru miniaturi. La atingerea unui videoclip, playerul se deschide direct și platforma îți poate vedea IP-ul.',
+      'Platforma poate vedea adresa IP când încarci previzualizarea sau redai un videoclip.',
   'guardExternal':
       'Maximum Privacy · Linkul sau previzualizarea poate folosi o conexiune în afara rutei Tor din Messenger și îți poate dezvălui adresa IP. Continui?',
   'guardQuarantine':
@@ -2588,6 +2590,27 @@ const Map<String, String> _ro = {
   'chooseMapPin': 'Alege un punct pe harta offline',
   'fileLimit': 'Maximum 10 atașamente. Alege mai puține fișiere.',
   'nearPin': 'În apropiere de {place}',
+  'mapMe': 'Poziția mea',
+  'mapLocal': 'Doar pe acest telefon',
+  'mapFitAll': 'Toate pozițiile',
+  'mapDirect': 'Linie dreaptă',
+  'mapNear': 'În limita preciziei GPS',
+  'mapRoute': 'Traseu auto',
+  'mapRoad': 'Pe șosea',
+  'mapConsent':
+      'OSRM va primi ambele poziții și adresa ta IP pentru acest traseu. Continuă doar cu acordul celeilalte persoane.',
+  'mapFailed':
+      'Traseu indisponibil. Distanța în linie dreaptă rămâne vizibilă.',
+  'routeRight': 'La dreapta',
+  'routeSlightLeft': 'Ușor la stânga',
+  'routeSlightRight': 'Ușor la dreapta',
+  'routeLeft': 'La stânga',
+  'routeStraight': 'Continuă',
+  'routeArrive': 'Destinație',
+  'routeRound': 'Sens giratoriu',
+  'routeBack': 'Întoarce',
+  'routeStart': 'Plecare',
+  'openContactsMap': 'Deschide harta live din Contacte',
   'chatLive': 'Locație live',
   'chatLiveStart': 'Pornește partajarea',
   'chatLiveConsent':
@@ -2620,13 +2643,10 @@ const Map<String, String> _ro = {
   'readByPeer': 'Citit',
   'buzzWait': 'Așteaptă 5 secunde între două mesaje Buzz.',
   'buzzHint':
-      'Trei vibrații scurte la un Buzz nou de la un contact. Respectă conversațiile silențioase și modul Nu deranja.',
+      'Trei serii de câte trei vibrații scurte la un Buzz nou de la un contact. Respectă conversațiile silențioase și modul Nu deranja.',
   'autoAttachments': 'Acceptă automat atașamentele',
   'autoAttachmentsHint':
       'Salvează privat în chat fișierele, înregistrările audio, videoclipurile și pozele noi de la contacte acceptate. Maximum 100 MiB pe ofertă, inclusiv pe date mobile. Fără export automat.',
-  'expandedChat': 'Mesaje în bula deschisă',
-  'expandedChatHint':
-      'Arată avatarul, mesajele recente și câmpul de răspuns când telefonul și Messenger sunt deblocate. Cu notificări private, pictograma exterioară rămâne generică.',
   'autoVideoPreview': 'Previzualizări video automate',
   'autoVideoHint':
       'YouTube și TikTok pot vedea IP-ul tău la încărcarea miniaturilor primite.',

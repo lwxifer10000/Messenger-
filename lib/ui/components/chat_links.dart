@@ -305,13 +305,6 @@ class _LinkCardState extends State<_LinkCard> {
         loading) {
       return;
     }
-    if (widget.link.video && api.state.settings.askVideo) {
-      if (automatic ||
-          !await confirmPrivacy(context, 'videoNotice') ||
-          !mounted) {
-        return;
-      }
-    }
     if (!canStart() || loading) return;
     _requested = true;
     _position?.removeListener(_schedule);
