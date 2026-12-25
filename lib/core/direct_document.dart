@@ -8,6 +8,15 @@ import '../util/document_name.dart';
 import '../util/byte_encoding.dart';
 
 const documentChannel = MethodChannel('messenger/documents');
+const autoAttachmentMax = 100 * 1024 * 1024;
+bool autoAttachmentAllowed(String name, int size) =>
+    size > 0 &&
+    size <= autoAttachmentMax &&
+    !RegExp(
+      r'\.(apk|apks|xapk|exe|bat|cmd|ps1|jar|js|scr|sh|msi|vbs|com|html?|svg|docm|xlsm|pptm)(\.|$)',
+      caseSensitive: false,
+    ).hasMatch(documentName(name));
+
 const otherFileMax = 2000000000;
 const inlineFileMax = 20 * 1024 * 1024;
 
@@ -59,6 +68,7 @@ class TransferOffer {
   final String? album;
   final Object? fileBatch;
   bool inHistory = false;
+  bool automatic = false;
   bool askRead = false;
   bool readByPeer = false;
   bool _reported = false;
@@ -109,6 +119,8 @@ class DirectDocuments extends ChangeNotifier {
     this.route,
     this.signal,
     this.alert, {
+    this.autoAccept,
+    this.storePrivate,
     this.storePhoto,
     this.readsAllowed,
     this.onVisible,
@@ -118,6 +130,8 @@ class DirectDocuments extends ChangeNotifier {
     this.createLink,
     this.channel = documentChannel,
   });
+  final bool Function(String peer)? autoAccept;
+  final Future<bool> Function(TransferOffer, String, Uint8List)? storePrivate;
   final bool Function(String peer)? readsAllowed;
   final void Function(String peer, String id)? onVisible;
 
@@ -469,7 +483,13 @@ class DirectDocuments extends ChangeNotifier {
       if (identical(current, offer) && !offer.started) cancel();
     });
     notifyListeners();
-    (offer.photo ? alertPhoto ?? alert : alert)(peer);
+    if (autoAccept?.call(peer) == true &&
+        autoAttachmentAllowed(offer.name, offer.size) &&
+        (offer.photo || offer.albumVideo || storePrivate != null)) {
+      unawaited(start(offer, automatic: true));
+    } else {
+      (offer.photo ? alertPhoto ?? alert : alert)(peer);
+    }
   }
 
   Future<bool> _photoReady(TransferOffer f, Object? args) async {
@@ -511,12 +531,23 @@ class DirectDocuments extends ChangeNotifier {
     }
   }
 
-  Future<void> start(TransferOffer offer, {bool exportOriginal = false}) async {
+  Future<void> start(
+    TransferOffer offer, {
+    bool exportOriginal = false,
+    bool automatic = false,
+  }) async {
     if (!identical(current, offer) || offer.started || offer.outcome != null) {
+      return;
+    }
+    if (automatic &&
+        (!offer.incoming ||
+            autoAccept?.call(offer.peer) != true ||
+            !autoAttachmentAllowed(offer.name, offer.size))) {
       return;
     }
     _timer?.cancel();
     if (!offer.incoming) offer.askRead = readsAllowed?.call(offer.peer) == true;
+    offer.automatic = automatic;
     offer.started = true;
     offer._clock.start();
     notifyListeners();
@@ -530,9 +561,32 @@ class DirectDocuments extends ChangeNotifier {
       final photo =
           (offer.photo || offer.albumVideo) &&
           !(offer.incoming && exportOriginal);
+      final private = automatic && !photo;
+      final localId = private ? hex(random(16)) : null;
       channel.setMethodCallHandler((call) async {
+        if (call.method == 'privateReady') {
+          final key = call.arguments;
+          if (!private ||
+              localId == null ||
+              !_live(offer) ||
+              offer._saving ||
+              offer.inHistory ||
+              key is! Uint8List ||
+              key.length != 32 ||
+              autoAccept?.call(offer.peer) != true) {
+            return false;
+          }
+          offer._saving = true;
+          try {
+            return offer.inHistory = await storePrivate!(offer, localId, key);
+          } finally {
+            offer._saving = false;
+          }
+        }
         if (call.method == 'photoReady') {
-          return photo && await _photoReady(offer, call.arguments);
+          return photo &&
+              (!automatic || autoAccept?.call(offer.peer) == true) &&
+              await _photoReady(offer, call.arguments);
         }
         final n = call.arguments;
         if (call.method == 'streamReady' &&
@@ -556,9 +610,14 @@ class DirectDocuments extends ChangeNotifier {
       final result = channel
           .invokeMethod<bool>(
             offer.incoming
-                ? (photo ? 'receivePhoto' : 'saveStream')
+                ? (photo
+                      ? 'receivePhoto'
+                      : private
+                      ? 'receivePrivate'
+                      : 'saveStream')
                 : 'sendStream',
             {
+              'localId': ?localId,
               if (photo) 'photo': true,
               if (photo && offer.albumVideo) 'albumVideo': true,
               'node': node,
@@ -585,7 +644,9 @@ class DirectDocuments extends ChangeNotifier {
           'ts': DateTime.now().millisecondsSinceEpoch,
         });
       }
-      success = await result && (!photo || !offer.incoming || offer.inHistory);
+      success =
+          await result &&
+          (!(photo || private) || !offer.incoming || offer.inHistory);
     } catch (_) {
       await _stop();
     } finally {
@@ -598,6 +659,7 @@ class DirectDocuments extends ChangeNotifier {
                   ? 'streamUnconfirmed'
                   : 'streamInterrupted');
         if (!success) {
+          if (automatic) alert(offer.peer);
           _decline(offer);
           _clearQueue();
         } else if (!offer.incoming && _remaining.isNotEmpty) {

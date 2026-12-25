@@ -19,27 +19,43 @@ void main() {
     state.contact(id)!.remove('request');
     final lock = ValueNotifier(false);
     final sent = <String>[];
+    final seen = <String>{};
+    final quoted = <String>[];
     final messenger = tester.binding.defaultBinaryMessenger;
     final methods = <String>[];
     messenger.setMockMethodCallHandler(bubbleChannel, (call) async {
       methods.add(call.method);
       return null;
     });
-    ChatBubbles(state, lock, () => lock.value, (peer, text) async {
-      sent.add(text);
-      return Msg(state.map({'status': 'encrypting'}));
-    }).start();
+    ChatBubbles(
+      state,
+      lock,
+      () => lock.value,
+      (peer, text) async {
+        sent.add(text);
+        return Msg(state.map({'status': 'encrypting'}));
+      },
+      onSeen: (peer, ids) => seen.addAll(ids),
+      quote: (peer, text, mid) async {
+        quoted.add(mid);
+        return Msg(state.map({'status': 'encrypting'}));
+      },
+    ).start();
     addTearDown(() {
       bubbleChannel.setMethodCallHandler(null);
       messenger.setMockMethodCallHandler(bubbleChannel, null);
       lock.dispose();
     });
-    Future<Object?> invoke(String method, [String? peer]) async {
+    Future<Object?> invoke(
+      String method, [
+      String? peer,
+      Map<String, Object> args = const {},
+    ]) async {
       Object? response;
       await messenger.handlePlatformMessage(
         bubbleChannel.name,
         bubbleChannel.codec.encodeMethodCall(
-          MethodCall(method, {'id': peer ?? id, 'text': 'Salut'}),
+          MethodCall(method, {'id': peer ?? id, 'text': 'Salut', ...args}),
         ),
         (bytes) => response = bubbleChannel.codec.decodeEnvelope(bytes!),
       );
@@ -65,6 +81,59 @@ void main() {
     await tester.pump();
     expect(await invoke('read'), isNot(contains('avatar')));
     expect(methods, List.filled(4, 'refresh'));
+    state.settings['privateAlerts'] = true;
+    state.settings['expandedChat'] = true;
+    state.contact(id)!.avatar = 'portrait';
+    await tester.pump();
+    final data = await invoke('read') as Map;
+    expect(data['history'], isNotEmpty);
+    final mid = (data['history'] as List).first['id'] as String;
+    expect(await invoke('reply', id, {'replyTo': 'unknown'}), false);
+    expect(await invoke('reply', id, {'replyTo': mid}), true);
+    expect(quoted, [mid]);
+    state
+        .msgs(id)!
+        .add(
+          Msg(
+            state.map({
+              'id': 'visible',
+              'from': id,
+              'chatId': id,
+              'text': 'test',
+              'status': 'received',
+            }),
+          ),
+        );
+    await tester.pump();
+    await invoke('read');
+    expect(
+      await invoke('visible', id, {
+        'ids': ['visible', 'unknown'],
+      }),
+      true,
+    );
+    expect(seen, {'visible'});
+    seen.clear();
+    expect(data['avatar'], 'portrait');
+    expect(data['canReply'], true);
+    expect(await invoke('reply'), true);
+    sent.clear();
+    lock.value = true;
+    await tester.pump();
+    expect(await invoke('read'), isNull);
+    expect(await invoke('reply'), false);
+    expect(
+      await invoke('visible', id, {
+        'ids': ['visible'],
+      }),
+      isNot(true),
+    );
+    expect(seen, isEmpty);
+    lock.value = false;
+    state.settings['expandedChat'] = false;
+    state.settings['privateAlerts'] = false;
+    await tester.pump();
+    await invoke('read');
     methods.clear();
     lock.value = true;
     await tester.pump();

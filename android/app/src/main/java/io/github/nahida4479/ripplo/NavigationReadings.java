@@ -6,6 +6,12 @@ final class NavigationReadings {
     static final float GOOD_FIX_METRES = 6;
     private static final long SECOND = 1_000_000_000L;
 
+    // One-off chat previews only. Live, compass and radio require a new fix.
+    static boolean recentPreview(float accuracy, long stamp, long now) {
+        return stamp > 0 && stamp <= now && now - stamp <= 5 * SECOND &&
+                accuracy > 0 && accuracy <= 25;
+    }
+
     static boolean fresh(long start, long stamp, long now) {
         return stamp >= start && stamp <= now && now - stamp <= 10 * SECOND;
     }

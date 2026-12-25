@@ -12,7 +12,17 @@ import '../ui_request_state.dart' show toast;
 
 part 'signal_composer_paths.dart';
 
-enum ComposerIcon { emoji, camera, mic, plus, gallery, file, location, send }
+enum ComposerIcon {
+  buzz,
+  emoji,
+  camera,
+  mic,
+  plus,
+  gallery,
+  file,
+  location,
+  send,
+}
 
 class ComposerGlyph extends StatelessWidget {
   const ComposerGlyph(this.icon, this.color, {super.key, this.size = 26});
@@ -35,6 +45,36 @@ class _GlyphPainter extends CustomPainter {
     final brush = Paint()..color = color;
     canvas.save();
     canvas.scale(size.width / 24, size.height / 24);
+    if (icon == ComposerIcon.buzz) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(13.5, 2)
+          ..lineTo(6.7, 13)
+          ..lineTo(11.4, 13)
+          ..lineTo(10.4, 22)
+          ..lineTo(17.4, 10.7)
+          ..lineTo(12.7, 10.7)
+          ..close(),
+        brush,
+      );
+      brush
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.65
+        ..strokeCap = StrokeCap.round;
+      for (final sign in [-1, 1]) {
+        for (final distance in [7.0, 10.0]) {
+          final x = 12 + sign * distance, dy = distance == 7 ? 2.5 : 4.7;
+          canvas.drawPath(
+            Path()
+              ..moveTo(x, 12 - dy)
+              ..quadraticBezierTo(x + 2 * sign, 12, x, 12 + dy),
+            brush,
+          );
+        }
+      }
+      canvas.restore();
+      return;
+    }
     for (final path in _paths[icon]!) {
       canvas.drawPath(path, brush);
     }

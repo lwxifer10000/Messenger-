@@ -122,8 +122,8 @@ class _NostrBackupCardState extends State<_NostrBackupCard> {
         if (expanded) ...[
           RHint(
             ro
-                ? 'Doar text individual când SimpleX nu preia mesajul. Recepția verifică periodic releul. Releul poate vedea IP-ul și metadatele. Schimbă cheia publică de mai jos printr-un canal verificat. Folosește un releu WSS autorizat de ambele persoane. Configurația se păstrează criptat pe telefon și ruta se reia automat la repornire.'
-                : 'Direct text only when SimpleX cannot take the message. Incoming messages require periodic relay checks. The relay can see your IP and metadata. Exchange the public key below over a verified channel. Use a WSS relay authorized by both parties. Settings stay encrypted on this phone. The route resumes automatically after restart.',
+                ? 'Doar text individual când SimpleX nu preia mesajul. Recepția verifică periodic releul. Releul poate vedea IP-ul și metadatele. Schimbă cheia publică de mai jos printr-un canal verificat. Adaugă 1–3 relee WSS autorizate de amândoi, separate prin „;”. Fiecare primește o copie criptată și poate vedea IP-ul. Configurația se păstrează criptat pe telefon și ruta se reia automat la repornire.'
+                : 'Direct text only when SimpleX cannot take the message. Incoming messages require periodic relay checks. The relay can see your IP and metadata. Exchange the public key below over a verified channel. Enter 1–3 mutually authorized WSS relays separated by “;”. Each receives an encrypted copy and can see your IP. Settings stay encrypted on this phone. The route resumes automatically after restart.',
           ),
           if (own != null) ...[
             RHint(own!),
@@ -148,7 +148,7 @@ class _NostrBackupCardState extends State<_NostrBackupCard> {
             RField(
               controller: relay,
               enabled: !busy,
-              hint: 'wss://…',
+              hint: 'wss://… ; wss://…',
               keyboardType: TextInputType.url,
               maxLength: 512,
             ),

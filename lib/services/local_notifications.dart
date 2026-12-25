@@ -51,21 +51,30 @@ class Notifications {
     js.fire(_send(n));
   }
 
-  Future<void> _send(Notice n) async {
+  void buzz(Notice n) {
+    final id = n.chatId;
+    if (id == null || allowChat?.call(id) == false) return;
+    js.fire(_send(n, buzz: true));
+  }
+
+  Future<void> _send(Notice n, {bool buzz = false}) async {
     try {
       if (mesh.isNative) {
         // Permission prompts belong to the permissions screen. Only share the
         // in-flight check so a later change in Android settings takes effect.
         final check = _granted ??= _check().whenComplete(() => _granted = null);
-        if (!await check || _suppress(n.chatId)) return;
+        if (!await check || (!buzz && _suppress(n.chatId))) return;
       }
       final redact = hidePreview?.call() == true;
       final id = n.chatId;
       if (mesh is MeshBridge && id != null && conversation?.call(id) == true) {
+        if (allowChat?.call(id) == false) return;
         await (mesh as MeshBridge).notifyConversation(
           redact ? 'Messenger' : n.title,
           redact ? t('newMessage') : n.body,
           id,
+          buzz: buzz,
+          pulseOnly: buzz && _visible() && _openChat == id,
           avatar: redact ? null : conversationPhoto?.call(id),
         );
         return;

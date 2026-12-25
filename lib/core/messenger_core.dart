@@ -517,7 +517,13 @@ abstract class _Base {
   final String dbName;
   final RipploState state;
   late final Notifier notifier;
-  bool canSharePosition(String id) {
+  Notifier? buzzNotifier;
+  bool _autoAccept(String peer) =>
+      state.settings.autoAttachments &&
+      !state.insecureStorage &&
+      _activeContact(peer);
+  bool canSharePosition(String id) => _activeContact(id);
+  bool _activeContact(String id) {
     final chat = chatOf(id);
     return !_suspendTraffic &&
         _filePeer(id) &&
@@ -609,7 +615,7 @@ abstract class _Base {
     notifier((title: contactOf(id)?.name ?? '', body: t(label), chatId: id));
   }
 
-  late final documents = DirectDocuments(
+  late final DirectDocuments documents = DirectDocuments(
     (peer, size) {
       if (!_filePeer(peer)) return null;
       final n = neighborOf(peer, contactOf(peer)?['node'] as String?);
@@ -640,6 +646,43 @@ abstract class _Base {
     options: (peer) =>
         _filePeer(peer) && rtc.available(peer) ? rtc.options(peer) : null,
     alertPhoto: (id) => _alertOffer(id, 'notifPhoto'),
+    autoAccept: _autoAccept,
+    storePrivate: (offer, id, key) async {
+      final peer = offer.peer;
+      final mid = '$peer.${offer.id}';
+      if (await db.hasMsg(mid) ||
+          !identical(documents.current, offer) ||
+          !_autoAccept(peer) ||
+          unsent.contains(mid)) {
+        return false;
+      }
+      await receive(
+        {
+          'id': mid,
+          'chatId': peer,
+          'from': peer,
+          'localFile': id,
+          'localKey': b64(key),
+          if (offer.askRead && _readsAllowed(peer)) 'askRead': true,
+          if (offer.internet) ...{
+            'viaInternet': true,
+            'deliveryRoute': 'internet',
+          },
+          'att': {
+            'kind': 'file',
+            'name': offer.name,
+            'size': offer.size,
+            'mime': 'application/octet-stream',
+          },
+        },
+        offer.name,
+        t('notifAttachment'),
+      );
+      return state
+              .msgs(peer)
+              ?.any((m) => m.id == mid && !m.unsent && m['localFile'] == id) ==
+          true;
+    },
     storePhoto: _storeChatPhoto,
     readsAllowed: _readsAllowed,
     onVisible: (peer, id) {
@@ -717,6 +760,12 @@ abstract class _Base {
     if (valid()) {
       if (offer.incoming) {
         _awaitVisibility(photo);
+        if (offer.automatic) {
+          _alertOffer(
+            peer,
+            offer.albumVideo ? 'notifAttachment' : 'notifPhoto',
+          );
+        }
       } else if (offer.readByPeer &&
           photo['askRead'] == true &&
           _readsAllowed(peer)) {
@@ -2752,6 +2801,8 @@ abstract class _Base {
             ...prefs,
             'privateAlerts': true,
             'readReceipts': false,
+            'autoAttachments': false,
+            'expandedChat': false,
             'autoVideoPreview': false,
           });
         } finally {
@@ -2761,6 +2812,8 @@ abstract class _Base {
           'hidden': true,
           'privateAlerts': true,
           'readReceipts': false,
+          'autoAttachments': false,
+          'expandedChat': false,
           'autoVideoPreview': false,
         });
       } else if (!wasMaximum) {
@@ -2798,6 +2851,8 @@ abstract class _Base {
         'hidden',
         'privateAlerts',
         'readReceipts',
+        'autoAttachments',
+        'expandedChat',
         'autoVideoPreview',
         'autoUpdate',
         'relayOnly',
@@ -2825,6 +2880,7 @@ abstract class _Base {
     }
     for (final k in const [
       'lockNow',
+      'buzzAlerts',
       'privateAlerts',
       'nearbyOff',
       'directMesh',
@@ -2833,6 +2889,8 @@ abstract class _Base {
       'fullGallery',
       'directConsent',
       'autoUpdate',
+      'autoAttachments',
+      'expandedChat',
       'autoVideoPreview',
       'readReceipts',
       'backgroundRelay',

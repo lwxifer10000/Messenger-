@@ -25,7 +25,7 @@ import io.flutter.plugin.common.MethodChannel;
 import io.flutter.plugin.common.PluginRegistry;
 import java.util.Arrays;
 
-/** One foreground GPS fix. Never read a cached position or request background access. */
+/** Foreground only. A chat preview can reuse a precise fix up to five seconds old. */
 public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         MethodChannel.MethodCallHandler, PluginRegistry.RequestPermissionsResultListener,
         LocationListener, Runnable {
@@ -208,6 +208,23 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                 subscribe(LocationManager.NETWORK_PROVIDER);
                 subscribe(LocationManager.FUSED_PROVIDER);
             }
+            if (chatPoint) {
+                for (String provider : new java.util.ArrayList<>(providers)) {
+                    Location cached;
+                    try {
+                        cached = manager.getLastKnownLocation(provider);
+                    } catch (IllegalArgumentException | SecurityException unavailable) {
+                        continue;
+                    }
+                    if (cached != null && cached.hasAccuracy() &&
+                            NavigationReadings.recentPreview(cached.getAccuracy(),
+                                    cached.getElapsedRealtimeNanos(), SystemClock.elapsedRealtimeNanos()) &&
+                            Math.abs(cached.getLatitude()) <= 90 && Math.abs(cached.getLongitude()) <= 180) {
+                        finish(null, cached);
+                        return;
+                    }
+                }
+            }
             if (providers.isEmpty()) finish(precise() ? "unavailable" : "permission", null);
         } catch (SecurityException e) {
             finish("permission", null);
@@ -237,9 +254,9 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                 best == null ? 0 : best.getElapsedRealtimeNanos())) return;
         // The original 45 s deadline remains in force. A poor first fix
         // opens one short refinement window, never a rolling timeout.
-        if (best == null) timer.postDelayed(this, NavigationReadings.REFINE_MS);
+        if (best == null) timer.postDelayed(this, chatPoint ? 900 : NavigationReadings.REFINE_MS);
         best = new Location(location);
-        if (best.getAccuracy() <= NavigationReadings.GOOD_FIX_METRES) finish(null, best);
+        if (best.getAccuracy() <= (chatPoint ? 25 : NavigationReadings.GOOD_FIX_METRES)) finish(null, best);
     }
 
     @Override public void onProviderDisabled(String provider) {

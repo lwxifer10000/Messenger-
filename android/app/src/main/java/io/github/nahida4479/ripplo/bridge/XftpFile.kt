@@ -29,6 +29,47 @@ internal object XftpFile {
         return file
     }
 
+    fun attachment(root: File, id: String): File {
+        require(Regex("[a-f0-9]{32}").matches(id))
+        return File(File(root, "received"), "$id.mxf")
+    }
+
+    // Same authenticated records as seal(), but never stage the original in plaintext.
+    fun sink(target: OutputStream, size: Long, key: ByteArray): OutputStream {
+        require(size in 1..MAX && key.size == 32)
+        val secret = SecretKeySpec(key, "AES")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        return object : OutputStream() {
+            private val buffer = ByteArray(BLOCK)
+            private var used = 0
+            private var remaining = size
+            private var record = 0
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+            override fun write(bytes: ByteArray, off: Int, len: Int) {
+                require(len >= 0 && len <= remaining && off >= 0 && off <= bytes.size - len)
+                var pos = off
+                while (pos < off + len) {
+                    val count = minOf(BLOCK - used, off + len - pos)
+                    bytes.copyInto(buffer, used, pos, pos + count)
+                    pos += count
+                    used += count
+                    remaining -= count
+                    if (used == BLOCK || remaining == 0L) {
+                        val nonce = ByteBuffer.allocate(12).putLong(size).putInt(record++).array()
+                        cipher.init(Cipher.ENCRYPT_MODE, secret, GCMParameterSpec(128, nonce))
+                        target.write(cipher.doFinal(buffer, 0, used))
+                        used = 0
+                    }
+                }
+            }
+            override fun close() {
+                buffer.fill(0)
+                target.close()
+                check(remaining == 0L && used == 0)
+            }
+        }
+    }
+
     fun seal(source: InputStream, target: OutputStream, size: Long): ByteArray {
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
         transform(source, target, key, size, true)

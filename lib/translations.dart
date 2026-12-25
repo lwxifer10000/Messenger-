@@ -160,7 +160,7 @@ const Map<String, String> _en = {
   'bubbleHint':
       'Show the latest message and reply from a floating bubble. Android can store a conversation shortcut.',
   'bubblePrivate':
-      'Only a generic alert is shown while previews are hidden or App Lock is enabled. Android can store a conversation shortcut.',
+      'Private alerts or App Lock hide the outer avatar. Android can store a conversation shortcut.',
   'bubbleSystem': 'Allow bubbles in Android',
   'bubbleError': 'Bubble settings are unavailable on this device.',
   'setPersonal': 'Personal',
@@ -333,9 +333,9 @@ const Map<String, String> _en = {
   'rtcForgetHint':
       'Calling this contact will be disabled. Saved TURN credentials for this contact will be deleted.',
   'rtcForgetConfirm': 'Disable calls',
-  'rtcWifiHandover': 'Switch to mobile data',
+  'rtcWifiHandover': 'Continue calls over the internet',
   'rtcWifiHint':
-      'If Wi-Fi drops, calls can continue when both phones allow it. Data charges may apply.',
+      'If Wi-Fi Direct, local Wi-Fi or Bluetooth drops, both phones must allow switching to the internet. Data charges may apply.',
   'callWifiHandover': 'Switching to the internet…',
   'rtcEnabled': 'WebRTC calls enabled',
   'rtcIntro':
@@ -1010,8 +1010,8 @@ const Map<String, String> _en = {
   'gpsPermission':
       'Allow precise location while using Messenger or paste coordinates.',
   'gpsDisabled': 'Turn on location in your phone settings, then try again.',
-  'gpsTimeout': 'No GPS fix. Try outdoors or paste coordinates.',
-  'gpsUnavailable': 'Location unavailable. You can paste coordinates instead.',
+  'gpsTimeout': 'No GPS fix. Try outdoors.',
+  'gpsUnavailable': 'Location unavailable.',
   'invalidPoint': 'Use latitude, longitude (for example 44.4268, 26.1025).',
   'openMap': 'Open map',
   'openMapApp': 'Open app',
@@ -1073,6 +1073,16 @@ const Map<String, String> _en = {
   'chooseMapPin': 'Choose a point on the offline map',
   'fileLimit': 'Up to 10 attachments per selection. Choose fewer files.',
   'nearPin': 'Near {place}',
+  'chatLive': 'Live location',
+  'chatLiveStart': 'Start sharing',
+  'chatLiveConsent':
+      'Share precise GPS with {name} about every 5 seconds via Radar and Compass. Stops when you leave this chat, lock or background the app. They can save your position.',
+  'chatLiveUnlimited': '∞ Until stopped',
+  'chatLiveWait': 'Locating…',
+  'chatLiveStop': 'Stop',
+  'chatLivePin': 'Tap the map to select a point. Pinch to zoom.',
+  'chatLiveTools': 'Radar and Compass',
+  'chatLiveWaiting': 'Preparing to share…',
   'currentPoint': 'Current location',
   'pasteCoords': 'Paste coordinates',
   'groupMenu': 'Group menu',
@@ -1092,6 +1102,15 @@ const Map<String, String> _en = {
   'readReceiptsHint':
       'Show filled checks in direct chats when both of you enable this option.',
   'readByPeer': 'Read',
+  'buzzWait': 'Please wait 5 seconds between Buzz messages.',
+  'buzzHint':
+      'Three short vibrations for a new Buzz from a contact. Respects muted chats and Do Not Disturb.',
+  'autoAttachments': 'Auto-accept attachments',
+  'autoAttachmentsHint':
+      'Save new files, audio, videos and photos from accepted contacts privately in chat. Up to 100 MiB per offer, including on mobile data. No automatic export.',
+  'expandedChat': 'Messages in expanded bubbles',
+  'expandedChatHint':
+      'Show the avatar, recent messages and reply box when Messenger and the phone are unlocked. Private notifications keep the outer icon generic.',
   'autoVideoPreview': 'Automatic video previews',
   'autoVideoHint':
       'YouTube and TikTok can see your IP when loading received thumbnails.',
@@ -1634,7 +1653,7 @@ const Map<String, String> _ro = {
   'bubbleHint':
       'Vezi ultimul mesaj și răspunde din bula plutitoare. Android poate păstra o scurtătură a conversației.',
   'bubblePrivate':
-      'Când ascunzi notificările sau activezi blocarea aplicației, bula afișează doar o alertă generică. Android poate păstra o scurtătură a conversației.',
+      'Când ascunzi notificările sau activezi blocarea aplicației, avatarul exterior rămâne ascuns. Android poate păstra o scurtătură a conversației.',
   'bubbleSystem': 'Permite bulele în Android',
   'bubbleError':
       'Setările pentru bule nu sunt disponibile pe acest dispozitiv.',
@@ -1808,9 +1827,9 @@ const Map<String, String> _ro = {
   'rtcForgetHint':
       'Apelurile cu acest contact vor fi dezactivate. Datele de acces TURN salvate pentru acest contact vor fi șterse.',
   'rtcForgetConfirm': 'Dezactivează apelurile',
-  'rtcWifiHandover': 'Trecere pe date mobile',
+  'rtcWifiHandover': 'Continuă apelurile prin internet',
   'rtcWifiHint':
-      'Dacă se pierde Wi-Fi, apelul poate continua când ambele telefoane permit asta. Se pot aplica tarife de date.',
+      'Dacă se pierde legătura Wi-Fi, Wi-Fi Direct sau Bluetooth, ambele telefoane trebuie să permită trecerea la internet. Se pot aplica tarife de date.',
   'callWifiHandover': 'Se trece la internet…',
   'rtcEnabled': 'Apeluri WebRTC activate',
   'rtcIntro':
@@ -2505,9 +2524,8 @@ const Map<String, String> _ro = {
       'Permite accesul la locația precisă în timpul utilizării Messenger sau lipește coordonatele.',
   'gpsDisabled':
       'Activează locația în setările telefonului, apoi încearcă din nou.',
-  'gpsTimeout':
-      'Nu am găsit poziția GPS. Încearcă în aer liber sau lipește coordonatele.',
-  'gpsUnavailable': 'Locația este indisponibilă. Poți lipi coordonatele.',
+  'gpsTimeout': 'Nu am găsit poziția GPS. Încearcă în aer liber.',
+  'gpsUnavailable': 'Locația este indisponibilă.',
   'invalidPoint':
       'Folosește latitudine, longitudine (de exemplu 44.4268, 26.1025).',
   'openMap': 'Deschide harta',
@@ -2570,6 +2588,17 @@ const Map<String, String> _ro = {
   'chooseMapPin': 'Alege un punct pe harta offline',
   'fileLimit': 'Maximum 10 atașamente. Alege mai puține fișiere.',
   'nearPin': 'În apropiere de {place}',
+  'chatLive': 'Locație live',
+  'chatLiveStart': 'Pornește partajarea',
+  'chatLiveConsent':
+      'Trimiți poziția GPS precisă către {name} la circa 5 secunde prin Radar și Busolă. Se oprește când ieși din chat, blochezi aplicația sau treci în fundal. Destinatarul poate salva poziția.',
+  'chatLiveUnlimited': '∞ Fără limită',
+  'chatLiveWait': 'Se caută poziția…',
+  'chatLiveStop': 'Oprește',
+  'chatLivePin':
+      'Atinge harta pentru a alege un punct. Mărește cu două degete.',
+  'chatLiveTools': 'Radar și busolă',
+  'chatLiveWaiting': 'Se pregătește partajarea…',
   'currentPoint': 'Locația mea',
   'pasteCoords': 'Lipește coordonatele',
   'groupMenu': 'Meniu grup',
@@ -2589,6 +2618,15 @@ const Map<String, String> _ro = {
   'readReceiptsHint':
       'În chatul individual, bifele pline arată citirea când amândoi activați opțiunea.',
   'readByPeer': 'Citit',
+  'buzzWait': 'Așteaptă 5 secunde între două mesaje Buzz.',
+  'buzzHint':
+      'Trei vibrații scurte la un Buzz nou de la un contact. Respectă conversațiile silențioase și modul Nu deranja.',
+  'autoAttachments': 'Acceptă automat atașamentele',
+  'autoAttachmentsHint':
+      'Salvează privat în chat fișierele, înregistrările audio, videoclipurile și pozele noi de la contacte acceptate. Maximum 100 MiB pe ofertă, inclusiv pe date mobile. Fără export automat.',
+  'expandedChat': 'Mesaje în bula deschisă',
+  'expandedChatHint':
+      'Arată avatarul, mesajele recente și câmpul de răspuns când telefonul și Messenger sunt deblocate. Cu notificări private, pictograma exterioară rămâne generică.',
   'autoVideoPreview': 'Previzualizări video automate',
   'autoVideoHint':
       'YouTube și TikTok pot vedea IP-ul tău la încărcarea miniaturilor primite.',

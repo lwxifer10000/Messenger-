@@ -112,23 +112,25 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 } finally { clean.delete() }
                 "video/mp4"
             } else ChatPhoto.prepare(ctx, uri, source, size, copy)
+            commit(file, "photoReady", mapOf("file" to token, "path" to copy.absolutePath, "mime" to result))
+        } finally {
+            copy.delete()
+        }
+    }
+
+    private fun commit(file: DirectFile, method: String, args: Any) {
             val committed = java.util.concurrent.CompletableFuture<Boolean>()
             main.post {
                 val bridge = channel
                 if (active !== file || bridge == null) {
                     committed.complete(false)
-                } else bridge.invokeMethod("photoReady", mapOf(
-                    "file" to token, "path" to copy.absolutePath, "mime" to result
-                ), object : MethodChannel.Result {
+                } else bridge.invokeMethod(method, args, object : MethodChannel.Result {
                     override fun success(value: Any?) { committed.complete(value == true) }
                     override fun error(code: String, message: String?, details: Any?) { committed.complete(false) }
                     override fun notImplemented() { committed.complete(false) }
                 })
             }
             check(committed.get(30, java.util.concurrent.TimeUnit.SECONDS))
-        } finally {
-            copy.delete()
-        }
     }
 
     private fun transfer(ctx: Context, uri: Uri, call: MethodCall, result: MethodChannel.Result, sending: Boolean) {
@@ -175,17 +177,30 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                     file.receive(raw.outputStream()) {
                         storePhoto(ctx, uri, raw, size, stream, file, albumVideo)
                     }
+                } else if (call.method == "receivePrivate") {
+                    require(size in 1..104857600L)
+                    val dest = XftpFile.attachment(ctx.noBackupFilesDir, requireNotNull(call.argument<String>("localId")))
+                    dest.parentFile!!.mkdirs()
+                    check(dest.parentFile!!.usableSpace > XftpFile.wireSize(size) + 32L * 1024 * 1024)
+                    check(dest.createNewFile())
+                    temp = dest
+                    val secret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+                    file.receive(XftpFile.sink(dest.outputStream(), size, secret)) {
+                        check(dest.length() == XftpFile.wireSize(size))
+                        commit(file, "privateReady", secret)
+                        temp = null
+                    }
                 } else file.receive(requireNotNull(ctx.contentResolver.openOutputStream(uri, "wt")))
                 ok = true
             } catch (_: Exception) {
                 if (pipe == null) file.abort() else file.cancel()
-                if (!sending && !photo) runCatching { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) }
+                if (!sending && !photo && uri != Uri.EMPTY) runCatching { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) }
             } finally {
                 temp?.delete()
                 if (pipe == null) engine.endFile(file) else pipe.release()
                 main.post {
                     if (active === file) { active = null; activePipe = null }
-                    if (ok && !sending && !photo && channel != null) {
+                    if (ok && !sending && !photo && uri != Uri.EMPTY && channel != null) {
                         val id = call.argument<String>("offerId")
                         savedVideo = if (id != null && videoType(call.argument("name")) != null) id to uri else null
                     }
@@ -362,9 +377,22 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             clearSelection()
             return result.success(null)
         }
-        val activity = host?.activity ?: return result.error("unavailable", null, null)
+        if (call.method == "deletePrivate") {
+            val id = call.argument<String>("localId")
+            worker.execute {
+                runCatching { XftpFile.attachment(application.noBackupFilesDir, requireNotNull(id)).delete() }
+                result.success(null)
+            }
+            return
+        }
+        if (call.method == "receivePrivate" || call.method == "receivePhoto") {
+            if (pending != null) return result.error("busy", null, null)
+            if (call.method == "receivePhoto" && (call.argument<Boolean>("photo") != true || call.argument<String>("file") == null))
+                return result.error("invalid", null, null)
+            return transfer(application, Uri.EMPTY, call, result, false)
+        }
         if (call.method == "xftpSeal" || call.method == "xftpCheck") {
-            val ctx = activity.applicationContext
+            val ctx = application
             val sending = call.method == "xftpSeal"
             val src = if (sending) picked else null
             val size = call.argument<Number>("size")?.toLong() ?: 0L
@@ -403,6 +431,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             }
             return
         }
+        val activity = host?.activity ?: return result.error("unavailable", null, null)
         if (call.method == "recentMedia" || call.method == "recentThumbnail") {
             val ctx = activity.applicationContext
             thumbnails.execute {
@@ -441,11 +470,6 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
             return result.success(runCatching { play(activity, call) }.getOrDefault(false))
         }
         if (pending != null) return result.error("busy", null, null)
-        if (call.method == "receivePhoto") {
-            if (call.argument<Boolean>("photo") != true || call.argument<String>("file") == null)
-                return result.error("invalid", null, null)
-            return transfer(activity.applicationContext, Uri.EMPTY, call, result, false)
-        }
         if (call.method == "sendStream") {
             val src = picked
             if (src == null || src.token != call.argument<String>("token") ||
@@ -605,7 +629,8 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                 val cr = ctx.contentResolver
                 if (request.call.method == "xftpSave") {
                     val requestCall = request.call
-                    val file = XftpFile.privateFile(ctx.filesDir, requireNotNull(requestCall.argument<String>("path")))
+                    val file = requestCall.argument<String>("localId")?.let { XftpFile.attachment(ctx.noBackupFilesDir, it) }
+                        ?: XftpFile.privateFile(ctx.filesDir, requireNotNull(requestCall.argument<String>("path")))
                     val key = requireNotNull(requestCall.argument<ByteArray>("key"))
                     val size = requireNotNull(requestCall.argument<Number>("size")).toLong()
                     check(file.length() == XftpFile.wireSize(size))

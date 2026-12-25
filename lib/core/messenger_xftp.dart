@@ -164,6 +164,23 @@ class XftpTransfers {
       documentName(name),
       t('notifAttachment'),
     );
+    final row = _core.state
+        .msgs(peer)
+        ?.where(
+          (m) =>
+              m.id == '$peer.$id' &&
+              m['xfFile'] == file.file &&
+              m['xfLane'] == lane &&
+              m['xfKey'] == key &&
+              m['xfDownloading'] != true &&
+              m['xfSaved'] != true,
+        )
+        .firstOrNull;
+    if (row != null &&
+        _core._autoAccept(peer) &&
+        autoAttachmentAllowed(name, size)) {
+      fire(_poll(row, accept: true, automatic: true).catchError((Object _) {}));
+    }
     return true;
   }
 
@@ -238,7 +255,11 @@ class XftpTransfers {
     }
   }
 
-  Future<void> _poll(Msg m, {bool accept = false}) async {
+  Future<void> _poll(
+    Msg m, {
+    bool accept = false,
+    bool automatic = false,
+  }) async {
     if (m.unsent || !_active.add(m.id)) return;
     if (m.status == 'delivered' ||
         (m['xfSaved'] == true && m['xfReceiptPending'] != true)) {
@@ -292,6 +313,7 @@ class XftpTransfers {
           throw const SxException('xftpError');
         }
         if (!valid() || !available(m.chatId)) return;
+        if (automatic && !_core._autoAccept(m.chatId)) return;
         await _engine!.receiveFile(f);
       } else if (!const {'rcvAccepted', 'rcvTransfer'}.contains(f.status)) {
         throw const SxException('xftpError');
@@ -331,7 +353,17 @@ class XftpTransfers {
   }
 
   Future<bool> open(Msg m) async {
-    if (m.unsent || m['deliveryRoute'] != 'xftp') return false;
+    if (m.unsent) return false;
+    if (m['localFile'] is String && m['localKey'] is String) {
+      return await documentChannel.invokeMethod<bool>('xftpSave', {
+            'localId': m['localFile'],
+            'key': unb64(m['localKey'] as String),
+            'name': documentName(m.att!['name']),
+            'size': m.att!.size,
+          }) ??
+          false;
+    }
+    if (m['deliveryRoute'] != 'xftp') return false;
     if (m.from != 'me' && m['xfSaved'] != true) {
       m.remove('xfFailed');
       await _poll(m, accept: true);
@@ -372,6 +404,12 @@ class XftpTransfers {
   }
 
   Future<void> _remove(Map row) async {
+    if (row['localFile'] is String) {
+      await documentChannel.invokeMethod<void>('deletePrivate', {
+        'localId': row['localFile'],
+      });
+      return;
+    }
     if (row['deliveryRoute'] != 'xftp') return;
     final id = row['id'] as String;
     _timers.remove(id)?.cancel();

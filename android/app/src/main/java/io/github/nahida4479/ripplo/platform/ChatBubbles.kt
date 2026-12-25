@@ -238,12 +238,18 @@ internal object ChatBubbles {
         })
     }
 
-    fun request(tag: String, text: String?, done: (Any?) -> Unit) {
+    fun reportVisible(owner: BubbleActivity, tag: String, ids: List<String>) {
+        if (visible.get() !== owner || owner.intent.identifier != tag || !enabled(owner)) return
+        val peer = synchronized(this) { peers[tag] } ?: return
+        channel?.invokeMethod("visible", mapOf("id" to peer, "ids" to ids))
+    }
+
+    fun request(tag: String, text: String?, replyTo: String? = null, done: (Any?) -> Unit) {
         val peer = synchronized(this) { peers[tag] }
         val link = channel
         if (link == null) return done(null)
         if (peer == null) return if (text == null) restore(tag, link, done) else done(null)
-        link.invokeMethod(if (text == null) "read" else "reply", mapOf("id" to peer, "text" to text),
+        link.invokeMethod(if (text == null) "read" else "reply", mapOf("id" to peer, "text" to text, "replyTo" to replyTo),
             object : MethodChannel.Result {
                 override fun success(result: Any?) = done(if (channel === link) result else null)
                 override fun error(code: String, message: String?, details: Any?) = done(null)

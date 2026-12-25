@@ -284,6 +284,21 @@ void main() {
       'diagAlertsOff',
       'diagUnavailable',
       'mobileOffError',
+      'buzzWait',
+      'buzzHint',
+      'autoAttachments',
+      'autoAttachmentsHint',
+      'expandedChat',
+      'expandedChatHint',
+      'chatLive',
+      'chatLiveConsent',
+      'chatLivePin',
+      'chatLiveStart',
+      'chatLiveStop',
+      'chatLiveTools',
+      'chatLiveUnlimited',
+      'chatLiveWait',
+      'chatLiveWaiting',
     };
     // The title Moderator has the same spelling in both languages.
     expect(en['role_moderator'], 'Moderator');

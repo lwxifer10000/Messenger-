@@ -1,3 +1,4 @@
+import 'chat_live_session.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import '../../util/js_compat.dart' as js;
@@ -35,6 +36,8 @@ class ChatRadar extends StatefulWidget {
     this.initial,
     this.close, {
     this.initialOrigin,
+    this.livePeer,
+    this.localSession,
     this.radio = false,
     super.key,
   });
@@ -44,6 +47,8 @@ class ChatRadar extends StatefulWidget {
   final VoidCallback close;
   final ChatPoint? initialOrigin;
   final bool radio;
+  final String? livePeer;
+  final ChatLiveSession? localSession;
   @override
   State<ChatRadar> createState() => _ChatRadarState();
 }
@@ -53,6 +58,10 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
   final _heading = LocalCompass();
   ChatPoint? origin;
   Timer? _refresh, _expire;
+  void _updateOrigin() {
+    if (mounted) setState(() {});
+  }
+
   void _cancelTimers() {
     _refresh?.cancel();
     _expire?.cancel();
@@ -62,7 +71,7 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
   // is open. Do not retain a stale bearing if the next fix takes too long.
   void _follow() {
     _cancelTimers();
-    if (!widget.radio || origin == null) return;
+    if ((!widget.radio && widget.livePeer == null) || origin == null) return;
     _refresh = Timer(const Duration(seconds: 5), () => _fix(refresh: true));
     _expire = Timer(const Duration(seconds: 15), () {
       setState(() {
@@ -82,7 +91,10 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     selected = widget.initial;
     origin = widget.initialOrigin;
-    if (origin != null || widget.radio) _heading.start(origin);
+    if (origin != null || widget.radio || widget.localSession?.active == true) {
+      _heading.start(origin ?? widget.localSession?.latest);
+    }
+    widget.localSession?.addListener(_updateOrigin);
     _follow();
   }
 
@@ -108,6 +120,7 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    widget.localSession?.removeListener(_updateOrigin);
     WidgetsBinding.instance.removeObserver(this);
     _cancelTimers();
     _gps.cancel();
@@ -116,7 +129,7 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
   }
 
   Future<void> _fix({bool refresh = false}) async {
-    if (_reading) return;
+    if (_reading || widget.localSession?.active == true) return;
     _reading = true;
     _refresh?.cancel();
     if (!refresh) {
@@ -144,7 +157,21 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final entries = <({Msg msg, ChatPoint point, String name})>[];
+    final entries =
+        <({String id, String from, int ts, ChatPoint point, String name})>[];
+    if (widget.livePeer case final peer?) {
+      final c = widget.state.contact(peer);
+      final pos = widget.state.livePositions.get(peer, c?.ik, js.now());
+      if (pos != null && c != null && !c.conflict && c.request == null) {
+        entries.add((
+          id: peer,
+          from: peer,
+          ts: pos.timestamp,
+          point: ChatPoint.checked(pos.lat, pos.lon, pos.accuracy)!,
+          name: c.name,
+        ));
+      }
+    }
     final seen = <String>{};
     for (final m in widget.messages.reversed) {
       if (m.unsent || m.att != null) continue;
@@ -155,15 +182,19 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
       }
       seen.add(m.from);
       entries.add((
-        msg: m,
+        id: m.id,
+        from: m.from,
+        ts: m.ts,
         point: p,
         name: m.from == 'me'
             ? t('meetingPoint')
             : widget.state.contact(m.from)?.name ?? m.from,
       ));
     }
-    final target = entries.where((e) => e.msg.id == selected).firstOrNull;
-    final from = origin;
+    final target = entries.where((e) => e.id == selected).firstOrNull;
+    final from = widget.localSession?.active == true
+        ? widget.localSession?.latest
+        : origin;
     final fix = from == null || target == null
         ? null
         : direction(from, target.point);
@@ -172,20 +203,29 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
         : [for (final e in entries) direction(from, e.point).meters];
     final radius = distances.fold<double>(100, math.max);
     final c = context.rc;
-    final uncertainty = math.max(1.0, from?.accuracy?.toDouble() ?? 1);
+    final uncertainty = math.max(
+      1.0,
+      (from?.accuracy?.toDouble() ?? 1) + (target?.point.accuracy ?? 0),
+    );
     final title = t(widget.radio ? 'radioBearing' : 'radar');
-    final age = js.now() - (target?.msg.ts ?? 0);
+    final age = js.now() - (target?.ts ?? 0);
     final stale =
-        target != null && (target.msg.ts <= 0 || age < 0 || age > 7200000);
+        target != null && (target.ts <= 0 || age < 0 || age > 7200000);
     return RSheet(
       label: title,
       onDismiss: widget.close,
       children: [
         RSheetTitle(title),
-        RSheetText(t('pointDisclaimer')),
+        RSheetText(
+          t(
+            widget.localSession?.active == true
+                ? 'liveActive'
+                : 'pointDisclaimer',
+          ),
+        ),
         if (widget.radio && target != null) ...[
           Text(
-            t('radioSample', {'time': radioDate(target.msg.ts)}),
+            t('radioSample', {'time': radioDate(target.ts)}),
             style: rs(context, RipploText.sub, stale ? c.warn : c.text2),
           ),
           if (stale)
@@ -220,20 +260,20 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
             options: [(false, 'Radar'), (true, t('compass'))],
             value: selected != null,
             onChanged: (v) =>
-                setState(() => selected = v ? entries.first.msg.id : null),
+                setState(() => selected = v ? entries.first.id : null),
           ),
           if (from != null && (selected == null || target != null)) ...[
             FriendDial(
               radar: fix == null,
               compact: true,
               heading: _heading,
-              selected: target?.msg.id,
+              selected: target?.id,
               pins: [
                 for (final e in entries)
                   (
-                    id: e.msg.id,
+                    id: e.id,
                     label: e.name,
-                    avatar: widget.state.contact(e.msg.from)?.avatar,
+                    avatar: widget.state.contact(e.from)?.avatar,
                     bearing: direction(from, e.point),
                   ),
               ],
@@ -264,15 +304,15 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
           if (error != null) RSheetText(t(error!)),
           if (waiting)
             RSheetText(t('gpsWaiting'))
-          else
+          else if (widget.localSession?.active != true)
             RBtn(text: t('localFix'), onTap: _fix),
           for (final (i, e) in entries.indexed)
             RListRow(
-              onTap: () => setState(() => selected = e.msg.id),
+              onTap: () => setState(() => selected = e.id),
               children: [
                 Avatar(
                   name: e.name,
-                  photo: widget.state.contact(e.msg.from)?.avatar,
+                  photo: widget.state.contact(e.from)?.avatar,
                   size: 36,
                 ),
                 Expanded(
@@ -281,7 +321,7 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
                     children: [
                       RListName(e.name),
                       Text(
-                        radioDate(e.msg.ts),
+                        radioDate(e.ts),
                         style: rs(context, RipploText.sub, c.text2),
                       ),
                     ],
@@ -292,7 +332,7 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
                     _distance(distances[i]),
                     style: rs(context, RipploText.sub, c.accent),
                   ),
-                if (e.msg.id == selected)
+                if (e.id == selected)
                   Lucide(LucideIcons.check, color: c.actionText, size: 18),
               ],
             ),

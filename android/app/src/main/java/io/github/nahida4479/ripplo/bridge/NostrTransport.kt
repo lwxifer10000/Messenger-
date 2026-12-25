@@ -4,6 +4,11 @@ import java.net.URI
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.Base64
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -13,11 +18,30 @@ import rust.nostr.sdk.*
 internal class NostrTransport(
     private val keys: Keys,
     peerHex: String,
-    private val relay: RelayUrl,
+    relay: RelayUrl,
     private val authenticate: Boolean,
+    additional: List<RelayUrl> = emptyList(),
 ) {
     // A full first page would otherwise permanently starve older gifts.
-    private var olderThrough: ULong? = null
+    private val relays = listOf(relay) + additional
+    private val olderThrough = arrayOfNulls<ULong>(relays.size)
+    init { require(relays.size <= 3 && relays.distinct().size == relays.size) }
+
+    // One slow or unreachable relay cannot cancel a successful sibling.
+    // Parent cancellation (lock, policy change, disconnection) still wins.
+    private suspend fun <T: Any> across(action: suspend (Int) -> T): List<T> = coroutineScope {
+        val results = relays.indices.map { index ->
+            async {
+                try { action(index) } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (relays.size == 1) throw e
+                    null
+                }
+            }
+        }.awaitAll().filterNotNull()
+        check(results.isNotEmpty())
+        results
+    }
 
     fun close() {
         signer.close()
@@ -51,11 +75,11 @@ internal class NostrTransport(
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }
 
-    private suspend fun <T> connected(action: suspend (Client) -> T): T = withTimeout(16000L) {
+    private suspend fun <T> connected(index: Int, action: suspend (Client) -> T): T = withTimeout(16000L) {
         val client = Client(if (authenticate) signer else null)
         try {
             client.automaticAuthentication(authenticate)
-            client.addRelay(relay)
+            client.addRelay(relays[index])
             check(client.tryConnect(Duration.ofSeconds(5)).success.isNotEmpty())
             action(client)
         } finally {
@@ -70,8 +94,11 @@ internal class NostrTransport(
         val content = "MR1." + Base64.getEncoder().encodeToString(frame)
         val rumor = EventBuilder.privateMsgRumor(peer, content).build(author)
         val expires = Timestamp.fromSecs((System.currentTimeMillis() / 1000 + WEEK).toULong())
-        val wrapped = giftWrap(signer, peer, rumor, listOf(Tag.expiration(expires)))
-        connected { check(it.sendEvent(wrapped).success.isNotEmpty()) }
+        across { index ->
+            // Use an independent NIP-59 wrapper for every authorized relay.
+            val wrapped = giftWrap(signer, peer, rumor, listOf(Tag.expiration(expires)))
+            connected(index) { check(it.sendEvent(wrapped).success.isNotEmpty()) }
+        }
     }
 
     // Only the authenticated seal author can select the mailbox. Never infer
@@ -92,9 +119,21 @@ internal class NostrTransport(
         }
     }
 
-    suspend fun read(skip: (String) -> Boolean): List<ByteArray> = connected { client ->
+    suspend fun read(skip: (String) -> Boolean): List<ByteArray> {
+        val pages = across { index -> readPage(index, skip) }
+        val batch = linkedMapOf<String, ByteArray>()
+        // Every contributing page is revisited until its hashes are consumed.
+        for (row in 0 until 8) for (page in pages) {
+            val packet = page.getOrNull(row) ?: continue
+            batch[digest(packet)] = packet
+            if (batch.size == 8) return batch.values.toList()
+        }
+        return batch.values.toList()
+    }
+
+    private suspend fun readPage(index: Int, skip: (String) -> Boolean): List<ByteArray> = connected(index) { client ->
         val filter = Filter().kind(Kind(1059u)).pubkey(author).limit(128uL)
-        val page = olderThrough?.let { filter.until(Timestamp.fromSecs(it)) } ?: filter
+        val page = olderThrough[index]?.let { filter.until(Timestamp.fromSecs(it)) } ?: filter
         val events = client.fetchEvents(page, Duration.ofSeconds(5)).toVec().take(128)
         val batch = linkedMapOf<String, ByteArray>()
         for (event in events) {
@@ -112,10 +151,10 @@ internal class NostrTransport(
         }
         // Revisit this page until Messenger has persisted or deferred each frame.
         // Overlap the last second to avoid dropping ties at a page boundary.
-        if (batch.size < 8) {
+        if (batch.size < 8 && (relays.size == 1 || batch.isEmpty())) {
             val oldest = events.minOfOrNull { it.createdAt().asSecs() }
-            olderThrough = if (events.size == 128 && oldest != null && oldest > 0uL) {
-                if (oldest == olderThrough) oldest - 1uL else oldest
+            olderThrough[index] = if (events.size == 128 && oldest != null && oldest > 0uL) {
+                if (oldest == olderThrough[index]) oldest - 1uL else oldest
             } else null
         }
         batch.values.toList()

@@ -24,6 +24,32 @@ import io.github.nahida4479.ripplo.calls.VoiceService
 internal object Notifier {
     const val CH_RELAY = "mesh_relay"
     const val CH_MESSAGES = "messages"
+    private const val CH_BUZZ = "buzz_v1"
+    private val buzzPattern = longArrayOf(0, 65, 75, 65, 75, 65)
+
+    private fun buzzAllowed(ctx: Context): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
+        val audio = ctx.getSystemService(android.media.AudioManager::class.java) ?: return false
+        val parent = nm.getNotificationChannel(CH_MESSAGES) ?: return false
+        val channel = nm.getNotificationChannel(CH_BUZZ) ?: return false
+        return parent.importance >= NotificationManager.IMPORTANCE_DEFAULT &&
+            channel.importance >= NotificationManager.IMPORTANCE_DEFAULT && channel.shouldVibrate() &&
+            nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL &&
+            audio.ringerMode != android.media.AudioManager.RINGER_MODE_SILENT
+    }
+
+    private fun pulse(ctx: Context) {
+        val vibrator = ctx.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator ?: return
+        if (!vibrator.hasVibrator()) return
+        val effect = android.os.VibrationEffect.createWaveform(buzzPattern, -1)
+        if (Build.VERSION.SDK_INT >= 33) {
+            vibrator.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_NOTIFICATION))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(effect, android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build())
+        }
+    }
     const val CH_UPDATES = "updates"
     const val ID_RELAY = 4101
     const val ID_MESSAGE = 4102
@@ -61,6 +87,12 @@ internal object Notifier {
                 setShowBadge(false)
             }
         )
+        nm.createNotificationChannel(NotificationChannel(CH_BUZZ, "Buzz", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            setSound(null, null)
+            vibrationPattern = buzzPattern
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        })
         nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, ctx.getString(R.string.channel_messages), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(
             NotificationChannel(CH_CALLS, ctx.getString(R.string.channel_calls), NotificationManager.IMPORTANCE_HIGH).apply {
@@ -192,9 +224,14 @@ internal object Notifier {
     }
 
     @Synchronized
-    fun message(ctx: Context, chatId: String, title: String?, body: String?, conversation: Boolean = false, avatar: String? = null) {
+    fun message(ctx: Context, chatId: String, title: String?, body: String?, conversation: Boolean = false, avatar: String? = null, buzz: Boolean = false, pulseOnly: Boolean = false) {
         if (!allowed(ctx)) return
         createChannels(ctx)
+        val vibrate = buzz && runCatching { buzzAllowed(ctx) }.getOrDefault(false)
+        if (pulseOnly) {
+            if (vibrate) runCatching { pulse(ctx) }
+            return
+        }
         val id = CHAT_ID
         val tag = try {
             Shared.db(ctx).alertTag(chatId)
@@ -208,7 +245,8 @@ internal object Notifier {
             .setContentTitle(ctx.getString(R.string.app_name))
             .setContentText(ctx.getString(R.string.new_message))
             .build()
-        fun plain() = builder(ctx, CH_MESSAGES)
+        fun plain() = builder(ctx, if (vibrate) CH_BUZZ else CH_MESSAGES)
+            .setSilent(buzz && !vibrate)
             .setContentTitle(safeTitle)
             .setContentText(safeBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(safeBody))

@@ -9,7 +9,21 @@ const bubbleChannel = MethodChannel('messenger/bubbles');
 /// The bubble is a view of the existing authenticated session. It cannot
 /// unlock the app, read the database, or select a different transport.
 class ChatBubbles {
-  ChatBubbles(this.state, this.guard, this.locked, this.send);
+  ChatBubbles(
+    this.state,
+    this.guard,
+    this.locked,
+    this.send, {
+    this.load,
+    this.palette,
+    this.quote,
+    this.onSeen,
+  });
+  final Future<void> Function(String)? load;
+  final Map<String, int> Function()? palette;
+  final Future<Msg> Function(String, String, String)? quote;
+  final void Function(String, Set<String>)? onSeen;
+  List<Map<String, Object>>? _history;
   final RipploState state;
   final Listenable guard;
   final bool Function() locked;
@@ -41,12 +55,14 @@ class ChatBubbles {
   bool eligible(String id) => _chat(id) != null;
 
   ({String name, String preview, bool canReply, String? avatar})? snapshot(
-    String id,
-  ) {
+    String id, {
+    bool expanded = false,
+  }) {
     if (locked() ||
         state.lockedCall ||
-        state.settings.appLock ||
-        state.settings.privateAlerts) {
+        state.settings.maximum ||
+        ((state.settings.appLock || state.settings.privateAlerts) &&
+            !(expanded && state.settings.expandedChat))) {
       return null;
     }
     final chat = _chat(id);
@@ -74,16 +90,22 @@ class ChatBubbles {
     );
   }
 
-  Future<bool> reply(String id, String text) async {
+  Future<bool> reply(String id, String text, [String? mid]) async {
+    if (mid != null &&
+        (quote == null || !_recent(id).any((row) => row['id'] == mid))) {
+      return false;
+    }
     if (_sending ||
         text.trim().isEmpty ||
         text.length > 1000 ||
-        snapshot(id)?.canReply != true) {
+        snapshot(id, expanded: true)?.canReply != true) {
       return false;
     }
     _sending = true;
     try {
-      final result = await send(id, text);
+      final result = mid == null
+          ? await send(id, text)
+          : await quote!(id, text, mid);
       return !result.unsent && result.status != 'failed';
     } on Exception {
       return false;
@@ -92,10 +114,61 @@ class ChatBubbles {
     }
   }
 
+  List<Map<String, Object>> _recent(String id) {
+    final rows = <Map<String, Object>>[];
+    final group = _chat(id)?.type == 'group';
+    for (final m in state.msgs(id)?.reversed ?? const <Msg>[]) {
+      if (m.unsent || m['reaction'] != null || m.chatId != id || m.errored) {
+        continue;
+      }
+      final text = switch (m.att?.kind) {
+        'image' => t('photoMessage'),
+        'voice' => t('voiceMessage'),
+        'video' => t('videoMessage'),
+        'file' => t('documentLabel'),
+        _ => m.text ?? '',
+      };
+      if (text.trim().isEmpty) continue;
+      rows.add({
+        'id': m.id,
+        'ts': m.ts,
+        if (m.from == 'me' && m.status == 'delivered')
+          'checks': m['readByPeer'] == true ? 2 : 1,
+        if (m.from == id &&
+            m.att == null &&
+            text.length <= 1000 &&
+            m.status == 'received')
+          'readable': true,
+        'out': m.from == 'me',
+        'text': text.length > 1000 ? '${text.substring(0, 999)}…' : text,
+        if (group && m.from != 'me')
+          'sender': state.contact(m.from)?.name ?? '',
+      });
+      if (rows.length == 30) break;
+    }
+    return rows.reversed.toList();
+  }
+
   void _changed() {
     final id = _watch;
     if (id == null) return;
-    final current = snapshot(id);
+    final current = snapshot(id, expanded: true);
+    final history = current == null ? null : _recent(id);
+    final old = _history;
+    if (old == null
+        ? history != null
+        : history == null ||
+              history.length != old.length ||
+              history.asMap().entries.any(
+                (e) => !mapEquals(e.value, old[e.key]),
+              )) {
+      _history = history;
+      _last = null;
+      if (current == null) {
+        unawaited(_refresh());
+        return;
+      }
+    }
     if (current == _last) return;
     _last = current;
     unawaited(_refresh());
@@ -115,6 +188,7 @@ class ChatBubbles {
     state.removeListener(_changed);
     guard.removeListener(_changed);
     _watch = null;
+    _history = null;
     _last = null;
   }
 
@@ -129,7 +203,7 @@ class ChatBubbles {
         // identifier to a launcher or trust a peer supplied by an Intent.
         return [
           for (final chat in state.chats)
-            if (snapshot(chat.id) != null) chat.id,
+            if (snapshot(chat.id, expanded: true) != null) chat.id,
         ];
       }
       final args = call.arguments;
@@ -142,10 +216,21 @@ class ChatBubbles {
           state.addListener(_changed);
           guard.addListener(_changed);
         }
-        final data = snapshot(id);
+        if (load != null && snapshot(id, expanded: true) != null) {
+          try {
+            await load!(id);
+          } catch (_) {
+            return null;
+          }
+          if (id != _watch) return null;
+        }
+        final data = snapshot(id, expanded: true);
+        _history = data == null ? null : _recent(id);
         _last = data;
         if (data == null) return null;
         return {
+          'history': _history,
+          ...?palette?.call(),
           'name': data.name,
           'avatar': ?data.avatar,
           'preview': data.preview,
@@ -153,7 +238,26 @@ class ChatBubbles {
         };
       }
       if (call.method == 'reply' && id == _watch && args['text'] is String) {
-        return reply(id, args['text'] as String);
+        final mid = args['replyTo'];
+        if (mid != null && mid is! String) return false;
+        return reply(id, args['text'] as String, mid as String?);
+      }
+      if (call.method == 'visible' &&
+          id == _watch &&
+          args['ids'] is List &&
+          snapshot(id, expanded: true) != null) {
+        final ids = (args['ids'] as List).whereType<String>().take(30).toSet();
+        final seen = {
+          for (final row in _recent(id))
+            if (row['readable'] == true &&
+                ids.contains(row['id']) &&
+                _history?.any((r) => mapEquals(r, row)) == true)
+              row['id'] as String,
+        };
+        if (seen.isNotEmpty) {
+          onSeen?.call(id, seen);
+        }
+        return seen.isNotEmpty;
       }
       return null;
     });

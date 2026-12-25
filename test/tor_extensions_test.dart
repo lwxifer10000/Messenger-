@@ -29,6 +29,51 @@ class _Gateway implements TorExtensions {
 
 void main() {
   test(
+    'simultaneous startup publishes one listener and retries a missing address',
+    () async {
+      final link = OnionLink((_, _) async => null);
+      addTearDown(link.close);
+      final ports = <int>[];
+      Future<String?> publish(int port) async {
+        ports.add(port);
+        return null;
+      }
+
+      await Future.wait([link.start(publish), link.start(publish)]);
+      expect(ports, hasLength(1));
+      expect(link.ready, isFalse);
+      await link.start((port) async {
+        ports.add(port);
+        return 'a' * 56;
+      });
+      expect(ports[1], ports.first);
+      expect(link.ready, isTrue);
+    },
+  );
+  test('revocation while saving prevents a late onion response', () async {
+    final entered = Completer<void>(), resume = Completer<void>();
+    final link = OnionLink((_, _) async {
+      entered.complete();
+      await resume.future;
+      return Uint8List.fromList([1]);
+    });
+    addTearDown(link.close);
+    late int port;
+    await link.start((p) async {
+      port = p;
+      return 'b' * 56;
+    });
+    final client = await Socket.connect(InternetAddress.loopbackIPv4, port);
+    addTearDown(client.destroy);
+    client.add([...link.offer('peer')!.substring(57).codeUnits, 0, 0, 0, 1, 1]);
+    await client.flush();
+    await entered.future;
+    link.forget('peer');
+    resume.complete();
+    expect(await client.toList().timeout(const Duration(seconds: 3)), isEmpty);
+  });
+
+  test(
     'no Snowflake connections without separate consent across repeated timeouts',
     () async {
       final gate = _Gateway();

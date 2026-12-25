@@ -82,6 +82,7 @@ class _Call {
   int bitrate = 0;
   int muteGeneration = 0;
   int lastRx = 0;
+  int? mediaDisconnectedAt;
   int liveAt = 0;
   Timer? ringTimer;
   int ringUntil = 0;
@@ -151,6 +152,8 @@ class Calls {
         'lan',
         'wifi-direct',
         'wifi-aware',
+        'ble',
+        'l2cap',
       }.contains(path?.call(peer, null)?.medium);
 
   // The local invitation and its acceptance must both carry the capability.
@@ -167,6 +170,18 @@ class Calls {
       return null;
     }
     return c.role;
+  }
+
+  // A data-channel failure alone is not evidence that the separate
+  // native media peer connection has failed. Keep its camera and audio
+  // until WebRTC reports a loss or authenticated pulses time out.
+  void repairingControl(String peer, String id) {
+    final c = _cur;
+    if (c == null || !c.live || c.done || c.peer != peer || c.idB64 != id) {
+      return;
+    }
+    if (c.nativeMedia && c.mediaDisconnectedAt == null) return;
+    reconnectingRtc(peer, id);
   }
 
   void reconnectingRtc(String peer, String id) {
@@ -187,6 +202,7 @@ class Calls {
     final id = old.offerId;
     if (id != null && c.retiredOffers.length < 128) c.retiredOffers.add(id);
     old.close();
+    c.mediaDisconnectedAt = null;
     c.movingMedia = true;
     c.media = null;
     c.video?.detachTransport();
@@ -396,6 +412,12 @@ class Calls {
                   (c.reopenVideo ||
                       path?.call(c.peer, c.node)?.medium == 'wifi-aware'),
           retiredOffers: c.retiredOffers,
+          canResume: () =>
+              identical(_cur, c) &&
+              c.live &&
+              !c.done &&
+              (wifiRole(c.peer, c.idB64) != null ||
+                  state.call?['simplexCall'] == true),
           token: retry ? '${c.idB64}.${++c.mediaAttempt}' : c.idB64,
           caller: c.role == 0,
           send: (packet) => _sendVideo(c, packet, c.video?.generation ?? 0),
@@ -449,6 +471,7 @@ class Calls {
     if (!identical(c, _cur) || !c.live || c.done) return;
     switch (name) {
       case 'connected':
+        c.mediaDisconnectedAt = null;
         c.lastRx = _elapsed;
         c.goneAt = 0;
         c.reconnecting = false;
@@ -481,9 +504,15 @@ class Calls {
         c.video?.stop();
       case 'reconnecting':
         final lost = data == true;
-        if (lost) c.video?.receivedFps = 0;
+        if (lost) {
+          c.mediaDisconnectedAt ??= _elapsed;
+          c.video?.receivedFps = 0;
+        } else {
+          c.mediaDisconnectedAt = null;
+        }
         _set({'reconnecting': lost, if (lost) 'uploadLimited': false});
       case 'failed':
+        c.mediaDisconnectedAt = null;
         final old = c.media;
         final wasStarted = old?.started == true;
         final wasConnected = old?.connected == true;
@@ -678,14 +707,18 @@ class Calls {
       _prepareVideo(c, retry: true);
       if (c.videoCapable) _set({'videoCapable': true, 'videoProblem': null});
     }
-    final silence = now - c.lastRx;
+    // The control channel can still deliver heartbeats while the independent
+    // audio/video ICE pair has no usable route. Give ICE a short grace period.
+    final stalledAt = c.mediaDisconnectedAt;
+    final silence =
+        now - (stalledAt == null ? c.lastRx : min<int>(stalledAt, c.lastRx));
     // A native call uses authenticated control pulses, not the fallback
     // audio packets. Its old route can still be listed after Wi-Fi is lost.
     final repairing =
         silence < _t['recovery']! &&
         recoverRtc?.call(c.peer, c.idB64, silence) == true;
     if (repairing && state.call?['repairRtc'] != true) {
-      reconnectingRtc(c.peer, c.idB64);
+      repairingControl(c.peer, c.idB64);
     }
     if (!repairing && c.movingMedia) transportReady(c.peer, c.idB64);
     final media = c.media;
@@ -694,7 +727,13 @@ class Calls {
       if (config == null || config.lan != media.config.lan) {
         if (wifiRole(c.peer, c.idB64) != null ||
             state.call?['simplexCall'] == true) {
-          reconnectingRtc(c.peer, c.idB64);
+          if (c.nativeMedia && c.mediaDisconnectedAt == null) {
+            // Keep the bounded pulse watchdog running even while Android
+            // has no default route. A stale connection must still expire.
+            media.tick();
+          } else {
+            reconnectingRtc(c.peer, c.idB64);
+          }
         } else {
           media.fail();
         }
@@ -733,7 +772,10 @@ class Calls {
       c.reconnecting = true;
       // The stationary peer can detect silence one tick before ICE repair.
       // Pause its existing stream before adaptation drops quality to zero.
-      if (state.call?['simplexCall'] == true) c.video?.suspendForHandover();
+      if (state.call?['simplexCall'] == true ||
+          wifiRole(c.peer, c.idB64) != null) {
+        c.video?.suspendForHandover();
+      }
     }
     if (c.lost >= 2 && c.lost * 10 >= c.received + c.lost) {
       c.slowTicks = 3;

@@ -95,12 +95,14 @@ class _Phone {
     int Function()? elapsedMs,
     bool video = true,
     bool repair = false,
+    bool handover = false,
     CallCamera? android,
     DirectConfig? config,
   }) {
     calls = Calls(
       elapsedMs: elapsedMs ?? () => _testElapsed,
       state: state,
+      allowWifiHandover: (_) => handover,
       recoverRtc: repair ? (_, _, ms) => ms >= 2000 : null,
       camera: video ? android ?? camera : null,
       directConfig: config == null
@@ -184,6 +186,22 @@ void main() {
     a.calls.hangup();
     b.calls.hangup();
     await tester.pump(const Duration(seconds: 6));
+  }
+
+  for (final medium in ['ble', 'l2cap', 'wifi-direct', 'wifi-aware']) {
+    testWidgets('local recovery negotiated before losing $medium', (
+      tester,
+    ) async {
+      a = _Phone(handover: true);
+      b = _Phone(handover: true);
+      a.path = b.path = (medium: medium, kbps: 2000, rttMs: 20);
+      await a.connect(b);
+      final id = a.state.call!.id!;
+      a.path = b.path = null;
+      expect(a.calls.wifiRole('b', id), 0);
+      expect(b.calls.wifiRole('a', id), 1);
+      await end(tester);
+    });
   }
 
   testWidgets('video invitation starts only the consenting caller camera', (
@@ -568,7 +586,25 @@ void main() {
         video.switchCamera();
         await tester.pump();
         expect(a.state.call?['cameraOn'], true);
-        a.calls.reconnectingRtc('b', id);
+        await old.onNative(
+          MethodCall('reconnecting', {'token': id, 'data': true}),
+        );
+        await tick(tester);
+        await old.onNative(
+          MethodCall('reconnecting', {'token': id, 'data': false}),
+        );
+        expect(old.closed, false);
+        expect(a.state.call?['cameraOn'], true);
+        a.calls.repairingControl('b', id);
+        await tick(tester);
+        expect(video.media, same(old));
+        expect(old.closed, false);
+        expect(a.state.call?['cameraOn'], true);
+        expect(commands.where((c) => c.method == 'end'), isEmpty);
+        await old.onNative(
+          MethodCall('reconnecting', {'token': id, 'data': true}),
+        );
+        a.calls.repairingControl('b', id);
         expect(old.closed, true);
         expect(a.state.call?['cameraPending'], true);
         if (stopped) video.toggle();

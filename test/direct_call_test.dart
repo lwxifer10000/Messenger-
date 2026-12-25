@@ -16,6 +16,7 @@ void main() {
   int seqA = 0, seqB = 0;
   void setupPeers({
     bool deferred = false,
+    bool resumable = false,
     bool lan = true,
     Map<String, Object> settings = const {},
   }) {
@@ -60,6 +61,7 @@ void main() {
       send: (p) => wire(p, true),
       event: (n, d) => events.add(n),
       channel: ca,
+      canResume: () => resumable,
     );
     b = DirectCall(
       config: DirectConfig(lan: lan, ice: settings),
@@ -316,6 +318,23 @@ void main() {
       expect(events, ['failed']);
       expect(ma.any((c) => c.method == 'camera'), false);
       await Future<void>.delayed(const Duration(milliseconds: 20));
+    },
+  );
+
+  test(
+    'recoverable ICE failure does not send stop to the other camera',
+    () async {
+      setupPeers(resumable: true);
+      await a.start();
+      await b.start();
+      await a.onNative(const MethodCall('connected', {'token': 'one'}));
+      await a.onNative(
+        const MethodCall('failed', {'token': 'one', 'data': 'ice'}),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(a.closed, true);
+      expect(b.closed, false);
+      expect(ciphertexts, isEmpty);
     },
   );
 

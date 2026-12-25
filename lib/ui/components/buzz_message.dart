@@ -1,0 +1,191 @@
+import 'dart:async';
+import '../shared_widgets.dart';
+import 'dart:math' as math;
+import 'package:material_ui/material_ui.dart';
+import 'composer_panel.dart';
+
+/// The motion is visual only. Reading history never triggers vibration.
+class BuzzMessage extends StatelessWidget {
+  const BuzzMessage({
+    super.key,
+    required this.color,
+    required this.stamp,
+    required this.meta,
+  });
+  final Color color;
+  final int stamp;
+  final Widget meta;
+
+  @override
+  Widget build(BuildContext context) {
+    final animate =
+        !MediaQuery.disableAnimationsOf(context) &&
+        (DateTime.now().millisecondsSinceEpoch - stamp).abs() < 5000;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: animate ? 0.0 : 1.0, end: 1.0),
+      duration: animate ? const Duration(milliseconds: 840) : Duration.zero,
+      builder: (context, t, child) {
+        final phase = t * 3;
+        final strength = math.sin(phase * math.pi).abs() * (1 - t);
+        return Transform.translate(
+          offset: Offset(math.sin(phase * math.pi * 4) * strength * 3, 0),
+          child: CustomPaint(painter: _Ripples(t), child: child),
+        );
+      },
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 7,
+        children: [
+          ComposerGlyph(ComposerIcon.buzz, color, size: 25),
+          Text(
+            'Buzz!',
+            style: TextStyle(
+              color: color,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          meta,
+        ],
+      ),
+    );
+  }
+}
+
+class _Ripples extends CustomPainter {
+  const _Ripples(this.progress);
+  final double progress;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress >= 1) return;
+    for (var i = 0; i < 3; i++) {
+      final phase = (progress * 5 - i) / 3;
+      if (phase <= 0 || phase >= 1) continue;
+      final rect = (Offset.zero & size).inflate(4 + phase * 18);
+      final stroke = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2 - phase
+        ..color = const Color(0xffc598ff).withValues(alpha: .85 * (1 - phase));
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)),
+        stroke,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Ripples old) => progress != old.progress;
+}
+
+class BuzzButton extends StatefulWidget {
+  const BuzzButton({super.key, required this.onTap});
+  final VoidCallback onTap;
+  @override
+  State<BuzzButton> createState() => _BuzzButtonState();
+}
+
+class _BuzzButtonState extends State<BuzzButton>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final clock = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+  Timer? pause;
+  bool enabled = false;
+  bool visible = true;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    clock.addStatusListener((s) {
+      if (s == AnimationStatus.completed && enabled && visible) {
+        pause = Timer(const Duration(seconds: 5), play);
+      }
+    });
+  }
+
+  void play() {
+    pause?.cancel();
+    if (mounted && enabled && visible) clock.forward(from: 0);
+  }
+
+  void sync() {
+    if (enabled && visible) {
+      play();
+    } else {
+      pause?.cancel();
+      clock.reset();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next =
+        TickerMode.of(context) && !MediaQuery.disableAnimationsOf(context);
+    if (enabled != next) {
+      enabled = next;
+      sync();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    visible = state == AppLifecycleState.resumed;
+    sync();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    pause?.cancel();
+    clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = composerAccent(context.rc);
+    final ink = onAccentFor(accent);
+    return Pressable(
+      label: 'Buzz',
+      radius: 24,
+      onTap: () {
+        play();
+        widget.onTap();
+      },
+      builder: (_, pressed) => SizedBox.square(
+        dimension: 48,
+        child: Center(
+          child: Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: accent),
+            child: AnimatedBuilder(
+              animation: clock,
+              child: ComposerGlyph(ComposerIcon.buzz, ink, size: 25),
+              builder: (_, child) {
+                final t = clock.value;
+                final strength = math
+                    .pow(math.sin(3 * math.pi * t), 2)
+                    .toDouble();
+                final shake = math.sin(t * math.pi * 16) * strength;
+                return Transform.translate(
+                  offset: Offset(2.6 * shake, 0),
+                  child: Transform.rotate(
+                    angle: shake * .17,
+                    child: Transform.scale(
+                      scale: pressed ? .89 : 1 + .12 * strength,
+                      child: child,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

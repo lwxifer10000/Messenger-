@@ -286,7 +286,7 @@ class SimplexCalls {
     s.link = null;
     s.feedback = null;
     fire(link.close());
-    _core.calls.reconnectingRtc(s.peer, s.id);
+    _core.calls.repairingControl(s.peer, s.id);
   }
 
   // Invoked by the existing call timer. Android can change network
@@ -299,7 +299,11 @@ class SimplexCalls {
       // Android can report cellular service before the LAN neighbor expires.
       // Keep Wi-Fi Direct or Bluetooth while media still arrives.
       final mobile = _core.internet.path == InternetPath.mobile;
-      if (_core._direct(peer) && (!mobile || silenceMs < 1250)) return false;
+      // A stale local neighbor may survive a Wi-Fi to Wi-Fi move or
+      // Bluetooth loss. Authenticated frames, not discovery, prove liveness.
+      if (_core._direct(peer) && silenceMs < (mobile ? 1250 : 3000)) {
+        return false;
+      }
       // Coalesce short LAN flaps, but cut over promptly once Android has
       // validated cellular data. Never require either party to answer again.
       if (silenceMs < (mobile ? 650 : 1800) || !available(peer)) return true;
@@ -319,8 +323,9 @@ class SimplexCalls {
       return false;
     }
     final changed = _core.internet.generation != s.generation;
-    if (s.connected && silenceMs < (changed ? 1500 : 3000)) return false;
-    if (s.connected && !changed && silenceMs < 5000) return true;
+    if (s.connected && silenceMs < (changed ? 1250 : 3000)) return false;
+    // The remote device may have moved even if this phone did not.
+    // Request recovery on the first missed heartbeat window on either side.
     if (!available(peer)) return true;
     if (s.caller) {
       // Only the original recipient generates SDP offers. This avoids
@@ -329,7 +334,7 @@ class SimplexCalls {
           s.revision > 0 &&
           !s.connected &&
           (s.link == null || (s.posted && changed));
-      final interval = retired && !s.requestedRepair ? 1500 : 4000;
+      final interval = retired && !s.requestedRepair ? 1500 : 3000;
       if ((s.lastAttempt?.elapsedMilliseconds ?? 4000) >= interval) {
         s.requestedRepair = true;
         s.lastAttempt = Stopwatch()..start();
@@ -377,7 +382,7 @@ class SimplexCalls {
     s.revision = revision;
     s.requestedRepair = false;
     s.lastAttempt = Stopwatch()..start();
-    _core.calls.reconnectingRtc(s.peer, s.id);
+    _core.calls.repairingControl(s.peer, s.id);
     if (old != null) fire(old.close());
     fire(
       _negotiate(s, offer, {
@@ -456,11 +461,11 @@ class SimplexCalls {
         _core.state.call?.id == s.id;
     // The user can answer while Android has no default route. The call
     // manager owns the original deadline. Do not ring again or start media.
-    if (revision == 0) {
+    if (revision == 0 || _canResume(s)) {
       final waiting = Stopwatch()..start();
       while (wanted() &&
           !available(s.peer) &&
-          waiting.elapsedMilliseconds < 12000) {
+          waiting.elapsedMilliseconds < (revision == 0 ? 12000 : 3500)) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
     }

@@ -1,5 +1,16 @@
 # Messenger Ultra — matrice de implementare
 
+## Verificări 0.66.154
+
+| Domeniu | Probe | Limite |
+|---|---|---|
+| Buzz | buzz_test, buzz_preview_test | Verificare Flutter a limitei și animației. Vibrația fizică necesită test Android. |
+| Apeluri | internet_calls_test, call_recovery_test, direct_call_test | Simulare de rețea și canale native. Pauzele reale pe 4G și 5G nu sunt măsurate. |
+| Atașamente | direct_document_test, XftpFileTest, xftp_receipt_test | Transferuri directe și XFTP parțial verificate. Funcția depinde de sesiunea activă. |
+| Bule | services/chat_bubbles_test și compilare Kotlin | Mesaje recente și răspuns text. Fără paritate completă sau validare pe launcher fizic. |
+| Locație și emoji | chat_location_test, signature_menus_test | Live doar în chatul direct activ. |
+| Rute private | NostrLoop, teste Bramble și Tor locale | Experimentale. Fără confirmare pe rețele publice sau între telefoane. |
+
 ## Verificări locale după 0.66.130
 
 | Domeniu | Probă | Stare |

@@ -4,6 +4,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class NavigationReadingsTest {
+    @Test public void previewRequiresRecentAccurateFix() {
+        long now = 12_000_000_000L;
+        assertTrue(NavigationReadings.recentPreview(25, now - 5_000_000_000L, now));
+        assertFalse(NavigationReadings.recentPreview(1, now - 5_000_000_001L, now));
+        assertFalse(NavigationReadings.recentPreview(26, now, now));
+        assertFalse(NavigationReadings.recentPreview(Float.NaN, now, now));
+        assertFalse(NavigationReadings.recentPreview(1, now + 1, now));
+    }
+
     @Test public void rejectsOldAndFutureGpsPositions() {
         long now = 40_000_000_000L;
         assertFalse(NavigationReadings.fresh(now - 20, now - 21, now));

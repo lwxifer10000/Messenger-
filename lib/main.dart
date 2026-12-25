@@ -50,6 +50,22 @@ Future<void> main() async {
     lock,
     () => lock.locked,
     (id, text) => api.sendText(id, text),
+    quote: (id, text, mid) => api.sendText(id, text, mid),
+    onSeen: (id, ids) =>
+        api.core.markRead(id, visibleIds: ids, clearUnread: false),
+    load: (id) async {
+      await api.core.loadMessages(id);
+    },
+    palette: () {
+      final c = theme.colors;
+      return {
+        'bg': c.bg.toARGB32(),
+        'surface': c.surface2.toARGB32(),
+        'fg': c.text.toARGB32(),
+        'accent': c.action.toARGB32(),
+        'onAccent': c.onAction.toARGB32(),
+      };
+    },
   )..start();
   final notifications = Notifications(
     conversation: bubbles.eligible,
@@ -75,6 +91,7 @@ Future<void> main() async {
         state.lockedCall,
   );
   api.notifySink = notifications.notifier;
+  api.core.buzzNotifier = notifications.buzz;
   router.addListener(() => notifications.setOpenChat(router.chatId));
 
   final updater = Updater(

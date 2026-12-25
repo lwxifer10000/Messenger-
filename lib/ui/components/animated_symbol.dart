@@ -228,6 +228,9 @@ class _EmojiMotionState extends State<EmojiMotion>
   }
 }
 
+Widget categoryFace(String symbol) =>
+    CustomPaint(size: const Size.square(27), painter: _Expression(symbol, 0));
+
 class _Expression extends CustomPainter {
   const _Expression(this.s, this.p);
   final String s;

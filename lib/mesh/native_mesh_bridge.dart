@@ -1165,8 +1165,12 @@ class MeshBridge
     String body,
     String chatId, {
     String? avatar,
+    bool buzz = false,
+    bool pulseOnly = false,
   }) async {
     await _call('notify', {
+      if (buzz) 'buzz': true,
+      if (pulseOnly) 'pulseOnly': true,
       'title': title,
       'body': body,
       'chatId': chatId,

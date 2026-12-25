@@ -1682,6 +1682,8 @@ class _SettingsViewState extends State<SettingsView> {
         const {
           'privateAlerts',
           'readReceipts',
+          'autoAttachments',
+          'expandedChat',
           'autoVideoPreview',
           'autoUpdate',
           'hidden',
@@ -1787,6 +1789,13 @@ class _SettingsViewState extends State<SettingsView> {
           'fullGallery',
           LucideIcons.picture,
           s.settings.fullGallery,
+        ),
+        _toggle(
+          t('autoAttachments'),
+          t('autoAttachmentsHint'),
+          s.settings.autoAttachments,
+          (on) => _saveOption('autoAttachments', on),
+          leading: const RIconFrame(LucideIcons.download),
         ),
         _privacyOption(s, 'askVideo', LucideIcons.play, s.settings.askVideo),
         if (!s.settings.askVideo)
@@ -2611,6 +2620,13 @@ class _SettingsViewState extends State<SettingsView> {
             s.settings.privateAlerts,
           ),
           if (_android && _mesh.isNative) ...[
+            _toggle('Buzz', t('buzzHint'), s.settings.buzzAlerts, (on) async {
+              if (s.settings.maximum) {
+                toast(t('monitorLocked'));
+                return;
+              }
+              await _saveOption('buzzAlerts', on);
+            }, leading: const RIconFrame(LucideIcons.bell)),
             REntry(
               LucideIcons.messageCircle,
               t('bubbleTitle'),
@@ -2632,6 +2648,15 @@ class _SettingsViewState extends State<SettingsView> {
                     : (v) => _bubbles('enable', v),
               ),
             ),
+            if (_bubbleEnabled == true &&
+                (s.settings.privateAlerts || s.settings.appLock))
+              _toggle(
+                t('expandedChat'),
+                t('expandedChatHint'),
+                s.settings.expandedChat,
+                (on) => _saveOption('expandedChat', on),
+                leading: const RIconFrame(LucideIcons.messageCircle),
+              ),
             REntry(
               LucideIcons.channelSliders,
               t('bubbleSystem'),

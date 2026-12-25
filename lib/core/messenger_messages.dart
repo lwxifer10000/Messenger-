@@ -39,7 +39,13 @@ void _restoreMessagePreview(Chat chat, List<Map<String, Object?>> rows) {
 
 // One worker per reachable contact. Group messages additionally share an
 // in-flight future so two workers never mutate the same recipient list at once.
+const buzzText = '⚡ Buzz!';
+const _buzzCooldownMs = 5000;
+
 class _DeliveryQueue {
+  final buzzOut = <String, int>{};
+  int? lastBuzz;
+
   // Retain only local timestamps, scoped to this session and bounded even
   // when the storage layer remains unavailable.
   final failedArrivals = <String, int>{};
@@ -209,6 +215,7 @@ mixin _Msgs on _Base {
       if (m['askRead'] == true && state.settings.readReceipts) 'askRead': true,
       'id': m.id,
       'text': m.text,
+      if (m['buzz'] == true && m.text == buzzText) 'buzz': true,
       if (m['reaction'] is int) 'reaction': m['reaction'],
       'ts': m.ts,
       if (truthy(group)) 'g': group,
@@ -437,16 +444,38 @@ mixin _Msgs on _Base {
     return _queueText(chatId, text, re);
   }
 
+  Future<Msg> sendBuzz(String peer) async {
+    final c = contactOf(peer);
+    if (!consented(c) ||
+        c?.conflict != false ||
+        chatOf(peer)?.type != 'direct') {
+      throw RipploError('no_chat');
+    }
+    final at = now();
+    final pending = _delivery.buzzOut;
+    pending.removeWhere((_, ts) => at - ts >= _buzzCooldownMs || at < ts);
+    if (pending.containsKey(peer)) throw RipploError('buzzWait');
+    pending[peer] = at;
+    try {
+      return await _queueText(peer, buzzText, null, buzz: true);
+    } catch (_) {
+      if (pending[peer] == at) pending.remove(peer);
+      rethrow;
+    }
+  }
+
   Future<Msg> _queueText(
     String chatId,
     String text,
     Map<String, Object?>? re, {
     int? reaction,
+    bool buzz = false,
   }) async {
     final session = _delivery;
     final o = newOutgoing(chatId, {
       'text': text,
       're': ?re,
+      if (buzz) 'buzz': true,
       'reaction': ?reaction,
     });
     await _commitOutgoing(
@@ -962,6 +991,15 @@ mixin _Msgs on _Base {
         }
         await receive(
           {
+            if (m['buzz'] == true &&
+                text == buzzText &&
+                reaction == null &&
+                m['re'] == null &&
+                chatId == f &&
+                m['ts'] is int) ...{
+              'buzz': true,
+              'buzzAt': m['ts'],
+            },
             'reaction': ?reaction,
             'id': '$f.$id',
             if (chatId != f && m['epoch'] is int) 'epoch': m['epoch'],
@@ -1182,7 +1220,33 @@ mixin _Msgs on _Base {
         mode != 'off' &&
         (mode != 'mentions' || mentioned)) {
       final who = contactOf(from)?.name ?? '';
-      notifier((
+      final stamp = msg['buzzAt'];
+      final at = now();
+      final previous = _delivery.lastBuzz;
+      final sender = contactOf(from);
+      final buzz =
+          msg['buzz'] == true &&
+          stamp is int &&
+          (at - stamp).abs() <= 60000 &&
+          chat?.type == 'direct' &&
+          chat?.excluded == false &&
+          chat?['archived'] != true &&
+          chatId == from &&
+          consented(sender) &&
+          sender?.conflict == false &&
+          !msg.unsent &&
+          decision == null &&
+          state.settings.buzzAlerts &&
+          state.call == null &&
+          !groupCalls.busy;
+      if (msg['buzz'] == true) {
+        // A stale or rate-limited nudge is still in history. Do not ring again.
+        if (!buzz || (previous != null && at - previous < _buzzCooldownMs)) {
+          return;
+        }
+        _delivery.lastBuzz = at;
+      }
+      (buzz ? buzzNotifier ?? notifier : notifier)((
         title: chat?.type == 'group' ? '${chat!.name}: $who' : who,
         body: notifyBody ?? preview,
         chatId: chatId,

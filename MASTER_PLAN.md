@@ -1,5 +1,14 @@
 # Messenger Ultra — registru de lucru
 
+## 0.66.154 · Test
+
+- Buzz individual cu trei impulsuri, limită de 5 secunde și animație în interiorul butonului.
+
+- Apeluri individuale. Recuperarea folosește acordul ambelor telefoane, starea fluxului media și durata fără date autentificate. De măsurat pe dispozitive durata pauzei la schimbarea rețelei.
+- Setări → Conversații. Acceptarea ofertelor de atașamente este opțională, limitată la 100 MiB și dezactivată în Maximum Privacy. Fișierele directe sunt locale și nu migrează automat la restaurare.
+- Bule Android. Acces separat la istoricul recent și răspuns în sesiunea deblocată. Rămân de verificat lansarea la rece, afișarea avatarului în launcher și paritatea cu ecranul complet.
+- Locație live în conversația directă deschisă, categorii emoji animate, reconectare Briar, publicare onion și Nostr cu mai multe relee. Urmează verificări pe două telefoane.
+
 ## Livrare și apeluri după 0.66.130 · local
 
 - 02, 32 · La trecerea în fundal între două loturi, continuăm recuperarea înregistrărilor cu confirmare cât timp politica serviciului o permite. Înregistrările vechi și de control așteaptă revenirea în prim-plan.

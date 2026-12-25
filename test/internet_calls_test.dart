@@ -1408,6 +1408,19 @@ void main() {
       expect(alerts(), 0);
     });
 
+    test('stale LAN neighbors on both sides allow recovery on Wi-Fi', () async {
+      await localStart();
+      final id = a.state.call!.id;
+      a.mesh.neighbors.clear();
+      b.mesh.neighbors.clear();
+      network(a, 'wifi', 4);
+      await waitFor(() => a.core.rtc.connected && b.core.rtc.connected, 15000);
+      await speak(34);
+      expect(a.state.call!.id, id);
+      expect(b.state.call!.id, id);
+      expect(alerts(), 0);
+    });
+
     test('local Wi-Fi brief interruption keeps the local call', () async {
       await localStart();
       final id = a.state.call!.id;

@@ -1,5 +1,6 @@
+import 'package:ripplo/ui/components/chat_live_session.dart';
 import 'package:material_ui/material_ui.dart'
-    show AppLifecycleState, Stack, StackFit, ValueKey;
+    show CustomPaint, AppLifecycleState, Stack, StackFit, ValueKey;
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -21,6 +22,94 @@ void main() {
     locale.value = 'ro';
   });
 
+  testWidgets('live selection requires a separate confirmation', (
+    tester,
+  ) async {
+    final starts = <int>[];
+    await pumpScreen(
+      tester,
+      AttachmentSheet(
+        recipient: 'Ana',
+        dismiss: () {},
+        pickMedia: () {},
+        locationOnly: true,
+        startLive: starts.add,
+        sendPoint: (_) => fail('no static point'),
+      ),
+      theme: Brightness.dark,
+    );
+    expect(find.text(t('pasteCoords')), findsNothing);
+    await tester.tap(find.text(t('chatLive')));
+    await tester.pumpAndSettle();
+    for (final label in [
+      '15 min',
+      '30 min',
+      '1 h',
+      '24 h',
+      t('chatLiveUnlimited'),
+    ]) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(starts, isEmpty);
+    }
+    await tester.tap(find.text(t('chatLiveStart')));
+    expect(starts, [0]);
+  });
+  for (final minutes in [15, 30, 60, 1440, 0]) {
+    testWidgets('live session expiry and withdrawal $minutes', (tester) async {
+      var now = 1000;
+      final samples = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => [44.0, 26.0, 6],
+      );
+      final session = ChatLiveSession(
+        allowed: () => true,
+        now: () => now,
+        failed: fail,
+        publish: (point, valid) async {
+          if (!valid()) return false;
+          samples.add(point?.message ?? 'stop');
+          return true;
+        },
+      );
+      session.start(minutes);
+      await tester.pump();
+      expect(session.remaining, minutes == 0 ? null : minutes * 60);
+      expect(samples, ['geo:44.00000,26.00000']);
+      now += minutes == 0 ? 90000000 : minutes * 60000;
+      await tester.pump(const Duration(seconds: 1));
+      expect(session.active, minutes == 0);
+      session.stop();
+      session.dispose();
+      await tester.pump(const Duration(seconds: 10));
+      expect(samples, ['geo:44.00000,26.00000', 'stop']);
+    });
+  }
+  testWidgets('discard late GPS result after consent ends', (tester) async {
+    final fix = Completer<Object?>();
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async => call.method == 'current' ? fix.future : null,
+    );
+    var sent = 0;
+    final session = ChatLiveSession(
+      allowed: () => true,
+      now: () => 1000,
+      failed: fail,
+      publish: (point, valid) async {
+        if (point != null) sent++;
+        return true;
+      },
+    );
+    session.start(15);
+    await tester.pump();
+    session.stop();
+    fix.complete([44.0, 26.0, 6]);
+    await tester.pump();
+    expect(sent, 0);
+    session.dispose();
+  });
   test('only valid compact coordinates become location messages', () {
     expect(ChatPoint.parse('geo:-90,180')!.message, 'geo:-90.00000,180.00000');
     expect(
@@ -199,9 +288,9 @@ void main() {
       theme: Brightness.dark,
       scene: sc,
     );
-    expect(find.text(t('openMap')), findsOneWidget);
+    expect(find.bySemanticsLabel(t('openMap')), findsOneWidget);
     expect(find.text('openstreetmap.org'), findsNothing);
-    expect(find.text(t('openMapApp')), findsOneWidget);
+    expect(find.bySemanticsLabel(t('openMapApp')), findsOneWidget);
     expect(find.text('44.42680,26.10250'), findsOneWidget);
     expect(
       ChatPoint.checked(44.4268, 26.1025)!.appLink.toString(),
@@ -217,7 +306,34 @@ void main() {
       'https://www.openstreetmap.org/?mlat=44.42680&mlon=26.10250',
     );
     final map = find.byKey(const ValueKey('location-preview'));
+    final marker = find.byKey(const ValueKey('location-beacon'));
     final before = tester.getSize(map);
+    Future<void> checkPulse() async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final painter = tester.widget<CustomPaint>(marker).painter!;
+      var frames = 0;
+      void count() {
+        frames++;
+      }
+
+      painter.addListener(count);
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(frames, greaterThanOrEqualTo(2));
+      expect(tester.getCenter(marker), tester.getCenter(map));
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await tester.pumpAndSettle();
+      frames = 0;
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(frames, 0);
+      painter.removeListener(count);
+    }
+
+    await checkPulse();
     await tester.ensureVisible(map);
     await tester.tap(map);
     await tester.pumpAndSettle();
@@ -226,6 +342,7 @@ void main() {
       find.byKey(const ValueKey('location-preview')),
     );
     expect(square.width, square.height);
+    await checkPulse();
     expect(square.width, greaterThan(100));
     await tester.tap(find.byKey(const ValueKey('composer-plus')));
     await tester.pumpAndSettle();
@@ -239,7 +356,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text(t('pasteCoords')), findsOneWidget);
+    expect(find.text(t('pasteCoords')), findsNothing);
     await tester.tap(
       find.byWidgetPredicate((w) => w is RIconBtn && w.label == t('cancel')),
     );

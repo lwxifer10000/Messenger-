@@ -68,20 +68,59 @@ class LocationBubble extends StatefulWidget {
   State<LocationBubble> createState() => _LocationBubbleState();
 }
 
-class _LocationBubbleState extends State<LocationBubble> {
+class _LocationBubbleState extends State<LocationBubble>
+    with SingleTickerProviderStateMixin {
+  late final clock = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3000),
+  );
+  bool copied = false;
+  int copyId = 0;
+  void syncMotion() {
+    if (widget.compact || MediaQuery.disableAnimationsOf(context)) {
+      clock.stop();
+      clock.value = 0;
+    } else if (!clock.isAnimating) {
+      clock.repeat();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncMotion();
+  }
+
+  @override
+  void dispose() {
+    clock.dispose();
+    super.dispose();
+  }
+
   bool expanded = false;
   ChatPoint get point => widget.point;
   Color get color => widget.color;
   @override
   void didUpdateWidget(LocationBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.point.message != point.message) expanded = false;
+    if (oldWidget.compact != widget.compact) syncMotion();
+    if (oldWidget.point.message != point.message) {
+      expanded = false;
+      copied = false;
+      copyId++;
+    }
   }
 
   void toggle() => setState(() => expanded = !expanded);
   Future<void> copy() async {
+    final id = ++copyId;
     await copySensitive(point.coordinates);
+    if (!mounted || id != copyId) return;
     toast(t('pointCopied'));
+    if (widget.compact) return;
+    setState(() => copied = true);
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    if (mounted && id == copyId) setState(() => copied = false);
   }
 
   @override
@@ -92,66 +131,45 @@ class _LocationBubbleState extends State<LocationBubble> {
     final ink = widget.compact || color == c.onAction && color != c.text
         ? color
         : c.action;
-    final wideText = MediaQuery.textScalerOf(context).scale(13) > 15;
-    Widget button(
-      LucideData icon,
-      String name,
-      VoidCallback onTap, {
-      bool primary = false,
-    }) {
-      final label = t(name);
-      return Semantics(
-        button: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            alignment: Alignment.center,
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(15),
-              color: (primary ? ink : color).withValues(
-                alpha: primary ? 0.14 : .06,
-              ),
-              border: Border.all(
-                color: (primary ? ink : color).withValues(
-                  alpha: primary ? 0.4 : .10,
-                ),
-              ),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Lucide(icon, size: 17, color: primary ? ink : color),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
+    const white = Color(0xfff4f7ff);
+    final accent = Color.lerp(const Color(0xff43f4eb), c.action, .2)!;
+    final actions = [
+      RIconBtn(
+        label: t('openMap'),
+        icon: LucideIcons.foldedMap,
+        color: white,
+        onTap: point.open,
+      ),
+      RIconBtn(
+        label: t('openMapApp'),
+        icon: LucideIcons.externalLink,
+        color: white,
+        onTap: point.openApp,
+      ),
+      if (widget.radar != null)
+        RIconBtn(
+          label: t('radar'),
+          onTap: widget.radar,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              size: const Size.square(32),
+              painter: _Beacon(clock, accent, radar: true),
             ),
           ),
         ),
-      );
-    }
-
-    Widget pair(Widget left, Widget right) => wideText
-        ? Column(children: [left, const SizedBox(height: 6), right])
-        : Row(
-            children: [
-              Expanded(child: left),
-              const SizedBox(width: 6),
-              Expanded(child: right),
-            ],
-          );
+      RIconBtn(
+        label: t('copyPoint'),
+        onTap: copy,
+        child: AnimatedSwitcher(
+          duration: duration,
+          child: Lucide(
+            copied ? LucideIcons.check : LucideIcons.copy,
+            key: ValueKey(copied),
+            color: copied ? accent : white,
+          ),
+        ),
+      ),
+    ];
     final supported = point.lat.abs() <= 85.05112878;
     return SizedBox(
       width: widget.compact ? null : 288,
@@ -251,35 +269,56 @@ class _LocationBubbleState extends State<LocationBubble> {
                                               c,
                                               chatPin: true,
                                             ),
-                                            foregroundPainter: _RedPin(
-                                              c.danger,
-                                              ink,
-                                              v,
-                                            ),
-                                            child: Align(
-                                              alignment: Alignment.bottomRight,
-                                              child: Container(
-                                                margin: const EdgeInsets.all(7),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 3,
+                                            child: Stack(
+                                              fit: StackFit.expand,
+                                              children: [
+                                                Center(
+                                                  child: RepaintBoundary(
+                                                    child: CustomPaint(
+                                                      key: const ValueKey(
+                                                        'location-beacon',
+                                                      ),
+                                                      size: const Size.square(
+                                                        112,
+                                                      ),
+                                                      painter: _Beacon(
+                                                        clock,
+                                                        accent,
+                                                      ),
                                                     ),
-                                                decoration: BoxDecoration(
-                                                  color: c.surface.withValues(
-                                                    alpha: .9,
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                ),
-                                                child: Text(
-                                                  'Natural Earth · © GeoNames',
-                                                  style: TextStyle(
-                                                    fontSize: 9,
-                                                    color: c.text,
                                                   ),
                                                 ),
-                                              ),
+                                                Align(
+                                                  alignment:
+                                                      Alignment.bottomRight,
+                                                  child: Container(
+                                                    margin:
+                                                        const EdgeInsets.all(7),
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 3,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: c.surface
+                                                          .withValues(
+                                                            alpha: .9,
+                                                          ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            8,
+                                                          ),
+                                                    ),
+                                                    child: Text(
+                                                      'Natural Earth · © GeoNames',
+                                                      style: TextStyle(
+                                                        fontSize: 9,
+                                                        color: c.text,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ),
@@ -336,28 +375,16 @@ class _LocationBubbleState extends State<LocationBubble> {
               },
             ),
             const SizedBox(height: 10),
-            pair(
-              button(
-                LucideIcons.foldedMap,
-                'openMap',
-                point.open,
-                primary: true,
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: Color.lerp(const Color(0xff0d1829), c.action, .08),
+                borderRadius: BorderRadius.circular(20),
               ),
-              button(
-                LucideIcons.externalLink,
-                'openMapApp',
-                point.openApp,
-                primary: true,
+              child: Wrap(
+                alignment: WrapAlignment.spaceEvenly,
+                children: actions,
               ),
             ),
-            const SizedBox(height: 6),
-            if (widget.radar != null)
-              pair(
-                button(LucideIcons.scanFrame, 'radar', widget.radar!),
-                button(LucideIcons.copy, 'copyPoint', copy),
-              )
-            else
-              button(LucideIcons.copy, 'copyPoint', copy),
           ],
         ],
       ),
@@ -394,9 +421,11 @@ class AttachmentSheet extends StatefulWidget {
     this.pickDocument,
     this.pickVideo,
     this.locationOnly = false,
+    this.startLive,
     required this.sendPoint,
   });
   final bool locationOnly;
+  final ValueChanged<int>? startLive;
   final String recipient;
   final String? radioWarning;
   final VoidCallback dismiss, pickMedia;
@@ -415,6 +444,8 @@ class _AttachmentSheetState extends State<AttachmentSheet>
   bool waiting = false, manual = false;
   bool closed = false;
   int _clipboardRequest = 0;
+  bool live = false;
+  int minutes = 15;
 
   @override
   void initState() {
@@ -442,6 +473,8 @@ class _AttachmentSheetState extends State<AttachmentSheet>
     if (waiting) {
       _stop();
       widget.dismiss();
+    } else if (live) {
+      setState(() => live = false);
     } else if (point != null) {
       // Do not leave a previously confirmed-looking position ready to send.
       setState(() {
@@ -518,11 +551,108 @@ class _AttachmentSheetState extends State<AttachmentSheet>
         widget.radioWarning == null &&
         !waiting &&
         pos == null) {
+      if (live && widget.startLive != null) {
+        final c = context.rc;
+        return RSheet(
+          label: t('chatLive'),
+          onDismiss: cancel,
+          children: [
+            RActionHeader(
+              t('chatLive'),
+              cancel,
+              t('cancel'),
+              leading: const RIconFrame(LucideIcons.pulse),
+            ),
+            const Center(child: _SignalArt(radar: true)),
+            RSheetText(t('chatLiveConsent', {'name': widget.recipient})),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final item in {
+                  15: '15 min',
+                  30: '30 min',
+                  60: '1 h',
+                  1440: '24 h',
+                  0: t('chatLiveUnlimited'),
+                }.entries)
+                  Pressable(
+                    label: item.value,
+                    selected: minutes == item.key,
+                    radius: 22,
+                    onTap: () => setState(() => minutes = item.key),
+                    builder: (context, pressed) {
+                      final selected = minutes == item.key;
+                      return AnimatedContainer(
+                        duration: motion(
+                          context,
+                          const Duration(milliseconds: 190),
+                        ),
+                        alignment: null,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 86,
+                          minHeight: 48,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(24),
+                          color: selected
+                              ? c.action
+                              : pressed
+                              ? c.surface2
+                              : c.surface,
+                          border: Border.all(
+                            color: selected
+                                ? c.action
+                                : c.text.withValues(alpha: .21),
+                          ),
+                          boxShadow: [
+                            if (selected)
+                              BoxShadow(
+                                color: c.action.withValues(alpha: .18),
+                                blurRadius: 10,
+                              ),
+                          ],
+                        ),
+                        child: Text(
+                          item.value,
+                          textAlign: TextAlign.center,
+                          style: rs(
+                            context,
+                            RipploText.rowLabel,
+                            selected ? c.onAction : c.text,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            RBtn(
+              text: t('chatLiveStart'),
+              icon: LucideIcons.pulse,
+              onTap: () {
+                if (!closed && live) widget.startLive?.call(minutes);
+              },
+            ),
+          ],
+        );
+      }
       return RSheet(
         label: title,
         onDismiss: cancel,
         children: [
-          RActionHeader(title, cancel, t('cancel')),
+          RActionHeader(
+            title,
+            cancel,
+            t('cancel'),
+            leading: const RIconFrame(locationPin),
+          ),
           if (error != null) RSheetText(t(error!)),
           RCard(
             marginBottom: 0,
@@ -531,7 +661,6 @@ class _AttachmentSheetState extends State<AttachmentSheet>
                 locationPin,
                 t('currentPoint'),
                 iconColor: context.rc.ok,
-                subtitle: RHint(t('pointOnce')),
                 opens: true,
                 onTap: _locate,
               ),
@@ -548,13 +677,14 @@ class _AttachmentSheetState extends State<AttachmentSheet>
                   });
                 },
               ),
-              REntry(
-                LucideIcons.foldedMap,
-                t('pasteCoords'),
-                subtitle: RHint(t('pastePointHint')),
-                opens: true,
-                onTap: _paste,
-              ),
+              if (widget.startLive != null)
+                REntry(
+                  LucideIcons.pulse,
+                  t('chatLive'),
+                  subtitle: RHint(t('chatLiveTools')),
+                  opens: true,
+                  onTap: () => setState(() => live = true),
+                ),
             ],
           ),
         ],
@@ -564,15 +694,23 @@ class _AttachmentSheetState extends State<AttachmentSheet>
       label: title,
       onDismiss: cancel,
       children: [
-        RSheetTitle(title),
+        if (widget.locationOnly && widget.radioWarning == null)
+          RActionHeader(
+            t(manual ? 'chooseMapPin' : 'currentPoint'),
+            cancel,
+            t('close'),
+            leading: RIconFrame(manual ? LucideIcons.foldedMap : locationPin),
+          )
+        else
+          RSheetTitle(title),
         if (widget.radioWarning case final warning?)
           Text(warning, style: rs(context, RipploText.body, context.rc.warn)),
         if (waiting) ...[
-          const Center(child: RSpin(child: Lucide(LucideIcons.refreshCw))),
+          const Center(child: _SignalArt(radar: true)),
           const SizedBox(height: 12),
           RSheetText(t('gpsWaiting')),
         ] else if (pos != null) ...[
-          if (!manual)
+          if (widget.radioWarning != null || !widget.locationOnly)
             RSheetText(t('confirmPoint', {'name': widget.recipient})),
           if (widget.locationOnly && widget.radioWarning == null) ...[
             _PinMap(pos, manual, (p) {
@@ -585,13 +723,34 @@ class _AttachmentSheetState extends State<AttachmentSheet>
             }),
             const SizedBox(height: 8),
           ],
-          if (!manual)
-            Text(pos.coordinates, style: rs(context, RipploText.sheetTitle)),
+          if (widget.radioWarning != null || !widget.locationOnly)
+            Text(pos.coordinates, style: rs(context, RipploText.sheetTitle))
+          else if (!manual) ...[
+            Row(
+              children: [
+                const RIconFrame(locationPin),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    pos.coordinates,
+                    style: rs(context, RipploText.rowLabel),
+                  ),
+                ),
+              ],
+            ),
+            RSheetText(t('confirmPoint', {'name': widget.recipient})),
+          ],
           const SizedBox(height: 8),
           if (pos.accuracy != null)
             RSheetText(t('gpsAccuracy', {'meters': pos.accuracy})),
           RSheetText(
-            t(widget.radioWarning == null ? 'pointOnce' : 'radioPositionLive'),
+            t(
+              manual
+                  ? 'chatLivePin'
+                  : widget.radioWarning == null
+                  ? 'pointOnce'
+                  : 'radioPositionLive',
+            ),
           ),
         ] else ...[
           if (error != null) RSheetText(t(error!)),
@@ -699,6 +858,9 @@ class _AttachmentSheetState extends State<AttachmentSheet>
             if (pos != null && !manual)
               RBtn(
                 text: t('send'),
+                icon: widget.radioWarning != null || !widget.locationOnly
+                    ? null
+                    : LucideIcons.send,
                 onTap: () {
                   if (closed || manual || pos != point) return;
                   _stop();
@@ -778,24 +940,41 @@ class _PinMapState extends State<_PinMap> {
                   painter: AtlasPainter(
                     snapshot.data!,
                     camera,
-                    [
-                      if (!widget.manual)
-                        (
-                          id: 1,
-                          name: '',
-                          point: projectPoint(
-                            widget.point.lat,
-                            widget.point.lon,
-                          ),
-                          stale: false,
-                        ),
-                    ],
-                    1,
+                    const [],
+                    null,
                     null,
                     null,
                     context.rc,
                   ),
-                  child: const SizedBox.expand(),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (!widget.manual)
+                        Center(
+                          child: Transform.translate(
+                            offset: camera.offset(
+                              projectPoint(widget.point.lat, widget.point.lon),
+                            ),
+                            child: const _SignalArt(radar: false),
+                          ),
+                        ),
+                      Align(
+                        alignment: Alignment.bottomRight,
+                        child: Container(
+                          margin: const EdgeInsets.all(6),
+                          padding: const EdgeInsets.all(3),
+                          color: context.rc.surface.withValues(alpha: .88),
+                          child: Text(
+                            'Natural Earth · © GeoNames',
+                            style: TextStyle(
+                              fontSize: 9,
+                              color: context.rc.text,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -810,44 +989,138 @@ class _PinMapState extends State<_PinMap> {
 OfflineAtlas? _geometry;
 final _chatAtlas = OfflineAtlas.load().then((atlas) => _geometry = atlas);
 
-class _RedPin extends CustomPainter {
-  const _RedPin(this.color, this.accent, this.phase);
+// Paint independently of the offline atlas. Ripples indicate the shared
+// coordinate, never a new GPS fix.
+class _Beacon extends CustomPainter {
+  _Beacon(this.clock, this.accent, {this.radar = false})
+    : super(repaint: clock);
+  final Animation<double> clock;
   final Color accent;
-  final double phase;
-  final Color color;
+  final bool radar;
+
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    for (final r in [16.0, 32.0, 48.0]) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide / 2;
+    final phase = clock.value;
+    final pen = Paint();
+    if (radar) {
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      for (final r in [.47, .92]) {
+        canvas.drawCircle(
+          Offset.zero,
+          radius * r,
+          pen
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2
+            ..color = accent.withValues(alpha: r > .5 ? .96 : .52),
+        );
+      }
+      pen
+        ..style = PaintingStyle.fill
+        ..color = accent;
+      canvas.drawCircle(const Offset(-6, -5), 2, pen);
+      canvas.drawCircle(const Offset(6, 7), 1.6, pen);
+      canvas.drawCircle(Offset.zero, 2, pen);
+      canvas.rotate(phase * 2 * math.pi - .8);
+      final rect = Rect.fromCircle(center: Offset.zero, radius: radius * .91);
       canvas.drawCircle(
         Offset.zero,
-        r * (.75 + phase * .25),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.3
-          ..color = accent.withValues(
-            alpha: (.6 - r / 105) + .25 * math.sin(math.pi * phase),
-          ),
+        radius * .91,
+        pen
+          ..shader = SweepGradient(
+            colors: [
+              accent.withValues(alpha: 0),
+              accent.withValues(alpha: .78),
+            ],
+            stops: const [.74, 1],
+          ).createShader(rect),
+      );
+      canvas.drawLine(
+        Offset.zero,
+        Offset(radius * .91, 0),
+        pen
+          ..shader = null
+          ..strokeWidth = 1.4,
+      );
+      canvas.restore();
+      return;
+    }
+    final pulse = .5 + .5 * math.cos(phase * 6 * math.pi);
+    canvas.drawCircle(
+      center,
+      radius,
+      pen
+        ..shader = RadialGradient(
+          colors: [
+            accent.withValues(alpha: .36 + .15 * pulse),
+            accent.withValues(alpha: 0),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: radius)),
+    );
+    pen
+      ..shader = null
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1;
+    for (var i = 0; i < 3; i++) {
+      final progress = (phase + i / 3) % 1;
+      canvas.drawCircle(
+        center,
+        8 + (radius - 9) * progress,
+        pen..color = accent.withValues(alpha: .79 * (1 - progress)),
       );
     }
-    final path = Path()
-      ..moveTo(0, 0)
-      ..cubicTo(-3, -8, -16, -16, -16, -27)
-      ..arcToPoint(const Offset(16, -27), radius: const Radius.circular(16))
-      ..cubicTo(16, -16, 3, -8, 0, 0)
-      ..close();
-    canvas.drawShadow(path, const Color(0x66000000), 3, false);
-    canvas.drawPath(path, Paint()..color = color);
+    pen.style = PaintingStyle.fill;
+    canvas.drawCircle(center, 8 + pulse, pen..color = const Color(0x5503243b));
     canvas.drawCircle(
-      const Offset(0, -27),
-      6,
-      Paint()..color = Color.lerp(color, const Color(0xff000000), .32)!,
+      center,
+      6.6 + pulse,
+      pen..color = const Color(0xffffffff),
     );
-    canvas.restore();
+    canvas.drawCircle(center, 5 + pulse, pen..color = accent);
   }
 
   @override
-  bool shouldRepaint(_RedPin old) =>
-      old.color != color || old.phase != phase || old.accent != accent;
+  bool shouldRepaint(_Beacon old) =>
+      old.accent != accent || old.clock != clock || old.radar != radar;
+}
+
+class _SignalArt extends StatefulWidget {
+  const _SignalArt({required this.radar});
+  final bool radar;
+  @override
+  State<_SignalArt> createState() => _SignalArtState();
+}
+
+class _SignalArtState extends State<_SignalArt>
+    with SingleTickerProviderStateMixin {
+  late final clock = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 3),
+  );
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      clock.stop();
+      clock.value = 0;
+    } else if (!clock.isAnimating) {
+      clock.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: CustomPaint(
+      size: Size.square(widget.radar ? 72 : 102),
+      painter: _Beacon(clock, context.rc.ok, radar: widget.radar),
+    ),
+  );
 }

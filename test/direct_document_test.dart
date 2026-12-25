@@ -48,6 +48,60 @@ void main() {
     files.cancel(remote: true);
     platform.setMockMethodCallHandler(documentChannel, null);
   });
+  test(
+    'auto acceptance is bounded and ignores disguised executable offers',
+    () {
+      for (final name in [
+        'recording.m4a',
+        'photo.jpg',
+        'clip.mp4',
+        'letter.pdf',
+      ]) {
+        expect(autoAttachmentAllowed(name, autoAttachmentMax), true);
+        expect(autoAttachmentAllowed(name, autoAttachmentMax + 1), false);
+      }
+      expect(autoAttachmentAllowed('bad.APK.jpg', 1), false);
+    },
+  );
+  for (final enabled in [false, true]) {
+    test(
+      'direct file auto acceptance enabled=$enabled without a picker',
+      () async {
+        var saved = false;
+        files = DirectDocuments(
+          (peer, n) => 'n',
+          (_, _, _) async {},
+          (_) => alerts++,
+          autoAccept: (id) => enabled && id == 'a',
+          storePrivate: (f, id, key) async {
+            expect(id, hasLength(32));
+            expect(key, hasLength(32));
+            saved = true;
+            return true;
+          },
+        );
+        platform.setMockMethodCallHandler(documentChannel, (call) async {
+          commands.add(call);
+          expect(call.method, 'receivePrivate');
+          Object? result;
+          await platform.handlePlatformMessage(
+            documentChannel.name,
+            documentChannel.codec.encodeMethodCall(
+              MethodCall('privateReady', Uint8List(32)),
+            ),
+            (bytes) => result = documentChannel.codec.decodeEnvelope(bytes!),
+          );
+          return result;
+        });
+        files.receive('a', invite()..['size'] = inlineFileMax + 1);
+        await Future<void>.delayed(Duration.zero);
+        expect(saved, enabled);
+        expect(files.current!.inHistory, enabled);
+        expect(commands.length, enabled ? 1 : 0);
+        expect(alerts, enabled ? 0 : 1);
+      },
+    );
+  }
   test('documents share the local queue only within one selection', () {
     final batch = Object();
     expect(files.stage('a', '1.zip', bytes, 'a1', fileBatch: batch), isTrue);

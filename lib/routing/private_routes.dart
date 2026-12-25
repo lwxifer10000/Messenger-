@@ -366,24 +366,34 @@ class NativeNostr extends PrivateRoutes {
     String peer,
     bool authenticate,
   ) async {
-    final url = Uri.tryParse(relay);
+    final addresses = relay.split(';').map((e) => e.trim()).toList();
     if (!_key.hasMatch(slot) ||
         !_key.hasMatch(own) ||
         !_key.hasMatch(peer) ||
         peer == own ||
         relay.length > 512 ||
-        url == null ||
-        url.scheme != 'wss' ||
-        url.host.isEmpty ||
-        url.userInfo.isNotEmpty ||
-        url.hasQuery ||
-        url.hasFragment) {
+        addresses.length > 3) {
       throw const FormatException('address');
+    }
+    final unique = <Uri>{};
+    for (final address in addresses) {
+      final url = Uri.tryParse(address);
+      if (url == null ||
+          url.scheme != 'wss' ||
+          url.host.isEmpty ||
+          url.userInfo.isNotEmpty ||
+          url.hasQuery ||
+          url.hasFragment ||
+          url.port > 65535 ||
+          url.hasPort && url.port == 0 ||
+          !unique.add(url)) {
+        throw const FormatException('address');
+      }
     }
     final handle = await _nostr.invokeMethod<String>('open', {
       'slot': slot,
       'own': own,
-      'relay': relay,
+      'relay': addresses.join(';'),
       'peer': peer,
       'auth': authenticate,
     });
@@ -521,7 +531,13 @@ class BriarWindow {
   bool automatic = false;
   bool _envelopes = false, _rejected = false;
   bool get canRelay =>
-      ready && connected && !closed && _envelopes && current() && _online;
+      ready &&
+      connected &&
+      !closed &&
+      !_reconnect &&
+      _envelopes &&
+      current() &&
+      _online;
   Future<bool> Function(Uint8List)? onEnvelope;
   void Function()? onRelayReady;
   final retries = <String, ({int at, int attempts})>{};
@@ -553,7 +569,9 @@ class BriarWindow {
   int Function() now = () => DateTime.now().millisecondsSinceEpoch;
   final _expired = <String>{};
   bool _reconnect = false;
+  int _networkGeneration = 0;
   void networkChanged() {
+    _networkGeneration++;
     _due = 0;
     _tries = 0;
     _reconnect = automatic && connected;
@@ -631,6 +649,8 @@ class BriarWindow {
 
   Future<T> _call<T>(String method, Map<String, Object?> options) async {
     if (closed || !current() || !_online) throw StateError('inactive');
+    if (_reconnect) throw StateError('handover');
+    final generation = _networkGeneration;
     final value = await _channel.invokeMethod<T>(method, {
       'slot': slot,
       'route': 'briar',
@@ -638,6 +658,15 @@ class BriarWindow {
       'handle': _handle,
       ...options,
     });
+    if (generation != _networkGeneration && automatic) {
+      if (method == 'briarStart' && value is String) {
+        await _channel.invokeMethod<void>('briarClose', {
+          'route': 'briar',
+          'handle': value,
+        });
+      }
+      throw StateError('handover');
+    }
     if (value == null) throw StateError('no result');
     return value;
   }
@@ -731,6 +760,7 @@ class BriarWindow {
       }
       return;
     }
+    final generation = _networkGeneration;
     try {
       if (!connected) {
         if (!automatic || _clock.elapsedMilliseconds < _due) return;
@@ -748,6 +778,12 @@ class BriarWindow {
       }
     } catch (e) {
       if (closed) return;
+      if (generation != _networkGeneration && automatic) {
+        _reconnect = false;
+        _due = 0;
+        await _drop();
+        return;
+      }
       issue = e is StateError ? e.message : 'transport';
       if (e is PlatformException && e.code == 'pairingRequired') {
         issue = 'pairing';
@@ -832,6 +868,7 @@ class BriarWindow {
   }
 
   Future<void> _drop() async {
+    _reconnect = false;
     _envelopes = false;
     _rejected = false;
     retries.clear();

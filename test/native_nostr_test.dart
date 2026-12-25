@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:ripplo/routing/briar_chunks.dart';
 import 'dart:convert';
 import 'package:image/image.dart' as img;
@@ -322,9 +323,77 @@ void main() {
     });
   });
   tearDown(() => binary.setMockMethodCallHandler(channel, null));
+  test('multiple authorized relays use one native mailbox', () async {
+    final route = await NativeNostr.open(
+      slot,
+      own,
+      'wss://one ; wss://two',
+      peer,
+      true,
+    );
+    expect(calls.single.arguments['relay'], 'wss://one;wss://two');
+    route.close();
+  });
+  test(
+    'Bramble discards a late resume after handover and immediately retries',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      final first = Completer<String>();
+      final entered = Completer<void>();
+      var starts = 0;
+      final closed = <String>[];
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        switch (call.method) {
+          case 'briarStart':
+            if (++starts == 1) {
+              entered.complete();
+              return first.future;
+            }
+            return 'new';
+          case 'briarPoll':
+            return {
+              'ready': true,
+              'author': peer,
+              'envelopes': true,
+              'mid': '',
+              'acks': [],
+            };
+          case 'briarClose':
+            closed.add(call.arguments['handle'] as String);
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      final live = BriarWindow(
+        slot,
+        () => true,
+        () async => {'author': peer, 'auto': true, 'entries': []},
+        (_) async {},
+      );
+      await live.restore();
+      final pending = live.tick();
+      await entered.future;
+      live.networkChanged();
+      first.complete('stale');
+      await pending;
+      expect(closed, ['stale']);
+      expect(live.canRelay, isFalse);
+      await live.tick();
+      expect(live.canRelay, isTrue);
+      await live.close();
+      expect(closed, ['stale', 'new']);
+    },
+  );
   test('native mailbox does not contact unknown endpoints or itself', () async {
     for (final url in [
       'http://example.org',
+      'wss://one;http://two',
+      'wss://one;wss://one',
+      'wss://one;wss://two;wss://three;wss://four',
+      'wss://one;',
+      'wss://one:65536',
       'ws://example.org',
       'wss://user@host',
       'wss://host?q=token',

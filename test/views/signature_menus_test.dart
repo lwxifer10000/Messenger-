@@ -30,7 +30,17 @@ void main() {
     ]) {
       await tester.tap(find.bySemanticsLabel(t(label)));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
+      final glyph = find.byKey(ValueKey('shake-$label'));
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(
+        tester.widget<Transform>(glyph).transform.entry(0, 1).abs(),
+        greaterThan(.05),
+      );
+      await tester.pump(const Duration(milliseconds: 480));
+      expect(
+        tester.widget<Transform>(glyph).transform.entry(0, 1).abs(),
+        lessThan(.001),
+      );
       expect(tester.hasRunningAnimations, isTrue);
       await tester.pumpAndSettle();
       expect(find.text(t(label)), findsOneWidget);

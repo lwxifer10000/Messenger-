@@ -9,6 +9,29 @@ fun main() = runBlocking {
     for (url in listOf("ws://relay.invalid", "wss://user@relay.invalid", "wss://relay.invalid/?key=bad")) {
         check(runCatching { NostrTransport.endpoint(url) }.isFailure)
     }
+    val first = LocalRelay(RelayBuilder().addr("127.0.0.1"))
+    val second = LocalRelay(RelayBuilder().addr("127.0.0.1"))
+    first.run()
+    second.run()
+    try {
+        val a = Keys.generate()
+        val b = Keys.generate()
+        val tx = NostrTransport(a, b.publicKey().toHex(), first.url(), false, listOf(second.url()))
+        val rx = NostrTransport(b, a.publicKey().toHex(), first.url(), false, listOf(second.url()))
+        val one = byteArrayOf(1, 21)
+        tx.send(one)
+        check(rx.read { false }.single().contentEquals(one))
+        first.shutdown()
+        val two = byteArrayOf(1, 22)
+        tx.send(two)
+        val seen = NostrTransport.digest(one)
+        check(rx.read { it == seen }.single().contentEquals(two))
+        tx.close()
+        rx.close()
+        println("PASS two relays, deduplicated batch, first relay offline")
+    } finally {
+        second.shutdown()
+    }
     for (auth in listOf(false, true)) {
         val dir = Files.createTempDirectory("nostr-local")
         var builder = RelayBuilder().addr("127.0.0.1").authDm(auth)

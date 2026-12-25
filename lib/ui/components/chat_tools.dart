@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'group_picture.dart';
 import 'package:material_ui/material_ui.dart';
 import 'group_moderation.dart';
@@ -62,7 +63,17 @@ class EmojiSheet extends StatefulWidget {
   State<EmojiSheet> createState() => _EmojiSheetState();
 }
 
-// Small monochrome category glyphs stay legible even with a custom accent.
+const _tints = [
+  0xffffc539,
+  0xffff4879,
+  0xff55acff,
+  0xffff943d,
+  0xffde60ff,
+  0xffff515b,
+  0xffffcc39,
+  0xff598dff,
+  0xff45deec,
+];
 // dart format off
 const _categories = [
   ('emojiFaces', LucideData('Smile', [6,12,12,9.5,9.5,6,9,10,.4,.4,6,15,10,.4,.4,0,8,14,3,12,19,16,14])),
@@ -79,6 +90,27 @@ const _categories = [
 
 class _EmojiSheetState extends State<EmojiSheet> {
   int index = 0;
+  int _selection = 0;
+  void _select(int i) => setState(() {
+    index = i;
+    _selection++;
+  });
+  BoxDecoration _panel(RipploColors c) {
+    final tint = Color(_tints[index]);
+    return BoxDecoration(
+      borderRadius: BorderRadius.circular(22),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color.alphaBlend(c.action.withValues(alpha: .17), c.surface2),
+          c.surface2,
+          Color.alphaBlend(tint.withValues(alpha: .06), c.surface),
+        ],
+      ),
+      border: Border.all(color: c.actionText.withValues(alpha: .28)),
+    );
+  }
 
   void _pick(String symbol) {
     if (!isPaletteEmoji(symbol)) return;
@@ -101,66 +133,101 @@ class _EmojiSheetState extends State<EmojiSheet> {
     final c = context.rc;
     final (label, glyph) = _categories[i];
     final selected = i == index;
-    final color = selected ? c.onAction : c.text2;
+    final tint = Color(_tints[i]);
+    final color = selected
+        ? c.onAction
+        : c.surface2.computeLuminance() > .45
+        ? Color.lerp(tint, const Color(0xff000000), .44)!
+        : tint;
+    final shake = _selection == 0 || selected;
     return Pressable(
       label: t(label),
       selected: selected,
       radius: 16,
-      onTap: () => setState(() => index = i),
+      onTap: () => _select(i),
       builder: (_, pressed) => AnimatedScale(
         scale: pressed ? .88 : 1,
         duration: motion(context, kMotion),
         curve: kMotionCurve,
-        child: AnimatedContainer(
-          duration: motion(context, kMotion),
-          curve: kMotionCurve,
-          margin: const EdgeInsets.all(3),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: c.action.withValues(alpha: selected ? 1 : 0),
-            borderRadius: BorderRadius.circular(15),
-            border: Border.all(
-              color: c.onAction.withValues(alpha: selected ? .24 : 0),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: c.action.withValues(alpha: selected ? .2 : 0),
-                blurRadius: 9,
-                offset: const Offset(0, 2),
+        child: Center(
+          child: AnimatedContainer(
+            duration: motion(context, kMotion),
+            curve: kMotionCurve,
+            margin: const EdgeInsets.all(3),
+            width: selected ? 86 : 39,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? c.action : tint.withValues(alpha: .14),
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(
+                color: selected
+                    ? c.onAction.withValues(alpha: .28)
+                    : tint.withValues(alpha: .42),
               ),
-            ],
-          ),
-          child: ExcludeSemantics(
-            child: switch (label) {
-              'emojiRomania' => ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: SizedBox(
-                  width: 24,
-                  height: 17,
-                  child: Row(
-                    children: [
-                      for (final tone in const [
-                        Color(0xff2354bb),
-                        Color(0xffffd331),
-                        Color(0xffec3948),
-                      ])
-                        Expanded(
-                          child: ColoredBox(
-                            color: tone,
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                    ],
-                  ),
+              boxShadow: [
+                BoxShadow(
+                  color: selected
+                      ? c.action.withValues(alpha: .36)
+                      : tint.withValues(alpha: .11),
+                  blurRadius: 9,
+                  offset: const Offset(0, 2),
                 ),
+              ],
+            ),
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey((label, selected ? _selection : 0)),
+              duration: motion(
+                context,
+                Duration(milliseconds: _selection == 0 ? 850 : 480),
               ),
-              _ => Lucide(
-                glyph,
-                size: 21,
-                strokeWidth: kIconStroke,
-                color: color,
+              tween: Tween(begin: shake ? 0.0 : 1.0, end: 1.0),
+              builder: (_, v, child) {
+                final t = _selection == 0
+                    ? ((v - i * .05) / .60).clamp(0.0, 1.0)
+                    : v;
+                final ease = math.sin(t * math.pi);
+                return Transform.rotate(
+                  key: ValueKey('shake-$label'),
+                  angle: .24 * ease * math.sin(6 * math.pi * t),
+                  child: Transform.scale(scale: 1 + .13 * ease, child: child),
+                );
+              },
+              child: ExcludeSemantics(
+                child: switch (label) {
+                  'emojiFaces' => categoryFace('😀'),
+                  'emojiLove' => categoryFace('❤️'),
+                  'emojiMoods' => categoryFace('😉'),
+                  'emojiRomania' => ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: SizedBox(
+                      width: 24,
+                      height: 17,
+                      child: Row(
+                        children: [
+                          for (final tone in const [
+                            Color(0xff2354bb),
+                            Color(0xffffd331),
+                            Color(0xffec3948),
+                          ])
+                            Expanded(
+                              child: ColoredBox(
+                                color: tone,
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  _ => Lucide(
+                    glyph,
+                    size: 21,
+                    strokeWidth: kIconStroke,
+                    color: color,
+                  ),
+                },
               ),
-            },
+            ),
           ),
         ),
       ),
@@ -182,19 +249,9 @@ class _EmojiSheetState extends State<EmojiSheet> {
           t('close'),
           leading: RIconFrame(_categories.first.$2),
         ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color.alphaBlend(c.action.withValues(alpha: .09), c.surface2),
-                c.surface2,
-              ],
-            ),
-            border: Border.all(color: c.actionText.withValues(alpha: .16)),
-          ),
+        AnimatedContainer(
+          duration: motion(context, kMotion),
+          decoration: _panel(c),
           child: Padding(
             padding: const EdgeInsets.all(4),
             child: LayoutBuilder(
@@ -260,87 +317,101 @@ class _EmojiSheetState extends State<EmojiSheet> {
             if (v.abs() < 150) return;
             final next = index + (v < 0 ? 1 : -1);
             if (next >= 0 && next < _categories.length) {
-              setState(() => index = next);
+              _select(next);
             }
           },
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final columns = box.maxWidth >= 432
-                  ? 8
-                  : (box.maxWidth / 48).floor().clamp(1, 6);
-              final cell = box.maxWidth / columns;
-              return Container(
-                constraints: BoxConstraints(
-                  minHeight: (24 / columns).ceil() * 52.0,
-                ),
-                child: symbols.isEmpty
-                    ? Center(child: RSheetText(t('emptyRecent')))
-                    : TweenAnimationBuilder<double>(
-                        key: ValueKey(index),
-                        tween: Tween(begin: 0, end: 1),
-                        curve: kMotionCurve,
-                        duration: motion(context, kMotion),
-                        builder: (_, v, child) => Opacity(
-                          opacity: v,
-                          child: Transform.translate(
-                            offset: Offset(0, 8 * (1 - v)),
-                            child: child,
+          child: AnimatedContainer(
+            duration: motion(context, kMotion),
+            decoration: _panel(c),
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final columns = box.maxWidth >= 432
+                    ? 8
+                    : (box.maxWidth / 48).floor().clamp(1, 6);
+                final cell = box.maxWidth / columns;
+                return Container(
+                  constraints: BoxConstraints(
+                    minHeight: (24 / columns).ceil() * 52.0,
+                  ),
+                  child: symbols.isEmpty
+                      ? Center(child: RSheetText(t('emptyRecent')))
+                      : TweenAnimationBuilder<double>(
+                          key: ValueKey(index),
+                          tween: Tween(begin: 0, end: 1),
+                          curve: kMotionCurve,
+                          duration: motion(context, kMotion),
+                          builder: (_, v, child) => Opacity(
+                            opacity: v,
+                            child: Transform.translate(
+                              offset: Offset(0, 8 * (1 - v)),
+                              child: child,
+                            ),
                           ),
-                        ),
-                        child: Wrap(
-                          children: [
-                            for (final (position, symbol) in symbols.indexed)
-                              SizedBox(
-                                width: cell,
-                                height: 52,
-                                child: Pressable(
-                                  radius: 22,
-                                  selected: widget.onReaction == null
-                                      ? null
-                                      : widget.selected == symbol,
-                                  onTap: () => _pick(symbol),
-                                  builder: (_, pressed) => AnimatedScale(
-                                    duration: motion(context, kMotion),
-                                    curve: kMotionCurve,
-                                    scale: pressed ? .83 : 1,
-                                    child: Center(
-                                      child: AnimatedContainer(
-                                        duration: motion(context, kMotion),
-                                        padding: const EdgeInsets.all(2),
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: c.action.withValues(
-                                            alpha: widget.selected == symbol
-                                                ? .23
-                                                : pressed
-                                                ? .12
-                                                : 0,
-                                          ),
-                                          border: Border.all(
-                                            color: c.actionText.withValues(
+                          child: Wrap(
+                            children: [
+                              for (final (position, symbol) in symbols.indexed)
+                                SizedBox(
+                                  width: cell,
+                                  height: 52,
+                                  child: Pressable(
+                                    radius: 22,
+                                    selected: widget.onReaction == null
+                                        ? null
+                                        : widget.selected == symbol,
+                                    onTap: () => _pick(symbol),
+                                    builder: (_, pressed) => AnimatedScale(
+                                      duration: motion(context, kMotion),
+                                      curve: kMotionCurve,
+                                      scale: pressed ? 1.12 : 1,
+                                      child: Center(
+                                        child: AnimatedContainer(
+                                          duration: motion(context, kMotion),
+                                          padding: const EdgeInsets.all(2),
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            boxShadow: [
+                                              if (pressed)
+                                                BoxShadow(
+                                                  color: c.action.withValues(
+                                                    alpha: .38,
+                                                  ),
+                                                  blurRadius: 10,
+                                                ),
+                                            ],
+                                            color: c.action.withValues(
                                               alpha: widget.selected == symbol
-                                                  ? .64
+                                                  ? .23
+                                                  : pressed
+                                                  ? .12
                                                   : 0,
                                             ),
+                                            border: Border.all(
+                                              color: c.actionText.withValues(
+                                                alpha: widget.selected == symbol
+                                                    ? .64
+                                                    : 0,
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                        child: EmojiMotion(
-                                          symbol,
-                                          picker: true,
-                                          phase:
-                                              position % columns +
-                                              position ~/ columns,
+                                          child: EmojiMotion(
+                                            symbol,
+                                            picker: true,
+                                            phase:
+                                                position % columns +
+                                                position ~/ columns,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ],

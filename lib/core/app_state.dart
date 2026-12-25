@@ -298,6 +298,9 @@ extension type Settings(ObsMap m) implements ObsMap {
   bool get backgroundRelay => m['backgroundRelay'] == true;
   set backgroundRelay(bool v) => m['backgroundRelay'] = v;
   bool get readReceipts => !maximum && m['readReceipts'] == true;
+  bool get buzzAlerts => !maximum && m['buzzAlerts'] != false;
+  bool get autoAttachments => !maximum && m['autoAttachments'] == true;
+  bool get expandedChat => !maximum && m['expandedChat'] == true;
   bool get autoVideoPreview => !maximum && m['autoVideoPreview'] == true;
   bool get privateAlerts => maximum || m['privateAlerts'] != false;
   bool get lockNow => m['lockNow'] == true;

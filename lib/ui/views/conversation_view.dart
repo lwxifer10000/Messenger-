@@ -1,3 +1,5 @@
+import '../components/buzz_message.dart';
+import '../components/chat_live_session.dart';
 import '../../util/document_name.dart';
 import '../../services/private_clipboard.dart';
 import '../../core/media_album.dart';
@@ -23,7 +25,8 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/app_instances.dart' as api;
 import '../../core/app_state.dart';
-import '../../core/messenger_core.dart' show Core, reText, callSummary;
+import '../../core/messenger_core.dart'
+    show Core, reText, callSummary, buzzText;
 import '../../simplex/chat.dart' show xftpLimit;
 import '../../crypto/contact_card_codec.dart';
 import '../../services/app_lock.dart';
@@ -586,6 +589,90 @@ class ChatViewState extends State<ChatView> {
     );
   }
 
+  ChatLiveSession? _liveSession;
+  bool _onTop = true;
+  bool get _locationAllowed =>
+      mounted &&
+      _onTop &&
+      widget.live &&
+      !isGroup &&
+      widget.lock?.locked != true &&
+      !st.lockedCall &&
+      st.call == null &&
+      !st.devCrypto &&
+      _callCore.canSharePosition(id);
+
+  void _startLocation(int minutes, String? identity) {
+    if (identity == null ||
+        identity != contact?.ik ||
+        !_locationAllowed ||
+        _liveSession?.active == true) {
+      toast(t('liveUnavailable'));
+      return;
+    }
+    final peer = id, core = _callCore;
+    _liveSession?.dispose();
+    final session = ChatLiveSession(
+      now: () => js.now(),
+      allowed: () =>
+          mounted && id == peer && contact?.ik == identity && _locationAllowed,
+      failed: (key) {
+        if (mounted) toast(t(key));
+      },
+      publish: (point, valid) => core.sharePosition(
+        peer,
+        identity,
+        active: valid,
+        timestamp: js.now(),
+        point: point == null
+            ? null
+            : (lat: point.lat, lon: point.lon, accuracy: point.accuracy!),
+      ),
+    );
+    _liveSession = session;
+    session.start(minutes);
+    showTool(null);
+  }
+
+  Widget _sharingBar(ChatLiveSession session) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) {
+      if (!session.active) return const SizedBox.shrink();
+      final left = session.remaining;
+      String digits(int n) => n.toString().padLeft(2, '0');
+      final time = left == null
+          ? '∞'
+          : '${left >= 3600 ? "${left ~/ 3600}:" : ""}${digits(left ~/ 60 % 60)}:${digits(left % 60)}';
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            Lucide(LucideIcons.pulse, color: context.rc.ok),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                t(session.ready ? 'chatLive' : 'chatLiveWaiting'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Text(
+              time,
+              style: rs(context, RipploText.rowLabel, context.rc.actionText),
+            ),
+            const SizedBox(width: 6),
+            RBtn(
+              text: t('chatLiveStop'),
+              kind: RBtnKind.danger,
+              sm: true,
+              onTap: session.stop,
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
   void showTool(String? value) {
     if (!const {
       'message',
@@ -766,7 +853,10 @@ class ChatViewState extends State<ChatView> {
       ui.addListener(_refreshVisibility);
       _lifecycle = AppLifecycleListener(
         onResume: _refreshVisibility,
-        onHide: _interruptVoice,
+        onHide: () {
+          _liveSession?.stop();
+          _interruptVoice();
+        },
       );
       fire(_open());
     }
@@ -874,6 +964,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   void _refreshVisibility() {
+    if (_liveSession?.active == true && !_locationAllowed) _liveSession?.stop();
     if (widget.lock?.locked == true) {
       _interruptVoice();
       if (mounted &&
@@ -965,6 +1056,7 @@ class ChatViewState extends State<ChatView> {
   }
 
   void _onState() {
+    if (_liveSession?.active == true && !_locationAllowed) _liveSession?.stop();
     _checkMute();
     if (_selected.isNotEmpty) _selected.retainAll(msgs.map((m) => m.id));
     if (_actionMessage != null &&
@@ -1124,6 +1216,7 @@ class ChatViewState extends State<ChatView> {
 
   @override
   void dispose() {
+    _liveSession?.dispose();
     _muteTimer?.cancel();
     _cancelXftp();
     for (final item in staged) {
@@ -1467,6 +1560,18 @@ class ChatViewState extends State<ChatView> {
     if (widget.live && v.trim().isNotEmpty) fire(api.sendTyping(id));
   }
 
+  Future<void> _buzz() async {
+    if (!widget.live || !canCall) return;
+    final recipient = id;
+    try {
+      await api.core.sendBuzz(recipient);
+    } catch (error) {
+      if (mounted && recipient == id) {
+        fail(error);
+      }
+    }
+  }
+
   Future<void> send() async {
     final v = text.text.trim();
     if ((v.isEmpty && staged.isEmpty) || v.length > api.maxText) return;
@@ -1717,7 +1822,7 @@ class ChatViewState extends State<ChatView> {
     if (exporting || mediaLocked || !widget.live || m.unsent) return;
     exporting = true;
     try {
-      if (m.from != 'me' && m['xfSaved'] == true) {
+      if (m.from != 'me' && (m['xfSaved'] == true || m['localFile'] != null)) {
         if (!await ChatDocuments.allowStreamName(
               context,
               m.att?['name'] as String? ?? '',
@@ -2335,7 +2440,17 @@ class ChatViewState extends State<ChatView> {
   @override
   Widget build(BuildContext context) {
     final c = context.rc;
+    _onTop = ModalRoute.isCurrentOf(context) != false;
+    if (!_onTop && _liveSession?.active == true) {
+      final session = _liveSession;
+      scheduleMicrotask(() => session?.stop());
+    }
     if (widget.live) _readAfterFrame(context);
+    final identity = contact?.ik;
+    final received = !isGroup && widget.live && _locationAllowed
+        ? st.livePositions.get(id, identity, js.now())
+        : null;
+    final sharing = _liveSession;
     // Make space for the actions on short landscape screens. Return to the
     // normal composer (including any pending attachments) before sending.
     final shortPanel =
@@ -2379,6 +2494,15 @@ class ChatViewState extends State<ChatView> {
       full: true,
       children: [
         if (_selected.isEmpty) _header(context) else _selectionBar(),
+        if (sharing != null) _sharingBar(sharing),
+        if (received != null)
+          RBtn(
+            sm: true,
+            kind: RBtnKind.ghost,
+            icon: LucideIcons.pulse,
+            text: "${t('chatLive')} · ${t('radar')}",
+            onTap: () => showTool('liveRadar'),
+          ),
         if (_pin case final item?) _pinnedBar(item),
         // Lay out the keyboard and composer first. A large security warning
         // must remain visible and scrollable without pushing actions offscreen.
@@ -2637,9 +2761,24 @@ class ChatViewState extends State<ChatView> {
                 ),
               ],
             ),
+          if (tool == 'liveRadar')
+            ChatRadar(
+              const [],
+              st,
+              id,
+              () => showTool(null),
+              livePeer: id,
+              localSession: sharing,
+            ),
           if (tool == 'location')
             AttachmentSheet(
-              key: ValueKey(id),
+              key: ValueKey((id, identity)),
+              startLive:
+                  identity != null &&
+                      _locationAllowed &&
+                      sharing?.active != true
+                  ? (minutes) => _startLocation(minutes, identity)
+                  : null,
               recipient: name,
               locationOnly: true,
               dismiss: () => showTool(null),
@@ -3539,7 +3678,7 @@ class ChatViewState extends State<ChatView> {
       kids.add(const SizedBox(height: 4));
     } else if (att != null &&
         att.kind == 'file' &&
-        m['deliveryRoute'] == 'xftp') {
+        (m['deliveryRoute'] == 'xftp' || m['localFile'] != null)) {
       final action = m.status == 'xftpUnknown'
           ? 'retry'
           : m.from == 'me' || m['xfSaved'] == true
@@ -3554,7 +3693,9 @@ class ChatViewState extends State<ChatView> {
           att,
           fg,
           () => fire(_openXftp(m)),
-          actionLabel: 'XFTP · ${t(action)}',
+          actionLabel: m['localFile'] != null
+              ? t('documentSave')
+              : 'XFTP · ${t(action)}',
         ),
       );
       if (m.from == 'me' && m.status != 'delivered') {
@@ -3713,6 +3854,20 @@ class ChatViewState extends State<ChatView> {
       kids.add(
         LocationBubble(point, fg, radar: () => showTool('radar:${m.id}')),
       );
+    }
+    if (m['buzz'] == true &&
+        m.text == buzzText &&
+        m.att == null &&
+        chat?.change(m.id) == null) {
+      kids.add(
+        BuzzMessage(
+          key: ValueKey(m.id),
+          color: fg,
+          stamp: m.ts,
+          meta: _meta(context, m, fg),
+        ),
+      );
+      return kids;
     }
     final symbol = m.att == null && isChatEmoji(m.text);
     if (symbol) {
@@ -4073,7 +4228,15 @@ class ChatViewState extends State<ChatView> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(child: _box(context, c, has)),
-          const SizedBox(width: 12),
+          if (!has && canCall && replyTo == null) ...[
+            const SizedBox(width: 4),
+            BuzzButton(
+              key: const ValueKey('composer-buzz'),
+              onTap: () => fire(_buzz()),
+            ),
+            const SizedBox(width: 4),
+          ] else
+            const SizedBox(width: 12),
           if (has && !shortPanel)
             _sendBtn(() => fire(send()))
           else if (!has)

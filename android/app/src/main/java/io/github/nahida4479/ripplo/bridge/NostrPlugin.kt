@@ -79,9 +79,11 @@ class NostrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         }
                         val peer = requireNotNull(call.argument<String>("peer"))
                         require(pub == call.argument<String>("own") && peer != pub)
-                        val route = NostrTransport(keys, peer,
-                            NostrTransport.endpoint(requireNotNull(call.argument<String>("relay"))),
-                            call.argument<Boolean>("auth") == true)
+                        val addresses = requireNotNull(call.argument<String>("relay")).split(';')
+                        require(addresses.size in 1..3)
+                        val relays = addresses.map { NostrTransport.endpoint(it.trim()) }
+                        val route = NostrTransport(keys, peer, relays.first(),
+                            call.argument<Boolean>("auth") == true, relays.drop(1))
                         val h = Handle(route, AtomicFile(File(root, "$slot-$peer.seen")))
                         withContext(Dispatchers.IO) {
                             if (h.file.baseFile.exists()) h.seen.addAll(h.file.readFully().decodeToString().lines().takeLast(512))

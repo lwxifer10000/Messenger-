@@ -118,6 +118,7 @@ class DirectCall {
     required this.event,
     this.localOnDemand = false,
     this.retiredOffers = const {},
+    this.canResume,
     this.channel = const MethodChannel('messenger/directRtc'),
   });
   final DirectConfig config;
@@ -127,6 +128,7 @@ class DirectCall {
   final void Function(String, Object?) event;
   final MethodChannel channel;
   final bool localOnDemand;
+  final bool Function()? canResume;
   final Set<int> retiredOffers;
   int? get offerId => _session;
   bool _started = false;
@@ -352,7 +354,10 @@ class DirectCall {
 
   void fail({bool notify = true, String? stage}) {
     if (closed) return;
-    if (notify && _started) {
+    // An ICE failure is local to this transport. Sending a session-wide
+    // stop would clear the peer's camera request during the repair.
+    final moving = connected && stage == 'ice' && canResume?.call() == true;
+    if (notify && _started && !moving) {
       unawaited(
         send(Uint8List.fromList([directTag, _stop])).catchError((_) => false),
       );

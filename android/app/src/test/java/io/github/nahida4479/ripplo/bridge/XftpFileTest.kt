@@ -6,6 +6,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class XftpFileTest {
+    @Test fun privateReceive() {
+        val key = ByteArray(32)
+        val bytes = ByteArray(XftpFile.BLOCK * 2 + 17) { it.toByte() }
+        val out = ByteArrayOutputStream()
+        XftpFile.sink(out, bytes.size.toLong(), key).use {
+            it.write(bytes, 0, 1)
+            it.write(bytes, 1, bytes.size - 1)
+        }
+        val restored = ByteArrayOutputStream()
+        XftpFile.open(out.toByteArray().inputStream(), restored, key, bytes.size.toLong())
+        assertArrayEquals(bytes, restored.toByteArray())
+        assertThrows(IllegalStateException::class.java) { XftpFile.sink(out, 10, key).close() }
+        assertThrows(IllegalArgumentException::class.java) { XftpFile.attachment(File("."), "../attack") }
+    }
     @Test fun damagedLastBlockNeverOpensExportDestination() {
         val data = ByteArray(XftpFile.BLOCK + 13) { it.toByte() }
         val size = data.size.toLong()
