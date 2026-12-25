@@ -24,6 +24,7 @@ class _GroupRoutes {
   int lastVideoAck = -1, lastVideoReply = -2000, receivedVideo = -1;
   int? waitingSince;
   int lastLocalVideo = -10000;
+  ({int at, Uint8List packet})? lastLocalAudio;
   bool needsBackup(int ms) =>
       waitingSince != null && ms - waitingSince! >= 3000;
 
@@ -50,6 +51,7 @@ class _GroupRoutes {
     node = next;
     medium = type;
     videoSent.clear();
+    lastLocalAudio = null;
     waitingSince = null;
     local.challenge = null;
     local.confirmed = -10000;
@@ -809,6 +811,29 @@ class GroupCalls extends ChangeNotifier {
     fire(_frame(r, peer, unhex(r.id), r.serial++, data));
   }
 
+  // A local write can complete just before Android reports the route
+  // vanished. Retry only the last sealed audio batch, with its original
+  // sequence, over an already authorized and open backup channel.
+  void _lostHop(String node) {
+    final r = _room;
+    if (r == null || !r.live || !_valid(r)) return;
+    final ms = r.clock.elapsedMilliseconds;
+    for (final peer in r.peers) {
+      final routes = r.routes[peer];
+      if (routes == null || routes.node != node) continue;
+      final batch = routes.lastLocalAudio;
+      routes.observe(null, null);
+      final link = r.links[peer];
+      if (batch != null &&
+          ms - batch.at <= 250 &&
+          _adaptive(r, peer) &&
+          link != null &&
+          link.open) {
+        fire(link.rtc!.send(batch.packet));
+      }
+    }
+  }
+
   void _probe(_Room r, String peer) {
     final routes = r.routes[peer]!;
     final hop = _core.neighborOf(peer, null);
@@ -956,6 +981,9 @@ class GroupCalls extends ChangeNotifier {
         writes.add(link.rtc!.send(packet).then<void>((_) {}));
       }
       if (useLocal && local) {
+        if (routes != null && data.first == 0) {
+          routes.lastLocalAudio = useNet ? null : (at: ms, packet: packet);
+        }
         writes.add(
           _core.mesh.sendApp(hop.node, packet).catchError((Object error) async {
             // The native writer can reject a dead path before neighbor-down.

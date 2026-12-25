@@ -155,6 +155,43 @@ void main() {
     });
   }
   testWidgets(
+    'stationary live pin refreshes and movement resumes immediately',
+    (tester) async {
+      final platform = tester.binding.defaultBinaryMessenger;
+      var lat = 44.0;
+      platform.setMockMethodCallHandler(
+        channel,
+        (c) async => c.method == 'liveFix' ? [lat, 26, 4] : true,
+      );
+      addTearDown(() => platform.setMockMethodCallHandler(channel, null));
+      var now = 0;
+      final samples = <double?>[];
+      final session = ChatLiveSession(
+        state: scene('chat-messages').state,
+        peer: kBobId,
+        allowed: () => true,
+        now: () => now,
+        failed: fail,
+        publish: (point, valid) async {
+          samples.add(point?.lat);
+          return true;
+        },
+      );
+      session.start(15);
+      await tester.pump();
+      for (final second in [5, 10, 15]) {
+        now = 1000 * second;
+        if (second == 15) lat = 44.001;
+        await tester.pump(const Duration(seconds: 5));
+      }
+      expect(samples, [44.0, 44.0, 44.001]);
+      session.stop();
+      await tester.pump();
+      expect(samples.last, isNull);
+      session.dispose();
+    },
+  );
+  testWidgets(
     'expiry during transport invalidates pending work and clears the pin once',
     (tester) async {
       final platform = tester.binding.defaultBinaryMessenger;

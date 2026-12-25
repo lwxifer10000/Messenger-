@@ -1916,6 +1916,7 @@ abstract class _Base {
     final changed = previous != null && previous.medium != medium;
     if (!up) {
       if (i >= 0) state.neighbors.removeAt(i);
+      groupCalls._lostHop(node);
       _releaseHop(node);
       if (previous?.lora == true) _releaseHop('radio');
       _considerRadio();
