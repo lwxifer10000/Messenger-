@@ -309,6 +309,7 @@ void main() {
       'chatLiveUnlimited',
       'chatLiveWait',
       'chatLiveWaiting',
+      'chatLiveUnconfirmed',
     };
     // The title Moderator has the same spelling in both languages.
     expect(en['role_moderator'], 'Moderator');
