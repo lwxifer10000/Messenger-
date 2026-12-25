@@ -28,6 +28,7 @@ class ChatLiveSession extends ChangeNotifier {
   final bool Function() allowed;
   final bool Function()? hasRoute;
   int _failedSends = 0, _slowMs = 0;
+  bool _deferred = false;
   bool _waitingForRoute = false;
   final Future<bool> Function(ChatPoint?, bool Function()) publish;
   final ValueChanged<String> failed;
@@ -232,12 +233,16 @@ class ChatLiveSession extends ChangeNotifier {
       _fixTick = started - (sampleAt - _lastFix);
       // A slow route needs a newer sensor sample. Do not refresh the
       // timestamp of an old fix or queue it beyond its original lifetime.
-      if (_slowMs > 0 && _ticks - _fixTick + _slowMs >= 15000) {
+      if (!_deferred && _slowMs > 0 && _ticks - _fixTick + _slowMs >= 15000) {
+        // A latency estimate may defer one sample, never all future
+        // samples. The next send still expires at the original fix TTL.
+        _deferred = true;
         ready = false;
         notifyListeners();
         _schedule(3);
         return;
       }
+      _deferred = false;
       final previous = _lastSent;
       if (ready &&
           previous != null &&
@@ -263,7 +268,7 @@ class ChatLiveSession extends ChangeNotifier {
       try {
         final delivered = await publish(
           point,
-          () => _valid && generation == _generation,
+          () => _valid && generation == _generation && _ticks - sentAt < 15000,
         ).timeout(const Duration(seconds: 14));
         if (!active || generation != _generation) return;
         ready = delivered;

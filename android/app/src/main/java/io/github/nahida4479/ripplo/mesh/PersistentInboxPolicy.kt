@@ -1,6 +1,13 @@
 package io.github.nahida4479.ripplo.mesh
 
 internal object PersistentInboxPolicy {
+    // Two fast repairs, then back off without an alarm or wake lock.
+    fun watchDelay(attempt: Int) = when {
+        attempt < 2 -> 90000L
+        attempt == 2 -> 300000L
+        else -> 900000L
+    }
+
     // Only the current service request can schedule another attempt.
     fun retryDelay(attempt: Int, enabled: Boolean, transient: Boolean): Long? =
         if (enabled && transient && attempt in 0..3) 2000L shl (attempt * 2) else null

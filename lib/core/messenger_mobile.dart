@@ -54,6 +54,13 @@ class MobileFallback {
       for (final id in m.undelivered?.whereType<String>() ?? const <String>[]) {
         if (!selected(id)) continue;
         final at = _value(m, 'smpAt', id);
+        if (at == null && m['privateSubmission'] == PrivateRoute.nostr.name) {
+          final remaining = _privateDelay(id, m);
+          if (remaining > tick) {
+            wait = min(wait, remaining);
+            continue;
+          }
+        }
         if (at == null || at > time || _value(m, 'smpItems', id) != 0) {
           return tick;
         }
@@ -2317,6 +2324,7 @@ class MobileFallback {
       _laneRetry.removeWhere((k, _) => !links.containsKey(k));
       await _processInvites(engine, links, current);
       if (!current()) return;
+      final reviews = <({String id, int contact, bool fresh})>[];
       for (final entry in _slots.entries.toList()) {
         final id = entry.key;
         final queued = [entry.value, ...?_spares[id]?.values];
@@ -2563,11 +2571,26 @@ class MobileFallback {
             diagLog('simplex inbox read failed ${error.runtimeType}');
           }
         }
-        // Process received packets before potentially slow upload queries.
+        reviews.add((id: id, contact: open.first.id, fresh: fresh));
+      }
+      // Drain every inbox before querying uploads. Rotate both dimensions
+      // when a slow native queue consumes the shared one-second budget.
+      final deadline = _retryClock.elapsedMilliseconds + 1000;
+      final start = reviews.indexWhere((r) => r.id == _lastQueryPeer) + 1;
+      _lastQueryItem.removeWhere((peer, _) => !_slots.containsKey(peer));
+      for (var i = 0; i < reviews.length; i++) {
         if (!current()) return;
-        final retry = await _review(id, open.first.id, engine, time, sweep);
+        final r = reviews[(start + i) % reviews.length];
+        final retry = await _review(
+          r.id,
+          r.contact,
+          engine,
+          time,
+          sweep,
+          deadline,
+        );
         if (!current()) return;
-        if (fresh || sweep || retry) _core.resendFor(id);
+        if (r.fresh || sweep || retry) _core.resendFor(r.id);
       }
       if (sweep) await _health(engine, links, current);
       if (!current()) return;
@@ -2703,6 +2726,9 @@ class MobileFallback {
     return age < (submitted ? 3600000 : _core.tm('smpRetry'));
   }
 
+  String? _lastQueryPeer;
+  final _lastQueryItem = <String, String>{};
+
   // Check only unresolved uploads for this peer. A SimpleX sndRcvd is still
   // not a Messenger receipt. Only the authenticated smpReceipt clears outbox.
   Future<bool> _review(
@@ -2711,10 +2737,15 @@ class MobileFallback {
     SimplexChat engine,
     int time,
     bool sweep,
+    int deadline,
   ) async {
     var retry = false;
-    for (final m in _core.state.outbox.values.toList()) {
-      if (!available(id)) break;
+    final epoch = _epoch;
+    final rows = _core.state.outbox.values.toList();
+    final start = rows.indexWhere((m) => m.id == _lastQueryItem[id]) + 1;
+    for (var i = 0; i < rows.length; i++) {
+      if (!available(id) || epoch != _epoch) break;
+      final m = rows[(start + i) % rows.length];
       if (!_automatic(m)) continue;
       var at = _value(m, 'smpAt', id);
       final item = _value(m, 'smpItems', id);
@@ -2754,15 +2785,27 @@ class MobileFallback {
           !(m.undelivered?.contains(id) ?? false)) {
         continue;
       }
+      final remaining = deadline - _retryClock.elapsedMilliseconds;
+      if (remaining < 100) continue;
+      _lastQueryPeer = id;
+      _lastQueryItem[id] = m.id;
+      final lane = _value(m, 'smpVia', id) ?? contact;
       String status;
       try {
         status = await engine
-            .submission(_value(m, 'smpVia', id) ?? contact, item)
-            .timeout(Duration(milliseconds: _core.tm('smpHandoff')));
+            .submission(lane, item)
+            .timeout(
+              Duration(milliseconds: min(remaining, _core.tm('smpHandoff'))),
+            );
+      } on TimeoutException {
+        // A budget expiration alone is not a rejection or a lane failure.
+        continue;
       } catch (_) {
         status = 'unknown';
       }
-      if (!available(id) ||
+      if (epoch != _epoch ||
+          !available(id) ||
+          (_value(m, 'smpVia', id) ?? contact) != lane ||
           _value(m, 'smpItems', id) != item ||
           !_automatic(m) ||
           !(m.undelivered?.contains(id) ?? false)) {
@@ -2788,7 +2831,6 @@ class MobileFallback {
               _retryClock.elapsedMilliseconds >= stranded.due &&
               (status == 'sndNew' || status.startsWith('sndError'))) ||
           (status.startsWith('sndError') &&
-              sweep &&
               time - at >= _core.tm('smpReview'))) {
         // Only a definitive rejection can promote an authorized reserve.
         // Persist the decision together with the released submission.
@@ -2805,10 +2847,12 @@ class MobileFallback {
       } else if (sweep &&
           time - at >= _core.tm('smpReview') &&
           time - _lastReconnect >= 30000) {
+        final left = deadline - _retryClock.elapsedMilliseconds;
+        if (left < 100) continue;
         _lastReconnect = time;
         try {
           await engine.reconnect().timeout(
-            Duration(milliseconds: _core.tm('smpSnapshot')),
+            Duration(milliseconds: min(left, _core.tm('smpSnapshot'))),
           );
         } on Exception {
           // A failed refresh must not abort recovery of the rest of the queue.

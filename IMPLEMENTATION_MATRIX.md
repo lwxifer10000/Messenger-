@@ -178,3 +178,12 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | Domeniu | Probe | Limite |
 |---|---|---|
 | Repornire cu un mesaj în așteptarea confirmării | Înainte de remediere, două trimiteri. După remediere, o singură trimitere înainte de termen și reluare automată la revenirea în prim-plan după expirare. 115 teste Flutter trecute în șapte suite, analiză fără probleme. | Instanțe de test, rețea simulată și termen expirat simulat. Rămâne proba cu Android și relee reale. |
+
+## 0.66.171 · urmărirea auditului 0.66.170
+
+| Puncte | Implementare | Verificare |
+|---|---|---|
+| 1, 4, 8 | Termen Nostr, prioritate pentru recepția SimpleX, interval de întreținere adaptat | reserve_restore_test, simplex_test. Măsurarea energiei pe telefon rămâne necesară. |
+| 2, 6 | Estimare temporară pentru GPS și arbitrarea retransmiterilor audio | chat_location_test, group_internet_test. Mai trebuie testată comutarea cu două dispozitive. |
+| 3, 7 | Reverificarea motorului din fundal și reprogramarea după erori de scriere | PersistentInboxPolicyTest, BackupRotationTest. Rămâne validarea programării Android. |
+| 5 | Curățarea metadatelor de transport la restaurare | restore_continuity_test. Migrarea fizică rămâne de verificat. |

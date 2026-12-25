@@ -356,6 +356,18 @@ class Db {
           isPendingMessage(row)) {
         if (reset) {
           // A restored history may be opened later, after the index was cleared.
+          // Restored native queues and connection ids belong to another
+          // device. Preserve recipient receipts but not transport leases.
+          for (final field in const [
+            'smpAt',
+            'smpItems',
+            'smpVia',
+            'smpRejected',
+            'privateSubmission',
+            'nostrRetryAt',
+          ]) {
+            row.remove(field);
+          }
           row['status'] = 'failed';
           row['manualRetryOnly'] = true;
           await putMsg(row);

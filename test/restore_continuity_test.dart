@@ -125,6 +125,9 @@ void main() {
             'from': 'me',
             'status': 'out_of_range',
             'text': 'queued',
+            'smpAt': {a.id: DateTime.now().millisecondsSinceEpoch},
+            'smpItems': {a.id: 0},
+            'smpVia': {a.id: 42},
             'ts': DateTime.now().millisecondsSinceEpoch,
             'undelivered': [a.id],
             'total': 1,
@@ -173,6 +176,9 @@ void main() {
               final row = await after.db.get('messages', queued) as Map;
               expect(row['text'], 'queued');
               expect(row['manualRetryOnly'], isTrue);
+              expect(row['smpItems'], isNull);
+              expect(row['smpVia'], isNull);
+              expect(row['smpAt'], isNull);
               expect(await after.db.isQueued(queued), isFalse);
               expect(after.tokenPending, isNot(contains(pending)));
               await after.redeem(a.id, pending);

@@ -37,9 +37,13 @@ class BackupJobService : JobService() {
                         val version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
                         val meta = JSONObject().put("created", now).put("app", version)
                         BackupExport(ctx, cancelled::get).writeToFolder(folder, meta)
+                        prefs.edit().remove("jobFailures").apply()
                     } catch (e: Exception) {
                         if (!cancelled.get()) {
-                            prefs.edit().putString("lastError", if (e is SecurityException) "permission" else "storage").apply()
+                            val failures = prefs.getInt("jobFailures", 0)
+                            retry = e !is BackupFormat.BackupException && BackupRotation.retryWrite(e, failures)
+                            prefs.edit().putString("lastError", if (e is SecurityException) "permission" else "storage")
+                                .putInt("jobFailures", if (retry) failures + 1 else 0).apply()
                         }
                     }
                 }
@@ -72,15 +76,24 @@ class BackupJobService : JobService() {
                 if (!engine.enabled() || engine.prefs().getString("folder", null) == null) {
                     jobs.cancel(ID)
                 } else if (jobs.getPendingJob(ID) == null) {
-                    jobs.schedule(JobInfo.Builder(ID, ComponentName(ctx, BackupJobService::class.java))
+                    val result = jobs.schedule(JobInfo.Builder(ID, ComponentName(ctx, BackupJobService::class.java))
                         .setPeriodic(6 * 3600000L)
+                        .setBackoffCriteria(900000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                         .setRequiresBatteryNotLow(true)
                         .setRequiresStorageNotLow(true)
                         .setPersisted(true)
                         .build())
+                    if (result != JobScheduler.RESULT_SUCCESS) scheduleFailed(ctx)
                 }
             } catch (_: RuntimeException) {
-                // App resume remains an independent fallback on restricted devices.
+                scheduleFailed(ctx)
+            }
+        }
+
+        private fun scheduleFailed(ctx: Context) {
+            android.util.Log.w("Messenger", "Automatic backup scheduling unavailable")
+            runCatching {
+                BackupEngine(ctx).prefs().edit().putString("lastError", "failed").apply()
             }
         }
     }

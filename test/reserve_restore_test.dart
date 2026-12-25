@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:ripplo/core/app_state.dart' show Neighbor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/core/messenger_core.dart';
@@ -84,7 +85,14 @@ void main() {
       x.failUpload = true;
       final m = await a.core.sendText(b.id, 'mesaj');
       await waitFor(() => m.privateSubmitted, 4000);
+      x.failUpload = false;
+      a.state.neighbors.add(
+        Neighbor(a.state.map({'node': a.core.nodeOf(b.id), 'medium': 'lan'})),
+      );
+      a.core.resendFor(b.id);
       await pause(900);
+      expect(y.frames, isEmpty);
+      a.state.neighbors.clear();
       expect(frames, hasLength(1));
       expect(x.submissions, hasLength(1));
       expect(m.status, isNot('delivered'));

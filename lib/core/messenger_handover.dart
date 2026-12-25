@@ -183,10 +183,14 @@ extension _Handover on _Base {
           m['manualRetryOnly'] != true &&
           (m.undelivered?.contains(rid) ?? false);
       if (mobile.pending(m, rid) && !mobile.offline) return txFail;
+      // A stale LAN neighbor can wake the queue. Try only a real local
+      // hop during an outstanding reserve deadline, never a new SMP upload.
+      final waitForReserve = automatic && mobile._privateWaiting(rid, m);
       final tried = <String>{};
       // A paired Performance chat may use a known direct hop first. Keep
       // the original id and never race an outstanding relay submission.
-      if (state.settings.profile == SecurityProfile.performance &&
+      if ((state.settings.profile == SecurityProfile.performance ||
+              (waitForReserve && !state.settings.maximum)) &&
           valid() &&
           !mobile.pending(m, rid) &&
           !state.settings.nearbyOff) {
@@ -203,6 +207,9 @@ extension _Handover on _Base {
             return sent;
           }
         }
+      }
+      if (waitForReserve || (automatic && mobile._privateWaiting(rid, m))) {
+        return txFail;
       }
       // A fresh SMP item would otherwise mask every asynchronous rejection.
       final tryReserve =

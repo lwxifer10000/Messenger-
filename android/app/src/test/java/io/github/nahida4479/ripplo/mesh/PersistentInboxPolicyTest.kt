@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PersistentInboxPolicyTest {
+    @Test fun stalledServiceBacksOffAfterTwoRepairs() {
+        assertEquals(listOf(90000L, 90000L, 300000L, 900000L, 900000L),
+            (0..4).map { PersistentInboxPolicy.watchDelay(it) })
+    }
+
     @Test fun onlyDetachedAuthenticatedServiceCanBootstrap() {
         val identity = ByteArray(16) { 5 }
         for (flags in 0 until 32) {

@@ -7,6 +7,10 @@ import java.security.MessageDigest
  * created by this installation, after re-reading and recording the new one.
  * A provider can return a different URI from renameDocument. */
 internal object BackupRotation {
+    fun retryWrite(error: Exception, failures: Int): Boolean =
+        failures in 0..1 && (error is java.io.IOException || error.message == "incomplete_backup" ||
+            error.message == "folder_unavailable") && error !is SecurityException
+
     fun <T> publish(
         previous: T?, publish: () -> T, open: (T) -> InputStream,
         expected: ByteArray, record: (T) -> Boolean, retire: (T) -> Unit

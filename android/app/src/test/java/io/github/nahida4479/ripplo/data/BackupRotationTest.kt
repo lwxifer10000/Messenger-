@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BackupRotationTest {
+    @Test fun transientProviderErrorsHaveTwoRetries() {
+        for (i in 0..3) {
+            assertEquals(i < 2, BackupRotation.retryWrite(java.io.IOException(), i))
+            assertFalse(BackupRotation.retryWrite(SecurityException(), i))
+        }
+    }
+
     @Test fun failedProviderOrInterruptedCommitNeverRetiresLastGoodBackup() {
         val bytes = ByteArray(140000) { it.toByte() }
         val sum = MessageDigest.getInstance("SHA-256").digest(bytes)

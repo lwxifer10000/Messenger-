@@ -1,5 +1,5 @@
 import 'package:ripplo/simplex/tor.dart';
-import 'dart:async' show StreamController;
+import 'dart:async' show Completer, StreamController;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -40,6 +40,13 @@ class _SwitchingMesh extends StableMesh {
     await hook?.call();
     return result;
   }
+}
+
+class _SlowReview extends Mailbox {
+  final blocked = Completer<String>();
+  @override
+  Future<String> submission(int contact, int item) =>
+      item == 1 ? blocked.future : super.submission(contact, item);
 }
 
 class _Unavailable extends Mailbox {
@@ -1263,6 +1270,23 @@ void main() {
     );
     return (a, b);
   }
+
+  test('a stalled SimpleX status cannot starve the next upload', () async {
+    final x = _SlowReview(), y = Mailbox();
+    final (a, b) = await cellular(x, y);
+    a.core.timing.addAll({'smpHandoff': 5000, 'smpRetry': 120000});
+    x.hold = true;
+    try {
+      final first = await a.core.sendText(b.id, 'first');
+      await waitFor(() => first.awaitingRelay);
+      final second = await a.core.sendText(b.id, 'second');
+      await waitFor(() => (second['smpItems'] as Map?)?[b.id] == 0, 4200);
+      expect(first.status, isNot('delivered'));
+      expect(x.submissions, hasLength(2));
+    } finally {
+      x.blocked.complete('sndSent');
+    }
+  });
 
   test(
     'handover saves an already opened packet before its ratchet key is gone',

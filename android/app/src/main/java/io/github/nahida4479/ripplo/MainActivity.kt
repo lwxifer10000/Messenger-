@@ -179,19 +179,7 @@ class MainActivity : FlutterFragmentActivity() {
                         "inboxMain"
                     )
                 )
-                // Dispatch alone says nothing about asynchronous Flutter startup.
-                // Recheck identity before each of two bounded headless retries.
-                ui.postDelayed({
-                    if (retained !== host || current?.get() != null || host.mesh.inboxReady ||
-                        host.mesh.hasLiveVoice() || LiveLocationService.running() ||
-                        !MeshService.active) return@postDelayed
-                    val native = io.github.nahida4479.ripplo.mesh.MeshEngine.get(context)
-                    if (!native.canBootstrapInbox(true, false) || attempt >= 2) return@postDelayed
-                    retained = null
-                    MeshService.onInboxStopped = null
-                    host.engine.destroy()
-                    resumeInbox(context, attempt + 1)
-                }, 90000L)
+                watchInbox(context, host, attempt)
                 return true
             } catch (e: RuntimeException) {
                 if (created != null && retained?.engine === created) {
@@ -205,6 +193,35 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 android.util.Log.w("Messenger", "Inbox startup failed: " + e.javaClass.simpleName)
                 return false
+            }
+        }
+
+        // A service-created engine is not ready merely because Dart started.
+        // Never retire the UI engine or interrupt voice or live GPS.
+        private fun watchInbox(context: Context, host: EngineHost, attempt: Int) {
+            val delay = io.github.nahida4479.ripplo.mesh.PersistentInboxPolicy.watchDelay(attempt)
+            ui.postDelayed({
+                if (retained !== host || current?.get() != null || host.mesh.inboxReady ||
+                    !MeshService.active) return@postDelayed
+                val native = io.github.nahida4479.ripplo.mesh.MeshEngine.get(context)
+                if (!native.background()) return@postDelayed
+                if (host.mesh.hasLiveVoice() || LiveLocationService.running() ||
+                    !native.canBootstrapInbox(true, false)) {
+                    watchInbox(context, host, attempt)
+                    return@postDelayed
+                }
+                retained = null
+                MeshService.onInboxStopped = null
+                host.engine.destroy()
+                retryInbox(context, minOf(attempt + 1, 3))
+            }, delay)
+        }
+
+        private fun retryInbox(context: Context, attempt: Int) {
+            if (retained != null || current?.get() != null || !MeshService.active ||
+                !io.github.nahida4479.ripplo.mesh.MeshEngine.get(context).canBootstrapInbox(true, false)) return
+            if (!resumeInbox(context, attempt)) {
+                ui.postDelayed({ retryInbox(context, 3) }, 300000L)
             }
         }
 

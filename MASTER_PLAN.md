@@ -265,3 +265,16 @@ Confirmarea de la destinatar rămâne necesară. Deschiderea unei conexiuni nati
 ## După 0.66.169 · confirmarea mesajelor prin Nostr
 
 Mesajul trimis prin Nostr păstrează în coada locală termenul următoarei încercări. La repornire, Messenger folosește timpul rămas și ignoră termenele care depășesc limita maximă de reîncercare. Confirmarea destinatarului sau preluarea de către o altă rută elimină termenul Nostr. Verificarea reutilizează ciclurile existente, fără un serviciu nou.
+
+## 0.66.171 · recuperare și comunicare în fundal
+
+- Un vecin LAN inactiv nu mai provoacă o retrimitere automată prin SimpleX înainte de expirarea așteptării Nostr.
+- Live Location poate relua transmiterea după o conexiune lentă fără să prelungească valabilitatea coordonatelor.
+- Dacă recepția nu a pornit în fundal, Android verifică din nou după apeluri și localizare. Încercările se răresc după primele două eșecuri.
+- Messenger citește mesajele și semnalizarea primită înainte de verificarea încărcărilor SimpleX. Interogările de stare împart un buget de o secundă pe ciclu.
+- Restaurarea elimină identificatorii și termenele vechilor transporturi din mesajele în așteptare. Retrimiterea rămâne manuală.
+- Apelurile de grup evită retrimiterea prin internet a cadrelor audio deja confirmate, expirate sau retransmise.
+- Copiile automate reîncearcă de până la două ori după erori temporare de scriere. Aplicația înregistrează refuzul Android de a programa copia.
+- Verificările de fundal pot fi mai rare în timpul așteptării confirmării Nostr.
+
+Rămân testele fizice în Doze, comutarea rutelor, restaurarea pe alt telefon și măsurarea autonomiei.

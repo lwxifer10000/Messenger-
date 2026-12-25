@@ -40,6 +40,7 @@ class _GroupRoutes {
 
   void acknowledgeAudio(int seq, int ms) {
     final at = audioSent.remove(seq);
+    if (lastLocalAudio?.seq == seq) lastLocalAudio = null;
     if (at == null || seq <= lastAudioAck || ms - at > 1200) return;
     // Keep the retry just beyond the measured ACK on slow local links.
     // Leave room for the second path before the next batch plays.
@@ -50,7 +51,7 @@ class _GroupRoutes {
     audioAckAt = at;
   }
 
-  ({int at, Uint8List packet})? lastLocalAudio;
+  ({int at, int seq, Uint8List packet})? lastLocalAudio;
   bool needsBackup(int ms) =>
       waitingSince != null && ms - waitingSince! >= 3000;
 
@@ -1027,8 +1028,23 @@ class GroupCalls extends ChangeNotifier {
         writes.add(link.rtc!.send(packet).then<void>((_) {}));
       }
       if (useLocal && local) {
+        var retried = false;
+        bool claimAudio() {
+          if (routes == null ||
+              retried ||
+              routes.audioSent[seq] != ms ||
+              r.clock.elapsedMilliseconds - ms > 325) {
+            return false;
+          }
+          retried = true;
+          if (routes.lastLocalAudio?.seq == seq) routes.lastLocalAudio = null;
+          return true;
+        }
+
         if (routes != null && data.first == 0) {
-          routes.lastLocalAudio = useNet ? null : (at: ms, packet: packet);
+          routes.lastLocalAudio = useNet
+              ? null
+              : (at: ms, seq: seq, packet: packet);
           // Cover silent media loss before the route timeout. Never open a
           // connection for a retry or re-encrypt with another sequence.
           if (!useNet && link != null && link.open) {
@@ -1041,8 +1057,7 @@ class GroupCalls extends ChangeNotifier {
                   !_adaptive(r, peer) ||
                   r.links[peer] != link ||
                   !link.open ||
-                  routes.audioSent[seq] != ms ||
-                  r.clock.elapsedMilliseconds - ms > 325) {
+                  !claimAudio()) {
                 return;
               }
               fire(link.rtc!.send(packet));
@@ -1062,7 +1077,9 @@ class GroupCalls extends ChangeNotifier {
               return;
             }
             final backup = r.links[peer];
-            if (backup != null && backup.open) {
+            if (backup != null &&
+                backup.open &&
+                (data.first != 0 || claimAudio())) {
               await backup.rtc!.send(packet);
             }
           }),

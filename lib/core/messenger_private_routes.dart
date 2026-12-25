@@ -67,12 +67,16 @@ extension _PrivateDelivery on MobileFallback {
   static const _maxPrivateAttempts = 6;
   static const _retryJitter = 10000;
 
-  bool _privateWaiting(String id, Msg m) {
+  bool _privateWaiting(String id, Msg m) => _privateDelay(id, m) > 0;
+
+  int _privateDelay(String id, Msg m) {
     final due =
         _nativeBriar(id)?.retries[m.id]?.at ?? _private[id]?.next[m.id]?.at;
     if (due != null) {
-      return due > _retryClock.elapsedMilliseconds &&
-          (!available(id) || (m.privateSubmitted && _canUsePrivate(id)));
+      if (available(id) && !(m.privateSubmitted && _canUsePrivate(id))) {
+        return 0;
+      }
+      return max(0, due - _retryClock.elapsedMilliseconds);
     }
     // A restart discards monotonic deadlines. Use the saved deadline only
     // for the original peer and never extend it on a network change.
@@ -81,11 +85,13 @@ extension _PrivateDelivery on MobileFallback {
         m.chatId != id ||
         m['privateSubmission'] != PrivateRoute.nostr.name ||
         !selected(id)) {
-      return false;
+      return 0;
     }
     final remaining = saved - now();
     return remaining > 0 &&
-        remaining <= (30000 << _maxPrivateAttempts) + _retryJitter;
+            remaining <= (30000 << _maxPrivateAttempts) + _retryJitter
+        ? remaining
+        : 0;
   }
 
   Future<bool> _tryPrivate(
