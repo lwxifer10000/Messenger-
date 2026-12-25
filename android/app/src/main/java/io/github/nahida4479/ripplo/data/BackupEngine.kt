@@ -74,6 +74,7 @@ internal class BackupEngine(ctx: Context) {
         if (restored) change.remove("lastError").remove("managedBackup").remove("managedName")
             .remove("folder").remove("folderName")
         check(change.commit())
+        if (restored) BackupJobService.sync(ctx)
         if (folder != null) {
             try {
                 ctx.contentResolver.releasePersistableUriPermission(

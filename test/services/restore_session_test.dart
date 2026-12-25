@@ -2,6 +2,35 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/services/restore_session.dart';
 
 void main() {
+  for (final persistent in [true, false]) {
+    test(
+      'close failure discards staging before retry, persistent=$persistent',
+      () async {
+        final log = <String>[];
+        Future<void> step(String action) async {
+          log.add(action);
+          if (action == 'close' && (persistent || log.length == 1)) {
+            throw StateError('close');
+          }
+        }
+
+        final attempt = restoreSession(
+          close: () => step('close'),
+          activate: () => step('activate'),
+          openCandidate: () => step('open'),
+          reopenPrevious: () => step('reopen'),
+          accept: () => step('accept'),
+          rollback: () => step('rollback'),
+        );
+        if (persistent) {
+          await expectLater(attempt, throwsStateError);
+        } else {
+          expect(await attempt, false);
+        }
+        expect(log, ['close', 'rollback', 'close', if (!persistent) 'reopen']);
+      },
+    );
+  }
   for (final failure in [
     'none',
     'activate',

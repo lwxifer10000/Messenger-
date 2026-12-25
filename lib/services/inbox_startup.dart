@@ -13,11 +13,11 @@ Future<bool> authorizeInbox(Mesh bridge) async {
       final result = await bridge.checkPermissions().timeout(
         const Duration(seconds: 5),
       );
-      return result['inboxResume'] == 'authorized';
-    } catch (_) {
-      if (attempt < 2) {
-        await Future<void>.delayed(Duration(seconds: attempt + 1));
-      }
+      final status = result['inboxResume'];
+      if (status != null || attempt == 2) return status == 'authorized';
+    } catch (_) {}
+    if (attempt < 2) {
+      await Future<void>.delayed(Duration(seconds: attempt + 1));
     }
   }
   return false;

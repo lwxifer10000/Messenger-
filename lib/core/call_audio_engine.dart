@@ -14,6 +14,8 @@ const callRate = 48000;
 const callFrame = 960;
 const callFrameBytes = callFrame * 2;
 const callBatch = 3;
+int groupAudioRetry(int measured, int transit) =>
+    measured.clamp(35, 465 - transit.clamp(0, 245) - 10);
 const fastCallBatch = 2;
 const callBitrate = 16000;
 const callJitter = 0.1;

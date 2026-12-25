@@ -1385,7 +1385,7 @@ const Map<String, String> _en = {
   'done': 'Done',
   'folderTitle': 'Automatic backup',
   'folderHint':
-      'Choose a folder for the first backup. Messenger checks for a new backup when you return to the app, at most once a day.',
+      'Choose a folder for the first backup. Messenger checks in the background when battery and storage allow, and when you return. At most one automatic backup per day.',
   'bk_as': 'Save a separate copy…',
   'bk_writing': 'Writing encrypted backup…',
   'bk_checking': 'Checking the saved file…',
@@ -2917,7 +2917,7 @@ const Map<String, String> _ro = {
   'done': 'Gata',
   'folderTitle': 'Copie automată',
   'folderHint':
-      'Alege dosarul pentru prima copie. Când revii în aplicație, Messenger creează automat o copie nouă cel mult o dată pe zi.',
+      'Alege dosarul pentru prima copie. Messenger verifică în fundal când bateria și spațiul permit și când revii în aplicație. Cel mult o copie automată pe zi.',
   'bk_as': 'Salvează o copie separată…',
   'bk_writing': 'Se scrie copia criptată…',
   'bk_checking': 'Se verifică fișierul salvat…',

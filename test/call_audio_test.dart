@@ -95,6 +95,13 @@ OpusCodecs? loadSystemOpus() {
 }
 
 void main() {
+  test('dual-path audio repair fits the receiver playout window', () {
+    expect(groupAudioRetry(55, 210), 55);
+    expect(groupAudioRetry(300, 235), 220);
+    for (var transit = 0; transit <= 245; transit++) {
+      expect(groupAudioRetry(300, transit) + transit, lessThanOrEqualTo(455));
+    }
+  });
   test(
     'microphone handles unaligned PCM and muting preserves capture bytes',
     () async {

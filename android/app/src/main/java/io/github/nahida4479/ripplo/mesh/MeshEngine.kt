@@ -689,7 +689,6 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     override fun send(to: String, p: Packet): Boolean {
         val bytes = p.encode()
-        if (p.type == Packet.DATA || p.type == Packet.ACK) touchWake()
         if (p.type == Packet.APP && (p.payload.firstOrNull()?.toInt() == 4 || p.payload.firstOrNull()?.toInt() == 7)) {
             if (loraOnly) return false
             val best = sortedLinks(to).firstOrNull() ?: return false
@@ -699,7 +698,9 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
                         p.payload.size > 1024)) best.lastVideoNanos = System.nanoTime()
             }
         }
-        return sortedLinks(to).any { it.send(bytes) }
+        val sent = sortedLinks(to).any { it.send(bytes) }
+        if (sent && (p.type == Packet.DATA || p.type == Packet.ACK)) touchWake()
+        return sent
     }
 
     override fun routed(dest: String, via: String) {

@@ -118,7 +118,13 @@ Future<void> _launch({required bool service}) async {
           : WidgetsBinding.instance.lifecycleState ==
                 AppLifecycleState.detached,
     );
-    if (inbox) await waitForInboxWindow();
+    if (inbox) {
+      final platform = mesh;
+      if (platform is MeshBridge && state.ready && state.profile != null) {
+        await platform.inboxReady();
+      }
+      await waitForInboxWindow();
+    }
     js.fire(updater.start());
     scheduler.start();
     startBackup(mesh, state, await updater.version());

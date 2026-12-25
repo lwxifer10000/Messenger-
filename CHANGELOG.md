@@ -1,5 +1,14 @@
 # Istoric Messenger
 
+## 0.66.168 · Android ARM64 · 6768 · Test
+
+- Serviciul Android așteaptă confirmarea inițializării Messenger și poate relua pornirea în fundal dacă profilul este autorizat.
+- Citirea unei arhive criptate folosește un fir separat de procesarea Signal. Dacă închiderea profilului eșuează, importul este abandonat înaintea unei noi încercări de închidere și recuperare.
+- La prima accesare a stocării după repornire, Messenger curăță baza temporară a unui import întrerupt.
+- Apelurile audio și video de grup rezervă timp pentru retransmiterea sunetului pe ruta alternativă.
+- Live Location reduce solicitările GPS după eșecuri repetate pe rute lente. Mesajele mesh nu mai țin procesorul activ pentru o trimitere refuzată de toate legăturile.
+- Cu backupul activat și dosarul ales, Android poate verifica în fundal dacă este necesară o copie criptată. Verificarea la revenirea în aplicație rămâne activă. Copiile automate sunt limitate la una pe zi.
+
 ## 0.66.167 · Android ARM64 · 6767 · Test
 
 - Messenger verifică arhiva criptată și posibilitatea de a redeschide cheile pe telefonul nou înainte de înlocuirea profilului.

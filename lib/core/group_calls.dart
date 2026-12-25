@@ -1032,7 +1032,10 @@ class GroupCalls extends ChangeNotifier {
           // Cover silent media loss before the route timeout. Never open a
           // connection for a retry or re-encrypt with another sequence.
           if (!useNet && link != null && link.open) {
-            Timer(Duration(milliseconds: routes.retryMs), () {
+            // The receiver caps playout at 465 ms. Reserve transit time
+            // and timer jitter even when local ACKs take up to 300 ms.
+            final retry = groupAudioRetry(routes.retryMs, data[15]);
+            Timer(Duration(milliseconds: retry), () {
               if (!_valid(r) ||
                   !r.peers.contains(peer) ||
                   !_adaptive(r, peer) ||

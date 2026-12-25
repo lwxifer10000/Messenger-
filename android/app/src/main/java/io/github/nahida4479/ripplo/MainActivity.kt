@@ -162,7 +162,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         // Called on the main looper after the service has verified the saved
         // identity. The Activity adopts this same engine on the next launch.
-        internal fun resumeInbox(context: Context): Boolean {
+        internal fun resumeInbox(context: Context, attempt: Int = 0): Boolean {
             if (retained != null || current?.get() != null ||
                 !MobileDevice.supported(context.packageManager::hasSystemFeature)) return true
             var created: FlutterEngine? = null
@@ -179,6 +179,19 @@ class MainActivity : FlutterFragmentActivity() {
                         "inboxMain"
                     )
                 )
+                // Dispatch alone says nothing about asynchronous Flutter startup.
+                // Recheck identity before each of two bounded headless retries.
+                ui.postDelayed({
+                    if (retained !== host || current?.get() != null || host.mesh.inboxReady ||
+                        host.mesh.hasLiveVoice() || LiveLocationService.running() ||
+                        !MeshService.active) return@postDelayed
+                    val native = io.github.nahida4479.ripplo.mesh.MeshEngine.get(context)
+                    if (!native.canBootstrapInbox(true, false) || attempt >= 2) return@postDelayed
+                    retained = null
+                    MeshService.onInboxStopped = null
+                    host.engine.destroy()
+                    resumeInbox(context, attempt + 1)
+                }, 90000L)
                 return true
             } catch (e: RuntimeException) {
                 if (created != null && retained?.engine === created) {

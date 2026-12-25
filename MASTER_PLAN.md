@@ -1,5 +1,14 @@
 # Messenger Ultra — registru de lucru
 
+## 0.66.168 · verificarea celor opt puncte din [audit](AUDIT-0.66.167.md)
+
+| Puncte | Implementare | Verificare rămasă |
+|---|---|---|
+| 1 | Confirmare Flutter, pornire repetată limitat și reautorizare | Repornire și Doze |
+| 2–4 | Executor separat, recuperare la închidere incompletă, eliminarea bazei temporare | Furnizor lent și oprire Android |
+| 5–7 | Buget audio, temporizare GPS și blocarea CPU numai după trimitere acceptată | Două telefoane și măsurarea autonomiei |
+| 8 | JobScheduler Android și verificare la reluare, același export și interval minim de 24 h | Dosar SAF, baterie scăzută și repornire |
+
 ## După 0.66.166 · restaurare criptată · local
 
 Importul verifică arhiva și cheile pe dispozitivul nou. Profilul anterior se recuperează automat înainte de confirmarea internă. Urmează [testarea pe două telefoane](docs/RESTORE_RECOVERY.md).

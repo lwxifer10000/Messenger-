@@ -1,6 +1,8 @@
 package io.github.nahida4479.ripplo.bridge
 
 import androidx.core.content.edit
+import io.github.nahida4479.ripplo.data.BackupExport
+import io.github.nahida4479.ripplo.data.BackupJobService
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
@@ -177,6 +179,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "devConnect" to ::devConnect,
         "devDisconnect" to ::devDisconnect,
         "checkPermissions" to ::checkPermissions,
+        "inboxReady" to { call ->
+            if (resumingInbox && live === this) inboxReady = true
+            call.resolve()
+        },
         "requestPermissions" to ::requestPermissions,
         "dbPut" to ::dbPut,
         "dbPutMany" to ::dbPutMany,
@@ -228,6 +234,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
+        backupExec.execute { synchronized(backupGate) { BackupJobService.sync(context) } }
         live = this
         Shared.onSessionChanged = { tag ->
             emit("signalSessionChanged", JSONObject().put("tag", tag))
@@ -621,6 +628,9 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         if (action == RelayIdle.SUSPEND) engine.suspendWhenIdle()
         if (action == RelayIdle.GRACE) alertHandler.postDelayed(idleCheck, 60000L)
     }
+
+    @Volatile internal var inboxReady = false
+        private set
 
     internal fun keepsInbox() = ::engine.isInitialized && PersistentInboxPolicy.retain(
         engine.background(), MeshService.active, engine.isRunning(), live === this && drained && sink != null
@@ -1846,6 +1856,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                 val sp = backup().prefs()
                 val old = sp.getString("folder", null)
                 check(sp.edit().clear().commit())
+                BackupJobService.sync(context)
                 releaseFolder(old)
                 null
             }
@@ -1863,15 +1874,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         }
     }
 
-    private fun displayName(doc: Uri): String? {
-        try {
-            context.contentResolver.query(doc, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null).use { c ->
-                if (c != null && c.moveToFirst()) return c.getString(0)
-            }
-        } catch (ignored: RuntimeException) {
-        }
-        return null
-    }
+    private fun exporter() = BackupExport(context, backupProgress = ::backupProgress)
 
     @Suppress("DEPRECATION")
     private fun launch(call: Call, intent: Intent, code: Int) {
@@ -1935,7 +1938,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         backupJob(call) {
             val sp = backup().prefs()
             val old = sp.getString("folder", null)
-            val name = displayName(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
+            val name = exporter().displayName(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
                 ?: tree.lastPathSegment
             try {
                 context.contentResolver.takePersistableUriPermission(
@@ -1947,68 +1950,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             val change = sp.edit().putString("folder", tree.toString()).putString("folderName", name)
             if (old != tree.toString()) change.remove("managedBackup").remove("managedName").remove("lastAt")
             check(change.commit())
+            BackupJobService.sync(context)
             if (old != null && old != tree.toString()) releaseFolder(old)
             JSONObject().put("folder", name)
         }
-    }
-
-    private class Counting(o: OutputStream) : FilterOutputStream(o) {
-        var n = 0L
-
-        override fun write(b: Int) {
-            out.write(b)
-            n++
-        }
-
-        override fun write(b: ByteArray, off: Int, len: Int) {
-            out.write(b, off, len)
-            n += len
-        }
-    }
-
-    private fun writeBackup(raw: OutputStream, call: Call): Long {
-        val s = backup().secrets() ?: throw IllegalStateException("not_enabled")
-        val key = Shared.dbKey(context)
-        val out = Counting(BufferedOutputStream(raw, 65536))
-        val meta = call.getObject("meta", JSONObject()).toString()
-        try {
-            backupProgress("writing")
-            val signal = Shared.signalStore(context)
-            val rows = db()
-            if (Build.VERSION.SDK_INT >= 35) {
-                backup().write(out, meta, key, s, signal, rows)
-            } else {
-                // Older SQLite APIs hold a writer lock. Never keep it through
-                // a slow provider call. Unlink the encrypted spool immediately.
-                val tmp = File.createTempFile("bk-", ".enc", context.cacheDir)
-                try {
-                    FileInputStream(tmp).use { input ->
-                        FileOutputStream(tmp).buffered(65536).use { encrypted ->
-                            check(tmp.delete())
-                            backup().write(encrypted, meta, key, s, signal, rows)
-                        }
-                        out.use { input.copyTo(it, 65536) }
-                    }
-                } finally {
-                    if (tmp.exists()) check(tmp.delete())
-                }
-            }
-            return out.n
-        } catch (e: BackupFormat.BackupException) {
-            if (e.code == BackupFormat.BAD_FILE) throw BackupFormat.BackupException("invalid_source").also { it.initCause(e) }
-            throw e
-        } finally {
-            key.fill(0)
-            s.key.fill(0)
-        }
-    }
-
-    private fun created(name: String, size: Long): JSONObject {
-        val r = JSONObject()
-        r.put("ok", true)
-        r.put("name", name)
-        r.put("size", size)
-        return r
     }
 
     private fun backupCreate(call: Call) {
@@ -2034,83 +1979,9 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             // Resume and folder selection can race. Check inside the same
             // serialized job as the write, after any previous commit.
             if (mode == "auto" && (folder != sp.getString("folder", null) ||
-                    System.currentTimeMillis() - sp.getLong("lastAt", 0L) in 0 until 86400000L)) {
+                    !BackupExport.due(System.currentTimeMillis(), sp.getLong("lastAt", 0L)))) {
                 JSONObject().put("skipped", true)
-            } else writeToFolder(folder, call)
-        }
-    }
-
-    private fun writeToFolder(folder: String, call: Call): JSONObject {
-        val cr = context.contentResolver
-        val tree = Uri.parse(folder)
-        val treeId = DocumentsContract.getTreeDocumentId(tree)
-        val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
-        val sp = backup().prefs()
-        check(sp.getString("folder", null) == folder)
-        // Never delete by display name. Old fixed-name backups, manual exports
-        // and files from another installation are not managed by this rotation.
-        val oldName = sp.getString("managedName", null)
-        val old = sp.getString("managedBackup", null)?.let(Uri::parse)
-        val name = backupName().removeSuffix(".rbk") + "-" + java.util.UUID.randomUUID() + ".rbk"
-        val tmp = DocumentsContract.createDocument(cr, parent, "application/octet-stream", "$name.tmp")
-            ?: error("folder_unavailable")
-        check(tmp != old)
-        val sum = MessageDigest.getInstance("SHA-256")
-        var renamed = false
-        var published: Uri? = null
-        var recorded = false
-        try {
-            val size = cr.openOutputStream(tmp, "wt").use { raw ->
-                writeBackup(java.security.DigestOutputStream(checkNotNull(raw), sum), call)
-            }
-            backupProgress("checking")
-            val done = BackupRotation.publish(old, {
-                val result = try {
-                    DocumentsContract.renameDocument(cr, tmp, name)
-                } catch (_: UnsupportedOperationException) {
-                    null
-                }
-                if (result != null) {
-                    renamed = true
-                    published = result
-                    result
-                } else {
-                    // Android document providers need not implement rename.
-                    // Copy only to a newly created, unique document, then
-                    // verify the final URI under the same rotation policy.
-                    val target = DocumentsContract.createDocument(cr, parent, "application/octet-stream", name)
-                        ?: error("folder_unavailable")
-                    check(target != old && target != tmp)
-                    published = target
-                    checkNotNull(cr.openInputStream(tmp)).use { source ->
-                        checkNotNull(cr.openOutputStream(target, "wt")).use { out ->
-                            check(source.copyTo(out, 65536) == size) { "incomplete_backup" }
-                        }
-                    }
-                    check(DocumentsContract.deleteDocument(cr, tmp))
-                    renamed = true
-                    target
-                }
-            }, { checkNotNull(cr.openInputStream(it)) }, sum.digest(), { uri ->
-                recorded = sp.edit().putString("managedBackup", uri.toString()).putString("managedName", name)
-                    .remove("lastError").putLong("lastAt", System.currentTimeMillis()).commit()
-                recorded
-            }, { previous ->
-                if (oldName != null && previous.authority == tree.authority &&
-                    DocumentsContract.isTreeUri(previous) && DocumentsContract.getTreeDocumentId(previous) == treeId &&
-                    displayName(previous) == oldName) {
-                    check(DocumentsContract.deleteDocument(cr, previous))
-                }
-            })
-            return created(displayName(done) ?: name, size)
-        } catch (failure: Exception) {
-            val unused = setOfNotNull(if (!renamed) tmp else null, if (!recorded) published else null)
-            for (file in unused) if (file != old) try {
-                check(DocumentsContract.deleteDocument(cr, file))
-            } catch (cleanup: Exception) {
-                failure.addSuppressed(cleanup)
-            }
-            throw failure
+            } else exporter().writeToFolder(folder, call.getObject("meta", JSONObject()))
         }
     }
 
@@ -2129,7 +2000,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             // A read/metadata failure after a complete export must never
             // cause us to delete a document we do not manage.
             val size = cr.openOutputStream(uri, "wt").use { raw ->
-                writeBackup(java.security.DigestOutputStream(checkNotNull(raw), digest), call)
+                exporter().writeBackup(java.security.DigestOutputStream(checkNotNull(raw), digest), call.getObject("meta", JSONObject()))
             }
             backupProgress("checking")
             BackupRotation.publish(null, { uri }, { checkNotNull(cr.openInputStream(it)) },
@@ -2141,7 +2012,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                     }
                     change.commit()
                 }, {})
-            created(displayName(uri) ?: backupName(), size)
+            exporter().created(exporter().displayName(uri) ?: backupName(), size)
 
         }
     }
@@ -2167,9 +2038,9 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             call.reject("cancelled", "cancelled")
             return
         }
-        run(signalExec, call) {
+        run(restoreExec, call) {
             val be = backup()
-            check(stagedRestore == null && !Shared.restoring(context))
+            synchronized(backupGate) { check(stagedRestore == null && !Shared.restoring(context)) }
             val st = try {
                 context.contentResolver.openInputStream(uri).use { raw ->
                     if (raw == null) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
@@ -2183,10 +2054,12 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                 val result = JSONObject().put("meta", JSONObject(requireNotNull(st.meta))).put("trial", token)
                 stagedRestore = token to st
                 alertHandler.postDelayed({
-                    signalExec.execute {
-                        if (stagedRestore?.first == token) {
-                            stagedRestore = null
-                            be.discard(st)
+                    restoreExec.execute {
+                        synchronized(backupGate) {
+                            if (stagedRestore?.first == token) {
+                                stagedRestore = null
+                                be.discard(st)
+                            }
                         }
                     }
                 }, 120000L)
@@ -2421,10 +2294,11 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         private val callExec = Executors.newSingleThreadExecutor()
         private val signalExec = Executors.newSingleThreadExecutor()
         private val storeExec = Executors.newSingleThreadExecutor()
-        private val backupGate = Any()
-        // Accessed only from signalExec. A validated archive is not live
+        private val backupGate = BackupExport.gate
+        private val restoreExec = Executors.newSingleThreadExecutor()
+        // A validated archive is not live
         // until Flutter has locked and closed the previous profile.
-        private var stagedRestore: Pair<String, BackupEngine.Staged>? = null
+        @Volatile private var stagedRestore: Pair<String, BackupEngine.Staged>? = null
         private val backupExec = Executors.newSingleThreadExecutor()
         private const val REQ_FOLDER = 7101
         private const val REQ_CREATE = 7102

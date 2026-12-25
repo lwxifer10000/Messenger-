@@ -10,6 +10,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RestorePolicyTest {
+    @Test fun scheduledAndForegroundCopiesShareTheSameDailyWindow() {
+        val last = 1800000000000L
+        assertFalse(BackupExport.due(last, last))
+        assertFalse(BackupExport.due(last + 86399999, last))
+        assertTrue(BackupExport.due(last + 86400000, last))
+        assertTrue(BackupExport.due(last, 0))
+    }
+
     @Test fun importedContactsAndChatsCannotOverrideAnotherRowId() {
         val key = ByteArray(32) { 17 }
         for (store in listOf("contacts", "chats")) {

@@ -173,7 +173,7 @@ class ChatLiveSession extends ChangeNotifier {
       value = await _gps
           .invokeMethod<Object?>('liveFix', {
             'token': _token,
-            if (_slowMs >= 5000) 'fresh': true,
+            if (_slowMs >= 5000 && _failedSends < 2) 'fresh': true,
           })
           .timeout(
             const Duration(seconds: 3),
@@ -299,7 +299,7 @@ class ChatLiveSession extends ChangeNotifier {
         if (point != null) {
           _waitingForRoute = hasRoute?.call() == false;
           _schedule(
-            _slowMs >= 5000 && !_waitingForRoute
+            _slowMs >= 5000 && !_waitingForRoute && _failedSends == 1
                 ? 2
                 : const [5, 5, 10, 20, 30][_failedSends],
           );

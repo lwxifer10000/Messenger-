@@ -1,20 +1,20 @@
-# Messenger 0.66.167
+# Messenger 0.66.168
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.167 · Note și verificări](VERSIUNE-0.66.167.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.168 · Note și verificări](VERSIUNE-0.66.168.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.167 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.167) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.168 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.168) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.167 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.167/Messenger-v0.66.167-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.167.md)
+[APK public 0.66.168 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.168/Messenger-v0.66.168-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.168.md)
 
-## Ce se schimbă în 0.66.167
+## Ce se schimbă în 0.66.168
 
-Restaurarea verifică profilul înainte de activare și poate reveni automat la datele anterioare. Serviciul Android reia mai devreme recepția SimpleX autorizată. [Detalii și limite](VERSIUNE-0.66.167.md)
+Copiile criptate pot rula în fundal. Actualizarea îmbunătățește restaurarea, pornirea recepției, sunetul în grup și ritmul actualizărilor GPS. [Detalii și limite](VERSIUNE-0.66.168.md)
 
 ## Ce se schimbă în 0.66.159
 

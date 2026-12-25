@@ -9,7 +9,16 @@ Future<bool> restoreSession({
   required Future<void> Function() accept,
   required Future<void> Function() rollback,
 }) async {
-  await close();
+  try {
+    await close();
+  } catch (_) {
+    // Drop the staged archive immediately. Never reopen over a half-closed
+    // session. If the second shutdown fails AppLock keeps the screen covered.
+    await rollback();
+    await close();
+    await reopenPrevious();
+    return false;
+  }
   var activated = false;
   try {
     await activate();

@@ -22,6 +22,48 @@ void main() {
     locale.value = 'ro';
   });
 
+  testWidgets(
+    'Slow failed live sends continue on a nominally available route',
+    (tester) async {
+      const channel = MethodChannel('messenger/chat_location');
+      final m = tester.binding.defaultBinaryMessenger;
+      var elapsed = 0, fresh = 0;
+      final sends = <int>[];
+      m.setMockMethodCallHandler(channel, (c) async {
+        if (c.method != 'liveFix') return true;
+        if (c.arguments['fresh'] == true) fresh++;
+        return [45.0, 27, 6, 0];
+      });
+      addTearDown(() => m.setMockMethodCallHandler(channel, null));
+      final session = ChatLiveSession(
+        state: scene('chat-messages').state,
+        peer: kBobId,
+        allowed: () => true,
+        hasRoute: () => true,
+        elapsedMs: () => elapsed,
+        now: () => elapsed,
+        failed: fail,
+        publish: (p, v) async {
+          if (p == null) return true;
+          sends.add(elapsed);
+          await Future<void>.delayed(const Duration(seconds: 5));
+          return false;
+        },
+      );
+      addTearDown(session.dispose);
+      session.start(15);
+      await tester.pump();
+      for (elapsed = 1000; elapsed <= 60000; elapsed += 1000) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      session.stop();
+      await tester.pump(const Duration(seconds: 15));
+      expect(sends, [0, 7000, 22000, 47000]);
+      expect(fresh, 1);
+    },
+  );
+
   for (final mode in ['health', 'offline', 'slow']) {
     testWidgets('live sampling recovers from $mode', (tester) async {
       final messenger = tester.binding.defaultBinaryMessenger;

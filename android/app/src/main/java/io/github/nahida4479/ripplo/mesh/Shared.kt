@@ -27,6 +27,7 @@ internal object Shared {
     private var nativeStoreInstance: NativeStore? = null
     private var cachedKey: ByteArray? = null
     private var restoreChecked = false
+    private var coldStart = true
     private const val NEXT_BACKUP = "restore_backup_wrapped"
     private const val NEXT_KEY = "restore_wrapped"
     private const val NEXT_MARKER = "restore_marker"
@@ -35,6 +36,11 @@ internal object Shared {
     // journal. No plaintext key or contact information is stored here.
     private fun recover(ctx: Context) {
         if (restoreChecked) return
+        // Called under the Shared monitor, before stage() can create a new database.
+        if (coldStart) {
+            ctx.deleteDatabase(BackupEngine.STAGING_DB)
+            coldStart = false
+        }
         val prefs = ctx.getSharedPreferences("ripplo_keys", Context.MODE_PRIVATE)
         val pending = rawDb(ctx).pendingRestore()
         if (pending != null) {

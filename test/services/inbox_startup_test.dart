@@ -14,6 +14,20 @@ class _Interrupted extends FakeMesh {
 }
 
 void main() {
+  testWidgets(
+    'authorization can arrive late but explicit denial ends startup',
+    (tester) async {
+      final bridge = FakeMesh();
+      final pending = authorizeInbox(bridge);
+      await tester.pump();
+      bridge.permissions = {'inboxResume': 'authorized'};
+      await tester.pump(const Duration(seconds: 1));
+      expect(await pending, true);
+      bridge.permissions = {'inboxResume': 'denied'};
+      expect(await authorizeInbox(bridge), false);
+      expect(bridge.calls.length, 3);
+    },
+  );
   test('ordinary permissions alone never authorize service startup', () async {
     final bridge = FakeMesh()
       ..permissions = {
@@ -24,7 +38,7 @@ void main() {
     expect(await authorizeInbox(bridge), isFalse);
     bridge.permissions = {'bluetooth': 'denied', 'inboxResume': 'authorized'};
     expect(await authorizeInbox(bridge), isTrue);
-    expect(bridge.calls, ['check', 'check']);
+    expect(bridge.calls, ['check', 'check', 'check', 'check']);
     expect(await authorizeInbox(FakeMesh(isNative: false)), isFalse);
   });
   testWidgets(
