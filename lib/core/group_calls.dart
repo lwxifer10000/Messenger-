@@ -1006,6 +1006,23 @@ class GroupCalls extends ChangeNotifier {
       if (useLocal && local) {
         if (routes != null && data.first == 0) {
           routes.lastLocalAudio = useNet ? null : (at: ms, packet: packet);
+          // Cover silent media loss before the route timeout. Never open a
+          // connection for a retry or re-encrypt with another sequence.
+          if (!useNet && link != null && link.open) {
+            Timer(const Duration(milliseconds: 70), () {
+              if (!_valid(r) ||
+                  !r.peers.contains(peer) ||
+                  !_adaptive(r, peer) ||
+                  r.links[peer] != link ||
+                  !link.open ||
+                  routes.audioSent.remove(seq) != ms ||
+                  routes.lastAudioAck >= seq ||
+                  r.clock.elapsedMilliseconds - ms > 250) {
+                return;
+              }
+              fire(link.rtc!.send(packet));
+            });
+          }
         }
         writes.add(
           _core.mesh.sendApp(hop.node, packet).catchError((Object error) async {
@@ -1080,7 +1097,7 @@ class GroupCalls extends ChangeNotifier {
         }
         if (kind == 0 &&
             frame.seq > routes.receivedAudio &&
-            at - routes.lastAudioReply >= 500) {
+            at - routes.lastAudioReply >= 35) {
           unpackFrames(Uint8List.sublistView(frame.plain, 17));
           routes.receivedAudio = frame.seq;
           routes.lastAudioReply = at;

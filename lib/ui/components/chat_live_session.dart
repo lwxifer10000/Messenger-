@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../core/app_state.dart';
@@ -39,6 +40,13 @@ class ChatLiveSession extends ChangeNotifier {
   int? get remaining =>
       _end == null ? null : ((_end! - now()) / 1000).ceil().clamp(0, 86400);
   bool get _valid => active && (_end == null || now() < _end!) && allowed();
+
+  static bool _withinNoise(ChatPoint a, ChatPoint b) {
+    final radius = math.min(a.accuracy ?? 4, b.accuracy ?? 4).clamp(4, 15);
+    final dy = (a.lat - b.lat) * 111320;
+    final dx = (a.lon - b.lon) * 111320 * math.cos(a.lat * math.pi / 180);
+    return dx * dx + dy * dy < radius * radius;
+  }
 
   void start(int minutes) {
     if (_started ||
@@ -133,8 +141,7 @@ class ChatLiveSession extends ChangeNotifier {
       if (ready &&
           previous != null &&
           now() - _lastSentAt < 9000 &&
-          (point.lat - previous.lat).abs() < 0.000035 &&
-          (point.lon - previous.lon).abs() < 0.000035 &&
+          _withinNoise(point, previous) &&
           (point.accuracy ?? 0) >= (previous.accuracy ?? 0) - 3) {
         notifyListeners();
         if (active) _schedule(5);

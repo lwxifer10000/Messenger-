@@ -9,6 +9,53 @@ import org.junit.rules.TemporaryFolder
 
 class BackgroundJournalTest {
     @get:Rule val folder = TemporaryFolder()
+    @Test fun fullJournalAllowsOnlyBoundedRawHandoff() {
+        val file = folder.newFile()
+        val q = Inbox(file)
+        repeat(1800) { assertTrue(q.add(frame(1), "peer")) }
+        repeat(200) { assertTrue(q.addOpened(ByteArray(80), null, true)) }
+        assertNull(q.storeLeased(ByteArray(80), handoff = true))
+        val batch = q.drain(retainedOnly = true, acceptData = true)
+        assertEquals(32, batch.size)
+        val length = file.length()
+        assertNull(q.storeLeased(ByteArray(80)))
+        val staged = q.storeLeased(ByteArray(80), handoff = true)!!
+        assertTrue(Inbox(file).drain().any { it.receipt == staged.receipt })
+        batch.forEach { assertTrue(q.confirm(it.receipt!!)) }
+        val next = q.drain(retainedOnly = true, acceptData = true)
+        assertEquals(32, next.size)
+        // No migration rewrite for the second page.
+        assertTrue(file.length() > length)
+    }
+
+    @Test fun missingKeySchedulesAnotherOrderedRead() {
+        val q = Inbox(folder.newFile())
+        assertTrue(q.add(frame(1), "peer"))
+        assertTrue(q.addOpened(ByteArray(80), null, true))
+        repeat(12) {
+            assertTrue(q.drain(retainedOnly = true, waitingForKey = true).isEmpty())
+            assertTrue(q.drainDelay()!! in 1500L..300000L)
+        }
+        assertEquals(300000L, q.drainDelay())
+        val batch = q.drain(retainedOnly = true, acceptData = true)
+        assertEquals(listOf(false, true), batch.map { it.opened() })
+        assertNull(q.drainDelay())
+    }
+
+    @Test fun repeatedRewriteFailuresBackOffUntilStorageReturns() {
+        val file = folder.newFile()
+        val q = Inbox(file)
+        assertTrue(q.add(frame(3), "peer"))
+        val blocks = listOf(".tmp", ".compact").map { java.io.File(file.path + it) }
+        blocks.forEach { assertTrue(it.mkdir()) }
+        for (delay in listOf(1500L, 3000L, 6000L)) {
+            assertTrue(q.drain(retainedOnly = true, acceptData = true).isEmpty())
+            assertEquals(delay, q.drainDelay())
+        }
+        blocks.forEach { assertTrue(it.delete()) }
+        assertEquals("peer", q.drain(retainedOnly = true, acceptData = true).single().from)
+        assertNull(q.drainDelay())
+    }
 
     private fun frame(tag: Int, type: Int = Packet.DATA) =
         Packet.make(type, ByteArray(16), ByteArray(26).apply {

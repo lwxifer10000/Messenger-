@@ -154,6 +154,44 @@ void main() {
       session.dispose();
     });
   }
+  testWidgets('GPS jitter within accuracy retains the stationary heartbeat', (
+    tester,
+  ) async {
+    int sends = 0, reads = 0, events = 0, now = 0;
+    final platform = tester.binding.defaultBinaryMessenger;
+    platform.setMockMethodCallHandler(channel, (c) async {
+      if (c.method == 'liveFix') {
+        reads++;
+        return [44 + (reads % 2) * 0.00005, 26, 15];
+      }
+      return true;
+    });
+    final session = ChatLiveSession(
+      state: scene('chat-messages').state,
+      peer: kBobId,
+      allowed: () => true,
+      now: () => now,
+      failed: fail,
+      publish: (point, valid) async {
+        sends++;
+        return true;
+      },
+    );
+    session.addListener(() => events++);
+    session.start(0);
+    await tester.pump();
+    for (var i = 0; i < 600; i++) {
+      now += 1000;
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(reads, 121);
+    expect(events, 121);
+    expect(sends, 61);
+    session.stop();
+    await tester.pump();
+    session.dispose();
+    platform.setMockMethodCallHandler(channel, null);
+  });
   testWidgets(
     'no GPS fix backs off without waking unlimited session listeners',
     (tester) async {

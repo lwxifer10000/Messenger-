@@ -48,6 +48,7 @@ internal class Inbox(private val file: File) {
     private var compactAfter = 128
     private val byteLimit = Int.MAX_VALUE.toLong() - MAX_ITEM - 65541L
     private val pending = HashMap<String, Long>()
+    private val rawLeases = HashSet<String>()
     private val leased = HashSet<String>()
     private val retried = HashSet<String>()
     private val lateRetries = HashSet<String>()
@@ -182,6 +183,7 @@ internal class Inbox(private val file: File) {
         item.receipt?.let {
             // A bridge detach is not an exhausted storage retry.
             page.remove(it)
+            rawLeases.remove(it)
             return leased.remove(it)
         }
         return append(item.packet, item.from, MAX)
@@ -210,10 +212,13 @@ internal class Inbox(private val file: File) {
     // Append and acquire the delivery lease atomically. No history ACK is
     // possible until the encrypted bytes have reached durable storage.
     @Synchronized
-    fun storeLeased(sealed: ByteArray, alert: Boolean = false): Item? {
+    fun storeLeased(sealed: ByteArray, alert: Boolean = false, handoff: Boolean = false): Item? {
         val token = UUID.randomUUID().toString()
         val item = Item(sealed, (if (alert) ALERT_PENDING else RETAINED) + token)
-        if (!append(sealed, item.from, MAX)) return null
+        // Only the bridge may borrow space while raw originals await history ACK.
+        // Bound overlap to one page, even for an already full legacy file.
+        val extra = if (handoff) minOf(32, rawLeases.size) else 0
+        if (!append(sealed, item.from, MAX + extra)) return null
         leased.add(token)
         return item
     }
@@ -270,6 +275,11 @@ internal class Inbox(private val file: File) {
     }
 
     private var retryRewrite = false
+    private var failures = 0
+    private fun postpone() {
+        failures = minOf(failures + 1, 9)
+        more = true
+    }
     private var more = false
     private val page = HashSet<String>()
     private val deferredUntil = HashMap<String, Long>()
@@ -279,7 +289,7 @@ internal class Inbox(private val file: File) {
     @Synchronized
     fun drainDelay(): Long? = when {
         !needsDrain() -> null
-        retryRewrite -> 1500L
+        failures > 0 -> minOf(300000L, 1500L shl (failures - 1))
         else -> 40L
     }
 
@@ -287,9 +297,10 @@ internal class Inbox(private val file: File) {
     fun needsDrain() = more && page.isEmpty()
 
     @Synchronized
-    fun drain(restart: Boolean = false, retainedOnly: Boolean = false, acceptData: Boolean = false): List<Item> {
+    fun drain(restart: Boolean = false, retainedOnly: Boolean = false, acceptData: Boolean = false, waitingForKey: Boolean = false): List<Item> {
         require(!restart || !retainedOnly)
         if (restart) {
+            rawLeases.clear()
             leased.clear()
             retried.clear()
             lateRetries.clear()
@@ -298,8 +309,12 @@ internal class Inbox(private val file: File) {
         }
         if (page.isNotEmpty()) return emptyList()
         more = false
-        if (count == 0) return emptyList()
-        val rows = readAll(classifyChunks = retainedOnly || acceptData) ?: return emptyList()
+        if (count == 0) { failures = 0; return emptyList() }
+        val rows = readAll(classifyChunks = retainedOnly || acceptData) ?: run {
+            postpone()
+            return emptyList()
+        }
+        var blocked = false
         val selected = ArrayList<Row>()
         var bytes = 0
         val now = System.nanoTime()
@@ -309,12 +324,19 @@ internal class Inbox(private val file: File) {
             // Calls and attachment chunks stay on disk for foreground replay.
             // Sealed messages, transfer controls and unknown records still
             // form ordering barriers, including after process death.
-            if (retainedOnly && raw(row.from) && !acceptData) break
+            if (retainedOnly && raw(row.from) && !acceptData) {
+                blocked = waitingForKey
+                break
+            }
             if (retainedOnly && row.receipt == null) {
                 if (row.tag == 2 || (row.from.startsWith(OPENED) && row.from.length > OPENED.length)) continue
                 // Only an attached background consumer with a usable key
                 // can process sealed DATA and transfer controls in order.
-                if (!acceptData || (row.tag != 1 && row.tag != 3)) break
+                if (row.tag != 1 && row.tag != 3) break
+                if (!acceptData) {
+                    blocked = waitingForKey
+                    break
+                }
             }
             if ((retainedOnly && acceptData && selected.size >= 32) || bytes + row.size > MAX_ITEM) {
                 more = true
@@ -323,10 +345,13 @@ internal class Inbox(private val file: File) {
             selected.add(row)
             bytes += row.size
         }
-        if (selected.isEmpty()) return emptyList()
+        if (selected.isEmpty()) {
+            if (blocked) postpone() else failures = 0
+            return emptyList()
+        }
         // Commit raw leases before sending anything across the Flutter bridge.
         // On restart the same token and peer are recovered from the journal.
-        val promoted = if (acceptData) selected.filter { it.tag == 1 || it.tag == 3 }
+        val promoted = if (acceptData) rows.filter { it.tag == 1 || it.tag == 3 }
             .associateWith { Row(RAW + UUID.randomUUID() + it.from, it.offset, it.size, it.tag) }
             else emptyMap()
         val items = try {
@@ -339,6 +364,7 @@ internal class Inbox(private val file: File) {
                 }
             }
         } catch (_: IOException) {
+            postpone()
             return emptyList()
         }
         val consume = selected.filter { it.receipt == null && it !in promoted }.toHashSet()
@@ -346,20 +372,25 @@ internal class Inbox(private val file: File) {
             val keep = rows.filterNot { it in consume }.map { promoted[it] ?: it }
             // Only try alternate staging after a failed pass. Never consume a
             // legacy record without atomically replacing its journal first.
-            if (replace(keep) || (retryRewrite && selected.first().receipt == null &&
+            if (replace(keep) || (retryRewrite &&
                         replace(keep, alternate = true))) {
                 retryRewrite = false
                 items
             } else {
-                more = !retryRewrite
+                postpone()
                 retryRewrite = true
                 items.take(selected.takeWhile { it.receipt != null }.size)
             }
         } else {
             if (!more && discarded > 0) replace(rows)
+            retryRewrite = false
             items
         }
+        if (!retryRewrite) {
+            if (blocked) postpone() else failures = 0
+        }
         for (item in result) item.receipt?.let {
+            if (!item.opened()) rawLeases.add(it)
             leased.add(it)
             if (more) page.add(it)
         }
@@ -372,6 +403,7 @@ internal class Inbox(private val file: File) {
     @Synchronized
     fun release(receipt: String): Boolean {
         if (!leased.remove(receipt)) return false
+        rawLeases.remove(receipt)
         // Do not immediately refill the next page with the same failed rows.
         // The targeted recovery can still lease them, as can a fresh attach.
         if (page.remove(receipt)) {
@@ -429,6 +461,7 @@ internal class Inbox(private val file: File) {
         } catch (_: IOException) {
             return null // Leave the record for a normal drain.
         }
+        if (!item.opened()) rawLeases.add(receipt)
         leased.add(receipt)
         retried.add(receipt)
         return item
@@ -448,6 +481,7 @@ internal class Inbox(private val file: File) {
             return false
         }
         leased.remove(receipt)
+        rawLeases.remove(receipt)
         page.remove(receipt)
         pending.remove(receipt)
         deferredUntil.remove(receipt)

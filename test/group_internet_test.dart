@@ -499,6 +499,26 @@ void main() {
           // Control packets still pass while large local media batches are lost.
           await pause(4500);
           final mesh = a.mesh as _SelectiveMesh;
+          // Fail during active speech with a fresh local ACK.
+          for (var i = 0; i < 10; i++) {
+            voices[0].say(40 + i);
+            await pause(100);
+          }
+          mesh.impaired = trio[1].mesh.node;
+          final burst = List.generate(30, (i) => 15 + i % 20);
+          for (final sample in burst) {
+            voices[0].say(sample);
+            await pause(100);
+          }
+          await pause(500);
+          for (final voice in voices.skip(1).take(2)) {
+            expect(
+              voice.played.where((v) => v >= 15 && v < 35),
+              orderedEquals(burst),
+            );
+          }
+          mesh.impaired = null;
+          await pause(4500);
           mesh.impaired = trio[1].mesh.node;
           for (var i = 0; i < 20; i++) {
             voices[0].say(15 + i);
@@ -509,7 +529,7 @@ void main() {
           for (var i = 1; i <= 2; i++) {
             expect(
               voices[i].played.where((v) => v >= 15 && v < 35),
-              orderedEquals(List.generate(20, (j) => j + 15)),
+              orderedEquals([...burst, ...List.generate(20, (j) => j + 15)]),
             );
           }
           expect(mesh.dropped, greaterThan(0));
