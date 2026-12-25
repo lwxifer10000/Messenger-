@@ -537,9 +537,30 @@ abstract class _Base {
         contactOf(id)?.request == null;
   }
 
-  void _positionInput(String id, Map body) {
-    if (canSharePosition(id)) {
-      state.livePositions.receive(id, contactOf(id)!.ik!, body, now());
+  Future<int> _liveClockOffset() async {
+    if (!Platform.isAndroid || !mesh.isNative) return 0;
+    try {
+      return await const MethodChannel('messenger/chat_location')
+              .invokeMethod<int>('liveClockOffset')
+              .timeout(const Duration(milliseconds: 500)) ??
+          0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<void> _positionInput(String id, Map body) async {
+    if (!canSharePosition(id)) return;
+    final identity = contactOf(id)!.ik!;
+    final offset = await _liveClockOffset();
+    if (canSharePosition(id) && contactOf(id)?.ik == identity) {
+      state.livePositions.receive(
+        id,
+        identity,
+        body,
+        now(),
+        clockOffset: offset,
+      );
     }
   }
 
@@ -558,9 +579,11 @@ abstract class _Base {
         contactOf(id)?.ik == identity &&
         now() - timestamp < 15000;
     if (!allowed()) return false;
+    final offset = await _liveClockOffset();
+    if (!allowed()) return false;
     final body = <String, Object?>{
       't': 'locationV1',
-      'ts': timestamp,
+      'ts': timestamp + offset,
       if (point == null)
         'stop': true
       else ...{

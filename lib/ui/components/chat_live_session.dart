@@ -30,7 +30,14 @@ class ChatLiveSession extends ChangeNotifier {
   final _token = DateTime.now().microsecondsSinceEpoch.toString();
   ChatPoint? _lastSent;
   int _lastSentAt = 0, _misses = 0;
-  Timer? _deadline, _ticker, _next;
+
+  // The local radar follows the sensor. The outgoing card must only show
+  // a sample accepted by the transport, never an unsent local movement.
+  ChatPoint? get sharedPoint =>
+      active && ready && latest != null && now() - _lastSentAt < 30000
+      ? _lastSent
+      : null;
+  Timer? _deadline, _ticker, _next, _pendingFix;
   int? _end;
   bool active = false, ready = false;
   ChatPoint? latest;
@@ -112,6 +119,7 @@ class ChatLiveSession extends ChangeNotifier {
       stop();
       return;
     }
+    final sampleAt = now();
     final value = await _gps.invokeMethod<Object?>('liveFix', {
       'token': _token,
     });
@@ -151,6 +159,11 @@ class ChatLiveSession extends ChangeNotifier {
       // A transport timeout can leave the packet in flight. Withdraw even
       // if the send has not completed, but never contact a peer for a
       // rejected permission prompt or a session that got no fix.
+      // Do not hold the local map behind a slow network. Coalesce fast
+      // responses into the ordinary completion notification.
+      _pendingFix = Timer(const Duration(milliseconds: 200), () {
+        if (_valid && generation == _generation) notifyListeners();
+      });
       _published = true;
       try {
         final delivered = await publish(
@@ -166,6 +179,7 @@ class ChatLiveSession extends ChangeNotifier {
       } catch (_) {
         ready = false;
       } finally {
+        _pendingFix?.cancel();
         _generation++;
       }
     } else {
@@ -178,23 +192,29 @@ class ChatLiveSession extends ChangeNotifier {
     if (point != null || hadPoint) notifyListeners();
     if (active) {
       if (point == null && _misses < 4) _misses++;
-      _schedule(const [5, 2, 4, 8, 10][_misses]);
+      if (point != null && ready) {
+        // Count transport time toward the interval. Keep one send in flight.
+        final delay = (5000 - (now() - sampleAt)).clamp(250, 5000);
+        _next = Timer(Duration(milliseconds: delay), _readNext);
+      } else {
+        _schedule(const [5, 2, 4, 8, 10][_misses]);
+      }
     }
   }
 
   void _schedule(int seconds) {
-    if (active) {
-      _next = Timer(Duration(seconds: seconds), () {
-        unawaited(
-          _sample().catchError((Object error) {
-            if (active) {
-              stop();
-              failed('gpsUnavailable');
-            }
-          }),
-        );
-      });
-    }
+    if (active) _next = Timer(Duration(seconds: seconds), _readNext);
+  }
+
+  void _readNext() {
+    unawaited(
+      _sample().catchError((Object error) {
+        if (active) {
+          stop();
+          failed('gpsUnavailable');
+        }
+      }),
+    );
   }
 
   Future<void> _withdraw() async {
@@ -216,6 +236,8 @@ class ChatLiveSession extends ChangeNotifier {
     _current = null;
     _events.setMethodCallHandler(null);
     latest = null;
+    _lastSent = null;
+    _pendingFix?.cancel();
     _deadline?.cancel();
     _ticker?.cancel();
     _next?.cancel();

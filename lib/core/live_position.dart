@@ -27,12 +27,22 @@ class LivePositions {
     return p;
   }
 
-  void receive(String id, String identity, Map body, int now) {
-    final ts = body['ts'];
+  void receive(
+    String id,
+    String identity,
+    Map body,
+    int now, {
+    int clockOffset = 0,
+  }) {
+    final wire = body['ts'];
+    if (wire is! int) return;
+    // Keep ordering on the authenticated timeline. Map the sample into
+    // local wall time for UI and TTL without ever resetting its age.
+    final ts = wire - clockOffset;
     if (body['g'] != null ||
-        ts is! int ||
-        ts < (_last[id] ?? 0) ||
-        (ts == _last[id] && (body['stop'] != true || !_pins.containsKey(id))) ||
+        wire < (_last[id] ?? 0) ||
+        (wire == _last[id] &&
+            (body['stop'] != true || !_pins.containsKey(id))) ||
         ts > now + 3000 ||
         now - ts >= ttl) {
       return;
@@ -61,7 +71,7 @@ class LivePositions {
         identity: identity,
       );
     }
-    _last[id] = ts;
+    _last[id] = wire;
     _expiry.remove(id)?.cancel();
     _expiry[id] = Timer(Duration(milliseconds: ttl + ts - now), () {
       _expiry.remove(id);

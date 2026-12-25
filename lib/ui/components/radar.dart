@@ -59,7 +59,12 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
   ChatPoint? origin;
   Timer? _refresh, _expire;
   void _updateOrigin() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (widget.localSession?.active == false && !widget.radio) {
+      _localOptInRequired = true;
+      _heading.stop();
+    }
+    setState(() {});
   }
 
   void _cancelTimers() {
@@ -83,6 +88,8 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
   }
 
   bool waiting = false, _reading = false;
+  bool _localOptInRequired = false;
+  bool _foreground = true;
   String? error;
   String? selected;
   @override
@@ -109,9 +116,16 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
   void didUpdateWidget(ChatRadar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.localSession == widget.localSession) return;
+    if (!widget.radio &&
+        oldWidget.localSession != null &&
+        widget.localSession?.active != true) {
+      _localOptInRequired = true;
+      _heading.stop();
+    }
     oldWidget.localSession?.removeListener(_updateOrigin);
     widget.localSession?.addListener(_updateOrigin);
     if (widget.localSession?.active == true) {
+      _localOptInRequired = false;
       _cancelTimers();
       _gps.cancel();
       waiting = _reading = false;
@@ -125,6 +139,7 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      _foreground = false;
       _cancelTimers();
       _gps.cancel();
       _reading = false;
@@ -133,7 +148,9 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
         waiting = false;
         origin = null;
       });
-    } else if (state == AppLifecycleState.resumed && !_heading.active) {
+    } else if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+      if (_heading.active || _localOptInRequired) return;
       if (widget.radio || widget.localSession?.active == true) {
         _heading.start(widget.localSession?.latest);
       } else {
@@ -153,7 +170,8 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
   }
 
   Future<void> _fix({bool refresh = false}) async {
-    if (_reading || widget.localSession?.active == true) return;
+    if (!_foreground || _reading || widget.localSession?.active == true) return;
+    _localOptInRequired = false;
     _reading = true;
     _refresh?.cancel();
     if (!refresh) {
@@ -177,6 +195,10 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
       _heading.start(origin);
     }
     _follow();
+    final delay = _gps.retryDelay(error);
+    if (!widget.radio && delay != null) {
+      _refresh = Timer(delay, () => _fix());
+    }
   }
 
   @override
@@ -330,8 +352,17 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
           if (waiting)
             RSheetText(t('gpsWaiting'))
           else if (widget.localSession?.active != true &&
-              (widget.radio || error != null))
-            RBtn(text: t(widget.radio ? 'localFix' : 'retry'), onTap: _fix),
+              (widget.radio || error != null || _localOptInRequired))
+            RBtn(
+              text: t(
+                widget.radio
+                    ? 'localFix'
+                    : _localOptInRequired
+                    ? 'mapMe'
+                    : 'retry',
+              ),
+              onTap: _fix,
+            ),
           for (final (i, e) in entries.indexed)
             RListRow(
               onTap: () => setState(() => selected = e.id),

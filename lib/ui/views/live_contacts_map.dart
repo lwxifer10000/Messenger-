@@ -53,7 +53,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
   ChatPoint? own;
   String? gpsError;
   bool locating = false, consent = false, fetching = false, failed = false;
-  String? selected;
+  String? selected, selectedIdentity;
+  bool needsSelection = false;
   late bool focused;
   AtlasCamera? manual, start;
   Offset anchor = Offset.zero;
@@ -67,7 +68,45 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     super.initState();
     selected = widget.initialPeer;
     focused = selected != null;
+    selectedIdentity = _identity(selected);
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  String? _identity(String? id) =>
+      id == null || id == 'me' ? null : widget.state.contact(id)?.ik;
+
+  @override
+  void didUpdateWidget(LiveContactsMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state == widget.state &&
+        oldWidget.initialPeer == widget.initialPeer) {
+      return;
+    }
+    stopGPS();
+    selected = widget.initialPeer;
+    selectedIdentity = _identity(selected);
+    focused = selected != null;
+    needsSelection = false;
+    manual = start = null;
+  }
+
+  // Check again at tap time. An expiry, withdrawal or identity change can
+  // occur after the last build, before the next Flutter frame.
+  SharedPin? _freshTarget(SharedPin target) {
+    if (!mounted ||
+        !foreground ||
+        !widget.visible ||
+        !TickerMode.valuesOf(context).enabled ||
+        selected != target.from ||
+        selectedIdentity == null ||
+        selectedIdentity != _identity(selected)) {
+      return null;
+    }
+    return livePins(
+      widget.state,
+      widget.state.chats,
+      null,
+    ).where((p) => p.from == target.from).firstOrNull;
   }
 
   void clearRoute() {
@@ -81,6 +120,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
 
   void stopGPS() {
     refresh?.cancel();
+    refresh = null;
     expiry?.cancel();
     gps.cancel();
     own = null;
@@ -94,7 +134,10 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     setState(() {
       foreground = state == AppLifecycleState.resumed;
       if (!foreground && state != AppLifecycleState.inactive) stopGPS();
-      if (foreground && own != null && !locating && refresh?.isActive != true) {
+      if (foreground &&
+          (own != null || refresh != null && gpsError != null) &&
+          !locating &&
+          refresh?.isActive != true) {
         refresh = Timer(Duration.zero, locate);
       }
     });
@@ -117,6 +160,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
       return;
     }
     setState(() {
+      refresh?.cancel();
+      refresh = null;
       locating = true;
       gpsError = null;
     });
@@ -131,7 +176,9 @@ class _LiveContactsMapState extends State<LiveContactsMap>
       gpsError = fix.point == null ? fix.error : null;
       own = fix.point;
       expiry?.cancel();
+      final retry = gps.retryDelay(gpsError);
       if (own == null) {
+        if (retry != null) refresh = Timer(retry, locate);
         clearRoute();
         return;
       }
@@ -149,17 +196,34 @@ class _LiveContactsMapState extends State<LiveContactsMap>
 
   void focus(String? id) => setState(() {
     clearRoute();
-    selected = id;
+    // Fit all changes the camera only. Keep the current destination.
+    if (id != null) {
+      selected = id;
+      selectedIdentity = _identity(id);
+      needsSelection = false;
+    }
     focused = id != null;
     manual = start = null;
   });
 
   Future<void> directions(ChatPoint origin, SharedPin target) async {
-    if (!consent ||
+    if (!mounted ||
+        !consent ||
         fetching ||
         widget.state.settings.maximum ||
         !widget.visible ||
         !foreground) {
+      return;
+    }
+    final fresh = _freshTarget(target);
+    final local = widget.local;
+    final current = local?.active == true ? local?.latest : own;
+    if (fresh == null ||
+        fresh.time != target.time ||
+        !identical(current, origin) ||
+        direction(origin, fresh.point).meters <=
+            (origin.accuracy ?? 0) + (fresh.point.accuracy ?? 0)) {
+      setState(clearRoute);
       return;
     }
     final token = ++revision;
@@ -194,34 +258,47 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     final local = widget.local;
     if (!widget.visible ||
         !TickerMode.valuesOf(context).enabled ||
-        (local?.active == true && own != null)) {
+        (local?.active == true &&
+            (own != null || locating || refresh != null))) {
       stopGPS();
     }
     final pins = active
         ? livePins(widget.state, widget.state.chats, null)
         : <SharedPin>[];
     final me = local?.active == true ? local?.latest : own;
-    if (!active ||
-        (selected != null &&
-            selected != 'me' &&
-            !pins.any((p) => p.from == selected))) {
-      clearRoute();
-      selected = null;
-      focused = false;
-      manual = start = null;
-    }
     if (!active) {
+      // Suspend rendering without interpreting a hidden view as a withdrawal.
+      clearRoute();
+      start = null;
       pulse.stop();
       return const SizedBox.shrink();
     }
-    if (selected == 'me' && (me == null || pins.isNotEmpty)) {
-      selected = null;
+    if (selected != null &&
+        selected != 'me' &&
+        (selectedIdentity != _identity(selected) ||
+            !pins.any((p) => p.from == selected))) {
+      // Never silently redirect directions or external actions to another peer.
+      clearRoute();
+      selected = selectedIdentity = null;
+      needsSelection = true;
       focused = false;
+      manual = start = null;
     }
-    selected ??= pins.firstOrNull?.from;
+    if (selected == 'me' && me == null && local?.active != true) {
+      selected = null;
+      needsSelection = true;
+      focused = false;
+      manual = start = null;
+    }
+    if (selected == null && !needsSelection) {
+      selected = pins.firstOrNull?.from;
+      selectedIdentity = _identity(selected);
+    }
     final target = pins.where((p) => p.from == selected).firstOrNull;
     if (me == null ||
         target == null ||
+        direction(me, target.point).meters <=
+            (me.accuracy ?? 0) + (target.point.accuracy ?? 0) ||
         widget.state.settings.maximum ||
         from != null &&
             (peerKey != widget.state.contact(target.from)?.ik ||
@@ -686,7 +763,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
           const SizedBox(height: 10),
           Row(
             children: [
-              if (widget.local?.active != true && (me != null || locating)) ...[
+              if (widget.local?.active != true &&
+                  (me != null || locating || refresh != null)) ...[
                 _MapAction(
                   compact: true,
                   tracking: me != null,
@@ -735,12 +813,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                   icon: LucideIcons.foldedMap,
                   label: t('openMap'),
                   onTap: () {
-                    final fresh = livePins(
-                      widget.state,
-                      widget.state.chats,
-                      null,
-                    ).where((p) => p.from == target.from).firstOrNull;
-                    if (widget.visible && foreground && fresh != null) {
+                    final fresh = _freshTarget(target);
+                    if (fresh != null) {
                       unawaited(fresh.point.open());
                     }
                   },

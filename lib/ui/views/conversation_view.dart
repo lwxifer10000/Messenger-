@@ -3377,8 +3377,8 @@ class ChatViewState extends State<ChatView> {
                 key: ValueKey('live-out-$id'),
                 listenable: session,
                 builder: (context, _) {
-                  final point = session.latest;
-                  if (!session.active || !session.ready || point == null) {
+                  final point = session.sharedPoint;
+                  if (point == null) {
                     return const SizedBox.shrink();
                   }
                   return LiveMapCard(

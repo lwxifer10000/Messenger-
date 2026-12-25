@@ -79,8 +79,21 @@ Future<void> _command(String name, [Map<String, double>? value]) async {
 class GpsRequest {
   static Object? _owner;
   Object? _token;
+  int _failures = 0;
+
+  // A transient failure should not require another tap. Limit automatic
+  // retries and never repeat a permission prompt or a disabled-provider error.
+  Duration? retryDelay(String? error) {
+    if (error != 'gpsUnavailable' && error != 'gpsTimeout') {
+      _failures = 0;
+      return null;
+    }
+    if (_failures >= 3) return null;
+    return Duration(seconds: 5 << _failures++);
+  }
 
   void cancel() {
+    _failures = 0;
     if (_token == null || _owner != _token) return;
     _owner = _token = null;
     unawaited(_command('cancel'));

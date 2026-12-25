@@ -120,7 +120,7 @@ extension _Internet on _Base {
         return;
       }
       if (body['t'] == 'locationV1') {
-        _positionInput(id, body);
+        await _positionInput(id, body);
         accepted = true;
         return;
       }
