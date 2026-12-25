@@ -251,3 +251,13 @@ Validare locală a extensiei BSP pe baza 0.66.114. flutter analyze fără proble
 ### Recepție P2P persistentă
 - Extinderea serviciului Android existent, păstrarea motorului sesiunii deschise și repornirea locală după prima deblocare. Vezi [PERSISTENT_INBOX.md](PERSISTENT_INBOX.md).
 - Rămân probele pe dispozitive și reluarea autonomă a serviciilor prin internet după terminarea completă a procesului. Fără publicare.
+
+## După 0.66.168 · recuperarea mesajelor blocate pe legături locale
+
+La revenirea în aplicație și în ciclul de întreținere existent, Messenger verifică destinatarii locali ai mesajelor text rămase în coadă. După o încercare nereușită urmează pauze de 5, 10, 20 și apoi 30 de minute. O conexiune nouă poate relua imediat livrarea. Verificarea nu introduce un serviciu sau timer nou. Rămâne validarea cu două telefoane și cu ecranul stins.
+
+## După 0.66.168 · recuperare prin internet
+
+La o respingere explicită a trimiterii prin SimpleX, Messenger încearcă mai întâi o altă rută SimpleX disponibilă. Pentru mesajele text individuale eligibile, dacă rezerva Nostr este autorizată, aplicația poate încerca rutele private configurate înainte să repete trimiterea prin aceeași conexiune SimpleX. Starea de respingere se salvează în coada existentă. Un răspuns incert nu activează această prioritate.
+
+Confirmarea de la destinatar rămâne necesară. Deschiderea unei conexiuni native Nostr are o limită de 20 de secunde, iar conexiunile deschise după expirare sunt închise. Rămâne proba cu două dispozitive Android, relee reale și ecranul stins.

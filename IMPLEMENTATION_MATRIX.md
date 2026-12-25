@@ -165,3 +165,10 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 - 02, 34 · SIMULATED. În delivery_recovery_test, 4 serii × 20 de confirmări BLE/L2CAP recuperate cu 80 de transmisii originale și 80 de verificări. În private_routes_test, pentru 100 de contacte fără asociere, 400 de consultări solicitate în 60 de cicluri în loc de 6.000. Fără măsurare fizică a bateriei.
 - flutter analyze fără probleme. 107 teste Flutter în 9 suite și 292 teste Gradle testFullReleaseUnitTest fără eșecuri. Tor public, schimbarea rețelelor pe telefoane, Doze și consumul pe dispozitiv rămân de verificat.
 | 02, 10, 32 | Recepție persistentă cu MeshService, BOOT_COMPLETED și inbox criptat | PARTIAL. InboxTest și PersistentInboxPolicyTest pe JVM, 297 teste Gradle și 83 Flutter. Fără ADB, Doze sau test real după restart. După pornirea la rece, recepția automată acoperă transporturile locale eligibile. |
+
+## După 0.66.168 · local
+
+| Domeniu | Probe | Limite |
+|---|---|---|
+| Mesaje text blocate pe legături locale | offline_queue_test, outbox_regression_test, restore_continuity_test, outbox_view_test și core_msgs_test, 84 de teste trecute | Simulare de legătură revenită fără semnal nou, reîncărcare din stocare, pauză, retrimitere manuală, evitarea duplicatelor și temporizarea reîncercărilor. Testarea pe Android fizic rămâne deschisă. |
+| Recuperare internet pentru mesaje text individuale | 102 teste trecute în reserve_restore, simplex, native_nostr, private_routes, offline_queue și outbox_regression. Analiza Flutter fără probleme. | Transporturi simulate. Verificate respingerea SimpleX, reîncercarea, trecerea la Nostr, salvarea la destinatar, confirmarea și închiderea unei conexiuni întârziate. Rămân probele pe telefoane cu relee reale. |

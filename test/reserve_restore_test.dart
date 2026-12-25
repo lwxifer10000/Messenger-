@@ -27,6 +27,91 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(nodes.clear);
   test(
+    'asynchronous SimpleX rejection uses the authorized Nostr reserve once and waits for proof',
+    () async {
+      const channel = MethodChannel('messenger/nativeRoutes');
+      final binary =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final frames = <Uint8List>[], receipts = <Uint8List>[];
+      binary.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'open':
+            return call.arguments['own'];
+          case 'read':
+            return [
+              ...(call.arguments['handle'] == 'b' * 64 ? receipts : frames),
+            ];
+          case 'consume':
+            (call.arguments['handle'] == 'b' * 64 ? receipts : frames).removeAt(
+              0,
+            );
+            return true;
+          case 'close':
+            return null;
+          case 'send':
+            (call.arguments['handle'] == 'b' * 64 ? frames : receipts).add(
+              call.arguments['frame'] as Uint8List,
+            );
+            return true;
+          default:
+            throw StateError(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(channel, null));
+      final x = Mailbox(), y = Mailbox();
+      x.other = y;
+      y.other = x;
+      final a = await phone('Ana', x, device: _VerifiedMesh());
+      final b = await phone('Dan', y, device: _VerifiedMesh());
+      connect(a.mesh, b.mesh);
+      await a.core.addContactFromLink(b.link);
+      await unlock(a, b);
+      a.mesh.offline = b.mesh.offline = true;
+      a.state.neighbors.clear();
+      x.linked = y.linked = true;
+      await a.core.db.put('kv', 'smpFallback/${a.id}/${b.id}', {'conn': 1});
+      await a.core.mobile.enable(await a.core.mobile.policy());
+      await waitFor(() => a.core.mobile.available(b.id));
+      await a.core.setVerified(b.id, 'manual');
+      await a.core.mobile.connectNostr(
+        b.id,
+        'b' * 64,
+        'wss://relay.invalid',
+        'c' * 64,
+        true,
+        () => true,
+      );
+      x.failUpload = true;
+      final m = await a.core.sendText(b.id, 'mesaj');
+      await waitFor(() => m.privateSubmitted, 4000);
+      await pause(900);
+      expect(frames, hasLength(1));
+      expect(x.submissions, hasLength(1));
+      expect(m.status, isNot('delivered'));
+      expect(await a.core.db.isQueued(m.id), isTrue);
+      await b.core.mobile.enable(await b.core.mobile.policy());
+      await b.core.setVerified(a.id, 'manual');
+      await b.core.mobile.connectNostr(
+        a.id,
+        'c' * 64,
+        'wss://relay.invalid',
+        'b' * 64,
+        true,
+        () => true,
+      );
+      await waitFor(() => receipts.isNotEmpty, 4000);
+      expect(
+        b.state.msgs(a.id)!.where((row) => row.text == m.text),
+        hasLength(1),
+      );
+      expect(await b.core.db.hasMsg('${a.id}.${m.id}'), isTrue);
+      path(a, 'mobile', 2);
+      await waitFor(() => m.status == 'delivered', 4000);
+      expect(await a.core.db.isQueued(m.id), isFalse);
+      expect(m['deliveryRoute'], 'nostr');
+    },
+  );
+  test(
     'Nostr opt-in survives a core restart but disconnect revokes it',
     () async {
       const channel = MethodChannel('messenger/nativeRoutes');

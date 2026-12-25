@@ -10,6 +10,7 @@ import 'core_msgs_test.dart' hide main;
 
 void main() {
   late User a, b;
+  final periodic = <Timer, void Function(Timer)>{};
   final sent = <String>[];
   void nearby(User u, {String medium = 'lan'}) {
     a.state.neighbors.add(
@@ -26,12 +27,17 @@ void main() {
   setUp(() async {
     nodes.clear();
     sent.clear();
-    a = await user('Ana', {
-      ...timing,
-      'tries': 1,
-      'resend': 60,
-      'resendGap': 15,
-    });
+    periodic.clear();
+    a = await runZoned(
+      () => user('Ana', {...timing, 'tries': 1, 'resend': 60, 'resendGap': 15}),
+      zoneSpecification: ZoneSpecification(
+        createPeriodicTimer: (self, parent, zone, delay, callback) {
+          final timer = parent.createPeriodicTimer(zone, delay, callback);
+          if (delay == const Duration(minutes: 1)) periodic[timer] = callback;
+          return timer;
+        },
+      ),
+    );
     b = await user('Dan');
     await a.core.addContactFromLink(b.link);
     await unlock(a, b);
@@ -175,6 +181,71 @@ void main() {
     expect(m.waiting, isTrue);
     expect(await a.core.db.isQueued(m.id), isTrue);
   });
+
+  test(
+    'silent link recovery after timed attempts uses one foreground probe',
+    () async {
+      nearby(b);
+      final m = await queued('stuck');
+      await waitFor(() => sent.length == 4 && m.waiting, 3000);
+      await pause(100);
+      b.mesh.offline = false;
+      for (var i = 0; i < 5; i++) {
+        a.mesh.emit('relayVisibility', {'background': true});
+        a.mesh.emit('relayVisibility', {'background': false});
+      }
+      await waitFor(() => m.status == 'delivered', 2000);
+      expect(sent, hasLength(5));
+      expect(
+        b.state.msgs(a.id)!.where((row) => row.text == 'stuck'),
+        hasLength(1),
+      );
+      expect(await a.core.db.pendingMessages(), isEmpty);
+    },
+  );
+
+  test(
+    'foreground review respects paused and manual-only rows after recovery',
+    () async {
+      final paused = await queued('paused');
+      await a.core.setRetryPaused(paused.id, true);
+      final manual = await queued('manual');
+      final normal = await queued('normal');
+      a.state.messages.clear();
+      await a.core.recoverOutbox();
+      a.state.outbox[manual.id]!['manualRetryOnly'] = true;
+      sent.clear();
+      nearby(b);
+      b.mesh.offline = false;
+      a.mesh.emit('relayVisibility', {'background': false});
+      await waitFor(() => !a.state.outbox.containsKey(normal.id), 2000);
+      expect(sent, ['normal']);
+      expect(a.state.outbox.keys, unorderedEquals([paused.id, manual.id]));
+    },
+  );
+
+  test(
+    'background review limits failed probes but a new route bypasses backoff',
+    () async {
+      final m = await queued('recover');
+      nearby(b);
+      sent.clear();
+      final timer = a.core.logTimer!;
+      final tick = periodic[timer]!;
+      tick(timer);
+      await waitFor(() => sent.isNotEmpty && m.waiting);
+      await pause(120);
+      tick(timer);
+      a.mesh.emit('relayVisibility', {'background': false});
+      await pause(140);
+      expect(sent, ['recover']);
+      b.mesh.offline = false;
+      a.core.resendFor(b.id);
+      await waitFor(() => m.status == 'delivered');
+      expect(sent, ['recover', 'recover']);
+      expect(await a.core.db.pendingMessages(), isEmpty);
+    },
+  );
 
   test('a deleted item and a closed queue cannot wake up later', () async {
     // Hold only the retry timer. Waiting for the queue to settle can take

@@ -1068,6 +1068,27 @@ void main() {
       expect(y.frames, hasLength(1));
     },
   );
+  test('a typed SMP rejection can recover despite failed reconnect', () async {
+    final x = _Unavailable(), y = Mailbox();
+    x.other = y;
+    y.other = x;
+    final (a, b) = await pair(x, y);
+    a.mesh.offline = b.mesh.offline = true;
+    path(b, 'none', 2);
+    await waitFor(() => !y.running);
+    x.failUpload = true;
+    final m = await a.core.sendText(b.id, 'retry');
+    await waitFor(() => m.awaitingRelay);
+    x.submissions[1] = 'sndErrorNetwork';
+    x.fail = true;
+    x.failUpload = false;
+    await waitFor(() => y.frames.isNotEmpty, 2500);
+    expect(y.frames, hasLength(1));
+    expect(m.status, isNot('delivered'));
+    path(b, 'mobile', 3);
+    await waitFor(() => m.status == 'delivered');
+    expect(y.frames, hasLength(1));
+  });
   test('SimpleX can be selected independently of other contacts', () async {
     final x = Mailbox(), y = Mailbox();
     x.other = y;

@@ -323,6 +323,24 @@ void main() {
     });
   });
   tearDown(() => binary.setMockMethodCallHandler(channel, null));
+  testWidgets('a stalled Nostr open releases its late handle', (tester) async {
+    final pending = Completer<String>();
+    binary.setMockMethodCallHandler(channel, (message) async {
+      calls.add(message);
+      if (message.method == 'open') return pending.future;
+      return null;
+    });
+    final expired = expectLater(
+      NativeNostr.open(slot, own, 'wss://relay.invalid', peer, false),
+      throwsA(isA<TimeoutException>()),
+    );
+    await tester.pump(const Duration(seconds: 21));
+    await expired;
+    pending.complete('late');
+    await tester.pump();
+    expect(calls.last.method, 'close');
+    expect(calls.last.arguments['handle'], 'late');
+  });
   test('multiple authorized relays use one native mailbox', () async {
     final route = await NativeNostr.open(
       slot,

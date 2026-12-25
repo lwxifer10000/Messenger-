@@ -101,6 +101,7 @@ extension _PrivateDelivery on MobileFallback {
               Random.secure().nextInt(10000),
           attempts: attempts,
         );
+        message.remove('smpRejected');
         message['privateSubmission'] = PrivateRoute.briar.name;
         return true;
       }
@@ -136,6 +137,7 @@ extension _PrivateDelivery on MobileFallback {
       binding.next.remove(binding.next.keys.first);
     }
     final attempts = min(6, (due?.attempts ?? 0) + 1);
+    message.remove('smpRejected');
     message['privateSubmission'] = route.name;
     binding.next[message.id] = (
       at:

@@ -1902,6 +1902,7 @@ abstract class _Base {
       mesh.on('relayVisibility', (event) {
         mobile._visibility(event);
         if (event['background'] == false) {
+          _reviewLocalOutbox();
           final pending = _pausedInbox.values.toList();
           _pausedInbox.clear();
           for (final resume in pending) {
@@ -1941,6 +1942,7 @@ abstract class _Base {
     fire(flushUnsends());
     logTimer?.cancel();
     logTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      _reviewLocalOutbox();
       _resumeModeration();
       fire(flushPendingLogs());
       fire(_refreshCard());
@@ -3128,6 +3130,7 @@ abstract class _Base {
   });
   Future<void> runAttachment(Msg m, Uint8List bytes, List<String> recips);
   Future<void> retry(String msgId);
+  void _reviewLocalOutbox();
   void resendFor(String id, {bool radio = false});
   void clearTyping(String chatId, String from);
   void onTyping(Contact c, Map<String, Object?> msg);

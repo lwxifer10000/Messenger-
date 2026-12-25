@@ -204,6 +204,17 @@ extension _Handover on _Base {
           }
         }
       }
+      // A fresh SMP item would otherwise mask every asynchronous rejection.
+      final tryReserve =
+          valid() &&
+          !internet.radioOnly &&
+          m.chatId == rid &&
+          m['smpRejected'] == true &&
+          mobile._configuredPrivate(rid) &&
+          mobile._private[rid]!.link.routes.contains(PrivateRoute.nostr);
+      if (tryReserve && await mobile._tryPrivate(rid, m, body, valid)) {
+        return txFail;
+      }
       if (valid() && mobile.available(rid)) {
         try {
           await mobile._post(rid, body, message: m, needed: valid);
@@ -214,7 +225,7 @@ extension _Handover on _Base {
       }
       if (!valid() || internet.radioOnly) return txFail;
       if (state.settings.maximum) {
-        if (!mobile.pending(m, rid)) {
+        if (!tryReserve && !mobile.pending(m, rid)) {
           await mobile._tryPrivate(rid, m, body, valid);
         }
         return txFail;
@@ -241,7 +252,8 @@ extension _Handover on _Base {
         final sent = await transmit(local, tm('localAck'), 'local');
         if (sent.ok) return sent;
       }
-      if (valid() &&
+      if (!tryReserve &&
+          valid() &&
           !mobile.pending(m, rid) &&
           await mobile._tryPrivate(rid, m, body, valid)) {
         return txFail;

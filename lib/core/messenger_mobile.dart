@@ -2764,7 +2764,7 @@ class MobileFallback {
       }
       if (!available(id) ||
           _value(m, 'smpItems', id) != item ||
-          m.unsent ||
+          !_automatic(m) ||
           !(m.undelivered?.contains(id) ?? false)) {
         continue;
       }
@@ -2783,32 +2783,35 @@ class MobileFallback {
         if ((m['smpAt'] as Map).isEmpty) m.remove('smpAt');
         await _core.persistMsg(m);
         retry = true;
-      } else if (stranded != null &&
-          stranded.item == item &&
-          _retryClock.elapsedMilliseconds >= stranded.due &&
-          (status == 'sndNew' || status.startsWith('sndError'))) {
-        // Never treat unknown/query timeout or relay acceptance as failure.
-        // Keep the Messenger ID and the durable pending row across retry.
+      } else if ((stranded != null &&
+              stranded.item == item &&
+              _retryClock.elapsedMilliseconds >= stranded.due &&
+              (status == 'sndNew' || status.startsWith('sndError'))) ||
+          (status.startsWith('sndError') &&
+              sweep &&
+              time - at >= _core.tm('smpReview'))) {
+        // Only a definitive rejection can promote an authorized reserve.
+        // Persist the decision together with the released submission.
+        if (status.startsWith('sndError') &&
+            m.chatId == id &&
+            _core._canRelay(m)) {
+          m['smpRejected'] = true;
+        }
         (m['smpItems'] as Map).remove(id);
         (m['smpAt'] as Map).remove(id);
         if ((m['smpAt'] as Map).isEmpty) m.remove('smpAt');
         await _core.persistMsg(m);
         retry = true;
-      } else if (sweep && time - at >= _core.tm('smpReview')) {
-        if (time - _lastReconnect >= 30000) {
+      } else if (sweep &&
+          time - at >= _core.tm('smpReview') &&
+          time - _lastReconnect >= 30000) {
+        _lastReconnect = time;
+        try {
           await engine.reconnect().timeout(
             Duration(milliseconds: _core.tm('smpSnapshot')),
           );
-          _lastReconnect = time;
-        }
-        if ((status == 'sndError' || status == 'sndErrorAuth') &&
-            _value(m, 'smpItems', id) == item &&
-            available(id)) {
-          (m['smpItems'] as Map).remove(id);
-          (m['smpAt'] as Map).remove(id);
-          if ((m['smpAt'] as Map).isEmpty) m.remove('smpAt');
-          await _core.persistMsg(m);
-          retry = true;
+        } on Exception {
+          // A failed refresh must not abort recovery of the rest of the queue.
         }
       }
     }
@@ -3135,6 +3138,7 @@ class MobileFallback {
       _askedReceipt.remove((id, message.id));
       if (_epoch != sendingEpoch) _trackUpload(id, message, item);
       message.remove('privateSubmission');
+      message.remove('smpRejected');
       final routes = message['smpVia'];
       message['smpVia'] = <String, Object?>{
         if (routes is Map) ...routes.cast<String, Object?>(),

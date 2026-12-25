@@ -64,6 +64,8 @@ class _DeliveryQueue {
   int readRevision = 0;
   final wake = <String>{};
   final timers = <String, Timer>{};
+  final reviewClock = Stopwatch()..start();
+  final reviews = <String, ({int next, int delay})>{};
   Timer? radioGrace;
   final radioAt = <String, int>{};
   final radioAttempts = <String, bool Function()>{};
@@ -106,6 +108,7 @@ class _DeliveryQueue {
       timer.cancel();
     }
     timers.clear();
+    reviews.clear();
   }
 }
 
@@ -826,15 +829,59 @@ mixin _Msgs on _Base {
     _startRetry(id, radio, 0);
   }
 
-  void _startRetry(String id, bool radio, int step) {
+  // A local link can recover silently after the short retry burst. Reuse
+  // the maintenance tick and foreground event, without a new wake timer.
+  bool _reviewable(Msg m, String id) =>
+      m.waiting &&
+      _canRelay(m) &&
+      !m.privateSubmitted &&
+      _eligible(m, id, false) &&
+      !mobile.pending(m, id);
+
+  @override
+  void _reviewLocalOutbox() {
+    final q = _delivery;
+    if (q.closed) return;
+    if (state.outbox.isEmpty) {
+      q.reviews.clear();
+      return;
+    }
+    final peers = <String>{};
+    for (final m in state.outbox.values) {
+      for (final id in (m.undelivered ?? const []).whereType<String>()) {
+        if (_reviewable(m, id)) peers.add(id);
+      }
+    }
+    q.reviews.removeWhere((id, _) => !peers.contains(id));
+    final time = q.reviewClock.elapsedMilliseconds;
+    for (final id in peers) {
+      final last = q.reviews[id];
+      if ((last != null && time < last.next) ||
+          q.active.contains(id) ||
+          q.timers.containsKey(id) ||
+          !_direct(id)) {
+        continue;
+      }
+      final delay = last == null ? 300000 : min(1800000, last.delay * 2);
+      q.reviews[id] = (next: time + delay, delay: delay);
+      // One pass only. A real route event still preempts this backoff.
+      _startRetry(id, false, 0, review: true);
+    }
+  }
+
+  void _startRetry(String id, bool radio, int step, {bool review = false}) {
     final q = _delivery;
     if (!q.active.add(id)) return;
     fire(
-      _drain(q, id, radio).whenComplete(() {
+      _drain(q, id, radio, review).whenComplete(() {
         q.active.remove(id);
         if (q.closed) return;
         if (q.wake.remove(id) && _reachable(id)) {
           resendFor(id);
+        } else if (review) {
+          if (!state.outbox.values.any((m) => _reviewable(m, id))) {
+            q.reviews.remove(id);
+          }
         } else if (!radio) {
           if (_reachable(id)) {
             _retryLater(id, step);
@@ -847,12 +894,18 @@ mixin _Msgs on _Base {
     );
   }
 
-  Future<void> _drain(_DeliveryQueue q, String id, bool radio) async {
+  Future<void> _drain(
+    _DeliveryQueue q,
+    String id,
+    bool radio,
+    bool review,
+  ) async {
     bool reachable() {
       final c = contactOf(id);
       return !q.closed &&
           c != null &&
           !truthy(c.request) &&
+          (!review || _direct(id)) &&
           (radio ? c.cardAck : _reachable(id) || mobile._canUsePrivate(id));
     }
 
@@ -865,12 +918,15 @@ mixin _Msgs on _Base {
       if (!radio && !_direct(id) && !_canRelay(m)) continue;
       if (!radio &&
           !_direct(id) &&
-          !mobile.available(id) &&
+          (!mobile.available(id) ||
+              (m.privateSubmitted && mobile._canUsePrivate(id))) &&
           mobile._privateWaiting(id, m.id)) {
         continue;
       }
+      if (review && !_reviewable(m, id)) continue;
       if (!await db.isQueued(m.id)) continue;
       if (!radio && mobile.pending(m, id)) {
+        if (review) continue;
         if (!_direct(id)) continue;
         mobile._probeLocal(id, m);
         if (!mobile.offline) continue;
@@ -880,6 +936,7 @@ mixin _Msgs on _Base {
       }
       if (!reachable()) return;
       if (!m.waiting || !_eligible(m, id, radio)) continue;
+      if (review && !_reviewable(m, id)) continue;
       try {
         if (!recipientsOf(m.chatId).contains(id)) continue;
         await _retryMessage(m, only: id, radio: radio);

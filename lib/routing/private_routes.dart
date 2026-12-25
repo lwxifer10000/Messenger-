@@ -390,13 +390,29 @@ class NativeNostr extends PrivateRoutes {
         throw const FormatException('address');
       }
     }
-    final handle = await _nostr.invokeMethod<String>('open', {
+    final opening = _nostr.invokeMethod<String>('open', {
       'slot': slot,
       'own': own,
       'relay': addresses.join(';'),
       'peer': peer,
       'auth': authenticate,
     });
+    final handle = await opening.timeout(
+      const Duration(seconds: 20),
+      onTimeout: () {
+        // Android assigns a unique handle per open, even after a retry.
+        unawaited(
+          opening
+              .then<void>((lateHandle) {
+                if (lateHandle != null && lateHandle.isNotEmpty) {
+                  NativeNostr._(lateHandle, peer).close();
+                }
+              })
+              .catchError((Object _) {}),
+        );
+        throw TimeoutException('Nostr open');
+      },
+    );
     if (handle == null || handle.isEmpty) throw StateError('unavailable');
     return NativeNostr._(handle, peer);
   }
