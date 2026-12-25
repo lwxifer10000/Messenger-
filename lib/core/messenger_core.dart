@@ -512,7 +512,9 @@ abstract class _Base {
   final RtcLink Function()? rtcFactory;
   late SimplexCalls rtc;
   late final xftp = XftpTransfers._(this);
-  late InternetRoutes internet;
+  InternetRoutes? _internet;
+  InternetRoutes get internet => _internet!;
+  set internet(InternetRoutes routes) => _internet = routes;
   final Mesh mesh;
   final String dbName;
   final RipploState state;
@@ -593,7 +595,7 @@ abstract class _Base {
   bool _filePeer(String peer) {
     final c = contactOf(peer);
     return !_delivery.closed &&
-        !internet.radioOnly &&
+        _internet?.radioOnly == false &&
         c != null &&
         consented(c) &&
         !c.conflict &&
