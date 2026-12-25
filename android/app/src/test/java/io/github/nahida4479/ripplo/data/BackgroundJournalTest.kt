@@ -130,7 +130,7 @@ class BackgroundJournalTest {
         assertEquals(900, Inbox(file).drain().size)
     }
 
-    @Test fun replayLostAckOnceWithoutConsumerRestart() {
+    @Test fun replayLostAckTwiceWithBoundedBackoff() {
         var clock = 0L
         val q = Inbox(folder.newFile()) { clock }
         assertTrue(q.add(frame(1), "peer"))
@@ -140,6 +140,11 @@ class BackgroundJournalTest {
         clock = 299999000000L
         assertTrue(read().isEmpty())
         clock += 1000000L
+        assertEquals(token, read().single().receipt)
+        assertEquals(900000L, q.recoveryDelay())
+        clock *= 3
+        assertTrue(read().isEmpty())
+        clock = 1200000000000L
         assertEquals(token, read().single().receipt)
         clock *= 3
         assertTrue(read().isEmpty())
@@ -155,10 +160,16 @@ class BackgroundJournalTest {
         repeat(200) { assertTrue(q.addOpened(ByteArray(80), null, true)) }
         val raw = q.drain(retainedOnly = true, acceptData = true)
         val staged = raw.map { q.storeLeased(ByteArray(80), handoff = true)!!.receipt }
-        val recovered = Inbox(file)
+        var clock = 0L
+        val recovered = Inbox(file) { clock }
         val batch = recovered.drain(retainedOnly = true, acceptData = true)
         assertEquals(staged, batch.map { it.receipt })
+        clock = 61000000000L
+        assertTrue(recovered.drain(retainedOnly = true, acceptData = true).isEmpty())
+        assertNull(recovered.drainDelay())
+        assertEquals(239000L, recovered.recoveryDelay())
         batch.forEach { assertTrue(recovered.confirm(it.receipt!!)) }
+        assertEquals(40L, recovered.drainDelay())
         assertEquals(raw.map { it.receipt },
             recovered.drain(retainedOnly = true, acceptData = true).map { it.receipt })
         assertNotNull(recovered.storeLeased(ByteArray(80), handoff = true))

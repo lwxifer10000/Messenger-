@@ -634,7 +634,7 @@ abstract class _Base {
       if (_localLink(id)?.node == nearby.node) {
         _positionAcks[key] = ack;
         try {
-          await mesh
+          final write = mesh
               .sendApp(
                 nearby.node,
                 concat([
@@ -643,6 +643,9 @@ abstract class _Base {
                 ]),
               )
               .timeout(const Duration(seconds: 2));
+          // A verified, peer-bound receipt may arrive while the Android
+          // method channel still awaits completion of the local write.
+          await Future.any<void>([write, ack.future]);
           await ack.future.timeout(const Duration(milliseconds: 900));
           if (!allowed()) return false;
           onConfirmed?.call();

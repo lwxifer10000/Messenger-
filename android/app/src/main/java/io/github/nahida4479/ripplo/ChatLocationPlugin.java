@@ -176,8 +176,20 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
             result.success(clockOffset());
         } else if ("livePermissionPending".equals(call.method)) {
             String token = call.argument("token");
-            result.success(launch != null && pending != null && token != null &&
-                    token.equals(launch.argument("token")) && !authorized());
+            boolean same = launch != null && pending != null && token != null &&
+                    token.equals(launch.argument("token")) && host != null;
+            // A lost activity callback must neither strand the grant nor
+            // bypass Android permissions. Only resume our original request.
+            if (same && host.getActivity().hasWindowFocus()) {
+                if (authorized()) locate();
+                else finish("permission", null);
+            }
+            // locate/finish complete the original Future. Let Dart consume
+            // that result even if the foreground service has not started yet.
+            result.success(same);
+        } else if ("liveHealth".equals(call.method)) {
+            result.success(LiveLocationService.healthy(call.argument("token"))
+                    ? "running" : "stopped");
         } else if ("liveFix".equals(call.method)) {
             result.success(LiveLocationService.sample(call.argument("token")));
         } else if ("liveStop".equals(call.method)) {

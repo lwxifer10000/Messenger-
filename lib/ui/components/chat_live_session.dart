@@ -104,17 +104,26 @@ class ChatLiveSession extends ChangeNotifier {
         'title': t('chatLive'),
         'stop': t('chatLiveStop'),
       });
-      final ok = await start.timeout(
-        const Duration(seconds: 15),
-        onTimeout: () async {
-          // Android may still be showing the permission prompt. Keep the
-          // original operation alive in that case, without launching a second one.
+      // Never create a second grant. Recheck the same Android request if
+      // the permission dialog outlives the original startup deadline.
+      var wait = const Duration(seconds: 15);
+      bool? ok;
+      while (_valid) {
+        try {
+          ok = await start.timeout(wait);
+          break;
+        } on TimeoutException {
+          if (!_valid) return;
           final pending = await _gps
               .invokeMethod<bool>('livePermissionPending', {'token': _token})
               .timeout(const Duration(seconds: 2), onTimeout: () => false);
-          return pending == true ? await start : false;
-        },
-      );
+          if (pending != true) {
+            ok = await _health() == 'running';
+            break;
+          }
+          wait = const Duration(seconds: 5);
+        }
+      }
       if (!active) return;
       if (ok != true) {
         stop();
@@ -133,6 +142,12 @@ class ChatLiveSession extends ChangeNotifier {
     }
   }
 
+  Future<Object?> _health() => _gps
+      .invokeMethod<Object?>('liveHealth', {'token': _token})
+      .timeout(const Duration(seconds: 2));
+
+  int _emptyReads = 0;
+
   Future<void> _sample() async {
     if (!_valid) {
       stop();
@@ -148,8 +163,22 @@ class ChatLiveSession extends ChangeNotifier {
             const Duration(seconds: 3),
             onTimeout: () => throw PlatformException(code: 'timeout'),
           );
-      _readErrors = 0;
+      if (value == null) {
+        // A healthy provider may have no satellite fix. A single empty
+        // reply between channel failures is not proof of recovery.
+        _emptyReads++;
+        if (_valid && (_readErrors > 0 || _misses >= 2)) {
+          final health = await _health();
+          if (health == 'stopped') {
+            throw PlatformException(code: 'stopped');
+          }
+        }
+        if (_emptyReads >= 2) _readErrors = 0;
+      } else {
+        _emptyReads = _readErrors = 0;
+      }
     } on PlatformException catch (error) {
+      _emptyReads = 0;
       if (!const {'temporary', 'timeout', 'unavailable'}.contains(error.code) ||
           ++_readErrors > 4) {
         rethrow;
@@ -238,7 +267,13 @@ class ChatLiveSession extends ChangeNotifier {
         final delay = (5000 - (_ticks - started)).clamp(250, 5000);
         _next = Timer(Duration(milliseconds: delay), _readNext);
       } else {
-        _schedule(const [5, 2, 4, 8, 10][_misses]);
+        // Retry intermittent channel failures within the same bounded
+        // window, without increasing the polling rate in a GPS dead zone.
+        _schedule(
+          _readErrors > 0
+              ? const [5, 2, 4, 5, 5][_misses]
+              : const [5, 2, 4, 8, 10][_misses],
+        );
       }
     }
   }

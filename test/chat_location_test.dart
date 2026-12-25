@@ -119,6 +119,61 @@ void main() {
       session.dispose();
     },
   );
+  for (final mode in ['lostPrompt', 'alternating', 'noSignal', 'stopped']) {
+    testWidgets('live location recovery $mode', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final blocked = Completer<Object?>();
+      final errors = <String>[];
+      var starts = 0, checks = 0, reads = 0, stops = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'liveStart':
+            starts++;
+            if (mode == 'lostPrompt') return blocked.future;
+            return true;
+          case 'livePermissionPending':
+            return ++checks == 1;
+          case 'liveHealth':
+            return mode == 'lostPrompt' || mode == 'stopped'
+                ? 'stopped'
+                : 'running';
+          case 'liveFix':
+            reads++;
+            if (mode == 'alternating' && reads.isOdd) return blocked.future;
+            return null;
+          case 'liveStop':
+            stops++;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final session = ChatLiveSession(
+        state: scene('chat-messages').state,
+        peer: kBobId,
+        allowed: () => true,
+        now: () => 10000000,
+        failed: errors.add,
+        publish: (point, valid) async => fail('No GPS sample'),
+      );
+      session.start(15);
+      await tester.pump();
+      for (var i = 0; i < 75; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(starts, 1);
+      expect(session.active, mode == 'noSignal');
+      expect(stops, mode == 'noSignal' ? 0 : 1);
+      expect(errors.length, stops);
+      if (mode == 'lostPrompt') {
+        expect(checks, 2);
+        expect(reads, 0);
+      }
+      session.stop();
+      blocked.complete(null);
+      await tester.pump();
+      session.dispose();
+    });
+  }
   for (final stall in [true, false]) {
     testWidgets(
       'stationary live updates survive clock rollback, GPS stall=$stall',

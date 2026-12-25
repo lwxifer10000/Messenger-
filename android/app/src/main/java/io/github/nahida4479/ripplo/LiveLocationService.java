@@ -60,6 +60,20 @@ public final class LiveLocationService extends Service implements LocationListen
         }
     }
 
+    static boolean healthy(String token) {
+        LiveLocationService service = instance;
+        if (token == null || !token.equals(owner) || service == null ||
+                !token.equals(service.session) || service.gps == null ||
+                SystemClock.elapsedRealtime() >= service.end) return false;
+        try {
+            return service.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED &&
+                    service.gps.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
     static Object sample(String token) {
         if (token == null || !token.equals(owner)) return false;
         LiveLocationService s = instance;

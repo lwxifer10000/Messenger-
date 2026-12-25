@@ -44,7 +44,7 @@ class _GroupRoutes {
     // Keep the retry just beyond the measured ACK on slow local links.
     // Leave room for the second path before the next batch plays.
     final rtt = ms - at;
-    final target = (rtt + (rtt >= 150 ? 8 : 22)).clamp(35, 210);
+    final target = (rtt + (rtt >= 150 ? 12 : 22)).clamp(35, 255);
     retryMs = target > retryMs ? target : (retryMs * 7 + target) ~/ 8;
     lastAudioAck = seq;
     audioAckAt = at;
@@ -79,6 +79,7 @@ class _GroupRoutes {
     videoSent.clear();
     lastLocalAudio = null;
     audioSent.clear();
+    retryMs = 55;
     audioAckAt = -10000;
     waitingSince = null;
     local.challenge = null;
@@ -974,12 +975,13 @@ class GroupCalls extends ChangeNotifier {
         data = Uint8List.fromList(data);
         // Budget for the second path as well as the local ACK. A small
         // probe may underestimate the transit time of full speech packets.
+        final dual = move.local.fresh(at) && r.links[peer]?.open == true;
         final transit = max(
           move.net.roundTrip ~/ 2,
-          move.retryMs >= 150 ? 150 : 120,
+          move.retryMs >= 150 ? 235 : 210,
         );
-        data[15] = transit.clamp(0, 150);
-        data[16] = move.retryMs;
+        data[15] = dual ? transit.clamp(0, 245) : 0;
+        data[16] = dual ? move.retryMs : 0;
       }
       final bytes = await sealFrame(
         importCallKey(r.sent[peer]!),
@@ -1037,7 +1039,7 @@ class GroupCalls extends ChangeNotifier {
                   r.links[peer] != link ||
                   !link.open ||
                   routes.audioSent[seq] != ms ||
-                  r.clock.elapsedMilliseconds - ms > 250) {
+                  r.clock.elapsedMilliseconds - ms > 300) {
                 return;
               }
               fire(link.rtc!.send(packet));
@@ -1169,6 +1171,7 @@ class GroupCalls extends ChangeNotifier {
       final ms = r.clock.elapsedMilliseconds;
       final stamped = stamp.getUint32(1) == 0x4d534701;
       if (kind >= 4 && (!stamped || frame.plain.length != 33)) return;
+      var transitDelay = 0;
       if (stamped) {
         final sent = stamp.getUint64(5);
         if (sent < 0 || sent > 0xffffffff) return;
@@ -1203,6 +1206,7 @@ class GroupCalls extends ChangeNotifier {
         }
         final baseline = min(offset, r.clockOffsets[peer] ?? offset);
         r.clockOffsets[peer] = baseline;
+        transitDelay = offset - baseline;
         if (kind != 3 && offset - baseline > 2500) {
           final pending = r.challenges[peer];
           if (pending == null || ms - pending.at > 12000) {
@@ -1250,9 +1254,12 @@ class GroupCalls extends ChangeNotifier {
         // Keep the normal delay on fast links, allowing a late repair
         // before the next batch advances the replay watermark.
         final hold = stamped
-            ? (frame.plain[16] + frame.plain[15] + 10).clamp(95, 350)
+            ? (frame.plain[16] + frame.plain[15] + 10).clamp(95, 465)
             : 95;
-        Timer(Duration(milliseconds: hold), () {
+        // The backup already spent part of this budget in transit.
+        // Do not wait a second full window after it arrives.
+        final remaining = max(0, hold - transitDelay);
+        Timer(Duration(milliseconds: remaining), () {
           if (queue.isEmpty) return;
           final first = queue.keys.reduce(min);
           fire(queue.remove(first)!());

@@ -309,9 +309,10 @@ internal class Inbox(private val file: File, private val pageClock: () -> Long =
     private var more = false
     private val page = HashSet<String>()
     // Keep ownership through a grace period for late history commits. Only
-    // re-offer a stalled token once per attachment, with its original UUID.
+    // retry twice per attachment with the original UUID, then wait for reattach.
     private val watch = LinkedHashMap<String, Long>()
     private val replayed = HashSet<String>()
+    private val exhausted = HashSet<String>()
     private var pageStarted = 0L
 
     // A stalled callback must not indefinitely block unrelated rows.
@@ -323,7 +324,7 @@ internal class Inbox(private val file: File, private val pageClock: () -> Long =
     }
     @Synchronized
     fun recoveryDelay(): Long? {
-        val deadline = watch.values.firstOrNull() ?: return null
+        val deadline = watch.values.minOrNull() ?: return null
         val remaining = (deadline - pageClock() + 999999L) / 1000000L
         // An overdue row may be behind a key or foreground barrier.
         return if (remaining <= 0L) 30000L else remaining
@@ -349,6 +350,7 @@ internal class Inbox(private val file: File, private val pageClock: () -> Long =
         if (restart) {
             watch.clear()
             replayed.clear()
+            exhausted.clear()
             rawLeases.clear()
             leased.clear()
             retried.clear()
@@ -379,9 +381,10 @@ internal class Inbox(private val file: File, private val pageClock: () -> Long =
         // Only a handoff may append past MAX. After a crash, commit those
         // already opened copies before trying to stage more raw packets.
         val overflow = if (acceptData && count > MAX) rows.drop(MAX) else emptyList()
-        val recover = overflow.isNotEmpty() && overflow.all { retained(it.from) } &&
-            overflow.any { it.receipt !in leased && it.receipt !in deferredUntil }
-        if (recover) more = true
+        // A page timeout is not a storage reservation. While the handoff
+        // reserve is occupied, never open another raw packet. A late commit
+        // below reschedules the ordered drain, even after the page expires.
+        val recover = overflow.isNotEmpty() && overflow.all { retained(it.from) }
         for (row in if (recover) overflow else rows) {
             val receipt = row.receipt
             if (receipt in deferredUntil || (receipt in leased &&
@@ -410,6 +413,7 @@ internal class Inbox(private val file: File, private val pageClock: () -> Long =
             selected.add(row)
             bytes += row.size
         }
+        if (recover && selected.isNotEmpty()) more = true
         blockedOnKey = blocked
         if (selected.isEmpty()) {
             if (blocked) postpone() else failures = 0
@@ -458,15 +462,20 @@ internal class Inbox(private val file: File, private val pageClock: () -> Long =
         if (more) pageStarted = pageClock()
         for (item in result) item.receipt?.let {
             if (!item.opened()) rawLeases.add(it)
-            if (!leased.add(it)) {
-                watch.remove(it)
-                replayed.add(it)
-            } else if (it !in replayed) {
-                watch[it] = pageClock() + RECOVERY_NS
-            }
+            if (!leased.add(it) && !replayed.add(it)) exhausted.add(it)
+            armRecovery(it)
             if (more) page.add(it)
         }
         return result
+    }
+
+    private fun armRecovery(token: String) {
+        if (token in exhausted) {
+            watch.remove(token)
+        } else {
+            // Five minutes for the first retry, then another fifteen.
+            watch[token] = pageClock() + RECOVERY_NS * (if (token in replayed) 3 else 1)
+        }
     }
 
     // Mark one record in place instead of rewriting the full inbox per message.
@@ -553,7 +562,7 @@ internal class Inbox(private val file: File, private val pageClock: () -> Long =
         }
         if (!item.opened()) rawLeases.add(receipt)
         leased.add(receipt)
-        if (receipt !in replayed) watch[receipt] = pageClock() + RECOVERY_NS
+        armRecovery(receipt)
         retried.add(receipt)
         return item
     }
@@ -575,12 +584,14 @@ internal class Inbox(private val file: File, private val pageClock: () -> Long =
         watch.remove(receipt)
         rawLeases.remove(receipt)
         page.remove(receipt)
+        exhausted.remove(receipt)
         replayed.remove(receipt)
         pending.remove(receipt)
         awaitingKey.remove(receipt)
         deferredUntil.remove(receipt)
         retried.remove(receipt)
         lateRetries.remove(receipt)
+        if (count > MAX) more = true
         count--
         discarded++
         if (count == 0 && file.delete()) {
