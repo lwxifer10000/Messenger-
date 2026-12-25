@@ -392,12 +392,15 @@ void main() {
       peer: kBobId,
       allowed: () => true,
       now: () => now,
+      elapsedMs: () => now,
       failed: fail,
       publish: (point, valid) async {
         sends++;
         return true;
       },
     );
+    addTearDown(() => platform.setMockMethodCallHandler(channel, null));
+    addTearDown(session.dispose);
     session.addListener(() => events++);
     session.start(0);
     await tester.pump();
@@ -410,8 +413,6 @@ void main() {
     expect(sends, 61);
     session.stop();
     await tester.pump();
-    session.dispose();
-    platform.setMockMethodCallHandler(channel, null);
   });
   testWidgets(
     'no GPS fix backs off without waking unlimited session listeners',
@@ -430,9 +431,12 @@ void main() {
         peer: kBobId,
         allowed: () => true,
         now: () => now,
+        elapsedMs: () => now,
         failed: fail,
         publish: (point, valid) async => true,
       );
+      addTearDown(() => platform.setMockMethodCallHandler(channel, null));
+      addTearDown(session.dispose);
       session.addListener(() => events++);
       session.start(0);
       await tester.pump();
@@ -446,8 +450,6 @@ void main() {
       expect(session.ready, isFalse);
       session.stop();
       await tester.pump();
-      session.dispose();
-      platform.setMockMethodCallHandler(channel, null);
     },
   );
   testWidgets(
