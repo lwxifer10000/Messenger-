@@ -24,7 +24,7 @@ void main() {
     expect(alerts, [a.id]);
     await Future<void>.delayed(const Duration(milliseconds: 5050));
     final next = await a.core.sendBuzz(b.id);
-    await waitFor(() => next.status == "delivered");
+    await waitFor(() => next.status == 'delivered');
     expect(alerts, [a.id, a.id]);
   });
   test('stale, silenced and opted out Buzz messages do not vibrate', () async {

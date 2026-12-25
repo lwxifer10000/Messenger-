@@ -122,7 +122,8 @@ class _BuzzButtonState extends State<BuzzButton>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final next =
-        TickerMode.of(context) && !MediaQuery.disableAnimationsOf(context);
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context);
     if (enabled != next) {
       enabled = next;
       sync();
