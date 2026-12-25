@@ -8,6 +8,25 @@ import 'core_msgs_test.dart' hide main;
 
 void main() {
   setUp(nodes.clear);
+  testWidgets('receiver clock changes preserve age and duplicate ACK', (
+    tester,
+  ) async {
+    const epoch = 10000000;
+    const point = {'ts': epoch, 'lat': 45.0, 'lon': 27.0, 'accuracy': 6};
+    for (final jump in [-3600000, 3600000]) {
+      var ticks = 0;
+      final pins = LivePositions(() {}, elapsedMs: () => ticks);
+      expect(pins.receive('a', 'i', point, epoch + 5000), true);
+      ticks = 1000;
+      final local = epoch + jump + 6000;
+      expect(pins.get('a', 'i', local)?.timestamp, local - 6000);
+      expect(pins.receive('a', 'i', point, local, clockOffset: -jump), false);
+      expect(pins.matches('a', 'i', point, local), true);
+      ticks = 25000;
+      expect(pins.matches('a', 'i', point, local), false);
+      pins.clear();
+    }
+  });
   test('wall clock rollback uses elapsed time until Android resyncs', () {
     final clock = LiveClock();
     expect(clock.offset(10000000, null), 0);
@@ -17,13 +36,15 @@ void main() {
   testWidgets('a duplicate cannot renew an expired or withdrawn fix', (
     tester,
   ) async {
-    final pins = LivePositions(() {});
+    int ticks = 0;
+    final pins = LivePositions(() {}, elapsedMs: () => ticks);
     final body = {'ts': 1000, 'lat': 45, 'lon': 27, 'accuracy': 6};
     expect(pins.receive('a', 'i', body, 1000), true);
     expect(pins.receive('a', 'i', body, 2000), false);
     expect(pins.matches('a', 'i', body, 2000), true);
     expect(pins.matches('a', 'i', {...body, 'lon': 28}, 2000), false);
     expect(pins.matches('a', 'other', body, 2000), false);
+    ticks = 30000;
     expect(pins.matches('a', 'i', body, 31000), false);
     pins.receive('a', 'i', {'ts': 2000, 'stop': true}, 2000);
     expect(pins.matches('a', 'i', body, 2001), false);

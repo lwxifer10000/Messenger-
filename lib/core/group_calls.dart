@@ -41,7 +41,10 @@ class _GroupRoutes {
   void acknowledgeAudio(int seq, int ms) {
     final at = audioSent.remove(seq);
     if (at == null || seq <= lastAudioAck || ms - at > 1200) return;
-    final target = (ms - at + 22).clamp(35, 210);
+    // Keep the retry just beyond the measured ACK on slow local links.
+    // Leave room for the second path before the next batch plays.
+    final rtt = ms - at;
+    final target = (rtt + (rtt >= 150 ? 8 : 22)).clamp(35, 210);
     retryMs = target > retryMs ? target : (retryMs * 7 + target) ~/ 8;
     lastAudioAck = seq;
     audioAckAt = at;
@@ -973,7 +976,7 @@ class GroupCalls extends ChangeNotifier {
         // probe may underestimate the transit time of full speech packets.
         final transit = max(
           move.net.roundTrip ~/ 2,
-          move.retryMs >= 150 ? 120 : 0,
+          move.retryMs >= 150 ? 150 : 120,
         );
         data[15] = transit.clamp(0, 150);
         data[16] = move.retryMs;

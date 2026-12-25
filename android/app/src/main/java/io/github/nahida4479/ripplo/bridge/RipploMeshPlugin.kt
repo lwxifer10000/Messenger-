@@ -847,6 +847,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     private fun deliverStored(item: Inbox.Item) {
+        continueDrain()
         if (!item.opened()) {
             postMessage("packet", packetJson(item.packet, item.from).put("rawReceipt", item.receipt), stored = true) {
                 drainExec.execute {
@@ -1506,8 +1507,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                     if (Opener.retainable(JSONObject(String(o.plaintext, Charsets.UTF_8)))) {
                         val data = Shared.seal(Shared.dbKey(context), r.toString().toByteArray(Charsets.UTF_8), "inbox")
                         val token = engine.stageInbox(data)
-                        if (token != null) r.put("inboxReceipt", token)
-                        else Diag.w("local inbox full")
+                        if (token != null) {
+                            r.put("inboxReceipt", token)
+                            continueDrain()
+                        } else Diag.w("local inbox full")
                     }
                 } catch (e: Exception) {
                     // The Signal session has advanced. Still hand off to the live consumer.

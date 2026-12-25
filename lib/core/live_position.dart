@@ -24,7 +24,11 @@ typedef LivePosition = ({
 
 /// Short-lived direct-chat fixes. No persistence in the conversation database.
 class LivePositions {
-  LivePositions(this.changed);
+  LivePositions(this.changed, {this.elapsedMs});
+  final int Function()? elapsedMs;
+  final _elapsed = Stopwatch()..start();
+  int get _ticks => elapsedMs?.call() ?? _elapsed.elapsedMilliseconds;
+  final _sampleTicks = <String, int>{};
   final void Function() changed;
   final _pins = <String, LivePosition>{};
   final _last = <String, int>{};
@@ -32,13 +36,21 @@ class LivePositions {
   static const ttl = 30000;
   LivePosition? get(String id, String? identity, int now) {
     final p = _pins[id];
-    if (p == null ||
-        identity != p.identity ||
-        now - p.timestamp >= ttl ||
-        p.timestamp > now + 3000) {
-      return null;
-    }
-    return p;
+    final sampled = _sampleTicks[id];
+    if (p == null || identity != p.identity || sampled == null) return null;
+    // Keep the original age across clock corrections. Only project back
+    // to wall time for the map and radar. A duplicate cannot move the anchor.
+    final age = _ticks - sampled;
+    if (age >= ttl || age < -3000) return null;
+    final projected = now - age;
+    if ((projected - p.timestamp).abs() <= 1000) return p;
+    return (
+      lat: p.lat,
+      lon: p.lon,
+      accuracy: p.accuracy,
+      timestamp: projected,
+      identity: p.identity,
+    );
   }
 
   // Re-ack only the identical, still-visible sample. Never extend its TTL.
@@ -75,6 +87,7 @@ class LivePositions {
       return false;
     }
     if (body['stop'] == true) {
+      _sampleTicks.remove(id);
       _pins.remove(id);
     } else {
       final x = body['lat'], y = body['lon'], a = body['accuracy'];
@@ -90,6 +103,7 @@ class LivePositions {
           a > 100000) {
         return false;
       }
+      _sampleTicks[id] = _ticks - (now - ts);
       _pins[id] = (
         lat: x.toDouble(),
         lon: y.toDouble(),
@@ -101,6 +115,7 @@ class LivePositions {
     _last[id] = wire;
     _expiry.remove(id)?.cancel();
     _expiry[id] = Timer(Duration(milliseconds: ttl + ts - now), () {
+      _sampleTicks.remove(id);
       _expiry.remove(id);
       _last.remove(id);
       if (_pins.remove(id) != null) changed();
@@ -111,6 +126,7 @@ class LivePositions {
 
   void forget(String id) {
     _expiry.remove(id)?.cancel();
+    _sampleTicks.remove(id);
     _last.remove(id);
     _pins.remove(id);
   }
@@ -119,6 +135,7 @@ class LivePositions {
     for (final timer in _expiry.values) {
       timer.cancel();
     }
+    _sampleTicks.clear();
     _expiry.clear();
     _last.clear();
     _pins.clear();

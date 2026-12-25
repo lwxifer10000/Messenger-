@@ -69,6 +69,16 @@ class BackgroundJournalTest {
         assertEquals(1, Inbox(file).drain().size)
     }
 
+    @Test fun controlsCannotConsumeTheFinalTextSlots() {
+        val q = Inbox(folder.newFile())
+        repeat(1856) { assertTrue(q.add(frame(3), "control")) }
+        assertFalse(q.add(frame(3), "control"))
+        repeat(16) { assertTrue(q.add(frame(1), "peer")) }
+        assertFalse(q.add(frame(1), "peer"))
+        repeat(128) { assertTrue(q.addOpened(ByteArray(80), null, true)) }
+        assertFalse(q.hasRoom())
+    }
+
     @Test fun fragmentsLeaveSpaceForRawMessagesAndControls() {
         val q = Inbox(folder.newFile())
         repeat(1800) { assertTrue(q.add(frame(2), "sender")) }
@@ -91,6 +101,67 @@ class BackgroundJournalTest {
         assertTrue(q.confirm(page.first().receipt!!))
         next.forEach { assertTrue(q.confirm(it.receipt!!)) }
         assertTrue(q.drain().isEmpty())
+    }
+
+    @Test fun directHandoffHasBoundedRecoveryAndLateConfirmation() {
+        var clock = 0L
+        val q = Inbox(folder.newFile()) { clock }
+        val token = q.storeLeased(ByteArray(80))!!.receipt!!
+        assertEquals(300000L, q.recoveryDelay())
+        clock = 299999000000L
+        assertTrue(q.confirm(token))
+        assertNull(q.recoveryDelay())
+        clock *= 2
+        assertTrue(q.drain().isEmpty())
+    }
+
+    @Test fun continuousSmallAppendsDoNotCopyALargeLiveBacklogEvery128Rows() {
+        val file = folder.newFile()
+        val q = Inbox(file)
+        repeat(1024) { assertTrue(q.add(frame(3), "peer")) }
+        val original = file.length()
+        repeat(4) {
+            q.drain(retainedOnly = true, acceptData = true).forEach {
+                assertTrue(q.confirm(it.receipt!!))
+            }
+            assertTrue(q.add(frame(3), "peer"))
+        }
+        assertTrue(file.length() > original)
+        assertEquals(900, Inbox(file).drain().size)
+    }
+
+    @Test fun replayLostAckOnceWithoutConsumerRestart() {
+        var clock = 0L
+        val q = Inbox(folder.newFile()) { clock }
+        assertTrue(q.add(frame(1), "peer"))
+        fun read() = q.drain(retainedOnly = true, acceptData = true)
+        val token = read().single().receipt!!
+        assertEquals(300000L, q.recoveryDelay())
+        clock = 299999000000L
+        assertTrue(read().isEmpty())
+        clock += 1000000L
+        assertEquals(token, read().single().receipt)
+        clock *= 3
+        assertTrue(read().isEmpty())
+        assertNull(q.recoveryDelay())
+        assertTrue(q.confirm(token))
+        assertTrue(q.drain(restart = true).isEmpty())
+    }
+
+    @Test fun fullRestartCommitsHandoffsBeforeMoreRawPackets() {
+        val file = folder.newFile()
+        val q = Inbox(file)
+        repeat(1800) { assertTrue(q.add(frame(1), "peer")) }
+        repeat(200) { assertTrue(q.addOpened(ByteArray(80), null, true)) }
+        val raw = q.drain(retainedOnly = true, acceptData = true)
+        val staged = raw.map { q.storeLeased(ByteArray(80), handoff = true)!!.receipt }
+        val recovered = Inbox(file)
+        val batch = recovered.drain(retainedOnly = true, acceptData = true)
+        assertEquals(staged, batch.map { it.receipt })
+        batch.forEach { assertTrue(recovered.confirm(it.receipt!!)) }
+        assertEquals(raw.map { it.receipt },
+            recovered.drain(retainedOnly = true, acceptData = true).map { it.receipt })
+        assertNotNull(recovered.storeLeased(ByteArray(80), handoff = true))
     }
 
     @Test fun missingKeySchedulesAnotherOrderedRead() {

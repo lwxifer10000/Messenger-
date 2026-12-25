@@ -807,7 +807,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
     fun drainInbox(restart: Boolean = false, retainedOnly: Boolean = false, acceptData: Boolean = false): List<Inbox.Item> =
         inbox.drain(restart, retainedOnly, acceptData || !retainedOnly, waitingForKey = retainedOnly && !acceptData)
 
-    fun inboxDrainDelay() = inbox.drainDelay() ?: inbox.pageDelay()
+    fun inboxDrainDelay() = inbox.drainDelay() ?: inbox.pageDelay() ?: inbox.recoveryDelay()
     fun stageInbox(sealed: ByteArray): String? = inbox.storeLeased(sealed, handoff = true)?.receipt
     fun deferInboxOpen(receipt: String, missingKey: Boolean) = inbox.deferOpen(receipt, missingKey)
     fun keyAvailable() = inbox.keyAvailable()

@@ -144,7 +144,10 @@ class ChatLiveSession extends ChangeNotifier {
     try {
       value = await _gps
           .invokeMethod<Object?>('liveFix', {'token': _token})
-          .timeout(const Duration(seconds: 3), onTimeout: () => null);
+          .timeout(
+            const Duration(seconds: 3),
+            onTimeout: () => throw PlatformException(code: 'timeout'),
+          );
       _readErrors = 0;
     } on PlatformException catch (error) {
       if (!const {'temporary', 'timeout', 'unavailable'}.contains(error.code) ||
@@ -249,7 +252,11 @@ class ChatLiveSession extends ChangeNotifier {
       _sample().catchError((Object error) {
         if (active) {
           stop();
-          failed('gpsUnavailable');
+          failed(
+            error is PlatformException && error.code == 'timeout'
+                ? 'gpsTimeout'
+                : 'gpsUnavailable',
+          );
         }
       }),
     );

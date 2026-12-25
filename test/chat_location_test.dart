@@ -81,6 +81,44 @@ void main() {
       await tester.pump();
     },
   );
+  testWidgets(
+    'repeated channel timeouts withdraw once without restarting GPS',
+    (tester) async {
+      final platform = tester.binding.defaultBinaryMessenger;
+      var reads = 0, stops = 0, withdrawals = 0;
+      final errors = <String>[];
+      final blocked = Completer<Object?>();
+      platform.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'liveStop') stops++;
+        if (call.method != 'liveFix') return true;
+        if (++reads == 1) return [45.0, 27, 6, 0];
+        return blocked.future;
+      });
+      addTearDown(() => platform.setMockMethodCallHandler(channel, null));
+      final session = ChatLiveSession(
+        state: scene('chat-messages').state,
+        peer: kBobId,
+        allowed: () => true,
+        now: () => 10000000,
+        failed: errors.add,
+        publish: (point, valid) async {
+          if (point == null) withdrawals++;
+          return true;
+        },
+      );
+      session.start(0);
+      await tester.pump();
+      for (var i = 0; i < 61; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(session.active, false);
+      expect(errors, ['gpsTimeout']);
+      expect([reads, stops, withdrawals], [6, 1, 1]);
+      blocked.complete(null);
+      await tester.pump();
+      session.dispose();
+    },
+  );
   for (final stall in [true, false]) {
     testWidgets(
       'stationary live updates survive clock rollback, GPS stall=$stall',

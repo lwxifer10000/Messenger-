@@ -176,7 +176,8 @@ void main() {
   testWidgets('Android clock offset preserves sample age and ordering', (
     tester,
   ) async {
-    final pins = LivePositions(() {});
+    var ticks = 0;
+    final pins = LivePositions(() {}, elapsedMs: () => ticks);
     const now = 100000;
     for (final offset in [0, 3000, 3001, 5000, -25000]) {
       void sample(int age) => pins.receive(
@@ -186,12 +187,15 @@ void main() {
         now,
         clockOffset: offset,
       );
+      ticks = 0;
       sample(30000);
       expect(pins.get('a', 'i', now), isNull);
       sample(1500);
       sample(2000);
       expect(pins.get('a', 'i', now)?.timestamp, now - 1500);
+      ticks = 28499;
       expect(pins.get('a', 'i', now + 28499), isNotNull);
+      ticks = 28500;
       expect(pins.get('a', 'i', now + 28500), isNull);
       pins.clear();
     }
