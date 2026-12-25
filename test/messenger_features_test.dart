@@ -423,45 +423,46 @@ void main() {
   test('AMOLED background', () {
     expect(ThemeController(mode: 'amoled').colors.bg, const Color(0xff000000));
   });
-  testWidgets('radar only requests location on tap and stops sensor on close', (
-    tester,
-  ) async {
-    locale.value = 'ro';
-    final sc = scene('chat-messages');
-    final msg = sc.state.msgs(sc.id!)!.first;
-    msg.text = 'geo:44,26';
-    msg['ts'] = DateTime(2026, 1, 14, 15, 20).millisecondsSinceEpoch;
-    msg.remove('att');
-    const channel = MethodChannel('messenger/chat_location');
-    final calls = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
-      calls.add(call.method);
-      if (call.method == 'current') return [44.001, 26, 8];
-      if (call.method == 'startCompass') return true;
-      return null;
-    });
-    await pumpScreen(
-      tester,
-      ChatRadar([msg], sc.state, msg.id, () {}),
-      theme: Brightness.dark,
-      scene: sc,
-    );
-    expect(calls, isEmpty);
-    await tester.tap(find.text(t('localFix')));
-    await tester.pumpAndSettle();
-    expect(find.text('111 m'), findsOneWidget);
-    expect(find.text(t('northFixed')), findsOneWidget);
-    await expectGolden(tester, 'messenger', 'compass', Brightness.dark);
-    await tester.tap(find.text('Radar'));
-    await tester.pumpAndSettle();
-    expect(find.byType(Avatar), findsNWidgets(2));
-    await expectGolden(tester, 'messenger', 'radar', Brightness.dark);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump();
-    expect(calls, ['current', 'startCompass', 'stopCompass']);
-  });
+  testWidgets(
+    'opening chat radar starts local positioning and closing stops sensors',
+    (tester) async {
+      locale.value = 'ro';
+      final sc = scene('chat-messages');
+      final msg = sc.state.msgs(sc.id!)!.first;
+      msg.text = 'geo:44,26';
+      msg['ts'] = DateTime(2026, 1, 14, 15, 20).millisecondsSinceEpoch;
+      msg.remove('att');
+      const channel = MethodChannel('messenger/chat_location');
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add(call.method);
+        if (call.method == 'current') return [44.001, 26, 8];
+        if (call.method == 'startCompass') return true;
+        return null;
+      });
+      await pumpScreen(
+        tester,
+        ChatRadar([msg], sc.state, msg.id, () {}),
+        theme: Brightness.dark,
+        scene: sc,
+      );
+      await tester.pump();
+      expect(calls, ['current', 'startCompass']);
+      expect(find.text(t('localFix')), findsNothing);
+      expect(find.text(t('compass')), findsNothing);
+      expect(find.text('111 m'), findsOneWidget);
+      expect(find.textContaining('111 m · 180°'), findsOneWidget);
+      expect(find.text(t('northFixed')), findsOneWidget);
+      expect(find.byType(Avatar), findsNWidgets(2));
+      await expectGolden(tester, 'messenger', 'radar', Brightness.dark);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      expect(calls, ['current', 'startCompass', 'stopCompass']);
+    },
+  );
   testWidgets('48 legacy JPEGs remain compatible outside the picker', (
     tester,
   ) async {
