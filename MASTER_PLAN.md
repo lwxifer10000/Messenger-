@@ -1,5 +1,9 @@
 # Messenger Ultra — registru de lucru
 
+## După 0.66.166 · recepție după repornire · local
+
+Pornirea serviciului Android verifică identitatea și poate inițializa abonamentele SimpleX fără fereastră. Configurarea și restricțiile profilului rămân active. [Scenarii de validare](PERSISTENT_INBOX.md). Rămân de verificat pe dispozitive pornirea la rece, deblocarea, Doze, reconectarea la relee reale și consumul bateriei.
+
 ## 0.66.156 · Test
 
 Recepția în fundal, recuperarea media, migrarea apelurilor de grup și locația live sunt integrate. Rămân de verificat pe dispozitive fizice pauzele la schimbarea rețelelor, consumul în Doze și comportamentul GPS cu ecranul stins. Vezi [notele versiunii](VERSIUNE-0.66.156.md).

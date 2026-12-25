@@ -39,6 +39,13 @@ internal object PersistentInboxPolicy {
     fun resume(enabled: Boolean, sealedTag: String?) =
         enabled && !sealedTag.isNullOrBlank()
 
+    // This authorizes startup of the existing inbox only. Android permissions
+    // and the application's screen lock are evaluated independently.
+    fun canBootstrap(serviceEngine: Boolean, attached: Boolean, active: Boolean,
+                     running: Boolean, enabled: Boolean, authenticated: ByteArray?, current: ByteArray?) =
+        serviceEngine && !attached && active && running && enabled &&
+            current?.size == 16 && current.contentEquals(authenticated)
+
     fun retain(enabled: Boolean, serviceActive: Boolean, running: Boolean, initialized: Boolean) =
         enabled && serviceActive && running && initialized
 }

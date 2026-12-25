@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PersistentInboxPolicyTest {
+    @Test fun onlyDetachedAuthenticatedServiceCanBootstrap() {
+        val identity = ByteArray(16) { 5 }
+        for (flags in 0 until 32) {
+            assertEquals(flags == 29, PersistentInboxPolicy.canBootstrap(
+                flags and 1 != 0, flags and 2 != 0, flags and 4 != 0,
+                flags and 8 != 0, flags and 16 != 0, identity, identity.copyOf()))
+        }
+        for (invalid in listOf(null, ByteArray(0), ByteArray(16))) {
+            assertFalse(PersistentInboxPolicy.canBootstrap(true, false, true, true, true, invalid, identity))
+            assertFalse(PersistentInboxPolicy.canBootstrap(true, false, true, true, true, identity, invalid))
+        }
+    }
+
     @Test fun liveMeshRetriesFailedInboxAfterFastBudget() {
         assertEquals(300000L, PersistentInboxPolicy.inboxRetry(4, true, true, true))
         assertEquals(128000L, PersistentInboxPolicy.inboxRetry(3, true, true, true))

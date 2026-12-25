@@ -145,6 +145,11 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
 
     fun isRunning(): Boolean = running
 
+    @Synchronized
+    fun canBootstrapInbox(serviceEngine: Boolean, attached: Boolean) =
+        PersistentInboxPolicy.canBootstrap(serviceEngine, attached, MeshService.active,
+            running, background(), authenticatedTag, selfTag)
+
     fun background(): Boolean = prefs.getBoolean("background", true)
 
     fun setListener(l: Listener?) {

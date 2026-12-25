@@ -6,8 +6,10 @@ Pe telefonul destinatar se configurează profilul, contactul și permisiunile in
 
 - MeshService folosește un singur motor local și politica START_STICKY. La închiderea ferestrei, o sesiune deja inițializată poate continua prin același motor Flutter cât timp serviciul este activ și procesul există. Deschiderea ferestrei recuperează motorul. Nu se deschide o a doua bază de date.
 - Când ecranul e blocat, Opener procesează pachetele locale. Textele și descriptorii eligibili sunt scriși criptat în inbox și sincronizați pe disc înainte de a fi predați către Flutter. O identificare locală unică păstrează înregistrarea până la confirmarea din istoricul Messenger. Dacă motorul lipsește, mesajele locale rămân pentru import la deschidere. Primirea nu marchează mesajul citit.
-- După repornire și prima deblocare, receptorul Android poate porni numai componentele locale dacă retransmiterea este activă, descoperirea locală nu este oprită și există o identitate locală protejată. La prima instalare nu există o identitate de reluat. Fără un proces Flutter activ, serviciul nu reinițializează SimpleX, Tor sau Briar. Pentru acestea poate fi necesară redeschiderea Messenger.
-- Force stop, economisirea agresivă, restricțiile OEM, permisiunile revocate, lipsa unui traseu, un inbox plin și lipsa spațiului pot întârzia sau împiedica livrarea. Nu sunt solicitate permisiuni noi, excepții automate de baterie sau treziri periodice suplimentare.
+- După repornire și prima deblocare sau la recrearea serviciului de către Android, MeshService poate relua motorul Flutter prin inboxMain. Sunt necesare retransmiterea activă, serviciul în prim-plan, identitatea autentificată din Keystore și corespondența cu identitatea motorului local. Pornirea nu activează descoperirea dispozitivelor apropiate și nu acordă permisiuni Android.
+- Motorul reîncarcă profilul și abonamentele SimpleX deja configurate, cu politicile de transport existente. Confirmarea de pornire nu atestă conectarea la releu. La erori de comunicare cu Android, se încearcă de cel mult trei ori verificarea. Dacă lipsește autorizarea, inițializarea normală așteaptă deschiderea aplicației.
+- Activitatea Android preia același motor. Autentificarea pentru ecranul blocat și funcțiile care depind de fereastră așteaptă revenirea în prim-plan. Oprirea forțată din setările Android poate împiedica reluarea până la deschiderea manuală.
+- Economisirea agresivă, restricțiile OEM, permisiunile revocate, lipsa unui traseu, un inbox plin și lipsa spațiului pot întârzia sau împiedica livrarea. Nu sunt solicitate permisiuni noi, excepții automate de baterie sau treziri periodice suplimentare.
 
 ## Validare pe dispozitive, încă necesară
 
@@ -15,7 +17,11 @@ Pe două telefoane de test A și B, înregistrați separat ora trimiterii, a not
 
 Repetați după pierderea rețelei, Doze, închiderea procesului, repornire urmată de prima deblocare, dezactivarea retransmiterii și pauza dispozitivelor apropiate. În cazul recepției locale după repornire, testați importul ulterior inclusiv după încă o oprire a procesului. Verificați lipsa pornirii automate după force stop. Măsurați consumul pe Android standard și GrapheneOS.
 
-## Verificări locale
+## Probe de acceptare pentru reluarea internetului
+
+Folosiți un contact deja asociat și retrageți accesul la rutele locale. Cu retransmiterea activată, reporniți B, deblocați o dată și nu lansați Messenger. Trimiteți de pe A înainte și după revenirea conexiunii la internet. Verificați o singură notificare, păstrarea mesajului, confirmarea și absența marcării automate ca citit. Repetați cu blocarea aplicației, retransmiterea oprită și profilul Maximum Privacy fără Tor disponibil. Testați separat recrearea normală a serviciului și oprirea forțată. Oprirea forțată nu trebuie ocolită.
+
+## Verificări istorice 0.66.114
 
 - flutter analyze fără probleme. 83 de teste Flutter trecute în rularea secvențială pentru inbox_recovery, delivery_recovery, reading_size, privacy_settings, i18n și simplex. Prima rulare paralelă s-a blocat și a fost întreruptă.
 - Gradle testFullReleaseUnitTest a trecut cu 297 de teste JVM, inclusiv 11 pentru Inbox și 2 pentru politica de reluare. Nu s-au rulat teste pe dispozitive Android.

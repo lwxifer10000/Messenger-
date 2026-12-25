@@ -174,7 +174,10 @@ class MainActivity : FlutterFragmentActivity() {
                 retained = host
                 releaseWithService(host)
                 engine.dartExecutor.executeDartEntrypoint(
-                    io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint.createDefault()
+                    io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint(
+                        io.flutter.FlutterInjector.instance().flutterLoader().findAppBundlePath(),
+                        "inboxMain"
+                    )
                 )
                 return true
             } catch (e: RuntimeException) {

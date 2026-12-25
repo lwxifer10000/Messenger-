@@ -1909,12 +1909,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         if (requestCode != REQ_PERMS) return false
         if (::engine.isInitialized) engine.retryUnavailable()
         val call = pending.remove(REQ_PERMS) ?: return false
-        val result = states()
-        // Only the service-created engine, after opt-in and Keystore recovery.
-        if (resumingInbox && activity == null && engine.background() && engine.isRunning() && MeshService.active) {
-            result.put("inboxResume", "authorized")
-        }
-        call.resolve(result)
+        call.resolve(states())
         return true
     }
 
@@ -2249,7 +2244,12 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     }
 
     private fun checkPermissions(call: Call) {
-        call.resolve(states())
+        val result = states()
+        // A service has no Activity and can never receive a permission-dialog result.
+        if (resumingInbox && live === this && engine.canBootstrapInbox(resumingInbox, activity != null)) {
+            result.put("inboxResume", "authorized")
+        }
+        call.resolve(result)
     }
 
     private fun permissionStrings(alias: String): Array<String> = when (alias) {

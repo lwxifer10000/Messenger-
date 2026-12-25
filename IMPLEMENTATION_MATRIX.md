@@ -1,5 +1,11 @@
 # Messenger Ultra — matrice de implementare
 
+## După 0.66.166 · local
+
+| Domeniu | Probe | Limite |
+|---|---|---|
+| Recepție la rece | PersistentInboxPolicyTest, inbox_startup_test, lock_test, delivery_recovery_test | Motor nou cu stocare reutilizată și releu simulat. Repornirea Android și conexiunea la releul public necesită verificare pe telefoane. |
+
 ## Verificări 0.66.156
 
 | Domeniu | Probe | Limite |

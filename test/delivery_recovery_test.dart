@@ -278,6 +278,32 @@ void main() {
       expect(peer.conflict, true);
     },
   );
+  test('cold inbox restores SMP without opening a conversation', () async {
+    await setup();
+    await b.core.close();
+    final pending = await a.core.sendText(b.id, 'cold delivery');
+    await waitFor(() => _wireCopies(y.frames, pending.id) == 1);
+    await a.core.mobile.disable();
+    expect(alerts, isEmpty);
+    final receiver = Core(
+      mesh: b.mesh,
+      raw: disk,
+      timing: {...timing, 'smpPoll': 70},
+      mobileFactory: () async => y,
+      notifier: alerts.add,
+    );
+    addTearDown(receiver.close);
+    await receiver.init();
+    b.mesh.emit('relayVisibility', {'background': true});
+    path(b, 'mobile', 3);
+    await waitFor(() => alerts.isNotEmpty, 8000);
+    expect(await receiver.db.hasMsg('${a.id}.${pending.id}'), isTrue);
+    expect(alerts.single.body, pending.text);
+    await receiver.mobile.sync();
+    await pause(300);
+    expect(alerts, hasLength(1));
+  });
+
   test(
     'receiver recovers a failed journal after restart with sender offline',
     () async {

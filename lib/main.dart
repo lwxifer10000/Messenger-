@@ -11,6 +11,7 @@ import 'navigation_stack.dart';
 import 'data/backup_metadata.dart';
 import 'services/deep_link_handler.dart';
 import 'services/app_lock.dart';
+import 'services/inbox_startup.dart';
 import 'data/attachment_file_cache.dart';
 import 'services/local_notifications.dart';
 import 'services/notification_open_intent.dart';
@@ -23,7 +24,14 @@ import 'ui/ui_request_state.dart';
 import 'data/github_api_cache.dart';
 import 'util/js_compat.dart' as js;
 
-Future<void> main() async {
+Future<void> main() => _launch(service: false);
+
+// Called only by the authenticated Android inbox service. No Flutter view
+// or first frame is required for restoring the existing relay subscriptions.
+@pragma('vm:entry-point')
+Future<void> inboxMain() => _launch(service: true);
+
+Future<void> _launch({required bool service}) async {
   WidgetsFlutterBinding.ensureInitialized();
   // Render the permission gate without serializing disk cleanup and the
   // audio library load. Wait for both before allowing any new media writes.
@@ -97,15 +105,21 @@ Future<void> main() async {
     openContact: router.contact,
   );
 
+  final inbox = service && await authorizeInbox(mesh);
+  if (service && !inbox) await waitForInboxWindow();
+
   Future<void> start() async {
     await warmup;
     await api.init();
+    lock.start(
+      background: inbox
+          ? WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed
+          : WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.detached,
+    );
+    if (inbox) await waitForInboxWindow();
     js.fire(updater.start());
     scheduler.start();
-    lock.start(
-      background:
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.detached,
-    );
     startBackup(mesh, state, await updater.version());
     startShare(mesh, ui);
     openIntent.start();
@@ -135,8 +149,10 @@ Future<void> main() async {
       lock: lock,
       router: router,
       updater: updater,
+      granted: inbox,
       onGranted: start,
       onRestored: () => js.fire(restart()),
     ),
   );
+  if (inbox) await start();
 }
