@@ -406,12 +406,14 @@ void main() {
         peer: kBobId,
         allowed: () => true,
         now: () => now,
+        elapsedMs: () => now,
         failed: fail,
         publish: (point, valid) async {
           samples.add(point?.lat);
           return true;
         },
       );
+      addTearDown(session.dispose);
       session.start(15);
       await tester.pump();
       for (final second in [5, 10, 15]) {
@@ -423,7 +425,6 @@ void main() {
       session.stop();
       await tester.pump();
       expect(samples.last, isNull);
-      session.dispose();
     },
   );
   testWidgets(
