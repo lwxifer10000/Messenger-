@@ -1,5 +1,13 @@
 package io.github.nahida4479.ripplo.mesh
 
+// Group frames have their own bounded Bluetooth picture profile. Individual
+// video (tag 4) still needs Wi-Fi. Radio must never receive either stream.
+internal fun allowsCallFrame(medium: String, tag: Int, size: Int): Boolean = when (medium) {
+    "lan", "wifi-direct", "wifi-aware" -> tag == 4 || tag == 7
+    "ble", "l2cap" -> tag == 7 && size in 1..8192
+    else -> false
+}
+
 /** All paths in one selection lead to the same neighbor. Radio has its own node. */
 internal interface LocalPath {
     val medium: String

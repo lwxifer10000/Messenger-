@@ -2,6 +2,31 @@ part of 'messenger_core.dart';
 
 const _groupTag = 7;
 
+bool _groupLocal(String? medium) =>
+    isCallWifi(medium) || isCallBluetooth(medium);
+
+// A route is proven only by an encrypted round trip on that same path.
+// Media sequence numbers remain room-wide across both paths.
+class _GroupPath {
+  Uint8List? challenge;
+  int issued = 0, confirmed = -10000, answered = -10000;
+  int requestSeq = -1;
+  bool fresh(int ms) => ms - confirmed < 4000;
+}
+
+class _GroupRoutes {
+  final local = _GroupPath(), net = _GroupPath();
+  String? node, medium;
+  int overlapUntil = 0;
+  void observe(String? next, String? type) {
+    if (node == next && medium == type) return;
+    node = next;
+    medium = type;
+    local.challenge = null;
+    local.confirmed = -10000;
+  }
+}
+
 class _Room {
   _Room(this.group, this.id, this.members, this.video, this.self, this.online)
     : peers = members.where((id) => id != self).toSet();
@@ -9,15 +34,20 @@ class _Room {
   final List<String> members;
   final Set<String> peers;
   final bool video, online;
+  final routes = <String, _GroupRoutes>{};
   final links = <String, _GroupLink>{};
   final configs = <String, RtcOptions?>{};
   int? addedAt;
   final invitedAt = now();
   int invitationBudget = 40000;
   bool ready(String p) =>
-      received.containsKey(p) && (!online || links[p]?.open == true);
+      received.containsKey(p) &&
+      (!online ||
+          links[p]?.open == true ||
+          routes[p]?.local.fresh(clock.elapsedMilliseconds) == true);
   bool get complete => peers.every(ready);
   void drop(String p) {
+    routes.remove(p);
     links.remove(p)?.close();
     peers.remove(p);
     frames.remove(p);
@@ -35,6 +65,7 @@ class _Room {
   final received = <String, Uint8List>{};
   final last = <String, int>{}, seq = <String, int>{};
   final frames = <String, Uint8List>{};
+  final compactAt = <String, int>{};
   final videoAt = <String, int>{};
   final challenges = <String, ({int at, Uint8List nonce})>{};
   final answered = <String, int>{};
@@ -42,7 +73,7 @@ class _Room {
   final awaitingProgress = <String>{};
   final player = GroupPlayout();
   final clock = Stopwatch()..start();
-  final pending = <(String, int)>{};
+  final pending = <(String, int, String?, int)>{};
   Timer? invitationTimer;
   Timer? timer, cameraTimer;
   CallAudio? audio;
@@ -122,8 +153,18 @@ class GroupCalls extends ChangeNotifier {
             : !_core.state.settings.relayOnly &&
                   !_core.state.settings.nearbyOff &&
                   (ongoing ||
-                      isCallWifi(_core.neighborOf(peer, null)?.medium)));
+                      _groupLocal(_core.neighborOf(peer, null)?.medium)));
   }
+
+  bool _canMove(_Room r, String peer) =>
+      !_core.state.settings.relayOnly &&
+      !_core.state.settings.nearbyOff &&
+      r.configs[peer]?.relayOnly == false &&
+      identical(r.configs[peer], _core.rtc.options(peer)) &&
+      _core.rtc._allowsWifi(peer);
+
+  bool _adaptive(_Room r, String peer) =>
+      r.routes.containsKey(peer) && _canMove(r, peer);
 
   bool _valid(_Room r) =>
       identical(r, _room) &&
@@ -144,14 +185,43 @@ class GroupCalls extends ChangeNotifier {
     String action, [
     Map<String, Object?> data = const {},
   ]) async {
-    if (!eligible(r.group, peer, online: r.online) ||
+    final moving = _adaptive(r, peer);
+    if (moving && (action == 'leave' || action == 'remove')) {
+      // A disappearing neighbor may still be listed. These controls are
+      // idempotent and bound to the exact room and roster on both paths.
+      await Future.wait([
+        _signalOn(r, peer, action, data, false),
+        _signalOn(r, peer, action, data, true),
+      ]);
+      return;
+    }
+    final net =
+        action == 'ice' ||
+        (moving && action != 'join' && action != 'invite'
+            ? !eligible(r.group, peer) ||
+                  (r.links[peer]?.open == true &&
+                      !r.routes[peer]!.local.fresh(r.clock.elapsedMilliseconds))
+            : r.online);
+    await _signalOn(r, peer, action, data, net);
+  }
+
+  Future<void> _signalOn(
+    _Room r,
+    String peer,
+    String action,
+    Map<String, Object?> data,
+    bool net,
+  ) async {
+    if (!eligible(r.group, peer, online: net) ||
         _core.contactOf(peer)?.ik != r.identities[peer]) {
       return;
     }
     final c = _core.contactOf(peer)!;
     try {
       final body = {
-        't': r.online ? 'gcNet1' : 'gc1',
+        't': net ? 'gcNet1' : 'gc1',
+        if (net != r.online) 'originNet': r.online,
+        if (action == 'join' && _canMove(r, peer)) 'move': 1,
         'a': action,
         'g': r.group,
         'id': r.id,
@@ -160,13 +230,14 @@ class GroupCalls extends ChangeNotifier {
         'video': r.video,
         ...data,
       };
-      if (r.online) {
+      if (net) {
         await _core.mobile._post(
           peer,
           body,
           needed: () =>
               identical(_core.contactOf(peer), c) &&
               identical(_core.rtc.options(peer), r.configs[peer]) &&
+              (r.online || _canMove(r, peer)) &&
               (const {'leave', 'no', 'stop', 'remove'}.contains(action) ||
                   (_valid(r) && r.peers.contains(peer))),
         );
@@ -175,6 +246,7 @@ class GroupCalls extends ChangeNotifier {
       final sealed = await _core._sealFor(c, utf8(jsonEncode(body)));
       if (!identical(_core.contactOf(peer), c) ||
           !eligible(r.group, peer) ||
+          (r.online && !_canMove(r, peer)) ||
           (action != 'leave' &&
               action != 'stop' &&
               action != 'no' &&
@@ -306,7 +378,8 @@ class GroupCalls extends ChangeNotifier {
                   (r.addedAt == null ||
                       p != r.members.last ||
                       ms - r.addedAt! > 45000) &&
-                  ms - (r.last[p] ?? 0) > (r.online ? 65000 : 12000) &&
+                  ms - (r.last[p] ?? 0) >
+                      (r.online || _adaptive(r, p) ? 65000 : 12000) &&
                   // A fresh challenge gets a bounded grace period. Repeated
                   // stale frames cannot keep a participant alive indefinitely.
                   !_awaitingProof(r, p, ms),
@@ -327,10 +400,16 @@ class GroupCalls extends ChangeNotifier {
         }
       }
       if (!r.joined) return;
-      if (r.online) {
-        for (final peer in r.peers.toList()) {
-          if (r.received.containsKey(peer)) _checkLink(r, peer);
+      for (final peer in r.peers.toList()) {
+        if (!r.received.containsKey(peer)) continue;
+        final routes = r.routes[peer];
+        if (routes != null && !_canMove(r, peer)) {
+          r.routes.remove(peer);
+          if (!r.online) r.links.remove(peer)?.close();
+          _changed(r);
         }
+        if (r.online || _adaptive(r, peer)) _checkLink(r, peer);
+        if (r.live && _adaptive(r, peer)) _probe(r, peer);
       }
       if (r.addedAt != null &&
           r.host &&
@@ -468,7 +547,34 @@ class GroupCalls extends ChangeNotifier {
       return;
     }
     final r = _room;
-    if (r == null || r.id != id || r.group != group || r.online != online) {
+    // Cross-transport control is scoped to an existing, mutually negotiated
+    // session. Never create or cancel an invitation from a migration packet.
+    if (m.containsKey('originNet')) {
+      if (r == null ||
+          r.id != id ||
+          r.group != group ||
+          r.online == online ||
+          m['originNet'] != r.online ||
+          !r.joined ||
+          !_valid(r) ||
+          !_adaptive(r, from) ||
+          !r.peers.contains(from) ||
+          !const {
+            'ice',
+            'leave',
+            'remove',
+            'expand',
+            'propose',
+            'admit',
+            'refuse',
+            'no',
+          }.contains(action)) {
+        return;
+      }
+    } else if (r == null ||
+        r.id != id ||
+        r.group != group ||
+        r.online != online) {
       // Only a verified initiator can revoke a not-yet-seen invitation.
       final key = (group, from, id, online);
       final time = now();
@@ -526,7 +632,7 @@ class GroupCalls extends ChangeNotifier {
       _open(room);
       return;
     }
-    if (r.online != online) return;
+
     if (action == 'expand' &&
         r.id == id &&
         group == r.group &&
@@ -543,7 +649,7 @@ class GroupCalls extends ChangeNotifier {
           r.proposal != m['proposal']) {
         return;
       }
-      if (!eligible(r.group, extra, online: online)) {
+      if (!eligible(r.group, extra, online: r.online)) {
         leave();
         return;
       }
@@ -604,11 +710,14 @@ class GroupCalls extends ChangeNotifier {
         final key = unb64(m['key'] as String);
         if (key.length != 32) return;
         r.received[from] = key;
+        if (m['move'] == 1 && _canMove(r, from)) {
+          r.routes[from] = _GroupRoutes();
+        }
       } catch (_) {
         return;
       }
       _joinKey(r, from);
-      if (online) _checkLink(r, from);
+      if (online || _adaptive(r, from)) _checkLink(r, from);
       _changed(r);
       return;
     }
@@ -640,7 +749,14 @@ class GroupCalls extends ChangeNotifier {
     ]);
     // Bound each peer independently. A blocked write must not stall others.
     for (final peer in r.peers.where(r.ready)) {
-      final slot = (peer, kind);
+      // A slow write on the retired path must not block the first media
+      // batch on its replacement. Keep at most one per stream and route.
+      final slot = (
+        peer,
+        kind,
+        _adaptive(r, peer) ? _core.neighborOf(peer, null)?.medium : null,
+        r.links[peer]?.revision ?? 0,
+      );
       if (!r.pending.add(slot)) continue;
       fire(
         _frame(
@@ -664,14 +780,101 @@ class GroupCalls extends ChangeNotifier {
     fire(_frame(r, peer, unhex(r.id), r.serial++, data));
   }
 
+  void _probe(_Room r, String peer) {
+    final routes = r.routes[peer]!;
+    final hop = _core.neighborOf(peer, null);
+    routes.observe(hop?.node, hop?.medium);
+    for (final net in [false, true]) {
+      if (net ? r.links[peer]?.open != true : !_groupLocal(hop?.medium)) {
+        continue;
+      }
+      final path = net ? routes.net : routes.local;
+      path.issued = r.clock.elapsedMilliseconds;
+      final nonce = path.challenge = random(16);
+      _routePacket(r, peer, net, 6, nonce);
+    }
+  }
+
+  void _routePacket(_Room r, String peer, bool net, int kind, Uint8List nonce) {
+    final data = Uint8List(18)
+      ..[0] = kind
+      ..[1] = net ? 1 : 0
+      ..setRange(2, 18, nonce);
+    fire(_frame(r, peer, unhex(r.id), r.serial++, data, viaNet: net));
+  }
+
+  void _routeProof(
+    _Room r,
+    String peer,
+    bool net,
+    int kind,
+    int seq,
+    Uint8List nonce,
+  ) {
+    final routes = r.routes[peer]!;
+    final hop = _core.neighborOf(peer, null);
+    routes.observe(hop?.node, hop?.medium);
+    final path = net ? routes.net : routes.local;
+    final ms = r.clock.elapsedMilliseconds;
+    if (kind == 6) {
+      if (seq <= path.requestSeq || ms - path.answered < 500) return;
+      path.requestSeq = seq;
+      path.answered = ms;
+      _routePacket(r, peer, net, 7, nonce);
+      return;
+    }
+    if (path.challenge == null ||
+        ms - path.issued > 2000 ||
+        !equal(path.challenge!, nonce)) {
+      return;
+    }
+    final ready = r.ready(peer);
+    // Keep using the established channel through the first seconds of
+    // local connectivity. Both copies carry exactly the same sealed frame.
+    if (!net && !path.fresh(ms)) routes.overlapUntil = ms + 3000;
+    path.challenge = null;
+    path.confirmed = ms;
+    r.last[peer] = ms;
+    if (ready != r.ready(peer)) _changed(r);
+  }
+
   Future<void> _frame(
     _Room r,
     String peer,
     Uint8List id,
     int seq,
-    Uint8List data,
-  ) async {
+    Uint8List data, {
+    bool? viaNet,
+  }) async {
     try {
+      // Keep local camera quality unchanged for the other participants.
+      // Pace thumbnail-sized JPEGs only on slow Bluetooth paths.
+      final medium = _core.neighborOf(peer, null)?.medium;
+      final move = _adaptive(r, peer) ? r.routes[peer] : null;
+      final at = r.clock.elapsedMilliseconds;
+      final netVideo =
+          r.links[peer]?.open == true &&
+          (move == null
+              ? r.online
+              : !move.local.fresh(at) && move.net.fresh(at));
+      if (data.first == 1 && isCallBluetooth(medium) && !netVideo) {
+        if (at - (r.compactAt[peer] ?? -2000) <
+            (medium == 'ble' ? 1000 : 400)) {
+          return;
+        }
+        r.compactAt[peer] = at;
+        if (_core.mesh.isNative && data.length > 1800) {
+          final small = await _camera.compact(Uint8List.sublistView(data, 17));
+          if (!_valid(r) ||
+              !r.peers.contains(peer) ||
+              r.cameraTimer == null ||
+              small == null ||
+              !isVideoImage(small)) {
+            return;
+          }
+          data = concat([Uint8List.sublistView(data, 0, 17), small]);
+        }
+      }
       final bytes = await sealFrame(
         importCallKey(r.sent[peer]!),
         id,
@@ -680,31 +883,55 @@ class GroupCalls extends ChangeNotifier {
         data,
       );
       if (!_valid(r) || !r.peers.contains(peer)) return;
-      if (r.online) {
-        final link = r.links[peer];
-        if (link != null && link.open) {
-          await link.rtc!
-              .send(
-                concat([
-                  Uint8List.fromList([_groupTag]),
-                  bytes,
-                ]),
-              )
-              .timeout(const Duration(seconds: 2));
-        }
-        return;
-      }
+      final packet = concat([
+        Uint8List.fromList([_groupTag]),
+        bytes,
+      ]);
       final hop = _core.neighborOf(peer, null);
-      if (hop == null || !isCallWifi(hop.medium)) return;
-      await _core.mesh
-          .sendApp(
-            hop.node,
-            concat([
-              Uint8List.fromList([_groupTag]),
-              bytes,
-            ]),
-          )
-          .timeout(const Duration(seconds: 2));
+      final link = r.links[peer];
+      final routes = _adaptive(r, peer) ? r.routes[peer] : null;
+      final ms = r.clock.elapsedMilliseconds;
+      final local = hop != null && _groupLocal(hop.medium);
+      routes?.observe(hop?.node, hop?.medium);
+      final useLocal = viaNet != null
+          ? !viaNet
+          : routes == null
+          ? !r.online
+          : local &&
+                (routes.local.fresh(ms) ||
+                    link?.open != true ||
+                    !routes.net.fresh(ms));
+      final useNet =
+          viaNet ??
+          (routes == null
+              ? r.online
+              : !local || !routes.local.fresh(ms) || ms < routes.overlapUntil);
+      if (viaNet != null && routes == null) return;
+      final writes = <Future<void>>[];
+      if (useNet && link != null && link.open) {
+        writes.add(link.rtc!.send(packet).then<void>((_) {}));
+      }
+      if (useLocal && local) {
+        writes.add(
+          _core.mesh.sendApp(hop.node, packet).catchError((Object error) async {
+            // The native writer can reject a dead path before neighbor-down.
+            // Reuse the sealed frame, including its replay sequence.
+            if (viaNet != null ||
+                useNet ||
+                routes == null ||
+                !_valid(r) ||
+                !_adaptive(r, peer) ||
+                !r.peers.contains(peer)) {
+              return;
+            }
+            final backup = r.links[peer];
+            if (backup != null && backup.open) {
+              await backup.rtc!.send(packet);
+            }
+          }),
+        );
+      }
+      await Future.wait(writes).timeout(const Duration(seconds: 2));
     } catch (e) {
       diagLog('group frame failed ${e.runtimeType}');
     }
@@ -719,7 +946,6 @@ class GroupCalls extends ChangeNotifier {
     if (r == null ||
         !r.live ||
         !_valid(r) ||
-        r.online != online ||
         bytes.isEmpty ||
         bytes.first != _groupTag ||
         bytes.length < 47 ||
@@ -730,9 +956,9 @@ class GroupCalls extends ChangeNotifier {
         ? (r.peers.contains(from) ? from : null)
         : r.peers.where((p) {
             final hop = _core.neighborOf(p, null);
-            return hop != null && isCallWifi(hop.medium) && hop.node == from;
+            return hop != null && _groupLocal(hop.medium) && hop.node == from;
           }).firstOrNull;
-    if (peer == null) return;
+    if (peer == null || (online != r.online && !_adaptive(r, peer))) return;
     try {
       final frame = await openFrame(
         importCallKey(r.received[peer]!),
@@ -743,7 +969,23 @@ class GroupCalls extends ChangeNotifier {
       if (!_valid(r) || !r.peers.contains(peer) || frame.plain.length < 17) {
         return;
       }
+      if (online != r.online && !_adaptive(r, peer)) return;
       final kind = frame.plain[0];
+      if (kind == 6 || kind == 7) {
+        if (frame.plain.length == 18 &&
+            frame.plain[1] == (online ? 1 : 0) &&
+            _adaptive(r, peer)) {
+          _routeProof(
+            r,
+            peer,
+            online,
+            kind,
+            frame.seq,
+            Uint8List.sublistView(frame.plain, 2),
+          );
+        }
+        return;
+      }
       // Camera frames and camera-off share one ordered stream. A late
       // image must never overwrite a newer off signal (or vice versa).
       final key = '$peer/${kind == 3 ? 1 : kind}';

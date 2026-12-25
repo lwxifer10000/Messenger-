@@ -326,6 +326,7 @@ abstract class _Base {
       beforeMedia: (peer, id) => rtc._wait(peer, id),
       network: () => internet.path.name,
       allowWifiHandover: (peer) => rtc._allowsWifi(peer),
+      canRepairMedia: (peer) => rtc.available(peer),
       recoverRtc: (peer, id, silence) => rtc._recover(peer, id, silence),
       onFinished: (peer, id) => rtc._finish(peer, id),
       relayAlert: alerts is RelayCallAlerts && alerts.supportsRelayAlerts

@@ -73,6 +73,13 @@ def review_permissions(old_build, build, previous, current):
                     "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"}
         require(added == expected and previous <= current,
                 f"Unexpected 6714 permission delta: {sorted(current ^ previous)}")
+    elif (old_build, build) == (6755, 6756):
+        # Android 14+ requires this type for a user-started GPS service.
+        # It grants neither GPS access nor ACCESS_BACKGROUND_LOCATION.
+        require(current == previous | {"android.permission.FOREGROUND_SERVICE_LOCATION"}
+                and "android.permission.ACCESS_FINE_LOCATION" in previous
+                and "android.permission.ACCESS_BACKGROUND_LOCATION" not in current,
+                f"Unexpected 6756 permission delta: {sorted(current ^ previous)}")
     else:
         require(not added, f"Review added permissions: {sorted(added)}")
 

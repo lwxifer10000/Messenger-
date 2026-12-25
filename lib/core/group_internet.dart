@@ -91,7 +91,10 @@ extension _GroupTransport on GroupCalls {
     final l = r.links.putIfAbsent(peer, _GroupLink.new);
     final ms = r.clock.elapsedMilliseconds;
     if (l.open) {
-      if (ms - l.openedAt < 9000 || ms - (r.last[peer] ?? 0) < 8000) return;
+      if (!r.live) return;
+      // Local traffic must not mask a dead standby WebRTC channel.
+      final progress = r.routes[peer]?.net.confirmed ?? r.last[peer] ?? 0;
+      if (ms - l.openedAt < 9000 || ms - progress < 8000) return;
       l.close();
       _changed(r);
     }
@@ -149,7 +152,16 @@ extension _GroupTransport on GroupCalls {
     int rev,
     String? offer,
   ) {
-    if (!_valid(r) || !_core.rtc.available(peer)) return;
+    if (!_valid(r) ||
+        !_core.rtc.available(peer) ||
+        (!r.online && !_adaptive(r, peer))) {
+      return;
+    }
+    final path = r.routes[peer]?.net;
+    if (path != null) {
+      path.confirmed = -10000;
+      path.challenge = null;
+    }
     l.close();
     l.revision = rev;
     l.attempt = r.clock.elapsedMilliseconds;
@@ -157,7 +169,11 @@ extension _GroupTransport on GroupCalls {
     final link = l.rtc = _core.mesh.isNative
         ? AndroidRtcLink.group()
         : _core.rtc._create!();
-    bool current() => l.rtc == link && _valid(r) && r.links[peer] == l;
+    bool current() =>
+        l.rtc == link &&
+        _valid(r) &&
+        r.links[peer] == l &&
+        (r.online || _adaptive(r, peer));
     void state(bool open) {
       if (!current()) return;
       if (open) {

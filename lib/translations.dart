@@ -106,7 +106,7 @@ const Map<String, String> _en = {
   'gcAdmission':
       'Allow {name} to join? They will hear audio and see shared video. Direct internet connections may reveal your IP.',
   'gcAllow': 'Allow participant',
-  'gcLocal': 'Local Wi-Fi',
+  'gcLocal': 'Local',
   'gcNetInfo':
       'Select 2 or 3 people. Each pair needs SimpleX and WebRTC. Direct connections may reveal your IP to participants. The host can invite another member up to four people.',
   'gcNetInvite':
@@ -119,7 +119,7 @@ const Map<String, String> _en = {
   'gcVoice': 'Group voice call',
   'gcVideo': 'Group video call',
   'gcInfo':
-      'Select 2 or 3 people. Everyone must be connected to each other on local Wi-Fi. Keep Messenger open. Leaving the app ends participation.',
+      'Select 2 or 3 people. Connect via Wi-Fi or Bluetooth. With automatic switching enabled, WebRTC can use mobile data and expose your IP to participants. Keep Messenger open. Leaving the app ends participation.',
   'gcAll': 'Select all',
   'gcStart': 'Call · {n} selected',
   'gcUnavailable':
@@ -128,8 +128,8 @@ const Map<String, String> _en = {
       'Group call stopped. A participant or connection is unavailable.',
   'gcCameraError': 'Camera unavailable',
   'gcInvitation':
-      '{name} invited you on local Wi-Fi. Joining enables your microphone. Your camera stays off until you turn it on.',
-  'gcConnecting': 'Waiting for participants on local Wi-Fi…',
+      '{name} invited you locally. Joining enables your microphone. Your camera stays off. Automatic switching can use mobile data and reveal your IP to participants.',
+  'gcConnecting': 'Waiting for nearby participants…',
   'gcWaiting': 'Waiting',
   'gcJoin': 'Join with microphone',
   'gcLeave': 'Leave call',
@@ -283,21 +283,17 @@ const Map<String, String> _en = {
   'btClose': 'Under 1 m',
   'btFar': 'Over 30 m',
   'livePeople': 'Live locations',
-  'liveShare': 'Share live · 15 min',
-  'liveConsent':
-      'Send your precise GPS position to {name} about every 5 seconds for up to 15 minutes? Sharing ends when you leave Radar and Compass or put the app in the background. The recipient may keep a copy.',
   'liveActive': 'Live location sharing enabled',
   'liveStop': 'Stop sharing with {name}',
   'liveUnavailable':
       'Sharing stopped. Check your connection and contact permissions.',
   'liveEmpty':
       'No live positions. Select a direct chat to share your own. Both phones need a compatible version.',
-  'liveLocal':
-      'Start GPS to sort by straight-line distance. This does not share your position.',
+  'liveLocal': 'GPS sorts contacts by distance without sharing your position.',
   'liveFix': 'Last fix {time} · ±{meters} m · straight line',
   'friendList': 'People',
   'friendNearby': 'Radar',
-  'friendStart': 'Start compass',
+  'liveBusy': 'Stop your current live share before starting another one.',
   'friendPointGone': 'Point unavailable',
   'friendPickPoint':
       'Choose a different point below or wait for a new one from the same person.',
@@ -635,7 +631,7 @@ const Map<String, String> _en = {
   'diagnoseHint': 'Local snapshot of connections and messages in open chats.',
   'waitingCount': 'Waiting or failed',
   'radioLinks': 'Radio links',
-  'radar': 'Nearby',
+  'radar': 'Radar',
   'pointDisclaimer':
       'Shared points may be old. Your GPS fix stays on this device.',
   'meetingPoint': 'Meeting point',
@@ -1089,12 +1085,12 @@ const Map<String, String> _en = {
   'chatLive': 'Live location',
   'chatLiveStart': 'Start sharing',
   'chatLiveConsent':
-      'Share precise GPS with {name} about every 5 seconds via Radar and Compass. Stops when you leave this chat, lock or background the app. They can save your position.',
+      'Share precise GPS with {name}, including in the background and with the screen off. Stop in chat or from the notification. They can save your position.',
   'chatLiveUnlimited': '∞ Until stopped',
   'chatLiveWait': 'Locating…',
   'chatLiveStop': 'Stop',
   'chatLivePin': 'Tap the map to select a point. Pinch to zoom.',
-  'chatLiveTools': 'Radar and Compass',
+  'chatLiveTools': 'Radar · Live map',
   'chatLiveWaiting': 'Preparing to share…',
   'currentPoint': 'Current location',
   'pasteCoords': 'Paste coordinates',
@@ -1608,7 +1604,7 @@ const Map<String, String> _ro = {
   'gcAdmission':
       'Permiți intrarea lui {name}? Va auzi sunetul și va vedea imaginile partajate. Conexiunile directe prin internet pot dezvălui adresa ta IP.',
   'gcAllow': 'Permite intrarea',
-  'gcLocal': 'Wi-Fi local',
+  'gcLocal': 'Rețea locală',
   'gcNetInfo':
       'Alege 2 sau 3 persoane. Fiecare pereche are nevoie de SimpleX și WebRTC. Participanții pot vedea adresa IP în modul direct. Inițiatorul poate invita încă un membru până la limita de patru.',
   'gcNetInvite':
@@ -1621,7 +1617,7 @@ const Map<String, String> _ro = {
   'gcVoice': 'Apel audio de grup',
   'gcVideo': 'Apel video de grup',
   'gcInfo':
-      'Alege 2 sau 3 persoane. Toți trebuie să fie conectați între ei prin Wi-Fi local. Dacă treci aplicația în fundal, părăsești apelul.',
+      'Alege 2 sau 3 persoane. Conectați-vă prin Wi-Fi sau Bluetooth. Cu trecerea automată activă, WebRTC poate folosi date mobile și dezvălui adresa IP participanților. Dacă treci aplicația în fundal, părăsești apelul.',
   'gcAll': 'Selectează toți',
   'gcStart': 'Apelează · {n} selectați',
   'gcUnavailable':
@@ -1630,8 +1626,8 @@ const Map<String, String> _ro = {
       'Apelul s-a oprit. Un participant sau o conexiune nu mai este disponibilă.',
   'gcCameraError': 'Camera nu este disponibilă',
   'gcInvitation':
-      '{name} te invită prin Wi-Fi local. Intrarea activează microfonul. Camera rămâne oprită până când o pornești.',
-  'gcConnecting': 'Se așteaptă participanții prin Wi-Fi local…',
+      '{name} te invită la un apel local. Intrarea activează microfonul. Camera rămâne oprită. Trecerea automată poate folosi date mobile și dezvălui adresa IP participanților.',
+  'gcConnecting': 'Se așteaptă participanții din apropiere…',
   'gcWaiting': 'În așteptare',
   'gcJoin': 'Intră cu microfonul pornit',
   'gcLeave': 'Părăsește apelul',
@@ -1785,9 +1781,6 @@ const Map<String, String> _ro = {
   'btClose': 'Sub 1 m',
   'btFar': 'Peste 30 m',
   'livePeople': 'În direct',
-  'liveShare': 'Partajează live · 15 min',
-  'liveConsent':
-      'Trimiți poziția GPS precisă către {name} aproximativ la fiecare 5 secunde, timp de cel mult 15 minute? Partajarea se oprește când ieși din Radar și Busolă sau treci în fundal. Destinatarul poate păstra o copie.',
   'liveActive': 'Partajarea poziției este activă',
   'liveStop': 'Oprește partajarea cu {name}',
   'liveUnavailable':
@@ -1795,11 +1788,11 @@ const Map<String, String> _ro = {
   'liveEmpty':
       'Nicio poziție live. Alege o conversație individuală pentru a partaja poziția ta. Ambele telefoane au nevoie de o versiune compatibilă.',
   'liveLocal':
-      'Pornește GPS-ul pentru ordonare după distanța în linie dreaptă. Poziția ta rămâne locală.',
+      'GPS-ul ordonează contactele după distanță, fără a trimite poziția ta.',
   'liveFix': 'Ultima poziție {time} · ±{meters} m · în linie dreaptă',
   'friendList': 'Persoane',
   'friendNearby': 'Radar',
-  'friendStart': 'Pornește busola',
+  'liveBusy': 'Oprește partajarea activă înainte de a porni alta.',
   'friendPointGone': 'Punct indisponibil',
   'friendPickPoint':
       'Alege alt punct din listă sau așteaptă unul nou de la aceeași persoană.',
@@ -2149,7 +2142,7 @@ const Map<String, String> _ro = {
       'Starea locală a conexiunilor și a mesajelor din conversațiile încărcate.',
   'waitingCount': 'În așteptare sau eșuate',
   'radioLinks': 'Legături radio',
-  'radar': 'În apropiere',
+  'radar': 'Radar',
   'pointDisclaimer':
       'Punctele partajate pot fi vechi. Poziția ta GPS rămâne pe acest dispozitiv.',
   'meetingPoint': 'Punct de întâlnire',
@@ -2614,13 +2607,13 @@ const Map<String, String> _ro = {
   'chatLive': 'Locație live',
   'chatLiveStart': 'Pornește partajarea',
   'chatLiveConsent':
-      'Trimiți poziția GPS precisă către {name} la circa 5 secunde prin Radar și Busolă. Se oprește când ieși din chat, blochezi aplicația sau treci în fundal. Destinatarul poate salva poziția.',
+      'Trimiți poziția GPS precisă către {name}, inclusiv în fundal și cu ecranul stins. Poți opri partajarea din chat sau din notificare. Destinatarul poate salva poziția.',
   'chatLiveUnlimited': '∞ Fără limită',
   'chatLiveWait': 'Se caută poziția…',
   'chatLiveStop': 'Oprește',
   'chatLivePin':
       'Atinge harta pentru a alege un punct. Mărește cu două degete.',
-  'chatLiveTools': 'Radar și busolă',
+  'chatLiveTools': 'Radar · Hartă live',
   'chatLiveWaiting': 'Se pregătește partajarea…',
   'currentPoint': 'Locația mea',
   'pasteCoords': 'Lipește coordonatele',

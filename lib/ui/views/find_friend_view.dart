@@ -13,6 +13,7 @@ import '../../services/app_lock.dart';
 import '../../translations.dart';
 import '../components/chat_tools.dart' show groupMemberName;
 import '../components/friend_dial.dart';
+import '../components/chat_live_session.dart';
 import '../components/bluetooth_radar.dart';
 import '../components/location_sheet.dart';
 import '../components/radar.dart' show direction;
@@ -130,12 +131,10 @@ class _FindFriendViewState extends State<FindFriendView>
   final _gps = GpsRequest();
   final _heading = LocalCompass();
   bool _all = false;
-  ({String id, String ik})? _sharing;
-  Timer? _deadline;
-  ConfirmRequest? _consent;
-  int _revision = 0;
-  int? _sendingRevision;
+  bool paused = false;
+  ChatLiveSession? get sharing => ChatLiveSession.of(state);
   void _overview() {
+    paused = false;
     _load++;
     _all = true;
     _bluetooth = false;
@@ -148,93 +147,6 @@ class _FindFriendViewState extends State<FindFriendView>
     _loading = _loadFailed = false;
     _error = null;
     _syncNorth();
-  }
-
-  void _askShare(Chat chat) {
-    final id = chat.id;
-    final identity = state.contact(id)?.ik;
-    if (identity == null || !_enabled || !widget.live) return;
-    late final ConfirmRequest request;
-    request = ConfirmRequest(
-      title: t('liveShare'),
-      text: t('liveConsent', {'name': _name(chat)}),
-      ok: t('liveShare'),
-      onOk: () {
-        if (_consent != request) return;
-        _consent = null;
-        if (!mounted ||
-            !_enabled ||
-            _chatId != id ||
-            state.contact(id)?.ik != identity ||
-            !_core.canSharePosition(id) ||
-            _sharing != null) {
-          return;
-        }
-        setState(() {
-          _sharing = (id: id, ik: identity);
-          _revision++;
-          _deadline = Timer(const Duration(minutes: 15), () {
-            if (mounted) setState(_stop);
-          });
-        });
-        if (!_waiting) unawaited(_locate());
-      },
-    );
-    _consent = request;
-    ui.confirm = request;
-  }
-
-  void _endShare() {
-    final pending = _consent;
-    _consent = null;
-    if (pending != null && pending == ui.confirm) {
-      // The view may be disposing while the route is being rebuilt.
-      scheduleMicrotask(() {
-        if (pending == ui.confirm) ui.confirm = null;
-      });
-    }
-    _deadline?.cancel();
-    final peer = _sharing;
-    if (peer == null) return;
-    _sharing = null;
-    _revision++;
-    unawaited(_publish(peer, null));
-  }
-
-  Future<void> _publish(({String id, String ik}) peer, ChatPoint? point) async {
-    final rev = _revision;
-    final stop = point == null;
-    if (!stop && _sendingRevision == rev) return;
-    if (!stop) _sendingRevision = rev;
-    bool valid() =>
-        rev == _revision &&
-        (stop ||
-            (mounted &&
-                _enabled &&
-                _sharing == peer &&
-                (_all || _chatId == peer.id)));
-    var sent = false;
-    try {
-      sent = await _core.sharePosition(
-        peer.id,
-        peer.ik,
-        active: valid,
-        timestamp: js.now(),
-        point: point == null
-            ? null
-            : (lat: point.lat, lon: point.lon, accuracy: point.accuracy!),
-      );
-    } catch (_) {
-      sent = false;
-    } finally {
-      if (!stop && _sendingRevision == rev) _sendingRevision = null;
-    }
-    if (!stop && valid() && !sent) {
-      setState(() {
-        _stop();
-        _error = 'liveUnavailable';
-      });
-    }
   }
 
   bool _bluetooth = false, _hasHeading = false, _visible = true;
@@ -282,8 +194,30 @@ class _FindFriendViewState extends State<FindFriendView>
     _heading.addListener(_headingChanged);
   }
 
+  void _autoScan() {
+    if (!mounted ||
+        !_enabled ||
+        _bluetooth ||
+        paused ||
+        _waiting ||
+        _origin != null ||
+        _error != null ||
+        (!_all && _chatId == null)) {
+      return;
+    }
+    unawaited(_locate());
+  }
+
   void _syncNorth() {
-    if (!_enabled) {
+    if (_enabled &&
+        !_bluetooth &&
+        !paused &&
+        _origin == null &&
+        !_waiting &&
+        _error == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoScan());
+    }
+    if (!_enabled || paused) {
       _stop();
     } else if (_origin == null && !_bluetooth) {
       if (!_all && _chatId == null) {
@@ -313,6 +247,22 @@ class _FindFriendViewState extends State<FindFriendView>
 
   void _select(SharedPin pin) {
     _selected = (from: pin.from, time: pin.time);
+  }
+
+  // Use the same point for display and selection. Once a live fix has
+  // replaced a static point, a withdrawal must not navigate back to it.
+  List<SharedPin> _chatPins(Chat chat, [List<SharedPin>? live]) {
+    final pins = sharedPins(state, chat);
+    if (chat.type == 'direct') {
+      final current = (live ?? livePins(state, [chat], null))
+          .where((p) => p.from == chat.id)
+          .firstOrNull;
+      if (current != null) {
+        pins.removeWhere((p) => p.from == chat.id);
+        pins.insert(0, current);
+      }
+    }
+    return pins;
   }
 
   SharedPin? _defaultPin(Chat? chat, List<SharedPin> pins) {
@@ -349,10 +299,7 @@ class _FindFriendViewState extends State<FindFriendView>
         !_accepted(chat.id)) {
       return;
     }
-    final pin = sharedPins(
-      state,
-      chat,
-    ).where((p) => p.from == chat.id).firstOrNull;
+    final pin = _chatPins(chat).where((p) => p.from == chat.id).firstOrNull;
     if (pin != null) {
       _select(pin);
       await _locate();
@@ -361,7 +308,7 @@ class _FindFriendViewState extends State<FindFriendView>
 
   void _choose(Chat chat) {
     if (chat.id == _chatId && !_loadFailed) return;
-    _endShare();
+    paused = false;
     _all = false;
     _error = null;
     _bluetooth = false;
@@ -406,12 +353,6 @@ class _FindFriendViewState extends State<FindFriendView>
         oldWidget.core != widget.core) {
       _stop();
     }
-    if (_sharing case final peer?) {
-      if (state.contact(peer.id)?.ik != peer.ik ||
-          !_core.canSharePosition(peer.id)) {
-        _stop();
-      }
-    }
     if (_all && _origin != null && _selected == null) {
       final first = livePins(state, _chats, _origin).firstOrNull;
       if (first != null) _select(first);
@@ -427,7 +368,7 @@ class _FindFriendViewState extends State<FindFriendView>
       } else if (_selected case final choice?) {
         // After a newer pin is displayed, never silently go backwards if
         // the member retracts it. An explicit tap can still select an old pin.
-        for (final p in sharedPins(state, chat)) {
+        for (final p in _chatPins(chat)) {
           if (p.from == choice.from && p.time > choice.time) _select(p);
         }
       }
@@ -454,17 +395,19 @@ class _FindFriendViewState extends State<FindFriendView>
     } else if (state == AppLifecycleState.resumed && !_visible) {
       setState(() {
         _visible = true;
+        // A paused route cancels its retry timer. Recheck the device on
+        // return, including GPS enabled or permission granted in Settings.
+        _error = null;
         _syncNorth();
       });
     }
   }
 
   void _stop() {
-    _endShare();
+    _timer?.cancel();
+    _expiry?.cancel();
     if (_waiting || _origin != null || _heading.active) {
       _session++;
-      _timer?.cancel();
-      _expiry?.cancel();
       _gps.cancel();
       _origin = null;
       _hasHeading = false;
@@ -484,13 +427,17 @@ class _FindFriendViewState extends State<FindFriendView>
   }
 
   Future<void> _locate() async {
-    if (_waiting || !_enabled || _bluetooth || (!_all && _chatId == null)) {
+    if (paused ||
+        _waiting ||
+        !_enabled ||
+        _bluetooth ||
+        (!_all && _chatId == null)) {
       return;
     }
     if (!_all && _selected == null) {
       final chat = _chats.where((c) => c.id == _chatId).firstOrNull;
       if (chat == null) return;
-      final pin = _defaultPin(chat, sharedPins(state, chat));
+      final pin = _defaultPin(chat, _chatPins(chat));
       if (pin != null) _select(pin);
     }
     final token = ++_session;
@@ -498,14 +445,26 @@ class _FindFriendViewState extends State<FindFriendView>
       _waiting = true;
       _error = null;
     });
-    final fix = await _gps.read();
+    final session = sharing;
+    final fix = session == null
+        ? await _gps.read()
+        : (point: session.latest, error: 'gpsWaiting');
     if (!mounted || token != _session || !_enabled || fix == null) return;
     final point = fix.point;
     final error = fix.error;
+    if (point == null && session != null) {
+      _timer?.cancel();
+      setState(() => _waiting = false);
+      _timer = Timer(const Duration(seconds: 2), _locate);
+      return;
+    }
     if (point == null) {
       setState(() {
         _stop();
         _error = error;
+        if (error == 'gpsTimeout' || error == 'gpsUnavailable') {
+          _timer = Timer(const Duration(seconds: 5), _locate);
+        }
         _syncNorth();
       });
       return;
@@ -520,7 +479,6 @@ class _FindFriendViewState extends State<FindFriendView>
       _waiting = false;
     });
     if (start) _heading.start(point);
-    if (_sharing case final peer?) unawaited(_publish(peer, point));
     _timer?.cancel();
     _timer = Timer(const Duration(seconds: 5), _locate);
     _expiry?.cancel();
@@ -651,7 +609,7 @@ class _FindFriendViewState extends State<FindFriendView>
         ? live
         : chat == null
         ? <SharedPin>[]
-        : sharedPins(state, chat);
+        : _chatPins(chat, live);
     if (!_all && _origin != null) {
       pins.sort(
         (a, b) => direction(
@@ -816,25 +774,6 @@ class _FindFriendViewState extends State<FindFriendView>
             },
           )
         else ...[
-          if (widget.live &&
-              (_sharing != null ||
-                  (chat != null &&
-                      chat.type == 'direct' &&
-                      _core.canSharePosition(chat.id))))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: RBtn(
-                icon: LucideIcons.pulse,
-                kind: _sharing == null ? RBtnKind.ghost : RBtnKind.danger,
-                text: _sharing == null
-                    ? t('liveShare')
-                    : t('liveStop', {
-                        'name': state.contact(_sharing!.id)?.name ?? '',
-                      }),
-                onTap: () =>
-                    _sharing == null ? _askShare(chat!) : setState(_stop),
-              ),
-            ),
           if (origin != null || _waiting)
             Container(
               decoration: c.panel(featured: true),
@@ -848,7 +787,7 @@ class _FindFriendViewState extends State<FindFriendView>
                       t(
                         origin == null
                             ? 'gpsWaiting'
-                            : _sharing != null
+                            : sharing?.active == true
                             ? 'liveActive'
                             : 'friendLocal',
                       ),
@@ -859,7 +798,10 @@ class _FindFriendViewState extends State<FindFriendView>
                     icon: LucideIcons.x,
                     size: 20,
                     label: t('friendStop'),
-                    onTap: () => setState(_stop),
+                    onTap: () => setState(() {
+                      paused = true;
+                      _stop();
+                    }),
                   ),
                 ],
               ),
@@ -931,7 +873,7 @@ class _FindFriendViewState extends State<FindFriendView>
                       : _all && missing
                       ? 'friendPickPoint'
                       : _all && origin == null
-                      ? (_sharing != null ? 'gpsWaiting' : 'liveLocal')
+                      ? (sharing?.active == true ? 'gpsWaiting' : 'liveLocal')
                       : _all
                       ? (_heading.value == null ? 'northFixed' : 'holdFlat')
                       : chats.isEmpty
@@ -943,7 +885,7 @@ class _FindFriendViewState extends State<FindFriendView>
                       : missing
                       ? 'friendPickPoint'
                       : origin == null
-                      ? (_sharing != null ? 'gpsWaiting' : 'friendInfo')
+                      ? (sharing?.active == true ? 'gpsWaiting' : 'friendInfo')
                       : _heading.value == null
                       ? 'northFixed'
                       : 'holdFlat'),
@@ -962,11 +904,17 @@ class _FindFriendViewState extends State<FindFriendView>
               style: rs(context, RipploText.sub, c.text2),
             ),
           const SizedBox(height: 10),
-          if ((chat != null || _all) && origin == null && !_waiting)
+          if ((chat != null || _all) &&
+              origin == null &&
+              !_waiting &&
+              (paused || _error != null))
             RBtn(
-              text: t(_error == null ? 'friendStart' : 'retry'),
+              text: t('retry'),
               icon: locationPin,
-              onTap: _locate,
+              onTap: () {
+                paused = false;
+                _locate();
+              },
             ),
           if (chat != null || (_all && pins.isNotEmpty)) ...[
             const SizedBox(height: 8),

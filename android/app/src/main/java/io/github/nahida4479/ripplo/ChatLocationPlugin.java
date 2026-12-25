@@ -25,7 +25,7 @@ import io.flutter.plugin.common.MethodChannel;
 import io.flutter.plugin.common.PluginRegistry;
 import java.util.Arrays;
 
-/** Foreground only. A chat preview can reuse a precise fix up to five seconds old. */
+/** Location requests and user-initiated live sessions. A chat preview can reuse a precise fix up to five seconds old. */
 public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         MethodChannel.MethodCallHandler, PluginRegistry.RequestPermissionsResultListener,
         LocationListener, Runnable {
@@ -35,6 +35,15 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     private ActivityPluginBinding host;
     private MethodChannel channel;
     private MethodChannel.Result pending;
+    private final Runnable locationEnded;
+    public ChatLocationPlugin(Runnable locationEnded) {
+        this.locationEnded = locationEnded;
+    }
+    private MethodChannel events;
+    private long requestedAt;
+    private MethodCall launch;
+    private String owned;
+    private boolean attached;
     private LocationManager manager;
     private long started;
     private Location best;
@@ -101,12 +110,16 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
 
     @Override public void onAttachedToEngine(FlutterPluginBinding binding) {
         channel = new MethodChannel(binding.getBinaryMessenger(), "messenger/chat_location");
+        attached = true;
+        events = new MethodChannel(binding.getBinaryMessenger(), "messenger/live_events");
         channel.setMethodCallHandler(this);
     }
 
     @Override public void onDetachedFromEngine(FlutterPluginBinding binding) {
         stopCompass();
         finish("cancelled", null);
+        attached = false;
+        LiveLocationService.stop(owned);
         channel.setMethodCallHandler(null);
     }
 
@@ -142,7 +155,14 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     }
 
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
-        if ("stopCompass".equals(call.method)) {
+        if ("liveFix".equals(call.method)) {
+            result.success(LiveLocationService.sample(call.argument("token")));
+        } else if ("liveStop".equals(call.method)) {
+            String token = call.argument("token");
+            if (launch != null && token != null && token.equals(launch.argument("token"))) finish("cancelled", null);
+            LiveLocationService.stop(token);
+            result.success(null);
+        } else if ("stopCompass".equals(call.method)) {
             stopCompass();
             result.success(null);
         } else if ("startCompass".equals(call.method)) {
@@ -162,12 +182,14 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         } else if ("cancel".equals(call.method)) {
             finish("cancelled", null);
             result.success(null);
-        } else if (!"current".equals(call.method)) {
+        } else if (!"current".equals(call.method) && !"liveStart".equals(call.method)) {
             result.notImplemented();
         } else if (pending != null || host == null) {
             result.error("unavailable", null, null);
         } else {
-            chatPoint = Boolean.TRUE.equals(call.argument("chatPoint"));
+            requestedAt = SystemClock.elapsedRealtime();
+            launch = "liveStart".equals(call.method) ? call : null;
+            chatPoint = launch == null && Boolean.TRUE.equals(call.argument("chatPoint"));
             pending = result;
             if (authorized()) {
                 locate();
@@ -193,6 +215,49 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     }
 
     private void locate() {
+        if (launch != null) {
+            MethodCall request = launch;
+            launch = null;
+            MethodChannel.Result result = pending;
+            pending = null;
+            Activity activity = host.getActivity();
+            String token = request.argument("token");
+            Number ms = request.argument("duration");
+            long left = ms == null ? 0 : ms.longValue() - (SystemClock.elapsedRealtime() - requestedAt);
+            if (token == null || LiveLocationService.running() || (ms != null && (left <= 0 || left > 86400000L))) {
+                result.error("unavailable", null, null);
+                return;
+            }
+            try {
+                LocationManager provider = activity.getSystemService(LocationManager.class);
+                if (provider == null || !provider.isLocationEnabled() ||
+                        !provider.isProviderEnabled(GPS)) {
+                    result.error("disabled", null, null);
+                    return;
+                }
+                owned = LiveLocationService.owner = token;
+                LiveLocationService.stopped = () -> {
+                    owned = null;
+                    try {
+                        if (attached) events.invokeMethod("stopped", token);
+                    } finally {
+                        locationEnded.run();
+                    }
+                };
+                activity.startForegroundService(new android.content.Intent(activity, LiveLocationService.class)
+                        .putExtra("token", token)
+                        .putExtra("end", ms == null ? Long.MAX_VALUE : SystemClock.elapsedRealtime() + left)
+                        .putExtra("title", (String) request.argument("title"))
+                        .putExtra("stop", (String) request.argument("stop")));
+                result.success(true);
+            } catch (RuntimeException e) {
+                owned = null;
+                LiveLocationService.stopped = null;
+                LiveLocationService.stop(token);
+                result.error("unavailable", null, null);
+            }
+            return;
+        }
         try {
             manager = (LocationManager) host.getActivity().getSystemService(Context.LOCATION_SERVICE);
             if (manager == null || !manager.isLocationEnabled()) {
@@ -271,6 +336,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     }
 
     private void finish(String error, Location location) {
+        launch = null;
         providers.clear();
         timer.removeCallbacks(this);
         best = null;

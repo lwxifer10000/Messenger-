@@ -215,6 +215,7 @@ class _LocationBubbleState extends State<LocationBubble>
       ),
       if (widget.radar != null)
         RIconBtn(
+          key: const ValueKey('location-radar'),
           label: t('radar'),
           onTap: widget.radar,
           child: RepaintBoundary(
@@ -1120,6 +1121,15 @@ class _Beacon extends CustomPainter {
     if (radar) {
       canvas.save();
       canvas.translate(center.dx, center.dy);
+      final wave = phase * 2 % 1;
+      canvas.drawCircle(
+        Offset.zero,
+        radius * (.15 + .75 * wave),
+        pen
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..color = accent.withValues(alpha: .55 * (1 - wave)),
+      );
       for (final r in [.47, .92]) {
         canvas.drawCircle(
           Offset.zero,

@@ -18,8 +18,6 @@ void main() {
       'fileLimit',
       'nearPin',
       'livePeople',
-      'liveShare',
-      'liveConsent',
       'liveActive',
       'liveStop',
       'liveUnavailable',

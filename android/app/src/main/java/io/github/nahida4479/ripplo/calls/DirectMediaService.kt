@@ -397,6 +397,9 @@ class DirectMediaService : Service() {
             }
         }
 
+        private val progress = InboundProgress()
+        private var disrupted = false
+
         private fun stats() {
             if (closed || !connected) return
             run {
@@ -408,6 +411,13 @@ class DirectMediaService : Service() {
                     val remote = all[pair?.members?.get("remoteCandidateId")]?.members
                     val route = local?.get("networkType")
                     val relayed = local?.get("candidateType") == "relay" || remote?.get("candidateType") == "relay"
+                    val voice = all.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "audio" }
+                    val picture = all.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" }
+                    val sender = all[voice?.members?.get("remoteId")]?.takeIf { it.type == "remote-outbound-rtp" }
+                    val packets = (voice?.members?.get("packetsReceived") as? Number)?.toLong()
+                    val sentPackets = (sender?.members?.get("packetsSent") as? Number)?.toLong()
+                    val frames = (picture?.members?.get("framesDecoded") as? Number)?.toLong()
+                    val sampledAt = android.os.SystemClock.elapsedRealtime()
                     val outbound = all.values.firstOrNull { it.type == "outbound-rtp" &&
                         it.members["kind"] == "video" }?.members
                     val reason = outbound?.get("qualityLimitationReason") as? String
@@ -423,8 +433,7 @@ class DirectMediaService : Service() {
                         }
                         val rate = meter.sample((report.timestampUs / 1000).toLong(), outbound)
                         val codec = all[outbound["codecId"]]?.members?.get("mimeType") as? String
-                        val inbound = all.values.firstOrNull { it.type == "inbound-rtp" &&
-                            it.members["kind"] == "video" }?.members
+                        val inbound = picture?.members
                         val source = all[outbound["mediaSourceId"]]?.members
                         val fpsIn = (source?.get("framesPerSecond") as? Number)?.toDouble()
                             ?.takeIf { it in 0.0..240.0 }?.let { Math.round(it).toInt() }
@@ -439,6 +448,11 @@ class DirectMediaService : Service() {
                         post { if (cameraWanted) emit("videoStats", metrics) }
                     }
                     post {
+                        if (!disrupted) {
+                            val stalled = progress.sample(sampledAt, voice?.id, packets, sentPackets,
+                                if (remotePaused) null else picture?.id, frames)
+                            if (stalled > 0) emit("mediaStall", stalled)
+                        }
                         emit("mediaRoute", when (route) {
                             "cellular" -> "mobile"
                             "wifi", "ethernet", "vpn" -> route
@@ -455,6 +469,7 @@ class DirectMediaService : Service() {
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = post {
             when (state) {
                 PeerConnection.PeerConnectionState.CONNECTED -> {
+                    disrupted = false
                     if (!connected) {
                         connected = true
                         run { bindRemoteVideo() }
@@ -462,7 +477,11 @@ class DirectMediaService : Service() {
                         stats()
                     } else emit("reconnecting", false)
                 }
-                PeerConnection.PeerConnectionState.DISCONNECTED -> if (connected) emit("reconnecting", true)
+                PeerConnection.PeerConnectionState.DISCONNECTED -> if (connected) {
+                    disrupted = true
+                    progress.reset()
+                    emit("reconnecting", true)
+                }
                 PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> finish(true,"ice")
                 else -> Unit
             }
@@ -471,6 +490,7 @@ class DirectMediaService : Service() {
             if (!buffer.binary || buffer.data.remaining() != 1) return
             val on = buffer.data.get().toInt() == 1
             post {
+                if (remotePaused != !on) progress.resetVideo()
                 remotePaused = !on
                 if (on) {
                     run { bindRemoteVideo() }

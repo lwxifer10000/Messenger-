@@ -71,7 +71,7 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
   // is open. Do not retain a stale bearing if the next fix takes too long.
   void _follow() {
     _cancelTimers();
-    if ((!widget.radio && widget.livePeer == null) || origin == null) return;
+    if (origin == null) return;
     _refresh = Timer(const Duration(seconds: 5), () => _fix(refresh: true));
     _expire = Timer(const Duration(seconds: 15), () {
       setState(() {
@@ -96,6 +96,28 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
     }
     widget.localSession?.addListener(_updateOrigin);
     _follow();
+    if (!widget.radio &&
+        origin == null &&
+        widget.localSession?.active != true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fix();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(ChatRadar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.localSession == widget.localSession) return;
+    oldWidget.localSession?.removeListener(_updateOrigin);
+    widget.localSession?.addListener(_updateOrigin);
+    if (widget.localSession?.active == true) {
+      _cancelTimers();
+      _gps.cancel();
+      waiting = _reading = false;
+      origin = null;
+      _heading.start(widget.localSession?.latest);
+    }
   }
 
   @override
@@ -111,10 +133,12 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
         waiting = false;
         origin = null;
       });
-    } else if (state == AppLifecycleState.resumed &&
-        widget.radio &&
-        !_heading.active) {
-      _heading.start();
+    } else if (state == AppLifecycleState.resumed && !_heading.active) {
+      if (widget.radio || widget.localSession?.active == true) {
+        _heading.start(widget.localSession?.latest);
+      } else {
+        _fix();
+      }
     }
   }
 
@@ -256,15 +280,16 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
         ],
         if (entries.isEmpty && !widget.radio) RSheetText(t('noPoints')),
         if (entries.isNotEmpty) ...[
-          RSeg<bool>(
-            options: [(false, 'Radar'), (true, t('compass'))],
-            value: selected != null,
-            onChanged: (v) =>
-                setState(() => selected = v ? entries.first.id : null),
-          ),
+          if (widget.radio)
+            RSeg<bool>(
+              options: [(false, 'Radar'), (true, t('compass'))],
+              value: selected != null,
+              onChanged: (v) =>
+                  setState(() => selected = v ? entries.first.id : null),
+            ),
           if (from != null && (selected == null || target != null)) ...[
             FriendDial(
-              radar: fix == null,
+              radar: !widget.radio || fix == null,
               compact: true,
               heading: _heading,
               selected: target?.id,
@@ -304,8 +329,9 @@ class _ChatRadarState extends State<ChatRadar> with WidgetsBindingObserver {
           if (error != null) RSheetText(t(error!)),
           if (waiting)
             RSheetText(t('gpsWaiting'))
-          else if (widget.localSession?.active != true)
-            RBtn(text: t('localFix'), onTap: _fix),
+          else if (widget.localSession?.active != true &&
+              (widget.radio || error != null))
+            RBtn(text: t(widget.radio ? 'localFix' : 'retry'), onTap: _fix),
           for (final (i, e) in entries.indexed)
             RListRow(
               onTap: () => setState(() => selected = e.id),

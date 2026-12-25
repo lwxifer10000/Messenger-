@@ -7,6 +7,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LinkFramesTest {
+    @Test fun boundedGroupFramesKeepBluetoothVoiceAheadOfPictures() {
+        for (medium in listOf("ble", "l2cap")) {
+            assertTrue(io.github.nahida4479.ripplo.mesh.allowsCallFrame(medium, 7, 4096))
+            assertFalse(io.github.nahida4479.ripplo.mesh.allowsCallFrame(medium, 7, 8193))
+            assertFalse(io.github.nahida4479.ripplo.mesh.allowsCallFrame(medium, 4, 256))
+        }
+        assertFalse(io.github.nahida4479.ripplo.mesh.allowsCallFrame("lora", 7, 64))
+        assertTrue(io.github.nahida4479.ripplo.mesh.allowsCallFrame("wifi-direct", 7, 60000))
+        val q = LinkFrames()
+        val picture = ByteArray(Packet.HEADER + 4096).apply {
+            this[1] = Packet.APP.toByte()
+            this[Packet.HEADER] = 7
+        }
+        val voice = picture.copyOf(Packet.HEADER + 200)
+        assertTrue(q.offer(picture))
+        assertFalse(q.offer(picture))
+        assertTrue(q.offer(voice))
+        assertEquals(voice.size + 4, q.take()!!.size)
+        assertEquals(picture.size + 4, q.take()!!.size)
+    }
+
     @Test fun onlyOnePendingVideoFrameAndVoiceGoesFirst() {
         val q = LinkFrames()
         val video = ByteArray(Packet.HEADER + 5).apply { this[1] = Packet.APP.toByte(); this[Packet.HEADER] = 4 }

@@ -15,6 +15,15 @@ def library(align=16384, address=0, arch=183, kind=1):
 
 
 class PermissionReview(unittest.TestCase):
+    def test_live_service_only(self):
+        old = {"android.permission.ACCESS_FINE_LOCATION"}
+        current = old | {"android.permission.FOREGROUND_SERVICE_LOCATION"}
+        review_permissions(6755, 6756, old, current)
+        for build, candidate in [(6756, current | {"android.permission.ACCESS_BACKGROUND_LOCATION"}),
+                                 (6756, current - old), (6756, old), (6757, current)]:
+            with self.assertRaises(ValueError):
+                review_permissions(6755, build, old, candidate)
+
     def test_scoped_service_types(self):
         old = {"android.permission.CAMERA"}
         current = old | {"android.permission.FOREGROUND_SERVICE_CAMERA",

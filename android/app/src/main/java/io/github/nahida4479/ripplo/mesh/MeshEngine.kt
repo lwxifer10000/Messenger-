@@ -687,12 +687,10 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         if (p.type == Packet.APP && (p.payload.firstOrNull()?.toInt() == 4 || p.payload.firstOrNull()?.toInt() == 7)) {
             if (loraOnly) return false
             val best = sortedLinks(to).firstOrNull() ?: return false
-            return when (best.medium) {
-                "lan", "wifi-direct", "wifi-aware" -> best.send(bytes).also { sent ->
-                    // Exclude the short camera-off and visibility controls.
-                    if (sent && p.payload.size > 31) best.lastVideoNanos = System.nanoTime()
-                }
-                else -> false
+            if (!allowsCallFrame(best.medium, p.payload.first().toInt(), p.payload.size)) return false
+            return best.send(bytes).also { sent ->
+                if (sent && (p.payload.first().toInt() == 4 && p.payload.size > 31 ||
+                        p.payload.size > 1024)) best.lastVideoNanos = System.nanoTime()
             }
         }
         return sortedLinks(to).any { it.send(bytes) }
@@ -795,12 +793,8 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             val r = Opener.process(ctx, p.payload, selfTag, ::visibleNow)
             if (r != null) {
                 val receiver = listener
-                if (!r.retain || receiver == null || !background()) {
-                    return inbox.addOpened(r.sealed, r.callId, r.retain)
-                }
-                val item = inbox.storeLeased(r.sealed) ?: return false
-                if (!receiver.onStored(item)) inbox.requeue(item)
-                return true
+                val deliver = if (r.retain && receiver != null && background()) receiver::onStored else null
+                return r.store(inbox, deliver)
             }
         }
         if (!inbox.add(p.encode(), from)) return false

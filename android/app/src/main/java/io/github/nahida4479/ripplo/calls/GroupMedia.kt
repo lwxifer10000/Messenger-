@@ -83,6 +83,26 @@ internal class GroupMedia {
         handler.post { releaseCamera() }
     }
 
+    // Only local camera output is passed here. Keep the orientation byte.
+    fun compact(data: ByteArray, result: MethodChannel.Result) {
+        val token = generation.get()
+        if (!handler.post {
+            val small = runCatching {
+                if (generation.get() != token || data.size !in 5..60000) return@runCatching null
+                val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                val image = android.graphics.BitmapFactory.decodeByteArray(data, 1, data.size - 1, options)
+                    ?: return@runCatching null
+                try {
+                    val out = java.io.ByteArrayOutputStream()
+                    out.write(data[0].toInt())
+                    if (image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 32, out) &&
+                        out.size() <= 8000) out.toByteArray() else null
+                } finally { image.recycle() }
+            }.getOrNull()
+            result.success(if (token == generation.get()) small else null)
+        }) result.success(null)
+    }
+
     fun next(result: MethodChannel.Result) {
         if (failed) result.error("groupCamera", null, null)
         else result.success(latest.getAndSet(null))

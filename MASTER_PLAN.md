@@ -1,5 +1,9 @@
 # Messenger Ultra — registru de lucru
 
+## 0.66.156 · Test
+
+Recepția în fundal, recuperarea media, migrarea apelurilor de grup și locația live sunt integrate. Rămân de verificat pe dispozitive fizice pauzele la schimbarea rețelelor, consumul în Doze și comportamentul GPS cu ecranul stins. Vezi [notele versiunii](VERSIUNE-0.66.156.md).
+
 ## 0.66.155 · Test
 
 - Contacte include radar cu orientare magnetică și harta pozițiilor live. Harta mare se poate deschide și direct din cardul live. Poziția proprie cerută pentru măsurare rămâne locală.

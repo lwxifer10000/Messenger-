@@ -590,7 +590,11 @@ class ChatViewState extends State<ChatView> {
     );
   }
 
-  ChatLiveSession? _liveSession;
+  ChatLiveSession? get _liveSession {
+    final session = ChatLiveSession.of(st);
+    return session?.peer == id ? session : null;
+  }
+
   bool _onTop = true;
   bool get _locationAllowed =>
       mounted &&
@@ -604,21 +608,27 @@ class ChatViewState extends State<ChatView> {
       _callCore.canSharePosition(id);
 
   void _startLocation(int minutes, String? identity) {
-    if (identity == null ||
-        identity != contact?.ik ||
-        !_locationAllowed ||
-        _liveSession?.active == true) {
+    if (ChatLiveSession.of(st) != null) {
+      toast(t('liveBusy'));
+      return;
+    }
+    if (identity == null || identity != contact?.ik || !_locationAllowed) {
       toast(t('liveUnavailable'));
       return;
     }
     final peer = id, core = _callCore;
-    _liveSession?.dispose();
+    final owner = st.profile?.ripploId;
     final session = ChatLiveSession(
+      state: st,
+      peer: peer,
       now: () => js.now(),
       allowed: () =>
-          mounted && id == peer && contact?.ik == identity && _locationAllowed,
+          core.state.profile?.ripploId == owner &&
+          !core.state.devCrypto &&
+          core.state.contact(peer)?.ik == identity &&
+          core.canSharePosition(peer),
       failed: (key) {
-        if (mounted) toast(t(key));
+        toast(t(key));
       },
       publish: (point, valid) => core.sharePosition(
         peer,
@@ -630,7 +640,6 @@ class ChatViewState extends State<ChatView> {
             : (lat: point.lat, lon: point.lon, accuracy: point.accuracy!),
       ),
     );
-    _liveSession = session;
     session.start(minutes);
     showTool(null);
   }
@@ -855,7 +864,6 @@ class ChatViewState extends State<ChatView> {
       _lifecycle = AppLifecycleListener(
         onResume: _refreshVisibility,
         onHide: () {
-          _liveSession?.stop();
           _interruptVoice();
         },
       );
@@ -965,7 +973,6 @@ class ChatViewState extends State<ChatView> {
   }
 
   void _refreshVisibility() {
-    if (_liveSession?.active == true && !_locationAllowed) _liveSession?.stop();
     if (widget.lock?.locked == true) {
       _interruptVoice();
       if (mounted &&
@@ -1057,7 +1064,6 @@ class ChatViewState extends State<ChatView> {
   }
 
   void _onState() {
-    if (_liveSession?.active == true && !_locationAllowed) _liveSession?.stop();
     _checkMute();
     if (_selected.isNotEmpty) _selected.retainAll(msgs.map((m) => m.id));
     if (_actionMessage != null &&
@@ -1217,7 +1223,6 @@ class ChatViewState extends State<ChatView> {
 
   @override
   void dispose() {
-    _liveSession?.dispose();
     _muteTimer?.cancel();
     _cancelXftp();
     for (final item in staged) {
@@ -2442,10 +2447,6 @@ class ChatViewState extends State<ChatView> {
   Widget build(BuildContext context) {
     final c = context.rc;
     _onTop = ModalRoute.isCurrentOf(context) != false;
-    if (!_onTop && _liveSession?.active == true) {
-      final session = _liveSession;
-      scheduleMicrotask(() => session?.stop());
-    }
     if (widget.live) _readAfterFrame(context);
     final identity = contact?.ik;
     final received = !isGroup && widget.live && _locationAllowed
@@ -2621,7 +2622,13 @@ class ChatViewState extends State<ChatView> {
               close: () => setState(_closeViewer),
             ),
           if (tool?.startsWith('radar:') == true)
-            ChatRadar(_catalog, st, tool!.substring(6), () => showTool(null)),
+            ChatRadar(
+              _catalog,
+              st,
+              tool!.substring(6),
+              () => showTool(null),
+              localSession: ChatLiveSession.of(st),
+            ),
           if (_xfPending.isNotEmpty && tool == 'xftpConfirm')
             RSheet(
               label: t('xftpConfirm'),

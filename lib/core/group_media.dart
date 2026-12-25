@@ -54,6 +54,10 @@ class GroupCamera {
         true;
   }
 
+  Future<Uint8List?> compact(Uint8List image) => GroupPlayout.channel
+      .invokeMethod<Uint8List>('groupCompact', image)
+      .timeout(const Duration(milliseconds: 500));
+
   Future<Uint8List?> next() =>
       GroupPlayout.channel.invokeMethod<Uint8List>('groupImage');
   Future<void> stop() => GroupPlayout.channel

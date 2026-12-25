@@ -1,6 +1,7 @@
 package io.github.nahida4479.ripplo.platform
 
 import android.content.Context
+import io.github.nahida4479.ripplo.data.Inbox
 import android.util.Base64
 import android.os.SystemClock
 import io.github.nahida4479.ripplo.MainActivity
@@ -26,7 +27,29 @@ internal object Opener {
     private val NONE = arrayOf<String?>(null, null)
     private val ring = IncomingRing(SystemClock::elapsedRealtime)
 
-    class Result(val sealed: ByteArray, val callId: String?, val retain: Boolean)
+    class Result(
+        private val sealed: ByteArray,
+        private val callId: String?,
+        val retain: Boolean,
+        private val alert: (() -> Unit)?
+    ) {
+        fun store(inbox: Inbox, deliver: ((Inbox.Item) -> Boolean)?): Boolean {
+            val item = if (retain && deliver != null) {
+                inbox.storeLeased(sealed) ?: return false
+            } else {
+                if (!inbox.addOpened(sealed, callId, retain)) return false
+                null
+            }
+            // Only alert after append and sync. A failing Android notification
+            // must not prevent the receiver from committing the leased row.
+            try { alert?.invoke() } catch (_: Exception) {}
+            if (item != null) {
+                val accepted = try { deliver?.invoke(item) == true } catch (_: Exception) { false }
+                if (!accepted) inbox.requeue(item)
+            }
+            return true
+        }
+    }
 
     @Synchronized
     fun forgetRinging() = ring.clear()
@@ -87,6 +110,7 @@ internal object Opener {
             return null
         }
         var retain = false
+        var alert: (() -> Unit)? = null
         var notified = false
         var callId: String? = null
         try {
@@ -94,7 +118,7 @@ internal object Opener {
             // The final attachment descriptor contains the key and hash. Retain
             // it until Dart has stored the pointer, even if chunks arrive later.
             retain = retainable(msg)
-            val r = announce(ctx, key, o, msg, selfTag, visibleNow)
+            val r = announce(ctx, key, o, msg, selfTag, visibleNow) { alert = it }
             notified = r[0] != null
             callId = r[1]
         } catch (ignored: Exception) {
@@ -106,7 +130,7 @@ internal object Opener {
                 .put("plaintext", Base64.encodeToString(o.plaintext, Base64.NO_WRAP))
                 .put("localArrivalMs", System.currentTimeMillis())
                 .put("notified", notified)
-            Result(Shared.seal(key, rec.toString().toByteArray(StandardCharsets.UTF_8), "inbox"), callId, retain)
+            Result(Shared.seal(key, rec.toString().toByteArray(StandardCharsets.UTF_8), "inbox"), callId, retain, alert)
         } catch (e: Exception) {
             null
         }
@@ -126,7 +150,7 @@ internal object Opener {
         return (0 until members.length()).any { id == members.optString(it) }
     }
 
-    private fun announce(ctx: Context, key: ByteArray, o: SignalCore.Opened, msg: JSONObject, selfTag: ByteArray?, visibleNow: () -> Boolean): Array<String?> {
+    private fun announce(ctx: Context, key: ByteArray, o: SignalCore.Opened, msg: JSONObject, selfTag: ByteArray?, visibleNow: () -> Boolean, deferAlert: (() -> Unit) -> Unit): Array<String?> {
         val id = Ids.ripploId(o.tag)
         val contact = Shared.row(ctx, key, "contacts", id)
         val (appLock, hidden) = MessageAlerts.privacy {
@@ -195,7 +219,12 @@ internal object Opener {
                 title = app
                 body = ctx.getString(R.string.new_message)
             }
-            Notifier.message(ctx, chatId, title, body)
+            // An authenticated direct Buzz must pass Dart's age, consent,
+            // call, cooldown and opt-out checks. Keep notified=false so the
+            // background isolate (or later replay) makes that decision once.
+            if (type == "msg" && !msg.has("g") && msg.opt("buzz") == true &&
+                msg.optString("text") == "⚡ Buzz!") return NONE
+            deferAlert { Notifier.message(ctx, chatId, title, body) }
             return arrayOf("1", null)
         }
         if (type == "invite") {

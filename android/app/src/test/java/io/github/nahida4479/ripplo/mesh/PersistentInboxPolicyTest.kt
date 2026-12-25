@@ -9,7 +9,19 @@ class PersistentInboxPolicyTest {
         assertEquals(128000L, PersistentInboxPolicy.inboxRetry(3, true, true, true))
         assertNull(PersistentInboxPolicy.inboxRetry(4, false, true, true))
         assertNull(PersistentInboxPolicy.inboxRetry(4, true, false, true))
-        assertNull(PersistentInboxPolicy.inboxRetry(4, true, true, false))
+        assertEquals(300000L, PersistentInboxPolicy.inboxRetry(4, true, true, false))
+    }
+
+    @Test fun coldStartupGetsOnlyOneLateRetry() {
+        var attempt = 0
+        for (delay in listOf(2000L, 8000L, 32000L, 128000L, 300000L)) {
+            assertEquals(delay, PersistentInboxPolicy.inboxRetry(attempt, true, true, false))
+            assertNull(PersistentInboxPolicy.inboxRetry(attempt, false, true, false))
+            assertNull(PersistentInboxPolicy.inboxRetry(attempt, true, false, false))
+            attempt = PersistentInboxPolicy.nextAttempt(attempt)
+        }
+        assertNull(PersistentInboxPolicy.inboxRetry(attempt, true, true, false))
+        assertEquals(300000L, PersistentInboxPolicy.inboxRetry(attempt, true, true, true))
     }
 
     @Test fun coldResumeRequiresOriginalCiphertextAndAuthenticatedIdentity() {

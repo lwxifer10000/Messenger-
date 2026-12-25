@@ -171,7 +171,7 @@ class _Rtc implements RtcLink {
   late void Function(Uint8List) receive;
   late void Function(bool) connection;
   _Rtc? other;
-  bool closed = false, stall = false;
+  bool closed = false, stall = false, established = false;
   @override
   Future<String> start(
     RtcOptions config,
@@ -180,7 +180,10 @@ class _Rtc implements RtcLink {
     void Function(bool) state,
   ) async {
     receive = packet;
-    connection = state;
+    connection = (open) {
+      established = open;
+      state(open);
+    };
     if (worker != null) {
       token = links.length;
       links.add(this);
@@ -283,9 +286,18 @@ void main() {
       }
     },
   );
-  for (final video in [false, true]) {
+  for (final (video, migrate) in [
+    (false, false),
+    (true, false),
+    (true, true),
+    (false, true),
+  ]) {
     test(
-      'SimpleX group video=$video, late fourth peer and repair without unmuting',
+      migrate
+          ? video
+                ? 'Group migration Wi-Fi Direct to internet and back over Bluetooth'
+                : 'Group migration from internet to local respects per-peer opt-out'
+          : 'SimpleX group video=$video, late fourth peer and repair without unmuting',
       () async {
         final env = Platform.environment;
         final native = env['TEST_GROUP_SMP'] == '1';
@@ -370,6 +382,164 @@ void main() {
           (u) => users.every((v) => v == u || u.core.rtc.available(v.id)),
         );
         await waitFor(paired, native ? 45000 : 18000);
+        if (migrate) {
+          final trio = users.take(3).toList();
+          final rooms = trio.map((u) => u.core.groupCalls).toList();
+          void route(User u, User v, String? medium) {
+            if (medium == null) {
+              u.mesh.neighbors.remove(v.mesh.node);
+            } else {
+              u.mesh.neighbors.add(v.mesh.node);
+            }
+            u.mesh.emit('neighbor', {
+              'node': v.mesh.node,
+              'up': medium != null,
+              'medium': medium,
+              'kbps': 1000,
+            });
+          }
+
+          void pair(User u, User v, String? medium) {
+            route(u, v, medium);
+            route(v, u, medium);
+          }
+
+          for (final v in trio.skip(1)) {
+            pair(a, v, 'wifi-direct');
+          }
+          final x = rooms.first;
+          if (!video) {
+            // A-C refuses local switching. A-B can move even while C stays online.
+            await trio.last.core.rtc.configure(
+              a.id,
+              const RtcOptions.direct(wifiHandover: false),
+            );
+            await x.start(team.id, ids.take(2).toList(), false, online: true);
+            for (final r in rooms.skip(1)) {
+              await waitFor(() => r.incoming, 10000);
+              await r.accept();
+            }
+            await waitFor(() => rooms.every((r) => r.live), 18000);
+            final id = x.sessionId;
+            await pause(5600);
+            final links = _Rtc.links
+                .where((l) => l.owner == 0 && !l.closed)
+                .toList();
+            expect(links, hasLength(2));
+            for (final link in links) {
+              link.stall = link.other!.stall = true;
+            }
+            voices.first.say(21);
+            await waitFor(() => voices[1].played.contains(21), 3000);
+            await pause(150);
+            expect(voices[2].played, isEmpty);
+            for (final link in links) {
+              link.stall = link.other!.stall = false;
+            }
+            pair(a, trio[1], null);
+            await waitFor(() => !x.eligible(team.id, ids.first));
+            voices.first.say(22);
+            await waitFor(
+              () =>
+                  voices[1].played.contains(22) &&
+                  voices[2].played.contains(22),
+              3000,
+            );
+            expect(rooms.every((r) => r.live && r.sessionId == id), true);
+            for (final r in rooms) {
+              r.leave();
+            }
+            expect(_Rtc.links.every((l) => l.closed), true);
+            return;
+          }
+          await x.start(team.id, ids.take(2).toList(), true);
+          for (final r in rooms.skip(1)) {
+            await waitFor(() => r.incoming, 10000);
+            await r.accept();
+          }
+          await waitFor(() => rooms.every((r) => r.live), 12000);
+          final id = x.sessionId;
+          await waitFor(
+            () =>
+                _Rtc.links.where((l) => !l.closed && l.established).length == 6,
+            18000,
+          );
+          await waitFor(() => rooms[1].image(a.id) != null, 8000);
+          rooms[2].mute();
+          Future<void> check(int value) async {
+            voices[0].say(value);
+            voices[1].say(value + 10);
+            await waitFor(
+              () =>
+                  voices[1].played.contains(value) &&
+                  voices[2].played.contains(value) &&
+                  voices.first.played.contains(value + 10),
+              5000,
+            );
+            expect(voices[1].played.where((v) => v == value), hasLength(1));
+            expect(rooms.every((r) => r.live && r.sessionId == id), true);
+            expect(rooms[2].muted, true);
+            expect(x.cameraOn, true);
+          }
+
+          await check(1);
+          // Only A-B loses local connectivity. A-C still uses Wi-Fi Direct.
+          pair(a, trio[1], null);
+          a.mesh.emit('networkRoute', {'kind': 'mobile', 'generation': 2});
+          await check(2);
+          await x.camera();
+          await waitFor(() => rooms[1].image(a.id) == null, 5000);
+          await x.camera();
+          await waitFor(() => rooms[1].image(a.id) != null, 5000);
+          for (final medium in ['l2cap', 'ble', 'wifi-direct']) {
+            pair(a, trio[1], medium);
+            await waitFor(
+              () =>
+                  x.eligible(team.id, ids.first) &&
+                  rooms[1].eligible(team.id, a.id),
+              5000,
+            );
+            await pause(2600);
+            // Blackhole both WebRTC directions so only local delivery can pass.
+            final links = _Rtc.links
+                .where((l) => l.owner == 0 && l.other?.owner == 1 && !l.closed)
+                .toList();
+            expect(links, isNotEmpty);
+            for (final l in links) {
+              l.stall = l.other!.stall = true;
+            }
+            await check(3 + ['l2cap', 'ble', 'wifi-direct'].indexOf(medium));
+            // A cached image cannot satisfy this check. Require a newly
+            // received camera frame while both internet directions are blocked.
+            final previous = rooms[1].image(a.id);
+            await waitFor(() {
+              final frame = rooms[1].image(a.id);
+              return frame != null && !identical(frame, previous);
+            }, 2500);
+            expect(rooms[1].image(a.id), jpg);
+            for (final l in links) {
+              l.stall = l.other!.stall = false;
+            }
+            pair(a, trio[1], null);
+            await waitFor(
+              () =>
+                  !x.eligible(team.id, ids.first) &&
+                  !rooms[1].eligible(team.id, a.id),
+              1500,
+            );
+            await check(6 + ['l2cap', 'ble', 'wifi-direct'].indexOf(medium));
+          }
+          x.leave();
+          await waitFor(
+            () => rooms.skip(1).every((r) => !r.participants.contains(a.id)),
+            8000,
+          );
+          for (final r in rooms) {
+            r.leave();
+          }
+          expect(_Rtc.links.every((l) => l.closed), true);
+          return;
+        }
         for (final u in users) {
           u.mesh.offline = true;
           u.state.neighbors.clear();

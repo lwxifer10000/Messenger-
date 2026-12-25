@@ -25,7 +25,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.github.nahida4479.ripplo.bridge.RipploMeshPlugin
 import java.lang.ref.WeakReference
 
-// Keep one authenticated isolate for a live call or the foreground inbox.
+// Keep one authenticated isolate for an active call, location share or foreground inbox.
 // Never retain the Activity or start a competing database owner.
 class CallHostFragment : FlutterFragment() {
     override fun shouldDestroyEngineWithHost(): Boolean =
@@ -48,7 +48,7 @@ class MainActivity : FlutterFragmentActivity() {
         if (retained == null && !isChangingConfigurations) {
             val host = EngineHost(flutterEngine, mesh)
             val voice = pipId != null && VoiceService.retainHost { releaseLater(host) }
-            if (voice || holdInbox(host)) {
+            if (voice || LiveLocationService.running() || holdInbox(host)) {
                 retained = host
                 keepingEngine = true
             }
@@ -154,7 +154,7 @@ class MainActivity : FlutterFragmentActivity() {
             flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.NostrPlugin())
             flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.PeerRoutesPlugin(torPlugin))
             flutterEngine.plugins.add(io.github.nahida4479.ripplo.calls.RtcBridge())
-            flutterEngine.plugins.add(ChatLocationPlugin())
+            flutterEngine.plugins.add(ChatLocationPlugin { locationEnded() })
             flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.ChatDocuments())
             flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.EmbeddedPlayer())
             flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.VideoPreviewPlugin())
@@ -200,17 +200,22 @@ class MainActivity : FlutterFragmentActivity() {
 
         private fun releaseWithService(host: EngineHost) {
             MeshService.onInboxStopped = {
-                if (retained === host) {
+                if (retained === host && !LiveLocationService.running()) {
                     retained = null
                     host.engine.destroy()
                 }
             }
         }
 
+        private fun locationEnded() {
+            val host = retained ?: return
+            if (!VoiceService.retainHost { releaseLater(host) }) releaseLater(host)
+        }
+
         private fun releaseLater(host: EngineHost) {
             // Let the audioStop reply and final call signalling finish first.
             ui.postDelayed({
-                if (retained === host && !holdInbox(host)) {
+                if (retained === host && !LiveLocationService.running() && !holdInbox(host)) {
                     retained = null
                     host.engine.destroy()
                 }

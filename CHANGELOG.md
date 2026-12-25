@@ -1,5 +1,12 @@
 # Istoric Messenger
 
+## 0.66.156 · Android ARM64 · 6756 · Test
+
+- Apelurile de grup compatibile pot trece între Wi-Fi Direct, Bluetooth și internet pentru fiecare pereche de participanți. Comutarea cere acordul ambelor aplicații prin setările de apel, asociere SimpleX și WebRTC permis. Pe Bluetooth, imaginea este mai mică și se actualizează mai rar.
+- Apelurile individuale verifică progresul cadrelor video și al pachetelor audio când WebRTC furnizează statisticile necesare. Recuperarea păstrează sesiunea și limitează încercările repetate.
+- Partajarea locației live pornită din chat poate continua în fundal cu ecranul stins. O poți opri din chat, din hartă sau din notificarea Android. Harta din Contacte permite zoom. Radarul actualizează direcția automat cât timp este vizibil.
+- Recepția în fundal poate procesa mesajele salvate din spatele fragmentelor de atașamente. Notificările de mesaj așteaptă salvarea locală. Pornirea are o reîncercare suplimentară la erori temporare. Buzz respectă opțiunile de vibrație.
+
 ## 0.66.155 · Android ARM64 · 6755 · Test
 
 - În Contacte, radarul și busola sunt reunite. Harta Locație live afișează contactele care îți partajează poziția. Poți deschide harta mare din cardul live al conversației individuale active.

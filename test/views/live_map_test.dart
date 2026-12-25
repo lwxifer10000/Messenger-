@@ -1,3 +1,5 @@
+import 'package:ripplo/ui/components/chat_live_session.dart';
+import 'package:ripplo/ui/components/offline_atlas.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
@@ -140,14 +142,51 @@ void main() {
         );
         await tester.tap(find.text(t(radar ? 'friendNearby' : 'chatLive')));
         await tester.pumpAndSettle();
-        expect(gps, 0);
-        await tester.tap(find.text(t(radar ? 'friendStart' : 'mapMe')));
+        expect(gps, radar ? 1 : 0);
+        if (!radar) await tester.tap(find.text(t('mapMe')));
         await tester.pumpAndSettle();
         expect(gps, 1);
         if (!radar) {
           expect(find.byKey(const ValueKey('my-live-dot')), findsOneWidget);
           expect(find.textContaining(t('mapDirect')), findsOneWidget);
           expect(find.byKey(const ValueKey('live-atlas')), findsOneWidget);
+          double zoom() =>
+              (tester
+                          .widget<CustomPaint>(
+                            find
+                                .byWidgetPredicate(
+                                  (w) =>
+                                      w is CustomPaint &&
+                                      w.painter is AtlasPainter,
+                                )
+                                .first,
+                          )
+                          .painter
+                      as AtlasPainter)
+                  .camera
+                  .zoom;
+          final initial = zoom();
+          for (final increase in [true, false]) {
+            await tester.tap(
+              find.bySemanticsLabel(
+                t(increase ? 'atlasZoomIn' : 'atlasZoomOut'),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(zoom(), closeTo(initial + (increase ? 1 : 0), .001));
+          }
+          await tester.pump(const Duration(seconds: 5));
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          await tester.pump(const Duration(seconds: 2));
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 13));
+          expect(gps, greaterThan(1));
+          expect(find.byKey(const ValueKey('my-live-dot')), findsOneWidget);
         }
         animate(tester);
         for (var i = 0; i < (frames.isEmpty ? 4 : 60); i++) {
@@ -184,6 +223,56 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'Contacts and radar reuse a live session after leaving the chat',
+    (tester) async {
+      final sc = scene('chat-messages');
+      final state = sc.state;
+      const channel = MethodChannel('messenger/chat_location');
+      final platform = tester.binding.defaultBinaryMessenger;
+      var extra = 0;
+      platform.setMockMethodCallHandler(channel, (c) async {
+        if (c.method == 'current') extra++;
+        if (c.method == 'liveFix') return [45.694, 27.16, 4];
+        return true;
+      });
+      final session = ChatLiveSession(
+        state: state,
+        peer: kBobId,
+        allowed: () => true,
+        now: () => sc.nowMs,
+        publish: (point, valid) async => valid(),
+        failed: fail,
+      );
+      addTearDown(() {
+        session.dispose();
+        platform.setMockMethodCallHandler(channel, null);
+      });
+      session.start(30);
+      await tester.pump();
+      await pumpScreen(
+        tester,
+        peopleScreen(sc),
+        scene: sc,
+        theme: Brightness.dark,
+      );
+      await tester.tap(find.text(t('friendNearby')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 6));
+      expect(session.active, isTrue);
+      await tester.tap(find.text(t('chatLive')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('my-live-dot')), findsOneWidget);
+      expect(extra, 0);
+      await tester.tap(
+        find.text(t('liveStop', {'name': state.contact(kBobId)!.name})),
+      );
+      await tester.pumpAndSettle();
+      expect(session.active, isFalse);
+      expect(find.byKey(const ValueKey('my-live-dot')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   for (final variant in ['light', 'amoled', 'dark']) {
     testWidgets('map actions retain labels and stop GPS in $variant', (
       tester,

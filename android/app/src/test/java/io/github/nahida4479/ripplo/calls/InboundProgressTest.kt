@@ -1,0 +1,42 @@
+package io.github.nahida4479.ripplo.calls
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class InboundProgressTest {
+    private val progress = InboundProgress()
+    private fun video(second: Int, frames: Long?, id: String? = "video") =
+        progress.sample(second * 1000L, null, null, null, id, frames)
+    private fun audio(second: Int, sent: Long?, received: Long = 2) =
+        progress.sample(second * 1000L, "audio", received, sent, null, null)
+
+    @Test fun frozenFramesDespiteActiveControl() {
+        for (i in 0..10 step 2) assertEquals(0L, video(i, 0))
+        for (i in 12..16 step 2) assertEquals(0L, video(i, 25))
+        assertEquals(6000L, video(18, 25))
+        assertEquals(0L, video(20, 26))
+    }
+
+    @Test fun gapsCameraPauseAndNewStreamResetObservation() {
+        for (i in listOf(0, 2, 4, 12, 14)) assertEquals(0L, video(i, 20))
+        assertEquals(0L, video(16, 20, null))
+        for (i in 18..22 step 2) assertEquals(0L, video(i, 20))
+        assertEquals(0L, video(24, 20, "replacement"))
+        progress.reset()
+        for (i in 26..30 step 2) assertEquals(0L, video(i, 20, "replacement"))
+    }
+
+    @Test fun silenceMissingReportsAndReceptionDoNotTriggerRecovery() {
+        for (i in 0..20 step 2) assertEquals(0L, audio(i, null))
+        for (i in 22..42 step 2) assertEquals(0L, audio(i, 9))
+        for (i in 44..64 step 2) assertEquals(0L, audio(i, i.toLong(), i.toLong()))
+    }
+
+    @Test fun audioRequiresRepeatedEvidenceAcrossSixSeconds() {
+        for (i in 0..6 step 2) assertEquals(0L, audio(i, i.toLong()))
+        assertEquals(6000L, audio(8, 8))
+        for (i in 10..20 step 2) assertEquals(0L, audio(i, 8))
+        assertEquals(0L, audio(22, 10))
+        assertEquals(0L, audio(24, 12, 4))
+    }
+}

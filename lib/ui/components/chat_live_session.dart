@@ -1,52 +1,99 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import '../../core/app_state.dart';
+import '../../translations.dart';
 import 'location_sensors.dart';
 
-/// One foreground, identity-bound session. Never queue a GPS sample for retry.
+/// One explicit, identity-bound grant. Never persist or queue a GPS sample.
 class ChatLiveSession extends ChangeNotifier {
   ChatLiveSession({
     required this.allowed,
     required this.publish,
     required this.failed,
     required this.now,
+    required this.state,
+    required this.peer,
   });
+  static const _gps = MethodChannel('messenger/chat_location');
+  static const _events = MethodChannel('messenger/live_events');
+  static ChatLiveSession? _current;
+  static ChatLiveSession? of(RipploState state) =>
+      identical(_current?.state, state) ? _current : null;
+  final RipploState state;
+  final String peer;
   final bool Function() allowed;
   final Future<bool> Function(ChatPoint?, bool Function()) publish;
   final ValueChanged<String> failed;
   final int Function() now;
-  final _gps = GpsRequest();
+  final _token = DateTime.now().microsecondsSinceEpoch.toString();
   Timer? _deadline, _ticker, _next;
   int? _end;
   bool active = false, ready = false;
   ChatPoint? latest;
-  int _lastFix = 0;
+  int _lastFix = 0, _generation = 0;
   int get lastFix => _lastFix;
-  bool _started = false;
+  bool _started = false, _published = false;
   int? get remaining =>
       _end == null ? null : ((_end! - now()) / 1000).ceil().clamp(0, 86400);
   bool get _valid => active && (_end == null || now() < _end!) && allowed();
 
   void start(int minutes) {
     if (_started ||
+        _current != null ||
         !const {15, 30, 60, 1440, 0}.contains(minutes) ||
         !allowed()) {
+      failed('liveUnavailable');
       return;
     }
+    _current = this;
     _started = active = true;
+    state.touch();
+    final duration = Duration(minutes: minutes);
     if (minutes != 0) {
-      final duration = Duration(minutes: minutes);
       _end = now() + duration.inMilliseconds;
       _deadline = Timer(duration, stop);
     }
+    _events.setMethodCallHandler((call) async {
+      if (call.method == 'stopped' && call.arguments == _token && active) {
+        stop();
+      }
+    });
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!_valid) {
         stop();
         return;
       }
       if (now() - _lastFix > 15000) latest = null;
-      notifyListeners();
+      if (hasListeners) notifyListeners();
     });
-    unawaited(_sample());
+    unawaited(_begin(minutes == 0 ? null : duration.inMilliseconds));
+  }
+
+  Future<void> _begin(int? duration) async {
+    try {
+      final ok = await _gps.invokeMethod<bool>('liveStart', {
+        'token': _token,
+        'duration': duration,
+        'title': t('chatLive'),
+        'stop': t('chatLiveStop'),
+      });
+      if (!active) return;
+      if (ok != true) {
+        stop();
+        failed('liveUnavailable');
+        return;
+      }
+      await _sample();
+    } catch (e) {
+      if (!active) return;
+      stop();
+      failed(switch (e) {
+        PlatformException(code: 'permission') => 'gpsPermission',
+        PlatformException(code: 'disabled') => 'gpsDisabled',
+        _ => 'liveUnavailable',
+      });
+    }
   }
 
   Future<void> _sample() async {
@@ -54,45 +101,74 @@ class ChatLiveSession extends ChangeNotifier {
       stop();
       return;
     }
-    final fix = await _gps.read();
-    if (!_valid) {
+    final value = await _gps.invokeMethod<Object?>('liveFix', {
+      'token': _token,
+    });
+    if (!_valid || value == false) {
       stop();
       return;
     }
-    final point = fix?.point;
-    if (point == null) {
-      stop();
-      failed(fix?.error ?? 'gpsUnavailable');
-      return;
+    ChatPoint? point;
+    if (value case [
+      num lat,
+      num lon,
+      num accuracy,
+    ] when accuracy.isFinite && accuracy > 0) {
+      point = ChatPoint.checked(
+        lat.toDouble(),
+        lon.toDouble(),
+        accuracy.toDouble(),
+      );
     }
     latest = point;
-    _lastFix = now();
-    bool sent;
-    try {
-      sent = await publish(
-        point,
-        () => _valid,
-      ).timeout(const Duration(seconds: 14));
-    } catch (_) {
-      sent = false;
+    final generation = ++_generation;
+    if (point != null) {
+      _lastFix = now();
+      // A transport timeout can leave the packet in flight. Withdraw even
+      // if the send has not completed, but never contact a peer for a
+      // rejected permission prompt or a session that got no fix.
+      _published = true;
+      try {
+        final delivered = await publish(
+          point,
+          () => _valid && generation == _generation,
+        ).timeout(const Duration(seconds: 14));
+        if (!active || generation != _generation) return;
+        ready = delivered;
+      } catch (_) {
+        ready = false;
+      } finally {
+        _generation++;
+      }
+    } else {
+      ready = false;
     }
     if (!_valid) {
       stop();
       return;
     }
-    if (!sent) {
-      stop();
-      failed('liveUnavailable');
-      return;
-    }
-    ready = true;
     notifyListeners();
-    if (active) _next = Timer(const Duration(seconds: 5), _sample);
+    if (active) {
+      _next = Timer(Duration(seconds: point == null ? 2 : 5), () {
+        unawaited(
+          _sample().catchError((Object error) {
+            if (active) {
+              stop();
+              failed('gpsUnavailable');
+            }
+          }),
+        );
+      });
+    }
   }
 
   Future<void> _withdraw() async {
     try {
-      await publish(null, () => true);
+      await _gps.invokeMethod<void>('liveStop', {'token': _token});
+    } catch (_) {}
+    if (!_published) return;
+    try {
+      await publish(null, () => _current?.peer != peer);
     } catch (_) {
       // A peer that missed the stop removes the pin after its 30 s TTL.
     }
@@ -100,13 +176,16 @@ class ChatLiveSession extends ChangeNotifier {
 
   void stop() {
     if (!active) return;
-    active = false;
+    active = ready = false;
+    _generation++;
+    _current = null;
+    _events.setMethodCallHandler(null);
     latest = null;
     _deadline?.cancel();
     _ticker?.cancel();
     _next?.cancel();
-    _gps.cancel();
     unawaited(_withdraw());
+    state.touch();
     notifyListeners();
   }
 

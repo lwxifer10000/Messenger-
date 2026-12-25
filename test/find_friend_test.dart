@@ -5,10 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:ripplo/core/app_state.dart';
-import 'package:ripplo/core/observable_collections.dart';
-import 'package:ripplo/core/messenger_core.dart' show Core;
-import 'package:ripplo/services/app_lock.dart';
-import 'package:ripplo/ui/components/confirm_sheet.dart';
 import 'package:ripplo/navigation_stack.dart';
 import 'package:ripplo/translations.dart';
 import 'package:ripplo/ui/components/animated_symbol.dart';
@@ -33,46 +29,6 @@ class _ShareMesh extends DevMesh {
     'kind': 'text',
     'text': 'Privește https://vm.tiktok.com/ABC123456/',
   };
-}
-
-class _TestLock extends ChangeNotifier implements AppLock {
-  @override
-  bool locked = false;
-  void change(bool value) {
-    locked = value;
-    notifyListeners();
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _PositionCore extends Fake implements Core {
-  _PositionCore(this.state);
-  @override
-  final RipploState state;
-  final sent = <String>[];
-  bool available = true;
-  final blocked = Completer<bool>();
-  bool blockFirst = false;
-  @override
-  bool canSharePosition(String id) => id == kBobId;
-  @override
-  Future<ObsList<Msg>> loadMessages(String chatId) async => state.msgs(chatId)!;
-  @override
-  Future<bool> sharePosition(
-    String id,
-    String identity, {
-    required bool Function() active,
-    required int timestamp,
-    ({double lat, double lon, int accuracy})? point,
-  }) async {
-    if (!active() || id != kBobId || identity != 'test-key') return false;
-    if (!available) return false;
-    sent.add(point == null ? 'stop' : 'fix');
-    if (blockFirst && sent.length == 1) return blocked.future;
-    return true;
-  }
 }
 
 void main() {
@@ -132,151 +88,6 @@ void main() {
     expect(relativeTurn(725, 5), 0);
   });
   const channel = MethodChannel('messenger/chat_location');
-  for (final reason in [
-    'restart',
-    'lock',
-    'background',
-    'leave',
-    'manual',
-    'timeout',
-    'no route',
-    'cancel',
-  ]) {
-    testWidgets('sharing requires consent and stops on $reason', (
-      tester,
-    ) async {
-      final sc = scene('chat-messages');
-      final state = sc.state;
-      state.contact(kBobId)!['ik'] = 'test-key';
-      final core = _PositionCore(state);
-      final lock = _TestLock();
-      final requests = <String>[];
-      final lateFix = Completer<List<int>>();
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-        c,
-      ) async {
-        requests.add(c.method);
-        if (c.method != 'current') return true;
-        if (reason == 'restart' || core.sent.isEmpty) return [44, 26, 4];
-        return lateFix.future;
-      });
-      await pumpScreen(
-        tester,
-        Stack(
-          children: [
-            SingleChildScrollView(
-              child: FindFriendView(
-                state: state,
-                live: true,
-                core: core,
-                lock: lock,
-              ),
-            ),
-            const ConfirmSheet(),
-          ],
-        ),
-        theme: Brightness.dark,
-        scene: sc,
-      );
-      final share = find.text(t('liveShare'));
-      await tester.tap(share);
-      await tester.pumpAndSettle();
-      expect(ui.confirm, isNotNull);
-      expect(requests, isNot(contains('current')));
-      if (reason == 'lock') {
-        final old = ui.confirm!;
-        lock.change(true);
-        await tester.pump();
-        lock.change(false);
-        await tester.pump();
-        await old.onOk();
-        await tester.pumpAndSettle();
-        expect(core.sent, isEmpty);
-        expect(ui.confirm, isNull);
-        await tester.pumpAndSettle();
-        await tester.tap(share);
-        await tester.pumpAndSettle();
-      }
-      if (reason == 'cancel') {
-        await tester.tap(find.text(t('cancel')));
-        await tester.pumpAndSettle();
-        expect(ui.confirm, isNull);
-        expect(requests, isNot(contains('current')));
-        expect(core.sent, isEmpty);
-        await tester.pumpWidget(const SizedBox());
-        lock.dispose();
-        return;
-      }
-      core.blockFirst = reason == 'restart';
-      core.available = reason != 'no route';
-      await tester.tap(share.last);
-      await tester.pumpAndSettle();
-      if (reason == 'no route') {
-        expect(find.text(t('liveUnavailable')), findsOneWidget);
-        await tester.pump(const Duration(seconds: 10));
-        expect(core.sent, isEmpty);
-        expect(requests.where((c) => c == 'current'), hasLength(1));
-        expect(requests, contains('stopCompass'));
-        await tester.pumpWidget(const SizedBox());
-        lock.dispose();
-        return;
-      }
-
-      if (reason == 'restart') {
-        await tester.tap(
-          find.text(t('liveStop', {'name': state.contact(kBobId)!.name})),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(share);
-        await tester.pumpAndSettle();
-        await tester.tap(share.last);
-        await tester.pumpAndSettle();
-        for (int i = 0; i < 3; i++) {
-          await tester.pump(const Duration(seconds: 5));
-          await tester.pumpAndSettle();
-        }
-        final attempts = core.sent.toList();
-        core.blocked.complete(true);
-        await tester.pumpWidget(const SizedBox());
-        lock.dispose();
-        expect(attempts.where((e) => e == 'fix').length, greaterThan(1));
-        return;
-      }
-      expect(core.sent, ['fix']);
-      expect(find.text(t('friendLocal')), findsNothing);
-      expect(find.text(t('liveActive')), findsOneWidget);
-      await tester.pump(const Duration(seconds: 5));
-      expect(requests.where((c) => c == 'current'), hasLength(2));
-      switch (reason) {
-        case 'lock':
-          lock.change(true);
-        case 'background':
-          tester.binding.handleAppLifecycleStateChanged(
-            AppLifecycleState.paused,
-          );
-          await tester.pump();
-          tester.binding.handleAppLifecycleStateChanged(
-            AppLifecycleState.resumed,
-          );
-        case 'leave':
-          await tester.pumpWidget(const SizedBox());
-        case 'manual':
-          await tester.tap(
-            find.text(t('liveStop', {'name': state.contact(kBobId)!.name})),
-          );
-        case 'timeout':
-          await tester.pump(const Duration(minutes: 15));
-      }
-      await tester.pump();
-      lateFix.complete([45, 27, 4]);
-      await tester.pump(const Duration(seconds: 10));
-      expect(core.sent, ['fix', 'stop']);
-      expect(requests, contains('cancel'));
-      expect(requests.where((c) => c == 'current'), hasLength(2));
-      await tester.pumpWidget(const SizedBox());
-      lock.dispose();
-    });
-  }
   testWidgets('live radar follows the same peer until stop', (tester) async {
     final sc = scene('chat-messages');
     sc.state.contact(kBobId)!['ik'] = 'key';
@@ -305,7 +116,8 @@ void main() {
     await tester.tap(find.text('Radar'));
     await tester.pumpAndSettle();
     expect(find.text('${t("livePeople")} · 1'), findsOneWidget);
-    await tester.tap(find.text(t('friendStart')));
+    expect(find.text('Start compass'), findsNothing);
+    expect(find.text('Share live · 15 min'), findsNothing);
     await tester.pumpAndSettle();
     Finder distance(int meters) =>
         find.text(t('friendDistance', {'distance': '$meters m'}));
@@ -320,6 +132,86 @@ void main() {
     await tester.tap(find.text(t('friendList')));
     await tester.pumpAndSettle();
     sc.state.livePositions.clear();
+  });
+
+  testWidgets(
+    'a live fix supersedes the old pin without restoring it on stop',
+    (tester) async {
+      final sc = scene('chat-messages');
+      final state = sc.state;
+      state.contact(kBobId)!['ik'] = 'test';
+      final message = state.msgs(kBobId)!.first;
+      message['from'] = kBobId;
+      message.remove('att');
+      message.text = 'geo:44.001,26';
+      message['ts'] = sc.nowMs - 60000;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (c) async => c.method == 'current' ? [44, 26, 4] : true,
+      );
+      await pumpScreen(
+        tester,
+        peopleScreen(sc),
+        scene: sc,
+        theme: Brightness.dark,
+      );
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      Finder distance(int meters) =>
+          find.text(t('friendDistance', {'distance': '$meters m'}));
+      expect(distance(111), findsOneWidget);
+      state.livePositions.receive(kBobId, 'test', {
+        'ts': sc.nowMs,
+        'lat': 44.002,
+        'lon': 26,
+        'accuracy': 3,
+      }, sc.nowMs);
+      await tester.pumpAndSettle();
+      expect(distance(222), findsOneWidget);
+      state.livePositions.receive(kBobId, 'test', {
+        'ts': sc.nowMs + 1,
+        'stop': true,
+      }, sc.nowMs);
+      await tester.pumpAndSettle();
+      expect(distance(111), findsNothing);
+      expect(distance(222), findsNothing);
+      expect(find.text(t('friendPointGone')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      state.livePositions.clear();
+    },
+  );
+
+  testWidgets('radar resumes after GPS is enabled in settings', (tester) async {
+    final sc = scene('chat-messages');
+    var attempts = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      c,
+    ) async {
+      if (c.method != 'current') return true;
+      if (++attempts == 1) throw PlatformException(code: 'disabled');
+      return [44, 26, 4];
+    });
+    await pumpScreen(
+      tester,
+      peopleScreen(sc),
+      scene: sc,
+      theme: Brightness.dark,
+    );
+    await tester.tap(find.text('Radar'));
+    await tester.pumpAndSettle();
+    expect(find.text(t('gpsDisabled')), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 12));
+    expect(attempts, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.text(t('gpsDisabled')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   test('latest coordinate per member stays in its own chat', () {
@@ -364,7 +256,7 @@ void main() {
   });
 
   testWidgets(
-    'radar never shares, GPS starts on tap and stops when leaving People',
+    'radar never shares, GPS starts on opening radar and stops when leaving People',
     (tester) async {
       final sc = scene('chat-messages');
       final list = sc.state.msgs(kBobId)!;
@@ -389,8 +281,8 @@ void main() {
       expect(find.byType(TextField), findsNothing);
       await tester.tap(find.text('Radar'));
       await tester.pumpAndSettle();
-      expect(calls, ['startCompass']);
-      await tester.tap(find.text(t('friendStart')));
+      expect(find.text('Start compass'), findsNothing);
+      expect(find.text('Share live · 15 min'), findsNothing);
       await tester.pumpAndSettle();
       expect(
         find.text(t('friendDistance', {'distance': '111 m'})),
@@ -435,7 +327,8 @@ void main() {
     );
     await tester.tap(find.text(t('friendNearby')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(t('friendStart')));
+    expect(find.text('Start compass'), findsNothing);
+    expect(find.text('Share live · 15 min'), findsNothing);
     await tester.pumpAndSettle();
     FriendDial dial() => tester.widget<FriendDial>(find.byType(FriendDial));
     expect(dial().pins, isNotEmpty);
@@ -474,7 +367,8 @@ void main() {
       );
       await tester.tap(find.text(t('friendNearby')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(t('friendStart')));
+      expect(find.text('Start compass'), findsNothing);
+      expect(find.text('Share live · 15 min'), findsNothing);
       await tester.pumpAndSettle();
       expect(find.text(t('gpsPermission')), findsOneWidget);
       await tester.tap(find.text(t('retry')));
@@ -519,7 +413,8 @@ void main() {
       );
       await tester.tap(find.text('Radar'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(t('friendStart')));
+      expect(find.text('Start compass'), findsNothing);
+      expect(find.text('Share live · 15 min'), findsNothing);
       await tester.pumpAndSettle();
       FriendDial dial() => tester.widget<FriendDial>(find.byType(FriendDial));
       expect(dial().pins.length, 2);
@@ -596,7 +491,8 @@ void main() {
       );
       await tester.tap(find.text('Radar'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(t('friendStart')));
+      expect(find.text('Start compass'), findsNothing);
+      expect(find.text('Share live · 15 min'), findsNothing);
       await tester.pump();
       await tester.tap(find.text('Bluetooth'));
       await tester.pumpAndSettle();

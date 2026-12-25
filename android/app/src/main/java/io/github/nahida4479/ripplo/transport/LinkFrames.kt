@@ -27,7 +27,11 @@ internal class LinkFrames(private val limit: Long = Link.QUEUE_CAP) {
         val bulk = (n > Link.BULK_BYTES && packet[1].toInt() == Packet.DATA) ||
             (n > Packet.HEADER && packet[1].toInt() == Packet.APP &&
                 packet[Packet.HEADER] == io.github.nahida4479.ripplo.mesh.DirectFile.TAG)
-        val video = n > Packet.HEADER && packet[1].toInt() == Packet.APP && packet[Packet.HEADER].toInt() == 4
+        // The group payload is encrypted. Treat large group packets as bulk
+        // pictures, keeping a single pending frame behind short voice packets.
+        val video = n > Packet.HEADER && packet[1].toInt() == Packet.APP &&
+            (packet[Packet.HEADER].toInt() == 4 ||
+                (packet[Packet.HEADER].toInt() == 7 && n > Packet.HEADER + 1024))
         if (video && videoQueued) return false
         if (video) videoQueued = true
         val frame = ByteBuffer.allocate(n + 4).putInt(n).put(packet).array()

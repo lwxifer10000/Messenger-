@@ -64,11 +64,11 @@ internal class Inbox(private val file: File) {
 
     // A truncated final append must not hide every later message. A real I/O
     // error, unlike EOF, must never cause us to overwrite an unreadable file.
-    private class Row(val from: String, val offset: Long, val size: Int) {
+    private class Row(val from: String, val offset: Long, val size: Int, val chunk: Boolean) {
         val receipt = if (from.startsWith(RETAINED)) from.substring(RETAINED.length) else null
     }
 
-    private fun readAll(): List<Row>? {
+    private fun readAll(classifyChunks: Boolean = false): List<Row>? {
         val rows = ArrayList<Row>()
         val offsets = HashMap<String, Long>()
         var skipped = 0
@@ -85,12 +85,20 @@ internal class Inbox(private val file: File) {
                         }
                         val offset = input.filePointer
                         if (offset + size > input.length()) throw EOFException()
+                        // DATA tag 2 only stages an attachment fragment by ID and
+                        // index. Dart accepts its descriptor before or after it.
+                        // Inspect the envelope only, never raw ciphertext as text.
+                        val chunk = classifyChunks && !from.startsWith(OPENED) &&
+                            size in (Packet.HEADER + 1)..Packet.MAX_PACKET &&
+                            input.readUnsignedShort() == (0x100 or Packet.DATA) &&
+                            input.skipBytes(Packet.HEADER - 2) == Packet.HEADER - 2 &&
+                            input.readUnsignedByte() == 2
                         input.seek(offset + size)
                         if (from.startsWith(DONE)) {
                             skipped++
                             continue
                         }
-                        val item = Row(from, offset, size)
+                        val item = Row(from, offset, size, chunk)
                         rows.add(item)
                         // writeUTF writes two length bytes, followed by '~' and '!'.
                         item.receipt?.let { offsets[it] = start + 3 }
@@ -256,18 +264,18 @@ internal class Inbox(private val file: File) {
         if (page.isNotEmpty()) return emptyList()
         more = false
         if (count == 0) return emptyList()
-        val rows = readAll() ?: return emptyList()
+        val rows = readAll(classifyChunks = retainedOnly) ?: return emptyList()
         val selected = ArrayList<Row>()
         var bytes = 0
         val now = System.nanoTime()
         deferredUntil.entries.removeAll { now - it.value >= 0L }
         for (row in rows) {
             if (row.receipt in leased || row.receipt in deferredUntil) continue
-            // Call notifications have their own lifecycle. Leave them in
-            // place without stalling durable messages. Raw legacy frames and
-            // unclassified opened records remain ordering barriers.
+            // Calls and attachment chunks stay on disk for foreground replay.
+            // Sealed messages, transfer controls and unknown records still
+            // form ordering barriers, including after process death.
             if (retainedOnly && row.receipt == null) {
-                if (row.from.startsWith(OPENED) && row.from.length > OPENED.length) continue
+                if (row.chunk || (row.from.startsWith(OPENED) && row.from.length > OPENED.length)) continue
                 break
             }
             if (bytes + row.size > MAX_ITEM) {

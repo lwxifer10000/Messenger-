@@ -94,6 +94,9 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     setState(() {
       foreground = state == AppLifecycleState.resumed;
       if (!foreground && state != AppLifecycleState.inactive) stopGPS();
+      if (foreground && own != null && !locating && refresh?.isActive != true) {
+        refresh = Timer(Duration.zero, locate);
+      }
     });
   }
 
@@ -197,9 +200,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     final pins = active
         ? livePins(widget.state, widget.state.chats, null)
         : <SharedPin>[];
-    final me = local?.active == true
-        ? (local?.ready == true ? local?.latest : null)
-        : own;
+    final me = local?.active == true ? local?.latest : own;
     if (!active ||
         (selected != null &&
             selected != 'me' &&
@@ -212,9 +213,6 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     if (!active) {
       pulse.stop();
       return const SizedBox.shrink();
-    }
-    if (pins.isEmpty && me == null) {
-      manual = start = null;
     }
     if (selected == 'me' && (me == null || pins.isNotEmpty)) {
       selected = null;
@@ -257,6 +255,15 @@ class _LiveContactsMapState extends State<LiveContactsMap>
       height: height,
       child: Column(
         children: [
+          if (!widget.full && local != null && local.active)
+            RBtn(
+              text: t('liveStop', {
+                'name': widget.state.contact(local.peer)?.name ?? '',
+              }),
+              kind: RBtnKind.danger,
+              sm: true,
+              onTap: local.stop,
+            ),
           Expanded(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(22),
@@ -278,6 +285,10 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                         final center = box.biggest.center(Offset.zero);
                         Offset at(ChatPoint point) =>
                             center + camera.offset(project(point));
+                        void zoom(double by) => setState(() {
+                          manual = camera.move(Offset.zero, Offset.zero, by);
+                          start = null;
+                        });
                         return Stack(
                           fit: StackFit.expand,
                           children: [
@@ -300,7 +311,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                   );
                                 }
                               },
-                              onDoubleTap: () => focus(null),
+                              onDoubleTap: () => zoom(1),
                               child: RepaintBoundary(
                                 child: CustomPaint(
                                   painter: AtlasPainter(
@@ -467,6 +478,40 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                     onTap: () => focus(null),
                                   ),
                                 ],
+                              ),
+                            ),
+                            Positioned(
+                              left: 8,
+                              bottom: 8,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: c.surface.withValues(alpha: .95),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final delta in [-1.0, 1.0])
+                                      RIconBtn(
+                                        label: t(
+                                          delta > 0
+                                              ? 'atlasZoomIn'
+                                              : 'atlasZoomOut',
+                                        ),
+                                        onTap: () => zoom(delta),
+                                        child: ExcludeSemantics(
+                                          child: Text(
+                                            delta > 0 ? '+' : '−',
+                                            style: TextStyle(
+                                              color: c.actionText,
+                                              fontSize: 23,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
                             Positioned(

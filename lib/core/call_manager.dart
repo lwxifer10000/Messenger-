@@ -82,7 +82,7 @@ class _Call {
   int bitrate = 0;
   int muteGeneration = 0;
   int lastRx = 0;
-  int? mediaDisconnectedAt;
+  int? mediaDisconnectedAt, lastStallRepair;
   int liveAt = 0;
   Timer? ringTimer;
   int ringUntil = 0;
@@ -119,6 +119,7 @@ class Calls {
     this.elapsedMs,
     this.beforeMedia,
     this.recoverRtc,
+    this.canRepairMedia,
     this.allowWifiHandover,
     this.onFinished,
     this.path,
@@ -143,6 +144,7 @@ class Calls {
   final Future<bool> Function(String peer, String id)? beforeMedia;
   final void Function(String peer, String id)? onFinished;
   final bool Function(String peer, String id, int silenceMs)? recoverRtc;
+  final bool Function(String peer)? canRepairMedia;
 
   final bool Function(String peer)? allowWifiHandover;
 
@@ -289,8 +291,16 @@ class Calls {
 
   static Future<void> _noMic() async {}
 
-  void _set(Map<String, Object?> patch) =>
-      state.call = {...?state.call, ...patch};
+  void _set(Map<String, Object?> patch) {
+    final current = state.call;
+    if (current != null &&
+        patch.entries.every(
+          (e) => current.containsKey(e.key) && current[e.key] == e.value,
+        )) {
+      return;
+    }
+    state.call = {...?current, ...patch};
+  }
 
   bool get _ringing => state.call?.status == 'ringing';
 
@@ -502,6 +512,25 @@ class Calls {
         c.video?.stop(problem: 'callHdUnavailable');
       case 'cameraOff':
         c.video?.stop();
+      case 'mediaStall':
+        // Preserve the call if the authenticated recovery route is unavailable.
+        final now = _elapsed;
+        final last = c.lastStallRepair;
+        if (data is! int ||
+            !c.nativeMedia ||
+            c.mediaDisconnectedAt != null ||
+            c.reconnecting ||
+            c.movingMedia ||
+            state.call?['repairRtc'] == true ||
+            (last != null && now - last < 30000) ||
+            c.media?.canResume?.call() != true ||
+            canRepairMedia?.call(c.peer) != true) {
+          return;
+        }
+        if (recoverRtc?.call(c.peer, c.idB64, data) == true) {
+          c.lastStallRepair = now;
+          reconnectingRtc(c.peer, c.idB64);
+        }
       case 'reconnecting':
         final lost = data == true;
         if (lost) {

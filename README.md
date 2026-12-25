@@ -1,16 +1,20 @@
-# Messenger 0.66.127
+# Messenger 0.66.156
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.127 · Note și verificări](VERSIUNE-0.66.127.md) · [Audit funcțional](FUNCTIONAL_AUDIT.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.156 · Note și verificări](VERSIUNE-0.66.156.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.127 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.127) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.156 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.156) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.127 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.127/Messenger-v0.66.127-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.127.md)
+[APK public 0.66.156 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.156/Messenger-v0.66.156-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.156.md)
+
+## Ce se schimbă în 0.66.156
+
+Apelurile de grup pot schimba ruta separat pentru fiecare participant. Locația live poate continua cu ecranul stins. Am îmbunătățit recuperarea apelurilor și livrarea în fundal. Vezi [cerințele și limitele](VERSIUNE-0.66.156.md).
 
 ## Ce se schimbă în 0.66.127
 
@@ -625,9 +629,13 @@ Deschide **Setări → LoRa → Hartă și telemetrie**. Harta de bază este inc
 
 ## Locație în conversațiile Messenger
 
-Într-o conversație individuală sau de grup apasă **+ → Locația mea actuală**. Acordă acces la locația precisă în timpul utilizării sau alege **Lipește coordonate** și folosește un punct în formatul `44.42680, 26.10250`. Verifică destinatarul și poziția, apoi apasă **Trimite**. Anularea nu trimite nimic. Mesajele începute și fotografiile selectate rămân în editor.
+Într-o conversație individuală, alege **+ → Locație → Locație live** și confirmă destinatarul și durata. Poți alege 15 minute, 30 de minute, o oră, 24 de ore sau până la oprirea manuală. O singură partajare poate fi activă la un moment dat. O poți opri din chat, din harta live din Contacte sau din notificarea Android.
 
-Pe Android, Messenger cere o singură poziție GPS nouă și oprește căutarea după cel mult 45 de secunde de la pornirea receptorului. Nu solicită acces la locație în fundal. Prima localizare poate dura mai mult în interior sau fără internet. Pe iOS, sursele folosesc Core Location. Nu s-a compilat aplicația iOS în acest mediu.
+Partajarea pornește cu aplicația vizibilă și cu permisiunea pentru poziție precisă. Serviciul Android de tip location continuă după închiderea chatului și cu ecranul stins. Nu cere permisiunea permanentă ACCESS_BACKGROUND_LOCATION. O poziție nouă se trimite numai destinatarului ales. Dacă rețeaua lipsește, Messenger încearcă din nou cu o poziție recentă. Destinatarul poate păstra pozițiile primite. În lipsa actualizărilor, punctul live expiră după circa 30 de secunde. Economisirea bateriei, lipsa semnalului GPS și restricțiile Android pot întârzia actualizările. Oprirea forțată sau repornirea telefonului încheie sesiunea.
+
+În **Contacte → Radar**, direcția și distanța se actualizează automat cât timp radarul GPS este vizibil. Deschiderea radarului nu trimite poziția ta. În **Contacte → Locație live** apropie sau depărtează harta cu două degete ori cu butoanele + și −.
+
+Pentru **un singur punct** într-un chat individual sau de grup, folosește **+ → Locație** și alege poziția curentă sau un punct pe harta offline. Verifică poziția înainte de trimitere. Anularea nu trimite nimic.
 
 Coordonatele rămân în istoric ca mesaj text `geo:latitudine,longitudine`, inclusiv pe versiunile care nu afișează butonul pentru hartă. Se aplică aceleași reguli de livrare și notificare ca la mesajele text. Destinatarii văd poziția trimisă, fără actualizări în timp real. Acest format nu implică interoperabilitate automată cu aplicația oficială Meshtastic.
 
@@ -669,3 +677,10 @@ Pentru versiunile 0.64.1–0.64.4 am înregistrat ChatLocationPlugin în MainAct
 În 0.64.4 am compilat și `ReleaseSource.java` în `classes7.dex` și am adaptat apelurile native din `UpdateEngine` pentru verificarea adreselor de descărcare.
 
 Începând cu 0.64.5 recompilăm codul Kotlin și Java al aplicației din surse. [Detalii despre compilare și limitele pachetului de test](VERSIUNE-0.64.5.md).
+
+
+## Apeluri de grup cu schimbarea automată a conexiunii (în testare)
+
+Modul ales la inițiere stabilește cum pleacă invitația. După acceptare, fiecare pereche compatibilă poate utiliza Wi-Fi local, Wi-Fi Direct, Bluetooth sau internet. Comutarea cere activarea opțiunii de trecere automată la ambele capete, asociere SimpleX, WebRTC permis și acces la conexiuni din apropiere. Modul exclusiv prin releu și dezactivarea comutării împiedică migrarea. Participanții cu versiuni vechi rămân pe ruta inițială.
+
+O conexiune WebRTC de rezervă poate consuma date și baterie chiar în timpul apelului local. Conexiunile directe pot dezvălui adresa IP interlocutorilor. Messenger verifică ruta locală în ambele sensuri și suprapune scurt transmisiile la revenire. Pachetele duplicate se redau o singură dată. Pe Bluetooth, imaginile sunt mai mici și mai rare pentru a lăsa loc sunetului. Dacă ambele rute devin indisponibile, sunetul și imaginea pot avea pauze. Pentru perechile cu migrare negociată, fereastra obișnuită de recuperare este de aproximativ 65 de secunde.

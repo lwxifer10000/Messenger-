@@ -1,5 +1,14 @@
 # Messenger Ultra — matrice de implementare
 
+## Verificări 0.66.156
+
+| Domeniu | Probe | Limite |
+|---|---|---|
+| Migrare de grup | group_internet_test, LinkFramesTest | WebRTC local și Opus, Bluetooth și Wi-Fi Direct simulate |
+| Media individuală | InboundProgressTest, call_recovery_test | Contoare simulate |
+| Recepție și alerte | BackgroundJournalTest, PersistentInboxPolicyTest, buzz_test | Doze pe telefon rămâne de verificat |
+| GPS și radar | chat_location_test, live_map_test, find_friend_test | Serviciu Android cu notificare, fără probă GPS pe teren |
+
 ## Verificări 0.66.155
 
 | Domeniu | Probe | Limite |

@@ -103,6 +103,7 @@ class _Phone {
       elapsedMs: elapsedMs ?? () => _testElapsed,
       state: state,
       allowWifiHandover: (_) => handover,
+      canRepairMedia: (_) => routeReady,
       recoverRtc: repair ? (_, _, ms) => ms >= 2000 : null,
       camera: video ? android ?? camera : null,
       directConfig: config == null
@@ -130,6 +131,7 @@ class _Phone {
     );
   }
   bool writable = true;
+  bool routeReady = false;
   final checks = <(String, String?)>[];
   CallPath? path = _fast;
   late Calls calls;
@@ -548,6 +550,58 @@ void main() {
     },
   );
 
+  testWidgets(
+    'confirmed media stall repairs only a resumable call and preserves its identity',
+    (tester) async {
+      const channel = MethodChannel('messenger/directRtc');
+      final bridge = tester.binding.defaultBinaryMessenger;
+      bridge.setMockMethodCallHandler(channel, (_) async => true);
+      addTearDown(() => bridge.setMockMethodCallHandler(channel, null));
+      a = _Phone(
+        android: AndroidCallCamera(),
+        config: const DirectConfig(lan: true),
+        handover: true,
+        repair: true,
+      );
+      await a.calls.start('b');
+      final id = a.signals.single['id'] as String;
+      await a.calls.onSignal('b', {
+        'k': 'accept',
+        'id': id,
+        'directRtc': 1,
+        'wifiRtc': 1,
+        'reopenVideo': 1,
+      });
+      await tester.pump();
+      final video = a.calls.video!;
+      final old = video.media!;
+      await old.onNative(MethodCall('connected', {'token': id}));
+      MethodCall stall(String token, int ms) =>
+          MethodCall('mediaStall', {'token': token, 'data': ms});
+      await old.onNative(stall(id, 6000));
+      expect(old.closed, false);
+      a.routeReady = true;
+      expect(await old.onNative(stall(id, 4000)), false);
+      expect(await old.onNative(stall('other', 8000)), false);
+      expect(old.closed, false);
+      await old.onNative(stall(id, 6000));
+      expect(old.closed, true);
+      expect(a.state.call?['repairRtc'], true);
+      a.path = (medium: 'mobile', kbps: 4000, rttMs: 50);
+      a.calls.transportReady('b', id);
+      await tester.pump();
+      final next = video.media!;
+      await next.start();
+      await next.onNative(MethodCall('connected', {'token': next.token}));
+      await next.onNative(stall(next.token, 8000));
+      expect(next.closed, false);
+      expect(a.state.call?.id, id);
+      expect(a.voice.stopped, false);
+      expect(a.signals.where((s) => s['k'] == 'end'), isEmpty);
+      await end(tester);
+    },
+  );
+
   for (final stopped in [false, true]) {
     testWidgets(
       'Android Wi-Fi to cellular preserves active camera unless stopped=$stopped',
@@ -757,6 +811,20 @@ void main() {
       expect(a.state.call?['mediaRoute'], 'wifi');
       await notify('uploadLimited', true);
       expect(a.state.call?['uploadLimited'], true);
+      await tester.pump();
+      var changes = 0;
+      void onChange() => changes++;
+      a.state.addListener(onChange);
+      for (var i = 0; i < 30; i++) {
+        await notify('uploadLimited', true);
+        await tester.pump();
+      }
+      expect(changes, 0);
+      await notify('uploadLimited', false);
+      await tester.pump();
+      expect(changes, 1);
+      a.state.removeListener(onChange);
+      await notify('uploadLimited', true);
       video.receivedFps = 30;
       await notify('reconnecting', true);
       expect(video.receivedFps, 0);

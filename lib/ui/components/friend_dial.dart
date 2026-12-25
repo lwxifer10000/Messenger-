@@ -79,7 +79,7 @@ class _FriendDialState extends State<FriendDial>
     with SingleTickerProviderStateMixin {
   late final _sweep = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 6),
+    duration: const Duration(milliseconds: 3900),
   );
   double? _angle;
   void _sync() {
@@ -324,6 +324,28 @@ class _Face extends CustomPainter {
       canvas.drawCircle(Offset.zero, r * ring, paint);
     }
     if (radar) {
+      final phase = sweep.value * 2 * math.pi;
+      final edge = Rect.fromCircle(center: Offset.zero, radius: r * .83);
+      paint
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 2;
+      for (var i = 0; i < 4; i++) {
+        paint.color = (i.isEven ? c.ok : tint).withValues(alpha: .68);
+        canvas.drawArc(
+          edge,
+          -phase + i * math.pi / 2,
+          math.pi * .22,
+          false,
+          paint,
+        );
+      }
+      for (var i = 0; i < 2; i++) {
+        final progress = (sweep.value * 2 + i * .5) % 1;
+        paint
+          ..color = tint.withValues(alpha: .42 * (1 - progress))
+          ..strokeWidth = 1.6;
+        canvas.drawCircle(Offset.zero, r * (.13 + .66 * progress), paint);
+      }
       canvas.save();
       canvas.rotate((sweep.value + .15) * 2 * math.pi);
       canvas.drawCircle(
@@ -341,6 +363,12 @@ class _Face extends CustomPainter {
         Paint()
           ..color = tint
           ..strokeWidth = 1.5,
+      );
+      canvas.drawCircle(Offset(r * .8, 0), 3, Paint()..color = c.ok);
+      canvas.drawCircle(
+        Offset(r * .8, 0),
+        6,
+        Paint()..color = c.ok.withValues(alpha: .24),
       );
       canvas.restore();
     }

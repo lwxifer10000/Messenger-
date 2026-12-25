@@ -54,6 +54,7 @@ internal class VideoCamera(
                         else { group.value.start(activity, call.arguments == true); result.success(true) }
                     }
                     "groupCameraOff" -> { if (group.isInitialized()) group.value.stop(); result.success(null) }
+                    "groupCompact" -> group.value.compact(call.arguments as ByteArray, result)
                     "groupImage" -> group.value.next(result)
                     "groupPlay" -> group.value.play(call.argument<Int>("source")!!, call.argument<ByteArray>("pcm")!!, result)
                     "groupSilence" -> { if (group.isInitialized()) group.value.silence(); result.success(null) }

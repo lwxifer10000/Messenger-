@@ -376,13 +376,17 @@ class _PeopleViewState extends State<PeopleView> {
             ),
             modes,
             if (_mode == 2)
-              LiveContactsMap(
-                state: s,
-                visible:
-                    _current &&
-                    widget.lock?.locked != true &&
-                    !s.lockedCall &&
-                    s.call == null,
+              ListenableBuilder(
+                listenable: Listenable.merge([s, ChatLiveSession.of(s)]),
+                builder: (context, _) => LiveContactsMap(
+                  local: ChatLiveSession.of(s),
+                  state: s,
+                  visible:
+                      _current &&
+                      widget.lock?.locked != true &&
+                      !s.lockedCall &&
+                      s.call == null,
+                ),
               )
             else
               FindFriendView(

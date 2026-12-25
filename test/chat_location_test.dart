@@ -61,9 +61,11 @@ void main() {
       final samples = <String>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
-        (call) async => [44.0, 26.0, 6],
+        (call) async => call.method == 'liveStart' ? true : [44.0, 26.0, 6],
       );
       final session = ChatLiveSession(
+        state: scene('chat-messages').state,
+        peer: kBobId,
         allowed: () => true,
         now: () => now,
         failed: fail,
@@ -81,6 +83,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(session.active, minutes == 0);
       session.stop();
+      await tester.pump();
       session.dispose();
       await tester.pump(const Duration(seconds: 10));
       expect(samples, ['geo:44.00000,26.00000', 'stop']);
@@ -90,10 +93,16 @@ void main() {
     final fix = Completer<Object?>();
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       channel,
-      (call) async => call.method == 'current' ? fix.future : null,
+      (call) async => call.method == 'liveStart'
+          ? true
+          : call.method == 'liveFix'
+          ? fix.future
+          : null,
     );
     var sent = 0;
     final session = ChatLiveSession(
+      state: scene('chat-messages').state,
+      peer: kBobId,
       allowed: () => true,
       now: () => 1000,
       failed: fail,
@@ -110,6 +119,161 @@ void main() {
     expect(sent, 0);
     session.dispose();
   });
+  for (final failure in {
+    'permission': 'gpsPermission',
+    'disabled': 'gpsDisabled',
+  }.entries) {
+    testWidgets('reject live start on ${failure.key}', (tester) async {
+      final platform = tester.binding.defaultBinaryMessenger;
+      final calls = <String>[], errors = <String>[];
+      platform.setMockMethodCallHandler(channel, (c) async {
+        calls.add(c.method);
+        if (c.method == 'liveStart') throw PlatformException(code: failure.key);
+        return null;
+      });
+      addTearDown(() => platform.setMockMethodCallHandler(channel, null));
+      var sent = 0;
+      final session = ChatLiveSession(
+        state: scene('chat-messages').state,
+        peer: kBobId,
+        allowed: () => true,
+        now: () => 0,
+        failed: errors.add,
+        publish: (point, valid) async {
+          sent++;
+          return true;
+        },
+      );
+      session.start(0);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 20));
+      expect(errors, [failure.value]);
+      expect(calls, ['liveStart', 'liveStop']);
+      expect(sent, 0);
+      expect(session.active, isFalse);
+      session.dispose();
+    });
+  }
+  testWidgets(
+    'expiry during transport invalidates pending work and clears the pin once',
+    (tester) async {
+      final platform = tester.binding.defaultBinaryMessenger;
+      platform.setMockMethodCallHandler(
+        channel,
+        (c) async => c.method == 'liveFix' ? [44, 26, 4] : true,
+      );
+      addTearDown(() => platform.setMockMethodCallHandler(channel, null));
+      final delayed = Completer<bool>();
+      late bool Function() permitted;
+      var now = 0, stops = 0, sends = 0;
+      final session = ChatLiveSession(
+        state: scene('chat-messages').state,
+        peer: kBobId,
+        allowed: () => true,
+        now: () => now,
+        failed: fail,
+        publish: (point, valid) async {
+          if (point == null) {
+            stops++;
+            return true;
+          }
+          sends++;
+          permitted = valid;
+          return delayed.future;
+        },
+      );
+      session.start(15);
+      await tester.pump();
+      expect(permitted(), true);
+      now = 900000;
+      expect(permitted(), false);
+      await tester.pump(const Duration(seconds: 1));
+      expect(session.active, false);
+      delayed.complete(true);
+      await tester.pump(const Duration(seconds: 20));
+      expect(session.ready, false);
+      expect(session.latest, isNull);
+      expect(sends, 1);
+      expect(stops, 1);
+      session.dispose();
+    },
+  );
+  for (final reason in ['notification', 'identity', 'expiry', 'manual']) {
+    testWidgets(
+      'live survives pause, GPS gap and offline then stops on $reason',
+      (tester) async {
+        final state = scene('chat-messages').state;
+        var permitted = true, now = 0, reads = 0, stops = 0;
+        final samples = <double?>[];
+        final platform = tester.binding.defaultBinaryMessenger;
+        String? token;
+        platform.setMockMethodCallHandler(channel, (c) async {
+          if (c.method == 'liveStart') {
+            token = c.arguments['token'];
+            expectSync(c.arguments['duration'], 900000);
+            return true;
+          }
+          expectSync(c.arguments['token'], token);
+          if (c.method == 'liveStop') {
+            stops++;
+            return null;
+          }
+          expectSync(c.method, 'liveFix');
+          reads++;
+          return reads == 1 ? null : [44.0 + reads, 26, 4];
+        });
+        addTearDown(() => platform.setMockMethodCallHandler(channel, null));
+        final session = ChatLiveSession(
+          state: state,
+          peer: kBobId,
+          allowed: () => permitted,
+          now: () => now,
+          failed: fail,
+          publish: (point, valid) async {
+            expectSync(valid(), true);
+            samples.add(point?.lat);
+            return samples.length != 1;
+          },
+        );
+        session.start(15);
+        await tester.pump();
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump(const Duration(seconds: 2));
+        expect(session.active, true);
+        expect(session.ready, false);
+        await tester.pump(const Duration(seconds: 5));
+        expect(session.ready, true);
+        expect(ChatLiveSession.of(state), same(session));
+        expect(samples, [46.0, 47.0]);
+        switch (reason) {
+          case 'notification':
+            await platform.handlePlatformMessage(
+              'messenger/live_events',
+              const StandardMethodCodec().encodeMethodCall(
+                MethodCall('stopped', token),
+              ),
+              (_) {},
+            );
+          case 'identity':
+            permitted = false;
+          case 'expiry':
+            now = 900001;
+          default:
+            session.stop();
+        }
+        await tester.pump(const Duration(seconds: 1));
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump(const Duration(seconds: 15));
+        expect(samples, [46.0, 47.0, null]);
+        expect(stops, 1);
+        expect(session.latest, isNull);
+        expect(ChatLiveSession.of(state), isNull);
+        session.dispose();
+      },
+    );
+  }
   test('only valid compact coordinates become location messages', () {
     expect(ChatPoint.parse('geo:-90,180')!.message, 'geo:-90.00000,180.00000');
     expect(
@@ -291,6 +455,7 @@ void main() {
     expect(find.bySemanticsLabel(t('openMap')), findsOneWidget);
     expect(find.text('openstreetmap.org'), findsNothing);
     expect(find.byKey(const ValueKey('expand-live-map')), findsNothing);
+    expect(find.byKey(const ValueKey('location-radar')), findsOneWidget);
     expect(find.bySemanticsLabel(t('openMapApp')), findsOneWidget);
     expect(find.text('44.42680,26.10250'), findsOneWidget);
     expect(

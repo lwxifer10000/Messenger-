@@ -231,7 +231,7 @@ internal class DirectHost(
                     }
                 }
                 "cameraError" -> { cameraWanted = false; emit("cameraError") }
-                "remoteOff", "reconnecting", "videoStats", "mediaRoute", "viaTurn", "uploadLimited" -> emit(call.method, data)
+                "remoteOff", "reconnecting", "mediaStall", "videoStats", "mediaRoute", "viaTurn", "uploadLimited" -> emit(call.method, data)
             }
         }
 

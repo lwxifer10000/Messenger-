@@ -207,6 +207,8 @@ class DirectCall {
         if (data is! bool) return false;
       case 'videoStats':
         if (!connected || data is! Map) return false;
+      case 'mediaStall':
+        if (!connected || data is! int || data < 6000) return false;
       case 'uploadLimited':
         if (!connected || data is! bool) return false;
       case 'frame':
