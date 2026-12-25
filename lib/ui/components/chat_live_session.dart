@@ -275,7 +275,7 @@ class ChatLiveSession extends ChangeNotifier {
         ready = false;
       } finally {
         if (active && generation == _generation) {
-          _slowMs = ready ? 0 : (_ticks - sendStart).clamp(0, 12000);
+          _slowMs = (_ticks - sendStart).clamp(0, 12000);
           _failedSends = ready ? 0 : math.min(4, _failedSends + 1);
         }
         _pendingFix?.cancel();

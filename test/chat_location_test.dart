@@ -36,7 +36,14 @@ void main() {
         if (call.method != 'liveFix') return true;
         if (mode == 'health' && elapsed > 0 && elapsed < 15000) return null;
         if (call.arguments['fresh'] == true) freshRequests++;
-        return [45.0, 27, 6, mode == 'slow' && elapsed < 13000 ? 9000 : 0];
+        return [
+          45.0,
+          27,
+          6,
+          mode == 'slow' && (elapsed < 13000 || call.arguments['fresh'] != true)
+              ? 9000
+              : 0,
+        ];
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final session = ChatLiveSession(
@@ -50,9 +57,9 @@ void main() {
         publish: (point, valid) async {
           if (point == null) return true;
           sends.add(elapsed);
-          if (mode == 'slow' && sends.length == 1) {
+          if (mode == 'slow') {
             await Future<void>.delayed(const Duration(seconds: 9));
-            return false;
+            return sends.length > 1;
           }
           return mode != 'offline' || elapsed >= 22000;
         },
@@ -68,12 +75,12 @@ void main() {
       if (mode == 'offline') expect(sends, [0, 5000, 15000, 22000]);
       if (mode == 'health') expect(healthChecks, 1);
       if (mode == 'slow') {
-        expect(freshRequests, greaterThan(0));
+        expect(freshRequests, greaterThanOrEqualTo(3));
         expect(sends[1], 14000);
       }
       session.stop();
       blocked.complete('running');
-      await tester.pump();
+      await tester.pump(const Duration(seconds: 15));
     });
   }
   testWidgets('live selection requires a separate confirmation', (
