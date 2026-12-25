@@ -1136,6 +1136,10 @@ class MeshBridge
     Map<String, Object?> meta,
   ) async => _map(await _call('backupCreate', {'mode': mode, 'meta': meta}));
 
+  Future<void> backupTransition(String trial, String action) async {
+    await _call('backupTransition', {'trial': trial, 'action': action});
+  }
+
   @override
   Future<Map<String, Object?>> backupRestore(String code) async =>
       _map(await _call('backupRestore', {'code': code}));

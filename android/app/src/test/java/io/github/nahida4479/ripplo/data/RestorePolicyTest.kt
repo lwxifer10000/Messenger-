@@ -10,6 +10,50 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RestorePolicyTest {
+    @Test fun importedContactsAndChatsCannotOverrideAnotherRowId() {
+        val key = ByteArray(32) { 17 }
+        for (store in listOf("contacts", "chats")) {
+            fun verify(body: String) {
+                val value = io.github.nahida4479.ripplo.mesh.Shared.seal(key, body.toByteArray(), "$store/a")
+                RestorePolicy.authenticateRow(key, store, "a", null, value)
+            }
+            verify("""{"name":"old"}""")
+            verify("""{"id":"a"}""")
+            for (bad in listOf("""{"id":"b"}""", "[]", "broken")) {
+                assertThrows(BackupFormat.BackupException::class.java) { verify(bad) }
+            }
+        }
+    }
+
+    @Test fun failedTrialRecoversOriginalAtEveryRenameAndOnRetry() {
+        for (step in 0..3) {
+            val root = Files.createTempDirectory("messenger-trial").toFile()
+            try {
+                val current = File(root, "signal").apply { mkdir() }
+                val next = File(root, "signal.restore").apply { mkdir() }
+                val old = File(root, "signal.old")
+                File(current, "identity").writeText("previous")
+                File(next, "identity").writeText("candidate")
+                when (step) {
+                    1 -> check(current.renameTo(old))
+                    2, 3 -> RestorePolicy.beginTrial(root)
+                }
+                if (step == 3) check(current.renameTo(next))
+                assertThrows(IllegalStateException::class.java) {
+                    RestorePolicy.undoTrial(root) { error("interrupted database rollback") }
+                }
+                var restored = false
+                RestorePolicy.undoTrial(root) {
+                    assertEquals("previous", File(current, "identity").readText())
+                    restored = true
+                }
+                assertTrue(restored)
+                assertFalse(old.exists())
+                assertFalse(next.exists())
+            } finally { root.deleteRecursively() }
+        }
+    }
+
     @Test fun hiddenHistoryAndLinkedFilesStayLocal() {
         val secret = ByteArray(32) { it.toByte() }
         val filter = VaultArchiveFilter(secret)

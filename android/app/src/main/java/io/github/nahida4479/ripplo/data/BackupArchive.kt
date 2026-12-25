@@ -30,8 +30,9 @@ internal object BackupArchive {
             writer.record(2, dbKey)
             for ((name, value) in identity) {
                 val k = name.toByteArray()
-                writer.record(3, ByteBuffer.allocate(2 + k.size + value.size)
-                    .putShort(k.size.toShort()).put(k).put(value).array())
+                val entry = ByteBuffer.allocate(2 + k.size + value.size)
+                    .putShort(k.size.toShort()).put(k).put(value).array()
+                try { writer.record(3, entry) } finally { entry.fill(0) }
             }
             var profile = false
             rows { store, name, idx, original ->

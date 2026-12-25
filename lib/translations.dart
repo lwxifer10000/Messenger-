@@ -1412,6 +1412,9 @@ const Map<String, String> _en = {
   'bk_auth_failed': 'Authentication failed',
   'bk_window_protection':
       'Could not protect this screen. Return to Messenger and try again.',
+  'bk_reverted': 'Restore failed. Your previous data is back.',
+  'bk_restart':
+      'Could not open your profile. Reopen Messenger to retry recovery.',
   'bk_failed': 'Something went wrong',
   'appLock': 'App lock',
   'appLockHint':
@@ -2942,6 +2945,9 @@ const Map<String, String> _ro = {
   'bk_auth_failed': 'Autentificare eșuată',
   'bk_window_protection':
       'Ecranul nu a putut fi protejat. Revino în Messenger și încearcă din nou.',
+  'bk_reverted': 'Restaurarea a eșuat. Datele anterioare au fost recuperate.',
+  'bk_restart':
+      'Profilul nu a putut fi deschis. Redeschide Messenger pentru a relua recuperarea.',
   'bk_failed': 'A apărut o eroare',
   'appLock': 'Blocarea aplicației',
   'appLockHint':

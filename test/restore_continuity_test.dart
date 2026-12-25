@@ -29,6 +29,29 @@ class _Disk extends MemoryRawStore {
 
 void main() {
   setUp(nodes.clear);
+  test(
+    'restored identity stays offline until the local trial is accepted',
+    () async {
+      final raw = _Disk();
+      final mesh = PMesh()..restoreHook = (_) async => {};
+      final core = Core(mesh: mesh, raw: raw, timing: timing, notifier: (_) {});
+      await core.init();
+      await core.createProfile('Dan');
+      final original = core.me.id;
+      await core.restoreBackup('1' * 30);
+      await core.close();
+      mesh.tag = 'offline';
+      addTearDown(core.close);
+      late Future<void> Function() connect;
+      await core.init(deferRestoredStart: (start) => connect = start);
+      expect(core.me.id, original);
+      expect(core.state.ready, isFalse);
+      expect(mesh.tag, 'offline');
+      await connect();
+      expect(core.state.ready, isTrue);
+      expect(mesh.tag, isNot('offline'));
+    },
+  );
   for (final scenario in [
     'restart',
     'restore',

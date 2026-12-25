@@ -62,7 +62,7 @@ class RipploApp extends StatefulWidget {
   final RipploRouter router;
   final bool granted;
   final Future<void> Function()? onGranted;
-  final VoidCallback? onRestored;
+  final Future<void> Function(String?)? onRestored;
   final Updater? updater;
   final bool live;
   final Future<String?> Function() onPickAvatar;

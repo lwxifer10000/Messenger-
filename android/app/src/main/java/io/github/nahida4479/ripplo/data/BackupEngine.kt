@@ -95,19 +95,29 @@ internal class BackupEngine(ctx: Context) {
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.ENCRYPT_MODE, wrapKey())
             val blob = c.iv + c.doFinal(plain)
-            return Base64.encodeToString(blob, Base64.NO_WRAP)
+            val encoded = Base64.encodeToString(blob, Base64.NO_WRAP)
+            val reopened = unwrap(encoded)
+            try {
+                check(reopened.contentEquals(plain))
+            } finally {
+                reopened.fill(0)
+            }
+            return encoded
         } finally {
             plain.fill(0)
             key.fill(0)
         }
     }
 
-    fun secrets(): Secrets? {
-        val s = prefs().getString("wrapped", null) ?: return null
+    private fun unwrap(s: String): ByteArray {
         val blob = Base64.decode(s, Base64.NO_WRAP)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, wrapKey(), GCMParameterSpec(128, blob, 0, 12))
-        val p = c.doFinal(blob, 12, blob.size - 12)
+        return c.doFinal(blob, 12, blob.size - 12)
+    }
+
+    fun secrets(): Secrets? {
+        val p = unwrap(prefs().getString("wrapped", null) ?: return null)
         try {
             check(p.size == CODE_DIGITS + 16 + 32)
             return Secrets(
@@ -132,10 +142,13 @@ internal class BackupEngine(ctx: Context) {
         val digits = code.filter { it in '0'..'9' }
         if (digits.length != CODE_DIGITS) throw BackupFormat.BackupException(BackupFormat.BAD_CODE)
         val h = BackupFormat.readHeader(input)
-        val key = BackupFormat.pbkdf2(digits.toByteArray(StandardCharsets.US_ASCII), h.salt, h.iterations, 32)
-        val r = BackupFormat.Reader(input, h, key)
         ctx.deleteDatabase(STAGING_DB)
         val st = Staged(NativeStore(ctx, STAGING_DB))
+        val secret = digits.toByteArray(StandardCharsets.US_ASCII)
+        val key = try {
+            BackupFormat.pbkdf2(secret, h.salt, h.iterations, 32)
+        } finally { secret.fill(0) }
+        val r = BackupFormat.Reader(input, h, key)
         st.salt = h.salt
         st.digits = digits
         try {
@@ -197,6 +210,7 @@ internal class BackupEngine(ctx: Context) {
             discard(st)
             throw e
         } finally {
+            r.clear()
             key.fill(0)
         }
     }

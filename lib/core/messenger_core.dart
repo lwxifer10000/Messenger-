@@ -1539,7 +1539,9 @@ abstract class _Base {
     await db.put('kv', 'privacy77', true);
   }
 
-  Future<void> init() async {
+  Future<void> init({
+    void Function(Future<void> Function())? deferRestoredStart,
+  }) async {
     if (_delivery.closed) {
       // The app reuses Core after a restore. The same contact may exist in
       // both profiles, so a previously loaded chat must not win over disk.
@@ -1665,6 +1667,9 @@ abstract class _Base {
       await _resumeDeletes();
       await dropExpired();
       final restored = await db.get('kv', 'needsSessionReset') != null;
+      if (deferRestoredStart != null && !restored) {
+        throw StateError('Missing restore marker');
+      }
       if (!restored) {
         await _repairPreviews();
         await _recoverUnlistedChats();
@@ -1693,6 +1698,22 @@ abstract class _Base {
       // Never start discovery, delivery, or relay synchronization before
       // local sessions are either renewed or blocked for a later retry.
       final renewed = await _retryRestoredSessions();
+      if (deferRestoredStart != null) {
+        // Finish validating and migrating the candidate without advertising
+        // its identity, draining the local inbox or contacting any peer.
+        for (final key in await db.keysByPrefix('relays', '')) {
+          await db.del('relays', key);
+        }
+        deferRestoredStart(() async {
+          await start();
+          for (final peer in renewed) {
+            _announceReset(peer);
+          }
+          state.ready = true;
+          _resumeAuthority();
+        });
+        return;
+      }
       if (!restored) enqueue(_recoverTransfers);
       await start();
       if (!restored) {

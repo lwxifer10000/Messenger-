@@ -43,6 +43,11 @@ internal object RestorePolicy {
                     val row = org.json.JSONObject(String(plain, Charsets.UTF_8))
                     if (id == "profile") require(row.getString("name").isNotBlank())
                 }
+                if (store == "contacts" || store == "chats") {
+                    val row = org.json.JSONObject(String(plain, Charsets.UTF_8))
+                    // Legacy rows may rely on the outer key alone.
+                    require(id.isNotBlank() && (!row.has("id") || row.getString("id") == id))
+                }
                 if (store == "messages") {
                     val row = org.json.JSONObject(String(plain, Charsets.UTF_8))
                     require(!idx.isNullOrEmpty() && row.getString("chatId") == idx && row.getString("id") == id)
@@ -57,6 +62,30 @@ internal object RestorePolicy {
     fun omit(store: String, key: String): Boolean =
         store == "kv" && (key == RESET || key.startsWith("ultraVault/") || key.startsWith("smpFallback/") ||
             key.startsWith("nostr-reserve-v1/") || key.startsWith("btReference/") || key.startsWith("smpReceipts/") || key.startsWith("resetPeer/"))
+
+    // Before acceptance the original key is still in Keystore-backed
+    // preferences. Restore its directory before removing the SQLite journal.
+    fun undoTrial(files: File, restoreRows: () -> Unit) {
+        val active = File(files, "signal")
+        val next = File(files, "signal.restore")
+        val previous = File(files, "signal.old")
+        if (previous.isDirectory) {
+            if (active.exists()) check(!next.exists() && active.renameTo(next))
+            check(previous.renameTo(active))
+        }
+        check(active.isDirectory)
+        check(!next.exists() || next.deleteRecursively())
+        restoreRows()
+    }
+
+    fun beginTrial(files: File) {
+        val active = File(files, "signal")
+        val next = File(files, "signal.restore")
+        val previous = File(files, "signal.old")
+        check(next.isDirectory && active.isDirectory && !previous.exists())
+        check(active.renameTo(previous))
+        check(next.renameTo(active))
+    }
 
     // The SQLite commit is the decision point. This is safe to repeat after
     // either directory rename; the journal is cleared only with the new key.

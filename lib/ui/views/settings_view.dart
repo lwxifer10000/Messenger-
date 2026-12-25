@@ -160,7 +160,7 @@ class SettingsView extends StatefulWidget {
   final Future<void> Function()? onInstall;
   final Future<void> Function(bool on)? onSetAppLock;
   final Future<String?> Function()? onPickAvatar;
-  final VoidCallback? onRestored;
+  final Future<void> Function(String?)? onRestored;
   final Future<String?> Function(String current)? onPickColor;
   final ValueChanged<String>? onOpenUrl;
   final VoidCallback? onMyCode;

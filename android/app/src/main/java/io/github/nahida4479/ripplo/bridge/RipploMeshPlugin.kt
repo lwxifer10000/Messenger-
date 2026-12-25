@@ -200,6 +200,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         "backupChooseFolder" to ::backupChooseFolder,
         "backupCreate" to ::backupCreate,
         "backupRestore" to ::backupRestore,
+        "backupTransition" to ::backupTransition,
         "signalInit" to ::signalInit,
         "signalInvite" to ::signalInvite,
         "signalAccept" to ::signalAccept,
@@ -1762,7 +1763,12 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     // Restore owns the Signal executor. Serialize its identity swap with
     // archives and recovery-code changes on the separate backup executor.
     private fun backupJob(call: Call, op: () -> JSONObject?) =
-        run(backupExec, call) { synchronized(backupGate) { op() } }
+        run(backupExec, call) {
+            synchronized(backupGate) {
+                check(!Shared.restoring(context))
+                op()
+            }
+        }
 
     private fun backupProgress(phase: String) {
         emit("backupProgress", JSONObject().put("phase", phase))
@@ -2163,6 +2169,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         }
         run(signalExec, call) {
             val be = backup()
+            check(stagedRestore == null && !Shared.restoring(context))
             val st = try {
                 context.contentResolver.openInputStream(uri).use { raw ->
                     if (raw == null) throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
@@ -2171,22 +2178,63 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             } catch (e: Exception) {
                 throw backupFailure(e)
             }
+            val token = java.util.UUID.randomUUID().toString()
             try {
-                val meta = try {
-                    JSONObject(requireNotNull(st.meta))
-                } catch (e: JSONException) {
-                    throw BackupFormat.BackupException(BackupFormat.BAD_FILE)
-                }
-                val candidate = be.prepare(st)
-                synchronized(backupGate) {
-                    Shared.installRestore(context, st, candidate)
-                }
-                val r = JSONObject()
-                r.put("meta", meta)
-                r
-            } finally {
+                val result = JSONObject().put("meta", JSONObject(requireNotNull(st.meta))).put("trial", token)
+                stagedRestore = token to st
+                alertHandler.postDelayed({
+                    signalExec.execute {
+                        if (stagedRestore?.first == token) {
+                            stagedRestore = null
+                            be.discard(st)
+                        }
+                    }
+                }, 120000L)
+                result
+            } catch (e: Exception) {
+                stagedRestore = null
                 be.discard(st)
+                throw backupFailure(e)
             }
+        }
+    }
+
+    private fun backupTransition(call: Call) {
+        run(signalExec, call) {
+            val token = need(call, "trial")
+            val action = need(call, "action")
+            val be = backup()
+            try {
+                synchronized(backupGate) {
+                    when (action) {
+                        "activate" -> {
+                            val staged = checkNotNull(stagedRestore)
+                            check(staged.first == token)
+                            stagedRestore = null
+                            try {
+                                // Flush earlier native writes before changing the database.
+                                storeExec.submit {}.get()
+                                Shared.installRestore(context, staged.second, be.prepare(staged.second), token)
+                            } finally {
+                                be.discard(staged.second)
+                            }
+                        }
+                        "accept" -> Shared.resolveRestore(context, token, true)
+                        "rollback" -> {
+                            stagedRestore?.takeIf { it.first == token }?.let {
+                                stagedRestore = null
+                                be.discard(it.second)
+                            }
+                            storeExec.submit {}.get()
+                            Shared.resolveRestore(context, token, false)
+                        }
+                        else -> error("invalid restore action")
+                    }
+                }
+            } catch (e: Exception) {
+                throw backupFailure(e)
+            }
+            null
         }
     }
 
@@ -2374,6 +2422,9 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         private val signalExec = Executors.newSingleThreadExecutor()
         private val storeExec = Executors.newSingleThreadExecutor()
         private val backupGate = Any()
+        // Accessed only from signalExec. A validated archive is not live
+        // until Flutter has locked and closed the previous profile.
+        private var stagedRestore: Pair<String, BackupEngine.Staged>? = null
         private val backupExec = Executors.newSingleThreadExecutor()
         private const val REQ_FOLDER = 7101
         private const val REQ_CREATE = 7102

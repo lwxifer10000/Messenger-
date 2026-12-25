@@ -1,5 +1,9 @@
 # Messenger Ultra — registru de lucru
 
+## După 0.66.166 · restaurare criptată · local
+
+Importul verifică arhiva și cheile pe dispozitivul nou. Profilul anterior se recuperează automat înainte de confirmarea internă. Urmează [testarea pe două telefoane](docs/RESTORE_RECOVERY.md).
+
 ## După 0.66.166 · recepție după repornire · local
 
 Pornirea serviciului Android verifică identitatea și poate inițializa abonamentele SimpleX fără fereastră. Configurarea și restricțiile profilului rămân active. [Scenarii de validare](PERSISTENT_INBOX.md). Rămân de verificat pe dispozitive pornirea la rece, deblocarea, Doze, reconectarea la relee reale și consumul bateriei.

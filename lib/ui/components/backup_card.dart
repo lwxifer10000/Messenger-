@@ -35,7 +35,7 @@ class BackupCard extends StatefulWidget implements Margined {
   });
   final bool showTitle;
 
-  final VoidCallback? onRestored;
+  final Future<void> Function(String?)? onRestored;
   final bridge.Mesh? mesh;
   final Map<String, Object?> Function()? backupMeta;
 
@@ -218,9 +218,11 @@ class _BackupCardState extends State<BackupCard> with WidgetsBindingObserver {
     });
     try {
       final restored = widget.onRestored;
-      await api.restoreBackup(_restoreCode.text.replaceAll(RegExp(r'\D'), ''));
+      final result = await api.restoreBackup(
+        _restoreCode.text.replaceAll(RegExp(r'\D'), ''),
+      );
       if (mounted) _close();
-      restored?.call();
+      await restored?.call(result['trial'] as String?);
     } catch (e) {
       final code = e is bridge.MeshError
           ? e.code

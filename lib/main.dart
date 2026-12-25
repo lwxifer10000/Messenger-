@@ -12,6 +12,7 @@ import 'data/backup_metadata.dart';
 import 'services/deep_link_handler.dart';
 import 'services/app_lock.dart';
 import 'services/inbox_startup.dart';
+import 'services/restore_session.dart';
 import 'data/attachment_file_cache.dart';
 import 'services/local_notifications.dart';
 import 'services/notification_open_intent.dart';
@@ -126,14 +127,49 @@ Future<void> _launch({required bool service}) async {
     links.start();
   }
 
-  Future<void> restart() async {
-    await lock.restoreProfile(() async {
-      ui.reset();
-      router.push('/');
-      await api.core.close();
-      await wipeMediaCache();
-      await api.init();
-    });
+  Future<void> restart(String? trial) async {
+    var accepted = false;
+    try {
+      await lock.restoreProfile(() async {
+        ui.reset();
+        router.push('/');
+        final platform = mesh;
+        if (platform is MeshBridge) {
+          if (trial == null) throw StateError('Missing restore transaction');
+          Future<void> Function()? connect;
+          accepted = await restoreSession(
+            close: api.core.close,
+            activate: () async {
+              await wipeMediaCache();
+              await platform.backupTransition(trial, 'activate');
+            },
+            openCandidate: () =>
+                api.core.init(deferRestoredStart: (start) => connect = start),
+            reopenPrevious: () => api.init(),
+            accept: () async {
+              if (connect == null || state.profile == null) {
+                throw StateError('Restored profile unavailable');
+              }
+              await platform.backupTransition(trial, 'accept');
+            },
+            rollback: () => platform.backupTransition(trial, 'rollback'),
+          );
+          if (accepted) await connect!();
+        } else {
+          await api.core.close();
+          await wipeMediaCache();
+          await api.init();
+          accepted = true;
+        }
+      });
+    } catch (_) {
+      toast(t('bk_restart'));
+      return;
+    }
+    if (!accepted) {
+      toast(t('bk_reverted'));
+      return;
+    }
     // Do not open a system picker over an old or locked profile.
     if (!lock.locked && state.ready) {
       try {
@@ -151,7 +187,7 @@ Future<void> _launch({required bool service}) async {
       updater: updater,
       granted: inbox,
       onGranted: start,
-      onRestored: () => js.fire(restart()),
+      onRestored: restart,
     ),
   );
   if (inbox) await start();

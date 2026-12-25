@@ -13,7 +13,7 @@ class OnboardingView extends StatefulWidget {
   const OnboardingView({super.key, this.native, this.onRestored});
 
   final bool? native;
-  final VoidCallback? onRestored;
+  final Future<void> Function(String?)? onRestored;
 
   @override
   State<OnboardingView> createState() => _OnboardingViewState();
@@ -102,8 +102,10 @@ class _OnboardingViewState extends State<OnboardingView>
     });
     try {
       final restored = widget.onRestored;
-      await api.restoreBackup(_code.text.replaceAll(RegExp(r'\D'), ''));
-      restored?.call();
+      final result = await api.restoreBackup(
+        _code.text.replaceAll(RegExp(r'\D'), ''),
+      );
+      await restored?.call(result['trial'] as String?);
     } catch (e) {
       final code = e is MeshError
           ? e.code

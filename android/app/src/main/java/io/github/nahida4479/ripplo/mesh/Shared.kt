@@ -36,6 +36,19 @@ internal object Shared {
     private fun recover(ctx: Context) {
         if (restoreChecked) return
         val prefs = ctx.getSharedPreferences("ripplo_keys", Context.MODE_PRIVATE)
+        val pending = rawDb(ctx).pendingRestore()
+        if (pending != null) {
+            if (pending.accepted) {
+                // A crash after the decision may interrupt either preference
+                // write. Both writes are repeatable and the journal stays put.
+                check(prefs.edit().putString("dbkey", pending.key).commit())
+                BackupEngine(ctx).record(pending.backup, true)
+                rawDb(ctx).finishRestore()
+            } else {
+                RestorePolicy.undoTrial(ctx.filesDir) { rawDb(ctx).rollbackRestore() }
+                reset()
+            }
+        }
         val marker = prefs.getString(NEXT_MARKER, null)
         if (marker != null) {
             val wrapped = checkNotNull(prefs.getString(NEXT_KEY, null))
@@ -59,28 +72,52 @@ internal object Shared {
     }
 
     @Synchronized
-    fun installRestore(ctx: Context, st: BackupEngine.Staged, backup: String) {
+    fun installRestore(ctx: Context, st: BackupEngine.Staged, backup: String, token: String) {
         recover(ctx)
+        val db = rawDb(ctx)
+        check(db.pendingRestore() == null)
         val next = File(ctx.filesDir, "signal.restore")
         val previous = File(ctx.filesDir, "signal.old")
         check(!next.exists() || next.deleteRecursively())
         check(!previous.exists() || previous.deleteRecursively())
         val key = checkNotNull(st.dbKey)
-        val marker = checkNotNull(st.rows.get("kv", RestorePolicy.RESET))
-        val db = rawDb(ctx)
-        val prefs = ctx.getSharedPreferences("ripplo_keys", Context.MODE_PRIVATE)
         val store = SignalFileStore.at(next, key)
         try {
             for ((k, v) in st.signal) store.put(k, v)
             SignalCore(store).init()
+            // Exercise the destination Keystore before displacing local data.
             val wrapped = wrapDbKey(key)
+            val reopened = unwrapDbKey(wrapped)
+            try {
+                check(reopened.contentEquals(key))
+            } finally {
+                reopened.fill(0)
+            }
+            db.trialRestore(st.rows, token, wrapped, backup)
+            RestorePolicy.beginTrial(ctx.filesDir)
+            reset()
+            cachedKey = key.copyOf()
+        } catch (e: Exception) {
             restoreChecked = false
-            check(prefs.edit().putString(NEXT_KEY, wrapped).putString(NEXT_MARKER, marker)
-                .putString(NEXT_BACKUP, backup).commit())
-            db.replaceAllFrom(st.rows)
-        } finally {
-            if (restoreChecked) next.deleteRecursively() else recover(ctx)
+            recover(ctx)
+            throw e
         }
+    }
+
+    @Synchronized
+    fun resolveRestore(ctx: Context, token: String, accept: Boolean) {
+        val db = rawDb(ctx)
+        val pending = db.pendingRestore() ?: run { check(!accept); return }
+        check(pending.token == token && (!pending.accepted || accept))
+        if (accept && !pending.accepted) db.acceptRestore(token)
+        restoreChecked = false
+        recover(ctx)
+    }
+
+    @Synchronized
+    fun restoring(ctx: Context): Boolean {
+        recover(ctx)
+        return rawDb(ctx).pendingRestore() != null
     }
 
     private fun wrapKey(): SecretKey? {
@@ -138,6 +175,10 @@ internal object Shared {
             check(sp.edit().putString(slot, wrapDbKey(key)).commit())
             return key
         }
+        return unwrapDbKey(stored)
+    }
+
+    private fun unwrapDbKey(stored: String): ByteArray {
         val blob = Base64.decode(stored, Base64.NO_WRAP)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, wrapKey(), GCMParameterSpec(128, blob, 0, 12))

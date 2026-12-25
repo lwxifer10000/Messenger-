@@ -34,9 +34,11 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
         db.rawQuery("PRAGMA secure_delete=ON", null).use { it.moveToFirst() }
     }
 
-    override fun onCreate(db: SQLiteDatabase) {
+    override fun onCreate(db: SQLiteDatabase) = createRows(db, "rows_idx")
+
+    private fun createRows(db: SQLiteDatabase, index: String) {
         db.execSQL("CREATE TABLE rows (store TEXT NOT NULL, key TEXT NOT NULL, idx TEXT, value BLOB NOT NULL, meta BLOB NOT NULL, PRIMARY KEY (store, key))")
-        db.execSQL("CREATE INDEX rows_idx ON rows (store, idx)")
+        db.execSQL("CREATE INDEX $index ON rows (store, idx)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -67,7 +69,12 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
         // Never interpret an unavailable/wrong wrapping key as an empty profile.
-        db.rawQuery("SELECT store,key,idx,meta FROM rows LIMIT 1", null).use { c ->
+        // The candidate may itself be unreadable. On cold start validate
+        // the recoverable history before opening a provisional table.
+        val source = if (DatabaseUtils.longForQuery(db,
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='previous_rows'", null) == 1L)
+            "previous_rows" else "rows"
+        db.rawQuery("SELECT store,key,idx,meta FROM $source LIMIT 1", null).use { c ->
             if (c.moveToFirst()) privateIndex.open(c.getString(0), c.getString(1), c.getString(2), c.getBlob(3))
         }
     }
@@ -219,16 +226,59 @@ class NativeStore(ctx: Context, name: String) : SQLiteOpenHelper(ctx.application
         }
     }
 
-    @Throws(Exception::class)
-    fun replaceAllFrom(src: NativeStore) {
+    internal data class Restore(val token: String, val key: String, val backup: String, val accepted: Boolean)
+
+    internal fun pendingRestore(): Restore? {
+        val db = readableDatabase
+        if (DatabaseUtils.longForQuery(db, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='restore_state'", null) == 0L) return null
+        return db.rawQuery("SELECT token,wrapped,backup,accepted FROM restore_state", null).use {
+            check(it.moveToFirst())
+            Restore(it.getString(0), it.getString(1), it.getString(2), it.getInt(3) == 1)
+        }
+    }
+
+    private fun transaction(block: (SQLiteDatabase) -> Unit) {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.execSQL("DELETE FROM rows")
-            src.forEachRow { s, k, i, v -> write(db, s, k, i, v) }
+            block(db)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    // Rename instead of copying the previous history. The rows, private
+    // indexes and both wrapped candidate keys share one SQLite decision.
+    internal fun trialRestore(src: NativeStore, token: String, key: String, backup: String) = transaction { db ->
+        db.execSQL("CREATE TABLE restore_state (token TEXT, wrapped TEXT, backup TEXT, accepted INTEGER)")
+        db.execSQL("INSERT INTO restore_state VALUES (?,?,?,0)", arrayOf(token, key, backup))
+        db.execSQL("ALTER TABLE rows RENAME TO previous_rows")
+        // Preserve the original index too. Rollback must not need free
+        // space to rebuild a large index when the device is almost full.
+        val nextIndex = if (DatabaseUtils.longForQuery(db,
+                "SELECT count(*) FROM sqlite_master WHERE type='index' AND name='rows_idx'", null) == 0L)
+            "rows_idx" else "rows_alt_idx"
+        createRows(db, nextIndex)
+        src.forEachRow { s, k, i, v -> write(db, s, k, i, v) }
+    }
+
+    internal fun rollbackRestore() = transaction { db ->
+        check(pendingRestore()?.accepted == false)
+        db.execSQL("DROP TABLE rows")
+        db.execSQL("ALTER TABLE previous_rows RENAME TO rows")
+        db.execSQL("DROP TABLE restore_state")
+    }
+
+    internal fun acceptRestore(token: String) = transaction { db ->
+        val state = checkNotNull(pendingRestore())
+        check(state.token == token && !state.accepted)
+        db.execSQL("DROP TABLE previous_rows")
+        db.execSQL("UPDATE restore_state SET accepted=1")
+    }
+
+    internal fun finishRestore() {
+        check(pendingRestore()?.accepted == true)
+        writableDatabase.execSQL("DROP TABLE restore_state")
     }
 }

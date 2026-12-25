@@ -13,6 +13,8 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'bk_reverted',
+      'bk_restart',
       'openMapApp',
       'chooseMapPin',
       'fileLimit',

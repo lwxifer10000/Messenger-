@@ -1,5 +1,11 @@
 # Messenger Ultra — matrice de implementare
 
+## După 0.66.166 · restaurare criptată · local
+
+| Domeniu | Probe | Limite |
+|---|---|---|
+| Restaurare criptată | restore_session_test, restore_continuity_test, RestorePolicyTest, check_restore_journal.py | [Android Keystore, repornire și migrare între dispozitive](docs/RESTORE_RECOVERY.md) de verificat fizic. |
+
 ## După 0.66.166 · local
 
 | Domeniu | Probe | Limite |

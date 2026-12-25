@@ -196,7 +196,7 @@ object BackupFormat {
                 open(frame, last)
             } catch (e: GeneralSecurityException) {
                 val other = try {
-                    open(frame, !last)
+                    open(frame, !last).fill(0)
                     true
                 } catch (ignored: GeneralSecurityException) {
                     false
@@ -213,10 +213,24 @@ object BackupFormat {
             while (cur.size - pos < need) {
                 if (ended) return false
                 val rest = cur.copyOfRange(pos, cur.size)
-                nextFrame()
-                if (rest.isNotEmpty()) cur = rest + cur
+                cur.fill(0)
+                try {
+                    nextFrame()
+                    if (rest.isNotEmpty()) {
+                        val frame = cur
+                        cur = rest + frame
+                        frame.fill(0)
+                    }
+                } finally { rest.fill(0) }
             }
             return true
+        }
+
+        internal fun clear() {
+            cur.fill(0)
+            cur = ByteArray(0)
+            pos = 0
+            ended = true
         }
 
         fun next(): Record? {
@@ -226,6 +240,13 @@ object BackupFormat {
             val len = ByteBuffer.wrap(cur, pos + 1, 4).int
             if (len < 0 || len > MAX_RECORD) throw BackupException(BAD_FILE)
             pos += 5
+            // Avoid an extra plaintext buffer for records that fit in a frame.
+            if (len <= cur.size - pos) {
+                val data = cur.copyOfRange(pos, pos + len)
+                cur.fill(0, pos, pos + len)
+                pos += len
+                return Record(type, data)
+            }
             val bo = ByteArrayOutputStream(minOf(len, 1 shl 16))
             var left = len
             while (left > 0) {
