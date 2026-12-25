@@ -964,6 +964,12 @@ class GroupCalls extends ChangeNotifier {
           data = concat([Uint8List.sublistView(data, 0, 17), small]);
         }
       }
+      // Signal the local retry budget in the authenticated reserved tail.
+      // Never mutate the shared broadcast buffer for another participant.
+      if (data.first == 0 && move != null && data.length >= 17) {
+        data = Uint8List.fromList(data);
+        data[16] = move.retryMs;
+      }
       final bytes = await sealFrame(
         importCallKey(r.sent[peer]!),
         id,
@@ -1230,7 +1236,10 @@ class GroupCalls extends ChangeNotifier {
             r.audio!.play(batches);
           }
         };
-        Timer(const Duration(milliseconds: 95), () {
+        // Keep the normal delay on fast links, allowing a late repair
+        // before the next batch advances the replay watermark.
+        final hold = stamped ? (frame.plain[16] + 10).clamp(95, 220) : 95;
+        Timer(Duration(milliseconds: hold), () {
           if (queue.isEmpty) return;
           final first = queue.keys.reduce(min);
           fire(queue.remove(first)!());

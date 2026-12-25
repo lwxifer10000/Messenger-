@@ -30,18 +30,20 @@ class ChatLiveSession extends ChangeNotifier {
   final int Function() now;
   final _token = DateTime.now().microsecondsSinceEpoch.toString();
   ChatPoint? _lastSent;
-  int _lastSentAt = 0, _misses = 0;
+  int _fixTick = 0, _lastSentAt = 0, _misses = 0;
 
   // The local radar follows the sensor. The outgoing card must only show
   // a sample accepted by the transport, never an unsent local movement.
   ChatPoint? get sharedPoint =>
-      active && ready && latest != null && now() - _lastSentAt < 30000
+      active && ready && latest != null && _ticks - _lastSentAt < 30000
       ? _lastSent
       : null;
   Timer? _deadline, _ticker, _next, _pendingFix;
   final _elapsed = Stopwatch();
   final int Function()? elapsedMs;
-  int get _ticks => elapsedMs?.call() ?? _elapsed.elapsedMilliseconds;
+  int get _ticks =>
+      elapsedMs?.call() ??
+      math.max(_elapsed.elapsedMilliseconds, (_ticker?.tick ?? 0) * 1000);
   int? _end;
   bool active = false, ready = false;
   ChatPoint? latest;
@@ -71,8 +73,8 @@ class ChatLiveSession extends ChangeNotifier {
     _started = active = true;
     state.touch();
     final duration = Duration(minutes: minutes);
+    _elapsed.start();
     if (minutes != 0) {
-      _elapsed.start();
       _end = duration.inMilliseconds;
       _deadline = Timer(duration, stop);
     }
@@ -86,7 +88,7 @@ class ChatLiveSession extends ChangeNotifier {
         stop();
         return;
       }
-      final expired = latest != null && now() - _lastFix > 15000;
+      final expired = latest != null && _ticks - _fixTick > 15000;
       if (expired) latest = null;
       if (hasListeners && (expired || _end != null)) notifyListeners();
     });
@@ -125,9 +127,10 @@ class ChatLiveSession extends ChangeNotifier {
       return;
     }
     final sampleAt = now();
-    final value = await _gps.invokeMethod<Object?>('liveFix', {
-      'token': _token,
-    });
+    final started = _ticks;
+    final value = await _gps
+        .invokeMethod<Object?>('liveFix', {'token': _token})
+        .timeout(const Duration(seconds: 3), onTimeout: () => null);
     if (!_valid || value == false) {
       stop();
       return;
@@ -155,17 +158,18 @@ class ChatLiveSession extends ChangeNotifier {
       _lastFix =
           sampleAt -
           (value is List && value.length == 4 ? value.last as int : 0);
+      _fixTick = started - (sampleAt - _lastFix);
       final previous = _lastSent;
       if (ready &&
           previous != null &&
-          now() - _lastSentAt < 9000 &&
+          _ticks - _lastSentAt < 9000 &&
           _withinNoise(point, previous) &&
           (point.accuracy ?? 0) >= (previous.accuracy ?? 0) - 3) {
         notifyListeners();
         if (active) _schedule(5);
         return;
       }
-      final sentAt = _lastFix;
+      final sentAt = _fixTick;
       // A transport timeout can leave the packet in flight. Withdraw even
       // if the send has not completed, but never contact a peer for a
       // rejected permission prompt or a session that got no fix.
@@ -204,7 +208,7 @@ class ChatLiveSession extends ChangeNotifier {
       if (point == null && _misses < 4) _misses++;
       if (point != null && ready) {
         // Count transport time toward the interval. Keep one send in flight.
-        final delay = (5000 - (now() - sampleAt)).clamp(250, 5000);
+        final delay = (5000 - (_ticks - started)).clamp(250, 5000);
         _next = Timer(Duration(milliseconds: delay), _readNext);
       } else {
         _schedule(const [5, 2, 4, 8, 10][_misses]);

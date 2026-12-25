@@ -700,17 +700,32 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         lateDrain()
     }
 
-    private val nextDrain = Runnable { drainExec.execute { deliverInbox() } }
+    private var drainAt = Long.MAX_VALUE
+    private val nextDrain = Runnable {
+        synchronized(this) { drainAt = Long.MAX_VALUE }
+        drainExec.execute { deliverInbox() }
+    }
+
+    // Keep the earliest deadline, even when packets arrive faster than 40 ms.
+    @Synchronized
+    private fun scheduleDrain(delay: Long) {
+        val due = android.os.SystemClock.uptimeMillis() + delay
+        if (alertHandler.hasCallbacks(nextDrain)) {
+            if (drainAt <= due) return
+            alertHandler.removeCallbacks(nextDrain)
+        }
+        drainAt = due
+        alertHandler.postAtTime(nextDrain, due)
+    }
     @Synchronized
     private fun continueDrain() {
         val delay = engine.inboxDrainDelay() ?: return
-        if (delay < 1500L) alertHandler.removeCallbacks(nextDrain)
-        if (!alertHandler.hasCallbacks(nextDrain)) alertHandler.postDelayed(nextDrain, delay)
+        scheduleDrain(delay)
     }
 
     @Synchronized
     private fun lateDrain() {
-        if (!alertHandler.hasCallbacks(nextDrain)) alertHandler.postDelayed(nextDrain, 1500)
+        scheduleDrain(1500L)
     }
 
     private fun keyOrNull(): ByteArray? =
@@ -1321,7 +1336,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             val o = JSONObject()
             if (item.opened()) {
                 if (key == null) {
-                    deferOpen(item)
+                    deferOpen(item, missingKey = true)
                     continue
                 }
                 val rec = openedJson(item, key) ?: continue

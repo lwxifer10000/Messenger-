@@ -43,6 +43,32 @@ class BackgroundJournalTest {
         assertTrue(file.length() > length)
     }
 
+    @Test fun rawKeyBarrierResetsBackoffOnUnlock() {
+        val q = Inbox(folder.newFile())
+        assertTrue(q.add(frame(1), "peer"))
+        repeat(10) { q.drain(retainedOnly = true, waitingForKey = true) }
+        assertEquals(300000L, q.drainDelay())
+        assertTrue(q.keyAvailable())
+        assertEquals(40L, q.drainDelay())
+        assertFalse(q.keyAvailable())
+        assertEquals(1, q.drain(retainedOnly = true, acceptData = true).size)
+    }
+
+    @Test fun fragmentsDoNotCausePerMessageCompaction() {
+        val file = folder.newFile()
+        val q = Inbox(file)
+        assertTrue(q.add(frame(2), "peer"))
+        var size = file.length()
+        repeat(10) {
+            assertTrue(q.add(frame(1), "peer"))
+            val row = q.drain(retainedOnly = true, acceptData = true).single()
+            assertTrue(q.confirm(row.receipt!!))
+            assertTrue(file.length() > size)
+            size = file.length()
+        }
+        assertEquals(1, Inbox(file).drain().size)
+    }
+
     @Test fun missingKeySchedulesAnotherOrderedRead() {
         val q = Inbox(folder.newFile())
         assertTrue(q.add(frame(1), "peer"))

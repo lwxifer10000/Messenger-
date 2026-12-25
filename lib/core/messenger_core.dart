@@ -549,17 +549,37 @@ abstract class _Base {
     }
   }
 
-  Future<void> _positionInput(String id, Map body) async {
+  final _positionAcks = <(String, String, String), Completer<void>>{};
+
+  Future<void> _positionInput(String id, Map body, {bool local = false}) async {
     if (!canSharePosition(id)) return;
     final identity = contactOf(id)!.ik!;
     final offset = await _liveClockOffset();
-    if (canSharePosition(id) && contactOf(id)?.ik == identity) {
-      state.livePositions.receive(
-        id,
-        identity,
-        body,
-        now(),
-        clockOffset: offset,
+    if (!canSharePosition(id) || contactOf(id)?.ik != identity) return;
+    final accepted = state.livePositions.receive(
+      id,
+      identity,
+      body,
+      now(),
+      clockOffset: offset,
+    );
+    final token = body['receipt'];
+    if (!accepted || !local || token is! String || token.length != 32) return;
+    final link = _localLink(id);
+    if (link == null) return;
+    final sealed = await _sealFor(
+      contactOf(id)!,
+      utf8(jsonEncode({'t': 'locationAckV1', 'receipt': token})),
+    );
+    if (canSharePosition(id) &&
+        contactOf(id)?.ik == identity &&
+        _localLink(id)?.node == link.node) {
+      await mesh.sendApp(
+        link.node,
+        concat([
+          Uint8List.fromList([typingTag]),
+          sealed,
+        ]),
       );
     }
   }
@@ -594,20 +614,34 @@ abstract class _Base {
     };
     final nearby = _localLink(id);
     if (nearby != null) {
-      final sealed = await _sealFor(contactOf(id)!, utf8(jsonEncode(body)));
-      if (!allowed() || _localLink(id)?.node != nearby.node) return false;
-      try {
-        await mesh.sendApp(
-          nearby.node,
-          concat([
-            Uint8List.fromList([typingTag]),
-            sealed,
-          ]),
-        );
-        return true;
-      } catch (_) {
-        // A dead local writer may precede the neighbor-down event.
-        if (!allowed()) return false;
+      // Only a sealed, identity-bound acknowledgment counts as local receipt.
+      final token = hex(random(16));
+      final key = (id, identity, token);
+      final ack = Completer<void>();
+      final sealed = await _sealFor(
+        contactOf(id)!,
+        utf8(jsonEncode({...body, 'receipt': token})),
+      );
+      if (!allowed()) return false;
+      if (_localLink(id)?.node == nearby.node) {
+        _positionAcks[key] = ack;
+        try {
+          await mesh
+              .sendApp(
+                nearby.node,
+                concat([
+                  Uint8List.fromList([typingTag]),
+                  sealed,
+                ]),
+              )
+              .timeout(const Duration(seconds: 2));
+          await ack.future.timeout(const Duration(milliseconds: 900));
+          return allowed();
+        } catch (_) {
+          // A lost write or ACK permits one ephemeral mobile attempt below.
+        } finally {
+          _positionAcks.remove(key);
+        }
       }
     }
     if (!allowed() || !mobile.available(id)) return false;

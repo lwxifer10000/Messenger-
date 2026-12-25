@@ -81,6 +81,46 @@ void main() {
       await tester.pump();
     },
   );
+  for (final stall in [true, false]) {
+    testWidgets(
+      'stationary live updates survive clock rollback, GPS stall=$stall',
+      (tester) async {
+        final platform = tester.binding.defaultBinaryMessenger;
+        final blocked = Completer<Object?>();
+        var reads = 0, sends = 0, elapsed = 0;
+        platform.setMockMethodCallHandler(channel, (call) async {
+          if (call.method != 'liveFix') return true;
+          if (++reads == 2 && stall) return blocked.future;
+          return [45.0, 27, 4, 0];
+        });
+        addTearDown(() => platform.setMockMethodCallHandler(channel, null));
+        final session = ChatLiveSession(
+          state: scene('chat-messages').state,
+          peer: kBobId,
+          allowed: () => true,
+          now: () => 10000000 + elapsed - (elapsed >= 2000 ? 3600000 : 0),
+          elapsedMs: () => elapsed,
+          failed: fail,
+          publish: (point, valid) async {
+            if (point != null) sends++;
+            return valid();
+          },
+        );
+        session.start(0);
+        await tester.pump();
+        for (var i = 0; i < 21; i++) {
+          elapsed += 1000;
+          await tester.pump(const Duration(seconds: 1));
+        }
+        blocked.complete([46.0, 28, 4, 0]);
+        await tester.pump();
+        expect(session.sharedPoint?.lat, 45);
+        expect(sends, greaterThanOrEqualTo(3));
+        session.dispose();
+        await tester.pump();
+      },
+    );
+  }
   for (final minutes in [15, 30, 60, 1440, 0]) {
     testWidgets('live session expiry and withdrawal $minutes', (tester) async {
       var now = 1000;

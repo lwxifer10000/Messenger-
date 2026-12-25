@@ -282,6 +282,7 @@ internal class Inbox(private val file: File) {
         }
     }
 
+    private var blockedOnKey = false
     private var retryRewrite = false
     private var failures = 0
     private fun postpone() {
@@ -317,6 +318,7 @@ internal class Inbox(private val file: File) {
             awaitingKey.clear()
         }
         if (page.isNotEmpty()) return emptyList()
+        blockedOnKey = false
         more = false
         if (count == 0) { failures = 0; return emptyList() }
         val rows = readAll(classifyChunks = retainedOnly || acceptData) ?: run {
@@ -354,6 +356,7 @@ internal class Inbox(private val file: File) {
             selected.add(row)
             bytes += row.size
         }
+        blockedOnKey = blocked
         if (selected.isEmpty()) {
             if (blocked) postpone() else failures = 0
             return emptyList()
@@ -391,7 +394,7 @@ internal class Inbox(private val file: File) {
                 items.take(selected.takeWhile { it.receipt != null }.size)
             }
         } else {
-            if (!more && discarded > 0) replace(rows)
+            if (!more && discarded >= compactAfter) replace(rows)
             retryRewrite = false
             items
         }
@@ -437,7 +440,13 @@ internal class Inbox(private val file: File) {
     // and request at most one targeted retry until the next attachment.
     @Synchronized
     fun keyAvailable(): Boolean {
-        val ready = awaitingKey.any { it in pending && it !in leased }
+        val rawReady = blockedOnKey
+        if (rawReady) {
+            blockedOnKey = false
+            failures = 0
+            more = true
+        }
+        val ready = rawReady || awaitingKey.any { it in pending && it !in leased }
         for (id in awaitingKey) deferredUntil.remove(id)
         awaitingKey.clear()
         return ready

@@ -206,8 +206,17 @@ mixin _Contacts on _Base {
       }
       return;
     }
+    if (m?['t'] == 'locationAckV1') {
+      final token = m!['receipt'];
+      if (!fromLora && token is String && pinned == b64(r.ik)) {
+        _positionAcks.remove((f, b64(r.ik), token))?.complete();
+      }
+      return;
+    }
     if (m?['t'] == 'locationV1') {
-      if (!fromLora && pinned == b64(r.ik)) await _positionInput(f, m!);
+      if (!fromLora && pinned == b64(r.ik)) {
+        await _positionInput(f, m!, local: true);
+      }
       return;
     }
     if (m?['t'] == 'typing') {
