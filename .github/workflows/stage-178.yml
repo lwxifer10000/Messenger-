@@ -1,0 +1,19 @@
+name: Verify 178 build archive for offline signing
+on:
+  push:
+    branches: ['distribution/stage-0.66.178']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/lwxifer10000/Messenger-/actions/artifacts/17932134721/zip > unsigned-178.zip
+          echo "5bea80780d65d4a86f542c3eaa0887dc61d864a6470998f3a1f33359217a913c  unsigned-178.zip" | sha256sum -c -
+          gh api repos/lwxifer10000/Messenger-/releases/498827488 | jq -e '.draft and .target_commitish=="ce41fbc5a6594ea4834dead8e7e751eeafa27ad8" and .tag_name=="v0.66.178" and (.assets|length)==0'
+          gh release upload v0.66.178 unsigned-178.zip --repo lwxifer10000/Messenger-
