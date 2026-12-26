@@ -305,7 +305,9 @@ extension _PrivateDelivery on MobileFallback {
         _core.resendFor(id);
       }
     } finally {
-      link.endPoll(online);
+      if (link.endPoll(online) && current() && _allowed && !_offlineIdle) {
+        fire(sync());
+      }
     }
   }
 }

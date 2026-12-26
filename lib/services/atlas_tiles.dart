@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -285,23 +286,30 @@ class AtlasDownload {
   final _http = HttpClient()
     ..connectionTimeout = const Duration(seconds: 8)
     ..userAgent = 'Messenger-Android/1.0 (github.com/lwxifer10000/Messenger-)';
+  bool cancelled = false;
   void close() => _http.close(force: true);
+  void cancel() {
+    cancelled = true;
+    close();
+  }
+
   Future<Uint8List> _get(Uri uri, int limit) async {
-    if (!allowed()) throw const FormatException('cancelled');
+    if (cancelled || !allowed()) throw const FormatException('cancelled');
     final req = await _http.getUrl(uri);
     // The user can change privacy profiles during connection setup.
-    if (!allowed()) {
+    if (cancelled || !allowed()) {
       req.abort();
       throw const FormatException('cancelled');
     }
     req.followRedirects = false;
     final response = await req.close();
+    if (cancelled || !allowed()) throw const FormatException('cancelled');
     if (response.statusCode != 200) {
       throw const HttpException('Map unavailable');
     }
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in response) {
-      if (!allowed() || bytes.length + chunk.length > limit) {
+      if (cancelled || !allowed() || bytes.length + chunk.length > limit) {
         throw const FormatException('size');
       }
       bytes.add(chunk);
@@ -309,7 +317,21 @@ class AtlasDownload {
     return bytes.takeBytes();
   }
 
-  Future<Uint8List> fetch(AtlasIndex center) async {
+  Future<Uint8List> fetch(
+    AtlasIndex center, {
+    void Function(int, int)? progress,
+  }) => _fetch(center, progress).timeout(
+    const Duration(seconds: 60),
+    onTimeout: () {
+      cancel();
+      throw TimeoutException('atlas');
+    },
+  );
+
+  Future<Uint8List> _fetch(
+    AtlasIndex center,
+    void Function(int, int)? progress,
+  ) async {
     try {
       final manifest = jsonDecode(
         utf8.decode(
@@ -326,7 +348,9 @@ class AtlasDownload {
         throw const FormatException('source');
       }
       final data = BytesBuilder(copy: false);
-      for (final p in areaTiles(center)) {
+      final cells = areaTiles(center);
+      var count = 0;
+      for (final p in cells) {
         final uri = Uri.parse(
           pattern
               .replaceFirst('{z}', '14')
@@ -344,6 +368,8 @@ class AtlasDownload {
         data
           ..add(header.buffer.asUint8List())
           ..add(tile);
+        if (cancelled) throw const FormatException('cancelled');
+        progress?.call(++count, cells.length);
       }
       return data.takeBytes();
     } finally {

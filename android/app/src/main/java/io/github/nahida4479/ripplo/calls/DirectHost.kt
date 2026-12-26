@@ -91,7 +91,7 @@ internal class DirectHost(
                 val client = current?.takeIf { it.token == token } ?: return result.success(false)
                 when (call.method) {
                     "end" -> { client.finish(false); true }
-                    "signal" -> client.forward(call)
+                    "signal" -> return client.acceptRemote(call, result)
                     "camera" -> {
                         val on = call.argument<Boolean>("on") == true
                         if (on && (!client.connected || !visible() ||
@@ -174,6 +174,25 @@ internal class DirectHost(
         fun send(method: String, fields: Map<String, Any> = emptyMap()) =
             forward(MethodCall(method, fields + ("token" to token)))
 
+        // Each session accepts one remote description. IPC delivery is not
+        // proof that PeerConnection has accepted it.
+        private var pendingRemote: MethodChannel.Result? = null
+        private val remoteTimeout = Runnable { finish(true, "sdp") }
+
+        fun acceptRemote(call: MethodCall, result: MethodChannel.Result) {
+            if (pendingRemote != null) return result.success(false)
+            pendingRemote = result
+            main.postDelayed(remoteTimeout, 2800)
+            if (!forward(call)) completeRemote(false)
+        }
+
+        private fun completeRemote(ok: Boolean) {
+            main.removeCallbacks(remoteTimeout)
+            val result = pendingRemote ?: return
+            pendingRemote = null
+            result.success(ok)
+        }
+
         fun forward(call: MethodCall): Boolean {
             if (active !== this) return false
             val endpoint = service
@@ -202,6 +221,7 @@ internal class DirectHost(
             if (call.argument<String>("token") != token) return
             val data = call.argument<Any>("data")
             when (call.method) {
+                "remoteApplied" -> completeRemote(true)
                 "failed" -> finish(true, data as? String ?: "engine")
                 "connected" -> {
                     if (connected || !audio.hasVoice) return
@@ -240,6 +260,7 @@ internal class DirectHost(
             active = null
             main.removeCallbacks(timeout)
             queued.clear()
+            completeRemote(false)
             runCatching { service?.send(DirectIpc.message(MethodCall("end", mapOf("token" to token)), reply)) }
             service = null
             if (bound) runCatching { context.unbindService(this) }

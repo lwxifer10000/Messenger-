@@ -202,7 +202,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     if (own == null) return;
     void watchdog() {
       expiry?.cancel();
-      expiry = Timer(const Duration(seconds: 15), () {
+      expiry = Timer(Duration(milliseconds: 15000 - own!.ageMs), () {
         if (!mounted || request != generation) return;
         setState(stopGPS);
         locate();
@@ -936,7 +936,7 @@ class _RouteLine extends CustomPainter {
 
   @override
   bool shouldRepaint(_RouteLine old) =>
-      points != old.points || color != old.color || road != old.road;
+      !listEquals(points, old.points) || color != old.color || road != old.road;
 }
 
 class _LivePulse extends CustomPainter {

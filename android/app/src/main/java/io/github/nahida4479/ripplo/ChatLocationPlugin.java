@@ -81,7 +81,8 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                     accuracy = fix.getAccuracy();
                     last = at;
                     radarEvents.invokeMethod("position", Arrays.asList(token, fix.getLatitude(),
-                        fix.getLongitude(), (double)fix.getAccuracy()));
+                        fix.getLongitude(), (double)fix.getAccuracy(),
+                        (SystemClock.elapsedRealtimeNanos() - at) / 1_000_000L));
                 }
                 @Override public void onProviderEnabled(String provider) {
                     if (this == radarListener) providers.add(provider);
@@ -466,6 +467,9 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         pending = null;
         if (result == null) return;
         if (location == null) result.error(error, null, null);
+        else if (radarFirst) result.success(Arrays.asList(location.getLatitude(), location.getLongitude(),
+                location.hasAccuracy() ? (double) location.getAccuracy() : null,
+                Math.max(0L, SystemClock.elapsedRealtimeNanos() - location.getElapsedRealtimeNanos()) / 1_000_000L));
         else result.success(Arrays.asList(location.getLatitude(), location.getLongitude(),
                 location.hasAccuracy() ? (double) location.getAccuracy() : null));
     }

@@ -18,6 +18,16 @@ class _Area extends ChangeNotifier {
   }
   final Db db;
   bool busy = false;
+  AtlasDownload? download;
+  int loaded = 0, total = 0;
+  bool cancelled = false;
+  void cancel() {
+    if (download == null) return;
+    cancelled = true;
+    download!.cancel();
+    notifyListeners();
+  }
+
   bool exists = false;
   List<AtlasTile> tiles = const [];
   bool get allowed =>
@@ -28,6 +38,12 @@ class _Area extends ChangeNotifier {
   Future<bool> run(AtlasIndex? index, {bool restore = false}) async {
     if (busy) return false;
     busy = true;
+    cancelled = false;
+    if (index != null) {
+      download = AtlasDownload(() => allowed && !cancelled);
+      loaded = 0;
+      total = areaTiles(index).length;
+    }
     if (!restore) notifyListeners();
     try {
       final dir = await getApplicationSupportDirectory();
@@ -44,13 +60,21 @@ class _Area extends ChangeNotifier {
         exists = false;
         tiles = const [];
       } else {
-        final bytes = await AtlasDownload(() => allowed).fetch(index);
+        final bytes = await download!.fetch(
+          index,
+          progress: (done, count) {
+            loaded = done;
+            total = count;
+            notifyListeners();
+          },
+        );
         final data = await decodeArea(bytes);
-        if (!allowed) return false;
+        if (cancelled || !allowed) return false;
         final temp = File('${file.path}.new');
         try {
           await temp.writeAsBytes(await db.sealAtlas(bytes), flush: true);
-          if (!allowed) return false;
+          if (cancelled || !allowed) return false;
+          download = null;
           await temp.rename(file.path);
         } finally {
           if (await temp.exists()) await temp.delete();
@@ -62,6 +86,7 @@ class _Area extends ChangeNotifier {
     } catch (_) {
       return false;
     } finally {
+      download = null;
       busy = false;
       notifyListeners();
     }
@@ -89,7 +114,9 @@ class _AtlasSettingsState extends State<AtlasSettings> {
     if (!mounted || area != _area) return;
     setState(() {
       if (ok) manual = null;
-      status = !ok
+      status = area.cancelled
+          ? null
+          : !ok
           ? 'atlasProblem'
           : index == null
           ? 'atlasDeleted'
@@ -257,7 +284,15 @@ class _AtlasSettingsState extends State<AtlasSettings> {
                     color: status == 'atlasProblem' ? c.warn : c.ok,
                   ),
                 ),
-              if (busy)
+              if (area != null && area.download != null && !area.cancelled) ...[
+                RHint("${t('atlasDownload')} · ${area.loaded}/${area.total}"),
+                RBtn(
+                  text: t('cancel'),
+                  kind: RBtnKind.ghost,
+                  block: true,
+                  onTap: area.cancel,
+                ),
+              ] else if (busy)
                 const Center(child: RSpin(child: Lucide(LucideIcons.refreshCw)))
               else if (area != null && area.allowed) ...[
                 RHint(t('atlasConsent')),

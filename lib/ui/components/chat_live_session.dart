@@ -77,19 +77,44 @@ class ChatLiveSession extends ChangeNotifier {
     if (_nativeReady) _watch();
   }
 
-  void _watch() {
+  Timer? _retryWatch;
+  int _watchGeneration = 0;
+  void _watch([int attempt = 0]) {
+    _retryWatch?.cancel();
+    final generation = ++_watchGeneration;
     unawaited(
-      _stream.start((point) {
-        if (_viewer == null || !_valid) return;
-        _preview = point;
-        _previewTick = _ticks;
-        notifyListeners();
-      }, live: _token),
+      _stream
+          .start((point) {
+            if (_viewer == null || !_valid) return;
+            final tick = _ticks - (point?.ageMs ?? 0);
+            if (point != null && _preview != null && tick < _previewTick) {
+              return;
+            }
+            _preview = point;
+            _previewTick = tick;
+            notifyListeners();
+          }, live: _token)
+          .then((ok) {
+            if (ok ||
+                generation != _watchGeneration ||
+                !_valid ||
+                _viewer == null ||
+                attempt >= 4) {
+              return;
+            }
+            _retryWatch = Timer(Duration(milliseconds: 250 << attempt), () {
+              if (generation == _watchGeneration && _viewer != null && _valid) {
+                _watch(attempt + 1);
+              }
+            });
+          }),
     );
   }
 
   void unfollowLocal(Object viewer) {
     if (!identical(_viewer, viewer)) return;
+    _watchGeneration++;
+    _retryWatch?.cancel();
     _stream.stop();
     _viewer = null;
     _preview = null;

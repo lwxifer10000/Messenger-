@@ -8,6 +8,7 @@ import '../components/location_sheet.dart'
     show chatAtlas, cachedChatAtlas, locationPin;
 import '../components/offline_atlas.dart';
 import 'dart:async';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import 'package:material_ui/material_ui.dart';
 

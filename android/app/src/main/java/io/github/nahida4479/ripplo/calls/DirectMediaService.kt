@@ -328,7 +328,10 @@ class DirectMediaService : Service() {
             override fun onSetSuccess() = run {
                 // Retain a receiver owned by this connection. The onTrack
                 // callback transceiver is disposed as soon as it returns.
-                if (remote != null) bindRemoteVideo()
+                if (remote != null) {
+                    bindRemoteVideo()
+                    post { emit("remoteApplied") }
+                }
                 if (remote == SessionDescription.Type.OFFER) {
                     pc!!.createAnswer(Description(), MediaConstraints())
                 } else if (remote == null) {

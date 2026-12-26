@@ -142,18 +142,25 @@ abstract class PrivateRoutes {
     );
   }
 
+  bool _pendingWake = false;
   void wakeNostr() {
     if (!routes.contains(PrivateRoute.nostr)) return;
+    if (polling) _pendingWake = true;
     _inbox.wake();
     if (_readFailures == 0) pollAt = 0;
   }
 
   bool polling = false;
   int _readFailures = 0;
-  void endPoll(bool online) {
+  bool endPoll(bool online) {
     polling = false;
     if (online) {
       _readFailures = 0;
+      if (_pendingWake && !_closed) {
+        _pendingWake = false;
+        wakeNostr();
+        return true;
+      }
     } else {
       _readFailures = min(_readFailures + 1, 5);
       pollAt = max(
@@ -163,6 +170,8 @@ abstract class PrivateRoutes {
             _random.nextInt(5000),
       );
     }
+    _pendingWake = false;
+    return false;
   }
 
   int pollAt = 0;
@@ -221,6 +230,7 @@ abstract class PrivateRoutes {
     bool Function() current,
     Future<bool> Function(Uint8List) receive,
   ) async {
+    final budget = Stopwatch()..start();
     final seen = <String>{};
     final nostr = route == PrivateRoute.nostr;
     // Bound a burst so one busy mailbox cannot starve the other routes.
@@ -229,17 +239,19 @@ abstract class PrivateRoutes {
       page < (nostr ? 5 : 1) && current() && !_closed;
       page++
     ) {
+      if (page > 0 && budget.elapsedMilliseconds >= 12000) break;
       var progress = false;
       final result = await exchange(route, 'read', '', current);
       final packets = result['packets'];
       if (packets is! List || packets.length > 8) {
         throw const FormatException('batch');
       }
-      if (nostr && page == 0 && current()) {
+      final older = nostr && result['older'] == true;
+      if (nostr && (page == 0 || packets.isNotEmpty) && current()) {
         _inbox.complete(
           _clock.elapsedMilliseconds,
           background: _background,
-          active: packets.isNotEmpty,
+          active: packets.isNotEmpty || older,
         );
       }
       for (final item in packets) {
@@ -264,7 +276,7 @@ abstract class PrivateRoutes {
           if (accepted) progress = true;
         }
       }
-      if (packets.length < 8 || !progress) break;
+      if (!older && (packets.length < 8 || !progress)) break;
     }
   }
 }
@@ -481,9 +493,13 @@ class NativeNostr extends PrivateRoutes {
         })
         .timeout(Duration(seconds: viaTor ? 60 : 20));
     if (closed || !current()) throw const FormatException('expired');
-    if (action == 'read' && result is List && result.length <= 8) {
+    final nativePage = kind == PrivateRoute.nostr && result is Map
+        ? result
+        : null;
+    final frames = nativePage == null ? result : nativePage['packets'];
+    if (action == 'read' && frames is List && frames.length <= 8) {
       final packets = <String>[];
-      for (final bytes in result) {
+      for (final bytes in frames) {
         if (bytes is! Uint8List ||
             bytes.isEmpty ||
             bytes.length > 14000 ||
@@ -492,7 +508,10 @@ class NativeNostr extends PrivateRoutes {
         }
         packets.add(base64Encode(bytes));
       }
-      return {'packets': packets};
+      return {
+        'packets': packets,
+        if (nativePage?['older'] == true) 'older': true,
+      };
     }
     if (result != true || action == 'read') {
       throw const FormatException('failed');

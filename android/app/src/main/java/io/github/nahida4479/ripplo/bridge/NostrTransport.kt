@@ -119,8 +119,15 @@ internal class NostrTransport(
         }
     }
 
+    var hasOlderPage = false
+        private set
+
     suspend fun read(skip: (String) -> Boolean): List<ByteArray> {
+        val before = olderThrough.copyOf()
         val pages = across { index -> readPage(index, skip) }
+        hasOlderPage = olderThrough.indices.any { i ->
+            olderThrough[i] != null && olderThrough[i] != before[i]
+        }
         val batch = linkedMapOf<String, ByteArray>()
         // Every contributing page is revisited until its hashes are consumed.
         for (row in 0 until 8) for (page in pages) {

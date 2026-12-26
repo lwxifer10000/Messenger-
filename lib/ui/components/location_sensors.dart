@@ -9,11 +9,18 @@ import '../ui_request_state.dart';
 
 /// Only a latitude/longitude pair. Never launch arbitrary text from a message.
 class ChatPoint {
-  const ChatPoint._(this.lat, this.lon, this.accuracy);
+  const ChatPoint._(this.lat, this.lon, this.accuracy, this.ageMs);
+  final int ageMs;
   final double lat, lon;
   final int? accuracy;
 
-  static ChatPoint? checked(double lat, double lon, [double? accuracy]) {
+  static ChatPoint? checked(
+    double lat,
+    double lon, [
+    double? accuracy,
+    int ageMs = 0,
+  ]) {
+    if (ageMs < 0 || ageMs >= 15000) return null;
     if (!lat.isFinite || !lon.isFinite || lat.abs() > 90 || lon.abs() > 180) {
       return null;
     }
@@ -23,6 +30,7 @@ class ChatPoint {
       accuracy != null && accuracy.isFinite && accuracy >= 0
           ? accuracy.ceil()
           : null,
+      ageMs,
     );
   }
 
@@ -115,15 +123,15 @@ class GpsRequest {
             ? {if (chatPoint) 'chatPoint': true, if (radar) 'radar': true}
             : null,
       );
-      if (values case [
-        num lat,
-        num lon,
-        num accuracy,
-      ] when accuracy.isFinite && accuracy > 0) {
+      if (values case [num lat, num lon, num accuracy, ...final age]
+          when accuracy.isFinite &&
+              accuracy > 0 &&
+              (age.isEmpty || radar && age.length == 1 && age.first is int)) {
         point = ChatPoint.checked(
           lat.toDouble(),
           lon.toDouble(),
           accuracy.toDouble(),
+          age.isEmpty ? 0 : age.first as int,
         );
       }
     } on PlatformException catch (e) {
@@ -215,8 +223,9 @@ class RadarStream {
       if (call.method == 'disabled' && call.arguments == id) {
         update(null);
       } else if (call.arguments
-          case [String token, num lat, num lon, num accuracy]
+          case [String token, num lat, num lon, num accuracy, ...final age]
           when call.method == 'position' &&
+              (age.isEmpty || age.length == 1 && age.first is int) &&
               token == id &&
               accuracy.isFinite &&
               accuracy > 0) {
@@ -224,6 +233,7 @@ class RadarStream {
           lat.toDouble(),
           lon.toDouble(),
           accuracy.toDouble(),
+          age.isEmpty ? 0 : age.first as int,
         );
         if (point != null) update(point);
       }

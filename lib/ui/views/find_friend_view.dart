@@ -197,9 +197,11 @@ class _FindFriendViewState extends State<FindFriendView>
     _heading.addListener(_headingChanged);
   }
 
+  bool get _emptyLive => _all && livePins(state, _chats, null).isEmpty;
   void _autoScan() {
     if (!mounted ||
         !_enabled ||
+        _emptyLive ||
         _bluetooth ||
         paused ||
         _waiting ||
@@ -213,6 +215,10 @@ class _FindFriendViewState extends State<FindFriendView>
   }
 
   void _syncNorth() {
+    if (_emptyLive) {
+      _stop();
+      return;
+    }
     if (_enabled &&
         !_bluetooth &&
         !paused &&
@@ -434,7 +440,8 @@ class _FindFriendViewState extends State<FindFriendView>
   }
 
   Future<void> _locate() async {
-    if (paused ||
+    if (_emptyLive ||
+        paused ||
         _waiting ||
         !_enabled ||
         _bluetooth ||
@@ -494,7 +501,10 @@ class _FindFriendViewState extends State<FindFriendView>
     if (session != null && identical(point, _origin)) {
       _waiting = false;
     } else {
-      _updateOrigin(point, validMs: session?.localRemainingMs ?? 15000);
+      _updateOrigin(
+        point,
+        validMs: session?.localRemainingMs ?? (15000 - point.ageMs),
+      );
     }
     if (session != null) {
       _timer = Timer(const Duration(seconds: 1), _locate);
@@ -510,7 +520,7 @@ class _FindFriendViewState extends State<FindFriendView>
           _error = 'gpsDisabled';
         });
       } else {
-        _updateOrigin(next);
+        _updateOrigin(next, validMs: 15000 - next.ageMs);
       }
     });
     if (!following && mounted && token == _session && _enabled) {
@@ -518,7 +528,7 @@ class _FindFriendViewState extends State<FindFriendView>
     }
   }
 
-  void _updateOrigin(ChatPoint point, {int validMs = 15000}) {
+  void _updateOrigin(ChatPoint point, {required int validMs}) {
     final start = _origin == null;
     setState(() {
       _origin = point;

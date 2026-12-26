@@ -110,7 +110,7 @@ class NostrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             val packets = h.transport.read { it in h.seen || it in h.deferred }
                             h.batch.clear()
                             h.batch.addAll(packets.map(NostrTransport::digest))
-                            packets
+                            mapOf("packets" to packets, "older" to h.transport.hasOlderPage)
                         }
                         "consume", "defer" -> h.inbox.withLock {
                             h.change(requireNotNull(call.argument<String>("digest")), call.method == "consume")
