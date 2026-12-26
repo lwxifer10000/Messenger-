@@ -120,8 +120,9 @@ class ChatLiveSession extends ChangeNotifier {
     _watchGeneration++;
     _retryWatch?.cancel();
     _stream.stop();
+    // A map/radar switch detaches the sensor, but the latest local
+    // sample keeps its original expiry until the session ends.
     _viewer = null;
-    _preview = null;
   }
 
   int _lastFix = 0, _generation = 0;
@@ -310,7 +311,8 @@ class ChatLiveSession extends ChangeNotifier {
       _fixTick = started - (sampleAt - _lastFix);
       // A missed transport sample must not reveal an older preview. Keep
       // the original measurement time so the local pin still expires.
-      if (_viewer != null && (_preview == null || _previewTick < _fixTick)) {
+      if ((_viewer != null || _preview != null) &&
+          (_preview == null || _previewTick < _fixTick)) {
         _preview = point;
         _previewTick = _fixTick;
       }
@@ -457,6 +459,7 @@ class ChatLiveSession extends ChangeNotifier {
     _generation++;
     _current = null;
     _events.setMethodCallHandler(null);
+    _preview = null;
     latest = null;
     _lastSent = null;
     _pendingFix?.cancel();

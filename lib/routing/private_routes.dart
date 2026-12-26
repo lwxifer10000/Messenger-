@@ -121,6 +121,7 @@ abstract class PrivateRoutes {
 
   void readFailed(PrivateRoute route) {
     if (route == PrivateRoute.nostr) {
+      _nostrFailed = true;
       _inbox.complete(
         _clock.elapsedMilliseconds,
         background: _background,
@@ -142,27 +143,36 @@ abstract class PrivateRoutes {
     );
   }
 
-  bool _pendingWake = false, _retriedWake = false;
-  void wakeNostr() {
-    if (!routes.contains(PrivateRoute.nostr)) return;
-    if (polling) _pendingWake = true;
+  bool _pendingWake = false, _retriedWake = false, _nostrFailed = false;
+  void wakeNostr({bool recovery = false}) {
+    if (_closed || !routes.contains(PrivateRoute.nostr)) return;
+    if (polling) {
+      _pendingWake = true;
+      return;
+    }
+    if (_nostrFailed || _readFailures != 0) {
+      if (!recovery || _retriedWake) return;
+      _retriedWake = true;
+    }
     _inbox.wake();
-    if (_readFailures == 0) pollAt = 0;
+    pollAt = 0;
   }
 
   bool polling = false;
   int _readFailures = 0;
   bool endPoll(bool online) {
     polling = false;
-    // A wake can race a failed read from the previous network. Coalesce
-    // wakes, allowing one immediate retry before ordinary failure backoff.
-    final resume = _pendingWake && !_closed && (online || !_retriedWake);
+    // A successful Briar read must not reset Nostr's retry allowance.
+    final resume =
+        _pendingWake &&
+        !_closed &&
+        routes.contains(PrivateRoute.nostr) &&
+        ((online && !_nostrFailed) || !_retriedWake);
     _pendingWake = false;
-    if (online) _retriedWake = false;
     if (resume) {
-      _retriedWake = !online;
-      _readFailures = 0;
-      wakeNostr();
+      _retriedWake = !online || _nostrFailed;
+      _inbox.wake();
+      pollAt = 0;
       return true;
     }
     if (online) {
@@ -282,6 +292,9 @@ abstract class PrivateRoutes {
         }
       }
       if (!older && (packets.length < 8 || !progress)) break;
+    }
+    if (nostr && current() && !_closed) {
+      _nostrFailed = _retriedWake = false;
     }
   }
 }

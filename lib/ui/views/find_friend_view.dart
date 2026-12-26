@@ -168,7 +168,6 @@ class _FindFriendViewState extends State<FindFriendView>
   bool _bluetooth = false, _hasHeading = false, _visible = true;
   String? _chatId, _error;
   ({String from, int time, String? liveIdentity})? _selected;
-  int _streamFailures = 0;
   ChatPoint? _origin;
   bool _waiting = false,
       _loading = false,
@@ -436,7 +435,7 @@ class _FindFriendViewState extends State<FindFriendView>
   }
 
   void _stop() {
-    _streamFailures = 0;
+    _stream.resetRetry();
     _following?.unfollowLocal(this);
     _following = null;
     _stream.stop();
@@ -548,12 +547,9 @@ class _FindFriendViewState extends State<FindFriendView>
     });
     if (!mounted || token != _session || !_enabled) return;
     if (following) {
-      _streamFailures = 0;
+      _stream.resetRetry();
     } else {
-      const delays = [2, 4, 8, 16, 30];
-      final delay = delays[_streamFailures];
-      if (_streamFailures < delays.length - 1) _streamFailures++;
-      _timer = Timer(Duration(seconds: delay), _locate);
+      _timer = Timer(_stream.nextRetry(), _locate);
     }
   }
 

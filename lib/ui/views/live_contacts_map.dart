@@ -131,6 +131,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
   }
 
   void stopGPS() {
+    positions.resetRetry();
     generation++;
     positions.stop();
     refresh?.cancel();
@@ -205,7 +206,17 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     void watchdog() {
       expiry?.cancel();
       expiry = Timer(Duration(milliseconds: 15000 - own!.ageMs), () {
-        if (!mounted || request != generation) return;
+        // The expiry timer is cancelled when a new fix arrives or GPS
+        // stops. It still applies while a replacement read is in flight.
+        if (!mounted) return;
+        // Expire the pin without bypassing a longer registration backoff.
+        if (refresh?.isActive == true || locating) {
+          setState(() {
+            own = null;
+            clearRoute();
+          });
+          return;
+        }
         setState(stopGPS);
         locate();
       });
@@ -224,8 +235,11 @@ class _LiveContactsMapState extends State<LiveContactsMap>
       setState(() => own = point);
       watchdog();
     }, map: true);
-    if (!started && mounted && request == generation) {
-      refresh = Timer(const Duration(seconds: 2), locate);
+    if (!mounted || request != generation) return;
+    if (started) {
+      positions.resetRetry();
+    } else {
+      refresh = Timer(positions.nextRetry(), locate);
     }
   }
 

@@ -70,6 +70,7 @@ class _Call {
   bool movingMedia = false;
   bool reopenVideo = false;
   bool scopedAck = false;
+  bool scopedControl = false;
   int mediaAttempt = 0;
   final retiredOffers = <int>{};
   DirectCall? media;
@@ -428,6 +429,7 @@ class Calls {
                       path?.call(c.peer, c.node)?.medium == 'wifi-aware'),
           retiredOffers: c.retiredOffers,
           scopedAck: c.scopedAck,
+          scopedControl: c.scopedControl,
           canResume: () =>
               identical(_cur, c) &&
               c.live &&
@@ -929,6 +931,7 @@ class Calls {
           'directRtc': 1,
           'reopenVideo': 1,
           'scopedAck': 1,
+          'scopedControl': 1,
         },
         'id': c.idB64,
         'key': b64(raw),
@@ -974,6 +977,7 @@ class Calls {
         directConfig != null &&
         msg['directRtc'] == 1;
     c.scopedAck = c.directCapable && msg['scopedAck'] == 1;
+    c.scopedControl = c.directCapable && msg['scopedControl'] == 1;
     c.reopenVideo = c.directCapable && msg['reopenVideo'] == 1;
     c.videoCapable = camera is FrameCamera && msg['video'] == 1;
     c.hd = c.videoCapable && msg['hd'] == 1;
@@ -1031,6 +1035,7 @@ class Calls {
           directConfig != null &&
           msg['directRtc'] == 1;
       c.scopedAck = c.directCapable && msg['scopedAck'] == 1;
+      c.scopedControl = c.directCapable && msg['scopedControl'] == 1;
       c.reopenVideo = c.directCapable && msg['reopenVideo'] == 1;
       c.videoCapable = camera is FrameCamera && msg['video'] == 1;
       c.hd = c.videoCapable && msg['hd'] == 1;
@@ -1072,6 +1077,7 @@ class Calls {
         if (c.directCapable) 'directRtc': 1,
         if (c.reopenVideo) 'reopenVideo': 1,
         if (c.scopedAck) 'scopedAck': 1,
+        if (c.scopedControl) 'scopedControl': 1,
       }),
     );
     await _begin(c);

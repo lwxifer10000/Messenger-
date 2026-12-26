@@ -1763,7 +1763,7 @@ class MobileFallback {
     if (!background) {
       _resumeInbox();
       for (final binding in _private.values) {
-        binding.link.wakeNostr();
+        binding.link.wakeNostr(recovery: true);
       }
     }
     if (!enabled) return;
@@ -2148,7 +2148,7 @@ class MobileFallback {
     _nextTorCheck = 0;
     _resetHealth(keepOffers: true);
     for (final binding in _private.values) {
-      binding.link.wakeNostr();
+      binding.link.wakeNostr(recovery: true);
     }
     _invalidateRoute();
     _syncFailures = _retryAt = 0;

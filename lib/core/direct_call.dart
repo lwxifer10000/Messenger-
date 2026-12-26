@@ -118,6 +118,7 @@ class DirectCall {
     required this.event,
     this.localOnDemand = false,
     this.scopedAck = true,
+    this.scopedControl = false,
     this.retiredOffers = const {},
     this.canResume,
     this.channel = const MethodChannel('messenger/directRtc'),
@@ -129,7 +130,7 @@ class DirectCall {
   final void Function(String, Object?) event;
   final MethodChannel channel;
   final bool localOnDemand;
-  final bool scopedAck;
+  final bool scopedAck, scopedControl;
   final bool Function()? canResume;
   final Set<int> retiredOffers;
   int? get offerId => _session;
@@ -272,13 +273,20 @@ class DirectCall {
     if (!_started && !(localOnDemand && !caller && kind == _offer)) {
       return false;
     }
-    if (kind == _pulse && b.length == 2 && seq > _latestPulse) {
-      _latestPulse = seq;
-      _quiet = 0;
-      return true;
-    }
-    if (kind == _stop && b.length == 2) {
-      fail(notify: false, stage: 'peer');
+    if (kind == _pulse || kind == _stop) {
+      if (b.length != (scopedControl ? 10 : 2)) return false;
+      if (scopedControl &&
+          (_session == null ||
+              ByteData.sublistView(b).getInt64(2) != _session)) {
+        return false;
+      }
+      if (kind == _stop) {
+        fail(notify: false, stage: 'peer');
+      } else {
+        if (seq <= _latestPulse) return false;
+        _latestPulse = seq;
+        _quiet = 0;
+      }
       return true;
     }
     if (kind == _ack) {
@@ -343,6 +351,17 @@ class DirectCall {
     unawaited(send(ack).catchError((_) => false));
   }
 
+  // Older peers have no offer id on these two control frames.
+  void _control(int kind) {
+    final id = _session;
+    if (scopedControl && id == null) return;
+    final packet = Uint8List(scopedControl ? 10 : 2)
+      ..[0] = directTag
+      ..[1] = kind;
+    if (scopedControl) ByteData.sublistView(packet).setInt64(2, id!);
+    unawaited(send(packet).catchError((_) => false));
+  }
+
   void tick() {
     if (closed || !_started) return;
     if (!connected && ++_ticks >= (config.lan ? 18 : 30) ||
@@ -359,9 +378,7 @@ class DirectCall {
     if (localOnDemand && !caller && _session == null) {
       _wakeCaller();
     } else {
-      unawaited(
-        send(Uint8List.fromList([directTag, _pulse])).catchError((_) => false),
-      );
+      _control(_pulse);
     }
   }
 
@@ -376,9 +393,7 @@ class DirectCall {
     // stop would clear the peer's camera request during the repair.
     final moving = connected && stage == 'ice' && canResume?.call() == true;
     if (notify && _started && !moving) {
-      unawaited(
-        send(Uint8List.fromList([directTag, _stop])).catchError((_) => false),
-      );
+      _control(_stop);
     }
     close();
     event('failed', stage);

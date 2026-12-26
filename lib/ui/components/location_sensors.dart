@@ -205,6 +205,15 @@ class LocalCompass extends ValueNotifier<double?> {
 
 /// Foreground-only local positions. A stale event cannot reach a new radar.
 class RadarStream {
+  int _failures = 0;
+  void resetRetry() => _failures = 0;
+  Duration nextRetry() {
+    const delays = [2, 4, 8, 16, 30];
+    final delay = delays[_failures];
+    if (_failures < delays.length - 1) _failures++;
+    return Duration(seconds: delay);
+  }
+
   static const _events = MethodChannel('messenger/radar_gps');
   static int _next = 0;
   static String? _owner;
