@@ -301,6 +301,7 @@ void main() {
       'mapRoute',
       'mapRoad',
       'mapConsent',
+      'mapChanged',
       'mapFailed',
       'routeRight',
       'routeSlightRight',
