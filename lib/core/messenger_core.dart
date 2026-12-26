@@ -63,6 +63,7 @@ part 'messenger_invites.dart';
 part 'messenger_rtc.dart';
 part 'messenger_handover.dart';
 part 'messenger_transfers.dart';
+part 'messenger_nostr_files.dart';
 part 'messenger_contacts.dart';
 
 const maxText = 1000;
@@ -1136,6 +1137,8 @@ abstract class _Base {
           'smpVia',
           'smpRejected',
           'nostrRetryAt',
+          'nostrGroupAt',
+          'nrFiles',
         ],
         if (route != null) 'privateSubmission',
       ];
@@ -2900,7 +2903,7 @@ abstract class _Base {
     bridges = tor && bridges;
     snowflake = bridges && snowflake;
     onion = tor && onion;
-    webTunnel = bridges ? webTunnel.trim() : '';
+    webTunnel = bridges ? canonicalWebTunnel(webTunnel) : '';
     if ((bridges || onion) && torGateway is! TorExtensions) {
       throw StateError('Tor extensions unavailable');
     }
@@ -3233,8 +3236,35 @@ class Core extends _Base with _Msgs, _Contacts {
   });
 }
 
-bool validWebTunnel(String value) =>
-    value.length <= 1024 &&
-    RegExp(
-      r'^webtunnel [0-9a-fA-F.:\[\]]+:[0-9]{1,5} [A-Fa-f0-9]{40} url=https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~/-]+( ver=[0-9.]+)?$',
-    ).hasMatch(value);
+String canonicalWebTunnel(String value) => value
+    .trim()
+    .replaceFirst(RegExp(r'^Bridge[ \t]+', caseSensitive: false), '')
+    .replaceAll(RegExp(r'[ \t]+'), ' ');
+
+bool validWebTunnel(String value) {
+  final line = canonicalWebTunnel(value);
+  if (line.length > 1024) return false;
+  final match = RegExp(
+    r'^webtunnel (\[[a-fA-F0-9:]+\]|[0-9.]+):([0-9]{1,5}) [A-Fa-f0-9]{40} url=https://([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?/[A-Za-z0-9._~/-]+(?: ver=[0-9]+(?:\.[0-9]+)*)?$',
+  ).firstMatch(line);
+  if (match == null) return false;
+  final endpoint = match[1]!;
+  final ipv6 = endpoint.startsWith('[');
+  final ip = InternetAddress.tryParse(
+    ipv6 ? endpoint.substring(1, endpoint.length - 1) : endpoint,
+  );
+  if (ip == null || (ip.type == InternetAddressType.IPv6) != ipv6) return false;
+  for (final port in [match[2]!, match[4] ?? '443']) {
+    final n = int.parse(port);
+    if (n < 1 || n > 65535) return false;
+  }
+  return match[3]!
+      .split('.')
+      .every(
+        (s) =>
+            s.isNotEmpty &&
+            s.length <= 63 &&
+            !s.startsWith('-') &&
+            !s.endsWith('-'),
+      );
+}

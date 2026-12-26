@@ -25,7 +25,8 @@ internal class BrambleResume(
 ) {
     class State(val author: String, val versions: GroupId, val messages: GroupId,
         val onion: String, val seed: ByteArray, var period: Long,
-        var outgoing: Long, var incoming: Long, val keys: Array<ByteArray>, var ready: Boolean, var minor: Int=0)
+        var outgoing: Long, var incoming: Long, val keys: Array<ByteArray>, var ready: Boolean, var minor: Int=0, var privateGroups: Boolean=false,
+        var revision: Long = -1)
     private var state: State? = null
     private var last: ByteArray? = null
     private var pendingNumber = -1L
@@ -63,6 +64,8 @@ internal class BrambleResume(
             s.keys.forEach { out.write(it) }
             out.writeBoolean(s.ready)
             out.writeByte(s.minor)
+            out.writeBoolean(s.privateGroups)
+            out.writeLong(s.revision)
         }
         val data = bytes.toByteArray()
         store(data)
@@ -74,7 +77,12 @@ internal class BrambleResume(
         require(input.readInt()==1)
         State(input.readUTF(),GroupId(bytes()),GroupId(bytes()),input.readUTF(),bytes(),
             input.readLong(),input.readLong(),input.readLong(),Array(4){bytes()},input.readBoolean()).also {
-            if(input.available()==1) it.minor=input.readUnsignedByte().also { n -> require(n in 0..3) }
+            require(input.available() in listOf(0, 1, 2, 10))
+            if(input.available() > 0) it.minor=input.readUnsignedByte().also { n -> require(n in 0..3) }
+            // Earlier sessions have no group capability bit. Keep their
+            // history and wait for an explicit announcement before sending.
+            if(input.available()>0) it.privateGroups=input.readUnsignedByte().also { n -> require(n in 0..1) }==1
+            if (input.available() == 8) it.revision = input.readLong().also { n -> require(n >= -1L) }
             check(input.available()==0 && it.incoming>=0 && it.outgoing>=0)
         }
     }
@@ -97,9 +105,30 @@ internal class BrambleResume(
         }
     }
 
-    fun negotiated(ready: Boolean, minor: Int) {
+    fun bindNegotiation(chat: BrambleChat) {
         val s = state ?: return
-        if (s.ready != ready || s.minor!=minor) { s.ready = ready; s.minor=minor; commit(s) }
+        check(chat.author == s.author)
+        chat.restoreNegotiation(s.minor, s.privateGroups, s.revision) { revision, ready, minor, groups ->
+            // Persist even a revision-only change. Otherwise a delayed older
+            // announcement can roll back group availability on the next stream.
+            val previous = s.revision
+            val oldReady = s.ready
+            val oldMinor = s.minor
+            val oldGroups = s.privateGroups
+            s.revision = revision
+            s.ready = ready
+            s.minor = minor
+            s.privateGroups = groups
+            try {
+                commit(s)
+            } catch (e: Exception) {
+                s.revision = previous
+                s.ready = oldReady
+                s.minor = oldMinor
+                s.privateGroups = oldGroups
+                throw e
+            }
+        }
     }
 
     fun open(socket: Socket, now: Long, incomingConnection: Boolean): BrambleChat {
@@ -137,7 +166,7 @@ internal class BrambleResume(
         pendingNumber = number
         val reader = StreamReaderImpl(StreamDecrypterImpl(socket.getInputStream(),
             XSalsa20Poly1305AuthenticatedCipher(),number,SecretKey(s.keys[3].clone())))
-        return BrambleChat(reader,writer ?: start(),s.author,s.versions,s.messages,s.ready).also { it.minor=s.minor }
+        return BrambleChat(reader,writer ?: start(),s.author,s.versions,s.messages,s.ready).also { it.minor=s.minor; it.privateGroups=s.privateGroups }
     }
 
     fun connect(tor: BrambleTor, live: BrambleLive) {
@@ -151,7 +180,10 @@ internal class BrambleResume(
         }
         if (s.onion.isNotEmpty()) {
             require(BrambleOnion.valid(s.onion))
-            session(BrambleOnion.dial(tor.briarSocks(),s.onion,80),false)
+            val port=tor.briarSocks()
+            session(BrambleOnion.awaitService(port,s.onion,live) {
+                live.recent() && tor.briarSocks()==port
+            },false)
             return
         }
         val blob = MessageDigest.getInstance("SHA-512").digest(s.seed)

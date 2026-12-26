@@ -12,11 +12,25 @@ import org.briarproject.bramble.api.data.BdfList;
 /** JVM harness, compile alongside upstream BdfReaderImpl and BdfWriterImpl.
  * Uses synthetic keys only and never connects to a service. */
 public class CheckBriarWire {
+    public static org.briarproject.bramble.api.data.MetadataEncoder metadataEncoder() {
+        return new MetadataEncoderImpl(new BdfWriterFactoryImpl());
+    }
+    public static org.briarproject.bramble.api.data.BdfReaderFactory readerFactory() {
+        return new BdfReaderFactoryImpl();
+    }
     static byte[] encode(BdfList list) throws Exception {
         var out = new ByteArrayOutputStream();
         new BdfWriterImpl(out).writeList(list);
         return out.toByteArray();
     }
+    public static byte[] clients(long revision, boolean invite, boolean group) throws Exception {
+        var states = BdfList.of(
+            BdfList.of("org.briarproject.briar.messaging", 0, 3, true),
+            BdfList.of("org.briarproject.briar.privategroup", 0, 0, group),
+            BdfList.of("org.briarproject.briar.privategroup.invitation", 0, 1, invite));
+        return encode(BdfList.of(states, revision));
+    }
+
     static void group() throws Exception {
         var keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         byte[] pub = keys.getPublic().getEncoded();
@@ -35,8 +49,9 @@ public class CheckBriarWire {
                 .putInt(label.length).put(label).putInt(payload.length).put(payload).array());
         var factory = new org.briarproject.bramble.sync.MessageFactoryImpl();
         var invite = factory.createMessage(session.getInvites(),100,
-                encode(BdfList.of(0,author,"Friends",salt,null,sig.sign())));
+                encode(BdfList.of(0,author,"Friends",salt,"Bun venit",sig.sign(),null)));
         var room = hex.formatHex(gid.getBytes());
+        if (!"Bun venit".equals(session.receive(invite).get("note"))) throw new IOException("invitation text");
         if (!room.equals(session.receive(invite).get("room"))) throw new IOException("invite");
         var accept = session.create(room,"accept",101,"").getFirst();
         if (!Arrays.equals(accept.getBody(),encode(BdfList.of(1,gid.getBytes(),null))))
@@ -51,7 +66,54 @@ public class CheckBriarWire {
             if (!reader.eof() || !Arrays.equals(encode(list), message.getBody()))
                 throw new IOException("group canonical");
         }
-        System.out.println("PASS upstream BDF invite, JDK signature, accept, JOIN and POST encoding");
+        // The parent and author's previous message must be distinct here:
+        // otherwise swapping the two fields would still pass this check.
+        var next = session.create(room,"post",105,"Next").getFirst();
+        var reply = session.create(room,"post",106,"Reply",hex.formatHex(post.getId().getBytes())).getFirst();
+        var replyReader = new BdfReaderImpl(new ByteArrayInputStream(reply.getBody()),8,65535,true);
+        var answer = replyReader.readList();
+        if (!replyReader.eof() || !Arrays.equals(reply.getBody(),encode(BdfList.of(
+                1,answer.getList(1),post.getId().getBytes(),next.getId().getBytes(),"Reply",answer.getRaw(5)))))
+            throw new IOException("reply references");
+        var replyLabel = "org.briarproject.briar.privategroup/POST".getBytes("UTF-8");
+        var replyPayload = encode(BdfList.of(gid.getBytes(),106,answer.getList(1),
+                post.getId().getBytes(),next.getId().getBytes(),"Reply"));
+        byte[] replyKey = pub.clone();
+        System.arraycopy(answer.getList(1).getRaw(2),0,replyKey,replyKey.length-32,32);
+        sig.initVerify(java.security.KeyFactory.getInstance("Ed25519").generatePublic(
+                new java.security.spec.X509EncodedKeySpec(replyKey)));
+        sig.update(ByteBuffer.allocate(replyLabel.length+replyPayload.length+8)
+                .putInt(replyLabel.length).put(replyLabel).putInt(replyPayload.length).put(replyPayload).array());
+        if (!sig.verify(answer.getRaw(5))) throw new IOException("reply signature");
+        var leave = session.create(room,"closed",107,"").getFirst();
+        if (!Arrays.equals(leave.getBody(),encode(BdfList.of(2,gid.getBytes(),accept.getId().getBytes()))))
+            throw new IOException("guest leave dependency");
+        var localInvite = session.create(hex.formatHex(salt),"invite",106,"Friends").getFirst();
+        var reader = new BdfReaderImpl(new ByteArrayInputStream(localInvite.getBody()),8,65535,true);
+        var body = reader.readList();
+        var creator = body.getList(1);
+        var localId = api.group(BrambleGroups.CLIENT, encode(BdfList.of(creator,"Friends",salt)));
+        if (!reader.eof() || !Arrays.equals(localInvite.getBody(),
+                encode(BdfList.of(0,creator,"Friends",salt,null,body.getRaw(5)))))
+            throw new IOException("creator invitation");
+        byte[] der = pub.clone();
+        System.arraycopy(creator.getRaw(2),0,der,der.length-32,32);
+        sig.initVerify(java.security.KeyFactory.getInstance("Ed25519").generatePublic(
+                new java.security.spec.X509EncodedKeySpec(der)));
+        payload = encode(BdfList.of(106,session.getInvites().getBytes(),localId.getBytes()));
+        sig.update(ByteBuffer.allocate(label.length+payload.length+8)
+                .putInt(label.length).put(label).putInt(payload.length).put(payload).array());
+        if (!sig.verify(body.getRaw(5))) throw new IOException("creator signature");
+        session.receive(factory.createMessage(session.getInvites(),107,
+                encode(BdfList.of(1,localId.getBytes(),null))));
+        String localRoom = hex.formatHex(localId.getBytes());
+        var shared = session.create(localRoom,"shared",108,"").getFirst();
+        if (!Arrays.equals(shared.getBody(),encode(BdfList.of(1,localId.getBytes(),localInvite.getId().getBytes()))))
+            throw new IOException("creator sharing dependency");
+        var stop = session.create(localRoom,"closed",109,"").getFirst();
+        if (!Arrays.equals(stop.getBody(),encode(BdfList.of(2,localId.getBytes(),shared.getId().getBytes()))))
+            throw new IOException("creator leave dependency");
+        System.out.println("PASS upstream BDF invite, JDK signatures, accept, JOIN, threaded POST and LEAVE in both roles");
     }
     public static byte[] modern(String text, boolean timed) throws Exception {
         var out = new ByteArrayOutputStream();

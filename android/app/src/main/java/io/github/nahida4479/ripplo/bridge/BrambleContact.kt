@@ -16,6 +16,27 @@ import org.briarproject.bramble.crypto.*
 import org.briarproject.bramble.record.*
 import org.briarproject.bramble.transport.*
 
+// As in Briar ContactExchangeManagerImpl, skip only unknown v1 records.
+// Bound work across both sides of CONTACT_INFO on a pending-contact stream.
+internal class BrambleContactRecords(input: java.io.InputStream) {
+    private val reader = RecordReaderImpl(input)
+    private var remaining = 16
+
+    private fun extension(record: Record): Boolean =
+        record.protocolVersion.toInt() == 1 && record.recordType.toInt() != 0 && remaining-- > 0
+
+    @Throws(java.io.IOException::class)
+    fun info(): ByteArray = reader.readRecord(
+        { it.protocolVersion.toInt() == 1 && it.recordType.toInt() == 0 },
+        ::extension
+    )?.payload ?: throw java.io.EOFException("Missing contact info")
+
+    @Throws(java.io.IOException::class)
+    fun finish() {
+        reader.readRecord({ false }, ::extension)
+    }
+}
+
 /** Bramble ContactExchange v1. The peer key proves ownership, not a binding
  * to any existing Messenger identity. Never export Messenger keys or profile. */
 internal class BrambleContact(
@@ -90,13 +111,12 @@ internal class BrambleContact(
             writer.flush()
         }
         if (alice) send()
-        val record = RecordReaderImpl(input).readRecord()
-        require(record.protocolVersion.toInt()==1 && record.recordType.toInt()==0)
-        val remote = parse(record.payload)
+        val records = BrambleContactRecords(input)
+        val remote = parse(records.info())
         resume?.checkAuthor(Hex.toHexString(remote.id))
         if (!alice) send()
         output.sendEndOfStream()
-        check(input.read()==-1)
+        records.finish()
         val period = now / 86430000
         val first = minOf(now,remote.timestamp) / 86430000
         require(first in period-1..period)

@@ -29,7 +29,7 @@ extension _Internet on _Base {
     void Function(String)? onionSaved,
     String? onionReceipt,
     PrivateRoute? privateRoute,
-    void Function(String)? privateSaved,
+    void Function(String, String?)? privateSaved,
   }) async {
     bool accepted = false;
     bool backpressure = false;
@@ -80,18 +80,33 @@ extension _Internet on _Base {
       final decoded = jsonDecode(unutf8(r.plaintext));
       if (decoded is! Map<String, dynamic>) return;
       if (privateRoute != null) {
-        if (decoded['id'] is! String || decoded['g'] != null) return;
+        if (decoded['id'] is! String) return;
+        final g = decoded['g'];
+        if (g != null &&
+            (g is! String ||
+                privateRoute != PrivateRoute.nostr ||
+                !mobile._groupAllowed(id, g))) {
+          return;
+        }
+        if (privateRoute == PrivateRoute.nostr &&
+            const {'nrFile1', 'nrStored1'}.contains(decoded['t'])) {
+          accepted = await mobile._receiveMedia(id, decoded, enabled);
+          return;
+        }
         if (decoded['t'] == 'smpReceipt') {
           final mid = decoded['id'] as String;
           if (decoded['privateVia'] != privateRoute.name ||
-              state.outbox[mid]?.chatId != id) {
+              state.outbox[mid]?.chatId != (g ?? id) ||
+              (g != null && !mobile._groupReserve(id, state.outbox[mid]!))) {
             return;
           }
           await mobile._delivered(id, mid, privateRoute: privateRoute);
           accepted = true;
           return;
         }
-        if (decoded['t'] != 'msg' || routeChat(id, decoded) != id) return;
+        if (decoded['t'] != 'msg' || routeChat(id, decoded) != (g ?? id)) {
+          return;
+        }
       }
       if (onionSaved != null && decoded['t'] != 'msg') return;
       if (onionReceipt != null &&
@@ -338,7 +353,11 @@ extension _Internet on _Base {
           chat,
           lane,
           localArrival: arrival,
-          onionSaved: onionSaved ?? privateSaved,
+          onionSaved:
+              onionSaved ??
+              (privateSaved == null
+                  ? null
+                  : (mid) => privateSaved(mid, body['g'] as String?)),
         );
         if (!accepted && mobile._volatileInbox.containsKey((id, mid))) {
           throw StateError('inbox save unconfirmed');

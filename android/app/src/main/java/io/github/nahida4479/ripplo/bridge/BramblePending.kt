@@ -70,11 +70,11 @@ internal class BramblePending {
                 blob[0] = (blob[0].toInt() and 248).toByte()
                 blob[31] = ((blob[31].toInt() and 63) or 64).toByte()
                 java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1")).use { srv ->
-                    srv.soTimeout = if (live==null) 90000 else 1000
+                    srv.soTimeout = if (live==null) BrambleOnion.LISTEN_MS else 1000
                     val address = torService.publishPending(srv.localPort,blob)
                     try {
                         check(address == localHost)
-                        val deadline = System.nanoTime()+90000000000L
+                        val deadline = System.nanoTime() + BrambleOnion.LISTEN_MS * 1_000_000L
                         var incoming: Socket? = null
                         while (incoming == null) {
                             check(live?.ended != true && System.nanoTime()<deadline)
@@ -82,6 +82,7 @@ internal class BramblePending {
                             catch (e: java.net.SocketTimeoutException) { if (live == null) throw e }
                         }
                         incoming.use { socket ->
+                            live?.attach(socket)
                             socket.soTimeout = 15000
                             verify(socket,System.currentTimeMillis(),true,live)
                         }

@@ -29,6 +29,8 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
     }
     private var groups: BrambleGroups?=null
     @Volatile var envelopes=false
+    @Volatile var privateGroups=false
+    @Volatile var groupFiles=false
     @Volatile var chunks=false
         private set
     fun configure(key: Ed25519PrivateKeyParameters, history:List<Map<String,Any>>){
@@ -42,9 +44,23 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
     private val reader = SyncRecordReaderImpl(factory,RecordReaderImpl(input))
     private val writer = SyncRecordWriterImpl(factory,RecordWriterImpl(output))
     private val sent = ConcurrentHashMap<MessageId,Message>()
+    // Briar TorPluginFactory sets MAX_IDLE_TIME to 30 seconds. As in
+    // DuplexOutgoingSession, flush the encrypted stream without a BSP record.
+    private var lastWrite = System.nanoTime()
+
+    private fun flushStream() {
+        writer.flush()
+        lastWrite = System.nanoTime()
+    }
+
+    @Synchronized fun keepAlive() {
+        if (System.nanoTime() - lastWrite >= 30_000_000_000L) flushStream()
+    }
+
     private val saved = ConcurrentHashMap.newKeySet<MessageId>()
     fun remember(ids: List<String>) {
-        require(ids.size <= 2816)
+        // 256 private messages with up to 10 parts each, plus 256 expired IDs.
+        require(ids.size <= 3072)
         for (id in ids) {
             require(id.matches(Regex("[a-f0-9]{64}")))
             saved.add(MessageId(Hex.decode(id)))
@@ -61,11 +77,23 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         receivedAcks.remove(expected)
         sent[message.id] = message
         writer.writeOffer(Offer(listOf(message.id)))
-        writer.flush()
+        flushStream()
         return expected
     }
 
     private var revision = -1L
+    private var restoredRevision = -1L
+    private var persistNegotiation: ((Long, Boolean, Int, Boolean) -> Unit)? = null
+
+    fun restoreNegotiation(savedMinor: Int, groups: Boolean, version: Long,
+                           persist: (Long, Boolean, Int, Boolean) -> Unit) {
+        check(revision == -1L && persistNegotiation == null)
+        minor = savedMinor
+        privateGroups = groups
+        restoredRevision = version
+        persistNegotiation = persist
+    }
+
     private var announced = resumed
     val confirmed = ConcurrentHashMap.newKeySet<String>()
     @Volatile var unsupported = false
@@ -80,7 +108,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         val m = factory.createMessage(g,if(fixed>0) fixed else timestamp,bytes)
         sent[m.id] = m
         writer.writeMessage(m)
-        writer.flush()
+        flushStream()
         return Hex.toHexString(m.id.bytes)
     }
 
@@ -98,7 +126,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         var part: String?=null
         if(data!=null) {
             check(minor>=1)
-            require(data.size in 1..BrambleMedia.LIMIT)
+            require(data.size in 1..BrambleMedia.SEND_LIMIT)
             val bytes=BrambleMedia.descriptor(type)+data
             part=send(group,bytes,stamp)
             headers.add(listOf(Hex.decode(part),type))
@@ -110,12 +138,15 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         return id
     }
 
-    @Synchronized fun sendGroup(room:String,kind:String,stamp:Long,text:String):Map<String,Any> {
-        check(ready && sent.size<64)
-        val (m,event)=checkNotNull(groups).create(room,kind,stamp,text)
+    @Synchronized fun sendGroup(room:String,kind:String,stamp:Long,text:String,parent:String?=null,wire:String="",expected:String="",filename:String="attachment.bin",note:String=""):Map<String,Any> {
+        check(ready && privateGroups && sent.size<64)
+        require(kind!="piece" || groupFiles)
+        val manager=checkNotNull(groups)
+        val (m,event)=if(wire.isEmpty()) manager.create(room,kind,stamp,text,parent,filename,note)
+            else manager.forward(room,kind,stamp,wire,expected)
         sent[m.id]=m
         writer.writeMessage(m)
-        writer.flush()
+        flushStream()
         return event
     }
     @Synchronized fun chunk(stamp:Long,data:ByteArray):String {
@@ -130,44 +161,68 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
         val clients=listOf(listOf(CLIENT,0,3,active),
             listOf(BrambleGroups.CLIENT,0,0,active),listOf(BrambleGroups.INVITATIONS,0,0,active),
             listOf(BrambleGroups.SEALED,0,0,active),
-            listOf(BrambleGroups.FILES,0,0,active))
-        send(versions,BrambleBdf.encode(clients,if(active) 8 else 7))
+            listOf(BrambleGroups.FILES,0,0,active),listOf(BrambleGroups.GROUP_FILES,0,0,active))
+        send(versions,BrambleBdf.encode(clients,if(active) 10 else 9))
     }
 
     fun start() {
         writer.writeVersions(Versions(SyncConstants.SUPPORTED_VERSIONS))
-        writer.flush()
+        flushStream()
         check(reader.hasVersions() && SyncConstants.PROTOCOL_VERSION in reader.readVersions().supportedVersions)
         announce(resumed)
     }
 
-    private fun update(m: Message) {
+    @Synchronized private fun update(m: Message) {
         val fields = BrambleBdf.decode(m.body)
         require(fields.size == 2)
         val version = fields[1] as Long
-        if (version <= revision) return
+        require(version >= 0)
+        if (version <= revision || version < restoredRevision) return
         val states = fields[0] as List<*>
-        val validated = states.map {
-            require(it is List<*> && it.size == 4 && it[0] is String && it[1] is Long &&
-                it[2] is Long && it[3] is Boolean)
-            it
+        // A private messaging client alone does not imply support for
+        // either private groups or the separate invitation protocol.
+        val seen = mutableSetOf<Pair<String, Long>>()
+        val active = mutableSetOf<String>()
+        var state: List<*>? = null
+        for (row in states) {
+            require(row is List<*> && row.size == 4 && row[3] is Boolean)
+            val client = row[0] as String
+            val major = row[1] as Long
+            val minorVersion = row[2] as Long
+            require(client.encodeToByteArray().size in 1..100 &&
+                major in 0L..Int.MAX_VALUE.toLong() && minorVersion in 0L..Int.MAX_VALUE.toLong())
+            require(seen.add(client to major))
+            if (major != 0L) continue
+            if (row[3] == true) active.add(client)
+            if (client == CLIENT) state = row
         }
-        envelopes=validated.any { it[0]==BrambleGroups.SEALED && it[1]==0L && it[3]==true }
-        chunks=validated.any { it[0]==BrambleGroups.FILES && it[1]==0L && it[3]==true }
-        val state=validated.singleOrNull { it[0] == CLIENT && it[1] == 0L }
+        val supportsGroups = BrambleGroups.CLIENT in active && BrambleGroups.INVITATIONS in active
+        val nextMinor = (state?.get(2) as? Long ?: 0L).coerceIn(0L,3L).toInt()
+        val nextReady = state?.get(3) == true
+        // A replay of the current revision may confirm session-only extensions
+        // but must not change previously stored standard capabilities.
+        if (version == restoredRevision) {
+            if (ready != nextReady || minor != nextMinor || privateGroups != supportsGroups) return
+        } else {
+            persistNegotiation?.invoke(version, nextReady, nextMinor, supportsGroups)
+        }
         if (state != null && !announced) { announce(true); announced = true }
-        minor = (state?.get(2) as? Long ?: 0L).coerceIn(0L,3L).toInt()
-        ready = state?.get(3) == true
+        privateGroups = supportsGroups
+        envelopes = BrambleGroups.SEALED in active
+        groupFiles = privateGroups && BrambleGroups.GROUP_FILES in active
+        chunks = BrambleGroups.FILES in active
+        minor = nextMinor
+        ready = nextReady
         revision = version
     }
 
     @Synchronized fun ack(id: MessageId, durable: Boolean = true) {
         if (durable) {
-            check(saved.size < 2816 || saved.contains(id))
-            saved.add(id)
+            // Cache saturation must not block an ACK after durable storage.
+            if (saved.size < 3072) saved.add(id)
         }
         writer.writeAck(Ack(listOf(id)))
-        writer.flush()
+        flushStream()
     }
 
     fun next(save: (MessageId,BrambleMedia.Body) -> Unit): Boolean {
@@ -181,7 +236,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                     val (known, missing) = ids.partition(saved::contains)
                     if (known.isNotEmpty()) writer.writeAck(Ack(known))
                     if (missing.isNotEmpty()) writer.writeRequest(Request(missing))
-                    writer.flush()
+                    flushStream()
                 }
             }
             reader.hasRequest() -> {
@@ -189,7 +244,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                 require(ids.size in 1..SyncConstants.MAX_MESSAGE_IDS)
                 synchronized(this) {
                     for (id in ids) sent[id]?.let(writer::writeMessage)
-                    writer.flush()
+                    flushStream()
                 }
             }
             reader.hasAck() -> synchronized(this) {
@@ -208,6 +263,11 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                     versions -> { update(m); ack(m.id,false) }
                     group -> {
                         check(announced)
+                        // A peer may retry just the attachment after losing its ACK.
+                        if (m.id in saved) {
+                            ack(m.id, false)
+                            return true
+                        }
                         // A media record or timed message must not prevent later
                         // plain texts from syncing. Never ACK an unreadable body.
                         val bodies = try { media.receive(m) } catch (e: Exception) {
@@ -217,6 +277,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                             unsupported = true
                             return true
                         }
+                        if (media.rejectedDependency) unsupported = true
                         for ((mid,body) in bodies) save(mid,body)
                     }
                     else -> {
@@ -228,7 +289,7 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
                             if(!chunks || !ready)return true
                             mapOf("chunk" to m.body)
                         } else {
-                            val batch=try {manager.incoming(m)} catch(e:Exception) {
+                            val batch=try {manager.incoming(m,ready && groupFiles)} catch(e:Exception) {
                                 if(e !is RuntimeException && e !is java.nio.charset.CharacterCodingException)throw e
                                 unsupported=true
                                 return true
@@ -262,6 +323,7 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
     @Synchronized fun attach(s: Socket) { check(!ended); socket = s; s.soTimeout = 90000 }
     fun run(c: BrambleChat) {
         check(!ended)
+        resume?.bindNegotiation(c)
         c.configure(key,history)
         c.remember(known)
         c.start()
@@ -273,7 +335,7 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
                 while (!ended && queue.size >= 32 && id !in queue) room.wait()
                 if (!ended) queue.putIfAbsent(id,text)
             }
-        }) { resume?.negotiated(c.ready,c.minor) }
+        }) { /* next() persists negotiation before ACK */ }
     }
     fun submit(text: String,stamp: Long = 0): String { check(!ended); return checkNotNull(chat).submit(text,stamp) }
     fun offer(text: String, stamp: Long, expected: String): String {
@@ -300,8 +362,17 @@ internal class BrambleLive(val slot: String, val key: Ed25519PrivateKeyParameter
                 active.ack(id)
             }
         }
+        // Poll runs on the existing IO dispatcher. No extra wakeup or timer.
+        if (!ended && c != null) {
+            try {
+                c.keepAlive()
+            } catch (e: java.io.IOException) {
+                failure = e.javaClass.simpleName
+                close()
+            }
+        }
         val entry = synchronized(room) { queue.entries.firstOrNull() }
-        return mapOf("envelopes" to (c?.envelopes==true),"unsupported" to (c?.unsupported==true),"resumable" to (resume?.installed==true),"acks" to c?.confirmed?.toList().orEmpty(),"failure" to failure,"author" to c?.author.orEmpty(),"ready" to (!ended && c?.ready==true),
+        return mapOf("privateGroups" to (c?.privateGroups==true),"groupFiles" to (c?.groupFiles==true),"envelopes" to (c?.envelopes==true),"unsupported" to (c?.unsupported==true),"resumable" to (resume?.installed==true),"acks" to c?.confirmed?.toList().orEmpty(),"failure" to failure,"author" to c?.author.orEmpty(),"ready" to (!ended && c?.ready==true),
             "ended" to ended,"mid" to (entry?.let { Hex.toHexString(it.key.bytes) } ?: ""),
             "minor" to (c?.minor?:0), "timer" to (entry?.value?.timer?:0L),
             "parts" to entry?.value?.parts?.map { (id,part) -> mapOf("id" to Hex.toHexString(id.bytes),

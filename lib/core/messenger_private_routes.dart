@@ -36,7 +36,7 @@ extension _PrivateDelivery on MobileFallback {
       bytes,
       current,
       privateRoute: PrivateRoute.briar,
-      privateSaved: (mid) => saved = mid,
+      privateSaved: (mid, _) => saved = mid,
     );
     if (!ok || saved == null || !current()) return ok;
     final receipt = await _core.buildPacket(_core.contactOf(id)!, {
@@ -67,23 +67,51 @@ extension _PrivateDelivery on MobileFallback {
   static const _maxPrivateAttempts = 6;
   static const _retryJitter = 10000;
 
+  bool _groupAllowed(String id, String chat) =>
+      nostrGroups(id) &&
+      selected(id) &&
+      _configuredPrivate(id) &&
+      _core.groupOf(chat) != null &&
+      _core.chatOf(chat)?.vaultHidden != true;
+  bool _groupReserve(String id, Msg m) =>
+      _groupAllowed(id, m.chatId) && _core._currentRecipient(m, id);
+
+  // Per recipient: -1 is an explicit SMP rejection, positive values are retry times.
+  void _setGroupDeadline(Msg m, String id, int? at) {
+    final raw = m['nostrGroupAt'];
+    if (raw is! Map && at == null) return;
+    final map = <String, Object?>{
+      if (raw is Map) ...raw.cast<String, Object?>(),
+    };
+    if (at == null) {
+      map.remove(id);
+    } else {
+      map[id] = at;
+    }
+    m.put('nostrGroupAt', map.isEmpty ? null : map);
+  }
+
   bool _privateWaiting(String id, Msg m) => _privateDelay(id, m) > 0;
 
   int _privateDelay(String id, Msg m) {
+    if (m.att != null) return _mediaDelay(id, m);
+    final group = m.chatId != id;
+    if (group && !_groupReserve(id, m)) return 0;
     final due =
         _nativeBriar(id)?.retries[m.id]?.at ?? _private[id]?.next[m.id]?.at;
     if (due != null) {
-      if (available(id) && !(m.privateSubmitted && _canUsePrivate(id))) {
+      if (!group &&
+          available(id) &&
+          !(m.privateSubmitted && _canUsePrivate(id))) {
         return 0;
       }
       return max(0, due - _retryClock.elapsedMilliseconds);
     }
     // A restart discards monotonic deadlines. Use the saved deadline only
     // for the original peer and never extend it on a network change.
-    final saved = m['nostrRetryAt'];
+    final saved = group ? _value(m, 'nostrGroupAt', id) : m['nostrRetryAt'];
     if (saved is! int ||
-        m.chatId != id ||
-        m['privateSubmission'] != PrivateRoute.nostr.name ||
+        (!group && m['privateSubmission'] != PrivateRoute.nostr.name) ||
         !selected(id)) {
       return 0;
     }
@@ -134,10 +162,10 @@ extension _PrivateDelivery on MobileFallback {
       }
     }
     final binding = _private[id];
+    final group = message.chatId != id;
     if (binding == null ||
-        message.chatId != id ||
         body['t'] != 'msg' ||
-        body['g'] != null ||
+        body['g'] != (group ? message.chatId : null) ||
         !_core._canRelay(message) ||
         !_configuredPrivate(id)) {
       return false;
@@ -146,6 +174,7 @@ extension _PrivateDelivery on MobileFallback {
     bool current() =>
         epoch == _epoch &&
         _configuredPrivate(id) &&
+        (!group || _groupReserve(id, message)) &&
         identical(binding.link, _private[id]?.link) &&
         valid();
     if (!current()) return false;
@@ -157,6 +186,7 @@ extension _PrivateDelivery on MobileFallback {
     final route = await binding.link.submit(
       decodePacket(sealed).payload,
       current,
+      reply: group ? PrivateRoute.nostr : null,
       offset: due?.offset ?? 0,
     );
     if (route == null || !current()) return false;
@@ -165,12 +195,17 @@ extension _PrivateDelivery on MobileFallback {
     }
     final attempts = min(_maxPrivateAttempts, (due?.attempts ?? 0) + 1);
     final delay = (30000 << attempts) + Random.secure().nextInt(_retryJitter);
-    message.remove('smpRejected');
-    message['privateSubmission'] = route.name;
-    message.put(
-      'nostrRetryAt',
-      route == PrivateRoute.nostr ? now() + delay : null,
-    );
+    if (group) {
+      _setGroupDeadline(message, id, now() + delay);
+      binding.link.wakeNostr();
+    } else {
+      message.remove('smpRejected');
+      message['privateSubmission'] = route.name;
+      message.put(
+        'nostrRetryAt',
+        route == PrivateRoute.nostr ? now() + delay : null,
+      );
+    }
     binding.next[message.id] = (
       at: _retryClock.elapsedMilliseconds + delay,
       attempts: attempts,
@@ -212,13 +247,16 @@ extension _PrivateDelivery on MobileFallback {
         }
         try {
           await link.read(route, current, (bytes) async {
-            String? saved;
+            String? saved, group;
             final accepted = await _core._relayInput(
               id,
               bytes,
               current,
               privateRoute: route,
-              privateSaved: (mid) => saved = mid,
+              privateSaved: (mid, g) {
+                saved = mid;
+                group = g;
+              },
             );
             if (!accepted || !current()) return false;
             if (saved == null) return true;
@@ -226,6 +264,7 @@ extension _PrivateDelivery on MobileFallback {
               't': 'smpReceipt',
               'id': saved,
               'privateVia': route.name,
+              'g': ?group,
             }, true);
             if (!current()) return false;
             final sent = await link.submit(
@@ -256,11 +295,10 @@ extension _PrivateDelivery on MobileFallback {
           current() &&
           _core.state.outbox.values.any(
             (m) =>
-                m.chatId == id &&
-                m.waiting &&
-                !m.retryPaused &&
-                m['manualRetryOnly'] != true &&
-                _core._canRelay(m) &&
+                _automatic(m) &&
+                (m.undelivered?.contains(id) ?? false) &&
+                (m.chatId == id || _groupReserve(id, m)) &&
+                (_core._canRelay(m) || _mediaCandidate(id, m)) &&
                 !pending(m, id) &&
                 !_privateWaiting(id, m),
           )) {
@@ -273,7 +311,9 @@ extension _PrivateDelivery on MobileFallback {
 }
 
 class _PrivateBinding {
-  _PrivateBinding(this.ik, this.link);
+  _PrivateBinding(this.ik, this.link, this.groups, this.media);
+  bool media;
+  bool groups;
   final String ik;
   final PrivateRoutes link;
   String issues = '';

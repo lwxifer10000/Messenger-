@@ -16,9 +16,13 @@ class OnionLink {
   int get cooling => _retry.values.where((r) => r.until > _clock()).length;
   final Future<Uint8List?> Function(String, Uint8List) receive;
   final _local = <String, String>{};
+  // Random SOCKS isolation credentials per contact and network. Reuse the
+  // circuit for successive packets without sharing identifiers with Tor.
+  final _isolation = <String, List<int>>{};
   final _remote = <String, String>{};
   final _connections = <Socket>{};
   final _outgoing = <Socket, String>{};
+  final _incoming = <Socket, String>{};
   void _cancelPeer(String peer) {
     for (final socket
         in _outgoing.keys.where((s) => _outgoing[s] == peer).toList()) {
@@ -29,6 +33,23 @@ class OnionLink {
   final _random = Random.secure();
   ServerSocket? _server;
   String? _address;
+  int _network = 0;
+  bool get closed => _closed;
+
+  // A socket belongs to the old SOCKS circuit. Preserve the authenticated
+  // offers and cooldowns, but never let a late failure penalize a new attempt.
+  void networkChanged() {
+    _network++;
+    _isolation.clear();
+    _incoming.clear();
+    _outgoing.clear();
+    _busy.clear();
+    for (final socket in _connections.toList()) {
+      _connections.remove(socket);
+      socket.destroy();
+    }
+  }
+
   bool get ready => !_closed && _address != null;
   bool _closed = false;
   static const _limit = 65536;
@@ -89,6 +110,7 @@ class OnionLink {
         _cancelPeer(peer);
         _retry.remove(peer);
         _busy.remove(peer);
+        _isolation.remove(peer);
         _remote[peer] = value;
       }
     }
@@ -108,7 +130,7 @@ class OnionLink {
     _busy[peer] = token;
     var confirmed = false;
     try {
-      confirmed = await deliver();
+      confirmed = await deliver() && identical(_busy[peer], token);
       return confirmed;
     } finally {
       if (identical(_busy[peer], token)) {
@@ -128,8 +150,15 @@ class OnionLink {
 
   void forget(String peer) {
     _cancelPeer(peer);
+    for (final socket
+        in _incoming.keys.where((s) => _incoming[s] == peer).toList()) {
+      _connections.remove(socket);
+      _incoming.remove(socket);
+      socket.destroy();
+    }
     _busy.remove(peer);
     _retry.remove(peer);
+    _isolation.remove(peer);
     _remote.remove(peer);
     _local.remove(peer);
   }
@@ -140,15 +169,18 @@ class OnionLink {
     _local.clear();
     _busy.clear();
     _retry.clear();
+    _isolation.clear();
     _remote.clear();
     for (final socket in _connections) {
       socket.destroy();
     }
     _connections.clear();
+    _incoming.clear();
     _outgoing.clear();
   }
 
   Future<Uint8List?> exchange(String peer, int port, Uint8List packet) async {
+    final network = _network;
     final dest = _remote[peer];
     if (_closed ||
         dest == null ||
@@ -162,17 +194,31 @@ class OnionLink {
       port,
       timeout: const Duration(seconds: 2),
     );
-    if (_closed || _connections.length >= 6 || _remote[peer] != dest) {
+    if (_closed ||
+        network != _network ||
+        _connections.length >= 6 ||
+        _remote[peer] != dest) {
       socket.destroy();
       return null;
     }
     _outgoing[socket] = peer;
     return _run(socket, (reader) async {
-      socket.add([5, 1, 0]);
+      socket.add([5, 1, 2]);
       final hello = await reader.take(2);
-      if (hello[0] != 5 || hello[1] != 0) {
+      if (hello[0] != 5 || hello[1] != 2) {
         throw const FormatException('SOCKS negotiation');
       }
+      if (_closed || network != _network || _remote[peer] != dest) return null;
+      final isolation = _isolation.putIfAbsent(
+        peer,
+        () => List.generate(16, (_) => _random.nextInt(256)),
+      );
+      socket.add([1, isolation.length, ...isolation, 1, 65]);
+      final auth = await reader.take(2);
+      if (auth[0] != 1 || auth[1] != 0) {
+        throw const FormatException('SOCKS isolation');
+      }
+      if (_closed || network != _network || _remote[peer] != dest) return null;
       final host = ascii.encode('${dest.substring(0, 56)}.onion');
       socket.add([5, 1, 0, 3, host.length, ...host, 1, 187]);
       final reply = await reader.take(4);
@@ -186,11 +232,13 @@ class OnionLink {
         _ => throw const FormatException('SOCKS address'),
       };
       await reader.take(size + 2);
-      if (_closed || _remote[peer] != dest) return null;
+      if (_closed || network != _network || _remote[peer] != dest) return null;
       socket.add(ascii.encode(dest.substring(57)));
       _write(socket, packet);
       final response = await reader.packet();
-      return !_closed && _remote[peer] == dest ? response : null;
+      return !_closed && network == _network && _remote[peer] == dest
+          ? response
+          : null;
     });
   }
 
@@ -199,19 +247,22 @@ class OnionLink {
       socket.destroy();
       return;
     }
+    final generation = _network;
+    bool active() =>
+        !_closed && generation == _network && _connections.contains(socket);
     await _run(socket, (reader) async {
       final token = ascii.decode(await reader.take(64));
       final peer = _local.entries
           .where((e) => e.value == token)
           .firstOrNull
           ?.key;
-      if (peer == null) return null;
+      if (peer == null || !active()) return null;
+      _incoming[socket] = peer;
       final data = await reader.packet();
-      if (_closed || _local[peer] != token) return null;
+      if (!active() || _local[peer] != token) return null;
       final reply = await receive(peer, data);
-      if (!_closed &&
+      if (active() &&
           _local[peer] == token &&
-          _connections.contains(socket) &&
           reply != null &&
           reply.isNotEmpty &&
           reply.length <= _limit) {
@@ -231,6 +282,9 @@ class OnionLink {
     Socket socket,
     Future<Uint8List?> Function(_Reader) task,
   ) async {
+    // IOSink reports asynchronous write failures separately from reads.
+    // Only the protocol reply can confirm delivery, even on a clean close.
+    socket.done.ignore();
     _connections.add(socket);
     final reader = _Reader(socket);
     try {
@@ -239,13 +293,10 @@ class OnionLink {
       return null;
     } on StateError {
       // A revoked route may close its socket while a read is pending.
-      if (!_closed &&
-          _connections.contains(socket) &&
-          !_outgoing.containsKey(socket)) {
-        rethrow;
-      }
+      // A failed persistence callback also leaves the packet unacknowledged.
       return null;
     } finally {
+      _incoming.remove(socket);
       _outgoing.remove(socket);
       _connections.remove(socket);
       socket.destroy();

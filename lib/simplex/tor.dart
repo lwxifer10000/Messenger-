@@ -7,7 +7,16 @@ abstract interface class TorGateway {
   Future<void> stop();
 }
 
-class AndroidTor implements TorExtensions {
+abstract interface class TorProgress {
+  Future<int?> bootstrapProgress();
+}
+
+class AndroidTor implements TorExtensions, TorProgress {
+  @override
+  Future<int?> bootstrapProgress() => _channel
+      .invokeMethod<int>('progress')
+      .timeout(const Duration(seconds: 2));
+
   const AndroidTor();
   @override
   Future<int?> bridge(String kind, String line) => _channel
@@ -31,6 +40,43 @@ abstract interface class TorExtensions implements TorGateway {
   Future<String?> publish(int port);
 }
 
+/// A bound service can have a working control socket but no usable circuit.
+/// Poll before recycling so a delayed sync never kills a newly ready service.
+class TorBootstrap {
+  String? _network;
+  int? _since;
+  int _resume = 0;
+  int _failures = 0;
+
+  Future<int?> poll(TorGateway gateway, int time, String network) async {
+    if (_network != network) {
+      _network = network;
+      _since = null;
+      _failures = _resume = 0;
+    }
+    if (time < _resume) return null;
+    _since ??= time;
+    int? port;
+    try {
+      port = await gateway.poll();
+    } on Exception {
+      if (time - _since! < 180000) rethrow;
+    }
+    if (port != null && port > 0 && port <= 65535) {
+      _since = null;
+      _failures = 0;
+      return port;
+    }
+    if (time - _since! >= 180000) {
+      await gateway.stop();
+      _since = null;
+      _resume = time + (30000 << _failures);
+      if (_failures < 4) _failures++;
+    }
+    return null;
+  }
+}
+
 /// Back off between complete rounds. Only try opted-in bridge transports.
 class BridgeCycle {
   final _preferred = <String, String>{};
@@ -41,6 +87,8 @@ class BridgeCycle {
   int _resume = 0;
   int _rounds = 0;
   String? active;
+  int _highWater = 0;
+  int _extensions = 0;
   Future<int?> poll(
     TorExtensions gateway,
     int time,
@@ -49,7 +97,8 @@ class BridgeCycle {
     bool snowflake = false,
   }) async {
     // Only coarse transport types are remembered, until the profile stops.
-    if (_network != network) {
+    final changedNetwork = _network != network;
+    if (changedNetwork) {
       _network = network;
       _resume = 0;
       _rounds = 0;
@@ -62,19 +111,72 @@ class BridgeCycle {
       'obfs4',
       if (snowflake) 'snowflake',
     ];
-    if (_kind != null && !kinds.contains(_kind)) {
+    if (!kinds.contains(_preferred[network])) _preferred.remove(network);
+    final preferred = _preferred[network];
+    // Do not tear down a working circuit on a route callback. If still
+    // bootstrapping, resume the last working bridge for the new network.
+    final usePreferred =
+        changedNetwork &&
+        active == null &&
+        preferred != null &&
+        preferred != _kind;
+    if (_kind != null && (!kinds.contains(_kind) || usePreferred)) {
       await gateway.stop();
       _kind = null;
       active = null;
       _since = null;
     }
-    if (!kinds.contains(_preferred[network])) _preferred.remove(network);
-    _kind ??= _preferred[network] ?? kinds.first;
-    _since ??= time;
-    if (time - _since! >= 90000) {
+    _kind ??= preferred ?? kinds.first;
+    if (_since == null) {
+      _highWater = _extensions = 0;
+      _since = time;
+    }
+    final kind = _kind!;
+    var configFailed = false;
+    var pollFailed = false;
+    int? port;
+    try {
+      port = await gateway.bridge(kind, kind == 'webtunnel' ? web : '');
+    } on Exception catch (error) {
+      active = null;
+      // tor_config means that preparation failed before binding Tor.
+      // No running transport can make progress in this attempt.
+      pollFailed = true;
+      configFailed = error is PlatformException && error.code == 'tor_config';
+      if (!configFailed && time - _since! < 90000) rethrow;
+      // A broken transport must not prevent rotation at the deadline.
+    }
+    if (port != null && port > 0 && port <= 65535) {
+      active = kind;
+      _preferred[network] = kind;
+      _misses = 0;
+      _since = null;
+      _rounds = 0;
+      return port;
+    }
+    active = null;
+    if (configFailed || time - _since! >= 90000) {
+      // A transport connection alone (1–14%) is not a usable Tor circuit.
+      // Grant up to two extra windows only for advancing directory bootstrap.
+      // A stale progress sample cannot extend a failed control request.
+      if (!pollFailed && gateway is TorProgress && _extensions < 2) {
+        try {
+          final progress = await (gateway as TorProgress).bootstrapProgress();
+          if (progress != null &&
+              progress >= 15 &&
+              progress < 100 &&
+              progress > _highWater) {
+            _highWater = progress;
+            _extensions++;
+            _since = time;
+            return null;
+          }
+        } on Exception {
+          // A missing progress report must not prevent bridge rotation.
+        }
+      }
       await gateway.stop();
       _since = null;
-      active = null;
       final previous = _preferred.remove(network);
       _kind = previous != null && previous != _kind && kinds.contains(previous)
           ? previous
@@ -84,17 +186,6 @@ class BridgeCycle {
       if (_misses == 0 && _rounds < 4) _rounds++;
       return null;
     }
-    final kind = _kind!;
-    final port = await gateway.bridge(kind, kind == 'webtunnel' ? web : '');
-    if (port != null && port > 0 && port <= 65535) {
-      active = kind;
-      _preferred[network] = kind;
-      _misses = 0;
-      _since = null;
-      _rounds = 0;
-    } else {
-      active = null;
-    }
-    return port;
+    return null;
   }
 }

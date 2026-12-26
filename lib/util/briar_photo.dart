@@ -40,7 +40,8 @@ Uint8List briarPhoto(Uint8List bytes) {
 }
 
 bool briarPreviewAllowed(Uint8List bytes) {
-  if (bytes.isEmpty || bytes.length > briarPartLimit) return false;
+  // Incoming BSP messages already had their variable-size descriptor checked.
+  if (bytes.isEmpty || bytes.length > 32 * 1024) return false;
   try {
     final img.Decoder reader = originalMime(bytes) == 'image/jpeg'
         ? img.JpegDecoder()

@@ -128,6 +128,10 @@ void main() {
             'smpAt': {a.id: DateTime.now().millisecondsSinceEpoch},
             'smpItems': {a.id: 0},
             'smpVia': {a.id: 42},
+            'nostrGroupAt': {a.id: 1000},
+            'nrFiles': {
+              a.id: {'next': 4, 'due': 1000},
+            },
             'ts': DateTime.now().millisecondsSinceEpoch,
             'undelivered': [a.id],
             'total': 1,
@@ -179,6 +183,8 @@ void main() {
               expect(row['smpItems'], isNull);
               expect(row['smpVia'], isNull);
               expect(row['smpAt'], isNull);
+              expect(row['nostrGroupAt'], isNull);
+              expect(row['nrFiles'], isNull);
               expect(await after.db.isQueued(queued), isFalse);
               expect(after.tokenPending, isNot(contains(pending)));
               await after.redeem(a.id, pending);

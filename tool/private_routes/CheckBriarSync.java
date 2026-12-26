@@ -2,17 +2,124 @@ package interop;
 
 import io.github.nahida4479.ripplo.bridge.BrambleChat;
 import java.io.*;
+import io.github.nahida4479.ripplo.bridge.BrambleContactRecords;
+import org.briarproject.bramble.api.record.Record;
+import java.security.SecureRandom;
+import org.briarproject.bramble.api.crypto.SecretKey;
+import static org.briarproject.bramble.api.transport.TransportConstants.*;
 import org.briarproject.bramble.data.CheckBriarWire;
 import java.util.*;
 import org.briarproject.bramble.api.sync.*;
-import org.briarproject.bramble.record.RecordReaderImpl;
-import org.briarproject.bramble.record.RecordWriterImpl;
 import org.briarproject.bramble.sync.MessageFactoryImpl;
 
 /** Compile with upstream SyncRecordReaderImpl and SyncRecordWriterImpl in
  * package interop, so Messenger uses its own distinct codec on the other end. */
 public final class CheckBriarSync {
+    private static byte[] random(int size) {
+        byte[] bytes = new byte[size];
+        new SecureRandom().nextBytes(bytes);
+        return bytes;
+    }
+
+    // Use independent upstream classes at one end. This covers transport
+    // framing after key agreement, including the final frame and stream tag.
+    private static InputStream transport(byte[] records, boolean fromBriar) throws IOException {
+        var wire = new ByteArrayOutputStream();
+        var header = new SecretKey(random(SecretKey.LENGTH));
+        var frame = new SecretKey(random(SecretKey.LENGTH));
+        var nonce = random(STREAM_HEADER_NONCE_LENGTH);
+        var tag = random(TAG_LENGTH);
+        long number = 27;
+        try (OutputStream out = fromBriar
+                ? new StreamWriterImpl(new StreamEncrypterImpl(wire,
+                    new XSalsa20Poly1305AuthenticatedCipher(), number, tag, nonce, header, frame))
+                : new org.briarproject.bramble.transport.StreamWriterImpl(
+                    new org.briarproject.bramble.crypto.StreamEncrypterImpl(wire,
+                    new org.briarproject.bramble.crypto.XSalsa20Poly1305AuthenticatedCipher(),
+                    number, tag, nonce, header, frame))) {
+            out.write(records, 0, 7);
+            out.flush();
+            // An idle flush must produce an encrypted frame, but no bytes
+            // may appear inside the partially delivered record at the peer.
+            int before = wire.size();
+            out.flush();
+            if (wire.size() <= before) throw new IOException("missing keepalive frame");
+            out.write(records, 7, records.length - 7);
+        }
+        var input = new ByteArrayInputStream(wire.toByteArray());
+        if (!Arrays.equals(input.readNBytes(TAG_LENGTH), tag)) throw new IOException("stream tag");
+        try (InputStream in = fromBriar
+                ? new org.briarproject.bramble.transport.StreamReaderImpl(
+                    new org.briarproject.bramble.crypto.StreamDecrypterImpl(input,
+                    new org.briarproject.bramble.crypto.XSalsa20Poly1305AuthenticatedCipher(),
+                    number, header))
+                : new StreamReaderImpl(new StreamDecrypterImpl(input,
+                    new XSalsa20Poly1305AuthenticatedCipher(), number, header))) {
+            byte[] decoded = in.readAllBytes();
+            if (!Arrays.equals(decoded, records) || input.available() != 0)
+                throw new IOException("incomplete stream");
+            return new ByteArrayInputStream(decoded);
+        }
+    }
+
+    private static void capabilities() throws Exception {
+        var factory = new MessageFactoryImpl();
+        var input = new ByteArrayOutputStream();
+        var writer = new SyncRecordWriterImpl(factory, new RecordWriterImpl(input));
+        var versions = new GroupId(random(32));
+        var messages = new GroupId(random(32));
+        writer.writeVersions(new Versions(SyncConstants.SUPPORTED_VERSIONS));
+        long[] revisions = {0, 1, 2, 1, 3};
+        boolean[] allowed = {false, false, true, true, false};
+        for (int i = 0; i < revisions.length; i++) {
+            writer.writeMessage(factory.createMessage(versions, 100+i,
+                CheckBriarWire.clients(revisions[i], i != 0 && i != 3, i != 1 && i != 4)));
+        }
+        writer.flush();
+        var chat = new BrambleChat(transport(input.toByteArray(), true),
+            new ByteArrayOutputStream(), "fixture", versions, messages, false);
+        chat.start();
+        for (int i = 0; i < revisions.length; i++) {
+            if (!chat.next((id, body) -> {throw new AssertionError("Unexpected text");})
+                || !chat.getReady() || chat.getPrivateGroups() != allowed[i]
+                || chat.getGroupFiles()) throw new AssertionError("capability update " + i);
+            chat.submit("private", 500+i);
+        }
+        System.out.println("PASS independent group and invitation support, stale revision, private messages");
+    }
+
+    private static void contactExtensions() throws Exception {
+        byte[] payload = {9, 8, 7};
+        for (String pattern : List.of("i", "eie", "eeeeeeeeieeeeeeee", "", "e", "ii",
+                "vi", "iv", "eeeeeeeeieeeeeeeee", "it")) {
+            var out = new ByteArrayOutputStream();
+            var writer = new RecordWriterImpl(out);
+            for (char c : pattern.toCharArray()) {
+                writer.writeRecord(new Record((byte)(c == 'v' ? 2 : 1),
+                    (byte)(c == 'i' ? 0 : 7), c == 'i' ? payload : new byte[]{1}));
+            }
+            writer.flush();
+            byte[] raw = out.toByteArray();
+            if (pattern.endsWith("t")) raw = Arrays.copyOf(raw, raw.length - 1);
+            var records = new BrambleContactRecords(new ByteArrayInputStream(raw));
+            boolean valid = false;
+            try {
+                if (!Arrays.equals(records.info(), payload)) throw new AssertionError("contact info");
+                records.finish();
+                valid = true;
+            } catch (org.briarproject.bramble.api.FormatException | EOFException expected) {
+                // Incompatible version, missing, duplicate, excessive or truncated record.
+            }
+            if (valid != List.of("i", "eie", "eeeeeeeeieeeeeeee").contains(pattern))
+                throw new AssertionError("contact extension " + pattern);
+        }
+        System.out.println("PASS upstream contact record extensions, version and framing checks");
+    }
+
     public static void main(String[] args) throws Exception {
+        contactExtensions();
+        org.briarproject.briar.messaging.CheckBriarValidator.run();
+        capabilities();
         var ids = new ArrayList<MessageId>();
         for (int i = 0; i < SyncConstants.MAX_MESSAGE_IDS; i++) {
             byte[] raw = new byte[32];
@@ -29,13 +136,14 @@ public final class CheckBriarSync {
         var group = new GroupId(ids.get(1).getBytes());
         sender.writeMessage(factory.createMessage(group, 123, CheckBriarWire.modern("expire", true)));
         sender.writeMessage(factory.createMessage(group, 124, CheckBriarWire.modern("salut", false)));
-        byte[] binary = new byte[32668];
+        byte[] binary = new byte[SyncConstants.MAX_MESSAGE_BODY_LENGTH - CheckBriarWire.photoPart(new byte[0]).length];
         new Random(715).nextBytes(binary);
         var part = factory.createMessage(group, 125, CheckBriarWire.photoPart(binary));
-        sender.writeMessage(factory.createMessage(group, 125, CheckBriarWire.photoHeader(part.getId().getBytes())));
+        var photo = factory.createMessage(group, 125, CheckBriarWire.photoHeader(part.getId().getBytes()));
+        sender.writeMessage(photo);
         sender.writeMessage(part);
         sender.flush();
-        var chat = new BrambleChat(new ByteArrayInputStream(input.toByteArray()),
+        var chat = new BrambleChat(transport(input.toByteArray(), true),
             output, "fixture", new GroupId(new byte[32]), new GroupId(ids.get(1).getBytes()), true);
         chat.remember(List.of(HexFormat.of().formatHex(ids.get(0).getBytes())));
         chat.start();
@@ -55,7 +163,7 @@ public final class CheckBriarSync {
             return kotlin.Unit.INSTANCE;
         }) || texts.size()!=3) throw new AssertionError("Incomplete photo");
         var receiver = new SyncRecordReaderImpl(factory,
-            new RecordReaderImpl(new ByteArrayInputStream(output.toByteArray())));
+            new RecordReaderImpl(transport(output.toByteArray(), false)));
         if (!receiver.hasVersions()) throw new AssertionError("versions");
         receiver.readVersions();
         if (!receiver.hasMessage()) throw new AssertionError("announcement");
@@ -65,6 +173,36 @@ public final class CheckBriarSync {
         if (!receiver.hasRequest() || !List.copyOf(receiver.readRequest().getMessageIds()).equals(ids.subList(1,ids.size())))
             throw new AssertionError("request");
         if (!receiver.eof()) throw new AssertionError("extra records");
-        System.out.println("PASS upstream BSP offer, one ACK, " + (ids.size()-1) + " requested, timed media joined");
+        // A crash between saving the photo and delivering its ACKs.
+        input.reset();
+        output.reset();
+        sender = new SyncRecordWriterImpl(factory, new RecordWriterImpl(input));
+        sender.writeVersions(new Versions(SyncConstants.SUPPORTED_VERSIONS));
+        var stored = List.of(part.getId(), photo.getId());
+        sender.writeOffer(new Offer(List.of(part.getId(), photo.getId(), ids.get(2))));
+        sender.writeMessage(part);
+        sender.writeMessage(photo);
+        sender.flush();
+        var resumed = new BrambleChat(transport(input.toByteArray(), true),
+            output, "fixture", new GroupId(new byte[32]), group, true);
+        resumed.remember(stored.stream().map(id -> HexFormat.of().formatHex(id.getBytes())).toList());
+        resumed.start();
+        for (int i=0; i<3; i++)
+            if (!resumed.next((id, body) -> { throw new AssertionError("duplicate photo"); }))
+                throw new AssertionError("truncated retry");
+        receiver = new SyncRecordReaderImpl(factory,
+            new RecordReaderImpl(transport(output.toByteArray(), false)));
+        receiver.readVersions();
+        receiver.readMessage();
+        if (!receiver.hasAck() || !List.copyOf(receiver.readAck().getMessageIds()).equals(stored))
+            throw new AssertionError("missing durable ACKs");
+        if (!receiver.hasRequest() || !List.copyOf(receiver.readRequest().getMessageIds()).equals(List.of(ids.get(2))))
+            throw new AssertionError("wrong retry request");
+        for (var id : stored)
+            if (!receiver.hasAck() || !List.copyOf(receiver.readAck().getMessageIds()).equals(List.of(id)))
+                throw new AssertionError("missing direct ACK");
+        if (!receiver.eof()) throw new AssertionError("extra retry records");
+        System.out.println("PASS lost photo ACK, mixed offer and direct retries");
+        System.out.println("PASS bidirectional upstream Bramble streams, records, BSP offer, one ACK, " + (ids.size()-1) + " requested, timed media joined");
     }
 }

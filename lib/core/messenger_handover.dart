@@ -84,6 +84,7 @@ extension _Handover on _Base {
               truthy(c.request) ||
               !_recent(c) ||
               _reachable(id) ||
+              mobile._privateWaiting(id, m) ||
               q.active.contains(id) ||
               now() - (q.radioAt[id] ?? 0) < tm('resend')) {
             continue;
@@ -119,7 +120,14 @@ extension _Handover on _Base {
         ? <String, Object?>{...body, 'savedV1': true}
         : body;
     Uint8List? compact;
-    Future<TxResult> byRadio() async {
+    Future<TxResult> byRadio({Set<String> failed = const {}}) async {
+      bool newPath() {
+        final link = _localLink(rid);
+        return !internet.radioOnly &&
+            link != null &&
+            !failed.contains('${link.node}/${link.medium}');
+      }
+
       if (state.settings.maximum ||
           !active() ||
           !text ||
@@ -127,16 +135,25 @@ extension _Handover on _Base {
         return txFail;
       }
       if (automatic &&
-          (!peer.cardAck || m.retryPaused || m['manualRetryOnly'] == true)) {
+          (!peer.cardAck ||
+              m.retryPaused ||
+              m['manualRetryOnly'] == true ||
+              mobile._privateWaiting(rid, m))) {
         return txFail;
       }
       final packet = await buildPacket(peer, radioBody, peer.cardAck);
       compact = packet;
       if (!active() || packet.length > _radioLimit) return txFail;
-      if (alternativeAvailable()) return txFail;
+      if (newPath() ||
+          state.settings.maximum ||
+          m.retryPaused ||
+          !(m.undelivered?.contains(rid) ?? false) ||
+          mobile.pending(m, rid)) {
+        return txFail;
+      }
       final key = pktId(packet);
       session.radioAt[rid] = now();
-      session.radioAttempts[key] = alternativeAvailable;
+      session.radioAttempts[key] = newPath;
       try {
         final result = await transmit(packet, null, 'radio');
         if (result.ok) m['deliveryRoute'] = 'radio';
@@ -215,8 +232,10 @@ extension _Handover on _Base {
       final tryReserve =
           valid() &&
           !internet.radioOnly &&
-          m.chatId == rid &&
-          m['smpRejected'] == true &&
+          (m.chatId == rid
+              ? m['smpRejected'] == true
+              : mobile._value(m, 'nostrGroupAt', rid) == -1 &&
+                    mobile._groupReserve(rid, m)) &&
           mobile._configuredPrivate(rid) &&
           mobile._private[rid]!.link.routes.contains(PrivateRoute.nostr);
       if (tryReserve && await mobile._tryPrivate(rid, m, body, valid)) {
@@ -271,15 +290,8 @@ extension _Handover on _Base {
           (m['smpVia'] is! Map ||
               !(m['smpVia'] as Map).containsKey(rid) ||
               now() - (session.radioAt[rid] ?? 0) > 120000)) {
-        final small = await buildPacket(peer, radioBody, peer.cardAck);
-        if (valid() && small.length <= _radioLimit) {
-          session.radioAt[rid] = now();
-          final sent = await transmit(small, null, 'radio');
-          if (sent.ok) {
-            m['deliveryRoute'] = 'radio';
-            return sent;
-          }
-        }
+        // Keep the same cancellation and size checks as a radio-first send.
+        return byRadio(failed: tried);
       }
       // Only a Signal-authenticated Messenger receipt confirms delivery.
       return txFail;

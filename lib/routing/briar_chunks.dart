@@ -1,3 +1,4 @@
+import '../util/document_name.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -11,8 +12,8 @@ abstract final class BriarChunks {
   static const header = 54;
   static int count(int n) => (n + size - 1) ~/ size;
 
-  static Map outgoing(Uint8List bytes, int stamp) {
-    if (bytes.length <= 32668 || bytes.length > limit) {
+  static Map outgoing(Uint8List bytes, int stamp, {bool group = false}) {
+    if (bytes.length <= (group ? 0 : 32668) || bytes.length > limit) {
       throw const FormatException();
     }
     final random = Random.secure();
@@ -60,13 +61,18 @@ abstract final class BriarChunks {
     return result;
   }
 
-  static Map receive(List<Map> history, Uint8List raw, String mid) {
+  static Map receive(
+    List<Map> history,
+    Uint8List raw,
+    String mid, {
+    bool group = false,
+  }) {
     if (raw.length <= header || raw.length > header + size) {
       throw const FormatException('frame');
     }
     final view = ByteData.sublistView(raw);
     final total = view.getUint32(48), i = view.getUint16(52);
-    if (total <= 32668 ||
+    if (total <= (group ? 0 : 32668) ||
         total > limit ||
         i >= count(total) ||
         raw.length - header != min(size, total - i * size)) {
@@ -103,5 +109,64 @@ abstract final class BriarChunks {
     };
     if (!pieces.contains(null)) assemble(row);
     return row;
+  }
+}
+
+/// Keep pieces separated by author, room and random transfer id.
+/// Reassemble only on demand and check the digest before exporting bytes.
+class BriarGroupFile {
+  BriarGroupFile(this.size, this.author, this.hash, this.filename);
+  final String filename;
+  final int size;
+  final String author, hash;
+  final frames = <int, String>{};
+  int confirmed = 0;
+  bool cancelled = false;
+  bool get complete => frames.length == BriarChunks.count(size);
+  Uint8List bytes() {
+    if (!complete) throw const FormatException('incomplete');
+    return BriarChunks.assemble({
+      'size': size,
+      'hash': hash,
+      'pieces': [
+        for (var i = 0; i < frames.length; i++)
+          base64Encode(base64Decode(frames[i]!).sublist(BriarChunks.header)),
+      ],
+    });
+  }
+
+  static Iterable<BriarGroupFile> collect(List<Map> entries, String room) {
+    final files = <String, BriarGroupFile>{};
+    for (final row in entries) {
+      if (row['room'] != room || row['kind'] != 'piece') continue;
+      final e = row['event'];
+      final encoded = (row['frame'] ?? e['frame']) as String;
+      final header = base64Decode(encoded.substring(0, 72));
+      final view = ByteData.sublistView(header);
+      final size = view.getUint32(48), i = view.getUint16(52);
+      final own =
+          row['out'] == true &&
+          (row['forward'] != true || row['creatorPost'] == true);
+      final member = own ? 'self' : e['member'] as String;
+      final filename = documentName(row['filename'] ?? e?['filename']);
+      final key = '$member/${encoded.substring(0, 64)}/$size/$filename';
+      final file = files.putIfAbsent(
+        key,
+        () => BriarGroupFile(
+          size,
+          own ? '' : e['name'] as String,
+          base64Encode(header.sublist(16, 48)),
+          filename,
+        ),
+      );
+      if (file.frames.containsKey(i)) continue;
+      file.frames[i] = encoded;
+      if (row['cancelled'] == true) {
+        file.cancelled = true;
+      } else if (row['pending'] != true) {
+        file.confirmed++;
+      }
+    }
+    return files.values;
   }
 }

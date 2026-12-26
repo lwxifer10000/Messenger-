@@ -84,9 +84,142 @@ void main() {
       expect(ready, 1);
       expect(delivered, 2);
       expect(sent, 1);
+      w.retries['pending'] = (at: 12345, attempts: 2);
+      w.networkChanged();
+      await w.tick();
+      expect(w.retries['pending']?.at, 12345);
+      await w.tick();
+      expect(w.canRelay, isTrue);
+      expect(w.retries['pending']?.attempts, 2);
       w.network = () => false;
       expect(await w.relay(frame), false);
       await w.close();
+      expect(w.retries, isEmpty);
+    },
+  );
+  test(
+    'creator resumes same signed invitation and waits for shared and join ACKs',
+    () async {
+      const bridge = MethodChannel('messenger/peerRoutes');
+      Map data = {'author': peer, 'auto': true, 'entries': []};
+      final sent = <String>[];
+      final accept = '1' * 64,
+          shared = '2' * 64,
+          join = '3' * 64,
+          post = '4' * 64,
+          invite = '5' * 64;
+      final ids = {
+        'invite': invite,
+        'closed': '6' * 64,
+        'join': join,
+        'shared': shared,
+        'post': post,
+      };
+      Map event(String id, String kind) => {
+        'id': id,
+        'kind': kind,
+        'room': own,
+        'time': 1,
+      };
+      Map? incoming;
+      final attempts = <Map>[];
+      var acks = <String>[];
+      binary.setMockMethodCallHandler(bridge, (call) async {
+        switch (call.method) {
+          case 'briarStart':
+            if (sent.isNotEmpty) {
+              expect(call.arguments['history'], hasLength(1));
+            }
+            return 'handle';
+          case 'briarPoll':
+            final e = incoming;
+            incoming = null;
+            return {
+              'ready': true,
+              'privateGroups': true,
+              'author': peer,
+              'mid': e?['id'] ?? '',
+              'text': '',
+              'acks': acks,
+              'event': ?e,
+            };
+          case 'briarGroup':
+            final kind = call.arguments['kind'] as String;
+            sent.add(kind);
+            if (kind == 'invite') {
+              attempts.add(call.arguments as Map);
+              return {
+                ...event(invite, kind),
+                'name': 'Echipă',
+                'creator': true,
+              };
+            }
+            return {
+              ...event(ids[kind]!, kind),
+              'parent': ?call.arguments['parent'],
+            };
+          case 'briarClose':
+            return true;
+          default:
+            fail(call.method);
+        }
+      });
+      addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+      Future<BriarWindow> boot() async {
+        final w = BriarWindow(slot, () => true, () async => data, (m) async {
+          data = jsonDecode(jsonEncode(m)) as Map;
+        });
+        await w.restore();
+        return w;
+      }
+
+      var live = await boot();
+      expect(await live.createGroup(' '), false);
+      expect(await live.createGroup('Ș' * 51), false);
+      expect(await live.createGroup(' Echipă '), true);
+      await live.tick();
+      expect(live.roomCreator(own), true);
+      expect(await live.groupAction(own, 'accept'), false);
+      await live.close();
+      live = await boot();
+      await live.tick();
+      expect(attempts, hasLength(2));
+      expect(attempts.last, attempts.first);
+      expect(attempts.first['room'], isNot(own));
+      incoming = event(accept, 'accept');
+      acks = [invite];
+      await live.tick();
+      await live.tick();
+      expect(sent, ['invite', 'invite', 'shared']);
+      acks = [shared];
+      await live.tick();
+      expect(sent.last, 'join');
+      expect(await live.groupAction(own, 'post', 'test'), false);
+      acks = [join];
+      await live.tick();
+      expect(await live.groupAction(own, 'post', 'test', join), false);
+      final parent = '7' * 64;
+      incoming = {
+        ...event(parent, 'post'),
+        'text': 'Original',
+        'name': 'Alice',
+      };
+      await live.tick();
+      expect(await live.groupAction(own, 'post', 'test', parent), true);
+      await live.tick();
+      expect(live.entries.last['event']['parent'], parent);
+      expect(sent.last, 'post');
+      expect(await live.groupAction(own, 'closed'), false);
+      acks = [post];
+      await live.tick();
+      expect(await live.groupAction(own, 'closed'), true);
+      expect(await live.groupAction(own, 'post', 'late'), false);
+      await live.tick();
+      expect(sent.last, 'closed');
+      acks = ['6' * 64];
+      await live.tick();
+      expect(live.entries.last['pending'], false);
+      await live.close();
     },
   );
   test(
@@ -121,6 +254,7 @@ void main() {
             incoming = null;
             return {
               'ready': true,
+              'privateGroups': true,
               'author': peer,
               'mid': e?['id'] ?? '',
               'text': '',
@@ -168,9 +302,14 @@ void main() {
       expect(live.shareable, 0);
       await live.close();
       live = await boot();
+      expect(await live.groupAction(own, 'post', 'unconfirmed'), true);
       incoming = event(closed, 'closed');
       await live.tick();
       expect(live.roomOpen(own), false);
+      expect(
+        live.entries.where((e) => e['cancelled'] == true).single['text'],
+        'unconfirmed',
+      );
       expect(await live.groupAction(own, 'post', 'test'), false);
       expect(sent, hasLength(3));
       await live.close();
@@ -352,6 +491,75 @@ void main() {
     expect(calls.single.arguments['relay'], 'wss://one;wss://two');
     route.close();
   });
+  for (final stage in ['load', 'start', 'poll', 'connected']) {
+    test(
+      'Briar handover during initial pairing at $stage never replays invitation',
+      () async {
+        const bridge = MethodChannel('messenger/peerRoutes');
+        final entered = Completer<void>();
+        final released = Completer<void>();
+        Future<void> waitAt(String point) async {
+          if (stage != point) return;
+          entered.complete();
+          await released.future;
+        }
+
+        final calls = <String>[];
+        binary.setMockMethodCallHandler(bridge, (call) async {
+          calls.add(call.method);
+          switch (call.method) {
+            case 'briarStart':
+              await waitAt('start');
+              return 'old';
+            case 'briarPoll':
+              await waitAt('poll');
+              return {
+                'author': peer,
+                'ready': true,
+                'resumable': true,
+                'mid': '',
+              };
+            case 'briarClose':
+              expect(call.arguments['handle'], 'old');
+              return true;
+            default:
+              fail(call.method);
+          }
+        });
+        addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+        final live = BriarWindow(slot, () => true, () async {
+          await waitAt('load');
+          return {};
+        }, (_) async => fail('stale author persisted'));
+        addTearDown(live.close);
+        Future<void> pair() async {
+          await live.start('mine', 'theirs', false);
+          await waitAt('connected');
+          await live.tick();
+        }
+
+        final pairing = pair();
+        await entered.future;
+        live.networkChanged();
+        released.complete();
+        if (stage == 'load' || stage == 'start') {
+          await expectLater(pairing, throwsStateError);
+        } else {
+          await pairing;
+        }
+        await live.tick();
+        expect(live.connected, isFalse);
+        expect(live.automatic, isFalse);
+        expect(live.author, isEmpty);
+        expect(calls, [
+          if (stage != 'load') 'briarStart',
+          if (stage == 'poll') 'briarPoll',
+          if (stage != 'load') 'briarClose',
+        ]);
+      },
+    );
+  }
+
   test(
     'Bramble discards a late resume after handover and immediately retries',
     () async {
@@ -699,8 +907,62 @@ void main() {
     final bytes = briarPhoto(img.encodePng(src));
     expect(bytes.length, lessThanOrEqualTo(briarPartLimit));
     expect(briarPreviewAllowed(bytes), true);
+    final incoming = Uint8List(32740)..setAll(0, bytes);
+    expect(briarPreviewAllowed(incoming), true);
+    expect(briarPreviewAllowed(Uint8List(32769)..setAll(0, bytes)), false);
     expect(briarPreviewAllowed(Uint8List(35000)), false);
     expect(briarPreviewAllowed(Uint8List.fromList([0, 1, 2])), false);
+  });
+
+  test('Briar never acknowledges unsaved or conflicting photo parts', () async {
+    const bridge = MethodChannel('messenger/peerRoutes');
+    var attempts = 0, writes = 0;
+    binary.setMockMethodCallHandler(bridge, (call) async {
+      switch (call.method) {
+        case 'briarStart':
+          expect(call.arguments['known'], isEmpty);
+          attempts++;
+          return 'handle';
+        case 'briarPoll':
+          expect(call.arguments['saved'], '');
+          return {
+            'ready': true,
+            'author': peer,
+            'mid': slot,
+            'text': '',
+            'parts': [
+              {
+                'id': attempts == 1 ? slot : own,
+                'type': 'image/jpeg',
+                'data': Uint8List(3),
+              },
+            ],
+          };
+        case 'briarClose':
+          return true;
+        default:
+          fail(call.method);
+      }
+    });
+    addTearDown(() => binary.setMockMethodCallHandler(bridge, null));
+    final live = BriarWindow(
+      slot,
+      () => true,
+      () async => {'author': peer, 'auto': true, 'entries': []},
+      (value) async {
+        writes++;
+        throw StateError('disk');
+      },
+    );
+    await live.restore();
+    for (final issue in ['part id', 'disk', 'disk']) {
+      live.networkChanged();
+      await live.tick();
+      expect(live.issue, issue);
+      expect(live.entries, isEmpty);
+    }
+    expect(writes, 2);
+    await live.close();
   });
 
   test(
@@ -715,6 +977,10 @@ void main() {
         switch (call.method) {
           case 'briarStart':
             expect(call.arguments['tor'], true);
+            expect(
+              call.arguments['known'],
+              unorderedEquals(inbound ? [slot, peer] : []),
+            );
             starts++;
             return 'handle';
           case 'briarPoll':
@@ -726,7 +992,7 @@ void main() {
               'text': 'received',
               'timer': 60000,
               'parts': [
-                {'type': 'image/jpeg', 'data': bytes},
+                {'id': peer, 'type': 'image/jpeg', 'data': bytes},
               ],
               'acks': [if (ack) own],
             };
@@ -782,11 +1048,20 @@ void main() {
       expect(live.entries.last['parts'][0]['data'], base64Encode(bytes));
       expect(live.shareable, 0);
       await live.close();
+      // Restart before the next poll can acknowledge the durable photo.
+      live = await boot();
+      await live.tick();
+      expect(starts, 3);
+      expect(live.entries.length, 2);
+      expect(live.entries.last['parts'][0]['id'], peer);
+      await live.close();
       time += 60001;
       live = await boot();
       expect(live.entries, isEmpty);
       expect(data['entries'], isEmpty);
+      expect(data['expired'], unorderedEquals([slot, peer]));
       await live.tick();
+      expect(starts, 4);
       expect(live.entries, isEmpty);
       await live.close();
     },

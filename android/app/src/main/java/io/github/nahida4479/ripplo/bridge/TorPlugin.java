@@ -38,23 +38,54 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
         return service;
     }
 
+    // Read the current control connection, never TorService's static port
+    // cache, which can still refer to the previous bridge after a rebind.
+    static int verifiedPort(String established, String listeners) {
+        if (!"1".equals(established) || listeners == null) return 0;
+        var match = java.util.regex.Pattern.compile(
+            "\"127[.]0[.]0[.]1:([1-9][0-9]{0,4})\"").matcher(listeners);
+        if (!match.matches()) return 0;
+        int port = Integer.parseInt(match.group(1));
+        return port <= 65535 ? port : 0;
+    }
+
+    static int activePort(net.freehaven.tor.control.TorControlConnection control)
+            throws IOException {
+        var info = control.getInfo(java.util.Arrays.asList(
+            "status/circuit-established", "net/listeners/socks"));
+        return verifiedPort(info.get("status/circuit-established"), info.get("net/listeners/socks"));
+    }
+
+    private int checkedBriarPort(Connection current,
+            net.freehaven.tor.control.TorControlConnection control) throws IOException {
+        if (control == null) throw new IllegalStateException("Tor inactive");
+        int port = activePort(control);
+        if (port == 0 || current == null || binding != current || current.verifiedSocks != port ||
+                current.service == null || current.service.getTorControlConnection() != control)
+            throw new IllegalStateException("Tor unavailable");
+        return port;
+    }
+
     @Override public int briarSocks() {
         try {
-            TorService service = activeBriarTor();
-            var control = service.getTorControlConnection();
-            int port = service.getSocksPort();
-            if (!"1".equals(control.getInfo("status/circuit-established")) ||
-                !("\"127.0.0.1:" + port + "\"").equals(control.getInfo("net/listeners/socks")))
-                throw new IllegalStateException("Tor unavailable");
-            return port;
+            Connection current = binding;
+            return checkedBriarPort(current, activeBriarTor().getTorControlConnection());
         } catch (IOException e) { throw new IllegalStateException(e); }
+    }
+
+    // Publish through the exact control connection whose bridge and SOCKS
+    // listener were verified. A rebind must never redirect an in-flight call.
+    private net.freehaven.tor.control.TorControlConnection checkedBriarControl() throws IOException {
+        Connection current = binding;
+        var control = activeBriarTor().getTorControlConnection();
+        checkedBriarPort(current, control);
+        return control;
     }
 
     @Override public String publishPending(int port, byte[] blob) {
         try {
-            briarSocks();
             if (blob.length != 64) throw new IllegalArgumentException();
-            var control = activeBriarTor().getTorControlConnection();
+            var control = checkedBriarControl();
             control.setDebugging((java.io.PrintWriter) null);
             return control.addOnion("ED25519-V3:" + java.util.Base64.getEncoder().encodeToString(blob),
                 java.util.Collections.singletonMap(80, "127.0.0.1:" + port), true, false).get("onionAddress");
@@ -63,8 +94,7 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
 
     @Override public String publishBriar(int port) {
         try {
-            briarSocks();
-            return activeBriarTor().getTorControlConnection().addOnion(
+            return checkedBriarControl().addOnion(
                 java.util.Collections.singletonMap(443, "127.0.0.1:" + port), true, false).get("onionAddress");
         } catch (IOException e) { throw new IllegalStateException(e); }
     }
@@ -83,6 +113,7 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
         worker.execute(() -> {
             try {
                 var control = service.getTorControlConnection();
+                checkedBriarPort(current, control);
                 if (onion != null && onionPort != port) {
                     control.delOnion(onion);
                     onion = null;
@@ -103,6 +134,7 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
     private final class Connection implements ServiceConnection {
         final long since = SystemClock.elapsedRealtime();
         volatile TorService service;
+        volatile int verifiedSocks;
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (binding == this) service = ((TorService.LocalBinder) binder).getService();
         }
@@ -118,14 +150,54 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
         preparing = false;
         Connection old = binding;
         binding = null;
-        if (old != null) app.unbindService(old);
+        try {
+            if (old != null) app.unbindService(old);
+        } finally {
+            worker.execute(this::cleanup);
+        }
+    }
+
+    // Run after any in-flight prepare on the same serial worker. A partial
+    // torrc may contain a private WebTunnel URL even if startup failed.
+    private void cleanup() {
+        onion = null;
+        try {
+            stopAndDelete(bridges::stop, () -> TorService.getTorrc(app).toPath());
+        } catch (IOException | RuntimeException | LinkageError error) {
+            android.util.Log.w("Messenger", "Tor configuration cleanup failed");
+        }
+    }
+
+    static void stopAndDelete(Runnable stop, java.util.function.Supplier<java.nio.file.Path> config)
+            throws IOException {
+        try {
+            stop.run();
+        } finally {
+            Files.deleteIfExists(config.get());
+        }
+    }
+
+    // Never pass the full Tor status (which may contain bridge details) to Flutter.
+    static Integer progressPercent(String status) {
+        if (status == null) return null;
+        var match = java.util.regex.Pattern.compile(
+            "^(?:NOTICE|WARN|ERR) BOOTSTRAP PROGRESS=([0-9]{1,3})(?: |$)").matcher(status);
+        if (!match.find()) return null;
+        int n = Integer.parseInt(match.group(1));
+        return n <= 100 ? n : null;
+    }
+
+    private void progress(MethodChannel.Result result) {
+        final Connection current = binding;
+        final TorService service = current == null ? null : current.service;
+        if (service == null) { result.success(null); return; }
         worker.execute(() -> {
-            onion = null;
-            bridges.stop();
             try {
-                Files.deleteIfExists(TorService.getTorrc(app).toPath());
-            } catch (IOException | RuntimeException | LinkageError error) {
-                android.util.Log.w("Messenger", "Tor configuration cleanup failed");
+                Integer value = progressPercent(service.getTorControlConnection()
+                    .getInfo("status/bootstrap-phase"));
+                main.post(() -> result.success(binding == current ? value : null));
+            } catch (IOException | RuntimeException error) {
+                main.post(() -> result.success(null));
             }
         });
     }
@@ -145,7 +217,7 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
                         config + "SocksPort auto IsolateSOCKSAuth\nHTTPTunnelPort 0\n" +
                         "SafeLogging 1\nClientOnly 1\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 } catch (Exception | LinkageError error) {
-                    bridges.stop();
+                    cleanup();
                     main.post(() -> {
                         if (request == generation) preparing = false;
                         result.error("tor_config", null, null);
@@ -175,24 +247,34 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
         }
         TorService tor = current.service;
         if (tor == null || tor.getTorControlConnection() == null) {
+            current.verifiedSocks = 0;
             if (SystemClock.elapsedRealtime() - current.since > 45000) release();
             result.success(null);
             return;
         }
         worker.execute(() -> {
             try {
-                int port = tor.getSocksPort();
-                boolean ready = bridges.matches(kind, tor.getTorControlConnection()) &&
-                    port > 0 && port <= 65535 &&
-                    "1".equals(tor.getTorControlConnection().getInfo("status/circuit-established")) &&
-                    ("\"127.0.0.1:" + port + "\"").equals(
-                        tor.getTorControlConnection().getInfo("net/listeners/socks"));
+                var control = tor.getTorControlConnection();
+                // Waiting for bootstrap cannot repair a stale plugin port.
+                if (!bridges.matches(kind, control)) {
+                    current.verifiedSocks = 0;
+                    main.post(() -> {
+                        if (request != generation) { result.success(null); return; }
+                        release();
+                        result.error("tor_config", null, null);
+                    });
+                    return;
+                }
+                int port = activePort(control);
+                current.verifiedSocks = port;
+                boolean ready = port != 0;
                 // After bootstrap the running client has read torrc. Minimize
                 // the time a user-provided WebTunnel URL remains on disk.
                 if (ready && "webtunnel".equals(kind))
                     Files.deleteIfExists(TorService.getTorrc(app).toPath());
                 main.post(() -> result.success(request == generation && ready ? port : null));
             } catch (IOException | RuntimeException | LinkageError error) {
+                current.verifiedSocks = 0;
                 main.post(() -> {
                     if (request == generation) release();
                     result.error("tor_control", null, null);
@@ -206,6 +288,7 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
         channel = new MethodChannel(engine.getBinaryMessenger(), "messenger/tor");
         channel.setMethodCallHandler((call, result) -> {
             switch (call.method) {
+                case "progress": progress(result); break;
                 case "poll": poll(result, "", ""); break;
                 case "bridge": poll(result, call.argument("kind"), call.argument("line")); break;
                 case "onion": publish((int) call.arguments, result); break;
@@ -216,7 +299,11 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
     }
     @Override public void onDetachedFromEngine(FlutterPluginBinding engine) {
         channel.setMethodCallHandler(null);
-        release();
-        worker.shutdownNow();
+        try {
+            release();
+        } finally {
+            // shutdownNow would discard the queued bridge stop and torrc deletion.
+            worker.shutdown();
+        }
     }
 }

@@ -14,14 +14,28 @@ Verificarea automată a absenței unei asocieri Briar se repetă după 15 minute
 
 Din profilul fiecărui contact verificat, cu SimpleX permis, deschide „Rezervă SimpleX · Nostr”. Ambele telefoane trebuie să folosească implementarea nouă. Verificați reciproc, printr-un canal autentificat, cheile publice hexazecimale generate pentru acea conversație. Introduceți fiecare cheia celuilalt și adresa aceluiași releu autorizat WSS. Nu introduceți parole, chei private sau tokenuri. Activați NIP-42 doar dacă acceptați să vă autentificați la releu. Nu se configurează un releu implicit.
 
-Ruta este opțională pentru text individual și confirmări. Nu include apeluri, grupuri sau fișiere. Se încearcă după rutele directe și SimpleX, conform regulilor cozii Messenger. Acceptarea la releu nu înseamnă livrare. Confirmarea vine din Messenger după salvare. Recepția depinde de ciclul existent de întreținere, cu intervale țintă de 15–60 secunde în prim-plan și 60–300 secunde în fundal. Intervalul crește după verificări goale. La revenirea în prim-plan, schimbarea rețelei sau expedierea prin Nostr, aplicația reia verificările rapide, respectând pauzele după erori. Recepția rămâne posibilă și când SimpleX funcționează local, deoarece la celălalt capăt acesta poate fi indisponibil. Android poate suspenda procesul.
+După configurare, rezerva permite implicit text individual și confirmări. Pentru grupuri și fișiere sunt necesare opțiunile suplimentare de mai jos. Apelurile nu trec prin Nostr. Pentru text, ordinea rutelor urmează regulile cozii Messenger. Acceptarea la releu nu înseamnă livrare. Confirmarea vine din Messenger după salvare. Recepția depinde de ciclul existent de întreținere, cu intervale țintă de 15–60 secunde în prim-plan și 60–300 secunde în fundal. Intervalul crește după verificări goale. La revenirea în prim-plan, schimbarea rețelei sau expedierea prin Nostr, aplicația reia verificările rapide, respectând pauzele după erori. Recepția rămâne posibilă și când SimpleX funcționează local, deoarece la celălalt capăt acesta poate fi indisponibil. Android poate suspenda procesul.
 
 Configurarea este salvată în baza privată și se poate reconecta după repornire dacă identitatea verificată și politica de rutare permit asta. Deconectarea nu șterge cheia locală. Nu există rutare Nostr în Maximum Privacy, cu Tor activ, în modul exclusiv radio, pentru conversații ascunse sau stocare nesigură. Nicio cerere deja ajunsă la releu nu poate fi retrasă garantat.
+
+### Grupuri și fișiere în versiunea de dezvoltare
+
+În profilul unui contact verificat, deschide „Rezervă SimpleX · Nostr”. După configurarea releului, ambele persoane activează aceleași permisiuni. Versiunile mai vechi nu recunosc aceste mesaje.
+
+| Opțiune | Ce permite |
+| --- | --- |
+| Activează rezerva pentru grupuri | Texte în grupurile comune deja sincronizate. Se verifică apartenența, dreptul de publicare și versiunea componenței grupului. |
+| Activează fișierele prin Nostr | Fotografii, mesaje vocale, videoclipuri și documente de cel mult 20 MiB trimise ca atașamente Messenger. |
+| Ambele | Aceleași atașamente în grupuri comune. Se verifică eligibilitatea fiecărui destinatar. |
+
+Fișierele trimise explicit prin XFTP au flux propriu. Rezerva se aplică atașamentelor din coada Messenger când lipsește legătura directă sau după eșecul transferului local. Permisiunea se aplică și mesajelor aflate în așteptare. Dezactivarea oprește încercările viitoare. Traficul crește cu numărul de destinatari și de relee. Pentru fișiere mari, preferă o legătură directă sau XFTP când este disponibil.
+
+Messenger folosește conținutul criptat al transferului existent. Pachetele nrFile1 conțin câte cel mult 6.144 de octeți de date din acest conținut și descriptorul, sigilate pentru un singur contact. Un lot conține cel mult patru fragmente. nrStored1 confirmă progresul pentru același mesaj, grup, destinatar și hash. Un lot neconfirmat se poate repeta după expirarea intervalului. Dacă fragmentele au expirat la receptor, acesta poate solicita reluarea de la început. Fotografiile și documentele sunt considerate livrate numai după confirmarea salvării fișierului și a mesajului. La restaurarea unei copii, vechile poziții din transfer și termenele sunt eliminate.
 
 ## Limite și dovezi
 
 - Flutter transmite pachete deja sigilate prin messenger/nativeRoutes. NostrPlugin protejează cheia per conversație cu AES-GCM și Android Keystore în noBackupFilesDir. NostrTransport folosește rust-nostr 0.44.8 și JNA 5.17.0 în procesul aplicației. Nu necesită localhost, Python sau o aplicație externă.
-- NIP-59 și NIP-44 învelesc pachete de maximum 14.000 de octeți. Se verifică semnătura, expeditorul sigiliului, autorul, destinatarul și timpul. Expirarea cerută este de 7 zile. Releul poate reține copii. Telefonul păstrează ultimele 512 amprente consumate și amână temporar pachetele neacceptate. ID-ul Messenger rămâne mecanismul de deduplicare între rute.
+- NIP-59 și NIP-44 învelesc pachete de maximum 14.000 de octeți. Se verifică semnătura, expeditorul sigiliului, autorul, destinatarul și timpul. Expirarea cerută este de 7 zile. Releul poate reține copii. Telefonul păstrează până la 4.096 de amprente în memorie și ultimele 512 pe disc și amână temporar pachetele neacceptate. ID-ul Messenger rămâne mecanismul de deduplicare între rute.
 - Până la trei relee WSS per contact, separate prin punct și virgulă, cu progres separat și deduplicare înainte de livrare. Limitele sunt de 128 de evenimente per pagină și maximum 8 pachete per lot. Paginarea prin timp nu garantează recuperarea a peste 128 de evenimente în aceeași secundă sau de la relee cu limite mai mici. În proba JVM au fost recuperate 130 de pachete noi, fără duplicate în loturile consumate. Nu este verificată recuperarea unui istoric lung pe telefon.
 - Rulează flutter test test/native_nostr_test.dart test/private_routes_test.dart pentru canal și politicile simulate. Pentru proba de rețea compilează NostrTransport.kt și tool/private_routes/NostrLoop.kt cu Kotlin JVM 17, nostr-sdk-jvm 0.44.8, JNA și kotlinx-coroutines-core-jvm. Rulează io.github.nahida4479.ripplo.bridge.NostrLoopKt. Proba folosește două chei plus un expeditor străin, relee locale SDK și pachete sintetice. Testează ambele sensuri, cu și fără NIP-42. Nu exercită certificate WSS reale, Android Keystore, livrarea în fundal sau două telefoane.
 - Fișierele din tool/private_routes pentru vechiul conector sunt exclusiv probe de laborator. Nu sunt importate în aplicație.
@@ -151,7 +165,7 @@ Flutter analyze fără probleme, 35 teste Flutter selectate și 287 teste JVM Gr
 
 În profilul contactului, după negociere, alegeți **Foto redusă** sau **Fișier mic**. Verificați dimensiunea, opțional adăugați un text și alegeți durata înainte de trimitere. O fotografie este convertită într-o copie JPEG redusă printr-o imagine RGB nouă. Fișierul generic se transmite fără modificarea octeților, sub tipul application/octet-stream, fără numele original. La primire poate fi exportat manual sub numele Briar.bin dacă mesajul nu este temporar. Nu se garantează deschiderea fișierelor generice în clientul oficial.
 
-- Limita locală pe atașament este 32.668 de octeți. Expedierea acceptă o piesă pe mesaj. Recepția acceptă cel mult 10 piese pe mesaj. Mesajele se asamblează pe baza identificatorilor BSP și a tipurilor declarate, inclusiv când antetul sosește primul. Se verifică prin protocol identitatea octeților, nu siguranța conținutului. Un fișier neînsoțit de antet rămâne în memoria sesiunii, fără ACK. După deconectare este necesară retransmiterea pieselor incomplete.
+- La trimitere, limita locală pe atașament este 32.668 de octeți. La primire, corpul BSP poate avea până la 32 KiB cu tot cu descriptorul BDF efectiv. Expedierea acceptă o piesă pe mesaj. Recepția acceptă cel mult 10 piese pe mesaj. Mesajele se asamblează pe baza identificatorilor BSP și a tipurilor declarate, inclusiv când antetul sosește primul. Se verifică prin protocol identitatea octeților, nu siguranța conținutului. Fișierele fără antet nu primesc ACK. La limita de 64 de piese, o piesă necesară unui antet în așteptare poate înlocui cea mai veche piesă fără referință. Un antet care declară un tip incompatibil nu blochează alte antete valide pentru aceeași piesă. După deconectare este necesară retransmiterea pieselor incomplete.
 - Istoricul separat este limitat la 256 de mesaje și 4 MiB de date Base64 ale atașamentelor per conversație. Nu se elimină automat istoricul permanent pentru a face loc. Fotografiile JPEG și PNG acceptate la previzualizare au cel mult 4 milioane de pixeli. Nu există salvare automată în galerie.
 - Duratele din interfață sunt 1 minut, 1 oră și 24 de ore. Recepția acceptă intervalul Briar de la 1 minut la 365 de zile. În Messenger durata începe la recepția locală a mesajului complet sau la confirmarea BSP a expedierii. Mesajele încă neconfirmate rămân în coadă. La redeschidere, înainte de afișare, sunt eliminate intrările expirate. Identificatorii mesajelor temporare primite și eliminate se păstrează pentru deduplicare. Ceasul dispozitivului și suspendarea aplicației pot afecta momentul curățării. Nu se pretinde paritate cu politica de citire și expirare a clientului oficial.
 - Starea nativă de reluare păstrează versiunea minoră negociată. O înregistrare veche fără această informație pornește cu suport pentru text. O schimbare de rețea resetează pauza de reîncercare și cere refacerea fluxului automat prin Tor. Nicio rută directă alternativă.
@@ -161,7 +175,7 @@ Teste de repetat pe dispozitive. Verificați ordinea antet și piesă, digestul 
 #### Validarea locală a formatului 0.3
 
 - Cititorul BDF oficial în mod canonic a respins inițial durata de 60.000 ms codificată pe 64 de biți. După corectarea lățimii întregilor, CheckBriarWire acceptă 1 minut, 1 oră, 24 de ore și 365 de zile. Testul canonicalBriarTimerWidths este inclus în Gradle.
-- CheckBriarSync cu surse BDF și BSP upstream a verificat o descriere de mesaj temporar urmată de un atașament sintetic de 32.668 de octeți și egalitatea octeților. PeerRoutesTest a testat și ordinea inversă, tipuri neconcordante, durate invalide, ACK amânat și două reluări printr-un proxy SOCKS local simulat. ADB fără dispozitive. Compatibilitatea cu clientul Android oficial și Tor public rămân neconfirmate.
+- CheckBriarSync cu surse BDF și BSP upstream a verificat o descriere de mesaj temporar urmată de un atașament sintetic care umple exact corpul BSP de 32 KiB și egalitatea octeților. Testul Flutter verifică previzualizarea unui JPEG de 32.740 de octeți. PeerRoutesTest a testat și ordinea inversă, tipuri neconcordante, durate invalide, ACK amânat și două reluări printr-un proxy SOCKS local simulat. ADB fără dispozitive. Compatibilitatea cu clientul Android oficial și Tor public rămân neconfirmate.
 - Flutter analyze fără probleme, 37 teste Flutter selectate și 289 teste JVM în 52 de suite, fără erori sau omisiuni. Testele Flutter de expirare, deduplicare și schimbare de rețea folosesc un canal nativ simulat. Reducerea efectivă a unei imagini PNG la JPEG a fost testată local.
 - Gradle assembleFullRelease a produs local APK ARM64 nesemnat org.meshchat.messenger 0.66.114+6714 cu SHA-256 `bd285ffedc2e4a27e819e6c00d59287e1bb09b1a09993be74b7a5d36976d81ba`. Surse comparate, CRC, alinierea ZIP și ELF, amprente JNI selectate și clasele Bramble în DEX verificate. Gradle avertizează asupra migrării viitoare la Kotlin integrat. Fără instalare sau publicare.
 
@@ -169,13 +183,15 @@ Teste de repetat pe dispozitive. Verificați ordinea antet și piesă, digestul 
 
 În panoul Briar al contactului asociat apar invitațiile creatorului. Acceptarea este explicită. Confirmarea creatorului permite trimiterea aderării semnate. Editorul se deschide după confirmarea BSP a aderării. Mesajele depind de aderarea sau mesajul anterior al aceluiași autor și eventual de mesajul părinte. Se verifică grupul, semnătura, anterioritatea și dovada invitației membrilor. Până la 32 de mesaje valide ca semnătură pot aștepta dependențe în memorie. La deconectare, cele nesalvate rămân neconfirmate și depind de retransmiterea partenerului. Evenimentele salvate se refolosesc la reconectare.
 
-Este implementat rolul invitatului prin creatorul asociat, pentru text și invitații fără temporizator. Nu sunt disponibile crearea și administrarea grupurilor Briar, sincronizarea directă între toți membrii, importul istoricului oficial sau schimbul de fișiere în grup. Conversația privată și grupul au editoare și istorice vizuale separate. Numele de afișare pot coincide.
+Din același panou poți crea un grup privat cu contactul asociat, inclusiv în timpul unei întreruperi dacă reluarea automată e activă. Numele are cel mult 100 de octeți UTF-8. Invitația păstrează valoarea aleatorie și momentul inițial în istoricul criptat pentru a reproduce același identificator la retransmitere. Creatorul trimite confirmarea doar după acceptare, apoi așteaptă confirmarea BSP înainte de a trimite aderarea. După aderare și confirmarea mesajelor în curs, oricare dintre cei doi poate părăsi grupul. LEAVE depinde de ultimul mesaj local al protocolului de invitație. Închiderea de la distanță oprește retrimiterea și păstrează mesajele în curs ca neconfirmate.
+
+Grupurile cu mai mulți invitați folosesc creatorul pentru distribuție. Nu sunt disponibile sincronizarea directă între toți membrii, invitațiile temporare sau importul istoricului oficial. Conversația privată și grupul au editoare și istorice vizuale separate. Numele de afișare pot coincide.
 
 Fișierele private de peste 32 668 octeți și până la 1 MiB necesită negocierea separată a clientului org.meshchat.messenger.chunks 0.0 la fiecare conexiune. Este o extensie Messenger. Briar oficial nu o oferă. Pentru documente mari folosește un mesaj fără text sau temporizator. Fiecare fragment conține ID aleator de 16 octeți, SHA-256 al întregului fișier, lungime u32 și index u16 big endian, apoi maximum 30 KiB. Patru fragmente simultan. Retrimiterea păstrează corpul și timestamp-ul BSP. Se salvează în istoricul criptat fragmentele primite înainte de ACK și indicii confirmați la expeditor. Ultimul fragment se acceptă doar la verificarea lungimii și digestului. Export manual ca Briar.bin, fără executare sau previzualizare automată. Limita comună per contact este 256 intrări și 4 MiB de conținut binar codificat Base64. Nu este streaming pentru fișiere de ordinul gigaocteților.
 
 ### Probe de repetat pe dispozitive
 
-1. Asociază Messenger și Briar oficial prin Tor. Invită din Briar, testează refuzul și apoi acceptarea într-un alt grup. Verifică mesajele în ambele sensuri și de la al treilea membru. Oprește și repornește Messenger, apoi verifică sincronizarea și închiderea de către creator.
+1. Asociază Messenger și Briar oficial prin Tor. Creează un grup din Messenger, întrerupe legătura înainte de confirmare și verifică după reconectare că invitația ajunge o singură dată. Verifică ieșirea din ambele roluri în grupuri separate. Invită din Briar, testează refuzul și apoi acceptarea într-un alt grup. Verifică mesajele în ambele sensuri și de la al treilea membru. Oprește și repornește Messenger, apoi verifică sincronizarea și închiderea de către creator.
 2. Verifică pe acest contact că nu se expediază fișiere peste limita standard. Între două telefoane Messenger cu extensia negociată trimite 1 MiB, întrerupe Tor după primele confirmări, repornește fiecare proces și restabilește rețeaua. Compară SHA-256 la export, numărul de fișiere și indecșii retransmiși. Repetă cu ACK pierdut, stocare plină și conectare fără extensie.
 3. Probele automate folosesc date sintetice și clase BDF/BSP upstream. Nu constituie verificare Android între aplicații.
 
@@ -201,3 +217,133 @@ Test fizic rămas pe două telefoane de test cu asociere validă și fără rut�
 - Pentru testul pereche se folosesc dependențele din tool/private_routes/requirements.txt și comanda `flutter test --no-pub -j 1 tool/private_routes/paired_test.dart`. Releul Nostr rulează pe loopback. Canalul de laborator dintre Flutter și adaptorul de test folosește TLS. Două instanțe ale nucleului Messenger folosesc interfețe simulate pentru SimpleX și Signal. În fiecare rundă, primul text trece prin SMP simulat, apoi SMP refuză trimiterea și destinatarul primește o singură copie a celui de-al doilea text prin Nostr. Actualizarea stării de livrare necesită confirmarea Messenger. Ultima rundă configurează numai Nostr ca rezervă. Se verifică și revocarea accesului la schimbarea profilului.
 - Testele programării verifică limitele de așteptare și revenirea după trafic. Intervalul de repaus maxim în fundal crește de la 60 la 300 de secunde pentru Nostr. Nu este o măsurătoare a consumului bateriei. Nu sunt validate două dispozitive fizice, Doze, GrapheneOS, operatori mobili, relee publice, instalarea sau actualizarea semnată.
 - Flutter analyze fără probleme. 103 teste pentru rute, profiluri, recepție și laboratorul pereche, 55 suplimentare pentru cozi, confirmări, fundal și transferuri, plus un test nou de izolare a cheii în interfață, toate trecute. În patru serii simulate BLE și L2CAP, fiecare serie a recuperat 20 de confirmări după pierderi injectate, cu 20 de trimiteri inițiale și 20 de interogări.
+
+### Răspunsuri în grupuri Briar
+
+Butonul de răspuns apare la mesajele salvate sau confirmate dintr-un grup deschis după confirmarea aderării. Citatul se afișează local din istoricul grupului. Mesajul transmis include identificatorul părintelui în câmpul opțional POST și identificatorul mesajului anterior al autorului în câmpul separat. Ambele referințe sunt semnate. Istoricul vechi fără referință salvată rămâne lizibil fără citat.
+
+Proba cu un creator și trei invitați folosește o identitate de creator comună în laborator. Implicit, Messenger păstrează chei de autor distincte pentru contactele asociate. Grupul creat din panoul unui contact nu este republicat automat sub cheia altui contact. Formatul POST analizat în GroupMessageValidator nu conține un câmp de atașament. Suportul pentru atașamentele conversațiilor private nu implică suport în grupurile oficiale.
+
+Pentru regresia Onion, test/tor_native_test.dart necesită TEST_SIMPLEX_LIB și TEST_SMP_FILE cu server SMP pe loopback. Proxy-ul de test primește răspunsul Onion, îl întrerupe înainte să ajungă la expeditor și verifică reluarea prin SMP cu exact un mesaj în istoricul receptorului.
+
+### Creare cu mai mulți invitați
+
+1. La o asociere Briar nouă, înainte de conectare, activează „Folosește pseudonim comun pentru grupuri” pentru fiecare contact pe care vrei să îl inviți împreună cu alții. Acest lucru permite corelarea identității tale Briar între contactele alese. Cheia comună este locală profilului. Cheile de sesiune, adresele de transport și istoricul privat rămân separate. Asocierile vechi își păstrează identitatea.
+2. Din panoul unui astfel de contact, selectează până la trei contacte suplimentare, completează numele și confirmă. Contactul din panou este inclus. Limita este dată de cele patru sesiuni native simultane. Destinatarii primesc invitații semnate separat pentru același grup. Acceptarea este individuală.
+3. Panoul afișează starea invitațiilor. După aderare, un singur editor este activ pentru creator. Panourile secundare indică editorul. Fiecare asociere poate fi închisă separat. Creatorul redistribuie înregistrările originale semnate, inclusiv istoricul grupului către invitații care acceptă mai târziu. Nu se redistribuie dialogul privat. Distribuția dintre invitați necesită ca dispozitivul creatorului să poată sincroniza sesiunile. O cădere de proces în timpul scrierii invitațiilor în istorice separate poate lăsa o listă parțială. Verifică invitațiile înainte de a reîncerca.
+
+### Fișiere de grup între instanțe Messenger
+
+Clientul Bramble separat org.meshchat.messenger.groupfiles 0.0 necesită negociere. Un utilizator al aplicației oficiale Briar nu primește date binare în POST. Într-un grup mixt doar participanții Messenger compatibili primesc fișiere. Agrafa indică suportul negociat pe legătura respectivă.
+
+Fișierele au între 1 octet și 1 MiB. Fiecare fragment de până la 30 KiB este semnat împreună cu numele, grupul de transport, autorul, momentul și referința aderării. Progresul indică fragmentele confirmate pe legătura curentă, fără a garanta livrarea tuturor membrilor. Fragmentele ocupă fiecare o intrare din limita de 256 per contact. Bugetul comun pentru atașamente este 4 MiB de conținut codificat. La export se verifică dimensiunea și SHA-256, se normalizează numele și se păstrează verificările de siguranță ale documentelor. Nu se deschid automat fișierele.
+
+Verificări rămase pe dispozitive. Creează un grup cu două instanțe Messenger și un client Briar oficial ca invitați. Verifică refuzul primului contact, aderarea întârziată, retransmiterea după repornire și închiderea individuală. Compară SHA-256 la export după întreruperea Tor și verifică absența fragmentelor pe clientul oficial. Verifică separat consumul și comportamentul în Doze.
+
+### Probe Onion P2P cu Tor izolat
+
+La asocierea Briar și la revenirea pe o adresă salvată, publicarea serviciului Onion se poate încheia înainte ca descriptorul să fie disponibil în directoare. Un răspuns SOCKS temporar poate declanșa până la șapte reîncercări cu pauze de 3, 6, 10, 15, 18, 23 și 30 de secunde. Pornirea unei încercări și pauzele sunt limitate de aceeași fereastră de 120 de secunde. Ascultarea pentru asociere durează cel mult 150 de secunde înainte de acceptarea conexiunii. Fiecare încercare folosește un socket nou și verifică sesiunea și portul Tor. Verificarea identității începe o singură dată după conectare. Un refuz de autentificare nu declanșează acest mecanism. Testul separat de negociere folosește aceleași reguli de reîncercare înainte de conectare.
+
+Invitațiile permit text opțional în câmpul standard al protocolului Briar. Dovada creatorului acoperă tokenul de invitație, conform protocolului. Nota este transmisă prin fluxul autentificat și nu este copiată în postări. Nu se declară suport integral pentru temporizatoarele protocolului de invitații 0.1. Atașamentele conversațiilor private și extensia Messenger pentru fișiere în grup sunt mecanisme separate.
+
+#### Repetarea laboratorului
+
+Sunt necesare Tor și tor-gencert, Dart, JDK 21, clasele JVM ale punții Bramble, TorPlugin, biblioteca de control net.freehaven din sursele Tor Android fixate de tool/simplex/tor.sh și dependențele lor (inclusiv android.jar și flutter.jar). Include aceste clase atât la compilare, cât și în LAB_CLASSPATH. Compilează tool/private_routes/BriarTorLab.kt în același modul Kotlin cu clasele Bramble sau cu opțiunea -Xfriend-paths către directorul compilat. Din rădăcina proiectului, cu variabilele de mediu pentru directorul binarelor și classpath-ul complet, rulează comanda de mai jos.
+
+```sh
+python3 -B tool/private_routes/tor_lab.py "$TOR_BIN_DIR" "$LAB_CLASSPATH"
+```
+
+Scriptul pornește opt relee, între care o autoritate, și doi clienți. Folosește exclusiv loopback, fără relee de ieșire. Porturile locale sunt 39100–39107, 39200–39207, 39308–39309 și 39408–39409. Probele verifică TestingTorNetwork înainte de a crea servicii. Materialul de test este efemer. Nu folosi date de producție.
+
+- onion_lab.dart execută OnionLink cu SOCKS real, schimbă generația de rețea și revocă accesul. Mesajele sunt sintetice. Se verifică separat biblioteca nativă SimpleX cu SMP local prin tor_native_test.dart.
+- BriarTorLab.kt folosește două instanțe ale punții Messenger, cu port virtual 80, asociere, confirmări în ambele sensuri, redeschiderea sesiunilor, atașament sintetic temporar, invitație cu notă, aderare, postare, răspuns și ieșire. Controlul Tor din laborator înlocuiește serviciul Android. Restaurarea utilizează starea serializată în memorie, fără a testa Android Keystore.
+- check_briar_sync.sh folosește clasele oficiale BDF și BSP și verificări JDK. Aceste probe nu rulează aplicația oficială Briar. Înainte de lansare trebuie repetate schimburile cu Briar Android prin Tor public, inclusiv după repornirea procesului și schimbarea rețelei.
+
+La rularea de la zero, ambele instanțe Tor au ajuns la 100%. Probele OnionLink și ambele sesiuni Bramble au trecut. Închiderea prematură a unui socket poate raporta separat o eroare asincronă de scriere pe IOSink.done. OnionLink tratează închiderea fără a considera pachetul livrat. Testul de regresie verifică lipsa confirmării și activarea pauzei dintre încercări.
+
+### Pornirea Tor public și verificarea fluxurilor Bramble
+
+În modul fără punți, dacă verificările nu obțin un port Tor valid timp de 180 de secunde pe același tip de rețea, Messenger cere oprirea serviciului. La următoarele cicluri de sincronizare reia pornirea după 30, 60, 120, 240 și apoi cel mult 480 de secunde de pauză. Un port valid sau schimbarea tipului de rețea resetează penalizarea. Acest interval măsoară absența unui circuit utilizabil, nu procentul de progres. O conexiune foarte lentă poate depăși limita. La utilizarea punților, verificarea finală are loc înaintea schimbării transportului la expirarea celor 90 de secunde. Nu se activează punți fără opțiunea utilizatorului și nu se trece la conexiune directă în afara Tor.
+
+Proba cu Tor 0.4.9.15 în mediul de dezvoltare, fără adrese de contacte, a ajuns la 5% fără proxy și la 14% prin proxy-ul HTTPS al mediului. În primul caz conexiunile au fost refuzate. În al doilea caz conexiunile s-au închis în timpul negocierii cu releele. Aceste rezultate nu stabilesc comportamentul rețelei telefonului. Configurația proxy din laborator nu a fost introdusă în aplicație.
+
+Scriptul check_briar_sync.sh compilează separat clasele de transport Bramble din arhiva oficială indicată în BRAMBLE_NOTICE.md. Pe fluxurile de test în ambele sensuri, un capăt folosește clasele oficiale și celălalt clasele Messenger. Sunt comparate datele după citirea tuturor cadrelor, inclusiv ultimul. Cheile sunt sintetice și generate pentru fiecare flux. Proba nu execută acordul inițial al cheilor cu un client Briar oficial.
+
+Pentru validarea finală sunt necesare două dispozitive, unul cu Briar oficial. Testează schimbul reciproc de linkuri de asociere, confirmarea identității, mesaje în ambele sensuri, fotografii, invitații de grup și răspunsuri. Repetă după trecerea de la Wi-Fi la date mobile și după închiderea și repornirea proceselor. Verifică absența duplicatelor, a retrimiterilor după confirmare și a extensiilor Messenger pe clientul oficial.
+
+### Punți și verificări de interoperabilitate
+
+La termenul de 90 de secunde, dacă nu există port valid, Messenger verifică progresul raportat de Tor. Android transmite către Flutter doar procentul din status/bootstrap-phase. Pentru valori între 15 și 99 inclusiv, strict crescătoare față de verificarea precedentă a aceleiași încercări, sunt permise cel mult două prelungiri de câte 90 de secunde. Un procent nu constituie confirmarea unui circuit. Nu se modifică opțiunile utilizatorului privind punțile sau Snowflake. WebTunnel acceptă și prefixul Bridge, verifică IP-ul și porturile și nu păstrează adresa în preferințe.
+
+Probele de conectare din mediul de dezvoltare au folosit Tor 0.4.9.15 și Lyrebird 0.10.0 pentru Linux din Tor Expert Bundle 16.0.4, verificat cu suma publicată de Tor Project. Cele șapte linii obfs4 și două Snowflake din resursa Orbot a aplicației coincid cu cele din pachet. După 140 de secunde obfs4 a rămas la 2% cu erori SOCKS, iar Snowflake la 10% cu refuz la conexiunea către broker. Pentru WebTunnel au fost verificate configurația cu adresă sintetică și inițializarea procesului local SOCKS5. Nu a fost disponibilă o linie WebTunnel reală. Aceste teste nu execută IPtProxy pe Android.
+
+Proba de interoperabilitate folosește acum și RecordReaderImpl și RecordWriterImpl din arhiva oficială Briar pe partea upstream. Verificarea clientului Android oficial prin Tor public, inclusiv asocierea, reconectarea și grupurile cu mai mulți membri, rămâne deschisă.
+
+### Sesiuni Briar fără trafic
+
+În sursele Briar verificate, TorPluginFactory definește MAX_IDLE_TIME la 30 s, TorPlugin folosește un termen de citire dublu, iar DuplexOutgoingSession apelează recordWriter.flush() în perioadele fără date. Messenger verifică timpul monoton de la ultima scriere în timpul operațiunii briarPoll existente pe firul IO. La prima verificare după 30 s fără scrieri, trimite un cadru de transport criptat fără mesaj BSP. Confirmările și mesajele obișnuite repornesc termenul. Nu există un timer nou sau o trezire suplimentară a telefonului. Dacă Android suspendă procesul, intervalul nu este garantat. Eșecul scrierii închide sesiunea pentru a permite recuperarea normală.
+
+În fundal, două verificări la interval de 8 s puteau face ca starea Tor să expire înainte de următorul control. Când starea e expirată, sincronizarea așteaptă reverificarea pe ruta curentă înainte de a decide dacă sesiunea Briar trebuie închisă. Condițiile privind verificarea identității, profilul de securitate, rețeaua și portul SOCKS rămân active.
+
+Proba JVM check_briar_sync.sh introduce un cadru gol între două fragmente ale unei înregistrări în ambele sensuri și verifică egalitatea datelor după decodare. În laboratorul Tor, BriarTorLab.kt așteaptă 96 s după reluare fără a trimite mesaje, verifică lipsa unor înregistrări noi și apoi solicită schimburi bidirecționale cu confirmări pe aceleași conexiuni. Această probă nu simulează suspendarea Android.
+
+### Verificarea ascultătorului SOCKS și negocierea clienților Briar
+
+TorPlugin cere starea circuitului și lista ascultătorilor SOCKS în aceeași comandă GETINFO. Este acceptat un singur ascultător, pe 127.0.0.1, cu port între 1 și 65535 și circuit stabilit. Portul static memorat în TorService poate aparține unei instanțe anterioare după schimbarea punții. Atât verificarea pentru SimpleX cât și accesul Bramble folosesc informația de pe conexiunea curentă. Laboratorul folosește TorControlConnection pentru autentificarea locală, citirea portului și administrarea serviciilor Onion, în loc de comenzi construite separat pentru test.
+
+La negocierea BSP, un contact care anunță doar clientul pentru mesaje private poate continua conversația individuală. Trimiterea pentru grupuri necesită ca partenerul să fi activat atât clientul pentru grupuri private cât și clientul de invitații cu versiunea majoră 0. Transferurile Messenger în grup necesită și anunțarea extensiei specifice. O revizie mai veche nu modifică starea curentă. Mesajele în așteptare dintr-un grup neacceptat rămân în coadă fără să împiedice trimiterea ulterioară a unui mesaj privat.
+
+Starea locală de reluare stochează și disponibilitatea grupurilor. Înregistrările vechi fără acest câmp se pot citi. Expedierea către grupuri așteaptă o confirmare de capabilități din partea contactului. Un client vechi care nu repetă anunțul după reconectare poate necesita o nouă asociere. Nu s-a testat revenirea la un APK anterior.
+
+Verificarea prin Tor public în directoare noi, cu aceleași linii oficiale, a durat 115 secunde. obfs4 a rămas la 2%, Snowflake la 10%. Nu a fost disponibilă o linie WebTunnel de producție. Aceste măsurători provin din mediul Linux, nu dintr-o sesiune cu telefonul utilizatorului.
+
+### Reluarea negocierii și schimbarea punților
+
+Versiunea anunțului de capabilități Briar se salvează în starea criptată a sesiunii, înainte de confirmarea BSP. Se salvează și o creștere de versiune care nu schimbă funcțiile disponibile. După reconectare, o versiune mai veche sau o declarație contradictorie cu același număr nu înlocuiește starea salvată. Extensiile Messenger necesită în continuare o declarație pe conexiunea curentă. La eroare de stocare, starea din memorie revine la valorile anterioare și nu se trimite confirmarea. Testul restoredCapabilitiesIgnoreDelayedUpdatesAndWaitForStorageBeforeAck verifică și citirea celor trei forme vechi ale stării de reluare.
+
+Dacă Android semnalează tor_config înainte să pornească serviciul, BridgeCycle trece la următoarea configurație permisă cu pauza obișnuită. Nu așteaptă expirarea celor 90 de secunde și nu folosește un procent vechi pentru prelungire. O eroare temporară de control nu este tratată ca o configurație invalidă. La schimbarea tipului de rețea în timpul pornirii, se preferă transportul care a funcționat ultima dată pe acel tip de rețea. Un circuit deja activ rămâne supus verificării curente. Nu se persistă nume de rețele, adrese de punți sau URL-uri WebTunnel în această preferință.
+
+### Confirmări după reluarea transferurilor private
+
+Pentru fotografiile private noi, istoricul criptat păstrează ID-ul BSP al fiecărui atașament împreună cu mesajul. După reconectare, o ofertă mixtă primește confirmări pentru înregistrările deja salvate și o cerere doar pentru cele lipsă. La retransmiterea directă a unei părți cunoscute, sesiunea poate confirma partea independent de antet. Intrările vechi fără ID de atașament rămân lizibile. ID-urile lipsă nu sunt reconstruite. La expirare, din mesaj rămân numai identificatorii pentru deduplicare. Sesiunea nativă preia cel mult 256 de ID-uri expirate recente și până la 256 de mesaje cu maximum zece atașamente fiecare.
+
+CheckBriarSync verifică oferta mixtă și retransmisia directă folosind implementarea Bramble din sursele Briar. Testele Flutter acoperă repornirea înaintea confirmării, expirarea, coliziunea cu ID-ul antetului și eșecul scrierii. Aceste verificări nu certifică interoperabilitatea cu aplicația instalată.
+
+La expirarea ferestrei de pornire Tor, o eroare a canalului de control duce la rotația punții chiar dacă există o valoare veche de progres. O eroare tranzitorie înainte de termen permite reîncercarea pe aceeași punte.
+
+### Anularea conexiunilor și izolarea SOCKS
+
+BrambleLive preia socketul de ieșire înaintea conectării la proxy și socketul de intrare înaintea negocierii inițiale. Închiderea sesiunii întrerupe și citirea blocată la salutul SOCKS. Testul closingContactInterruptsPendingSocksNegotiation cere închiderea în două secunde cu proxy local care nu răspunde.
+
+Messenger OnionLink cere metoda SOCKS5 cu utilizator și parolă pentru IsolateSOCKSAuth. Utilizatorul este aleator și rămâne în memorie pentru un singur contact și o singură ofertă pe rețeaua curentă. Se regenerează la schimbarea rețelei sau ofertei și se elimină la revocare. Negocierea anonimă nu este acceptată. Această separare nu garantează că releele folosite de două circuite sunt diferite.
+
+La detașarea motorului Flutter, executorul Tor termină operațiile de curățare deja programate. O pornire eșuată declanșează ștergerea configurației parțiale. Ștergerea se încearcă inclusiv la eroarea de oprire a transportului. Terminarea forțată a procesului Android nu garantează executarea acestor operații.
+
+Laboratorul Tor izolat a confirmat schimbul OnionLink, reconectarea și revocarea, precum și două runde Bramble cu confirmări în ambele sensuri, 96 de secunde de inactivitate, atașament temporar și fluxul de grup. Verificarea cu aplicația oficială instalată prin punți publice rămâne deschisă.
+
+### Schimbarea rețelei în timpul asocierii
+
+BriarWindow respinge rezultatele vechi și la prima asociere. Dacă se schimbă rețeaua în timpul încărcării istoricului, nu pornește negocierea cu invitația veche. Dacă pornirea nativă returnează târziu un identificator de sesiune, acesta este închis. Rezultatul întârziat al citirii unei identități nu activează reconectarea. Panoul cere linkuri noi pentru asocierea întreruptă. Asocierile persistente cu reluare activată folosesc în continuare reconectarea automată.
+
+Verificarea portului SOCKS reține generația rutei înaintea citirii stării Tor. Un rezultat întârziat după schimbarea rețelei sau în timpul publicării serviciului Onion nu prelungește validitatea portului cu zece secunde. Testul tor_native_test.dart cu SimpleX nativ și o poartă Tor de test a reprodus lipsa celei de-a doua verificări și a trecut după remediere.
+
+Proba Linux de 95 de secunde, cu directoare noi și configurațiile de punți incluse, a ajuns la 2% pentru obfs4 și 10% pentru Snowflake. Nu s-a stabilit un circuit public. Nu a fost disponibilă o punte WebTunnel reală.
+
+### Asocierea Briar și întârzierea publicării Onion
+
+Verificarea separată a linkului folosește aceeași așteptare a descriptorului Onion ca asocierea din conversație. La o adresă încă indisponibilă, se permite o nouă încercare numai înaintea negocierii Bramble, cu reverificarea portului Tor. Refuzul permanent oprește încercarea. Intervalul de 120 de secunde se împarte între pauze și conectare. Răspunsul local SOCKS la negocierea metodei are în continuare o limită de 18 secunde, iar stabilirea circuitului poate utiliza timpul rămas. Apelul Flutter de verificare are o limită de 185 de secunde pentru ambele roluri. Generarea unui link rămâne limitată la 60 de secunde.
+
+Citirea ContactExchange urmează regulile ACCEPT și IGNORE din ContactExchangeManagerImpl pentru versiunea 1. Singura înregistrare de identitate necesară este CONTACT_INFO. Înregistrările de tip necunoscut din aceeași versiune pot preceda sau urma identitatea. Messenger limitează totalul lor la 16 pentru fiecare schimb. O a doua identitate, o versiune incompatibilă sau o înregistrare trunchiată întrerupe negocierea. Semnătura și asocierea cu identitatea salvată rămân obligatorii.
+
+CheckBriarSync generează înregistrări cu RecordWriterImpl din sursele oficiale. BriarTorLab verifică separat negocierea fără salvarea unui contact înainte de asocierea persistentă. Ambele capete din laborator rulează codul Messenger. Acest test nu validează aplicația oficială instalată sau accesul la punțile Tor publice.
+
+### Confirmarea punții și validarea mesajelor de către Briar
+
+TorPlugin cere UseBridges și ClientTransportPlugin în aceeași comandă GETCONF. În modul cu punți, un răspuns incompatibil cu transportul și portul IPtProxy curente declanșează oprirea serviciului și rotația configurată. O eroare temporară de citire rămâne distinctă de un răspuns incompatibil. Pentru publicare Onion și accesul Briar, pluginul verifică portul și conexiunea de control ale aceleiași instanțe Tor. Verificarea offline a configurațiilor obfs4, Snowflake și WebTunnel folosește aceeași comandă.
+
+Proba Linux de 120 de secunde a atins 2% pentru obfs4 cu 48 de erori SOCKS și 10% pentru Snowflake cu 19 refuzuri de conexiune. Rezultatele sunt locale acestui mediu. Nu s-a testat o punte WebTunnel publică și nu s-a executat IPtProxy pe Android.
+
+Scriptul check_briar_sync.sh compilează și PrivateMessageValidator din sursele oficiale Briar, cu cititorul BDF și encoderul de metadate asociate. CheckBriarValidator trimite prin BrambleChat text UTF-8, text temporar și un atașament sintetic la MAX_IMAGE_SIZE cu antet temporar. Validatorul citește cele patru înregistrări și respinge o înregistrare invalidă de control. Limita imaginii emise de Briar este 32.668 de octeți. Proba separată de 32 KiB verifică limita corpului BSP, inclusiv descriptorul. Aceste teste nu acoperă aplicația oficială instalată, persistența pe telefon sau decodarea imaginii sintetice.
+
+După restaurarea unui istoric neordonat, un POST de grup folosește ca predecesor cel mai recent JOIN sau POST anterior al aceluiași autor. Fragmentele de fișier nu sunt predecesori valizi. Extensia Messenger pentru fișiere de grup rezervă separat loc pentru cele 35 de fragmente ale unui fișier de 1 MiB sosit înainte de JOIN și pentru 32 de postări. Acest test nu atestă transferul fișierelor de grup cu aplicația oficială Briar.

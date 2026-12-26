@@ -6,6 +6,18 @@ import rust.nostr.sdk.*
 
 /** Same production transport, SDK relay bound exclusively to loopback. */
 fun main() = runBlocking {
+    val history = NostrSeen()
+    var disk = emptyList<String>()
+    fun digest(i: Int) = i.toString(16).padStart(64, '0')
+    for (i in 0..3413) history.commit(digest(i)) { disk = it }
+    check(disk.size == 512 && digest(0) in history && digest(3413) in history)
+    val restored = NostrSeen().also { it.restore(disk) }
+    check(digest(0) !in restored && digest(3413) in restored)
+    check(runCatching { history.commit(digest(3414)) { error("disk") } }.isFailure)
+    check(digest(3414) !in history)
+    for (i in 3414..4096) history.commit(digest(i)) { disk = it }
+    check(digest(0) !in history && digest(1) in history)
+    println("PASS long transfer index, bounded retention and failed write")
     for (url in listOf("ws://relay.invalid", "wss://user@relay.invalid", "wss://relay.invalid/?key=bad")) {
         check(runCatching { NostrTransport.endpoint(url) }.isFailure)
     }
@@ -48,7 +60,7 @@ fun main() = runBlocking {
             val tx = NostrTransport(a, b.publicKey().toHex(), url, auth)
             val rx = NostrTransport(b, a.publicKey().toHex(), url, auth)
             val other = NostrTransport(stranger, b.publicKey().toHex(), url, auth)
-            val bytes = byteArrayOf(1, 42, -1)
+            val bytes = ByteArray(14000) { (it % 251).toByte() }.also { it[0] = 1 }
             other.send(byteArrayOf(1, 55))
             tx.send(bytes)
             check(rx.read { false }.single().contentEquals(bytes))

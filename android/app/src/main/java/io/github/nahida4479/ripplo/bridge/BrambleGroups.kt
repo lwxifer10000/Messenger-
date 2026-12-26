@@ -1,6 +1,7 @@
 package io.github.nahida4479.ripplo.bridge
 
 import java.nio.ByteBuffer
+import java.util.Base64
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
@@ -17,6 +18,11 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         const val CLIENT = "org.briarproject.briar.privategroup"
         const val INVITATIONS = "$CLIENT.invitation"
         const val SEALED = "org.meshchat.messenger.sealed"
+        const val GROUP_FILES = "org.meshchat.messenger.groupfiles"
+        // One 1 MiB file needs 35 signed records. Keep independent space
+        // for regular posts waiting for their author or parent.
+        private const val MAX_PENDING_PARTS = (1048576 + 30719) / 30720
+        private const val MAX_PENDING_POSTS = 32
         const val FILES = "org.meshchat.messenger.chunks"
         fun group(client:String, descriptor:ByteArray) = GroupId(BrambleHandshake.calculate(null,
             "org.briarproject.bramble/GROUP_ID",byteArrayOf(1),client.encodeToByteArray(),ByteArray(4),descriptor))
@@ -85,7 +91,8 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
             verify(creator[2] as ByteArray,"$INVITATIONS/INVITE",
                 BrambleBdf.encode(m.timestamp,invites.bytes,group.bytes),signature)
             return base(m,room,"invite")+mapOf("name" to name,"pub" to Hex.toHexString(creator[2] as ByteArray),
-                "signature" to Hex.toHexString(signature))
+                "signature" to Hex.toHexString(signature))+
+                (if(b[4] is String) mapOf("note" to b[4] as String) else emptyMap())
         }
         val room=Hex.toHexString(b[1] as ByteArray)
         val invite=checkNotNull(last(room,"invite"))
@@ -110,7 +117,7 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         return base(m,room,"shared")
     }
 
-    private fun message(m:Message,room:String):Map<String,Any> {
+    private fun message(m:Message,room:String,forward:Boolean):Map<String,Any> {
         require(active(room))
         val invite=checkNotNull(last(room,"invite"))
         val b=BrambleBdf.decode(m.body)
@@ -119,7 +126,7 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         val who=Hex.toHexString(member)
         val self=Hex.toHexString(mine)
         val creator=if(invite["creator"]==true) self else remote
-        if(creator==self)require(who==remote || who==self)
+        if(creator==self && !forward)require(who==remote || who==self)
         val fields=mapOf("member" to who,"name" to (a[1] as String))
         val group=m.groupId.bytes
         val public=a[2] as ByteArray
@@ -149,17 +156,24 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
             return prev
         }
         require((b[3] as ByteArray).size==32)
-        if(b[2]!=Unit)require(dependency(2)["kind"]=="post")
-        require(dependency(3)["member"]==who)
-        return base(m,room,"post")+fields+("text" to text)
+        val parent=if(b[2]==Unit) null else dependency(2).also { require(it["kind"]=="post") }
+        val previous = dependency(3)
+        require(previous["member"] == who &&
+            (previous["kind"] == "join" || previous["kind"] == "post"))
+        val event=base(m,room,"post")+fields+("text" to text)
+        return if(parent==null) event else event+("parent" to parent.getValue("id"))
     }
 
-    private class Missing(val id:String):IllegalStateException()
-    private val deferred=linkedMapOf<String,Pair<String,Message>>()
+    private class Missing(val id:String, val part:Boolean=false):IllegalStateException()
+    private data class Pending(val dependency:String, val message:Message, val part:Boolean)
+    private val deferred=linkedMapOf<String,Pending>()
 
     // A post can arrive before its author's JOIN or its parent. Only a
     // signature-checked post may wait. No ACK until Flutter stores it.
-    @Synchronized fun incoming(m:Message):List<Pair<Message,Map<String,Any>>> {
+    @JvmOverloads @Synchronized fun incoming(m:Message,allowFiles:Boolean=true):List<Pair<Message,Map<String,Any>>> {
+        if (!allowFiles) deferred.entries.removeAll { it.value.part }
+        if(!allowFiles && m.groupId!=invites && last(Hex.toHexString(m.groupId.bytes),"invite")==null)
+            return emptyList()
         val batch=mutableListOf<Pair<Message,Map<String,Any>>>()
         fun tryAdd(msg:Message) {
             val id=Hex.toHexString(msg.id.bytes)
@@ -168,7 +182,12 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
                 deferred.remove(id)
                 batch.add(msg to e)
             } catch(wait:Missing) {
-                if(deferred.size<32 || id in deferred) deferred[id]=wait.id to msg
+                val limit = if (wait.part) MAX_PENDING_PARTS else MAX_PENDING_POSTS
+                if (id in deferred || deferred.values.count { it.part == wait.part } < limit) {
+                    deferred[id] = Pending(wait.id, msg, wait.part)
+                } else {
+                    rejectedDependency = true
+                }
             }
         }
         tryAdd(m)
@@ -176,11 +195,11 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         while(i<batch.size) {
             val ready=batch[i++].second["id"]
             for((id,pair) in deferred.toMap()) {
-                if(pair.first!=ready)continue
+                if(pair.dependency!=ready)continue
                 deferred.remove(id)
                 // Parsing and signatures passed before deferral. A dependency
                 // with a different author, room or timestamp invalidates it.
-                try { tryAdd(pair.second) } catch (_:IllegalArgumentException) {
+                try { tryAdd(pair.message) } catch (_:IllegalArgumentException) {
                     rejectedDependency=true
                 }
             }
@@ -190,36 +209,101 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
     var rejectedDependency=false
         private set
 
-    @Synchronized fun receive(m:Message):Map<String,Any>? {
-        val id=Hex.toHexString(m.id.bytes)
-        val room=Hex.toHexString(m.groupId.bytes)
-        if(m.groupId!=invites && last(room,"invite")==null)return null
-        events[id]?.let { return it }
-        require(events.size<256)
-        val e=if(m.groupId==invites)invitation(m) else message(m,room)
-        events[id]=e
-        return e
+    private fun fileGroup(room:String) = group(GROUP_FILES,Hex.decode(room))
+    private fun fileEvent(m:Message,forward:Boolean):Map<String,Any> {
+        val b=BrambleBdf.decode(m.body)
+        require(b.size==6 && (b[0] as ByteArray).size==32)
+        val room=Hex.toHexString(b[0] as ByteArray)
+        require(m.groupId==fileGroup(room) && active(room))
+        val a=b[1] as List<*>
+        val who=Hex.toHexString(author(a))
+        if(last(room,"invite")?.get("creator")==true && !forward)
+            require(who==remote || who==Hex.toHexString(mine))
+        val ref=b[2] as ByteArray
+        val filename=b[4] as String
+        require(filename.encodeToByteArray().size in 1..384)
+        val data=b[3] as ByteArray
+        require(ref.size==32 && data.size in 55..30774)
+        val buf=ByteBuffer.wrap(data)
+        val total=buf.getInt(48)
+        val index=buf.getShort(52).toInt()
+        require(total in 1..1048576 && index in 0..((total-1)/30720) &&
+            data.size==54+minOf(30720,total-index*30720))
+        verify(a[2] as ByteArray,"$GROUP_FILES/PART",
+            BrambleBdf.encode(m.groupId.bytes,m.timestamp,a,ref,data,filename),b[5] as ByteArray)
+        val id=Hex.toHexString(ref)
+        val join=events[id] ?: throw Missing(id, part=true)
+        require(join["room"]==room && join["member"]==who && join["kind"]=="join" && time(join)<m.timestamp)
+        return base(m,room,"piece")+mapOf("member" to who,"name" to (a[1] as String),
+            "filename" to filename, "frame" to Base64.getEncoder().encodeToString(data))
     }
 
-    @Synchronized fun create(room:String,kind:String,t:Long,text:String):Pair<Message,Map<String,Any>> {
+    @Synchronized fun receive(m:Message):Map<String,Any>? = register(m,false)
+    private fun register(m:Message,forward:Boolean):Map<String,Any>? {
+        val id=Hex.toHexString(m.id.bytes)
+        val room=Hex.toHexString(m.groupId.bytes)
+        events[id]?.let { return it }
+        require(events.size<256)
+        val e=when {
+            m.groupId==invites -> invitation(m)
+            last(room,"invite")!=null -> message(m,room,forward)
+            events.values.any { it["kind"]=="invite" && fileGroup(it["room"] as String)==m.groupId } -> fileEvent(m,forward)
+            else -> return null
+        }
+        val record=if(m.groupId==invites) e else e+("wire" to Base64.getEncoder().encodeToString(m.body))
+        events[id]=record
+        return record
+    }
+
+    // Only the creator can relay a signed record to another accepted invitee.
+    // Reconstruct the original Bramble message, preserving its id and author.
+    @Synchronized fun forward(room:String,kind:String,t:Long,wire:String,expected:String):Pair<Message,Map<String,Any>> {
+        require(last(room,"invite")?.get("creator")==true && active(room) && last(room,"shared")!=null)
+        require(kind in listOf("piece","join","post") && wire.length<=44000)
+        val gid=if(kind=="piece") fileGroup(room) else GroupId(Hex.decode(room))
+        val m=MessageFactoryImpl().createMessage(gid,t,Base64.getDecoder().decode(wire))
+        require(Hex.toHexString(m.id.bytes)==expected)
+        val e=checkNotNull(register(m,true))
+        require(e["room"]==room && e["kind"]==kind)
+        return m to e
+    }
+
+    @JvmOverloads @Synchronized fun create(room:String,kind:String,t:Long,text:String,parent:String?=null,filename:String="attachment.bin",note:String=""):Pair<Message,Map<String,Any>> {
         val factory=MessageFactoryImpl()
+        require(parent==null || kind=="post")
         if(kind=="invite") {
             val salt=Hex.decode(room)
             require(t>0 && salt.size==32 && text.isNotBlank() && text.encodeToByteArray().size<=100)
             val target=group(CLIENT,BrambleBdf.encode(local,text,salt))
             val id=Hex.toHexString(target.bytes)
             val sig=sign("$INVITATIONS/INVITE",BrambleBdf.encode(t,invites.bytes,target.bytes))
-            val m=factory.createMessage(invites,t,BrambleBdf.encode(0,local,text,salt,Unit,sig))
+            require(note.encodeToByteArray().size<=31744)
+            val comment:Any=if(note.isEmpty()) Unit else note
+            val m=factory.createMessage(invites,t,BrambleBdf.encode(0,local,text,salt,comment,sig))
             val e=base(m,id,kind)+mapOf("creator" to true,"name" to text,
-                "pub" to Hex.toHexString(pub),"signature" to Hex.toHexString(sig))
+                "pub" to Hex.toHexString(pub),"signature" to Hex.toHexString(sig))+
+                (if(note.isNotEmpty()) mapOf("note" to note) else emptyMap())
             val previous=last(id,kind)
             require(if(previous==null) events.size<256 else previous==e)
             events[e["id"] as String]=e
             return m to e
         }
         val invite=checkNotNull(last(room,"invite"))
-        require(t>time(invite) && last(room,"closed")==null)
+        require(t>time(invite))
         val group=GroupId(Hex.decode(room))
+        if(kind=="closed") {
+            // LEAVE references the last local invitation protocol message,
+            // never a private-group post or the remote participant's JOIN.
+            require(last(room,"shared")!=null && last(room,"decline")==null)
+            val previous=checkNotNull(last(room,if(invite["creator"]==true) "shared" else "accept"))
+            require(t>time(previous))
+            val m=factory.createMessage(invites,t,BrambleBdf.encode(2,group.bytes,Hex.decode(previous["id"] as String)))
+            val e=base(m,room,kind)
+            require(last(room,kind)?.let { it==e } ?: (events.size<256))
+            events[e["id"] as String]=e
+            return m to e
+        }
+        require(last(room,"closed")==null)
         if(kind=="shared") {
             require(invite["creator"]==true && active(room) && t>time(checkNotNull(last(room,"accept"))))
             val m=factory.createMessage(invites,t,BrambleBdf.encode(1,group.bytes,Hex.decode(invite["id"] as String)))
@@ -238,7 +322,21 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
             return m to e
         }
         require(active(room) && last(room,"shared")!=null)
-        val prior=events.values.lastOrNull { it["room"]==room && it["member"]==Hex.toHexString(mine) && time(it)<t }
+        if(kind=="piece") {
+            val join=events.values.last { it["room"]==room && it["kind"]=="join" && it["member"]==Hex.toHexString(mine) && time(it)<t }
+            val ref=Hex.decode(join["id"] as String)
+            val data=Base64.getDecoder().decode(text)
+            val gid=fileGroup(room)
+            val sig=sign("$GROUP_FILES/PART",BrambleBdf.encode(gid.bytes,t,local,ref,data,filename))
+            val m=factory.createMessage(gid,t,BrambleBdf.encode(group.bytes,local,ref,data,filename,sig))
+            return m to checkNotNull(receive(m))
+        }
+        // History order can change on restore or when a dependency arrives late.
+        val self = Hex.toHexString(mine)
+        val prior = events.values.asSequence().filter {
+            it["room"] == room && (it["kind"] == "join" || it["kind"] == "post") &&
+                it["member"] == self && time(it) < t
+        }.maxByOrNull(::time)
         val body=if(kind=="join") {
             require(prior==null)
             val proof:Any=if(invite["creator"]==true) Unit else listOf(time(invite),Hex.decode(invite["signature"] as String))
@@ -247,8 +345,13 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
         } else {
             require(kind=="post" && text.encodeToByteArray().size in 1..31744)
             val prev=Hex.decode(checkNotNull(prior)["id"] as String)
-            val sig=sign("$CLIENT/POST",BrambleBdf.encode(group.bytes,t,local,Unit,prev,text))
-            BrambleBdf.encode(1,local,Unit,prev,text,sig)
+            val ref:Any=if(parent==null) Unit else {
+                val post=checkNotNull(events[parent])
+                require(post["room"]==room && post["kind"]=="post" && time(post)<t)
+                Hex.decode(parent)
+            }
+            val sig=sign("$CLIENT/POST",BrambleBdf.encode(group.bytes,t,local,ref,prev,text))
+            BrambleBdf.encode(1,local,ref,prev,text,sig)
         }
         val m=factory.createMessage(group,t,body)
         return m to checkNotNull(receive(m))

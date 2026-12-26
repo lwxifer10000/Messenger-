@@ -66,6 +66,15 @@ class _DeliveryQueue {
   final timers = <String, Timer>{};
   final reviewClock = Stopwatch()..start();
   final reviews = <String, ({int next, int delay})>{};
+  // Keep only the most recent encrypted file while successive batches arrive.
+  ({String mid, _TransferData enc, Map<String, Object?> body})? mediaBatch;
+  Timer? mediaExpiry;
+  void clearMedia() {
+    mediaExpiry?.cancel();
+    mediaExpiry = null;
+    mediaBatch = null;
+  }
+
   Timer? radioGrace;
   final radioAt = <String, int>{};
   final radioAttempts = <String, bool Function()>{};
@@ -80,6 +89,7 @@ class _DeliveryQueue {
 
   void close() {
     closed = true;
+    clearMedia();
     frames.clear();
     for (final wait in saved.values) {
       if (!wait.isCompleted) wait.complete(false);
@@ -660,20 +670,30 @@ mixin _Msgs on _Base {
       m,
       body,
       recips,
-      transfer: (rid) => _sendAttachmentTo(
-        m,
-        rid,
-        enc,
-        body,
-        directOnly: directOnly,
-        progress: (delta, reused) {
-          acked += delta;
-          if (reused > 0) {
-            m['reusedChunks'] = (m['reusedChunks'] as int? ?? 0) + reused;
-          }
-          if (delta != 0) m.progress = acked / all;
-        },
-      ),
+      transfer: (rid) async {
+        if (!_direct(rid) && mobile._mediaCandidate(rid, m)) {
+          await mobile._sendMediaBatch(rid, m, enc, body);
+          return txFail;
+        }
+        final local = await _sendAttachmentTo(
+          m,
+          rid,
+          enc,
+          body,
+          directOnly: directOnly,
+          progress: (delta, reused) {
+            acked += delta;
+            if (reused > 0) {
+              m['reusedChunks'] = (m['reusedChunks'] as int? ?? 0) + reused;
+            }
+            if (delta != 0) m.progress = acked / all;
+          },
+        );
+        if (!local.ok && mobile._mediaCandidate(rid, m)) {
+          await mobile._sendMediaBatch(rid, m, enc, body);
+        }
+        return local;
+      },
     );
     if (m.status == 'delivered' && !session.closed) {
       await db.waitForMessage(m.id);
@@ -713,7 +733,7 @@ mixin _Msgs on _Base {
     if (!paused && !m.unsent && !m.retryPaused) {
       _considerRadio();
       for (final id in (m.undelivered ?? const []).whereType<String>()) {
-        if (_reachable(id)) resendFor(id);
+        if (_reachable(id) || mobile._canUsePrivate(id)) resendFor(id);
       }
     }
   }
@@ -738,6 +758,15 @@ mixin _Msgs on _Base {
     final att = m.att;
     final session = _delivery;
     Future<void> attachment() async {
+      final recent = session.mediaBatch;
+      if (only != null &&
+          recent != null &&
+          recent.mid == m.id &&
+          !_direct(only) &&
+          mobile._mediaCandidate(only, m)) {
+        await mobile._sendMediaBatch(only, m, recent.enc, recent.body);
+        return;
+      }
       m.status = 'encrypting';
       final key = att!.attId;
       Uint8List? bytes;
@@ -879,7 +908,8 @@ mixin _Msgs on _Base {
       _drain(q, id, radio, review).whenComplete(() {
         q.active.remove(id);
         if (q.closed) return;
-        if (q.wake.remove(id) && _reachable(id)) {
+        if (q.wake.remove(id) &&
+            (_reachable(id) || mobile._canUsePrivate(id))) {
           resendFor(id);
         } else if (review) {
           if (!state.outbox.values.any((m) => _reviewable(m, id))) {
@@ -917,8 +947,18 @@ mixin _Msgs on _Base {
           ..sort((a, b) => a.ts.compareTo(b.ts));
     for (final m in batch) {
       if (!reachable()) return;
-      if (!radio && !_reachable(id) && m.chatId != id) continue;
-      if (!radio && !_direct(id) && !_canRelay(m)) continue;
+      if (!radio &&
+          !_reachable(id) &&
+          m.chatId != id &&
+          !mobile._groupReserve(id, m)) {
+        continue;
+      }
+      if (!radio &&
+          !_direct(id) &&
+          !_canRelay(m) &&
+          !mobile._mediaCandidate(id, m)) {
+        continue;
+      }
       if (!radio && !_direct(id) && mobile._privateWaiting(id, m)) {
         continue;
       }
@@ -946,7 +986,9 @@ mixin _Msgs on _Base {
       // Keep local failures queued for a manual retry or the next reconnect.
       // Other messages can still use this connection.
       if (m.attachmentMissing && !radio) continue;
-      if (!radio && mobile.pending(m, id)) continue;
+      if (!radio && (mobile.pending(m, id) || mobile._privateWaiting(id, m))) {
+        continue;
+      }
       // Never use a radio ACK to replay the whole queue. Stop on a failed
       // route instead of making every queued item time out in turn.
       if (radio || (_eligible(m, id, false) && (_direct(id) || _canRelay(m)))) {
@@ -1070,51 +1112,7 @@ mixin _Msgs on _Base {
           localArrival,
         );
       case 'att':
-        final sender = contactOf(f);
-        if (sender != null &&
-            sender.addedVia == 'incoming' &&
-            !truthy(sender['cardSent'])) {
-          return;
-        }
-        final aid = m['attId'],
-            sha = m['sha256'],
-            size = m['size'],
-            chunks = m['chunks'],
-            key = m['key'];
-        if (!_msgWireId(id) ||
-            aid is! String ||
-            !_msgAttIdRe.hasMatch(aid) ||
-            !kinds.contains(m['kind']) ||
-            sha is! String ||
-            !_msgShaRe.hasMatch(sha)) {
-          return;
-        }
-        if (!isInt(size) ||
-            (size as num) < 0 ||
-            size > maxFile ||
-            !isInt(chunks) ||
-            (chunks as num) < 1 ||
-            chunks > maxChunks) {
-          return;
-        }
-        if (key is! String || routeChat(f, m) == null) return;
-        try {
-          if (unb64(key).length != 32) return;
-        } on FormatException {
-          // A malformed descriptor cannot be fixed by replaying the inbox.
-          return;
-        }
-        if (unsent.contains('$f.$id') || await db.hasMsg('$f.$id')) {
-          if (pending.containsKey(aid)) await discard(aid);
-          return;
-        }
-        await db.put('kv', 'ptr/$aid', {
-          'f': f,
-          'msg': m,
-          'silent': silentNow,
-          'ts': now(),
-        });
-        await tryFinish(aid);
+        await _acceptDescriptor(f, m, maxChunks);
       case 'unsend':
         if (!_msgWireId(id)) return;
         final chatId = routeChat(f, m);
@@ -1801,37 +1799,7 @@ mixin _Msgs on _Base {
       return;
     }
     final index = ch.index, total = ch.total, bytes = ch.bytes;
-    final aid = hex(ch.attId);
-    if (total < 1 ||
-        total > maxChunks ||
-        index >= total ||
-        bytes.isEmpty ||
-        bytes.length > chunkSize) {
-      return;
-    }
-    await dropExpired();
-    // A packet queued on the old socket can arrive after the new route
-    // finished assembly. Do not recreate a transfer for a saved file.
-    if (!pending.containsKey(aid) && await db.has('blobs', aid)) return;
-    final meta =
-        pending[aid] ?? {'ts': now(), 'total': total, 'count': 0, 'bytes': 0};
-    final key = '$aid/$index';
-    if (meta['total'] != total ||
-        await db.has('chunks', key) ||
-        pendingBytes() + bytes.length > maxPending) {
-      return;
-    }
-    if (!pending.containsKey(aid)) {
-      // Preserve the total and expiry even if the first counter write is lost.
-      pending[aid] = meta;
-      await db.put('kv', 'pending', pending);
-    }
-    await db.putBin('chunks', key, bytes);
-    meta['count'] = (meta['count'] as int) + 1;
-    meta['bytes'] = (meta['bytes'] as int) + bytes.length;
-    pending[aid] = meta;
-    await db.put('kv', 'pending', pending);
-    if (meta['count'] == total) await tryFinish(aid);
+    await _storePart(hex(ch.attId), index, total, bytes, maxChunks);
   }
 
   @override

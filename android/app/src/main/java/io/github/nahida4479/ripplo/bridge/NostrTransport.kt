@@ -160,3 +160,29 @@ internal class NostrTransport(
         batch.values.toList()
     }
 }
+
+/** One 20 MiB transfer can revisit over 3,400 sealed fragments while paging.
+ * Keep a larger in-process index without rewriting that entire index to disk
+ * for each fragment. The existing 512-entry on-disk format is unchanged.
+ */
+internal class NostrSeen {
+    private val recent = LinkedHashSet<String>()
+    private val saved = ArrayDeque<String>()
+
+    fun restore(lines: List<String>) {
+        for (hash in lines.takeLast(512)) {
+            if (hash.length == 64 && recent.add(hash)) saved.addLast(hash)
+        }
+    }
+
+    operator fun contains(hash: String) = hash in recent
+
+    fun commit(hash: String, persist: (List<String>) -> Unit) {
+        if (hash in recent) return
+        persist((saved + hash).takeLast(512))
+        if (saved.size == 512) saved.removeFirst()
+        saved.addLast(hash)
+        recent.add(hash)
+        if (recent.size > 4096) recent.remove(recent.first())
+    }
+}

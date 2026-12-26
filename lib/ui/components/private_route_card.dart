@@ -122,9 +122,61 @@ class _NostrBackupCardState extends State<_NostrBackupCard> {
         if (expanded) ...[
           RHint(
             ro
-                ? 'Doar text individual când SimpleX nu preia mesajul. Recepția verifică periodic releul. Releul poate vedea IP-ul și metadatele. Schimbă cheia publică de mai jos printr-un canal verificat. Adaugă 1–3 relee WSS autorizate de amândoi, separate prin „;”. Fiecare primește o copie criptată și poate vedea IP-ul. Configurația se păstrează criptat pe telefon și ruta se reia automat la repornire.'
-                : 'Direct text only when SimpleX cannot take the message. Incoming messages require periodic relay checks. The relay can see your IP and metadata. Exchange the public key below over a verified channel. Enter 1–3 mutually authorized WSS relays separated by “;”. Each receives an encrypted copy and can see your IP. Settings stay encrypted on this phone. The route resumes automatically after restart.',
+                ? 'Implicit, doar text individual când SimpleX nu preia mesajul. Recepția verifică periodic releul. Releul poate vedea IP-ul și metadatele. Schimbă cheia publică de mai jos printr-un canal verificat. Adaugă 1–3 relee WSS autorizate de amândoi, separate prin „;”. Fiecare primește o copie criptată și poate vedea IP-ul. Configurația se păstrează criptat pe telefon și ruta se reia automat la repornire.'
+                : 'By default, direct text only when SimpleX cannot take the message. Incoming messages require periodic relay checks. The relay can see your IP and metadata. Exchange the public key below over a verified channel. Enter 1–3 mutually authorized WSS relays separated by “;”. Each receives an encrypted copy and can see your IP. Settings stay encrypted on this phone. The route resumes automatically after restart.',
           ),
+          if (selected?.contains('nostr') == true) ...[
+            RHint(
+              ro
+                  ? 'Pentru mesajele text din grupurile comune, activați opțiunea pe ambele telefoane.'
+                  : 'For text in shared groups, enable this on both phones.',
+            ),
+            RBtn(
+              sm: true,
+              kind: RBtnKind.ghost,
+              text: mobile.nostrGroups(widget.id)
+                  ? (ro
+                        ? 'Dezactivează rezerva pentru grupuri'
+                        : 'Disable group fallback')
+                  : (ro
+                        ? 'Activează rezerva pentru grupuri'
+                        : 'Enable group fallback'),
+              onTap: busy
+                  ? null
+                  : () => run(
+                      (_) => mobile.setNostrGroups(
+                        widget.id,
+                        !mobile.nostrGroups(widget.id),
+                      ),
+                    ),
+            ),
+          ],
+          if (selected?.contains('nostr') == true) ...[
+            RHint(
+              ro
+                  ? 'Fișiere, fotografii, video și voce până la 20 MiB. Activați pe ambele telefoane. Pentru grupuri activați și rezerva de grup. Poate consuma mult trafic pe fiecare releu.'
+                  : 'Files, photos, video and voice up to 20 MiB. Enable on both phones. Groups also require group fallback. May use significant data per relay.',
+            ),
+            RBtn(
+              sm: true,
+              kind: RBtnKind.ghost,
+              text: mobile.nostrMedia(widget.id)
+                  ? (ro
+                        ? 'Dezactivează fișierele prin Nostr'
+                        : 'Disable Nostr files')
+                  : (ro
+                        ? 'Activează fișierele prin Nostr'
+                        : 'Enable Nostr files'),
+              onTap: busy
+                  ? null
+                  : () => run(
+                      (_) => mobile.setNostrMedia(
+                        widget.id,
+                        !mobile.nostrMedia(widget.id),
+                      ),
+                    ),
+            ),
+          ],
           if (own != null) ...[
             RHint(own!),
             RBtn(
@@ -384,6 +436,30 @@ class _BriarCheckState extends State<_BriarCheck> {
   bool busy = false;
   bool? verified;
   final draft = TextEditingController();
+  final groupName = TextEditingController(),
+      groupNote = TextEditingController();
+  bool creating = false, groupError = false, sharedAuthor = false;
+  final guests = <BriarWindow>{};
+  Future<void> inviteGroup(BriarWindow window) async {
+    setState(() => creating = true);
+    try {
+      groupError = !await window.createGroup(
+        groupName.text,
+        guests.toList(),
+        groupNote.text,
+      );
+      if (mounted && !groupError) {
+        groupName.clear();
+        groupNote.clear();
+        guests.clear();
+      }
+    } catch (_) {
+      groupError = true;
+    } finally {
+      if (mounted) setState(() => creating = false);
+    }
+  }
+
   bool signed = false, sending = false;
   BriarWindow? live;
   String fingerprint = '';
@@ -515,6 +591,9 @@ class _BriarCheckState extends State<_BriarCheck> {
     if (session.closed) {
       setState(() {
         live = null;
+        guests.clear();
+        groupName.clear();
+        groupNote.clear();
         _scheduleRefresh();
         attachment = null;
         ttl = 0;
@@ -529,6 +608,15 @@ class _BriarCheckState extends State<_BriarCheck> {
       session.revision,
       session.minor,
       session.chunks,
+      session.privateGroups,
+      session.groupFiles,
+      session.authorScope.isEmpty
+          ? ''
+          : widget.mobile
+                .briarInvitees(session)
+                .keys
+                .map((w) => '${w.slot}/${w.revision}/${w.groupFiles}')
+                .join(),
       session.canRelay,
       session.entries.where(session.expired).length,
       session.offersLeft,
@@ -541,6 +629,9 @@ class _BriarCheckState extends State<_BriarCheck> {
     if (snapshot == state) return;
     snapshot = state;
     setState(() {
+      if (guests.isNotEmpty) {
+        guests.retainAll(widget.mobile.briarInvitees(session).keys);
+      }
       if (!session.ready) reviewHistory = false;
       fingerprint = session.author;
       rows = session.entries.where((r) => !session.expired(r)).toList();
@@ -595,6 +686,7 @@ class _BriarCheckState extends State<_BriarCheck> {
       own!,
       peer.text.trim(),
       listen,
+      sharedAuthor: sharedAuthor,
     );
     if (!mounted) return;
     setState(() {
@@ -638,6 +730,8 @@ class _BriarCheckState extends State<_BriarCheck> {
   void dispose() {
     refresh?.cancel();
     _lifecycle.dispose();
+    groupName.dispose();
+    groupNote.dispose();
     draft.dispose();
     peer.dispose();
     super.dispose();
@@ -730,6 +824,27 @@ class _BriarCheckState extends State<_BriarCheck> {
                   ? 'Doar test de handshake. Schimbați linkurile Briar printr-un canal verificat și introduceți linkul celuilalt telefon în 5 minute. Nu se adaugă contacte și nu se trimit mesaje.'
                   : 'Handshake test only. Exchange Briar links over a verified channel and enter the other phone’s link within 5 minutes. No contacts are added or messages sent.',
             ),
+          if (signed && fingerprint.isEmpty) ...[
+            RBtn(
+              sm: true,
+              kind: sharedAuthor ? RBtnKind.primary : RBtnKind.ghost,
+              text: ro
+                  ? (sharedAuthor
+                        ? '✓ Pseudonim comun pentru grupuri'
+                        : 'Folosește pseudonim comun pentru grupuri')
+                  : (sharedAuthor
+                        ? '✓ Shared group identity'
+                        : 'Use shared group identity'),
+              onTap: busy
+                  ? null
+                  : () => setState(() => sharedAuthor = !sharedAuthor),
+            ),
+            RHint(
+              ro
+                  ? 'Opțional la asociere. Contactele alese pot recunoaște aceeași identitate Briar.'
+                  : 'Optional at pairing. Selected contacts can recognise the same Briar identity.',
+            ),
+          ],
           RHint(own!),
           RBtn(
             sm: true,
@@ -769,6 +884,74 @@ class _BriarCheckState extends State<_BriarCheck> {
         ],
         if (fingerprint.isNotEmpty) ...[
           RHint('Briar ID · $fingerprint'),
+          if (live != null && !live!.canQueueGroups)
+            RHint(
+              ro
+                  ? 'Contactul nu a activat grupurile și invitațiile Briar.'
+                  : 'This contact has not enabled Briar groups and invitations.',
+            ),
+          if (live != null &&
+              live!.canQueueGroups &&
+              (live!.automatic || live!.ready)) ...[
+            if (live!.authorScope.isNotEmpty) ...[
+              RHint(
+                ro
+                    ? 'Invită și alte contacte asociate cu același pseudonim. Participanții vor vedea pseudonimele și mesajele grupului.'
+                    : 'Invite other contacts paired with this identity. Members can see group aliases and posts.',
+              ),
+              for (final person in widget.mobile.briarInvitees(live!).entries)
+                RBtn(
+                  sm: true,
+                  kind: guests.contains(person.key)
+                      ? RBtnKind.primary
+                      : RBtnKind.ghost,
+                  text:
+                      "${guests.contains(person.key) ? '✓ ' : ''}${person.value} · ${person.key.author.substring(0, 8)}",
+                  onTap:
+                      creating ||
+                          (!guests.contains(person.key) && guests.length >= 3)
+                      ? null
+                      : () => setState(() {
+                          if (!guests.remove(person.key) && guests.length < 3) {
+                            guests.add(person.key);
+                          }
+                        }),
+                ),
+            ],
+            RField(
+              controller: groupName,
+              enabled: !creating,
+              privateInput: true,
+              hint: ro ? 'Nume grup Briar' : 'Briar group name',
+              maxLength: 100,
+            ),
+            RField(
+              controller: groupNote,
+              enabled: !creating,
+              privateInput: true,
+              hint: ro
+                  ? 'Mesaj pentru invitați (opțional)'
+                  : 'Invitation message (optional)',
+              maxLength: 1000,
+            ),
+            RBtn(
+              sm: true,
+              text: guests.isNotEmpty
+                  ? (ro
+                        ? 'Invită ${guests.length + 1} contacte'
+                        : 'Invite ${guests.length + 1} contacts')
+                  : ro
+                  ? 'Creează grup și invită acest contact'
+                  : 'Create group and invite this contact',
+              onTap: creating ? null : () => inviteGroup(live!),
+            ),
+            if (groupError)
+              RHint(
+                ro
+                    ? 'Verifică invitațiile înainte de a reîncerca. Numele permite maximum 100 de octeți.'
+                    : 'Check invitations before retrying. Group names allow up to 100 bytes.',
+              ),
+          ],
           if (live != null)
             for (final invite in rows.where((r) => r['kind'] == 'invite'))
               _BriarRoom(
@@ -1056,7 +1239,11 @@ class _BriarCheckState extends State<_BriarCheck> {
         ],
         if (issue != null)
           RHint(
-            issue == 'pairing'
+            issue == 'handover'
+                ? (ro
+                      ? 'Rețeaua s-a schimbat. După reconectarea la Tor, generați linkuri noi pentru asocierea Briar.'
+                      : 'Network changed. Once Tor reconnects, generate new links for Briar pairing.')
+                : issue == 'pairing'
                 ? (ro
                       ? 'Istoric disponibil. Refaceți asocierea Briar pentru reconectare.'
                       : 'History available. Pair again to resume Briar.')
@@ -1097,7 +1284,7 @@ class _BriarPhotoState extends State<_BriarPhoto> {
   void load() {
     try {
       final bytes = base64Decode(widget.encoded);
-      if (bytes.length <= briarPartLimit && briarPreviewAllowed(bytes)) {
+      if (briarPreviewAllowed(bytes)) {
         photo = MemoryImage(bytes);
       }
     } on FormatException {
@@ -1156,10 +1343,57 @@ class _BriarRoomState extends State<_BriarRoom> {
   final draft = TextEditingController();
   bool open = false, busy = false, error = false;
   String get room => widget.invite['room'] as String;
+  String? replyTo;
+  @override
+  void didUpdateWidget(covariant _BriarRoom oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.window != oldWidget.window) {
+      replyTo = null;
+      draft.clear();
+    }
+  }
+
   @override
   void dispose() {
     draft.dispose();
     super.dispose();
+  }
+
+  Future<void> transfer([BriarGroupFile? file]) async {
+    if (busy) return;
+    final session = widget.window;
+    setState(() {
+      busy = true;
+      error = false;
+    });
+    bool current() =>
+        mounted &&
+        widget.window == session &&
+        !session.closed &&
+        session.current();
+    try {
+      if (file == null) {
+        final picked = await ChatDocuments.pick();
+        if (picked != null && current()) {
+          error = !await session.groupFile(
+            room,
+            picked.bytes,
+            name: picked.name,
+          );
+        }
+      } else if (current()) {
+        await ChatDocuments.saveBytes(
+          context,
+          file.filename,
+          file.bytes(),
+          current: current,
+        );
+      }
+    } catch (_) {
+      error = true;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> act(String kind) async {
@@ -1169,9 +1403,17 @@ class _BriarRoomState extends State<_BriarRoom> {
       error = false;
     });
     try {
-      final ok = await widget.window.groupAction(room, kind, draft.text);
+      final ok = await widget.window.groupAction(
+        room,
+        kind,
+        draft.text,
+        kind == 'post' ? replyTo : null,
+      );
       if (!mounted) return;
-      if (ok && kind == 'post') draft.clear();
+      if (ok && kind == 'post') {
+        draft.clear();
+        replyTo = null;
+      }
       error = !ok;
     } catch (_) {
       error = true;
@@ -1183,6 +1425,24 @@ class _BriarRoomState extends State<_BriarRoom> {
   @override
   Widget build(BuildContext context) {
     final w = widget.window, ro = widget.ro;
+    final people = w.participants(room);
+    final editor = people[w.editor(room)];
+    final posts = w.entries
+        .where((e) => e['room'] == room && e['kind'] == 'post')
+        .toList();
+    final index = {
+      for (final e in posts)
+        if (e['mid'] is String) e['mid']: e,
+    };
+    String author(Map e) =>
+        e['out'] == true && (e['forward'] != true || e['creatorPost'] == true)
+        ? (ro ? 'Eu' : 'Me')
+        : e['event']['name'] as String;
+    Widget quote(Map e) => Text(
+      "↳ ${author(e)} · ${e['text']}",
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
     final joined = w.entries.any(
       (e) =>
           e['room'] == room &&
@@ -1196,15 +1456,36 @@ class _BriarRoomState extends State<_BriarRoom> {
           sm: true,
           kind: RBtnKind.ghost,
           text:
-              "${ro ? 'Grup Briar' : 'Briar group'} · ${widget.invite['event']['name']}",
+              "${ro ? 'Grup Briar' : 'Briar group'} · ${widget.invite['event']?['name'] ?? widget.invite['text']}",
           onTap: () => setState(() => open = !open),
         ),
         if (open) ...[
+          if ((widget.invite['event']?['note'] ?? widget.invite['note'])
+              case final String note)
+            RHint(
+              "${ro ? 'Mesajul invitației' : 'Invitation message'} · $note",
+            ),
+          for (final member in people.entries)
+            RHint(
+              "${member.value} · ${!member.key.roomOpen(room)
+                  ? (ro ? 'închis' : 'closed')
+                  : member.key.hasRoomEvent(room, 'accept')
+                  ? (ro ? 'acceptat' : 'accepted')
+                  : (ro ? 'invitat' : 'invited')}${member.key.groupFiles ? ' · 📎' : ''}",
+            ),
           if (!w.roomOpen(room))
             RHint(
               ro
                   ? 'Grup închis sau invitație refuzată'
                   : 'Group closed or invitation declined',
+            )
+          else if (!w.canQueueGroups)
+            RHint(ro ? 'Grup indisponibil' : 'Group unavailable')
+          else if (w.roomCreator(room) && !w.hasRoomEvent(room, 'accept'))
+            RHint(
+              ro
+                  ? 'Se așteaptă acceptarea invitației'
+                  : 'Waiting for invitation acceptance',
             )
           else if (!w.hasRoomEvent(room, 'accept')) ...[
             RHint(
@@ -1233,13 +1514,87 @@ class _BriarRoomState extends State<_BriarRoom> {
                   ? 'Se așteaptă confirmarea aderării'
                   : 'Waiting for membership confirmation',
             ),
-          for (final e in w.entries.where(
-            (e) => e['room'] == room && e['kind'] == 'post',
-          ))
-            RHint(
-              "${e['out'] == true ? (ro ? 'Eu' : 'Me') : e['event']['name']} · ${e['text']}${e['pending'] == true ? ' …' : ''}",
+          for (final e in posts)
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (index[e['parent'] ?? e['event']?['parent']]
+                          case final Map target)
+                        quote(target),
+                      RHint(
+                        "${author(e)} · ${e['text']}${e['cancelled'] == true
+                            ? (ro ? ' · neconfirmat' : ' · unconfirmed')
+                            : e['pending'] == true
+                            ? ' …'
+                            : ''}",
+                      ),
+                    ],
+                  ),
+                ),
+                if (joined &&
+                    w.primary(room) &&
+                    w.canQueueGroups &&
+                    w.roomOpen(room) &&
+                    e['mid'] is String &&
+                    e['pending'] != true &&
+                    e['cancelled'] != true)
+                  RIconBtn(
+                    icon: LucideIcons.reply,
+                    label: ro ? 'Răspunde' : 'Reply',
+                    onTap: busy
+                        ? null
+                        : () => setState(() => replyTo = e['mid'] as String),
+                  ),
+              ],
             ),
-          if (joined && w.roomOpen(room)) ...[
+          for (final file in BriarGroupFile.collect(w.entries, room)) ...[
+            RHint(
+              "${file.author.isEmpty ? (ro ? 'Eu' : 'Me') : file.author} · ${file.filename} · ${file.size} B · ${file.confirmed}/${BriarChunks.count(file.size)}${file.cancelled ? ' ×' : ''}",
+            ),
+            if (file.complete)
+              RBtn(
+                sm: true,
+                kind: RBtnKind.ghost,
+                text: ro ? 'Salvează fișierul' : 'Save file',
+                onTap: busy ? null : () => transfer(file),
+              ),
+          ],
+          if (joined &&
+              w.canQueueGroups &&
+              w.roomOpen(room) &&
+              !w.primary(room))
+            RHint(
+              ro
+                  ? 'Scrie din panoul Briar · ${editor ?? ''}'
+                  : 'Write from the Briar panel · ${editor ?? ''}',
+            ),
+          if (joined && w.canQueueGroups && w.roomOpen(room) && w.groupFiles)
+            RBtn(
+              sm: true,
+              kind: RBtnKind.ghost,
+              text: ro
+                  ? 'Fișier · doar Messenger · max. 1 MiB'
+                  : 'File · Messenger only · max 1 MiB',
+              onTap: busy ? null : () => transfer(),
+            ),
+          if (joined &&
+              w.canQueueGroups &&
+              w.roomOpen(room) &&
+              w.primary(room)) ...[
+            if (index[replyTo] case final Map target)
+              Row(
+                children: [
+                  Expanded(child: quote(target)),
+                  RIconBtn(
+                    icon: LucideIcons.x,
+                    label: ro ? 'Anulează răspunsul' : 'Cancel reply',
+                    onTap: busy ? null : () => setState(() => replyTo = null),
+                  ),
+                ],
+              ),
             RField(
               controller: draft,
               enabled: !busy,
@@ -1251,6 +1606,18 @@ class _BriarRoomState extends State<_BriarRoom> {
               sm: true,
               text: ro ? 'Trimite în grup' : 'Send to group',
               onTap: busy ? null : () => act('post'),
+            ),
+          ],
+          if (joined && w.canQueueGroups && w.roomOpen(room)) ...[
+            RBtn(
+              sm: true,
+              kind: RBtnKind.ghost,
+              text: people.isEmpty
+                  ? (ro ? 'Părăsește grupul' : 'Leave group')
+                  : (ro
+                        ? 'Închide grupul pentru acest contact'
+                        : 'Close group for this contact'),
+              onTap: busy || !w.canLeave(room) ? null : () => act('closed'),
             ),
           ],
           if (error)

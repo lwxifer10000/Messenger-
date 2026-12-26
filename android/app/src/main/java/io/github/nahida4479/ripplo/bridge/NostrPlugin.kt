@@ -15,6 +15,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import rust.nostr.sdk.Keys
 
 /** No secret key, message body, relay diagnostics or Android credentials enter Dart. */
@@ -25,16 +27,14 @@ class NostrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private class Handle(val transport: NostrTransport, val file: AtomicFile) {
         val job = SupervisorJob()
         init { job.invokeOnCompletion { transport.close() } }
-        val seen = LinkedHashSet<String>()
+        val seen = NostrSeen()
+        val inbox = Mutex()
         val deferred = mutableMapOf<String, Long>()
         val batch = mutableSetOf<String>()
         fun change(hash: String, consume: Boolean) {
             require(hash in batch)
             if (consume) {
-                val next = (seen + hash).toList().takeLast(512)
-                write(file, next.joinToString("\n").toByteArray())
-                seen.clear()
-                seen.addAll(next)
+                seen.commit(hash) { write(file, it.joinToString("\n").toByteArray()) }
             } else {
                 deferred[hash] = android.os.SystemClock.elapsedRealtime() + 600000
             }
@@ -86,7 +86,7 @@ class NostrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             call.argument<Boolean>("auth") == true, relays.drop(1))
                         val h = Handle(route, AtomicFile(File(root, "$slot-$peer.seen")))
                         withContext(Dispatchers.IO) {
-                            if (h.file.baseFile.exists()) h.seen.addAll(h.file.readFully().decodeToString().lines().takeLast(512))
+                            if (h.file.baseFile.exists()) h.seen.restore(h.file.readFully().decodeToString().lines())
                         }
                         val handle = UUID.randomUUID().toString()
                         handles[handle] = h
@@ -104,7 +104,7 @@ class NostrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             h.transport.send(requireNotNull(call.argument<ByteArray>("frame")))
                             true
                         }
-                        "read" -> {
+                        "read" -> h.inbox.withLock {
                             val now = android.os.SystemClock.elapsedRealtime()
                             h.deferred.entries.removeIf { it.value <= now }
                             val packets = h.transport.read { it in h.seen || it in h.deferred }
@@ -112,7 +112,7 @@ class NostrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                             h.batch.addAll(packets.map(NostrTransport::digest))
                             packets
                         }
-                        "consume", "defer" -> {
+                        "consume", "defer" -> h.inbox.withLock {
                             h.change(requireNotNull(call.argument<String>("digest")), call.method == "consume")
                             true
                         }

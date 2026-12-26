@@ -47,6 +47,9 @@ def check(binary, transport, lines):
                                             ("ClientTransportPlugin", plugin)):
                             if call(f"GETCONF {name}") != [f"{name}={value}"]:
                                 raise ValueError(name)
+                        if sorted(call("GETCONF UseBridges ClientTransportPlugin")) != [
+                                f"ClientTransportPlugin={plugin}", "UseBridges=1"]:
+                            raise ValueError("Bridge control readback mismatch")
                         response = call("ADD_ONION NEW:BEST Flags=DiscardPK Port=443,127.0.0.1:12346")
                         if not re.fullmatch(r"ServiceID=[a-z2-7]{56}", response[0]) or response[1:] != ["OK"]:
                             raise ValueError("unexpected onion response")

@@ -1,20 +1,20 @@
-# Messenger 0.66.171
+# Messenger 0.66.172
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.171 · Note și verificări](VERSIUNE-0.66.171.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.172 · Note și verificări](VERSIUNE-0.66.172.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.171 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.171) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.172 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.172) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.171 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.171/Messenger-v0.66.171-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.171.md)
+[APK public 0.66.172 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.172/Messenger-v0.66.172-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.172.md)
 
-## Ce se schimbă în 0.66.171
+## Ce se schimbă în 0.66.172
 
-Messenger verifică mesajele primite înaintea stării încărcărilor SimpleX. Versiunea îmbunătățește recuperarea în fundal, livrarea prin Nostr, Live Location, sunetul în grup și copiile de siguranță. [Detalii și limite](VERSIUNE-0.66.171.md)
+Actualizări pentru rezerva Nostr, grupurile Briar și conectarea prin punți Tor. [Detalii și limite](VERSIUNE-0.66.172.md)
 
 ## Ce se schimbă în 0.66.159
 
@@ -120,6 +120,8 @@ Apelurile de grup pot schimba ruta separat pentru fiecare participant. Locația 
 - **Înainte de actualizare**, salvează separat ce vrei să păstrezi din Decoy PIN. Profilul alternativ și serviciul său de fundal au fost eliminate. Datele lui rămân criptate, fără acces din noua interfață. Secure Vault și conversațiile ascunse rămân disponibile.
 - Înregistrarea apelurilor de grup pornește numai la apăsarea butonului de către gazdă, după acordul tuturor. Înregistrările existente păstrează perioada de retenție.
 - SimpleX rămâne ruta principală. Rezerva Nostr configurată explicit se reia pe același dispozitiv pentru contacte verificate. Maximum Privacy blochează ruta directă. Releul poate vedea IP-ul și metadatele.
+- În codul de dezvoltare, pentru textele din grupuri comune, ambii participanți activează „Activează rezerva pentru grupuri” în profilul celuilalt, la „Rezervă SimpleX · Nostr”, după configurarea releului. Opțiunea este implicit oprită. Confirmările se înregistrează separat pentru fiecare membru.
+- „Activează fișierele prin Nostr” permite atașamente Messenger până la 20 MiB per fișier, cu reluare pe loturi. Pentru grupuri sunt necesare ambele opțiuni pe fiecare telefon. Vezi [politica de transfer și limitele](docs/ULTRA_PRIVATE_ROUTES.md).
 - Verificările SimpleX se răresc în repaus când lipsesc evenimentele native. Detaliile livrării apar la atingerea mesajului sau în Informații.
 - Setări separate pentru apeluri și notificări. Rețelele, bateria și actualizările se găsesc în Avansate.
 

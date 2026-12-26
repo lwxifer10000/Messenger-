@@ -121,7 +121,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                         if (call.method == "briarOffer") return@withContext live.offer(arg("text"),
                             checkNotNull(call.argument<Number>("stamp")).toLong(),arg("mid"))
                         if(call.method=="briarGroup")return@withContext live.active().sendGroup(
-                            arg("room"),arg("kind"),checkNotNull(call.argument<Number>("stamp")).toLong(),arg("text"))
+                            arg("room"),arg("kind"),checkNotNull(call.argument<Number>("stamp")).toLong(),arg("text"),call.argument<String>("parent"),arg("wire"),arg("expected"),arg("filename").ifEmpty { "attachment.bin" },arg("note"))
                         if(call.method=="briarChunk")return@withContext live.active().chunk(
                             checkNotNull(call.argument<Number>("stamp")).toLong(),checkNotNull(call.argument<ByteArray>("data")))
                         val ttl = call.argument<Number>("timer")?.toLong() ?: 0L
@@ -153,7 +153,10 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                             if (restoring && !BrambleResume.file(root,slot).baseFile.exists()) {
                                 throw MissingPairing()
                             }
-                            val live = BrambleLive(slot,RouteIdentity.author(root,slot),resume,
+                            val scopeId=arg("authorScope")
+                            require(scopeId.isEmpty() || scopeId.matches(Regex("[a-f0-9]{64}")))
+                            val authorSlot=if(scopeId.isEmpty()) slot else "shared-$scopeId"
+                            val live = BrambleLive(slot,RouteIdentity.author(root,authorSlot),resume,
                                 call.argument<List<String>>("known").orEmpty(),call.argument<List<Map<String,Any>>>("history").orEmpty())
                             val token = UUID.randomUUID().toString()
                             val listen = call.argument<Boolean>("listen")==true
@@ -167,7 +170,9 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                                     if (restoring) resume.connect(tor,live)
                                     else pendingPeer!!.begin(peer).use { attempt ->
                                         if (listen) attempt.listen(tor,live)
-                                        else BrambleOnion.dial(port,attempt.host,80).use { socket ->
+                                        else BrambleOnion.awaitService(port,attempt.host,live) {
+                                            isActive && port==tor.briarSocks()
+                                        }.use { socket ->
                                             ensureActive()
                                             check(port == tor.briarSocks() && !live.ended)
                                             socket.soTimeout = 15000
@@ -188,7 +193,9 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                         }
                         pendingPeer!!.begin(arg("peer")).use { attempt ->
                             if (call.argument<Boolean>("listen")==true) attempt.listen(tor)
-                            else BrambleOnion.dial(port,attempt.host,80).use { socket ->
+                            else BrambleOnion.awaitService(port,attempt.host,null) {
+                                isActive && port == tor.briarSocks()
+                            }.use { socket ->
                                 currentCoroutineContext().ensureActive()
                                 check(port == tor.briarSocks())
                                 socket.soTimeout = 15000

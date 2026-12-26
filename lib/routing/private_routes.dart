@@ -1,3 +1,4 @@
+import '../util/document_name.dart';
 import 'briar_chunks.dart';
 import 'package:flutter/foundation.dart' show FlutterError, FlutterErrorDetails;
 import 'dart:async';
@@ -126,6 +127,19 @@ abstract class PrivateRoutes {
         active: false,
       );
     }
+  }
+
+  // One earlier check while the other endpoint is preparing the next batch.
+  // Empty inboxes immediately return to normal backoff.
+  void expectFileWindow() {
+    if (_closed || _readFailures != 0 || !routes.contains(PrivateRoute.nostr)) {
+      return;
+    }
+    _inbox.wake();
+    pollAt = min(
+      pollAt,
+      _clock.elapsedMilliseconds + (_background ? 6000 : 2000),
+    );
   }
 
   void wakeNostr() {
@@ -281,7 +295,7 @@ class NativeNostr extends PrivateRoutes {
           'own': own,
           'peer': peer,
         })
-        .timeout(Duration(seconds: listen ? 125 : 60));
+        .timeout(Duration(seconds: peer == null ? 60 : 185));
     if (peer == null && result is String && _briarLink.hasMatch(result)) {
       return result;
     }
@@ -541,6 +555,10 @@ class BriarWindow {
   static const _channel = MethodChannel('messenger/peerRoutes');
   String? _handle;
   bool closed = false, ready = false;
+  String authorScope = '';
+  bool privateGroups = false;
+  bool get canQueueGroups => !ready || privateGroups;
+  bool groupFiles = false;
   String author = '', _saved = '';
   final entries = <Map>[];
   bool _writing = false;
@@ -590,7 +608,10 @@ class BriarWindow {
     _networkGeneration++;
     _due = 0;
     _tries = 0;
-    _reconnect = automatic && connected;
+    // A one-shot pairing has no resumable identity yet. Invalidate its
+    // old socket too, but never replay the consumed invitation.
+    _reconnect = connected;
+    if (connected && !automatic) issue = 'handover';
   }
 
   Timer? _cleanup;
@@ -619,6 +640,15 @@ class BriarWindow {
     );
   }
 
+  // Older encrypted histories may lack individual BSP attachment IDs.
+  Iterable<String> _receivedIds(Map row) sync* {
+    if (row['out'] != false) return;
+    if (row['mid'] case final String mid) yield mid;
+    for (final part in row['parts'] as List? ?? []) {
+      if (part['id'] case final String id) yield id;
+    }
+  }
+
   Future<void> purge() async {
     if (closed || _writing || !entries.any(expired)) return;
     _writing = true;
@@ -629,7 +659,7 @@ class BriarWindow {
           keep.add(r);
           continue;
         }
-        if (r['out'] == false) _expired.add(r['mid'] as String);
+        _expired.addAll(_receivedIds(r));
       }
       await _save(keep);
       entries
@@ -649,6 +679,7 @@ class BriarWindow {
   Future<void> _save(List<Map> rows) async {
     if (closed || !current()) throw StateError('inactive');
     await persist({
+      'authorScope': authorScope,
       'author': author,
       'auto': automatic,
       'entries': rows,
@@ -674,7 +705,7 @@ class BriarWindow {
       'handle': _handle,
       ...options,
     });
-    if (generation != _networkGeneration && automatic) {
+    if (generation != _networkGeneration) {
       if (method == 'briarStart' && value is String) {
         await _channel.invokeMethod<void>('briarClose', {
           'route': 'briar',
@@ -690,6 +721,7 @@ class BriarWindow {
   Future<void> restore() async {
     final prior = await load();
     if (closed || !current()) throw StateError('inactive');
+    authorScope = prior['authorScope'] as String? ?? '';
     author = prior['author'] as String? ?? '';
     entries.addAll((prior['entries'] as List? ?? []).cast<Map>());
     automatic = author.isNotEmpty && prior['auto'] == true;
@@ -699,8 +731,16 @@ class BriarWindow {
     _schedule();
   }
 
-  Future<void> start(String own, String peer, bool listen) async {
+  Future<void> start(
+    String own,
+    String peer,
+    bool listen, {
+    String scope = '',
+  }) async {
+    final generation = _networkGeneration;
     await restore();
+    if (generation != _networkGeneration) throw StateError('handover');
+    if (author.isEmpty) authorScope = scope;
     await _attach(own, peer, listen, false);
   }
 
@@ -715,17 +755,20 @@ class BriarWindow {
       'peer': peer,
       'listen': listen,
       'resume': resume,
+      'authorScope': authorScope,
       'expected': author,
       'history': [
         for (final row in entries)
-          if (row['event'] != null) row['event'],
+          if (row['event'] case final Map event)
+            Map.of(event)
+              ..remove('wire')
+              ..remove('frame'),
       ],
-      'known': [
-        ..._expired.take(256),
+      'known': <String>{
+        ..._expired.toList().reversed.take(256),
         if (author.isNotEmpty)
-          for (final row in entries)
-            if (row['out'] == false && row['mid'] is String) row['mid'],
-      ],
+          for (final row in entries) ..._receivedIds(row),
+      }.toList(),
     });
     if (closed || !current() || !_online) {
       await _drop();
@@ -887,8 +930,11 @@ class BriarWindow {
     _reconnect = false;
     _envelopes = false;
     _rejected = false;
-    retries.clear();
+    // The automatic session keeps the same peer across transport changes.
+    // Preserve unconfirmed envelopes until their existing deadlines.
+    if (closed || !automatic) retries.clear();
     _chunkFlight.clear();
+    groupFiles = false;
     chunks = false;
     _offers.clear();
     _offered.clear();
@@ -1018,18 +1064,309 @@ class BriarWindow {
   bool roomOpen(String room) =>
       !hasRoomEvent(room, 'closed') && !hasRoomEvent(room, 'decline');
 
-  Future<bool> groupAction(String room, String kind, [String text = '']) async {
+  bool roomCreator(String room) => entries.any(
+    (r) => r['room'] == room && r['kind'] == 'invite' && r['out'] == true,
+  );
+
+  int _nextStamp() {
+    var t = now();
+    for (final r in entries) {
+      t = max(t, (r['stamp'] as int? ?? 0) + 1);
+      t = max(t, (r['event']?['time'] as int? ?? 0) + 1);
+    }
+    return t;
+  }
+
+  Future<bool> createGroup(
+    String name, [
+    List<BriarWindow> others = const [],
+    String note = '',
+  ]) async {
+    name = name.trim();
+    note = note.trim();
+    if (utf8.encode(note).length > 31744) return false;
+    final peers = [this, ...others];
+    if (name.isEmpty ||
+        utf8.encode(name).length > 100 ||
+        peers.length > 4 ||
+        peers.map((w) => w.slot).toSet().length != peers.length ||
+        peers.map((w) => w.author).toSet().length != peers.length ||
+        others.any(
+          (w) => authorScope.isEmpty || w.authorScope != authorScope,
+        )) {
+      return false;
+    }
+    while (peers.any((w) => w._writing && !w.closed)) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    if (peers.any(
+      (w) =>
+          w.closed ||
+          !w.current() ||
+          w.author.isEmpty ||
+          !w.canQueueGroups ||
+          (!w.ready && !w.automatic) ||
+          w.entries.length > 251,
+    )) {
+      return false;
+    }
+    final rng = Random.secure();
+    final salt = List.generate(
+      32,
+      (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    final stamp = peers.map((w) => w._nextStamp()).reduce(max);
+    for (final w in peers) {
+      w._writing = true;
+    }
+    final written = <BriarWindow>[];
+    try {
+      for (final w in peers) {
+        await w._replace(-1, {
+          'room': salt,
+          'salt': salt,
+          'kind': 'invite',
+          'text': name,
+          if (note.isNotEmpty) 'note': note,
+          'stamp': stamp,
+          'pending': true,
+          'out': true,
+          if (others.isNotEmpty)
+            'cohort': {for (final peer in peers) peer.slot: peer.author},
+        });
+        written.add(w);
+      }
+      return true;
+    } catch (_) {
+      // The store is per pairing. Keep all senders locked during rollback.
+      for (final w in written.reversed) {
+        final before = w.entries.sublist(0, w.entries.length - 1);
+        try {
+          await w._save(before);
+          w.entries.removeLast();
+        } catch (_) {
+          // Do not dispatch an invitation of uncertain durability.
+          await w.close();
+        }
+      }
+      rethrow;
+    } finally {
+      for (final w in peers) {
+        w._writing = false;
+      }
+    }
+  }
+
+  Map? _cohort(String room) =>
+      entries
+              .where((r) => r['room'] == room && r['kind'] == 'invite')
+              .firstOrNull?['cohort']
+          as Map?;
+  Map<BriarWindow, String> Function()? pairedWindows;
+  Map<BriarWindow, String> participants(String room) {
+    final cohort = _cohort(room);
+    if (cohort == null) return {};
+    final all = pairedWindows?.call() ?? {this: ''};
+    return {
+      for (final e in all.entries)
+        if (cohort[e.key.slot] == e.key.author &&
+            e.key.authorScope == authorScope &&
+            e.key._cohort(room)?[slot] == author)
+          e.key: e.value,
+    };
+  }
+
+  // Elect one writer for the shared author, preferring the first confirmed
+  // membership. A declined or closed invitation must not lock the editor.
+  BriarWindow? editor(String room) {
+    final cohort = _cohort(room);
+    if (cohort == null) return this;
+    if (pairedWindows == null) return cohort.keys.first == slot ? this : null;
+    final candidates = participants(
+      room,
+    ).keys.where((w) => w._joined(room)).toList();
+    int when(BriarWindow w) =>
+        w.entries.firstWhere(
+              (r) => r['room'] == room && r['kind'] == 'joinLocal',
+            )['stamp']
+            as int? ??
+        0;
+    candidates.sort((a, b) {
+      final order = when(a).compareTo(when(b));
+      return order == 0 ? a.slot.compareTo(b.slot) : order;
+    });
+    return candidates.firstOrNull;
+  }
+
+  bool primary(String room) => editor(room) == this;
+  bool _joined(String room) =>
+      roomOpen(room) &&
+      entries.any(
+        (r) =>
+            r['room'] == room &&
+            r['kind'] == 'joinLocal' &&
+            r['pending'] == false,
+      );
+
+  // Copy only records validated on the original authenticated stream. Do
+  // not distribute contact-specific invitations, acceptances or direct text.
+  Future<void> syncRooms(Iterable<BriarWindow> windows) async {
+    if (_writing ||
+        closed ||
+        !current() ||
+        authorScope.isEmpty ||
+        !ready ||
+        !privateGroups) {
+      return;
+    }
+    _writing = true;
+    try {
+      final seen = {
+        for (final e in entries)
+          if (e['mid'] != null) e['mid'],
+      };
+      final next = List<Map>.of(entries);
+      var stamp = _nextStamp();
+      for (final invite in entries.where((r) => r['cohort'] is Map)) {
+        final room = invite['room'] as String;
+        final roster = invite['cohort'] as Map;
+        if (!_joined(room) || roster[slot] != author) continue;
+        for (final source in windows) {
+          if (source == this ||
+              source.closed ||
+              !source.current() ||
+              source.authorScope != authorScope ||
+              roster[source.slot] != source.author ||
+              source._cohort(room)?[slot] != author ||
+              !source._joined(room)) {
+            continue;
+          }
+          for (final row in source.entries) {
+            final e = row['event'];
+            if (e is! Map ||
+                e['room'] != room ||
+                e['wire'] is! String ||
+                row['forward'] == true ||
+                row['kind'] == 'joinLocal' ||
+                row['cancelled'] == true ||
+                seen.contains(e['id']) ||
+                !{'join', 'post', 'piece'}.contains(e['kind']) ||
+                (e['kind'] == 'piece' && !groupFiles)) {
+              continue;
+            }
+            if (next.length >= 256 || next.length - entries.length >= 12) break;
+            if (e['parent'] != null && !seen.contains(e['parent'])) break;
+            final copy = {
+              'room': room,
+              'kind': e['kind'],
+              'mid': e['id'],
+              'event': e,
+              'stamp': stamp++,
+              'text': e['text'] ?? '',
+              'parent': ?e['parent'],
+              'forward': true,
+              'pending': true,
+              'out': true,
+              'creatorPost': row['out'] == true,
+            };
+            if (!_withinBudget([...next, copy])) break;
+            next.add(copy);
+            seen.add(e['id']);
+          }
+        }
+      }
+      if (next.length != entries.length) {
+        await _save(next);
+        entries
+          ..clear()
+          ..addAll(next);
+      }
+    } finally {
+      _writing = false;
+    }
+  }
+
+  Future<bool> groupFile(String room, Uint8List data, {String? name}) async {
     while (_writing && !closed) {
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
     if (closed ||
         !current() ||
+        !privateGroups ||
+        !groupFiles ||
+        !_joined(room) ||
+        data.isEmpty ||
+        data.length > BriarChunks.limit ||
+        entries.length + BriarChunks.count(data.length) >= 256) {
+      return false;
+    }
+    _writing = true;
+    try {
+      final stamp = _nextStamp();
+      final file = BriarChunks.outgoing(data, stamp, group: true);
+      final next = [
+        ...entries,
+        for (int i = 0; i < BriarChunks.count(data.length); i++)
+          <String, dynamic>{
+            'room': room,
+            'kind': 'piece',
+            'filename': documentName(name),
+            'text': '',
+            'frame': base64Encode(BriarChunks.frame(file, i)),
+            'stamp': stamp + i,
+            'pending': true,
+            'out': true,
+          },
+      ];
+      if (!_withinBudget(next)) return false;
+      await _save(next);
+      entries
+        ..clear()
+        ..addAll(next);
+      return true;
+    } finally {
+      _writing = false;
+    }
+  }
+
+  bool canLeave(String room) =>
+      roomOpen(room) &&
+      hasRoomEvent(room, 'joinLocal') &&
+      !entries.any((e) => e['room'] == room && e['pending'] == true);
+
+  Future<bool> groupAction(
+    String room,
+    String kind, [
+    String text = '',
+    String? parent,
+  ]) async {
+    while (_writing && !closed) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    if (closed ||
+        !current() ||
+        !canQueueGroups ||
         !roomOpen(room) ||
         !hasRoomEvent(room, 'invite') ||
         entries.length >= 256) {
       return false;
     }
-    if (kind == 'post') {
+    if (kind == 'post' && !primary(room)) return false;
+    if (parent != null &&
+        (kind != 'post' ||
+            !entries.any(
+              (e) =>
+                  e['room'] == room &&
+                  e['kind'] == 'post' &&
+                  e['mid'] == parent &&
+                  e['cancelled'] != true &&
+                  e['pending'] != true,
+            ))) {
+      return false;
+    }
+    if (kind == 'closed') {
+      if (!canLeave(room)) return false;
+    } else if (kind == 'post') {
       if (!entries.any(
             (e) =>
                 e['room'] == room &&
@@ -1040,27 +1377,38 @@ class BriarWindow {
           utf8.encode(text).length > 31744) {
         return false;
       }
-    } else if (!{'accept', 'decline'}.contains(kind) ||
+    } else if (roomCreator(room) ||
+        !{'accept', 'decline'}.contains(kind) ||
         hasRoomEvent(room, 'accept')) {
       return false;
     }
     _writing = true;
     try {
-      await _queueGroup(room, kind, text);
+      await _queueGroup(room, kind, kind == 'post' ? text : '', parent);
       return true;
     } finally {
       _writing = false;
     }
   }
 
-  Future<void> _queueGroup(String room, String kind, String text) async {
-    var t = now();
-    for (final r in entries) {
-      t = max(t, (r['stamp'] as int? ?? 0) + 1);
-      t = max(t, (r['event']?['time'] as int? ?? 0) + 1);
-    }
+  Future<void> _queueGroup(
+    String room,
+    String kind,
+    String text, [
+    String? parent,
+  ]) async {
+    final t = _nextStamp();
+    final sharedJoin = kind == 'joinLocal' && _cohort(room) != null;
     await _replace(-1, {
       'room': room,
+      if (sharedJoin)
+        'wireStamp':
+            (entries.firstWhere(
+                  (r) => r['room'] == room && r['kind'] == 'invite',
+                )['stamp']
+                as int) +
+            1,
+      'parent': ?parent,
       'kind': kind,
       'text': text,
       'stamp': t,
@@ -1072,27 +1420,57 @@ class BriarWindow {
   Future<void> _sendGroup(Map row) async {
     final stamp = row['stamp'] as int;
     final result = await _call<Map>('briarGroup', {
-      'room': row['room'],
+      'room': row['salt'] ?? row['room'],
+      'parent': ?row['parent'],
       'kind': row['kind'] == 'joinLocal' ? 'join' : row['kind'],
-      'stamp': stamp,
-      'text': row['text'],
+      'stamp': row['forward'] == true
+          ? row['event']['time']
+          : row['wireStamp'] ?? stamp,
+      if (row['forward'] == true) ...{
+        'wire': row['event']['wire'],
+        'expected': row['mid'],
+      },
+      'text': row['frame'] ?? row['text'],
+      'filename': ?row['filename'],
+      'note': ?row['note'],
     });
-    if (result['room'] != row['room'] ||
+    final invite = row['kind'] == 'invite';
+    final hex = RegExp(r'^[a-f0-9]{64}$');
+    if (!hex.hasMatch(result['id'] as String) ||
+        !hex.hasMatch(result['room'] as String) ||
+        result['parent'] != row['parent'] ||
+        (invite &&
+            (result['note'] != row['note'] ||
+                result['creator'] != true ||
+                result['kind'] != 'invite' ||
+                result['name'] != row['text'])) ||
+        ((!invite || row['mid'] != null) && result['room'] != row['room']) ||
         (row['mid'] != null && result['id'] != row['mid'])) {
       throw StateError('identity');
     }
     await _replace(entries.indexOf(row), {
       ...row,
+      'room': result['room'],
+      if (row['kind'] == 'piece') 'frame': null,
       'mid': result['id'],
-      'event': result,
+      'event': {...?row['event'] as Map?, ...result},
     });
     _inFlight[stamp] = _clock.elapsedMilliseconds;
   }
 
   bool _fits(Map row) {
-    if (row['parts'] == null && row['file'] == null) return true;
+    if (row['parts'] == null && row['file'] == null && row['kind'] != 'piece') {
+      return true;
+    }
+    return _withinBudget([...entries, row]);
+  }
+
+  bool _withinBudget(List<Map> rows) {
     var total = 0;
-    for (final item in [...entries, row]) {
+    for (final item in rows) {
+      if (item['kind'] == 'piece') {
+        total += ((item['frame'] ?? item['event']['frame']) as String).length;
+      }
       if (item['file'] != null) total += ((item['size'] as int) + 2) ~/ 3 * 4;
       for (final part in item['parts'] as List? ?? []) {
         total += (part['data'] as String).length;
@@ -1112,14 +1490,32 @@ class BriarWindow {
     if (entries.length >= 256) throw StateError('full');
     if (state['event'] case final Map e) {
       if (e['id'] != mid) throw StateError('invalid');
-      await _replace(-1, {
+      final incoming = {
         'room': e['room'],
         'kind': e['kind'],
         'event': e,
         'text': e['text'] ?? '',
         'mid': mid,
         'out': false,
-      });
+      };
+      if (!_fits(incoming)) throw StateError('full');
+      if (e['kind'] == 'closed' || e['kind'] == 'decline') {
+        // Persist closure and cancellations together. A cancelled post is not an ACK.
+        final next = <Map>[
+          for (final r in entries)
+            if (r['room'] == e['room'] && r['pending'] == true)
+              {...r, 'pending': false, 'cancelled': true}
+            else
+              r,
+          incoming,
+        ];
+        await _save(next);
+        entries
+          ..clear()
+          ..addAll(next);
+      } else {
+        await _replace(-1, incoming);
+      }
       return;
     }
     final ttl = state['timer'] as int? ?? 0;
@@ -1128,6 +1524,15 @@ class BriarWindow {
     }
     final parts = (state['parts'] as List? ?? []).cast<Map>();
     if (parts.length > 10) throw StateError('parts');
+    final ids = {mid};
+    for (final part in parts) {
+      final id = part['id'];
+      if (id is! String ||
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(id) ||
+          !ids.add(id)) {
+        throw StateError('part id');
+      }
+    }
     final row = {
       'mid': mid,
       'text': text,
@@ -1137,6 +1542,7 @@ class BriarWindow {
         'parts': [
           for (final part in parts)
             {
+              'id': part['id'],
               'type': part['type'],
               'data': base64Encode(part['data'] as Uint8List),
             },
@@ -1182,6 +1588,8 @@ class BriarWindow {
         }
       }
       ready = id.isNotEmpty && state['ready'] == true;
+      privateGroups = ready && state['privateGroups'] == true;
+      groupFiles = privateGroups && state['groupFiles'] == true;
       chunks = ready && state['chunks'] == true;
       _envelopes = ready && state['envelopes'] == true;
       if (!wasActive && canRelay) onRelayReady?.call();
@@ -1235,10 +1643,20 @@ class BriarWindow {
       if (state['ended'] == true) ready = false;
       await _sendPieces(acks);
       if (state['ended'] == true && mid.isEmpty) throw StateError('failed');
-      if (ready) {
+      if (privateGroups && ready) {
         for (final e in entries.toList()) {
-          if (e['kind'] != 'shared') continue;
+          if (entries.length >= 256) break;
+          if (e['kind'] != 'shared' && e['kind'] != 'accept') continue;
           final room = e['room'] as String;
+          if (e['kind'] == 'accept') {
+            if (roomCreator(room) &&
+                roomOpen(room) &&
+                !hasRoomEvent(room, 'shared')) {
+              await _queueGroup(room, 'shared', '');
+            }
+            continue;
+          }
+          if (e['pending'] == true) continue;
           if (roomOpen(room) &&
               hasRoomEvent(room, 'accept') &&
               !hasRoomEvent(room, 'joinLocal')) {
@@ -1261,12 +1679,18 @@ class BriarWindow {
             continue;
           }
           final stamp = row['stamp'] as int;
+          if (row['kind'] == 'piece' && !groupFiles) continue;
           if ((row['timer'] != null && minor < 3) ||
               (row['parts'] != null && minor < 1)) {
             continue;
           }
           if (row['room'] case final String room) {
-            if (!roomOpen(room) && row['kind'] != 'decline') continue;
+            if (!privateGroups) continue;
+            if (!roomOpen(room) &&
+                row['kind'] != 'decline' &&
+                row['kind'] != 'closed') {
+              continue;
+            }
             await _sendGroup(row);
             break;
           }

@@ -157,7 +157,7 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | 28, 32 | Finalizarea unei ștergeri confirmate în seif | SIMULATED. private_vault_test injectează erori de ștergere a conținutului și a metadatelor. |
 | 36 | Metadate GitHub ARM64, URL, canal și SHA-256 | PARTIAL. check_update_assets pe ciorna și răspunsul public arhivate pentru 0.66.114. Actualizarea versiunii viitoare rămâne netestată. |
 | 5, 10 | Chat individual prin sesiunea Bramble nativă | PARTIAL. PeerRoutesTest verifică fluxul BSP între două sesiuni locale. native_nostr_test simulează canalul Flutter. Livrarea prin Tor între telefoane rămâne netestată. |
-| 15 | Creator grup privat Briar | PARTIAL. createBriarGroupRestartAndExchangePosts testează invitația, reluarea, acceptarea, refuzul și postările. Fără interfață de creare. |
+| 15 | Creator grup privat Briar | PARTIAL. createBriarGroupRestartAndExchangePosts testează invitația, reluarea, acceptarea, refuzul și postările. Selectorul de contacte este testat local. |
 
 ### Simplificare locală, fără distribuție
 
@@ -187,3 +187,37 @@ PARTIAL pentru 02, 05, 32 și 34. [Testul de recepție pe SMP local](tool/simple
 | 2, 6 | Estimare temporară pentru GPS și arbitrarea retransmiterilor audio | chat_location_test, group_internet_test. Mai trebuie testată comutarea cu două dispozitive. |
 | 3, 7 | Reverificarea motorului din fundal și reprogramarea după erori de scriere | PersistentInboxPolicyTest, BackupRotationTest. Rămâne validarea programării Android. |
 | 5 | Curățarea metadatelor de transport la restaurare | restore_continuity_test. Migrarea fizică rămâne de verificat. |
+
+### După 0.66.171 — modificări locale
+
+| Funcție | Implementare | Verificare |
+| --- | --- | --- |
+| Nostr pentru grupuri | Acord separat per contact verificat, text, controlul apartenenței și confirmări individuale | reserve_restore_test, group_membership_test |
+| Recuperare automată | Respingere SimpleX, coadă persistentă, reluare în fundal la schimbarea rețelei și după repornire | reserve_restore_test cu transport simulat. Doze și releele reale rămân de verificat. |
+| Atașamente Nostr | Permisiune separată, 6 KiB per fragment, patru pe lot, confirmare după salvare, reluare și curățare la restaurare | reserve_restore_test, restore_continuity_test, NostrLoop pe două relee locale. Traficul real Android rămâne de măsurat. |
+| Briar și Bramble | Reîncercare fără resetarea termenelor la reconectare automată | native_nostr_test, BrambleExchangeTest, PeerRoutesTest, BSP și BDF upstream. Interoperabilitatea completă cu aplicația oficială rămâne deschisă. |
+| Tor Onion P2P | Anularea conexiunilor vechi și ignorarea răspunsurilor întârziate | tor_extensions_test și 64 de adrese de test comparate independent. Tor public rămâne de verificat. |
+| Wi-Fi, Bluetooth, LoRa | Validarea rutei și a destinatarului la reluare, rezervă radio după eșecul unei legături locale | transfer_handover_test, simplex_test, internet_routes_test, verificări Kotlin și formate Meshtastic. Hardware fizic neverificat. |
+| Grup privat Briar | Creator cu până la patru contacte, invitație reluabilă, aderare și ieșire din ambele roluri | BrambleExchangeTest, CheckBriarWire și native_nostr_test. Rămâne verificarea cu Briar Android. |
+| Recepție Onion | Invalidarea conexiunilor la schimbarea rețelei, revocare și izolarea erorilor de salvare | tor_extensions_test și tor_native_test cu SimpleX nativ, SMP și proxy SOCKS locale. Tor public rămâne nevalidat. |
+| Răspunsuri Briar | Citat și referință semnată, validarea grupului, reluare deterministă | BrambleExchangeTest cu trei invitați sintetici, native_nostr_test și CheckBriarWire. Testele pe telefoane rămân deschise. |
+| Confirmare Onion pierdută | Retransmitere SMP și deduplicare după salvarea la destinatar | tor_native_test trecut cu SimpleX nativ, SMP și proxy SOCKS locale |
+| Invitații multiple Briar | Pseudonim comun opțional pentru asocieri noi, selecție și distribuție prin creator | briar_panel_lifecycle_test, briar_multi_test și BrambleExchangeTest. Verificări locale. |
+| Fișiere în grup | Extensie Bramble negociată între instanțe Messenger, 1 MiB, progres și integritate la export | Teste de ordine inversă, reluare, fragmente modificate și nume nesigure. Clientul oficial nu implementează extensia. |
+| Invitații Briar cu text | Notă opțională în invitație, păstrată la retransmitere | CheckBriarWire, briar_panel_lifecycle_test și BriarTorLab. Rămân de verificat clientul oficial și invitațiile temporare 0.1. |
+| Tor Onion P2P izolat | Asociere, confirmări, sesiune restaurată, atașament privat temporar, grup și revocare | Circuite reale pe relee loopback, fără ieșiri. Tor public blocat la 5%, aplicația oficială Android neverificată. |
+| Recuperare la pornirea Tor | Repornire limitată și verificarea punții la termen | Teste Flutter trecute. Tor public blocat în mediu |
+| Bramble upstream | Fluxuri bidirecționale cu implementarea oficială, BSP și BDF | Test JVM trecut după stabilirea cheilor. Asocierea cu Briar Android rămâne de testat |
+| Punți Tor | Progres, rotație limitată și validare WebTunnel | obfs4 2%, Snowflake 10%, WebTunnel verificat local |
+| Bramble Record | Clase upstream pentru citire și scriere | Probă bidirecțională JVM trecută. Briar Android neverificat |
+| Continuitate Bramble | Cadre de menținere și verificarea stării Tor înainte de deconectare | Cadre acceptate în ambele sensuri cu clase upstream. 96 s fără mesaje urmate de confirmări în Tor izolat. Doze și Briar Android rămân de verificat |
+| Tor Android | Circuit și port verificate în aceeași comandă GETINFO | Laboratorul Tor izolat a trecut cu TorControlConnection. Verificarea publică rămâne blocată |
+| Grupuri Briar | Disponibilitate separată pentru invitații, grupuri și extensia de fișiere | Probe cu BDF upstream, revizie veche, reluare și mesaje private trecute. Clientul oficial Android încă neverificat |
+| Reluare BSP | Revizie persistentă, citire formate vechi și confirmare după scriere | Testate inclusiv eroarea de stocare, retransmiterea și anunțurile întârziate |
+| Tor la schimbarea rețelei | Preferințe în memorie și rotație după tor_config | Teste Flutter trecute. Nu se confirmă accesul la Tor public |
+
+Briar BSP și Tor — test de retransmisie a fotografiei după pierderea confirmării cu bibliotecile Bramble și test de rotație la expirarea controlului pentru obfs4, Snowflake și WebTunnel. Validarea pe telefoane și rețeaua publică rămâne deschisă.
+
+Briar ContactExchange v1 permite înregistrări suplimentare de aceeași versiune, cu validarea strictă a identității unice. Testul separat de negociere Onion a trecut în laboratorul izolat. Validarea pe dispozitive cu aplicația oficială și punți publice rămâne deschisă.
+
+Validatorul oficial PrivateMessageValidator a acceptat în testul JVM patru înregistrări generate de Messenger și a respins înregistrarea invalidă. Accesul Tor public și funcționarea cu aplicația oficială Android rămân neconfirmate.

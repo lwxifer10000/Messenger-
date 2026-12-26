@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/simplex/onion.dart';
@@ -9,6 +11,7 @@ import 'package:ripplo/simplex/tor.dart';
 class _Gateway implements TorExtensions {
   int stops = 0;
   int? port;
+  String? failure;
   final attempts = <String>[];
   @override
   Future<int?> poll() => throw StateError('direct not allowed');
@@ -18,6 +21,7 @@ class _Gateway implements TorExtensions {
   Future<int?> bridge(String kind, String line) async {
     attempts.add(kind);
     expect(line.isEmpty, kind != 'webtunnel');
+    if (failure case final String code) throw PlatformException(code: code);
     return port;
   }
 
@@ -27,7 +31,247 @@ class _Gateway implements TorExtensions {
   }
 }
 
+class _DirectGateway extends _Gateway {
+  bool stalled = false;
+
+  @override
+  Future<int?> poll() async {
+    if (stalled) throw Exception('control timeout');
+    return port;
+  }
+}
+
+class _ProgressGateway extends _Gateway implements TorProgress {
+  int? progress;
+  @override
+  Future<int?> bootstrapProgress() async => progress;
+}
+
 void main() {
+  test(
+    'failed bridge setup skips bootstrap but respects consent and backoff',
+    () async {
+      final gate = _ProgressGateway()
+        ..failure = 'tor_config'
+        ..progress = 80;
+      final cycle = BridgeCycle();
+      for (final t in [0, 2999, 3000, 32999]) {
+        await cycle.poll(gate, t, 'test');
+      }
+      expect(gate.attempts, ['webtunnel', 'obfs4']);
+      expect(gate.stops, 2);
+      gate.failure = null;
+      gate.port = 9150;
+      expect(await cycle.poll(gate, 33000, 'test'), 9150);
+      expect(cycle.active, 'webtunnel');
+    },
+  );
+
+  test(
+    'returning to Wi-Fi while connecting resumes its known bridge',
+    () async {
+      final gate = _Gateway()..port = 9150;
+      final cycle = BridgeCycle();
+      Future<int?> poll(int time, String network) =>
+          cycle.poll(gate, time, '', network: network, snowflake: true);
+      expect(await poll(0, 'wifi'), 9150);
+      gate.port = null;
+      await poll(1000, 'cellular');
+      await poll(91000, 'cellular');
+      await poll(94000, 'cellular');
+      expect(gate.attempts.last, 'snowflake');
+      await poll(95000, 'wifi');
+      expect(gate.attempts.last, 'obfs4');
+      expect(gate.stops, 2);
+    },
+  );
+
+  test('transient control errors do not skip a bridge', () async {
+    final gate = _Gateway()..failure = 'tor_control';
+    final cycle = BridgeCycle();
+    await expectLater(
+      cycle.poll(gate, 0, ''),
+      throwsA(isA<PlatformException>()),
+    );
+    expect(gate.stops, 0);
+  });
+
+  test(
+    'slow bridges get bounded extra time only for directory progress',
+    () async {
+      for (final kind in ['obfs4', 'webtunnel', 'snowflake']) {
+        final gate = _ProgressGateway();
+        final cycle = BridgeCycle();
+        Future<int?> poll(int time) => cycle.poll(
+          gate,
+          time,
+          kind == 'webtunnel' ? 'test' : '',
+          snowflake: true,
+        );
+        await poll(0);
+        var start = 0;
+        if (kind == 'snowflake') {
+          gate.progress = 10;
+          await poll(90000);
+          start = 93000;
+          await poll(start);
+        }
+        final stops = gate.stops;
+        for (final entry in [45, 80, 95].asMap().entries) {
+          expect(gate.attempts.last, kind);
+          gate.progress = entry.value;
+          expect(await poll(start + (entry.key + 1) * 90000), isNull);
+          expect(gate.stops, stops + (entry.key == 2 ? 1 : 0));
+        }
+      }
+    },
+  );
+
+  test(
+    'failed bridge control at deadline ignores stale bootstrap progress',
+    () async {
+      final gate = _ProgressGateway()..progress = 80;
+      final cycle = BridgeCycle();
+      Future<int?> poll(int time) =>
+          cycle.poll(gate, time, 'test', snowflake: true);
+      for (final start in [0, 93000, 186000]) {
+        gate.failure = null;
+        await poll(start);
+        gate.failure = 'tor_control';
+        expect(await poll(start + 90000), isNull);
+        await poll(start + 92999);
+      }
+      expect(gate.stops, 3);
+      expect(gate.attempts, [
+        'webtunnel',
+        'webtunnel',
+        'obfs4',
+        'obfs4',
+        'snowflake',
+        'snowflake',
+      ]);
+    },
+  );
+
+  test('unchanged progress does not keep a stalled bridge alive', () async {
+    final gate = _ProgressGateway()..progress = 45;
+    final cycle = BridgeCycle();
+    for (final time in [0, 90000, 180000]) {
+      await cycle.poll(gate, time, '');
+    }
+    expect(gate.stops, 1);
+  });
+
+  test('control timeout at the deadline does not block Tor recovery', () async {
+    final gate = _DirectGateway();
+    final boot = TorBootstrap();
+    await boot.poll(gate, 0, 'wifi');
+    gate.stalled = true;
+    expect(await boot.poll(gate, 180000, 'wifi'), isNull);
+    expect(gate.stops, 1);
+    gate.stalled = false;
+    gate.port = 9150;
+    expect(await boot.poll(gate, 210000, 'wifi'), 9150);
+  });
+
+  test(
+    'direct Tor recycles a stalled service and clears backoff on handover',
+    () async {
+      final gate = _DirectGateway();
+      final boot = TorBootstrap();
+      expect(await boot.poll(gate, 0, 'wifi'), isNull);
+      expect(await boot.poll(gate, 179999, 'wifi'), isNull);
+      expect(gate.stops, 0);
+      expect(await boot.poll(gate, 180000, 'wifi'), isNull);
+      expect(gate.stops, 1);
+      gate.port = 9150;
+      expect(await boot.poll(gate, 209999, 'wifi'), isNull);
+      expect(await boot.poll(gate, 209999, 'mobile'), 9150);
+      gate.port = null;
+      await boot.poll(gate, 210000, 'mobile');
+      gate.port = 9151;
+      expect(await boot.poll(gate, 390000, 'mobile'), 9151);
+      expect(gate.stops, 1);
+    },
+  );
+
+  test('a bridge becoming ready at the deadline remains connected', () async {
+    final gate = _Gateway();
+    final cycle = BridgeCycle();
+    await cycle.poll(gate, 0, '');
+    gate.port = 9050;
+    expect(await cycle.poll(gate, 90000, ''), 9050);
+    expect(cycle.active, 'obfs4');
+    expect(gate.stops, 0);
+  });
+
+  test('Onion SOCKS isolation follows contact, offer and network', () async {
+    final proxy = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(proxy.close);
+    final link = OnionLink((_, _) async => null);
+    addTearDown(link.close);
+    final ids = <List<int>>[];
+    proxy.listen((socket) async {
+      socket.done.ignore();
+      final bytes = <int>[];
+      socket.add([5, 2]);
+      try {
+        await for (final chunk in socket) {
+          bytes.addAll(chunk);
+          if (bytes.length >= 23) {
+            expect(bytes.take(5), [5, 1, 2, 1, 16]);
+            expect(bytes.skip(21), [1, 65]);
+            ids.add(bytes.sublist(5, 21));
+            socket.add([1, 1]);
+            await socket.flush();
+            break;
+          }
+        }
+      } finally {
+        socket.destroy();
+      }
+    });
+    Future<void> send(String peer, String token) async {
+      link.learn(peer, "${'a' * 56}:${token * 64}");
+      expect(await link.exchange(peer, proxy.port, Uint8List(1)), isNull);
+    }
+
+    await send('one', 'a');
+    await send('one', 'a');
+    await send('two', 'a');
+    link.networkChanged();
+    await send('one', 'a');
+    await send('one', 'b');
+    expect(ids, hasLength(5));
+    expect(ids.first, ids[1]);
+    expect(ids.map(base64Encode).toSet(), hasLength(4));
+  });
+
+  test('SOCKS disconnect during write leaves the packet unconfirmed', () async {
+    final proxy = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(proxy.close);
+    proxy.listen((socket) async {
+      socket.done.ignore();
+      socket.add([5, 2, 1, 0, 5, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+      try {
+        await socket.flush();
+      } on SocketException {
+        // Peer may already have disconnected.
+      } finally {
+        socket.destroy();
+      }
+    });
+    final link = OnionLink((_, _) async => null);
+    addTearDown(link.close);
+    link.learn('peer', "${'a' * 56}:${'b' * 64}");
+    final confirmed = await link.attempt(
+      'peer',
+      () async =>
+          await link.exchange('peer', proxy.port, Uint8List(65536)) != null,
+    );
+    expect(confirmed, isFalse);
+    expect(link.cooling, 1);
+  });
   test(
     'simultaneous startup publishes one listener and retries a missing address',
     () async {
@@ -48,6 +292,43 @@ void main() {
       });
       expect(ports[1], ports.first);
       expect(link.ready, isTrue);
+    },
+  );
+  test(
+    'onion handover drops stale ACKs and isolates persistence errors',
+    () async {
+      final entered = Completer<void>(), resume = Completer<void>();
+      final link = OnionLink((_, data) async {
+        if (data.single == 1) {
+          entered.complete();
+          await resume.future;
+        }
+        if (data.single == 2) throw StateError('save failed');
+        return Uint8List.fromList([data.single]);
+      });
+      addTearDown(link.close);
+      late int port;
+      await link.start((p) async {
+        port = p;
+        return 'b' * 56;
+      });
+      final token = link.offer('peer')!.substring(57);
+      Future<List<int>> send(int value) async {
+        final client = await Socket.connect(InternetAddress.loopbackIPv4, port);
+        addTearDown(client.destroy);
+        client.add([...token.codeUnits, 0, 0, 0, 1, value]);
+        await client.flush();
+        final bytes = await client.toList().timeout(const Duration(seconds: 3));
+        return bytes.expand((b) => b).toList();
+      }
+
+      final first = send(1);
+      await entered.future;
+      link.networkChanged();
+      expect(await first, isEmpty);
+      resume.complete();
+      expect(await send(2), isEmpty);
+      expect(await send(3), [0, 0, 0, 1, 3]);
     },
   );
   test('revocation while saving prevents a late onion response', () async {
@@ -121,12 +402,37 @@ void main() {
       expect(link.hasRoute('A'), false);
     },
   );
+  test(
+    'handover releases pending onion exchange and ignores its stale success',
+    () async {
+      final link = OnionLink((_, _) async => null);
+      addTearDown(link.close);
+      link.learn('A', '${'a' * 56}:${'b' * 64}');
+      final pending = Completer<bool>();
+      final first = link.attempt('A', () => pending.future);
+      link.networkChanged();
+      expect(await link.attempt('A', () async => true), isTrue);
+      pending.complete(true);
+      expect(await first, isFalse);
+      expect(link.cooling, 0);
+    },
+  );
   final web =
       'webtunnel [2001:db8::1]:443 ${'A' * 40} url=https://example.org/path ver=0.0.1';
   test('WebTunnel accepts one HTTPS bridge line only', () {
     expect(validWebTunnel(web), isTrue);
+    expect(canonicalWebTunnel('Bridge  $web'), web);
+    expect(validWebTunnel('Bridge $web'), isTrue);
+    expect(
+      validWebTunnel(web.replaceFirst('[2001:db8::1]', '192.0.2.1')),
+      isTrue,
+    );
     for (final line in [
       web.replaceFirst('https', 'http'),
+      web.replaceFirst('443', '65536'),
+      web.replaceFirst('[2001:db8::1]', '999.999.999.999'),
+      web.replaceFirst('example.org', 'example.org:0'),
+      web.replaceFirst('example.org', 'example..org'),
       '$web\nUseBridges 0',
       web.replaceFirst('path', 'path#bad'),
       'obfs4',
@@ -152,7 +458,14 @@ void main() {
       ]) {
         await cycle.poll(gate, time, web, snowflake: true);
       }
-      expect(gate.attempts, ['webtunnel', 'obfs4', 'snowflake']);
+      expect(gate.attempts, [
+        'webtunnel',
+        'webtunnel',
+        'obfs4',
+        'obfs4',
+        'snowflake',
+        'snowflake',
+      ]);
       expect(gate.stops, 3);
       gate.port = 1234;
       for (var i = 0; i < 20; i++) {
@@ -171,7 +484,7 @@ void main() {
     for (final time in [0, 90000, 94000]) {
       await cycle.poll(gate, time, '', snowflake: true);
     }
-    expect(gate.attempts, ['obfs4', 'snowflake']);
+    expect(gate.attempts, ['obfs4', 'obfs4', 'snowflake']);
   });
   test(
     'malformed, revoked and oversized onion traffic never reaches Signal',

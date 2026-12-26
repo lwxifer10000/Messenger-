@@ -1,4 +1,4 @@
-import 'dart:async' show StreamIterator;
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
@@ -25,7 +25,15 @@ class _Gate implements TorExtensions {
   int? port;
   int stops = 0;
   @override
-  Future<int?> poll() async => port;
+  Future<int?> poll() async {
+    checks++;
+    final old = port;
+    await pending?.future;
+    return old;
+  }
+
+  int checks = 0;
+  Completer<void>? pending;
   @override
   Future<void> stop() async {
     stops++;
@@ -39,6 +47,7 @@ Future<void> _forward(
   int labPort,
   void Function() connected,
   Map<String, int> services,
+  bool Function() dropReceipt,
 ) async {
   // SimpleX tears down TCP immediately when we switch profiles.
   void checkClose(Object error) {
@@ -78,6 +87,7 @@ Future<void> _forward(
     if (type == 3) {
       final host = String.fromCharCodes(await read(await byte()));
       if (host != '127.0.0.1') {
+        expect(method, 2);
         onion = services[host];
         if (onion == null && services.isEmpty && host.endsWith('.onion')) {
           client.add([5, 4, 0, 1, 0, 0, 0, 0, 0, 0]);
@@ -98,8 +108,12 @@ Future<void> _forward(
     server.done.then<void>((_) {}, onError: checkClose);
     connected();
     client.add([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]);
+    bool? discard;
     server.listen(
-      client.add,
+      (bytes) {
+        discard ??= onion != null && dropReceipt();
+        if (discard == false) client.add(bytes);
+      },
       onDone: client.destroy,
       onError: (Object e) {
         checkClose(e);
@@ -185,12 +199,20 @@ void main() {
       final bridge = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(bridge.close);
       var forwarded = 0;
+      var dropNext = false;
+      var discarded = 0;
       bridge.listen(
         (client) => _forward(
           client,
           int.parse(smp.split(':').last),
           () => forwarded++,
           gate.services,
+          () {
+            if (!dropNext) return false;
+            dropNext = false;
+            discarded++;
+            return true;
+          },
         ),
       );
       gate.port = bridge.port;
@@ -201,6 +223,17 @@ void main() {
       expect(a.core.mobile.torReady, true);
       expect(a.core.rtc.available(b.id), false);
       expect(a.core.xftp.available(b.id), false);
+      // A late successful check on Wi-Fi must not renew the cached SOCKS
+      // port for the next cellular route, even when the port stays the same.
+      final before = gate.checks;
+      gate.pending = Completer<void>();
+      path(a, 'wifi', 5);
+      await waitFor(() => gate.checks > before);
+      path(a, 'mobile', 6);
+      await pause(100);
+      gate.pending!.complete();
+      await waitFor(() => a.core.mobile.torReady, 8000);
+      expect(gate.checks, greaterThanOrEqualTo(before + 2));
       final reply = await b.core.sendText(a.id, 'reply through proxy');
       await waitFor(
         () => reply.status == 'delivered' && !a.core.profileBusy,
@@ -233,6 +266,18 @@ void main() {
       expect(direct['deliveryRoute'], 'onion');
       expect(
         a.state.msgs(b.id)!.where((m) => m.text == 'direct onion'),
+        hasLength(1),
+      );
+      // Lose the return path after A's frame reached B. The SMP retry
+      // must use a fresh envelope without creating another chat entry.
+      dropNext = true;
+      final lost = await a.core.sendText(b.id, 'lost onion receipt');
+      await waitFor(() => lost.status == 'delivered', 22000);
+      expect(discarded, 1);
+      expect(lost['deliveryRoute'], 'smp');
+      expect(a.core.mobile.deliveryReport(), contains('onionFallbacks=1'));
+      expect(
+        b.state.msgs(a.id)!.where((m) => m.text == 'lost onion receipt'),
         hasLength(1),
       );
       gate.services.clear();

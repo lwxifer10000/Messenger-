@@ -1,0 +1,350 @@
+part of 'messenger_core.dart';
+
+extension _FileInbox on _Base {
+  Future<void> _acceptDescriptor(
+    String f,
+    Map<String, Object?> m,
+    int limit,
+  ) async {
+    final id = m['id'];
+    final sender = contactOf(f);
+    if (sender != null &&
+        sender.addedVia == 'incoming' &&
+        !truthy(sender['cardSent'])) {
+      return;
+    }
+    final aid = m['attId'],
+        sha = m['sha256'],
+        size = m['size'],
+        chunks = m['chunks'],
+        key = m['key'];
+    if (!_msgWireId(id) ||
+        aid is! String ||
+        !_msgAttIdRe.hasMatch(aid) ||
+        !kinds.contains(m['kind']) ||
+        sha is! String ||
+        !_msgShaRe.hasMatch(sha)) {
+      return;
+    }
+    if (!isInt(size) ||
+        (size as num) < 0 ||
+        size > maxFile ||
+        !isInt(chunks) ||
+        (chunks as num) < 1 ||
+        chunks > limit) {
+      return;
+    }
+    if (key is! String || routeChat(f, m) == null) return;
+    try {
+      if (unb64(key).length != 32) return;
+    } on FormatException {
+      // A malformed descriptor cannot be fixed by replaying the inbox.
+      return;
+    }
+    if (unsent.contains('$f.$id') || await db.hasMsg('$f.$id')) {
+      if (pending.containsKey(aid)) await discard(aid);
+      return;
+    }
+    await db.put('kv', 'ptr/$aid', {
+      'f': f,
+      'msg': m,
+      'silent': silentNow,
+      'ts': now(),
+    });
+    await tryFinish(aid);
+  }
+
+  Future<void> _storePart(
+    String aid,
+    int index,
+    int total,
+    Uint8List bytes,
+    int limit,
+  ) async {
+    if (total < 1 ||
+        total > limit ||
+        index >= total ||
+        bytes.isEmpty ||
+        bytes.length > chunkSize) {
+      return;
+    }
+    await dropExpired();
+    // A packet queued on the old socket can arrive after the new route
+    // finished assembly. Do not recreate a transfer for a saved file.
+    if (!pending.containsKey(aid) && await db.has('blobs', aid)) return;
+    final meta =
+        pending[aid] ?? {'ts': now(), 'total': total, 'count': 0, 'bytes': 0};
+    final key = '$aid/$index';
+    if (meta['total'] != total ||
+        await db.has('chunks', key) ||
+        pendingBytes() + bytes.length > maxPending) {
+      return;
+    }
+    if (!pending.containsKey(aid)) {
+      // Preserve the total and expiry even if the first counter write is lost.
+      pending[aid] = meta;
+      await db.put('kv', 'pending', pending);
+    }
+    await db.putBin('chunks', key, bytes);
+    meta['count'] = (meta['count'] as int) + 1;
+    meta['bytes'] = (meta['bytes'] as int) + bytes.length;
+    pending[aid] = meta;
+    await db.put('kv', 'pending', pending);
+    if (meta['count'] == total) await tryFinish(aid);
+  }
+}
+
+// A Nostr frame is capped at 14,000 bytes including the Signal envelope.
+// Keep the original encrypted attachment and a separate, smaller chunk grid.
+const _nrPart = 6144;
+const _nrWindow = 4;
+int _nrCount(int size) => (size + 28 + _nrPart - 1) ~/ _nrPart;
+
+extension _NostrFiles on MobileFallback {
+  bool _mediaAllowed(String id, String chat) =>
+      nostrMedia(id) &&
+      selected(id) &&
+      !_core.internet.radioOnly &&
+      _configuredPrivate(id) &&
+      (chat == id || _groupAllowed(id, chat));
+
+  bool _mediaCandidate(String id, Msg m) =>
+      m.att != null &&
+      _automatic(m) &&
+      (m.undelivered?.contains(id) ?? false) &&
+      _mediaAllowed(id, m.chatId) &&
+      _core._currentRecipient(m, id) &&
+      _core._rosterKnown(_core.chatOf(m.chatId)!, id);
+
+  Map? _fileState(String id, Msg m) {
+    final all = m['nrFiles'];
+    return all is Map && all[id] is Map ? all[id] as Map : null;
+  }
+
+  void _saveFileState(String id, Msg m, Map<String, Object?> entry) {
+    final old = m['nrFiles'];
+    m['nrFiles'] = <String, Object?>{
+      if (old is Map) ...old.cast<String, Object?>(),
+      id: entry,
+    };
+  }
+
+  int _mediaDelay(String id, Msg m) {
+    if (!_mediaCandidate(id, m)) return 0;
+    final at = _fileState(id, m)?['due'];
+    if (at is! int) return 0;
+    final left = at - now();
+    return left > 0 && left <= 2000000 ? left : 0;
+  }
+
+  Future<void> _sendMediaBatch(
+    String id,
+    Msg m,
+    _TransferData enc,
+    Map<String, Object?> body,
+  ) async {
+    if (!_mediaCandidate(id, m) || _mediaDelay(id, m) > 0) return;
+    final binding = _private[id]!;
+    final epoch = _epoch;
+    final session = _core._delivery;
+    session.clearMedia();
+    session.mediaBatch = (mid: m.id, enc: enc, body: body);
+    session.mediaExpiry = Timer(const Duration(minutes: 2), session.clearMedia);
+    final sha = body['sha256'] as String;
+    final old = _fileState(id, m);
+    final resume = old?['sha'] == sha;
+    final start = resume ? old!['next'] as int : 0;
+    final total = _nrCount(m.att!.size);
+    if (start < 0 || start >= total) return;
+    final attempt = resume ? min(6, (old!['tries'] as int) + 1) : 1;
+    _saveFileState(id, m, {
+      'sha': sha,
+      'next': start,
+      'due': now() + (30000 << attempt) + _jitter.nextInt(10000),
+      'tries': attempt,
+    });
+    bool active() =>
+        _epoch == epoch &&
+        identical(binding, _private[id]) &&
+        _mediaCandidate(id, m) &&
+        _fileState(id, m)?['next'] == start &&
+        identical(_core.state.outbox[m.id], m);
+    await _core.persistMsg(m);
+    for (var i = start; i < min(start + _nrWindow, total) && active(); i++) {
+      final bytes = Uint8List.sublistView(
+        enc.ct,
+        i * _nrPart,
+        min(enc.ct.length, (i + 1) * _nrPart),
+      );
+      final packet = await _core.buildPacket(_core.contactOf(id)!, {
+        ...body,
+        't': 'nrFile1',
+        'i': i,
+        'chunks': total,
+        'data': b64(bytes),
+      }, true);
+      if (!active()) return;
+      final sent = await binding.link.submit(
+        decodePacket(packet).payload,
+        active,
+        reply: PrivateRoute.nostr,
+      );
+      if (sent == null) return;
+      binding.link.wakeNostr();
+    }
+  }
+
+  Future<bool> _receiveMedia(
+    String id,
+    Map<String, dynamic> frame,
+    bool Function() active,
+  ) async {
+    final mid = frame['id'] as String;
+    final chat = (frame['g'] as String?) ?? id;
+    final sha = frame['sha256'];
+    bool allowed() => active() && _mediaAllowed(id, chat);
+    if (!allowed() ||
+        !_msgWireId(mid) ||
+        sha is! String ||
+        !_msgShaRe.hasMatch(sha)) {
+      return false;
+    }
+    if (frame['t'] == 'nrStored1') {
+      final m = _core.state.outbox[mid];
+      if (m == null) return true;
+      if (m.chatId != chat ||
+          m.att == null ||
+          !_core._currentRecipient(m, id) ||
+          !(m.undelivered?.contains(id) ?? false)) {
+        return false;
+      }
+      final state = _fileState(id, m);
+      if (state == null || state['sha'] != sha) return false;
+      final next = frame['next'];
+      final total = _nrCount(m.att!.size);
+      final start = state['next'] as int;
+      if (next is! int || next < 0 || next > min(total, start + _nrWindow)) {
+        return false;
+      }
+      if (next == total) {
+        await _core._commitReceipt(m, id, route: 'nostr');
+        if (m.undelivered?.isEmpty == true) {
+          if (_core._delivery.mediaBatch?.mid == mid) {
+            _core._delivery.clearMedia();
+          }
+          await _core.db.del('transfers', 'send/$mid');
+        }
+      } else if (next == start + _nrWindow ||
+          (next == 0 && start > 0 && frame['reset'] == start)) {
+        _saveFileState(id, m, {'sha': sha, 'next': next, 'due': 0, 'tries': 0});
+        await _core.persistMsg(m);
+        if (allowed() && _automatic(m)) _core.resendFor(id);
+      }
+      return true;
+    }
+    final size = frame['size'], index = frame['i'], data = frame['data'];
+    if (size is! int ||
+        size < 0 ||
+        size > maxFile ||
+        index is! int ||
+        data is! String ||
+        data.length > 8192 ||
+        !kinds.contains(frame['kind']) ||
+        frame['key'] is! String) {
+      return false;
+    }
+    final total = _nrCount(size);
+    if (index < 0 || index >= total || frame['chunks'] != total) return false;
+    final start = index - index % _nrWindow;
+    final end = min(total, start + _nrWindow);
+    // Distinct namespace from LAN transfers, bound to the authenticated sender.
+    final aid = c.sha256
+        .convert(utf8(jsonEncode(['nrFile1', id, chat, mid, sha])))
+        .toString()
+        .substring(0, 32);
+    final descriptor =
+        <String, Object?>{...frame, 'attId': aid, 't': 'att', 'chunks': total}
+          ..remove('data')
+          ..remove('i');
+    bool valid() =>
+        allowed() &&
+        _core.routeChat(id, descriptor) == chat &&
+        !_core.unsent.contains('$id.$mid');
+    if (!valid()) return false;
+    final db = _core.db;
+    Future<bool> saved() async {
+      await db.waitForMessage('$id.$mid');
+      final row = await db.get('messages', '$id.$mid');
+      if (row is! Map || row['from'] != id || row['chatId'] != chat) {
+        return false;
+      }
+      final att = row['att'];
+      return att is Map &&
+          att['size'] == size &&
+          att['kind'] == frame['kind'] &&
+          att['attId'] is String &&
+          await db.has('blobs', att['attId'] as String);
+    }
+
+    int next = total;
+    if (!await saved()) {
+      final bytes = unb64(data);
+      if (bytes.length != min(_nrPart, size + 28 - index * _nrPart) ||
+          !valid()) {
+        return false;
+      }
+      await _core.dropExpired();
+      if (start > 0 && !await db.has('chunks', '$aid/${start - 1}')) {
+        next = 0;
+      } else {
+        if (!valid() ||
+            await db.has('blobs', aid) && !_core.pending.containsKey(aid)) {
+          return false;
+        }
+        if (!await db.has('kv', 'ptr/$aid')) {
+          if (_core.pendingBytes() + bytes.length > maxPending) return false;
+          await _core._acceptDescriptor(id, descriptor, _nrCount(maxFile));
+          if (!await db.has('kv', 'ptr/$aid')) return false;
+        }
+        if (!valid()) return false;
+        await _core._storePart(aid, index, total, bytes, _nrCount(maxFile));
+        if (!await saved()) {
+          for (var i = start; i < end; i++) {
+            if (!await db.has('chunks', '$aid/$i')) {
+              return i != index && await db.has('chunks', '$aid/$index');
+            }
+          }
+          if (end == total) {
+            final parts = await _core._storedParts(aid, total);
+            if (parts.length == total) {
+              await _core.tryFinish(aid);
+              if (!await saved()) return false;
+            } else {
+              next = 0;
+            }
+          } else {
+            next = end;
+          }
+        }
+      }
+    }
+    if (!valid()) return false;
+    final packet = await _core.buildPacket(_core.contactOf(id)!, {
+      't': 'nrStored1',
+      'id': mid,
+      'g': ?frame['g'],
+      'sha256': sha,
+      'next': next,
+      if (next == 0) 'reset': start,
+    }, true);
+    if (!valid()) return false;
+    final link = _private[id]!.link;
+    final sent = await link.submit(
+      decodePacket(packet).payload,
+      valid,
+      reply: PrivateRoute.nostr,
+    );
+    if (sent != null && next < total && valid()) link.expectFileWindow();
+    return true;
+  }
+}

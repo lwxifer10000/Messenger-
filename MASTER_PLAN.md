@@ -244,7 +244,7 @@ Baza publică verificată în pubspec este 0.66.114+6714. Ramura ultra/native-ro
 
 ### Rutare nativă din conversația obișnuită
 - Extensie BSP pentru text Messenger în sesiunea Bramble prin Tor, negociată separat de conversația oficială Briar. Urmează validarea între telefoane conform docs/ULTRA_PRIVATE_ROUTES.md.
-- Operațiile de creator pentru grup privat sunt disponibile în motorul Kotlin pentru un contact asociat. Interfața de creare și grupurile cu mai multe identități rămân în lucru.
+- Operațiile de creator pentru grup privat sunt disponibile în motorul Kotlin pentru un contact asociat. Interfața permite și invitații multiple pentru asocierile cu pseudonim comun.
 
 Validare locală a extensiei BSP pe baza 0.66.114. flutter analyze fără probleme, 76 teste Flutter selectate, 292 teste Gradle fără eșecuri sau omisiuni. APK fullRelease ARM64 nesemnat, zipalign 16 KiB și unzip -t reușite, SHA-256 54a9cdd642c709c04f907949e78831868b2a325c6b35b5665876c5cdfa665fc3. Fără dispozitiv ADB sau semnătură de distribuție. Nu publica acest artefact.
 
@@ -278,3 +278,83 @@ Mesajul trimis prin Nostr păstrează în coada locală termenul următoarei în
 - Verificările de fundal pot fi mai rare în timpul așteptării confirmării Nostr.
 
 Rămân testele fizice în Doze, comutarea rutelor, restaurarea pe alt telefon și măsurarea autonomiei.
+
+## După 0.66.171 — rezerva Nostr pentru grupuri (local, nepublicat)
+
+- Permisiune separată, dezactivată implicit, pentru textele din grupurile comune fiecărui contact verificat. Se activează pe ambele dispozitive în profilul contactului, la „Rezervă SimpleX · Nostr”.
+- SimpleX rămâne prioritar. Fiecare destinatar are propria copie criptată, termen de reîncercare și confirmare după salvare. Nostr nu distribuie componența grupului. Transferul atașamentelor necesită acord separat.
+- Verificările de fundal existente reiau mesajele restante în funcție de disponibilitatea rutei. Termenele persistă la repornire pe același dispozitiv și sunt eliminate la restaurarea unei copii.
+- Rămân de verificat pe dispozitive fizice livrarea în Doze, reconectarea la relee WSS reale, consumul energetic și interoperabilitatea cu versiuni diferite.
+
+## Transporturi — lucru local după 0.66.171
+
+- Nostr permite atașamente individuale și de grup, cu coadă și progres per destinatar, confirmare după stocare, reîncercare la schimbarea rețelei și restaurarea stării la repornire pe același telefon. Limita implicită Messenger rămâne 20 MiB.
+- Bramble păstrează termenele pentru mesajele sigilate în timpul reconectării automate și reia verificarea confirmărilor restante. Tor Onion P2P invalidează schimburile vechi după schimbarea rețelei.
+- Wi-Fi Direct și Bluetooth verifică din nou destinatarul și ruta la confirmarea fragmentelor. Rezerva LoRa poate prelua un text când o legătură locală deja încercată continuă să apară disponibilă.
+- Verificări restante înainte de distribuție includ două dispozitive Android, Doze, Tor public, interacțiune cu aplicația oficială Briar, relee WSS reale, stații Meshtastic și măsurarea duratei, traficului și consumului pentru fișiere mari. Rolul de creator și administrarea grupurilor Briar oficiale rămân neimplementate. Nu s-a inițiat nicio publicare.
+
+### Probe locale ale transporturilor
+
+- Analiza Flutter și verificarea formatării au trecut. Rularea extinsă a trecut 512 teste Flutter. După ultimele ajustări au trecut separat 33 de teste pentru rute și 26 pentru rezervă și restaurare. Suitele se suprapun.
+- 16 teste JVM pentru Bramble și rute, 64 pentru transporturi locale și radio, plus 23 de verificări de format Meshtastic. Compilarea JVM a folosit dependențe locale și clase auxiliare Android din build-ul existent.
+- Sursa Bramble corespunde SHA-256 din BRAMBLE_NOTICE.md. Au trecut probele BDF, BSP și 32 de schimburi sintetice cu 64 de adrese onion.
+- Nostr SDK pe loopback a trecut probele NIP-42, NIP-59, paginare, releu indisponibil și cadre de 14.000 de octeți. Proba separată de volum a transmis 128 de cadre sintetice de 8 KiB. Aceste verificări nu acoperă un transfer de 20 MiB pe telefon.
+- Nu s-a compilat sau publicat un APK. Spațiul liber pe volumul proiectului rămâne insuficient pentru un build Android complet.
+
+### Continuare locală Briar și Tor Onion P2P
+
+- Grupurile private Briar au flux de creator pentru un contact asociat, reluare deterministă a invitației și ieșire în ambele roluri. Închiderea la distanță oprește coada grupului fără confirmări false.
+- Tor Onion P2P închide și conexiunile primite la schimbarea rețelei. Revocarea contactului invalidează fluxurile deja identificate. O eroare de salvare nu produce confirmare și nu oprește ascultarea.
+- Verificări locale trecute — flutter analyze, 135 teste Flutter, 17 teste JVM, formate BSP și BDF cu sursele Bramble, semnături Ed25519 verificate prin JDK, 32 schimburi sintetice și 64 adrese onion. Separat a trecut testul cu biblioteca SimpleX nativă, SMP local și proxy SOCKS de test, inclusiv trecerea de la Onion la SMP.
+- Urmează interoperabilitatea cu aplicația oficială pe dispozitive, conexiunile prin Tor public și verificarea transferurilor de grup pe dispozitive. Fără publicare.
+
+### Răspunsuri Briar și confirmări Onion pierdute
+
+- Implementate răspunsuri semnate cu citat, anularea selecției și păstrarea referinței în coada criptată. Proba JVM cu trei invitați verifică sosirea în ordine inversă a mesajelor, aderarea și reproducerea identificatorului după restaurare. Cheile separate per contact au rămas neschimbate.
+- Au trecut 135 teste Flutter și separat testul cu SimpleX nativ și pierderea confirmării Onion pe loopback, 18 teste JVM, verificările BSP/BDF și verificarea independentă JDK a semnăturii POST cu părinte distinct de mesajul anterior. Analiza Flutter este curată.
+- Rămân deschise testele cu Briar Android și Tor public. Lucru local fără lansare.
+
+### Grupuri Briar cu mai mulți invitați și fișiere
+
+- Implementare locală pentru două până la patru invitații folosind același pseudonim opțional al creatorului. Acceptare separată, selecția editorului după aderare, redistribuirea înregistrărilor semnate și deduplicare. Asocierile existente nu sunt migrate automat.
+- Transfer de grup exclusiv între clienți Messenger compatibili prin Bramble. Maximum 1 MiB, fragmente semnate, coadă persistentă, progres pe fiecare legătură și verificare SHA-256 la export.
+- Analiza Flutter fără probleme. 144 teste Flutter în rularea extinsă. După ajustarea revenirii la eroarea de scriere au trecut 39 de teste țintite, cu suprapunere între suite. 19 teste JVM și probele BSP/BDF locale au trecut.
+- Nevalidate pe telefoane reale, Tor public și Briar oficial. Fără APK și fără publicare.
+
+### Interoperabilitate Briar și circuite Tor izolate
+
+- Invitațiile de grup pot include o notă opțională la trimitere și recepție. Testele folosesc o invitație citită de componentele Bramble upstream și verifică textul în Flutter.
+- La publicarea unei adrese v3, un client poate primi un răspuns SOCKS temporar înainte ca descriptorul să se propage. Asocierea și reluarea Briar reîncearcă selectiv înainte de handshake, cu verificarea stării sesiunii și a portului local. Eșecurile de autentificare nu sunt retrimise.
+- Verificări locale trecute — analiză Flutter, 146 teste Flutter, proba separată SimpleX nativ și SMP local, 20 teste JVM, BSP/BDF upstream, verificări JDK, 32 schimburi sintetice și 64 adrese. Pe o rețea Tor 0.4.9.15 izolată au trecut asocierea, reconectarea, confirmările, un atașament temporar și fluxul de grup. OnionLink a trecut schimbul, reconectarea logică și revocarea accesului.
+- Conectarea separată la Tor public a rămas la 5% cu conexiuni refuzate. Testele locale folosesc două implementări Messenger. Nu s-au rulat clientul oficial Android, servicii Android pe dispozitiv sau un test de schimbare fizică a rețelei. Testarea acestora rămâne deschisă. Fără publicare.
+
+### Recuperare Tor și verificare Bramble cu implementarea upstream
+
+- Serviciul Tor fără circuit utilizabil este repornit cu pauze progresive. O punte ajunsă la termen este verificată înainte de rotație.
+- Au trecut analiza Flutter, 149 teste țintite, schimbul bidirecțional cu clasele de transport Bramble upstream și cele două sesiuni Tor din laboratorul izolat.
+- Accesul la Tor public a rămas blocat la 5% direct și 14% prin proxy. Compatibilitatea cap la cap cu aplicația oficială Briar Android rămâne neverificată.
+
+### Verificare punți și Bramble
+
+- Rotație cu prelungire limitată pentru progres și normalizarea liniilor WebTunnel. Analiza Flutter, 177 teste Flutter și testul Java pentru progres au trecut.
+- Au trecut probele cu clasele upstream de transport, înregistrări și sincronizare și verificarea a 64 de adrese de întâlnire sintetice. Conectarea prin punți publice și validarea cu Briar Android rămân deschise.
+
+### Continuitate Briar în perioadele fără mesaje
+
+- Cadre de menținere după 30 s fără scrieri și reverificarea stării Tor expirate înaintea sincronizării Briar. Analiza Flutter, 177 teste Flutter și 20 teste JVM au trecut.
+- În Tor izolat, schimburile cu confirmări au reușit după 96 s fără mesaje pe sesiunea restaurată. Repetarea testelor publice timp de 95 s a rămas la 2% obfs4 și 10% Snowflake. Nu există validare pe dispozitive cu aplicația oficială.
+
+### Listener Tor și compatibilitate grupuri Briar
+
+- Citirea portului de pe conexiunea curentă și verificarea separată a grupurilor și invitațiilor. Au trecut analiza Flutter, 178 teste Flutter, 22 teste JVM, probele de protocol cu clasele upstream și laboratorul Tor izolat cu TorControlConnection.
+- Nu este validată o conexiune prin punți publice sau o sesiune completă cu Briar Android oficial. Nu se declară lansarea.
+
+### Continuitatea negocierii la repornire
+
+- Revizia capabilităților se persistă înaintea confirmării. Sunt verificate migrarea formatelor anterioare, eșecul scrierii și reîncercarea.
+- Configurațiile de punte respinse înainte de pornire sunt omise fără a aștepta expirarea pornirii. La revenirea pe un tip de rețea este reutilizată preferința locală dacă nu există deja o punte activă.
+- Analiza Flutter, 181 teste Flutter, 21 teste JVM, probele upstream și laboratorul Tor izolat au trecut. Rămân de verificat punțile publice și aplicația Briar oficială pe Android.
+
+Verificare locală suplimentară pentru confirmarea atașamentelor private Briar după repornire și rotația punților la pierderea controlului Tor. Rămân de verificat circuitele publice și schimburile cu aplicația Briar instalată.
+
+Verificarea legăturilor Briar folosește politica de așteptare a descriptorului Onion înaintea negocierii. Verificarea cu aplicația Briar oficială pe Android rămâne necesară.

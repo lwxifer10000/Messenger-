@@ -2,6 +2,7 @@ package io.github.nahida4479.ripplo.bridge
 
 import org.briarproject.bramble.api.sync.Message
 import org.briarproject.bramble.api.sync.MessageId
+import org.briarproject.bramble.api.sync.SyncConstants.MAX_MESSAGE_BODY_LENGTH
 
 /** Briar private messaging 0.1–0.3. Never persist an orphaned part. */
 internal class BrambleMedia {
@@ -12,7 +13,7 @@ internal class BrambleMedia {
     private val files = linkedMapOf<MessageId,Part>()
 
     companion object {
-        const val LIMIT = 32668
+        const val SEND_LIMIT = 32668
         fun timer(v: Long) = require(v in 60000L..31536000000L)
         fun descriptor(type: String): ByteArray {
             require(type.length in 3..80 && type.matches(Regex("[a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+")))
@@ -20,14 +21,26 @@ internal class BrambleMedia {
         }
     }
 
+    var rejectedDependency = false
+        private set
+
     fun receive(m: Message): Map<MessageId,Body> {
         val raw = m.body
         val (list,offset) = BrambleBdf.prefix(raw)
         if (list.size==2 && list[0]==1L) {
             val type = list[1] as String
             descriptor(type)
-            require(raw.size-offset in 1..LIMIT)
-            require(files.size<64 || m.id in files)
+            // The upstream wire limit includes the actual BDF descriptor.
+            require(offset < raw.size && raw.size <= MAX_MESSAGE_BODY_LENGTH)
+            if (files.size >= 64 && m.id !in files) {
+                // Out-of-order parts have no ACK. Prefer a part requested by
+                // a waiting header to an orphan that can be offered again.
+                require(waiting.values.any { it.refs[m.id] == type })
+                val orphan = files.keys.firstOrNull { key ->
+                    waiting.values.none { key in it.refs }
+                } ?: throw IllegalStateException("Media queue full")
+                files.remove(orphan)
+            }
             files[m.id]=Part(type,raw.copyOfRange(offset,raw.size))
         } else {
             require(offset==raw.size)
@@ -48,6 +61,7 @@ internal class BrambleMedia {
                 require(refs.put(MessageId(bytes),type)==null)
             }
             if(refs.isEmpty())return mapOf(m.id to Body(text,ttl,emptyMap()))
+            require(refs.all { (key,type) -> key !in files || files.getValue(key).type == type })
             require(waiting.size<32 || m.id in waiting)
             waiting[m.id]=Header(text,ttl,refs)
         }
@@ -55,9 +69,15 @@ internal class BrambleMedia {
         val it=waiting.iterator()
         while(it.hasNext()){
             val (id,h)=it.next()
+            // A conflicting header must not discard completed siblings.
+            val expected = h.refs[m.id]
+            if (expected != null && m.id in files && files.getValue(m.id).type != expected) {
+                rejectedDependency = true
+                it.remove()
+                continue
+            }
             if(!h.refs.keys.all(files::containsKey)) continue
             it.remove()
-            require(h.refs.all { (key,type) -> files.getValue(key).type==type })
             complete[id]=Body(h.text,h.timer,h.refs.keys.associateWith(files::getValue))
         }
         complete.values.forEach { body -> body.parts.keys.forEach(files::remove) }

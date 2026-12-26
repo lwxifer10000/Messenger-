@@ -1,6 +1,8 @@
 package io.github.nahida4479.ripplo.bridge;
 
 import android.content.Context;
+import java.util.List;
+import net.freehaven.tor.control.ConfigEntry;
 import IPtProxy.Controller;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -15,11 +17,17 @@ final class TorBridges {
     boolean matches(String kind, net.freehaven.tor.control.TorControlConnection control)
             throws java.io.IOException {
         if (kind.isEmpty()) return running == null;
-        if (!kind.equals(running) || !"1".equals(control.getConf("UseBridges").get(0).value()))
-            return false;
-        String expected = kind + " socks5 127.0.0.1:" + controller.port(kind);
-        return control.getConf("ClientTransportPlugin").stream()
-            .anyMatch(entry -> expected.equals(entry.value()));
+        if (!kind.equals(running)) return false;
+        return verifiedTransport(kind, controller.port(kind),
+            control.getConf(java.util.Arrays.asList("UseBridges", "ClientTransportPlugin")));
+    }
+
+    static boolean verifiedTransport(String kind, long port, List<ConfigEntry> entries) {
+        if (port < 1 || port > 65535 || entries.size() != 2) return false;
+        String expected = kind + " socks5 127.0.0.1:" + port;
+        return entries.stream().anyMatch(e -> "UseBridges".equals(e.key()) && "1".equals(e.value()))
+            && entries.stream().anyMatch(e -> "ClientTransportPlugin".equals(e.key())
+                && expected.equals(e.value()));
     }
 
     void stop() {

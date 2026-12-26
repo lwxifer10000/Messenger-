@@ -89,6 +89,9 @@ extension _Transfers on _Base {
     bool active() =>
         !session.closed &&
         !m.unsent &&
+        !m.retryPaused &&
+        !peer.conflict &&
+        (m.undelivered?.contains(rid) ?? false) &&
         identical(contactOf(rid), peer) &&
         !truthy(peer.request) &&
         _currentRecipient(m, rid) &&
@@ -228,8 +231,12 @@ extension _Transfers on _Base {
     bool active() =>
         !q.closed &&
         !m.unsent &&
+        !m.retryPaused &&
+        !peer.conflict &&
+        (m.undelivered?.contains(rid) ?? false) &&
         identical(contactOf(rid), peer) &&
-        !truthy(peer.request);
+        !truthy(peer.request) &&
+        _currentRecipient(m, rid);
     for (var attempt = 0; attempt < 3 && active(); attempt++) {
       final challenge = hex(random(16));
       final key = '$rid/$aid/$challenge';
@@ -255,6 +262,8 @@ extension _Transfers on _Base {
             Duration(milliseconds: tm('fileCheck')),
             onTimeout: () => null,
           );
+          if (!active()) return null;
+          if (_fileRoute(rid, directOnly) != route) continue;
           if (result != null) {
             if (result.stored.any((i) => i >= total)) return null;
             return result;

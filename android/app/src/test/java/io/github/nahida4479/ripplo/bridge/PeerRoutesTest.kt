@@ -329,6 +329,84 @@ class PeerRoutesTest {
 
     private fun author() = org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(java.security.SecureRandom())
 
+    @Test fun closingContactInterruptsPendingSocksNegotiation() {
+        val pool = Executors.newSingleThreadExecutor()
+        val live = BrambleLive("cancel", author())
+        try {
+            java.net.ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 5000
+                val result = pool.submit<Boolean> {
+                    try {
+                        BrambleOnion.awaitService(server.localPort, "a".repeat(56), live) { true }.close()
+                        false
+                    } catch (e: java.net.SocketException) {
+                        live.ended
+                    }
+                }
+                server.accept().use { socket ->
+                    socket.soTimeout = 3000
+                    val input = socket.getInputStream()
+                    check(input.readNBytes(3).contentEquals(byteArrayOf(5, 1, 2)))
+                    // Simulate a SOCKS proxy that never replies to the greeting.
+                    live.close()
+                    assertTrue(result.get(2, TimeUnit.SECONDS))
+                    assertEquals(-1, input.read())
+                }
+            }
+        } finally {
+            live.close()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun delayedDescriptorOnlyRetriesWhileContactIsActive() {
+        val loop=InetAddress.getByName("127.0.0.1")
+        val pool=Executors.newSingleThreadExecutor()
+        val live=BrambleLive("lab",author())
+        try {
+            java.net.ServerSocket(0,4,loop).use { server ->
+                server.soTimeout=5000
+                val responder=pool.submit<Boolean> {
+                    for(code in listOf(4,0,4,2,0xf0,0xf1,0,2)) server.accept().use { socket ->
+                        socket.soTimeout=4000
+                        val input=java.io.DataInputStream(socket.getInputStream())
+                        val out=socket.getOutputStream()
+                        check(input.readNBytes(3).contentEquals(byteArrayOf(5,1,2)))
+                        out.write(byteArrayOf(5,2))
+                        check(input.readNBytes(20).size==20)
+                        out.write(byteArrayOf(1,0))
+                        check(input.readNBytes(67).size==67)
+                        check(input.readUnsignedShort()==80)
+                        out.write(byteArrayOf(5,code.toByte(),0,1,127,0,0,1,0,80))
+                    }
+                    true
+                }
+                val host="a".repeat(56)
+                var waited=0L
+                BrambleOnion.awaitService(server.localPort,host,live,{ waited+=it }) { true }.close()
+                assertEquals(3000L,waited)
+                var valid=true
+                assertThrows(IllegalStateException::class.java){
+                    BrambleOnion.awaitService(server.localPort,host,live,{ valid=false }) { valid }
+                }
+                assertThrows(IllegalStateException::class.java){
+                    BrambleOnion.awaitService(server.localPort,host,live,{ error("Permanent error retried") }) { true }
+                }
+                // The standalone check has no live chat. It must still wait
+                // for a descriptor, without retrying a permanent refusal.
+                var probeWait = 0L
+                BrambleOnion.awaitService(server.localPort,host,null,{ probeWait+=it }) { true }.use {
+                    assertTrue(it.soTimeout in 1..BrambleOnion.CONNECT_MS)
+                }
+                assertEquals(9000L, probeWait)
+                assertThrows(IllegalStateException::class.java) {
+                    BrambleOnion.awaitService(server.localPort,host,null,{ error("Permanent error retried") }) { true }
+                }
+                check(responder.get(5,TimeUnit.SECONDS))
+            }
+        }finally{live.close();pool.shutdownNow()}
+    }
+
     @Test fun signedBriarContactAndDuplexText() {
         val a = BramblePending()
         val b = BramblePending()
@@ -418,7 +496,10 @@ class PeerRoutesTest {
                 repeat(2) {
                     val left = first(pins[0])
                     val right = second(pins[1])
-                    val host = left.restore().onion.ifEmpty { right.restore().onion }
+                    val leftState = left.restore()
+                    val rightState = right.restore()
+                    assertTrue(leftState.privateGroups && rightState.privateGroups)
+                    val host = leftState.onion.ifEmpty { rightState.onion }
                     val tx = BrambleLive("one",x.key,left)
                     val rx = BrambleLive("two",y.key,right)
                     val proxy = Executors.newFixedThreadPool(2)
@@ -522,6 +603,33 @@ class PeerRoutesTest {
         } finally { x.close(); y.close(); pool.shutdownNow() }
     }
 
+    @Test fun groupFileBeforeJoinDoesNotLoseLastFragments() {
+        val a = author()
+        val b = author()
+        fun id(k:org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters) =
+            org.bouncycastle.util.encoders.Hex.toHexString(BrambleGroups(k,"0".repeat(64)).mine)
+        val sender = BrambleGroups(a,id(b))
+        val peer = BrambleGroups(b,id(a))
+        val invite = sender.create("ab".repeat(32),"invite",10,"Test")
+        val room = invite.second.getValue("room") as String
+        peer.receive(invite.first)
+        sender.receive(peer.create(room,"accept",11,"").first)
+        peer.receive(sender.create(room,"shared",12,"").first)
+        val join = sender.create(room,"join",13,"")
+        val size = 1048576
+        val chunks = (0..(size-1)/30720).map { index ->
+            val bytes = java.nio.ByteBuffer.allocate(54 + minOf(30720, size-index*30720))
+            bytes.putInt(48,size)
+            bytes.putShort(52,index.toShort())
+            val data = java.util.Base64.getEncoder().encodeToString(bytes.array())
+            sender.create(room,"piece",14L+index,data).first
+        }
+        for (msg in chunks.reversed()) assertTrue(peer.incoming(msg).isEmpty())
+        val received = peer.incoming(join.first)
+        assertEquals(chunks.size + 1, received.size)
+        assertEquals(chunks.map { it.id }.toSet(), received.drop(1).map { it.first.id }.toSet())
+    }
+
     @Test fun createBriarGroupRestartAndExchangePosts() {
         val a=author()
         val b=author()
@@ -594,6 +702,10 @@ class PeerRoutesTest {
         val initial=checkNotNull(session.receive(join))
         val resumed=BrambleGroups(user,remote)
         resumed.restore(listOf(accepted,response.second,shared,local.second,ownPost.second,initial))
+        val shuffled = BrambleGroups(user, remote)
+        shuffled.restore(listOf(accepted,response.second,shared,ownPost.second,local.second,initial))
+        val next = shuffled.create(room,"post",18,"next")
+        assertArrayEquals(ownPost.first.id.bytes, BrambleBdf.decode(next.first.body)[3] as ByteArray)
         fun post(text:String,previous:ByteArray)=f.createMessage(gid,16,BrambleBdf.encode(
             1,identity,Unit,previous,text,sign(BrambleGroups.CLIENT+"/POST",
                 BrambleBdf.encode(gid.bytes,16,identity,Unit,previous,"Hello"))))
@@ -617,6 +729,34 @@ class PeerRoutesTest {
             assertEquals(32+width,encoded[1].toInt())
             assertEquals(value,BrambleBdf.decode(encoded).single())
         }
+    }
+
+    @Test fun conflictingHeaderDoesNotSuppressValidPhoto() {
+        val group = org.briarproject.bramble.api.sync.GroupId(ByteArray(32))
+        val f = org.briarproject.bramble.sync.MessageFactoryImpl()
+        val file = f.createMessage(group, 1, BrambleMedia.descriptor("image/png") + byteArrayOf(1))
+        fun header(type: String) = f.createMessage(group, 2,
+            BrambleBdf.encode(0, Unit, listOf(listOf(file.id.bytes, type))))
+        val valid = header("image/png")
+        val invalid = header("image/jpeg")
+        for (order in listOf(listOf(valid, invalid), listOf(invalid, valid))) {
+            val media = BrambleMedia()
+            order.forEach { assertTrue(media.receive(it).isEmpty()) }
+            assertEquals(setOf(valid.id), media.receive(file).keys)
+            assertTrue(media.rejectedDependency)
+        }
+    }
+
+    @Test fun orphanQueueAllowsCompletionOfReferencedMedia() {
+        val group = org.briarproject.bramble.api.sync.GroupId(ByteArray(32))
+        val f = org.briarproject.bramble.sync.MessageFactoryImpl()
+        val media = BrambleMedia()
+        fun part(i: Long) = f.createMessage(group, i, BrambleMedia.descriptor("image/png") + byteArrayOf(1))
+        for (i in 1L..64L) assertTrue(media.receive(part(i)).isEmpty())
+        val header = f.createMessage(group, 66, BrambleBdf.encode(0, Unit,
+            listOf(1L, 65L).map { listOf(part(it).id.bytes, "image/png") }))
+        assertTrue(media.receive(header).isEmpty())
+        assertEquals(2, media.receive(part(65)).getValue(header.id).parts.size)
     }
 
     @Test fun mediaHeaderFirstAndBounds() {

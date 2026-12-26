@@ -54,7 +54,9 @@ class MobileFallback {
       for (final id in m.undelivered?.whereType<String>() ?? const <String>[]) {
         if (!selected(id)) continue;
         final at = _value(m, 'smpAt', id);
-        if (at == null && m['privateSubmission'] == PrivateRoute.nostr.name) {
+        if (at == null &&
+            (m['privateSubmission'] == PrivateRoute.nostr.name ||
+                _value(m, 'nostrGroupAt', id) != null)) {
           final remaining = _privateDelay(id, m);
           if (remaining > tick) {
             wait = min(wait, remaining);
@@ -157,6 +159,11 @@ class MobileFallback {
       () async => await _core.db.get('kv', 'briar-chat-v1/$slot') as Map? ?? {},
       (value) => _core.db.put('kv', 'briar-chat-v1/$slot', value),
     )..network = () => _eligiblePrivate(id, tor: true);
+    window.pairedWindows = () => {
+      for (final entry in _briarWindows.entries)
+        if (!entry.value.closed && entry.value.current())
+          entry.value: _core.contactOf(entry.key)?.name ?? entry.key,
+    };
     window.onRelayReady = () {
       if (identical(_briarWindows[id], window)) _core.resendFor(id);
     };
@@ -202,8 +209,33 @@ class MobileFallback {
   int _nextScan = 0;
   bool _scanning = false;
   Future<void> _syncBriar() async {
-    for (final window in _briarWindows.values.toList()) {
-      fire(window.tick());
+    for (final entry in _briarWindows.entries.toList()) {
+      final window = entry.value;
+      final id = entry.key;
+      fire(
+        window.tick().then<void>((_) async {
+          if (identical(_briarWindows[id], window) &&
+              window.authorScope.isNotEmpty) {
+            await window.syncRooms(_briarWindows.values.toList());
+          }
+          if (!identical(window, _nativeBriar(id)) || window.retries.isEmpty) {
+            return;
+          }
+          final clock = _retryClock.elapsedMilliseconds;
+          for (final mid in window.retries.keys.toList()) {
+            final m = _core.state.outbox[mid];
+            if (m == null || !(m.undelivered?.contains(id) ?? false)) {
+              window.retries.remove(mid);
+            } else if (m.waiting &&
+                _automatic(m) &&
+                !pending(m, id) &&
+                window.retries[mid]!.at <= clock) {
+              _core.resendFor(id);
+              break;
+            }
+          }
+        }),
+      );
     }
     if (_scanning ||
         !briarTor ||
@@ -240,12 +272,26 @@ class MobileFallback {
     }
   }
 
+  Map<BriarWindow, String> briarInvitees(BriarWindow current) => {
+    for (final e in _briarWindows.entries)
+      if (e.value != current &&
+          current.authorScope.isNotEmpty &&
+          current.authorScope == e.value.authorScope &&
+          e.value.current() &&
+          !e.value.closed &&
+          e.value.author.isNotEmpty &&
+          e.value.canQueueGroups &&
+          (e.value.ready || e.value.automatic))
+        e.value: _core.contactOf(e.key)?.name ?? e.key,
+  };
+
   Future<BriarWindow> startBriar(
     String id,
     String own,
     String peer,
-    bool listen,
-  ) async {
+    bool listen, {
+    bool sharedAuthor = false,
+  }) async {
     final old = await recoverBriar(id);
     if (old != null) {
       if (old.automatic || old.connected) throw StateError('busy');
@@ -255,7 +301,12 @@ class MobileFallback {
     if (_briarWindows.containsKey(id)) throw StateError('busy');
     final window = _makeBriar(id, slot);
     try {
-      await window.start(own, peer, listen);
+      final scope = sharedAuthor
+          ? c.sha256
+                .convert(utf8(jsonEncode(['briar-shared-v1', _core.me.id])))
+                .toString()
+          : '';
+      await window.start(own, peer, listen, scope: scope);
       return window;
     } catch (_) {
       await window.close();
@@ -394,7 +445,12 @@ class MobileFallback {
             row['auth'] as bool,
           );
           if (!eligible() || _contactSlot(id) != slot) continue;
-          setPrivateRoutes(id, pending);
+          setPrivateRoutes(
+            id,
+            pending,
+            groups: row['groups'] == true,
+            media: row['media'] == true,
+          );
           pending = null;
           keys.remove(key);
           if (keys.isEmpty) break;
@@ -491,7 +547,70 @@ class MobileFallback {
     }
   }
 
-  void setPrivateRoutes(String id, PrivateRoutes? link) {
+  bool nostrGroups(String id) =>
+      _private[id]?.groups == true &&
+      _private[id]!.link.routes.contains(PrivateRoute.nostr);
+
+  bool nostrMedia(String id) =>
+      _private[id]?.media == true &&
+      _private[id]!.link.routes.contains(PrivateRoute.nostr);
+  Future<void> setNostrMedia(String id, bool enabled) =>
+      _setReservePermission(id, 'media', enabled);
+  Future<void> setNostrGroups(String id, bool enabled) =>
+      _setReservePermission(id, 'groups', enabled);
+  Future<void> _setReservePermission(
+    String id,
+    String field,
+    bool enabled,
+  ) async {
+    final binding = _private[id];
+    // Turning a reserve off is a local action, even in airplane mode.
+    final slot = enabled ? _verifiedSlot(id) : _contactSlot(id);
+    final key = '$_reservePrefix/$slot';
+    bool valid() =>
+        !_closed &&
+        identical(binding, _private[id]) &&
+        binding != null &&
+        binding.ik == _core.contactOf(id)?.ik &&
+        binding.link.routes.contains(PrivateRoute.nostr) &&
+        _contactSlot(id) == slot;
+    if (binding == null ||
+        !binding.link.routes.contains(PrivateRoute.nostr) ||
+        !_openingReserves.add(key)) {
+      throw StateError('unavailable');
+    }
+    try {
+      final row = await _core.db.get('kv', key);
+      if (row is! Map || !valid() || (enabled && !_configuredPrivate(id))) {
+        throw StateError('changed');
+      }
+      await _core.db.put('kv', key, {
+        ...row.cast<String, Object?>(),
+        field: enabled,
+      });
+      if (!valid()) throw StateError('changed');
+      if (field == 'media') {
+        binding.media = enabled;
+      } else {
+        binding.groups = enabled;
+      }
+      if (enabled) {
+        binding.link.wakeNostr();
+        _readPrivate();
+      }
+      _core.resendFor(id);
+      _core.state.touch();
+    } finally {
+      _openingReserves.remove(key);
+    }
+  }
+
+  void setPrivateRoutes(
+    String id,
+    PrivateRoutes? link, {
+    bool groups = false,
+    bool media = false,
+  }) {
     if (link != null) _validateRoute(id, link);
     // A LAN/TLS connection and the signed BSP chat have separate lifetimes.
     final active = _private[id]?.link;
@@ -499,6 +618,10 @@ class MobileFallback {
         link is NativeNostr &&
         _configuredPrivate(id)) {
       active.add(link);
+      if (link.routes.contains(PrivateRoute.nostr)) {
+        _private[id]!.groups = groups;
+        _private[id]!.media = media;
+      }
       _private[id]!.next.clear();
       _readPrivate();
       _core.resendFor(id);
@@ -511,6 +634,8 @@ class MobileFallback {
       _private[id] = _PrivateBinding(
         _core.contactOf(id)!.ik!,
         link is NativeNostr ? NativeRouteSet(link) : link,
+        groups,
+        media,
       );
       _readPrivate();
       _core.resendFor(id);
@@ -846,6 +971,7 @@ class MobileFallback {
   );
   String _webTunnel = '';
   String get webTunnel => _webTunnel;
+  TorBootstrap _bootstrap = TorBootstrap();
   BridgeCycle _cycle = BridgeCycle();
   String? get activeBridge => torReady ? _cycle.active : null;
   bool get onionAvailable => torReady && _onion?.ready == true;
@@ -857,9 +983,12 @@ class MobileFallback {
   }
 
   Future<void> _listenOnion(TorExtensions gateway) async {
+    if (_onion?.closed == true) _closeOnion();
     late final OnionLink link;
     link = _onion ??= OnionLink((id, payload) async {
+      final epoch = _epoch;
       bool current() =>
+          epoch == _epoch &&
           identical(link, _onion) &&
           available(id) &&
           _known(id) &&
@@ -896,6 +1025,7 @@ class MobileFallback {
     if (!_tor) return null;
     final stamp = _retryClock.elapsedMilliseconds;
     if (_torPort != null && stamp < _nextTorCheck) return _torPort;
+    final epoch = _epoch;
     _requestedTor = true;
     final gateway = _core.torGateway!;
     final port = _core.state.settings.torBridges
@@ -906,12 +1036,16 @@ class MobileFallback {
             network: _transport,
             snowflake: _core.state.settings.torSnowflake,
           )
-        : await gateway.poll();
+        : await _bootstrap.poll(gateway, stamp, _transport);
+    // A previous route may finish polling after _network invalidated the
+    // listener. Never publish or refresh the new route's cache from it.
+    if (epoch != _epoch) return null;
     if (port == null || port <= 0 || port > 65535) {
       throw StateError('Tor unavailable');
     }
     if (_allowed && _core.state.settings.torOnion && gateway is TorExtensions) {
       await _listenOnion(gateway);
+      if (epoch != _epoch) return null;
     }
     _nextTorCheck = _retryClock.elapsedMilliseconds + 10000;
     return port;
@@ -1892,6 +2026,7 @@ class MobileFallback {
     try {
       await _shutdownClient();
     } finally {
+      _bootstrap = TorBootstrap();
       _cycle = BridgeCycle();
       if (_requestedTor) {
         await _core.torGateway!.stop();
@@ -2006,6 +2141,7 @@ class MobileFallback {
   void _network() {
     _nostrDue = _quietPolls = _extraPages = 0;
     if (!enabled || _closed) return;
+    _onion?.networkChanged();
     for (final window in _briarWindows.values) {
       window.networkChanged();
     }
@@ -2088,7 +2224,13 @@ class MobileFallback {
       return;
     }
     _readPrivate();
-    if (briarTor || _briarWindows.isNotEmpty) fire(_syncBriar());
+    // Background sweeps may be 8 s apart. At 16 s the previous Tor
+    // observation expires. Recheck before tick() interprets the stale
+    // snapshot as a lost connection and closes a healthy Bramble stream.
+    var pendingBriar = briarTor && !offline && !torReady;
+    if (!pendingBriar && (briarTor || _briarWindows.isNotEmpty)) {
+      fire(_syncBriar());
+    }
     if (!_tor &&
         _reserveKeys?.isEmpty != true &&
         _retryClock.elapsedMilliseconds >= _nostrDue) {
@@ -2124,6 +2266,10 @@ class MobileFallback {
           port = await _checkTor();
           if (!current()) return;
         }
+      }
+      if (pendingBriar && torReady) {
+        pendingBriar = false;
+        fire(_syncBriar());
       }
       final wasRunning = engine.running;
       if (!engine.running || _starting != null) {
@@ -2612,6 +2758,9 @@ class MobileFallback {
       }
     } finally {
       _polling = false;
+      // A failed check still invalidates the session. A changed network
+      // owns its own poll and must not inherit this result.
+      if (pendingBriar && current()) fire(_syncBriar());
       _scheduleMaintenance();
       // Each pass processes every peer. Follow only committed, advancing
       // cursors. Limit a single wakeup to four pages before yielding to the
@@ -2834,10 +2983,12 @@ class MobileFallback {
               time - at >= _core.tm('smpReview'))) {
         // Only a definitive rejection can promote an authorized reserve.
         // Persist the decision together with the released submission.
-        if (status.startsWith('sndError') &&
-            m.chatId == id &&
-            _core._canRelay(m)) {
-          m['smpRejected'] = true;
+        if (status.startsWith('sndError') && _core._canRelay(m)) {
+          if (m.chatId == id) {
+            m['smpRejected'] = true;
+          } else {
+            _setGroupDeadline(m, id, -1);
+          }
         }
         (m['smpItems'] as Map).remove(id);
         (m['smpAt'] as Map).remove(id);
@@ -3184,6 +3335,7 @@ class MobileFallback {
       message.remove('privateSubmission');
       message.remove('nostrRetryAt');
       message.remove('smpRejected');
+      _setGroupDeadline(message, id, null);
       final routes = message['smpVia'];
       message['smpVia'] = <String, Object?>{
         if (routes is Map) ...routes.cast<String, Object?>(),

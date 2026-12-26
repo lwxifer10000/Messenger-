@@ -365,6 +365,8 @@ class Db {
             'smpRejected',
             'privateSubmission',
             'nostrRetryAt',
+            'nostrGroupAt',
+            'nrFiles',
           ]) {
             row.remove(field);
           }
