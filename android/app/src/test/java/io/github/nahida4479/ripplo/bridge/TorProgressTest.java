@@ -9,7 +9,7 @@ public class TorProgressTest {
     @Test public void removePartialConfigurationEvenIfBridgeStopFails() throws Exception {
         var config = java.nio.file.Files.createTempFile("torrc", ".test");
         try {
-            java.nio.file.Files.writeString(config, "Bridge webtunnel");
+            java.nio.file.Files.write(config, "Bridge webtunnel".getBytes(java.nio.charset.StandardCharsets.UTF_8));
             assertThrows(IllegalStateException.class, () -> TorPlugin.stopAndDelete(
                 () -> { throw new IllegalStateException(); }, () -> config));
             assertFalse(java.nio.file.Files.exists(config));
