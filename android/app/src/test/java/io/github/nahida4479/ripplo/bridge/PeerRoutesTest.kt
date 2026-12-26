@@ -367,7 +367,7 @@ class PeerRoutesTest {
             java.net.ServerSocket(0,4,loop).use { server ->
                 server.soTimeout=5000
                 val responder=pool.submit<Boolean> {
-                    for(code in listOf(4,0,4,2,0xf0,0xf1,0,2)) server.accept().use { socket ->
+                    for(code in listOf(4,0,4,2,0xf0,0xf1,0xf2,0xf3,0xf7,0,2,0xf4,0xf5,0xf6)) server.accept().use { socket ->
                         socket.soTimeout=4000
                         val input=java.io.DataInputStream(socket.getInputStream())
                         val out=socket.getOutputStream()
@@ -398,9 +398,11 @@ class PeerRoutesTest {
                 BrambleOnion.awaitService(server.localPort,host,null,{ probeWait+=it }) { true }.use {
                     assertTrue(it.soTimeout in 1..BrambleOnion.CONNECT_MS)
                 }
-                assertEquals(9000L, probeWait)
-                assertThrows(IllegalStateException::class.java) {
-                    BrambleOnion.awaitService(server.localPort,host,null,{ error("Permanent error retried") }) { true }
+                assertEquals(52000L, probeWait)
+                repeat(4) {
+                    assertThrows(IllegalStateException::class.java) {
+                        BrambleOnion.awaitService(server.localPort,host,null,{ error("Permanent error retried") }) { true }
+                    }
                 }
                 check(responder.get(5,TimeUnit.SECONDS))
             }
@@ -783,6 +785,13 @@ class PeerRoutesTest {
         val raw = BrambleContact(h,secret,true,author()).payload(t)
         val recv = BrambleContact(h,secret,false,author())
         assertEquals(t,recv.parse(raw).timestamp)
+        val fields = BrambleBdf.decode(raw)
+        fun withProperty(value: String) = BrambleBdf.encode(
+            fields[0]!!, mapOf("transport" to mapOf("address" to value)), fields[2]!!, t)
+        assertEquals(t,recv.parse(withProperty("é".repeat(50))).timestamp)
+        for (invalid in listOf("", "é".repeat(51))) {
+            assertThrows(IllegalArgumentException::class.java) { recv.parse(withProperty(invalid)) }
+        }
         assertThrows(IllegalStateException::class.java) { BrambleContact(h,secret,true,author()).parse(raw) }
         assertThrows(IllegalStateException::class.java) { BrambleContact(h,ByteArray(32),false,author()).parse(raw) }
         raw[raw.lastIndex-12] = (raw[raw.lastIndex-12].toInt() xor 1).toByte()

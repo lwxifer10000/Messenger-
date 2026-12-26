@@ -66,7 +66,7 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
     }
     @Synchronized fun restore(history:List<Map<String,Any>>) {
         require(history.size<=256)
-        for(e in history)events[e["id"] as String]=e
+        for(e in history)events[e["id"] as String]=if ("inviteTimer" in e) e - "note" else e
     }
     private fun last(room:String,kind:String)=events.values.lastOrNull { it["room"]==room && it["kind"]==kind }
     private fun active(room:String)=last(room,"accept")!=null && last(room,"closed")==null && last(room,"decline")==null
@@ -77,7 +77,9 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
     private fun invitation(m:Message):Map<String,Any> {
         val b=BrambleBdf.decode(m.body)
         if(b.first()==0L) {
-            require(b.size==6 || (b.size==7 && b[6]==Unit))
+            require(b.size in 6..7)
+            val timer = if (b.size == 7 && b[6] != Unit)
+                (b[6] as Long).also(BrambleMedia::timer) else null
             val creator=b[1] as List<*>
             require(Hex.toHexString(author(creator))==remote)
             val name=b[2] as String
@@ -92,13 +94,17 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
                 BrambleBdf.encode(m.timestamp,invites.bytes,group.bytes),signature)
             return base(m,room,"invite")+mapOf("name" to name,"pub" to Hex.toHexString(creator[2] as ByteArray),
                 "signature" to Hex.toHexString(signature))+
+                (if(timer != null) mapOf("inviteTimer" to timer) else emptyMap())+
                 (if(b[4] is String) mapOf("note" to b[4] as String) else emptyMap())
         }
         val room=Hex.toHexString(b[1] as ByteArray)
         val invite=checkNotNull(last(room,"invite"))
         require(m.timestamp>time(invite))
         if(b.first()==3L && b.size==2)return base(m,room,"closed")
-        require(b.size==3 || (b.size==4 && b[3]==Unit))
+        require(b.size in 3..4)
+        // JOIN and LEAVE carry no invitation text. Retain the membership
+        // decision independently of the visible invitation's lifetime.
+        if (b.size == 4 && b[3] != Unit) BrambleMedia.timer(b[3] as Long)
         if(invite["creator"]==true) {
             require(last(room,"closed")==null && last(room,"decline")==null)
             val accepted=last(room,"accept")
@@ -251,7 +257,7 @@ internal class BrambleGroups(private val key: Ed25519PrivateKeyParameters, priva
             else -> return null
         }
         val record=if(m.groupId==invites) e else e+("wire" to Base64.getEncoder().encodeToString(m.body))
-        events[id]=record
+        events[id]=if ("inviteTimer" in record) record - "note" else record
         return record
     }
 

@@ -33,7 +33,7 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
         const val LISTEN_MS = CONNECT_MS + 30_000
 
         fun valid(host: String) = host.matches(Regex("[a-z2-7]{56}"))
-        private class DescriptorUnavailable: IOException("Onion service unavailable")
+        private class ServiceUnavailable: IOException("Onion service unavailable")
 
         // ADD_ONION returns before the descriptor reaches the directories.
         // Retry only before handing the stream to the one-shot handshake.
@@ -53,7 +53,7 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
                         socket.close()
                         throw e
                     }
-                } catch(e:DescriptorUnavailable) {
+                } catch(e:ServiceUnavailable) {
                     if(attempt==waits.size)throw e
                     val wait=waits[attempt++]
                     if(System.nanoTime()+wait*1000000L>=deadline)throw e
@@ -102,7 +102,12 @@ internal class BrambleOnion(private val controller: BrambleTor) : Closeable {
                 check(input.readUnsignedByte()==5)
                 val code=input.readUnsignedByte()
                 check(input.readUnsignedByte()==0)
-                if(code==4 || code==0xf0 || code==0xf1)throw DescriptorUnavailable()
+                // Tor may have the descriptor but fail to reach an introduction
+                // or rendezvous point. Retry only before Bramble sends any data.
+                // Authentication failures and invalid addresses remain terminal.
+                when (code) {
+                    4, 0xf0, 0xf1, 0xf2, 0xf3, 0xf7 -> throw ServiceUnavailable()
+                }
                 check(code==0)
                 val size = when(input.readUnsignedByte()) {
                     1 -> 4

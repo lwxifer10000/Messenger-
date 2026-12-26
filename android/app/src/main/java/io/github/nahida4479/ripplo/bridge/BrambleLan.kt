@@ -14,7 +14,13 @@ import org.briarproject.bramble.api.sync.GroupId
  * fresh one-stream BSP keys. No listener until both sides opt in. */
 internal class BrambleLan(entry: KeyStore.PrivateKeyEntry, val peer: String, private val address: InetAddress, bindAddress: InetAddress?,
     private val handshake: BrambleHandshake, private val onion: BrambleOnion? = null,
-    private val remoteOnion: String? = null) : Closeable {
+    @Volatile private var remoteOnion: String? = null) : Closeable {
+    fun moveOnion(host: String) {
+        check(!closed && onion != null)
+        require(BrambleOnion.valid(host))
+        remoteOnion = host
+    }
+
     init { require(address.isSiteLocalAddress || (address.isLoopbackAddress && address == bindAddress)) }
     private val random = SecureRandom()
     private val own = pin(entry.certificate as X509Certificate)

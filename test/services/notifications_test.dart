@@ -27,6 +27,26 @@ void main() {
     expect(m.notified.length, 1);
   });
 
+  test('background notices include the last open chat and groups', () async {
+    final m = FakeMesh()..permissions = {'notifications': 'granted'};
+    final n = Notifications(
+      mesh: m,
+      visible: () => false,
+      allowChat: (id) => id != 'muted',
+      hidePreview: () => true,
+    )..setOpenChat('direct');
+    for (final id in ['direct', 'group', 'muted', 'direct']) {
+      n.notify((title: 'Name', body: 'Private text', chatId: id));
+    }
+    await settle();
+    expect(m.notified.map((item) => item.chatId), [
+      'direct',
+      'group',
+      'direct',
+    ]);
+    expect(m.notified.every((item) => item.body == t('newMessage')), isTrue);
+  });
+
   test('a null chat matches a null open chat, as in the JS rule', () async {
     final m = FakeMesh(isNative: false);
     final n = Notifications(mesh: m, visible: () => true);

@@ -13,11 +13,12 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 for source in "$api"/data/{BdfDictionary,BdfList,BdfReader,BdfWriter}.java \
   "$api"/data/{BdfReaderFactory,BdfWriterFactory,MetadataEncoder}.java \
-  "$api"/{db/Metadata,client/BdfMessageContext,sync/MessageContext,sync/InvalidMessageException,sync/validation/MessageValidator,system/Clock}.java \
+  "$api"/{db/Metadata,client/BdfMessageContext,client/BdfMessageValidator,sync/MessageContext,sync/InvalidMessageException,sync/validation/MessageValidator,system/Clock}.java \
   "$api"/../util/ValidationUtils.java \
   "$bapi"/{attachment/MediaConstants,autodelete/AutoDeleteConstants,messaging/MessagingConstants}.java \
   "$briar"/{client/MessageTrackerConstants,attachment/CountingInputStream,messaging/MessageTypes,messaging/MessagingConstants,messaging/PrivateMessageValidator,util/ValidationUtils}.java \
   "$core"/data/{BdfReaderImpl,BdfWriterImpl,BdfReaderFactoryImpl,BdfWriterFactoryImpl,MetadataEncoderImpl,Types}.java \
+  "$core"/versioning/{ClientVersioningConstants,ClientVersioningValidator}.java \
   "$core"/crypto/{AuthenticatedCipher,FrameEncoder,XSalsa20Poly1305AuthenticatedCipher,StreamEncrypterImpl,StreamDecrypterImpl}.java \
   "$core"/record/Record{Reader,Writer}Impl.java \
   "$core"/transport/Stream{Reader,Writer}Impl.java \
@@ -31,7 +32,18 @@ for source in "$api"/data/{BdfDictionary,BdfList,BdfReader,BdfWriter}.java \
     -e 's/@(Inject|Nullable|NotThreadSafe|NotNullByDefault|Immutable|ThreadSafe)//g' \
     "$source" > "$target/${source##*/}"
 done
+# The isolated versioning validator only needs ClientHelper.toList.
+# Use the upstream canonical decoder without loading Briar's Android database.
+cat > "$tmp/ClientHelper.java" <<'JAVA'
+package org.briarproject.bramble.api.client;
+import org.briarproject.bramble.api.FormatException;
+import org.briarproject.bramble.api.data.BdfList;
+import org.briarproject.bramble.api.sync.Message;
+public interface ClientHelper {
+    BdfList toList(Message m, boolean canonical) throws FormatException;
+}
+JAVA
 mapfile -d '' sources < <(find "$tmp" -type f -name '*.java' -print0)
-javac -proc:none -cp "$cp" -d "$tmp" "${sources[@]}" "$here"/CheckBriar{Sync,Wire,Validator}.java
+javac -proc:none -cp "$cp" -d "$tmp" "${sources[@]}" "$here"/CheckBriar{Sync,Wire,Validator,Versions}.java
 java -cp "$tmp:$cp" interop.CheckBriarSync
 java -cp "$tmp:$cp" org.briarproject.bramble.data.CheckBriarWire

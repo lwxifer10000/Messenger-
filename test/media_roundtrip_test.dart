@@ -23,7 +23,10 @@ class _AndroidSender extends harness.FakeMesh implements MeshBridge {
     bool background,
     bool nearbyOff,
     bool directMesh,
-  ) => start(selfTag);
+  ) {
+    expect(background, isTrue);
+    return start(selfTag);
+  }
 }
 
 Future<harness.User> _sender() async {

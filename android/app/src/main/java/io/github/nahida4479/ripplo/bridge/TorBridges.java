@@ -44,13 +44,13 @@ final class TorBridges {
                 throw new IllegalArgumentException("Invalid WebTunnel bridge");
             lines = new JSONArray().put(custom);
         } else {
-            if (!"snowflake".equals(kind) && !"obfs4".equals(kind))
+            if (!"snowflake".equals(kind) && !"obfs4".equals(kind) && !"meek_lite".equals(kind))
                 throw new IllegalArgumentException("Unexpected transport");
             try (InputStream in = context.getAssets().open("tor-bridges.json")) {
                 java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
                 byte[] chunk = new byte[4096];
                 for (int n; (n = in.read(chunk)) != -1;) data.write(chunk, 0, n);
-                lines = new JSONObject(new String(data.toByteArray(), StandardCharsets.UTF_8)).getJSONArray(kind);
+                lines = new JSONObject(new String(data.toByteArray(), StandardCharsets.UTF_8)).getJSONArray("meek_lite".equals(kind) ? "meek" : kind);
             }
         }
         if (lines.length() == 0) throw new IllegalStateException("No bridges");

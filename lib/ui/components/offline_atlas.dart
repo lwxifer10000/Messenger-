@@ -24,6 +24,33 @@ Offset projectPoint(double lat, double lon) {
 
 double _wrap(double x) => x - x.roundToDouble();
 
+/// Split a path projected into one world at the camera's wrap boundary.
+/// Adjacent points always follow the shorter longitudinal arc.
+Iterable<List<Offset>> atlasPathParts(
+  List<Offset> points,
+  double width,
+  double centerX,
+) sync* {
+  if (points.length < 2) return;
+  var part = <Offset>[points.first];
+  for (final next in points.skip(1)) {
+    final last = part.last;
+    final dx = next.dx - last.dx;
+    if (dx.abs() > width / 2) {
+      final shift = dx.sign * width;
+      final edge = centerX - shift / 2;
+      final span = dx - shift;
+      final t = span == 0 ? 0.0 : ((edge - last.dx) / span).clamp(0.0, 1.0);
+      final y = last.dy + (next.dy - last.dy) * t;
+      part.add(Offset(edge, y));
+      yield part;
+      part = [Offset(edge + shift, y)];
+    }
+    part.add(next);
+  }
+  yield part;
+}
+
 class AtlasCamera {
   const AtlasCamera(this.center, this.zoom);
   final Offset center;

@@ -13,6 +13,7 @@ class OnionLink {
   final int Function() _clock;
   final _retry = <String, ({int failures, int until})>{};
   final _busy = <String, Object>{};
+  int get peerCount => _remote.length;
   int get cooling => _retry.values.where((r) => r.until > _clock()).length;
   final Future<Uint8List?> Function(String, Uint8List) receive;
   final _local = <String, String>{};

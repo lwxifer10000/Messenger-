@@ -80,7 +80,13 @@ internal class BrambleMedia {
             it.remove()
             complete[id]=Body(h.text,h.timer,h.refs.keys.associateWith(files::getValue))
         }
-        complete.values.forEach { body -> body.parts.keys.forEach(files::remove) }
+        // An ACK for one message can stop retransmission of a photo
+        // that is also referenced by another incomplete album.
+        complete.values.forEach { body ->
+            body.parts.keys.forEach { key ->
+                if (waiting.values.none { key in it.refs }) files.remove(key)
+            }
+        }
         return complete
     }
 }

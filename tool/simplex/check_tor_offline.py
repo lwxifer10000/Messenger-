@@ -69,5 +69,6 @@ if __name__ == "__main__":
     bridges = json.loads(args.bridges.read_text())
     for method in ("obfs4", "snowflake"):
         check(args.binary, method, bridges[method])
+    check(args.binary, "meek_lite", bridges["meek"])
     check(args.binary, "webtunnel", [
         "webtunnel [2001:db8::1]:443 " + "A" * 40 + " url=https://example.org/path ver=0.0.1"])

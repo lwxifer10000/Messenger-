@@ -241,7 +241,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(bridges);
     await tester.pumpAndSettle();
-    expect(find.text(t('webHint')), findsOneWidget);
+    expect(find.text(t('webHint')), findsNothing);
+    expect(find.textContaining('webtunnel …'), findsNothing);
     expect(find.text(t('snowConsent')), findsOneWidget);
     expect(core.state.settings.torSnowflake, false);
     expect(find.byKey(const ValueKey('tor-snowflake')), findsOneWidget);

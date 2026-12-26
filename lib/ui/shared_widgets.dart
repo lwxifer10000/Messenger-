@@ -798,6 +798,7 @@ class SettingsStyle extends InheritedWidget {
   static Color tint(BuildContext context, LucideData icon) {
     final c = context.rc;
     return switch (icon) {
+      LucideIcons.bramblePeers ||
       LucideIcons.wifi ||
       LucideIcons.refreshCw ||
       LucideIcons.radioTower ||
@@ -805,6 +806,7 @@ class SettingsStyle extends InheritedWidget {
       LucideIcons.bluetooth ||
       LucideIcons.checkCheck =>
         c.light ? const Color(0xff195eb9) : const Color(0xff84baff),
+      LucideIcons.simplexChat ||
       LucideIcons.lock ||
       LucideIcons.shieldCheck ||
       LucideIcons.batteryCharging ||
@@ -812,6 +814,8 @@ class SettingsStyle extends InheritedWidget {
       LucideIcons.keyRound ||
       LucideIcons.pulse =>
         c.light ? const Color(0xff00755f) : const Color(0xff67dcc4),
+      LucideIcons.nostrRelays ||
+      LucideIcons.torLayers ||
       LucideIcons.users ||
       LucideIcons.historyClock ||
       LucideIcons.quietMoon ||

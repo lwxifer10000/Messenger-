@@ -190,7 +190,7 @@ extension _NostrFiles on MobileFallback {
         reply: PrivateRoute.nostr,
       );
       if (sent == null) return;
-      binding.link.wakeNostr();
+      binding.link.wakeNostr(recovery: true);
     }
   }
 

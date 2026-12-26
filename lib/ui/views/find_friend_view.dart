@@ -434,7 +434,9 @@ class _FindFriendViewState extends State<FindFriendView>
     }
   }
 
-  void _stop() {
+  int _fixFailures = 0;
+  void _stop({bool keepFailures = false}) {
+    if (!keepFailures) _fixFailures = 0;
     _stream.resetRetry();
     _following?.unfollowLocal(this);
     _following = null;
@@ -511,15 +513,19 @@ class _FindFriendViewState extends State<FindFriendView>
     }
     if (point == null) {
       setState(() {
-        _stop();
+        final transient = error == 'gpsTimeout' || error == 'gpsUnavailable';
+        _stop(keepFailures: transient);
         _error = error;
-        if (error == 'gpsTimeout' || error == 'gpsUnavailable') {
-          _timer = Timer(const Duration(seconds: 5), _locate);
+        if (transient) {
+          const seconds = [5, 10, 20, 30];
+          _timer = Timer(Duration(seconds: seconds[_fixFailures]), _locate);
+          if (_fixFailures < seconds.length - 1) _fixFailures++;
         }
         _syncNorth();
       });
       return;
     }
+    _fixFailures = 0;
     if (session != null && identical(point, _origin)) {
       _waiting = false;
     } else {

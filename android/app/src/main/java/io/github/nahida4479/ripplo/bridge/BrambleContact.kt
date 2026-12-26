@@ -78,7 +78,7 @@ internal class BrambleContact(
         val props = body[1] as Map<*,*>
         for (v in props.values) {
             require(v is Map<*,*> && v.size <= 100)
-            require(v.values.all { it is String && it.encodeToByteArray().size <= 100 })
+            require(v.values.all { it is String && it.encodeToByteArray().size in 1..100 })
         }
         val sig = body[2] as ByteArray
         val ts = body[3] as Long

@@ -20,7 +20,15 @@ internal object BrambleBdf {
             when (v) {
                 Unit -> out.write(0)
                 is List<*> -> { out.write(96); v.forEach { item(checkNotNull(it)) }; out.write(128) }
-                is Map<*,*> -> { out.write(112); for ((k,x) in v) { item(k as String); item(checkNotNull(x)) }; out.write(128) }
+                is Map<*,*> -> {
+                    // Briar canonical BDF readers require strictly ascending keys.
+                    out.write(112)
+                    for ((k,x) in v.entries.sortedBy { it.key as String }) {
+                        item(k as String)
+                        item(checkNotNull(x))
+                    }
+                    out.write(128)
+                }
                 is Boolean -> out.write(if(v) 17 else 16)
                 is Int -> item(v.toLong())
                 is Long -> when (v) {

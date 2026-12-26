@@ -7,7 +7,13 @@ import 'package:flutter/services.dart';
 /// releasing the description. TURN credentials stay on this device.
 const directTag = 247;
 const _offer = 1, _answer = 2, _ack = 4, _pulse = 5, _stop = 6;
-const _requestVideo = 7;
+const _requestVideo = 7, _starting = 8, _startFailed = 9;
+
+/// Lives for the whole call, including native transport replacements.
+class DirectStarts {
+  int _next = 0;
+  int _lastPeer = -1;
+}
 
 class DirectConfig {
   const DirectConfig({required this.lan, this.ice = const {}});
@@ -119,10 +125,11 @@ class DirectCall {
     this.localOnDemand = false,
     this.scopedAck = true,
     this.scopedControl = false,
+    this.starts,
     this.retiredOffers = const {},
     this.canResume,
     this.channel = const MethodChannel('messenger/directRtc'),
-  });
+  }) : _attempt = starts == null ? 0 : starts._next++;
   final DirectConfig config;
   final String token;
   final bool caller;
@@ -131,6 +138,9 @@ class DirectCall {
   final MethodChannel channel;
   final bool localOnDemand;
   final bool scopedAck, scopedControl;
+  final DirectStarts? starts;
+  final int _attempt;
+  int? _peerAttempt;
   final bool Function()? canResume;
   final Set<int> retiredOffers;
   int? get offerId => _session;
@@ -161,7 +171,11 @@ class DirectCall {
     if (closed || _started) return;
     _started = true;
     channel.setMethodCallHandler(onNative);
-    if (localOnDemand && !caller && _session == null) _wakeCaller();
+    if (localOnDemand && !caller && _session == null) {
+      _wakeCaller();
+    } else if (starts != null && _session == null) {
+      _startup(_starting, _attempt);
+    }
     if (!await _invoke('start', {
       'caller': caller,
       'lan': config.lan,
@@ -173,7 +187,19 @@ class DirectCall {
 
   // Only the original caller makes an offer, even for simultaneous taps.
   // A request negotiates transport and never grants camera access.
+  void _startup(int kind, int id) {
+    final packet = Uint8List(6)
+      ..[0] = directTag
+      ..[1] = kind;
+    ByteData.sublistView(packet).setUint32(2, id);
+    unawaited(send(packet).catchError((_) => false));
+  }
+
   void _wakeCaller() {
+    if (starts != null) {
+      _startup(_requestVideo, _attempt);
+      return;
+    }
     unawaited(
       send(
         Uint8List.fromList([directTag, _requestVideo]),
@@ -262,6 +288,35 @@ class DirectCall {
   bool receive(int seq, Uint8List b) {
     if (closed || b.length < 2 || b.first != directTag) return false;
     final kind = b[1];
+    final history = starts;
+    if (history != null &&
+        (kind == _requestVideo || kind == _starting || kind == _startFailed)) {
+      if (b.length != 6) return false;
+      final id = ByteData.sublistView(b).getUint32(2);
+      if (kind == _startFailed) {
+        // The local offer can race a peer's native startup failure.
+        // Once the peer has signalled, only session-scoped stops apply.
+        if (!_started ||
+            id != _attempt ||
+            connected ||
+            _seen != 0 ||
+            _delivering) {
+          return false;
+        }
+        fail(notify: false, stage: 'peer');
+        return true;
+      }
+      if (kind == _requestVideo && !caller) return false;
+      if (id <= history._lastPeer) return false;
+      history._lastPeer = id;
+      // Remember late requests even when this connection is already up.
+      if (_session != null || connected) return false;
+      _peerAttempt = id;
+      if (kind == _requestVideo && localOnDemand && !_started) {
+        unawaited(start());
+      }
+      return true;
+    }
     if (localOnDemand &&
         caller &&
         !_started &&
@@ -393,7 +448,14 @@ class DirectCall {
     // stop would clear the peer's camera request during the repair.
     final moving = connected && stage == 'ice' && canResume?.call() == true;
     if (notify && _started && !moving) {
-      _control(_stop);
+      if (starts != null && _session == null) {
+        // Only the initial attempt has a known shared number before
+        // hearing from the peer. Never guess a replacement's number.
+        final target = _peerAttempt ?? (_attempt == 0 ? 0 : null);
+        if (target != null) _startup(_startFailed, target);
+      } else {
+        _control(_stop);
+      }
     }
     close();
     event('failed', stage);

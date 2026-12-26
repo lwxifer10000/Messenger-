@@ -247,8 +247,14 @@ void main() {
       await b.core.moderate(id, 'checkOwner', b.id);
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(gb.role(b.id), 'visitor');
+      final witness = b.core.contactOf(a.id)!;
+      witness.conflict = true;
       c.mesh.offline = false;
       b.core.resendFor(c.id);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(gb.frozen, isTrue);
+      witness.conflict = false;
+      await b.core.moderate(id, 'checkOwner', b.id);
       await waitFor(() => !gb.frozen);
       expect(gb.role(b.id), 'admin');
       final sent = await c.core.sendText(id, 'after recovery');

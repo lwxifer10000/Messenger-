@@ -12,6 +12,12 @@ import org.briarproject.bramble.api.data.BdfList;
 /** JVM harness, compile alongside upstream BdfReaderImpl and BdfWriterImpl.
  * Uses synthetic keys only and never connects to a service. */
 public class CheckBriarWire {
+    public static BdfList canonicalList(byte[] raw) throws Exception {
+        var reader = new BdfReaderImpl(new ByteArrayInputStream(raw),8,65535,true);
+        var list = reader.readList();
+        if (!reader.eof()) throw new IOException("trailing bytes");
+        return list;
+    }
     public static org.briarproject.bramble.api.data.MetadataEncoder metadataEncoder() {
         return new MetadataEncoderImpl(new BdfWriterFactoryImpl());
     }
@@ -49,15 +55,17 @@ public class CheckBriarWire {
                 .putInt(label.length).put(label).putInt(payload.length).put(payload).array());
         var factory = new org.briarproject.bramble.sync.MessageFactoryImpl();
         var invite = factory.createMessage(session.getInvites(),100,
-                encode(BdfList.of(0,author,"Friends",salt,"Bun venit",sig.sign(),null)));
+                encode(BdfList.of(0,author,"Friends",salt,"Bun venit",sig.sign(),60000L)));
         var room = hex.formatHex(gid.getBytes());
-        if (!"Bun venit".equals(session.receive(invite).get("note"))) throw new IOException("invitation text");
+        var receivedInvite = session.receive(invite);
+        if (!Long.valueOf(60000L).equals(receivedInvite.get("inviteTimer"))) throw new IOException("timer");
+        if (!"Bun venit".equals(receivedInvite.get("note"))) throw new IOException("invitation text");
         if (!room.equals(session.receive(invite).get("room"))) throw new IOException("invite");
         var accept = session.create(room,"accept",101,"").getFirst();
         if (!Arrays.equals(accept.getBody(),encode(BdfList.of(1,gid.getBytes(),null))))
             throw new IOException("accept");
         session.receive(factory.createMessage(session.getInvites(),102,
-                encode(BdfList.of(1,gid.getBytes(),invite.getId().getBytes()))));
+                encode(BdfList.of(1,gid.getBytes(),invite.getId().getBytes(),60000L))));
         var join = session.create(room,"join",103,"").getFirst();
         var post = session.create(room,"post",104,"Hello").getFirst();
         for (var message : List.of(join, post)) {
@@ -128,11 +136,24 @@ public class CheckBriarWire {
         out.write(bytes);
         return out.toByteArray();
     }
-    public static byte[] photoHeader(byte[] id) throws Exception {
+    public static byte[] photoHeader(byte[]... ids) throws Exception {
         var out = new ByteArrayOutputStream();
-        var refs = BdfList.of(BdfList.of(id, "image/jpeg"));
+        var refs = new BdfList();
+        for (byte[] id : ids) refs.add(BdfList.of(id, "image/jpeg"));
         new BdfWriterImpl(out).writeList(BdfList.of(0, "photo", refs, 3600000L));
         return out.toByteArray();
+    }
+    public static void checkInvitationVersion(byte[] bytes) throws Exception {
+        var reader = new BdfReaderImpl(new ByteArrayInputStream(bytes),8,65535,true);
+        var body = reader.readList();
+        if (!reader.eof() || body.getLong(1) <= 10) throw new IOException("stale capability revision");
+        var states = body.getList(0);
+        for (int i = 0; i < states.size(); i++) {
+            var row = states.getList(i);
+            if ("org.briarproject.briar.privategroup.invitation".equals(row.getString(0))
+                    && row.getInt(1) == 0 && row.getInt(2) == 1 && row.getBoolean(3)) return;
+        }
+        throw new IOException("missing invitation timer capability");
     }
     public static void main(String[] args) throws Exception {
         group();
@@ -171,6 +192,14 @@ public class CheckBriarWire {
             check.update(ByteBuffer.allocate(sign.length+40).putInt(sign.length).put(sign).putInt(32).put(nonce).array());
             if (!check.verify(record.getRaw(2))) throw new SignatureException("Briar binding");
         }
+        var reversed = new java.util.LinkedHashMap<String,String>();
+        reversed.put("z", "last");
+        reversed.put("a", "first");
+        var canonical = BrambleBdf.INSTANCE.encode(reversed);
+        var strict = new BdfReaderImpl(new ByteArrayInputStream(canonical),8,65535,true);
+        if (!strict.readList().getDictionary(0).getString("a").equals("first") || !strict.eof())
+            throw new IOException("noncanonical properties");
+        System.out.println("PASS official canonical BDF reader for unordered transport properties");
         for (String text : List.of("Bună 👋","a".repeat(127),"b".repeat(128),"c".repeat(30720))) {
             var out = new ByteArrayOutputStream();
             new BdfWriterImpl(out).writeList(BdfList.of(text));

@@ -13,6 +13,7 @@ import org.bouncycastle.util.encoders.Hex
 
 /** Only public pins and Signal ciphertext cross the Flutter boundary. */
 internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, MethodChannel.MethodCallHandler {
+    private lateinit var connectivity: android.net.ConnectivityManager
     private lateinit var root: File
     private lateinit var channel: MethodChannel
     private lateinit var scope: CoroutineScope
@@ -47,6 +48,7 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
     }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        connectivity = binding.applicationContext.getSystemService(android.net.ConnectivityManager::class.java)!!
         root = File(binding.applicationContext.noBackupFilesDir, "peers-v1")
         channel = MethodChannel(binding.binaryMessenger, "messenger/peerRoutes")
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -76,6 +78,18 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
         else -> throw IllegalArgumentException()
     }
 
+    // Only the active physical Wi-Fi link. Do not select VPN or cellular
+    // addresses from a list of all interfaces.
+    private fun wifiAddress(): android.net.LinkAddress? {
+        val network = connectivity.activeNetwork ?: return null
+        val caps = connectivity.getNetworkCapabilities(network) ?: return null
+        if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return null
+        return connectivity.getLinkProperties(network)?.linkAddresses?.firstOrNull {
+            it.address is java.net.Inet4Address && it.address.isSiteLocalAddress
+        }
+    }
+
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         fun arg(k: String) = call.argument<String>(k).orEmpty()
         val id = arg("handle")
@@ -95,6 +109,9 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                 val route = arg("route")
                 require(route == "briar")
                 val answer: Any = withContext(Dispatchers.IO) {
+                    if (call.method == "wifiAddress") {
+                        return@withContext wifiAddress()?.address?.hostAddress.orEmpty()
+                    }
                     if (call.method == "briarForget") {
                         val slot = arg("slot")
                         require(slot.matches(Regex("[a-f0-9]{64}")))
@@ -240,6 +257,16 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                             val agreement = BrambleHandshake(RouteIdentity.handshake(root,slot),Hex.decode(parts[1]))
                             val loop = java.net.InetAddress.getByName("127.0.0.1")
                             val address = if (service!=null) loop else BrambleLan.localAddress(arg("ip"))
+                            if (service == null && call.argument<Boolean>("automatic") == true) {
+                                val local = checkNotNull(wifiAddress())
+                                val a = local.address.address
+                                val b = address.address
+                                require(local.address != address && local.prefixLength in 1..32)
+                                require((0 until local.prefixLength).all { bit ->
+                                    val mask = 128 ushr (bit % 8)
+                                    (a[bit / 8].toInt() and mask) == (b[bit / 8].toInt() and mask)
+                                })
+                            }
                             if (service != null) {
                                 check(prepared.remove(key,service))
                                 publishing = service
@@ -254,6 +281,10 @@ internal class PeerRoutesPlugin(private val tor: BrambleTor) : FlutterPlugin, Me
                     val h = requireNotNull(handles[id])
                     require(!h.closed)
                     when(call.method) {
+                        "moveOnion" -> {
+                            h.lan.moveOnion(arg("host"))
+                            true
+                        }
                         "send" -> {
                             val frame = requireNotNull(call.argument<ByteArray>("frame"))
                             require(frame.size in 1..14000 && frame.first()==1.toByte())

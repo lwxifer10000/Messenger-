@@ -28,14 +28,23 @@ void main() {
         'autoUpdate': false,
         'autoVideoPreview': true,
         'readReceipts': false,
-        'backgroundRelay': false,
         'lockNow': true,
         'appLock': true,
       };
-      await reader.saveSettings(patch);
+      await reader.saveSettings({...patch, 'backgroundRelay': false});
+      expect(reader.state.settings.backgroundRelay, isTrue);
+      // Simulate storage written before the switch was removed.
+      await reader.db.put('kv', 'settings', {
+        ...patch,
+        'backgroundRelay': false,
+      });
       await reader.close();
       await reader.init();
+      expect(reader.state.settings.backgroundRelay, isTrue);
+      final restored = await reader.db.get('kv', 'settings') as Map;
+      expect(restored['backgroundRelay'], isTrue);
       for (final item in patch.entries) {
+        expect(restored[item.key], item.value, reason: item.key);
         expect(reader.state.settings[item.key], item.value, reason: item.key);
       }
     },

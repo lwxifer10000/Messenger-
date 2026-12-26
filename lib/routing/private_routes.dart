@@ -222,7 +222,9 @@ abstract class PrivateRoutes {
       try {
         await exchange(route, 'send', base64Encode(packet), current);
         _retry.remove(route);
-        if (route == PrivateRoute.nostr && reply == null) wakeNostr();
+        if (route == PrivateRoute.nostr && reply == null && current()) {
+          wakeNostr(recovery: true);
+        }
         return route; // Transport submission only. Never a delivery receipt.
       } on Exception {
         final failures = min(6, (retry?.failures ?? 0) + 1);
@@ -373,6 +375,10 @@ class NativeNostr extends PrivateRoutes {
         : r'^[0-9a-f]{64}[.][0-9a-f]{64}$',
   ).hasMatch(value);
 
+  static Future<String?> wifiAddress(String slot) => _peers
+      .invokeMethod<String>('wifiAddress', {'route': 'briar', 'slot': slot})
+      .timeout(const Duration(seconds: 3));
+
   static Future<NativeNostr> pair(
     String slot,
     PrivateRoute route,
@@ -380,6 +386,7 @@ class NativeNostr extends PrivateRoutes {
     String peer,
     String ip, {
     bool tor = false,
+    bool automatic = false,
   }) async {
     if (route != PrivateRoute.briar ||
         (tor && ip.isNotEmpty) ||
@@ -396,6 +403,7 @@ class NativeNostr extends PrivateRoutes {
       'own': own,
       'peer': peer,
       'ip': ip,
+      if (automatic) 'automatic': true,
     });
     if (handle == null || handle.isEmpty) throw StateError('unavailable');
     return NativeNostr._(handle, peer, route, tor);
@@ -541,6 +549,29 @@ class NativeNostr extends PrivateRoutes {
 /// Each native transport owns its own handle. All share Messenger's outbox.
 class NativeRouteSet extends PrivateRoutes {
   final Map<PrivateRoute, NativeNostr> _links = {};
+
+  // A restart on just one phone rotates its ephemeral Onion address.
+  // Keep the local listener and both previously authenticated pins.
+  Future<void> moveBriarOnion(String peer) async {
+    final link = _links[PrivateRoute.briar];
+    if (closed ||
+        link == null ||
+        link.closed ||
+        !link.viaTor ||
+        !NativeNostr._validBriarPeer(peer, true) ||
+        peer.substring(0, 129) != link._peer.substring(0, 129)) {
+      throw const FormatException('unpaired onion');
+    }
+    final ok = await NativeNostr._peers
+        .invokeMethod<bool>('moveOnion', {
+          'handle': link._handle,
+          'route': 'briar',
+          'host': peer.split('.').last,
+        })
+        .timeout(const Duration(seconds: 5));
+    if (ok != true || link.closed) throw StateError('inactive');
+  }
+
   NativeRouteSet(NativeNostr first) {
     add(first);
   }
@@ -708,6 +739,21 @@ class BriarWindow {
       for (final r in entries) {
         if (!expired(r)) {
           keep.add(r);
+          continue;
+        }
+        if (r['kind'] == 'invite' &&
+            r['out'] == false &&
+            hasRoomEvent(r['room'] as String, 'accept')) {
+          // The proof remains necessary to join and validate future posts.
+          // Drop the personal note without revoking accepted membership.
+          keep.add(
+            {
+              ...r,
+              'event': Map.of(r['event'] as Map)
+                ..remove('note')
+                ..remove('inviteTimer'),
+            }..remove('expires'),
+          );
           continue;
         }
         _expired.addAll(_receivedIds(r));
@@ -1399,6 +1445,10 @@ class BriarWindow {
         !canQueueGroups ||
         !roomOpen(room) ||
         !hasRoomEvent(room, 'invite') ||
+        (kind == 'accept' &&
+            entries.any(
+              (r) => r['room'] == room && r['kind'] == 'invite' && expired(r),
+            )) ||
         entries.length >= 256) {
       return false;
     }
@@ -1541,7 +1591,15 @@ class BriarWindow {
     if (entries.length >= 256) throw StateError('full');
     if (state['event'] case final Map e) {
       if (e['id'] != mid) throw StateError('invalid');
+      final duration = e['inviteTimer'] as int?;
+      if (duration != null &&
+          (e['kind'] != 'invite' ||
+              duration < 60000 ||
+              duration > 31536000000)) {
+        throw StateError('invitation timer');
+      }
       final incoming = {
+        if (duration != null) 'expires': now() + duration,
         'room': e['room'],
         'kind': e['kind'],
         'event': e,
@@ -1566,6 +1624,7 @@ class BriarWindow {
           ..addAll(next);
       } else {
         await _replace(-1, incoming);
+        if (duration != null) _schedule();
       }
       return;
     }

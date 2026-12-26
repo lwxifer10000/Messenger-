@@ -474,6 +474,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                         [at(me), at(target.point)],
                                     c.action,
                                     route != null,
+                                    camera.pixels,
                                   ),
                                 ),
                               ),
@@ -928,7 +929,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
 }
 
 class _RouteLine extends CustomPainter {
-  const _RouteLine(this.points, this.color, this.road);
+  const _RouteLine(this.points, this.color, this.road, this.worldWidth);
+  final double worldWidth;
   final List<Offset> points;
   final Color color;
   final bool road;
@@ -940,6 +942,12 @@ class _RouteLine extends CustomPainter {
       ..strokeWidth = road ? 4 : 2
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
+    for (final part in atlasPathParts(points, worldWidth, size.width / 2)) {
+      _paintPart(canvas, size, pen, part);
+    }
+  }
+
+  void _paintPart(Canvas canvas, Size size, Paint pen, List<Offset> points) {
     if (road) {
       canvas.drawPath(Path()..addPolygon(points, false), pen);
       return;
@@ -966,7 +974,10 @@ class _RouteLine extends CustomPainter {
 
   @override
   bool shouldRepaint(_RouteLine old) =>
-      !listEquals(points, old.points) || color != old.color || road != old.road;
+      !listEquals(points, old.points) ||
+      color != old.color ||
+      road != old.road ||
+      worldWidth != old.worldWidth;
 }
 
 class _LivePulse extends CustomPainter {

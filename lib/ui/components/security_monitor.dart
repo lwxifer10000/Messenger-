@@ -144,15 +144,6 @@ class _ProfilesState extends State<SecurityProfiles> {
   bool get snowflake => snowChoice ?? widget.core.state.settings.torSnowflake;
   bool get bridges => bridgeChoice ?? widget.core.state.settings.torBridges;
   bool get onion => onionChoice ?? widget.core.state.settings.torOnion;
-  String get savedBridge =>
-      widget.core.dbOrNull == null ? '' : widget.core.mobile.webTunnel;
-  late final web = TextEditingController(text: savedBridge);
-  @override
-  void dispose() {
-    web.dispose();
-    super.dispose();
-  }
-
   bool get useTor => torChoice ?? widget.core.state.settings.torSmp;
   Future<void> apply(SecurityProfile choice) async {
     if (saving) return;
@@ -166,21 +157,12 @@ class _ProfilesState extends State<SecurityProfiles> {
       error = null;
     });
     try {
-      if (choice == SecurityProfile.maximum &&
-          useTor &&
-          bridges &&
-          web.text.trim().isNotEmpty &&
-          !validWebTunnel(web.text.trim())) {
-        setState(() => error = 'badBridge');
-        return;
-      }
       await core.changeSecurityProfile(
         choice,
         useTor: useTor,
         bridges: bridges,
         snowflake: snowflake,
         onion: onion,
-        webTunnel: web.text,
       );
       if (mounted) {
         setState(() {
@@ -189,7 +171,6 @@ class _ProfilesState extends State<SecurityProfiles> {
           bridgeChoice = null;
           snowChoice = null;
           onionChoice = null;
-          web.text = savedBridge;
         });
       }
     } catch (_) {
@@ -307,15 +288,6 @@ class _ProfilesState extends State<SecurityProfiles> {
                 ),
               ),
               RHint(t('snowConsent')),
-              RField(
-                controller: web,
-                enabled: !saving,
-                obscure: true,
-                hint: 'webtunnel …',
-                maxLength: 1024,
-                onChanged: (_) => setState(() => error = null),
-              ),
-              RHint(t('webHint')),
             ],
             if (widget.core.dbOrNull != null &&
                 widget.core.mobile.activeBridge != null)
@@ -338,9 +310,7 @@ class _ProfilesState extends State<SecurityProfiles> {
                             onion != widget.core.state.settings.torOnion ||
                             (bridges &&
                                 snowflake !=
-                                    widget.core.state.settings.torSnowflake) ||
-                            (bridges &&
-                                web.text.trim() != savedBridge)))))) ...[
+                                    widget.core.state.settings.torSnowflake)))))) ...[
           if (current == SecurityProfile.maximum && choice != current)
             RHint(t('monitorResume'), color: c.warn),
           RBtn(

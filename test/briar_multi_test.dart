@@ -47,6 +47,42 @@ void main() {
     store = {};
   });
   test(
+    'timed Briar invitation expires but cannot erase accepted membership',
+    () async {
+      for (final accepted in [false, true]) {
+        final id = 'c' * 64;
+        store['1'] = {
+          'entries': [
+            {
+              'room': room,
+              'kind': 'invite',
+              'out': false,
+              'expires': 1,
+              'mid': id,
+              'event': {
+                'signature': 'proof',
+                'note': 'private',
+                'inviteTimer': 60000,
+              },
+            },
+            if (accepted) {'room': room, 'kind': 'accept', 'out': true},
+          ],
+        };
+        final w = make('1');
+        await w.restore();
+        expect(jsonEncode(store['1']), isNot(contains('private')));
+        expect(w.hasRoomEvent(room, 'invite'), accepted);
+        if (accepted) {
+          expect(w.entries.first['event']['signature'], 'proof');
+          expect(w.entries.first.containsKey('expires'), false);
+        } else {
+          expect(store['1']!['expired'], contains(id));
+        }
+        await w.close();
+      }
+    },
+  );
+  test(
     'storage failure in a later pairing cancels earlier queued invitations',
     () async {
       final a = make('1');

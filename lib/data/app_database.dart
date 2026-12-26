@@ -165,10 +165,13 @@ class FileRawStore extends MemoryRawStore {
 class Db {
   Db(this._raw, this._vault);
 
-  Future<Uint8List> sealAtlas(Uint8List data) =>
-      _vault.seal(data, utf8('messenger:atlas:v1'));
-  Future<Uint8List> openAtlas(Uint8List data) =>
-      _vault.open(data, utf8('messenger:atlas:v1'));
+  // Slot zero must still open maps saved before multi-area support.
+  Uint8List _atlasContext(int slot) =>
+      utf8(slot == 0 ? 'messenger:atlas:v1' : 'messenger:atlas:v1:$slot');
+  Future<Uint8List> sealAtlas(Uint8List data, {int slot = 0}) =>
+      _vault.seal(data, _atlasContext(slot));
+  Future<Uint8List> openAtlas(Uint8List data, {int slot = 0}) =>
+      _vault.open(data, _atlasContext(slot));
 
   final RawStore _raw;
   final Vault _vault;

@@ -18,6 +18,7 @@ extension _PrivateDelivery on MobileFallback {
       _core.contactOf(id)?.identityVerified == true;
 
   BriarWindow? _nativeBriar(String id) {
+    if (!_brambleConsent) return null;
     final window = _briarWindows[id];
     return window != null && window.canRelay ? window : null;
   }
@@ -190,6 +191,7 @@ extension _PrivateDelivery on MobileFallback {
       offset: due?.offset ?? 0,
     );
     if (route == null || !current()) return false;
+    if (route == PrivateRoute.nostr) _nostrAccepted++;
     if (binding.next.length >= 256) {
       binding.next.remove(binding.next.keys.first);
     }
@@ -197,7 +199,7 @@ extension _PrivateDelivery on MobileFallback {
     final delay = (30000 << attempts) + Random.secure().nextInt(_retryJitter);
     if (group) {
       _setGroupDeadline(message, id, now() + delay);
-      binding.link.wakeNostr();
+      binding.link.wakeNostr(recovery: true);
     } else {
       message.remove('smpRejected');
       message['privateSubmission'] = route.name;
@@ -277,6 +279,7 @@ extension _PrivateDelivery on MobileFallback {
           online = true;
         } on Exception catch (error) {
           if (!current()) return;
+          if (route == PrivateRoute.nostr) _nostrReadErrors++;
           link.readFailed(route);
           failed.add(route.name);
           diagLog(

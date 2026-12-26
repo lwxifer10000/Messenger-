@@ -39,9 +39,9 @@ Primul schimb necesită o rută SimpleX asociată. După schimb, aplicația poat
 
 ### Punți
 
-Cu punțile activate Tor folosește UseBridges și un singur client IPtProxy local. Sunt incluse lista publică [Orbot](https://github.com/guardianproject/orbot/blob/f7de56a76c579bafd2a38816f9b70c6a807f5512/app/src/main/assets/builtin-bridges.json) pentru obfs4 și Snowflake și suport pentru o linie WebTunnel furnizată de utilizator prin [Tor Project](https://bridges.torproject.org/). Lista inclusă nu conține WebTunnel. Nu se solicită automat o punte privată. Acceptăm sintaxa cu adresă numerică, amprentă, URL HTTPS cu cale simplă și versiune opțională. Reintrodu linia după repornire. Aceasta trece prin torrc privat în timpul pornirii. O întrerupere brutală poate lăsa configurația pe disc.
+Cu punțile activate Tor folosește UseBridges și un singur client IPtProxy local. Sunt incluse lista publică [Orbot](https://github.com/guardianproject/orbot/blob/f7de56a76c579bafd2a38816f9b70c6a807f5512/app/src/main/assets/builtin-bridges.json) pentru obfs4, Snowflake și meek_lite. Interfața nu solicită adrese de server. WebTunnel rămâne disponibil pentru teste interne, fără o punte inclusă în aplicație.
 
-Ordinea inițială este WebTunnel dacă există, obfs4, apoi Snowflake numai cu acord separat. Snowflake este oprit implicit. Dezactivarea punților revocă și opțiunea Snowflake la aplicare. După cel puțin 90 de secunde fără circuit se încearcă alt transport. Între runde pauza crește de la 30 de secunde până la 8 minute. Doze și ritmul de verificare pot prelungi așteptarea. Se păstrează în memorie metoda funcțională pe tip de rețea, fără numele Wi-Fi. Eșecul inițializării nu dovedește cenzura. Nu se trece automat la Tor fără punte. Un voluntar Snowflake sau un serviciu STUN poate afla IP-ul. Punțile pot încetini conexiunea sau pot fi indisponibile.
+Ordinea inițială este obfs4, Snowflake numai cu acord separat și la final meek_lite. Pentru meek_lite, IPtProxy folosește intrarea meek din lista Android. Serviciul HTTPS intermediar poate vedea IP-ul conexiunii. Snowflake este oprit implicit. Dezactivarea punților revocă și opțiunea Snowflake la aplicare. După cel puțin 90 de secunde fără circuit se încearcă alt transport. Între runde pauza crește de la 30 de secunde până la 8 minute. Doze și ritmul de verificare pot prelungi așteptarea. Se păstrează în memorie metoda funcțională pe tip de rețea, fără numele Wi-Fi. Eșecul inițializării nu dovedește cenzura. Nu se trece automat la Tor fără punte. Un voluntar Snowflake sau un serviciu STUN poate afla IP-ul. Punțile pot încetini conexiunea sau pot fi indisponibile.
 
 ### Reproducere și distribuție
 
@@ -56,3 +56,9 @@ O singură încercare Onion poate aștepta confirmarea unui contact. Mesajele su
 Raportul local conține starea serviciului, tipul punții active și contoare agregate pentru încercări, confirmări, treceri către SMP și contacte în pauză. Nu include adrese onion, linii WebTunnel, identificatori de contacte sau conținut. Contoarele descriu sesiunea locală.
 
 Maximum Privacy cere confirmare pentru linkurile din chat și previzualizările manuale. Un acord permite o conexiune externă care poate expune IP-ul. Verificarea locală a linkului nu stabilește reputația destinației.
+
+### Probă Tor public cu meek_lite
+
+În laborator, Tor 0.4.9.15 pe Linux a folosit Lyrebird, puntea meek inclusă în resursele Android și proxy-ul HTTPS al mediului. Inițializarea a ajuns la 100%, iar GETINFO status/circuit-established a întors 1. După repornire pe același director, un HEAD prin SOCKS cu rezolvarea numelui la Tor către serviciul Onion v3 anunțat de www.torproject.org a primit HTTP 200. A fost disponibilă o singură punte meek. În lipsa ei se poate prelungi așteptarea până la runda următoare.
+
+Proxy-ul laboratorului nu se configurează pe telefon. Rămân de verificat pe Android pornirea IPtProxy, trecerea între rețele, publicarea și reluarea serviciilor Onion proprii și livrarea cu aplicația oficială Briar pe alt dispozitiv.

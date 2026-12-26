@@ -5,10 +5,10 @@ import 'package:image_picker/image_picker.dart';
 import '../../util/briar_photo.dart';
 import 'chat_document.dart';
 import 'dart:async';
-import '../../routing/private_routes.dart' show BriarWindow, PrivateRoute;
+import '../../routing/private_routes.dart' show BriarWindow;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
-import '../../core/messenger_core.dart' show MobileFallback;
+import '../../core/messenger_core.dart' show MobileFallback, AutomaticRoutes;
 import '../../translations.dart';
 import '../shared_widgets.dart';
 
@@ -26,398 +26,11 @@ class PrivateRouteCard extends StatelessWidget {
             : 'Enable Tor Onion for Bramble.',
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _PeerCard(
-          id,
-          mobile,
-          mobile.privateRoutes(id)?.contains('briar') == true,
-          mobile.privateIssues(id).contains('briar'),
-          key: ValueKey((id, mobile.briarTor)),
-        ),
-        if (!mobile.privateTorRequired)
-          _NostrBackupCard(mobile, id, key: ValueKey(id)),
-        if (mobile.briarTor) _BriarCheck(mobile, id, key: ValueKey(id)),
-      ],
-    );
-  }
-}
-
-class _NostrBackupCard extends StatefulWidget {
-  const _NostrBackupCard(this.mobile, this.id, {super.key});
-  final MobileFallback mobile;
-  final String id;
-  @override
-  State<_NostrBackupCard> createState() => _NostrBackupCardState();
-}
-
-class _NostrBackupCardState extends State<_NostrBackupCard> {
-  final relay = TextEditingController(), peer = TextEditingController();
-  bool expanded = false,
-      busy = false,
-      auth = false,
-      failed = false,
-      copied = false;
-  String? own;
-  int revision = 0;
-  bool get ro => locale.value == 'ro';
-  @override
-  void dispose() {
-    relay.dispose();
-    peer.dispose();
-    super.dispose();
-  }
-
-  Future<void> run(Future<void> Function(bool Function()) action) async {
-    if (busy) return;
-    final request = ++revision;
-    bool valid() => mounted && expanded && revision == request;
-    setState(() {
-      busy = true;
-      failed = false;
-    });
-    try {
-      await action(valid);
-    } catch (_) {
-      if (valid()) setState(() => failed = true);
-    } finally {
-      if (valid()) setState(() => busy = false);
-    }
-  }
-
-  void generate() {
-    run((valid) async {
-      final key = await widget.mobile.nostrPublicKey(widget.id);
-      if (valid()) setState(() => own = key);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final mobile = widget.mobile;
-    final selected = mobile.privateRoutes(widget.id);
-    final pending = mobile.pendingReserve(widget.id);
-    final issues = mobile.privateIssues(widget.id);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        RBtn(
-          sm: true,
-          kind: RBtnKind.ghost,
-          text: ro ? 'Rezervă SimpleX · Nostr' : 'SimpleX backup · Nostr',
-          onTap: () {
-            setState(() {
-              expanded = !expanded;
-              revision++;
-              busy = failed = copied = false;
-              own = null;
-              auth = false;
-              relay.clear();
-              peer.clear();
-            });
-            if (expanded) generate();
-          },
-        ),
-        if (expanded) ...[
-          RHint(
-            ro
-                ? 'Implicit, doar text individual când SimpleX nu preia mesajul. Recepția verifică periodic releul. Releul poate vedea IP-ul și metadatele. Schimbă cheia publică de mai jos printr-un canal verificat. Adaugă 1–3 relee WSS autorizate de amândoi, separate prin „;”. Fiecare primește o copie criptată și poate vedea IP-ul. Configurația se păstrează criptat pe telefon și ruta se reia automat la repornire.'
-                : 'By default, direct text only when SimpleX cannot take the message. Incoming messages require periodic relay checks. The relay can see your IP and metadata. Exchange the public key below over a verified channel. Enter 1–3 mutually authorized WSS relays separated by “;”. Each receives an encrypted copy and can see your IP. Settings stay encrypted on this phone. The route resumes automatically after restart.',
-          ),
-          if (selected?.contains('nostr') == true) ...[
-            RHint(
-              ro
-                  ? 'Pentru mesajele text din grupurile comune, activați opțiunea pe ambele telefoane.'
-                  : 'For text in shared groups, enable this on both phones.',
-            ),
-            RBtn(
-              sm: true,
-              kind: RBtnKind.ghost,
-              text: mobile.nostrGroups(widget.id)
-                  ? (ro
-                        ? 'Dezactivează rezerva pentru grupuri'
-                        : 'Disable group fallback')
-                  : (ro
-                        ? 'Activează rezerva pentru grupuri'
-                        : 'Enable group fallback'),
-              onTap: busy
-                  ? null
-                  : () => run(
-                      (_) => mobile.setNostrGroups(
-                        widget.id,
-                        !mobile.nostrGroups(widget.id),
-                      ),
-                    ),
-            ),
-          ],
-          if (selected?.contains('nostr') == true) ...[
-            RHint(
-              ro
-                  ? 'Fișiere, fotografii, video și voce până la 20 MiB. Activați pe ambele telefoane. Pentru grupuri activați și rezerva de grup. Poate consuma mult trafic pe fiecare releu.'
-                  : 'Files, photos, video and voice up to 20 MiB. Enable on both phones. Groups also require group fallback. May use significant data per relay.',
-            ),
-            RBtn(
-              sm: true,
-              kind: RBtnKind.ghost,
-              text: mobile.nostrMedia(widget.id)
-                  ? (ro
-                        ? 'Dezactivează fișierele prin Nostr'
-                        : 'Disable Nostr files')
-                  : (ro
-                        ? 'Activează fișierele prin Nostr'
-                        : 'Enable Nostr files'),
-              onTap: busy
-                  ? null
-                  : () => run(
-                      (_) => mobile.setNostrMedia(
-                        widget.id,
-                        !mobile.nostrMedia(widget.id),
-                      ),
-                    ),
-            ),
-          ],
-          if (own != null) ...[
-            RHint(own!),
-            RBtn(
-              sm: true,
-              kind: RBtnKind.ghost,
-              text: copied
-                  ? (ro ? 'Copiat' : 'Copied')
-                  : (ro ? 'Copiază cheia publică' : 'Copy public key'),
-              onTap: busy
-                  ? null
-                  : () => run((valid) async {
-                      await Clipboard.setData(ClipboardData(text: own!));
-                      if (valid()) setState(() => copied = true);
-                    }),
-            ),
-          ] else if (!busy)
-            RBtn(sm: true, text: ro ? 'Reîncearcă' : 'Retry', onTap: generate),
-          if (!pending &&
-              selected?.contains('nostr') != true &&
-              own != null) ...[
-            RField(
-              controller: relay,
-              enabled: !busy,
-              hint: 'wss://… ; wss://…',
-              keyboardType: TextInputType.url,
-              maxLength: 512,
-            ),
-            RField(
-              controller: peer,
-              enabled: !busy,
-              hint: ro
-                  ? 'Cheia publică a contactului (hex)'
-                  : 'Contact public key (hex)',
-              maxLength: 64,
-            ),
-            RRow(
-              children: [
-                Expanded(
-                  child: RHint(
-                    ro
-                        ? 'NIP-42 · dezvăluie releului cheia publică'
-                        : 'NIP-42 · shares your public key with the relay',
-                  ),
-                ),
-                RSwitch(
-                  label: 'NIP-42',
-                  value: auth,
-                  onChanged: busy
-                      ? null
-                      : (value) => setState(() => auth = value),
-                ),
-              ],
-            ),
-            RBtn(
-              sm: true,
-              text: ro ? 'Activează ruta' : 'Enable route',
-              onTap: busy
-                  ? null
-                  : () => run(
-                      (valid) => mobile.connectNostr(
-                        widget.id,
-                        own!,
-                        relay.text.trim(),
-                        peer.text.trim().toLowerCase(),
-                        auth,
-                        valid,
-                      ),
-                    ),
-            ),
-          ],
-          if (pending || selected?.contains('nostr') == true) ...[
-            RHint(ro ? 'Rută configurată · Nostr' : 'Configured route · Nostr'),
-            if (pending || issues.contains('nostr'))
-              RHint(ro ? 'Recepție indisponibilă' : 'Receive check failed'),
-            RBtn(
-              sm: true,
-              text: ro ? 'Deconectează Nostr' : 'Disconnect Nostr',
-              onTap: () => run(
-                (_) => mobile.disconnectRoute(widget.id, PrivateRoute.nostr),
-              ),
-            ),
-          ],
-          if (failed)
-            RHint(
-              ro
-                  ? 'Verifică releul, cheile și conexiunea.'
-                  : 'Check the relay, keys and connection.',
-            ),
-        ],
-      ],
-    );
-  }
-}
-
-class _PeerCard extends StatefulWidget {
-  const _PeerCard(this.id, this.mobile, this.active, this.issue, {super.key});
-  final String id;
-  final MobileFallback mobile;
-  final bool active, issue;
-  @override
-  State<_PeerCard> createState() => _PeerCardState();
-}
-
-class _PeerCardState extends State<_PeerCard> {
-  final peer = TextEditingController(), ip = TextEditingController();
-  bool busy = false, expanded = false, error = false;
-  String? own;
-  @override
-  void dispose() {
-    peer.dispose();
-    ip.dispose();
-    super.dispose();
-  }
-
-  Future<void> run(bool pair) async {
-    if (busy) return;
-    setState(() {
-      busy = true;
-      error = false;
-    });
-    try {
-      if (pair) {
-        await widget.mobile.connectPeer(
-          widget.id,
-          own!,
-          peer.text.trim().toLowerCase(),
-          ip.text.trim(),
-          () => mounted && expanded,
-        );
-      } else {
-        own = await widget.mobile.peerKey(widget.id);
-      }
-    } catch (_) {
-      error = true;
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ro = locale.value == 'ro', tor = widget.mobile.briarTor;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        RBtn(
-          sm: true,
-          kind: RBtnKind.ghost,
-          text: tor
-              ? 'Briar · Bramble Tor · experimental'
-              : 'Briar · Bramble LAN · experimental',
-          onTap: busy
-              ? null
-              : () {
-                  setState(() {
-                    expanded = !expanded;
-                    own = null;
-                    error = false;
-                    peer.clear();
-                    ip.clear();
-                  });
-                  if (expanded && !widget.active) run(false);
-                },
-        ),
-        if (expanded) ...[
-          RHint(
-            tor
-                ? (ro
-                      ? 'Serviciu Tor temporar între două aplicații Messenger. Schimbați codurile în 5 minute.'
-                      : 'Temporary Tor service between Messenger peers. Exchange codes within 5 minutes.')
-                : (ro
-                      ? 'Numai între două aplicații Messenger în aceeași rețea locală. Introdu IP-ul privat al celuilalt telefon. Activarea deschide un port local.'
-                      : 'Only for Messenger peers on the same LAN. Enter the other phone’s private IP. Enabling opens a local port.'),
-          ),
-          RHint(
-            ro
-                ? 'Verificați reciproc cheile printr-un canal autentificat. Cheia se păstrează pe telefon. Ruta trebuie reactivată după repornire.'
-                : 'Verify keys over an authenticated channel. The key stays on this device. Enable the route again after restart.',
-          ),
-          if (own != null) ...[
-            RHint(own!),
-            RBtn(
-              sm: true,
-              text: ro ? 'Copiază cheia publică' : 'Copy public key',
-              onTap: () async {
-                try {
-                  await Clipboard.setData(ClipboardData(text: own!));
-                } catch (_) {
-                  if (mounted) setState(() => error = true);
-                }
-              },
-            ),
-            if (!widget.active) ...[
-              RField(
-                controller: peer,
-                enabled: !busy,
-                hint: ro ? 'Cheia contactului' : 'Peer public key',
-                maxLength: tor ? 186 : 129,
-              ),
-              if (!tor)
-                RField(
-                  controller: ip,
-                  enabled: !busy,
-                  hint: ro ? 'IPv4 privat al contactului' : 'Peer private IPv4',
-                  maxLength: 15,
-                ),
-              RBtn(
-                sm: true,
-                text: ro ? 'Activează ruta' : 'Enable route',
-                onTap: busy ? null : () => run(true),
-              ),
-            ],
-          ] else if (!busy && !widget.active)
-            RBtn(
-              sm: true,
-              text: ro ? 'Reîncearcă' : 'Retry',
-              onTap: () => run(false),
-            ),
-          if (widget.active) ...[
-            RHint(
-              widget.issue
-                  ? (ro ? 'Recepție indisponibilă' : 'Receive check failed')
-                  : (ro ? 'Rută configurată' : 'Route configured'),
-            ),
-            RBtn(
-              sm: true,
-              text: ro
-                  ? 'Deconectează ruta Bramble'
-                  : 'Disconnect Bramble route',
-              onTap: () =>
-                  widget.mobile.disconnectRoute(widget.id, PrivateRoute.briar),
-            ),
-          ],
-          if (error)
-            RHint(
-              ro
-                  ? 'Verifică identitatea și datele de asociere.'
-                  : 'Check identity and pairing details.',
-            ),
-        ],
-      ],
+    if (mobile.briarTor) return _BriarCheck(mobile, id, key: ValueKey(id));
+    return RHint(
+      locale.value == 'ro'
+          ? 'Nostr și Bramble LAN se configurează automat.'
+          : 'Nostr and Bramble LAN are configured automatically.',
     );
   }
 }
@@ -1624,6 +1237,113 @@ class _BriarRoomState extends State<_BriarRoom> {
             RHint(
               ro ? 'Acțiunea nu a fost salvată.' : 'Action could not be saved.',
             ),
+        ],
+      ],
+    );
+  }
+}
+
+class AutomaticRouteCard extends StatefulWidget {
+  const AutomaticRouteCard(this.mobile, this.id, {super.key});
+  final MobileFallback mobile;
+  final String id;
+  @override
+  State<AutomaticRouteCard> createState() => _AutomaticRouteCardState();
+}
+
+class _AutomaticRouteCardState extends State<AutomaticRouteCard> {
+  bool official = false, busy = false, failed = false;
+  Future<void> change(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      failed = false;
+    });
+    try {
+      await action();
+    } catch (_) {
+      failed = true;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ro = locale.value == 'ro', m = widget.mobile;
+    final active = m.automaticRoutes, excluded = m.autoExcluded(widget.id);
+    final routes = m.privateRoutes(widget.id);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!active)
+          RHint(
+            ro
+                ? 'Transporturile automate sunt oprite în Setări.'
+                : 'Automatic transports are off in Settings.',
+          ),
+        if (routes != null)
+          RHint("${ro ? 'Rute configurate' : 'Configured routes'} · $routes"),
+        if (active && excluded)
+          RBtn(
+            kind: RBtnKind.ghost,
+            text: ro ? 'Reinclude acest contact' : 'Include this contact again',
+            onTap: busy ? null : () => change(() => m.autoInclude(widget.id)),
+          )
+        else if (active && routes == null)
+          RHint(
+            ro
+                ? 'În așteptarea asocierii prin SimpleX'
+                : 'Waiting for pairing over SimpleX',
+          ),
+        if (failed)
+          RHint(
+            ro
+                ? 'Nu s-a putut salva. Încearcă din nou.'
+                : 'Could not save. Try again.',
+          ),
+        if (active &&
+            !m.privateTorRequired &&
+            routes?.contains('nostr') == true) ...[
+          RHint(
+            ro
+                ? 'Pentru grupuri și fișiere, ambele telefoane trebuie să permită transferul. Fiecare releu primește o copie criptată.'
+                : 'Both phones must allow group and file transfers. Each relay receives an encrypted copy.',
+          ),
+          for (final media in [false, true])
+            RRow(
+              children: [
+                Expanded(
+                  child: Text(
+                    media
+                        ? (ro ? 'Fișiere și media' : 'Files and media')
+                        : (ro ? 'Grupuri' : 'Groups'),
+                  ),
+                ),
+                RSwitch(
+                  value: media
+                      ? m.nostrMedia(widget.id)
+                      : m.nostrGroups(widget.id),
+                  label: media
+                      ? (ro ? 'Fișiere și media' : 'Files and media')
+                      : (ro ? 'Grupuri' : 'Groups'),
+                  onChanged: (v) => change(
+                    () => media
+                        ? m.setNostrMedia(widget.id, v)
+                        : m.setNostrGroups(widget.id, v),
+                  ),
+                ),
+              ],
+            ),
+        ],
+        if (m.briarTor) ...[
+          RBtn(
+            sm: true,
+            kind: RBtnKind.ghost,
+            text: ro ? 'Aplicația oficială Briar' : 'Official Briar app',
+            onTap: () => setState(() => official = !official),
+          ),
+          if (official) PrivateRouteCard(m, widget.id),
         ],
       ],
     );

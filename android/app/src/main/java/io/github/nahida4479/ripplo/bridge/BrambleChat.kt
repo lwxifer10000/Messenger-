@@ -159,10 +159,10 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
     }
     private fun announce(active: Boolean) {
         val clients=listOf(listOf(CLIENT,0,3,active),
-            listOf(BrambleGroups.CLIENT,0,0,active),listOf(BrambleGroups.INVITATIONS,0,0,active),
+            listOf(BrambleGroups.CLIENT,0,0,active),listOf(BrambleGroups.INVITATIONS,0,1,active),
             listOf(BrambleGroups.SEALED,0,0,active),
             listOf(BrambleGroups.FILES,0,0,active),listOf(BrambleGroups.GROUP_FILES,0,0,active))
-        send(versions,BrambleBdf.encode(clients,if(active) 10 else 9))
+        send(versions,BrambleBdf.encode(clients,if(active) 12 else 11))
     }
 
     fun start() {
@@ -258,7 +258,13 @@ internal class BrambleChat(input: InputStream, output: OutputStream, val author:
             }
             reader.hasMessage() -> {
                 val m = reader.readMessage()
-                check(m.timestamp in 1..System.currentTimeMillis()+86400000L)
+                // This BSP record has already been consumed. Reject a bad
+                // clock without losing subsequent messages on the stream.
+                if (m.timestamp !in 0..System.currentTimeMillis() +
+                    org.briarproject.bramble.api.transport.TransportConstants.MAX_CLOCK_DIFFERENCE) {
+                    unsupported = true
+                    return true
+                }
                 when (m.groupId) {
                     versions -> { update(m); ack(m.id,false) }
                     group -> {

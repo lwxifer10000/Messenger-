@@ -435,6 +435,12 @@ extension _GroupAuthority on _Base {
     // owner or a changed authority needs matching independent live witnesses.
     if (owner != g['owner'] || owner == me.id) {
       if (ids.length < 3 || owner != g['owner'] && rev <= g.revision) return;
+      // A contact may have changed identity since its vote arrived.
+      // Discard the whole challenge rather than combining trust epochs.
+      if (!_trustedRoster(g)) {
+        q.recoveryRounds.remove(g.id);
+        return;
+      }
       final vote = jsonEncode([
         owner,
         rev,

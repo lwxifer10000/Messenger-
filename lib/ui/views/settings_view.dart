@@ -1,3 +1,4 @@
+import '../components/transport_icon.dart';
 import '../components/scene_background.dart';
 import '../../services/private_clipboard.dart';
 import 'dart:async';
@@ -26,6 +27,7 @@ import '../components/radio_channels.dart';
 import '../components/fractional_text_and_section_head.dart';
 import '../../core/app_instances.dart' as api;
 import '../../core/diagnostic_log.dart';
+import '../../core/messenger_core.dart' show AutomaticRoutes;
 import '../../core/app_state.dart';
 import '../../crypto/contact_card_codec.dart' show RipploError;
 import '../../services/app_updater.dart' show projectUrl;
@@ -1557,6 +1559,72 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
+  Future<void> _changeTransport(String key, bool enable) async {
+    if (_mobileBusy) return;
+    final core = api.core;
+    final relay = core.mobile;
+    final prefs = core.state.settings;
+    final onion = key == 'onionTransport';
+    setState(() => _mobileBusy = true);
+    try {
+      if (enable) {
+        final description = onion
+            ? [
+                t('monitor_maximum'),
+                t('torConsent'),
+                t('onionHint'),
+                t('onionPolicy'),
+              ].join('\n\n')
+            : t(
+                key == 'nostrTransport'
+                    ? 'nostrDisclosure'
+                    : 'brambleDisclosure',
+              );
+        final accepted = await showGeneralDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          barrierColor: const Color(0x00000000),
+          transitionDuration: Duration.zero,
+          pageBuilder: (ctx, _, _) => RadioSheet(
+            t(key),
+            description,
+            body: RBtn(
+              text: onion ? t('monitorApply') : t('mobileOn'),
+              block: true,
+              onTap: () => Navigator.of(ctx).pop(true),
+            ),
+          ),
+        );
+        if (accepted != true || !mounted || core != api.core) return;
+      }
+      if (onion) {
+        await core.changeSecurityProfile(
+          SecurityProfile.maximum,
+          useTor: true,
+          onion: enable,
+          bridges: prefs.torBridges,
+          snowflake: prefs.torSnowflake,
+          webTunnel: relay.webTunnel,
+        );
+        if (!mounted || core != api.core) return;
+      }
+      if (enable && !relay.enabled) {
+        await enableSimplexRelay(context);
+        if (!mounted || core != api.core || !relay.enabled) return;
+      }
+      if (!onion) {
+        await relay.setTransports(
+          nostr: key == 'nostrTransport' ? enable : null,
+          bramble: key == 'brambleTransport' ? enable : null,
+        );
+      }
+    } catch (_) {
+      if (mounted) toast(t('mobileError'));
+    } finally {
+      if (mounted) setState(() => _mobileBusy = false);
+    }
+  }
+
   Widget _network(RipploState s) {
     final relay =
         simplexSupported &&
@@ -1567,6 +1635,54 @@ class _SettingsViewState extends State<SettingsView> {
             api.core.mobile.supported
         ? api.core.mobile
         : null;
+    final preview = widget.offlinePreview != null && !identical(s, api.state);
+    final nostr = preview || (relay?.nostrEnabled ?? false);
+    final bramble = preview || (relay?.brambleEnabled ?? false);
+    final onion = s.settings.torOnion && s.settings.torSmp;
+    String status(bool selected, int count, {bool paused = false}) {
+      if (!selected) return t('transportOff');
+      if (paused) return t('transportPause');
+      if (!preview && relay?.enabled != true) return t('transportNeedsSimplex');
+      if (relay?.offline == true) return t('net_offline');
+      return count == 0
+          ? t('automaticWaiting')
+          : t('mobileCount', {'n': count});
+    }
+
+    ValueChanged<bool> change(String key) =>
+        preview ? (_) {} : (v) => _changeTransport(key, v);
+    Widget transport(
+      String label,
+      LucideData icon,
+      String hint,
+      bool active,
+      ValueChanged<bool> change,
+    ) {
+      final running =
+          active &&
+          (preview ||
+              (relay != null &&
+                  relay.enabled &&
+                  !relay.offline &&
+                  !api.core.internet.radioOnly &&
+                  switch (icon) {
+                    LucideIcons.nostrRelays => !s.settings.maximum,
+                    LucideIcons.bramblePeers =>
+                      s.settings.maximum
+                          ? onion && relay.torReady
+                          : !s.settings.nearbyOff,
+                    LucideIcons.torLayers => relay.onionAvailable,
+                    _ => !relay.failed && !relay.reconnecting,
+                  }));
+      return _toggle(
+        t(label),
+        hint,
+        active,
+        change,
+        leading: TransportIcon(icon, active: running),
+      );
+    }
+
     return RCard(
       children: [
         if (s.settings.maximum && !s.settings.torSmp)
@@ -1576,8 +1692,9 @@ class _SettingsViewState extends State<SettingsView> {
             subtitle: RHint(t('monitorPaused')),
           )
         else if (relay != null)
-          _toggle(
-            t('mobileFallback'),
+          transport(
+            'mobileFallback',
+            LucideIcons.simplexChat,
             _mobileBusy
                 ? t('mobileBusy')
                 : !relay.enabled
@@ -1595,25 +1712,48 @@ class _SettingsViewState extends State<SettingsView> {
                 : t('mobileCount', {'n': relay.count}),
             relay.enabled,
             _changeMobile,
-            leading: const RIconFrame(LucideIcons.messageCircle),
           )
-        else if (widget.offlinePreview != null && !identical(s, api.state))
-          _toggle(
-            t('mobileFallback'),
+        else if (preview)
+          transport(
+            'mobileFallback',
+            LucideIcons.simplexChat,
             t('mobileCount', {'n': widget.offlinePreview!}),
             true,
             (_) {},
-            leading: const RIconFrame(LucideIcons.messageCircle),
           )
         else if (Platform.isAndroid && !s.devCrypto)
           _hintRow(t('netSettings')),
-        _toggle(
-          t('backgroundRelay'),
-          t('relayHint'),
-          s.settings.backgroundRelay,
-          (on) => _saveOption('backgroundRelay', on),
-          leading: const RIconFrame(LucideIcons.refreshCw),
-        ),
+        if (relay != null || preview) ...[
+          transport(
+            'nostrTransport',
+            LucideIcons.nostrRelays,
+            status(
+              nostr,
+              widget.offlinePreview ?? relay!.nostrCount,
+              paused: s.settings.maximum,
+            ),
+            nostr,
+            change('nostrTransport'),
+          ),
+          transport(
+            'brambleTransport',
+            LucideIcons.bramblePeers,
+            status(
+              bramble,
+              widget.offlinePreview ?? relay!.brambleCount,
+              paused: s.settings.maximum && !onion,
+            ),
+            bramble,
+            change('brambleTransport'),
+          ),
+          transport(
+            'onionTransport',
+            LucideIcons.torLayers,
+            onion ? status(true, relay?.onionCount ?? 0) : t('onionOff'),
+            onion,
+            change('onionTransport'),
+          ),
+        ],
         _settingsLink(LucideIcons.pulse, 'diagnose', _diagnostics),
       ],
     );

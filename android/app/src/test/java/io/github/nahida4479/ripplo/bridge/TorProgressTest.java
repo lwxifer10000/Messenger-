@@ -21,7 +21,7 @@ public class TorProgressTest {
 
     @Test public void bridgeReadbackMustMatchCurrentListener() {
         var enabled = new ConfigEntry("UseBridges", "1");
-        for (String kind : List.of("obfs4", "snowflake", "webtunnel")) {
+        for (String kind : List.of("obfs4", "snowflake", "webtunnel", "meek_lite")) {
             var plugin = new ConfigEntry("ClientTransportPlugin", kind + " socks5 127.0.0.1:31000");
             assertTrue(TorBridges.verifiedTransport(kind, 31000, List.of(plugin, enabled)));
             assertFalse(TorBridges.verifiedTransport(kind, 31001, List.of(enabled, plugin)));

@@ -51,7 +51,8 @@ class TorBootstrap {
   Future<int?> poll(TorGateway gateway, int time, String network) async {
     if (_network != network) {
       _network = network;
-      _since = null;
+      // A route callback changes the network, not the running Tor process.
+      // Keep its deadline so flapping cannot postpone recovery indefinitely.
       _failures = _resume = 0;
     }
     if (time < _resume) return null;
@@ -103,13 +104,15 @@ class BridgeCycle {
       _resume = 0;
       _rounds = 0;
       _attempted.clear();
-      _since = null;
+      // A route callback does not restart the native transport. Keep the
+      // current deadline and extension budget until the transport changes.
     }
     if (time < _resume) return null;
     final kinds = [
       if (web.isNotEmpty) 'webtunnel',
       'obfs4',
       if (snowflake) 'snowflake',
+      'meek_lite',
     ];
     if (!kinds.contains(_preferred[network])) _preferred.remove(network);
     final preferred = _preferred[network];

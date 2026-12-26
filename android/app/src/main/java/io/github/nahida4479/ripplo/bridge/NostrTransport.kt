@@ -25,6 +25,7 @@ internal class NostrTransport(
     // A full first page would otherwise permanently starve older gifts.
     private val relays = listOf(relay) + additional
     private val olderThrough = arrayOfNulls<ULong>(relays.size)
+    private val pendingPage = BooleanArray(relays.size)
     init { require(relays.size <= 3 && relays.distinct().size == relays.size) }
 
     // One slow or unreachable relay cannot cancel a successful sibling.
@@ -89,21 +90,26 @@ internal class NostrTransport(
         }
     }
 
-    suspend fun send(frame: ByteArray) {
+    internal suspend fun wrap(frame: ByteArray, lifetime: Long = WEEK): Event {
+        require(lifetime in 1..WEEK)
         require(frame.size in 1..MAX_BYTES && frame.first() == 1.toByte())
         val content = "MR1." + Base64.getEncoder().encodeToString(frame)
         val rumor = EventBuilder.privateMsgRumor(peer, content).build(author)
-        val expires = Timestamp.fromSecs((System.currentTimeMillis() / 1000 + WEEK).toULong())
+        val expires = Timestamp.fromSecs((System.currentTimeMillis() / 1000 + lifetime).toULong())
+        return giftWrap(signer, peer, rumor, listOf(Tag.expiration(expires)))
+    }
+
+    suspend fun send(frame: ByteArray) {
         across { index ->
             // Use an independent NIP-59 wrapper for every authorized relay.
-            val wrapped = giftWrap(signer, peer, rumor, listOf(Tag.expiration(expires)))
+            val wrapped = wrap(frame)
             connected(index) { check(it.sendEvent(wrapped).success.isNotEmpty()) }
         }
     }
 
     // Only the authenticated seal author can select the mailbox. Never infer
     // identity from a public p tag, an outer author or a claimed rumor author.
-    private suspend fun open(event: Event): ByteArray? {
+    internal suspend fun open(event: Event): ByteArray? {
         if (!event.verify() || event.isExpired() || event.kind().asU16() != 1059.toUShort()) return null
         val gift = UnwrappedGift.fromGiftWrap(signer, event)
         if (gift.sender() != peer) return null
@@ -123,9 +129,10 @@ internal class NostrTransport(
         private set
 
     suspend fun read(skip: (String) -> Boolean): List<ByteArray> {
+        pendingPage.fill(false)
         val before = olderThrough.copyOf()
         val pages = across { index -> readPage(index, skip) }
-        hasOlderPage = olderThrough.indices.any { i ->
+        hasOlderPage = pendingPage.any { it } || olderThrough.indices.any { i ->
             olderThrough[i] != null && olderThrough[i] != before[i]
         }
         val batch = linkedMapOf<String, ByteArray>()
@@ -158,7 +165,11 @@ internal class NostrTransport(
         }
         // Revisit this page until Messenger has persisted or deferred each frame.
         // Overlap the last second to avoid dropping ties at a page boundary.
-        if (batch.size < 8 && (relays.size == 1 || batch.isEmpty())) {
+        // Even a single relay may be interrupted before the caller
+        // commits a short batch. Keep the cursor pinned until a fresh
+        // read confirms consumption, then advance to the older page.
+        pendingPage[index] = events.size == 128 && batch.size in 1..7
+        if (batch.isEmpty()) {
             val oldest = events.minOfOrNull { it.createdAt().asSecs() }
             olderThrough[index] = if (events.size == 128 && oldest != null && oldest > 0uL) {
                 if (oldest == olderThrough[index]) oldest - 1uL else oldest

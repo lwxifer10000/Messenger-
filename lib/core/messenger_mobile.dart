@@ -107,12 +107,26 @@ class MobileFallback {
   bool _all = true;
   final _exceptions = <String>{};
 
+  bool _nostrConsent = false, _brambleConsent = false, _autoChanging = false;
+  bool get _autoConsent => _nostrConsent || _brambleConsent;
+  Set<String> _excludedSlots = {};
+  final _autoSessions = <String, _AutoSession>{};
+  final _autoNostr = <String>{}, _autoBriar = <String>{};
   final _private = <String, _PrivateBinding>{};
   String privateIssues(String id) => _private[id]?.issues ?? '';
   String? privateRoutes(String id) =>
       _private[id]?.link.routes.map((r) => r.name).join(' · ');
   final _briarWindows = <String, BriarWindow>{};
   void clearPrivateRoutes([String? id]) {
+    if (id == null) {
+      _autoSessions.clear();
+      _autoNostr.clear();
+      _autoBriar.clear();
+    } else {
+      _autoSessions.remove(id);
+      _autoNostr.remove(id);
+      _autoBriar.remove(id);
+    }
     _nextScan = 0;
     _nostrDue = 0;
     _reserveKeys = null;
@@ -347,8 +361,9 @@ class MobileFallback {
     String own,
     String peer,
     String ip,
-    bool Function() visible,
-  ) async {
+    bool Function() visible, {
+    bool automatic = false,
+  }) async {
     final tor = briarTor;
     final slot = _verifiedSlot(id, tor: tor);
     final epoch = _epoch;
@@ -359,6 +374,7 @@ class MobileFallback {
       peer,
       ip,
       tor: tor,
+      automatic: automatic,
     );
     try {
       if (!visible() ||
@@ -367,6 +383,7 @@ class MobileFallback {
         throw StateError('changed');
       }
       setPrivateRoutes(id, link);
+      if (automatic) _autoBriar.add(id);
     } catch (_) {
       link.close();
       rethrow;
@@ -393,7 +410,9 @@ class MobileFallback {
       _reserveKeys?.contains('$_reservePrefix/${_contactSlot(id)}') == true;
 
   Future<void> _resumeNostr() async {
-    if (_restoringNostr ||
+    if (!_nostrConsent ||
+        _autoChanging ||
+        _restoringNostr ||
         _tor ||
         offline ||
         !_allowed ||
@@ -403,6 +422,8 @@ class MobileFallback {
     }
     final revision = _nostrRevision, epoch = _epoch;
     bool current() =>
+        _nostrConsent &&
+        !_autoChanging &&
         _allowed &&
         !offline &&
         !_tor &&
@@ -428,15 +449,20 @@ class MobileFallback {
         if (!current()) return;
         bool eligible() =>
             current() &&
+            !autoExcluded(id) &&
             _eligiblePrivate(id) &&
             _private[id]?.link.routes.contains(PrivateRoute.nostr) != true;
         if (!eligible()) continue;
         final slot = _contactSlot(id), key = '$_reservePrefix/$slot';
-        if (!keys.contains(key) || _openingReserves.contains(key)) continue;
+        if (!keys.contains(key) || !_openingReserves.add(key)) continue;
         NativeNostr? pending;
         try {
           final row = await _core.db.get('kv', key) as Map;
           if (!eligible() || _contactSlot(id) != slot) continue;
+          if (!_savedAutoReserve(row)) {
+            keys.remove(key);
+            continue;
+          }
           pending = await NativeNostr.open(
             slot,
             row['own'] as String,
@@ -451,6 +477,7 @@ class MobileFallback {
             groups: row['groups'] == true,
             media: row['media'] == true,
           );
+          _autoNostr.add(id);
           pending = null;
           keys.remove(key);
           if (keys.isEmpty) break;
@@ -458,6 +485,7 @@ class MobileFallback {
           if (current()) _core.state.touch();
           diagLog('Nostr restore: ${e.runtimeType}');
         } finally {
+          _openingReserves.remove(key);
           pending?.close();
         }
       }
@@ -481,13 +509,16 @@ class MobileFallback {
     String relay,
     String peer,
     bool auth,
-    bool Function() visible,
-  ) async {
+    bool Function() visible, {
+    bool automatic = false,
+  }) async {
     final slot = _verifiedSlot(id);
     final epoch = _epoch;
     final key = '$_reservePrefix/$slot';
     if (!_openingReserves.add(key)) throw StateError('busy');
-    final revision = ++_nostrRevision;
+    // Opening another contact is independent. Only a clear or revocation
+    // invalidates in-flight openings. The slot lock excludes same-peer races.
+    final revision = _nostrRevision;
     try {
       final link = await NativeNostr.open(slot, own, relay, peer, auth);
       bool valid() =>
@@ -504,11 +535,13 @@ class MobileFallback {
           'relay': relay,
           'peer': peer,
           'auth': auth,
+          if (automatic) 'automatic': true,
         });
         await save;
         stored = true;
         if (!valid()) throw StateError('changed');
         setPrivateRoutes(id, link);
+        if (automatic) _autoNostr.add(id);
         _reserveKeys?.remove(key);
       } catch (_) {
         link.close();
@@ -521,7 +554,18 @@ class MobileFallback {
   }
 
   Future<void> disconnectRoute(String id, PrivateRoute route) async {
+    if (_core.contactOf(id)?.ik != null) {
+      await _saveAutomatic(_nostrConsent, _brambleConsent, {
+        ..._excludedSlots,
+        _contactSlot(id),
+      });
+    }
     if (route == PrivateRoute.nostr) await _forgetReserve(id);
+    _removeNative(id, route);
+  }
+
+  void _removeNative(String id, PrivateRoute route) {
+    (route == PrivateRoute.nostr ? _autoNostr : _autoBriar).remove(id);
     final link = _private[id]?.link;
     if (link is! NativeRouteSet) return;
     link.remove(route);
@@ -1116,12 +1160,15 @@ class MobileFallback {
 
   // Allow-list only aggregate counters and predefined enums. Never include a
   // peer, host, relay URL, queue identifier, message or exception text.
+  int _nostrAccepted = 0, _nostrConfirmed = 0, _nostrReadErrors = 0;
   String deliveryReport() {
     int age(int ts) => ts == 0 ? -1 : max(0, (now() - ts) ~/ 1000);
     return [
       'transport=${_core.internet.path.name} validated=${_core.internet.validated} background=$_background',
       'simplex=$enabled running=${_client?.running == true} radioOnly=${_core.internet.radioOnly} failed=$failed',
       'torReady=$torReady bridge=${activeBridge ?? "none"} onionService=$onionAvailable',
+      'automaticRoutes=$_autoConsent autoNostr=${_autoNostr.length} autoBramble=${_autoBriar.length}',
+      'nostrAccepted=$_nostrAccepted nostrConfirmed=$_nostrConfirmed nostrReadErrors=$_nostrReadErrors',
       'onionAttempts=$_onionAttempts onionConfirmed=$_onionConfirmed onionFallbacks=$_onionFallbacks onionCooling=${_onion?.cooling ?? 0}',
       'paired=$count unpaired=$unpaired lanes=$lanes subscribed=$subscribed pendingSubscription=$suspended',
       'bleLinks=${_core.state.neighbors.where((n) => const {"ble", "l2cap"}.contains(n.medium)).length} savedWaiters=${_core._delivery.saved.length} localChecks=${_core._delivery.localChecks} savedReceipts=${_core._delivery.savedReceipts}',
@@ -1361,6 +1408,7 @@ class MobileFallback {
   }
 
   Future<void> _loadInbox() async {
+    await _loadAutomatic();
     for (final key in await _core.db.keysByPrefix('kv', _setting)) {
       final parts = key.substring(_setting.length + 1).split('/');
       if (parts.length == 3 &&
@@ -1876,6 +1924,10 @@ class MobileFallback {
 
   void _invalidateRoute() {
     _epoch++;
+    _autoSessions.clear();
+    for (final id in _autoBriar.toList()) {
+      _removeNative(id, PrivateRoute.briar);
+    }
     final old = _pendingHint;
     _pendingHint = null;
     old?.complete();
@@ -2224,6 +2276,7 @@ class MobileFallback {
       return;
     }
     _readPrivate();
+    _autoSweep();
     // Background sweeps may be 8 s apart. At 16 s the previous Tor
     // observation expires. Recheck before tick() interprets the stale
     // snapshot as a lost connection and closes a healthy Bramble stream.
@@ -3500,6 +3553,7 @@ class MobileFallback {
           ? 'internet'
           : privateRoute?.name ?? (onion ? 'onion' : 'smp'),
     );
+    if (privateRoute == PrivateRoute.nostr) _nostrConfirmed++;
     _localChecks.remove((id, mid));
     _askedReceipt.remove((id, mid));
     _private[id]?.next.remove(mid);

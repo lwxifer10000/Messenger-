@@ -59,6 +59,7 @@ part 'messenger_xftp.dart';
 part 'messenger_internet.dart';
 part 'messenger_mobile.dart';
 part 'messenger_private_routes.dart';
+part 'automatic_routes.dart';
 part 'messenger_invites.dart';
 part 'messenger_rtc.dart';
 part 'messenger_handover.dart';
@@ -1596,7 +1597,20 @@ abstract class _Base {
     final settings = await db.get('kv', 'settings');
     if (settings is Map) {
       for (final e in settings.entries) {
+        // Old installs and restored backups may have disabled the inbox.
+        // Keep the compatibility default when loading these settings.
+        if (e.key == 'backgroundRelay') continue;
         state.settings['${e.key}'] = e.value;
+      }
+      if (settings.containsKey('backgroundRelay') &&
+          settings['backgroundRelay'] != true) {
+        // Repair legacy settings before the next backup. A failed migration
+        // must never block the inbox, and will be retried on the next launch.
+        try {
+          await db.put('kv', 'settings', {...settings, 'backgroundRelay': true});
+        } catch (error) {
+          diagLog('Inbox preference migration deferred: ${error.runtimeType}');
+        }
       }
     }
     // Visibility is a short-lived grant. Never recover one from disk.
@@ -1873,7 +1887,7 @@ abstract class _Base {
     if (native is MeshBridge) {
       await native.startPrivate(
         me.tag,
-        prefs.backgroundRelay,
+        true, // Keep Android reception active when the UI is hidden.
         prefs.nearbyOff,
         prefs.directMesh,
       );
@@ -3043,7 +3057,6 @@ abstract class _Base {
       'autoAttachments',
       'autoVideoPreview',
       'readReceipts',
-      'backgroundRelay',
       'appLock',
       'hidden',
       'dev',
@@ -3095,7 +3108,7 @@ abstract class _Base {
         await mesh.setSecure(state.settings.appLock);
       }
       if (patch.keys.any(
-        const {'nearbyOff', 'directMesh', 'backgroundRelay'}.contains,
+        const {'nearbyOff', 'directMesh'}.contains,
       )) {
         await _startTransport();
       }
@@ -3236,10 +3249,22 @@ class Core extends _Base with _Msgs, _Contacts {
   });
 }
 
-String canonicalWebTunnel(String value) => value
-    .trim()
-    .replaceFirst(RegExp(r'^Bridge[ \t]+', caseSensitive: false), '')
-    .replaceAll(RegExp(r'[ \t]+'), ' ');
+String canonicalWebTunnel(String value) {
+  final line = value
+      .trim()
+      .replaceFirst(RegExp(r'^Bridge[ \t]+', caseSensitive: false), '')
+      .replaceAll(RegExp(r'[ \t]+'), ' ');
+  // Tor bridge options are key/value arguments. Keep a single wire form
+  // for Android regardless of the order in the imported line.
+  final fields = line.split(' ');
+  if (fields.length == 5 &&
+      fields[0] == 'webtunnel' &&
+      fields[3].startsWith('ver=') &&
+      fields[4].startsWith('url=')) {
+    return [...fields.take(3), fields[4], fields[3]].join(' ');
+  }
+  return line;
+}
 
 bool validWebTunnel(String value) {
   final line = canonicalWebTunnel(value);

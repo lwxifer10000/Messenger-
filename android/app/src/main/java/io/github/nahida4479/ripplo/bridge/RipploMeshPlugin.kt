@@ -1101,10 +1101,11 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
                 call.reject("bad selfTag")
                 return
             }
-            val background = call.getBoolean("background", true)
-            engine.start(self, background, background,
-                call.getBoolean("nearbyOff", false), call.getBoolean("directMesh", false))
-            if (!background) releaseIdleRelay()
+            // Every authenticated profile start restores background reception,
+            // even when an older Flutter client still sends the obsolete flag.
+            engine.start(self, background = true, launchService = true,
+                pause = call.getBoolean("nearbyOff", false),
+                direct = call.getBoolean("directMesh", false))
             routeWatch.start()
             if (!foreground) emit("relayVisibility", JSONObject().put("background", true))
             emit("radioOnly", JSONObject().put("enabled", engine.loraOnly()))

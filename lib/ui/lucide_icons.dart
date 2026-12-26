@@ -127,6 +127,38 @@ class LucidePainter extends CustomPainter {
 }
 
 abstract final class LucideIcons {
+  // Messenger transport glyphs, drawn on the same 24 dp grid as the controls.
+  // dart format off
+  static const simplexChat = LucideData('SimplexChat', [
+    0, 3, 21, 1, 4.3, 16.8,
+    2, 1, 10.5, 3.4, 2.5, 12, 2.5,
+    2, 17.6, 2.5, 22, 6.4, 22, 11.5,
+    2, 22, 18, 15, 22.5, 8, 19.5, 5,
+    0, 9, 8.5, 1, 15, 14.5, 0, 15, 8.5, 1, 9, 14.5,
+  ]);
+  static const nostrRelays = LucideData('NostrRelays', [
+    6, 12, 12, 2.5, 2.5,
+    6, 12, 4, 2, 2, 6, 20, 12, 2, 2,
+    6, 12, 20, 2, 2, 6, 4, 12, 2, 2,
+    0, 12, 6, 1, 12, 9.5, 0, 12, 14.5, 1, 12, 18,
+    0, 6, 12, 1, 9.5, 12, 0, 14.5, 12, 1, 18, 12,
+  ]);
+  static const bramblePeers = LucideData('BramblePeers', [
+    7, 1.5, 6, 5.5, 14, 1.5, 1.5, 7, 17, 6, 5.5, 14, 1.5, 1.5,
+    0, 4, 17, 1, 4.5, 17, 0, 19.5, 17, 1, 20, 17,
+    0, 10, 10, 3, 13, 13, 10, 16,
+    0, 12.8, 8, 3, 16.8, 13, 12.8, 18,
+  ]);
+  static const torLayers = LucideData('TorLayers', [
+    0, 12, 2, 2, 11, 6, 3, 8, 3, 14,
+    2, 3, 23, 21, 23, 21, 14,
+    2, 21, 8, 13, 6, 12, 2, 5,
+    0, 12, 7.5, 2, 5.5, 13, 6, 18, 12, 18,
+    2, 18, 18, 18.5, 13, 12, 7.5, 5,
+    0, 12, 12, 1, 12, 14.5,
+  ]);
+  // dart format on
+
   // Settings line icons use the same 24-unit grid and stroke as the rest of the app.
   // dart format off
   static const LucideData enlargeMap = LucideData('EnlargeMap', [0,4,10,1,4,4,1,10,4,0,14,4,1,20,4,1,20,10,0,20,14,1,20,20,1,14,20,0,10,20,1,4,20,1,4,14]);

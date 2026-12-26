@@ -331,7 +331,11 @@ class ChatLiveSession extends ChangeNotifier {
       final previous = _lastSent;
       if (ready &&
           previous != null &&
-          _ticks - _lastSentAt < 9000 &&
+          (_ticks - _lastSentAt < 9000 ||
+              (_fixTick == _lastSentAt &&
+                  point.lat == previous.lat &&
+                  point.lon == previous.lon &&
+                  point.accuracy == previous.accuracy)) &&
           _withinNoise(point, previous) &&
           (point.accuracy ?? 0) >= (previous.accuracy ?? 0) - 3) {
         notifyListeners();

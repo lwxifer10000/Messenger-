@@ -71,6 +71,8 @@ class _Call {
   bool reopenVideo = false;
   bool scopedAck = false;
   bool scopedControl = false;
+  bool scopedStart = false;
+  final starts = DirectStarts();
   int mediaAttempt = 0;
   final retiredOffers = <int>{};
   DirectCall? media;
@@ -430,6 +432,7 @@ class Calls {
           retiredOffers: c.retiredOffers,
           scopedAck: c.scopedAck,
           scopedControl: c.scopedControl,
+          starts: c.scopedStart ? c.starts : null,
           canResume: () =>
               identical(_cur, c) &&
               c.live &&
@@ -932,6 +935,7 @@ class Calls {
           'reopenVideo': 1,
           'scopedAck': 1,
           'scopedControl': 1,
+          'scopedStart': 1,
         },
         'id': c.idB64,
         'key': b64(raw),
@@ -978,6 +982,7 @@ class Calls {
         msg['directRtc'] == 1;
     c.scopedAck = c.directCapable && msg['scopedAck'] == 1;
     c.scopedControl = c.directCapable && msg['scopedControl'] == 1;
+    c.scopedStart = c.directCapable && msg['scopedStart'] == 1;
     c.reopenVideo = c.directCapable && msg['reopenVideo'] == 1;
     c.videoCapable = camera is FrameCamera && msg['video'] == 1;
     c.hd = c.videoCapable && msg['hd'] == 1;
@@ -1036,6 +1041,7 @@ class Calls {
           msg['directRtc'] == 1;
       c.scopedAck = c.directCapable && msg['scopedAck'] == 1;
       c.scopedControl = c.directCapable && msg['scopedControl'] == 1;
+      c.scopedStart = c.directCapable && msg['scopedStart'] == 1;
       c.reopenVideo = c.directCapable && msg['reopenVideo'] == 1;
       c.videoCapable = camera is FrameCamera && msg['video'] == 1;
       c.hd = c.videoCapable && msg['hd'] == 1;
@@ -1078,6 +1084,7 @@ class Calls {
         if (c.reopenVideo) 'reopenVideo': 1,
         if (c.scopedAck) 'scopedAck': 1,
         if (c.scopedControl) 'scopedControl': 1,
+        if (c.scopedStart) 'scopedStart': 1,
       }),
     );
     await _begin(c);

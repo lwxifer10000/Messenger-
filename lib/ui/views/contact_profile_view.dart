@@ -546,7 +546,9 @@ class _ContactViewState extends State<ContactView> {
                 ? t('contactFallbackIssue')
                 : null,
             summaryColor: rc.warn,
-            details: [PrivateRouteCard(api.core.mobile, c.id)],
+            details: [
+              AutomaticRouteCard(api.core.mobile, c.id, key: ValueKey(c.id)),
+            ],
           ),
         if (media.isNotEmpty) ...[
           _Sec('${t('media')} · ${media.length}'),

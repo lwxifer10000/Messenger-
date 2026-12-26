@@ -40,7 +40,9 @@ public class CheckBriarValidator {
         var reader = new SyncRecordReaderImpl(factory,
             new RecordReaderImpl(new ByteArrayInputStream(output.toByteArray())));
         reader.readVersions();
-        reader.readMessage(); // capabilities
+        var announcement = reader.readMessage();
+        CheckBriarWire.checkInvitationVersion(announcement.getBody());
+        org.briarproject.bramble.versioning.CheckBriarVersions.run(announcement);
         for (int i=0; i<4; i++) {
             var message = reader.readMessage();
             if (!message.getGroupId().equals(group.getId())) throw new AssertionError("group");

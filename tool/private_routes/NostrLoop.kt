@@ -82,6 +82,19 @@ fun main() = runBlocking {
                         check(c.sendEvent(giftWrap(signer, b.publicKey(), rumor, emptyList())).success.isNotEmpty())
                     }
                     val seen = mutableSetOf(NostrTransport.digest(bytes))
+                    repeat(15) {
+                        val page = rx.read { it in seen }
+                        check(page.size == 8)
+                        page.forEach { check(seen.add(NostrTransport.digest(it))) }
+                    }
+                    // Interrupt persistence at the end of a full relay page.
+                    // An uncommitted frame must be offered again immediately.
+                    seen.add(NostrTransport.digest(rx.read { it in seen }.first()))
+                    val remaining = rx.read { it in seen }
+                    check(remaining.size in 1..7 && rx.hasOlderPage)
+                    val retry = rx.read { it in seen }.map(NostrTransport::digest)
+                    check(retry == remaining.map(NostrTransport::digest))
+                    println("PASS interrupted Nostr page stays available until acknowledged")
                     for (attempt in 1..22) {
                         for (frame in rx.read { it in seen }) check(seen.add(NostrTransport.digest(frame)))
                         if (seen.size == 131) break

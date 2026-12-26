@@ -206,6 +206,16 @@ extension _Internet on _Base {
         accepted = true;
         return;
       }
+      if (body['t'] == 'autoRoutes1') {
+        if (lane != null &&
+            privateRoute == null &&
+            decoded['t'] == 'autoRoutes1' &&
+            enabled()) {
+          mobile._receiveAuto(id, body);
+          accepted = true;
+        }
+        return;
+      }
       if (body['t'] == 'smpStandby') {
         fire(mobile._acceptReserve(id, body));
         accepted = true;

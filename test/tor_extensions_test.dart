@@ -48,6 +48,40 @@ class _ProgressGateway extends _Gateway implements TorProgress {
 }
 
 void main() {
+  test('route flapping cannot starve the next bridge', () async {
+    final gate = _ProgressGateway()..progress = 10;
+    final cycle = BridgeCycle();
+    for (final time in [0, 30000, 60000, 90000, 93000]) {
+      await cycle.poll(
+        gate,
+        time,
+        'test',
+        network: time ~/ 30000 % 2 == 0 ? 'wifi' : 'cellular',
+        snowflake: true,
+      );
+    }
+    expect(gate.stops, 1);
+    expect(gate.attempts.last, 'obfs4');
+    gate.progress = 45;
+    await cycle.poll(gate, 183000, 'test', network: 'wifi', snowflake: true);
+    await cycle.poll(
+      gate,
+      273000,
+      'test',
+      network: 'cellular',
+      snowflake: true,
+    );
+    await cycle.poll(
+      gate,
+      276000,
+      'test',
+      network: 'cellular',
+      snowflake: true,
+    );
+    expect(gate.stops, 2);
+    expect(gate.attempts.last, 'snowflake');
+  });
+
   test(
     'failed bridge setup skips bootstrap but respects consent and backoff',
     () async {
@@ -55,14 +89,14 @@ void main() {
         ..failure = 'tor_config'
         ..progress = 80;
       final cycle = BridgeCycle();
-      for (final t in [0, 2999, 3000, 32999]) {
+      for (final t in [0, 2999, 3000, 6000, 35999]) {
         await cycle.poll(gate, t, 'test');
       }
-      expect(gate.attempts, ['webtunnel', 'obfs4']);
-      expect(gate.stops, 2);
+      expect(gate.attempts, ['webtunnel', 'obfs4', 'meek_lite']);
+      expect(gate.stops, 3);
       gate.failure = null;
       gate.port = 9150;
-      expect(await cycle.poll(gate, 33000, 'test'), 9150);
+      expect(await cycle.poll(gate, 36000, 'test'), 9150);
       expect(cycle.active, 'webtunnel');
     },
   );
@@ -160,6 +194,26 @@ void main() {
       await cycle.poll(gate, time, '');
     }
     expect(gate.stops, 1);
+  });
+
+  test('direct Tor deadline survives repeated network changes', () async {
+    final gate = _DirectGateway();
+    final boot = TorBootstrap();
+    for (final time in [0, 60000, 120000, 180000]) {
+      await boot.poll(gate, time, time % 120000 == 0 ? 'wifi' : 'mobile');
+    }
+    expect(gate.stops, 1);
+  });
+
+  test('meek fallback needs neither Snowflake nor a custom bridge', () async {
+    final gate = _Gateway()..failure = 'tor_config';
+    final cycle = BridgeCycle();
+    await cycle.poll(gate, 0, '');
+    gate.failure = null;
+    gate.port = 9150;
+    expect(await cycle.poll(gate, 3000, ''), 9150);
+    expect(gate.attempts, ['obfs4', 'meek_lite']);
+    expect(cycle.active, 'meek_lite');
   });
 
   test('control timeout at the deadline does not block Tor recovery', () async {
@@ -363,7 +417,7 @@ void main() {
         await cycle.poll(gate, i * 100000, '');
       }
       expect(gate.stops, greaterThan(3));
-      expect(gate.attempts, everyElement('obfs4'));
+      expect(gate.attempts.toSet(), {'obfs4', 'meek_lite'});
     },
   );
   test(
@@ -421,6 +475,14 @@ void main() {
       'webtunnel [2001:db8::1]:443 ${'A' * 40} url=https://example.org/path ver=0.0.1';
   test('WebTunnel accepts one HTTPS bridge line only', () {
     expect(validWebTunnel(web), isTrue);
+    final reversed = web.replaceFirst(
+      'url=https://example.org/path ver=0.0.1',
+      'ver=0.0.1 url=https://example.org/path',
+    );
+    expect(canonicalWebTunnel('Bridge\t$reversed'), web);
+    expect(validWebTunnel(reversed), isTrue);
+    expect(validWebTunnel('$reversed ver=0.0.2'), isFalse);
+    expect(validWebTunnel('$reversed\nUseBridges 0'), isFalse);
     expect(canonicalWebTunnel('Bridge  $web'), web);
     expect(validWebTunnel('Bridge $web'), isTrue);
     expect(
@@ -454,7 +516,9 @@ void main() {
         183000,
         186000,
         276000,
-        305999,
+        279000,
+        369000,
+        398999,
       ]) {
         await cycle.poll(gate, time, web, snowflake: true);
       }
@@ -465,17 +529,19 @@ void main() {
         'obfs4',
         'snowflake',
         'snowflake',
+        'meek_lite',
+        'meek_lite',
       ]);
-      expect(gate.stops, 3);
+      expect(gate.stops, 4);
       gate.port = 1234;
       for (var i = 0; i < 20; i++) {
         expect(
-          await cycle.poll(gate, 306000 + i * 10000, web, snowflake: true),
+          await cycle.poll(gate, 399000 + i * 10000, web, snowflake: true),
           1234,
         );
         expect(cycle.active, 'webtunnel');
       }
-      expect(gate.stops, 3);
+      expect(gate.stops, 4);
     },
   );
   test('handover tries each enabled transport once before cooldown', () async {
@@ -495,10 +561,10 @@ void main() {
     expect(cycle.active, 'snowflake');
     gate.attempts.clear();
     gate.failure = 'tor_config';
-    for (final t in [8000, 11000, 14000, 43999]) {
+    for (final t in [8000, 11000, 14000, 17000, 46999]) {
       await poll(t, 'wifi');
     }
-    expect(gate.attempts, ['snowflake', 'obfs4', 'webtunnel']);
+    expect(gate.attempts, ['snowflake', 'obfs4', 'meek_lite', 'webtunnel']);
   });
 
   test('public bridges require no private bridge', () async {

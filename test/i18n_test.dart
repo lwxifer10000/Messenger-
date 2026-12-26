@@ -13,7 +13,22 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'nostrTransport',
+      'brambleTransport',
+      'onionTransport',
+      'transportOff',
+      'nostrDisclosure',
+      'brambleDisclosure',
+      'onionPolicy',
+      'transportPause',
+      'transportNeedsSimplex',
+      'onionOff',
+      'mobileCount_one',
+      'automaticWaiting',
       'atlasAreaHint',
+      'atlasZone',
+      'atlasRefresh',
+      'atlasFull',
       'atlasAreaChoose',
       'atlasShow',
       'atlasDeleted',

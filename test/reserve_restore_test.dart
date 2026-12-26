@@ -304,13 +304,15 @@ void main() {
         await first.mobile.enable(await first.mobile.policy());
         await first.setVerified(b.id, 'manual');
         expect(first.state.contact(b.id)!.identityVerified, isTrue);
+        await first.mobile.setTransports(nostr: true);
         await first.mobile.connectNostr(
           b.id,
           'b' * 64,
-          'wss://relay.invalid',
+          'wss://relay.damus.io;wss://nos.lol',
           'c' * 64,
-          true,
+          false,
           () => true,
+          automatic: true,
         );
         expect(first.mobile.privateRoutes(b.id), 'nostr');
         expect(
@@ -352,6 +354,8 @@ void main() {
         addTearDown(next.close);
         path(user(next), 'mobile', 2);
         await waitFor(() => next.mobile.privateRoutes(b.id) == 'nostr');
+        expect(next.mobile.nostrEnabled, isTrue);
+        expect(next.mobile.brambleEnabled, isFalse);
         expect(opens, hasLength(2));
         expect(opens.last, opens.first);
         await waitFor(

@@ -140,6 +140,17 @@ public final class CheckBriarSync {
         new Random(715).nextBytes(binary);
         var part = factory.createMessage(group, 125, CheckBriarWire.photoPart(binary));
         var photo = factory.createMessage(group, 125, CheckBriarWire.photoHeader(part.getId().getBytes()));
+        var second = factory.createMessage(group, 126, CheckBriarWire.photoPart(new byte[]{1,2}));
+        var album = factory.createMessage(group, 127,
+                CheckBriarWire.photoHeader(part.getId().getBytes(), second.getId().getBytes()));
+        var media = new io.github.nahida4479.ripplo.bridge.BrambleMedia();
+        if (!media.receive(photo).isEmpty() || !media.receive(album).isEmpty()
+                || !media.receive(part).containsKey(photo.getId())
+                || !media.receive(second).containsKey(album.getId()))
+            throw new AssertionError("shared photo lost before album completion");
+        System.out.println("PASS shared part in two pending Briar messages");
+        sender.writeMessage(factory.createMessage(group, System.currentTimeMillis()+90000000L,
+            CheckBriarWire.modern("future", false)));
         sender.writeMessage(photo);
         sender.writeMessage(part);
         sender.flush();
@@ -154,6 +165,8 @@ public final class CheckBriarSync {
             return kotlin.Unit.INSTANCE;
         });
         if (chat.getUnsupported() || !texts.equals(List.of("expire/60000", "salut/0"))) throw new AssertionError("mixed history");
+        if (!chat.next((id, body) -> { throw new AssertionError("future delivery"); })
+                || !chat.getUnsupported()) throw new AssertionError("future record closed stream");
         chat.next((id, body) -> { throw new AssertionError("Premature delivery"); });
         if (!chat.next((id, body) -> {
             var received = body.getParts().get(part.getId());

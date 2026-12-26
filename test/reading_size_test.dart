@@ -59,8 +59,46 @@ void main() {
       expect(find.text('140%'), findsNothing);
       await openSettingsPanel(tester, 'network');
       double top(String key) => tester.getTopLeft(find.text(t(key)).first).dy;
-      expect(top('mobileFallback'), lessThan(top('backgroundRelay')));
-      expect(top('backgroundRelay'), lessThan(top('diagnose')));
+      expect(top('mobileFallback'), lessThan(top('nostrTransport')));
+      expect(find.text(t('backgroundRelay')), findsNothing);
+      expect(find.text(t('relayHint')), findsNothing);
+      expect(find.text(t('mobileCount', {'n': 3})), findsNWidgets(3));
+      Rect switchRect(String key) => tester.getRect(
+        find.descendant(
+          of: find
+              .ancestor(of: find.text(t(key)), matching: find.byType(RRow))
+              .first,
+          matching: find.byType(RSwitch),
+        ),
+      );
+      for (final icon in [
+        LucideIcons.simplexChat,
+        LucideIcons.nostrRelays,
+        LucideIcons.bramblePeers,
+        LucideIcons.torLayers,
+      ]) {
+        expect(
+          find.byWidgetPredicate((w) => w is Lucide && w.icon == icon),
+          findsOneWidget,
+        );
+        final bounds = LucidePainter.pathOf(icon).getBounds();
+        expect(bounds.isEmpty, isFalse);
+        expect(const Rect.fromLTWH(0, 0, 24, 24).intersect(bounds), bounds);
+      }
+      final primary = switchRect('mobileFallback');
+      var previous = primary;
+      for (final key in [
+        'nostrTransport',
+        'brambleTransport',
+        'onionTransport',
+      ]) {
+        final backup = switchRect(key);
+        expect(backup.size, primary.size);
+        expect(backup.left, primary.left);
+        expect(backup.top, greaterThan(previous.bottom));
+        previous = backup;
+      }
+      expect(top('onionTransport'), lessThan(top('diagnose')));
       expect(find.text(t('connected')), findsNothing);
       expect(find.text(t('noNeighbors')), findsNothing);
       expect(tester.takeException(), isNull);

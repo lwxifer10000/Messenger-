@@ -28,8 +28,14 @@ class _Area extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool exists = false;
-  List<AtlasTile> tiles = const [];
+  final areas = AtlasAreas();
+  List<AtlasTile> get tiles => areas.tiles;
+  void select(int slot) {
+    if (busy) return;
+    areas.select(slot);
+    notifyListeners();
+  }
+
   bool get allowed =>
       identical(api.core.dbOrNull, db) &&
       api.state.ready &&
@@ -47,18 +53,35 @@ class _Area extends ChangeNotifier {
     if (!restore) notifyListeners();
     try {
       final dir = await getApplicationSupportDirectory();
-      final file = File('${dir.path}/atlas-v1.bin');
+      File bundle(int slot) => File('${dir.path}/${areas.filename(slot)}');
       if (restore) {
-        exists = await file.exists();
-        if (exists && await file.length() <= maxAreaBytes + 128) {
-          tiles = await decodeArea(
-            await db.openAtlas(await file.readAsBytes()),
-          );
+        for (var slot = 0; slot < AtlasAreas.capacity; slot++) {
+          final file = bundle(slot);
+          if (!await file.exists()) continue;
+          try {
+            if (await file.length() > maxAreaBytes + 128) {
+              throw const FormatException();
+            }
+            areas.put(
+              slot,
+              await decodeArea(
+                await db.openAtlas(await file.readAsBytes(), slot: slot),
+              ),
+            );
+          } catch (_) {
+            areas.put(slot, const []);
+          }
         }
-      } else if (index == null) {
+        if (areas.slots.isNotEmpty) areas.select(areas.slots.first);
+        return true;
+      }
+      if (!identical(api.core.dbOrNull, db)) return false;
+      final slot = index == null ? areas.selected : areas.destination(index);
+      if (slot == null) return false;
+      final file = bundle(slot);
+      if (index == null) {
         if (await file.exists()) await file.delete();
-        exists = false;
-        tiles = const [];
+        areas.removeSelected();
       } else {
         final bytes = await download!.fetch(
           index,
@@ -72,15 +95,17 @@ class _Area extends ChangeNotifier {
         if (cancelled || !allowed) return false;
         final temp = File('${file.path}.new');
         try {
-          await temp.writeAsBytes(await db.sealAtlas(bytes), flush: true);
+          await temp.writeAsBytes(
+            await db.sealAtlas(bytes, slot: slot),
+            flush: true,
+          );
           if (cancelled || !allowed) return false;
           download = null;
           await temp.rename(file.path);
         } finally {
           if (await temp.exists()) await temp.delete();
         }
-        tiles = data;
-        exists = true;
+        areas.put(slot, data);
       }
       return true;
     } catch (_) {
@@ -133,8 +158,7 @@ class _AtlasSettingsState extends State<AtlasSettings> {
 
   Widget panel(_Area? area) {
     final c = context.rc;
-    final tiles = area?.tiles ?? const <AtlasTile>[];
-    final saved = savedAreaCenter([for (final tile in tiles) tile.index]);
+    final saved = area?.areas.center(area.areas.selected);
     final camera =
         manual ??
         (saved == null
@@ -160,6 +184,28 @@ class _AtlasSettingsState extends State<AtlasSettings> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (area != null && !busy)
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final slot in area.areas.slots)
+                      RBtn(
+                        kind: RBtnKind.ghost,
+                        icon: area.areas.selected == slot
+                            ? LucideIcons.check
+                            : LucideIcons.foldedMap,
+                        text:
+                            "${t('atlasZone')} ${slot + 1}${area.areas.center(slot) == null ? ' ⚠' : ''}",
+                        onTap: () {
+                          area.select(slot);
+                          setState(() {
+                            manual = null;
+                            status = null;
+                          });
+                        },
+                      ),
+                  ],
+                ),
               RHint(t('atlasAreaChoose')),
               const SizedBox(height: 12),
               FutureBuilder<OfflineAtlas>(
@@ -297,18 +343,25 @@ class _AtlasSettingsState extends State<AtlasSettings> {
               else if (area != null && area.allowed) ...[
                 RHint(t('atlasConsent')),
                 const SizedBox(height: 12),
-                RBtn(
-                  text: t('atlasDownload'),
-                  icon: LucideIcons.download,
-                  block: true,
-                  onTap: () => change(area, index),
-                ),
+                if (area.areas.destination(index) == null)
+                  RHint(t('atlasFull'), color: c.warn)
+                else
+                  RBtn(
+                    text: t(
+                      area.areas.slots.contains(area.areas.destination(index))
+                          ? 'atlasRefresh'
+                          : 'atlasDownload',
+                    ),
+                    icon: LucideIcons.download,
+                    block: true,
+                    onTap: () => change(area, index),
+                  ),
               ] else
                 RHint(t('atlasLocalOnly')),
-              if (area != null && area.exists && !busy) ...[
+              if (area != null && area.areas.slots.isNotEmpty && !busy) ...[
                 const SizedBox(height: 8),
                 RBtn(
-                  text: t('atlasRemove'),
+                  text: "${t('atlasRemove')} · ${area.areas.selected + 1}",
                   icon: LucideIcons.bin,
                   kind: RBtnKind.danger,
                   block: true,

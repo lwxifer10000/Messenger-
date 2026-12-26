@@ -2,7 +2,9 @@
 
 ## Politica actuală de livrare
 
-Session a fost eliminat din aplicație. Toate referințele la Session de mai jos sunt istorice sau privesc exclusiv teste de laborator. Nostr este o rezervă opțională, fără serviciu suplimentar și fără releu implicit.
+Session a fost eliminat. Referințele la Session din acest document sunt istorice sau privesc teste de laborator. În **Setări → Rețea**, SimpleX, Nostr, Briar și Tor Onion au comutatoare separate. SimpleX asigură asocierea automată între contactele Messenger verificate. Oprirea SimpleX suspendă și transporturile care depind de el. Opțiunea globală veche se aplică inițial atât pentru Nostr, cât și pentru Briar. Ulterior cele două preferințe sunt salvate separat. Oprirea Nostr retrage acordul pentru reluarea rezervei Nostr. Briar controlează ruta Bramble pentru Messenger. Asocierea cu aplicația oficială Briar are propriile comenzi. Activarea Tor Onion aplică Maximum Privacy cu acordul utilizatorului. Oprirea Onion păstrează Maximum Privacy și SimpleX prin Tor.
+
+Cele două dispozitive schimbă datele de asociere prin SimpleX în mesaje criptate. Pentru Nostr se folosesc relay.damus.io și nos.lol, care pot vedea IP-ul și metadatele. Autentificarea NIP-42, grupurile și fișierele nu sunt activate prin asociere. Pentru Bramble, contactul poate primi adresa Wi-Fi privată. Se acceptă doar adrese din același /24 și din subrețeaua Wi-Fi verificată de Android. În Maximum Privacy se folosește exclusiv varianta Bramble prin Tor Onion când este disponibilă. Asocierea automată funcționează între două instalări Messenger compatibile.
 
 Pentru un text individual, o rută locală cunoscută poate fi încercată prima în Performance. În Maximum Privacy se poate încerca un serviciu onion deja cunoscut înaintea SMP. La indisponibilitatea SMP, Messenger poate folosi o sesiune Bramble compatibilă asociată în prealabil. Conexiunile directe cer disponibilitate simultană. Rutele locale și radio depind de profil, rază, echipament și dimensiunea mesajului.
 
@@ -12,7 +14,7 @@ Verificarea automată a absenței unei asocieri Briar se repetă după 15 minute
 
 ## Nostr Private Relay
 
-Din profilul fiecărui contact verificat, cu SimpleX permis, deschide „Rezervă SimpleX · Nostr”. Ambele telefoane trebuie să folosească implementarea nouă. Verificați reciproc, printr-un canal autentificat, cheile publice hexazecimale generate pentru acea conversație. Introduceți fiecare cheia celuilalt și adresa aceluiași releu autorizat WSS. Nu introduceți parole, chei private sau tokenuri. Activați NIP-42 doar dacă acceptați să vă autentificați la releu. Nu se configurează un releu implicit.
+Aplicația alege releele integrate și schimbă cheile automat. Configurațiile manuale vechi nu sunt reluate. După o nouă asociere automată, aplicația înlocuiește configurația anterioară a contactului.
 
 După configurare, rezerva permite implicit text individual și confirmări. Pentru grupuri și fișiere sunt necesare opțiunile suplimentare de mai jos. Apelurile nu trec prin Nostr. Pentru text, ordinea rutelor urmează regulile cozii Messenger. Acceptarea la releu nu înseamnă livrare. Confirmarea vine din Messenger după salvare. Recepția depinde de ciclul existent de întreținere, cu intervale țintă de 15–60 secunde în prim-plan și 60–300 secunde în fundal. Intervalul crește după verificări goale. La revenirea în prim-plan, schimbarea rețelei sau expedierea prin Nostr, aplicația reia verificările rapide, respectând pauzele după erori. Recepția rămâne posibilă și când SimpleX funcționează local, deoarece la celălalt capăt acesta poate fi indisponibil. Android poate suspenda procesul.
 
@@ -20,7 +22,7 @@ Configurarea este salvată în baza privată și se poate reconecta după reporn
 
 ### Grupuri și fișiere în versiunea de dezvoltare
 
-În profilul unui contact verificat, deschide „Rezervă SimpleX · Nostr”. După configurarea releului, ambele persoane activează aceleași permisiuni. Versiunile mai vechi nu recunosc aceste mesaje.
+În profilul unui contact verificat, deschide Rute de rezervă după asocierea automată. Ambele persoane activează aceleași permisiuni. Versiunile mai vechi nu recunosc aceste mesaje.
 
 | Opțiune | Ce permite |
 | --- | --- |
@@ -42,7 +44,7 @@ Messenger folosește conținutul criptat al transferului existent. Pachetele nrF
 
 ## Session și Briar · rute experimentale în Messenger
 
-În profilul unui contact verificat cu SimpleX permis, deschide Briar · Bramble LAN. Schimbați și verificați reciproc identificatorii printr-un canal autentificat. Pentru Bramble LAN, introduceți fiecare adresa IPv4 privată a celuilalt telefon. Activați ruta pe ambele telefoane. Nu este necesar un proces auxiliar. O configurare reușită nu demonstrează conectivitatea. După o repornire sau schimbare de profil, reintroduceți datele publice pentru activare. Deconectarea oprește toate rutele private ale contactului.
+Bramble LAN schimbă automat datele de conectare pe o rețea locală compatibilă. Nu necesită un proces auxiliar. O configurare reușită nu demonstrează conectivitatea.
 
 - Cheile sunt separate după identitatea locală, contact și cheia de identitate verificată. Session folosește un seed protejat prin AES-GCM cu Android Keystore în noBackupFilesDir. Pentru Bramble, cheia EC este generată în Keystore. Identitățile nu sunt incluse în backup. Pierderea Keystore sau reinstalarea pot necesita o asociere nouă.
 - Motorul existent încearcă rutele configurate pentru text sigilat după cele directe și SimpleX. Prima încercare preferă Bramble LAN, apoi Nostr. Reîncercările rotesc ordinea cu temporizare. Confirmarea se întoarce prioritar pe ruta de intrare. Pachetele sigilate intră într-o coadă privată limitată înainte de confirmarea BSP sau avansarea cursorului. Doar confirmarea autentificată Messenger marchează livrarea. Nu sunt incluse apeluri, fișiere sau grupuri.
@@ -353,3 +355,40 @@ După restaurarea unui istoric neordonat, un POST de grup folosește ca predeces
 Serviciul intern MessengerTorService rulează în procesul privat `:tor`. Pluginul Flutter păstrează ciclul de viață al punților. Serviciul acceptă prin Binder doar cereri de la același UID pentru verificarea portului și a configurației, progres și administrarea adreselor Onion. Publicarea verifică din nou portul SOCKS înainte de ADD_ONION. La pierderea serviciului se invalidează conexiunea curentă.
 
 În laborator, BriarTorLab folosește TorRemote.handle pentru comenzile transmise către cele două instanțe Tor. Proba nu exercită transportul Binder Android. Pe telefon, verificați separat oprirea după conectare, revenirea din fundal și repornirea după pierderea procesului Tor. Procesul principal trebuie să rămână activ, iar profilul privat să nu treacă pe transport direct. Repetați cu fiecare tip de punte și confirmați schimbul cu aplicația oficială Briar pe un al doilea dispozitiv. Nu atașați configurația punții sau jurnale brute la raport.
+
+### Verificări locale după 0.66.177
+
+BridgeCycle păstrează timpul scurs și progresul unei porniri în curs atunci când Android schimbă transportul de rețea, dacă instanța nativă rămâne aceeași. Astfel, alternarea Wi-Fi și date mobile nu poate amâna la infinit încercarea următoarei punți. La import, WebTunnel acceptă și ordinea `ver` înainte de `url`, cu aceeași validare a liniei unice și a URL-ului HTTPS.
+
+Tor Linux a validat configurațiile celor trei transporturi cu rețeaua dezactivată, folosind o adresă fictivă pentru WebTunnel. În două probe publice separate de 130 s cu Lyrebird și lista inclusă, obfs4 a ajuns la 2% cu 49 de erori SOCKS, iar Snowflake la 10% cu 22 de conexiuni refuzate de pe calea către broker. Nu există confirmare de circuit public. Pe Android rămân de verificat IPtProxy și o punte WebTunnel reală furnizată de Tor Project. Nu include liniile de punte în rapoarte.
+
+Pentru invitații de grup Briar, Messenger anunță suport pentru versiunea 0.1 și citește în continuare formatul 0.0. Reviziile de negociere 11 și 12 permit actualizarea capabilităților salvate anterior. La expirare, invitația fără răspuns dispare local și identificatorul se păstrează pentru deduplicare. Pentru o invitație acceptată, nota expiră, iar datele necesare verificării apartenenței rămân. Nu se emite automat un refuz. Un mesaj datat cu peste 24 de ore în viitor este ignorat fără confirmare, iar citirea fluxului continuă. Verificarea cu validatoare și componente Bramble compilate din surse nu acoperă aplicația oficială instalată pe un al doilea telefon.
+
+## Verificarea asocierii automate pe Android
+
+Se folosesc două profiluri de test Messenger cu identități verificate și o legătură SimpleX funcțională. Verificarea aplicației oficiale Briar se face separat, prin invitația Briar. Clientul oficial nu interpretează mesajele de asociere automată Messenger.
+
+1. Activează asocierea pe un singur telefon. Nu trebuie să apară o rută automată nouă. Activeaz-o și pe al doilea telefon. Verifică apariția rezervelor fără introducerea vreunei adrese.
+2. Pentru Nostr, folosește rețele separate, profilul echilibrat și dezactivează celelalte căi de livrare în rețeaua de test după asociere. Păstrează serviciul SimpleX activ în aplicație. Trimite un text unic în fiecare sens, verifică transportul efectiv și confirmarea după redeschidere. Repetă cu primul releu indisponibil. Mesajul trebuie să apară o singură dată inclusiv după revenirea SimpleX.
+3. Pentru Onion, permite Tor și Onion în profilul maxim pe ambele dispozitive. Verifică livrarea în ambele sensuri după repornirea unui singur telefon. Repetă invers și după trecerea de pe Wi-Fi pe date mobile. Verifică transportul de livrare separat de starea de configurare. O livrare prin SMP nu confirmă Onion. Verifică absența conexiunilor directe Nostr și LAN.
+4. Pentru Briar oficial, notează versiunea instalată. Verifică invitația în fiecare sens, mesajele temporare, o fotografie, un album, reluarea după pierderea conexiunii și intrarea și ieșirea dintr-un grup. Verifică fiecare confirmare pe ambele dispozitive. Extensiile de fișiere proprii Messenger nu sunt o funcție a clientului oficial.
+5. Oprește asocierea și repornește telefonul. Rutele automate locale trebuie să rămână oprite. Evită includerea adreselor Onion, cheilor, invitațiilor sau conținutului conversațiilor în rapoarte.
+
+### Probă de citire Nostr fără trimitere
+
+Cu Python 3.11+ și websockets 15 sau 16, rulează `python3 tool/private_routes/check_public_nostr.py`. Proba folosește proxy-ul HTTPS al mediului dacă este configurat. Fiecare releu primește o interogare pentru un destinatar aleatoriu diferit și evenimente de tip 1059. La o eroare HTTP 502, 503 sau 504 fără Retry-After, proba reîncearcă negocierea o singură dată. Nu sunt necesare chei sau date din Messenger. Releele pot observa IP-ul conexiunii. EOSE indică terminarea citirii istoricului disponibil pentru acea cerere. Acceptarea scrierii și livrarea între telefoane trebuie verificate separat. Un mesaj AUTH în timpul probei nu autorizează autentificarea automată.
+
+În laborator, testul NostrLoop întrerupe salvarea spre sfârșitul unei pagini de 128 de evenimente și verifică reapariția întregului lot neconfirmat. PeerRoutesTest verifică reîncercarea după erori temporare Tor de introducere și rendezvous, oprirea la revocare și refuzul imediat pentru adrese sau autorizări invalide. CheckBriarWire verifică și ordinea canonică BDF a proprietăților de transport cu cititorul oficial.
+
+### Confirmarea livrării Nostr
+
+Testul `automatic_routes_test.dart` simulează două telefoane și canalele native. După negocierea automată, ambele direcții SimpleX raportează erori de trimitere. Testul verifică salvarea în baza destinatarului, lipsa duplicatelor și marcarea livrării prin Nostr după întoarcerea confirmării. O probă separată deschide simultan rutele a două contacte diferite.
+
+`NostrReceipt.kt` și `nostr_receipt.py` constituie o probă separată, cu efect extern. Nu se rulează automat. Numai cu autorizare explicită, compilează NostrReceipt împreună cu NostrTransport și SDK-ul JVM, apoi folosește Python 3.11+ cu websockets 15 sau 16 și comanda `python3 tool/private_routes/nostr_receipt.py --send-synthetic "$CLASSPATH"`. Proba încearcă relay.damus.io și poate trece la nos.lol numai înainte de generarea pachetului. Folosește două conexiuni verificate înainte de trimitere, identități temporare și două evenimente NIP-59 cu expirare solicitată după zece minute. Releul poate păstra copii și metadate. Pachetul conține date aleatorii, iar confirmarea conține amprenta acestora. Se verifică expeditorul și conținutul la fiecare capăt prin codul Kotlin al aplicației. Conexiunile WebSocket sunt gestionate de Python. Un răspuns OK de la releu, singur, nu dovedește primirea pe Android.
+
+
+### Verificări publice și compatibilitate
+
+Prima din două probe Nostr autorizate s-a oprit la HTTP 503 înainte de trimitere. A doua a trecut la nos.lol înainte de crearea identităților temporare. Pachetul și confirmarea au fost acceptate de releu, citite pe conexiuni separate și verificate cu implementarea Kotlin NIP-59. Această probă nu acoperă selecția automată a transportului pe telefon, care a fost testată separat prin simulare.
+
+Verificarea JVM a capabilităților folosește ClientVersioningValidator, BdfMessageValidator și cititorul canonic din sursele Bramble. O interfață redusă ClientHelper furnizează numai decodarea listei. Testul verifică mesajul emis de Messenger, metadatele și respingerea unei revizii negative. Aplicația Android oficială nu a fost executată.

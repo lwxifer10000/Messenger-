@@ -38,6 +38,60 @@ AtlasIndex? savedAreaCenter(List<AtlasIndex> indices) {
   return indices[indices.length ~/ 2];
 }
 
+/// Slot zero keeps the original filename. No coordinates in file names.
+/// A damaged bundle still occupies its slot until explicitly removed.
+class AtlasAreas {
+  static const capacity = 3;
+  final _areas = <int, List<AtlasTile>>{};
+  int _selected = 0;
+  int get selected => _selected;
+  Iterable<int> get slots => _areas.keys;
+  List<AtlasTile> tiles = const [];
+  String filename(int slot) =>
+      slot == 0 ? 'atlas-v1.bin' : 'atlas-v1-$slot.bin';
+  AtlasIndex? center(int slot) => savedAreaCenter([
+    for (final tile in _areas[slot] ?? const <AtlasTile>[]) tile.index,
+  ]);
+
+  int? destination(AtlasIndex index) {
+    for (final slot in slots) {
+      if (center(slot) == index) return slot;
+    }
+    for (var i = 0; i < capacity; i++) {
+      if (!_areas.containsKey(i)) return i;
+    }
+    return null;
+  }
+
+  void select(int slot) {
+    if (!_areas.containsKey(slot)) return;
+    _selected = slot;
+    _merge();
+  }
+
+  void put(int slot, List<AtlasTile> bundle) {
+    RangeError.checkValueInInterval(slot, 0, capacity - 1);
+    _areas[slot] = bundle;
+    select(slot);
+  }
+
+  void removeSelected() {
+    _areas.remove(_selected);
+    _selected = slots.isEmpty ? 0 : slots.first;
+    _merge();
+  }
+
+  void _merge() {
+    final unique = <AtlasIndex, AtlasTile>{};
+    for (final slot in [...slots.where((s) => s != selected), selected]) {
+      for (final tile in _areas[slot] ?? const <AtlasTile>[]) {
+        unique[tile.index] = tile;
+      }
+    }
+    tiles = List.unmodifiable(unique.values);
+  }
+}
+
 // Bounded reader for the protobuf subset used by Mapbox Vector Tiles.
 class _Reader {
   _Reader(this.bytes);
