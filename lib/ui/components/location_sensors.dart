@@ -202,7 +202,11 @@ class RadarStream {
   static String? _owner;
   String? _token;
 
-  Future<bool> start(ValueChanged<ChatPoint?> update) async {
+  Future<bool> start(
+    ValueChanged<ChatPoint?> update, {
+    bool map = false,
+    String? live,
+  }) async {
     stop();
     final id = (++_next).toString();
     _owner = _token = id;
@@ -225,7 +229,11 @@ class RadarStream {
       }
     });
     try {
-      return await _location.invokeMethod<bool>('radarStart', {'token': id}) ==
+      return await _location.invokeMethod<bool>('radarStart', {
+            'token': id,
+            if (map) 'map': true,
+            'live': ?live,
+          }) ==
           true;
     } on PlatformException {
       return false;

@@ -120,6 +120,14 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     consent = fetching = failed = false;
   }
 
+  ChatLiveSession? _following;
+  void follow(ChatLiveSession? session) {
+    if (identical(_following, session)) return;
+    _following?.unfollowLocal(this);
+    _following = session;
+    session?.followLocal(this);
+  }
+
   void stopGPS() {
     generation++;
     positions.stop();
@@ -137,6 +145,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     setState(() {
       foreground = state == AppLifecycleState.resumed;
+      if (!foreground) follow(null);
       if (!foreground && state != AppLifecycleState.inactive) stopGPS();
       if (foreground &&
           (own != null || refresh != null && gpsError != null) &&
@@ -150,6 +159,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    follow(null);
     stopGPS();
     footer.dispose();
     pulse.dispose();
@@ -211,7 +221,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
       }
       setState(() => own = point);
       watchdog();
-    });
+    }, map: true);
     if (!started && mounted && request == generation) {
       refresh = Timer(const Duration(seconds: 2), locate);
     }
@@ -240,7 +250,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     }
     final fresh = _freshTarget(target);
     final local = widget.local;
-    final current = local?.active == true ? local?.latest : own;
+    final current = local?.active == true ? local?.localPoint : own;
     if (fresh == null ||
         fresh.time != target.time ||
         !identical(current, origin) ||
@@ -285,10 +295,11 @@ class _LiveContactsMapState extends State<LiveContactsMap>
             (own != null || locating || refresh != null))) {
       stopGPS();
     }
+    follow(active && local?.active == true ? local : null);
     final pins = active
         ? livePins(widget.state, widget.state.chats, null)
         : <SharedPin>[];
-    final me = local?.active == true ? local?.latest : own;
+    final me = local?.active == true ? local?.localPoint : own;
     if (!active) {
       // Suspend rendering without interpreting a hidden view as a withdrawal.
       clearRoute();
@@ -584,15 +595,6 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    AtlasDetailAction(
-                                      center: camera.center,
-                                      onZoom: () => setState(
-                                        () => manual = AtlasCamera(
-                                          camera.center,
-                                          16,
-                                        ),
-                                      ),
-                                    ),
                                     for (final delta in [-1.0, 1.0])
                                       RIconBtn(
                                         label: t(

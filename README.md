@@ -1,16 +1,16 @@
-# Messenger 0.66.173
+# Messenger 0.66.174
 
 <img src="public/icon_android.png" width="92" alt="Messenger">
 
 Depozitul public [Messenger-](https://github.com/lwxifer10000/Messenger-) păstrează sursele versiunilor Android de test.
 
-[0.66.173 · Note și verificări](VERSIUNE-0.66.173.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
+[0.66.174 · Note și verificări](VERSIUNE-0.66.174.md) · [Audit funcțional](IMPLEMENTATION_MATRIX.md) · [Rețea, apeluri și copii de siguranță](NETWORK_HANDOVER_BACKUP_AUDIT.md)
 
-**Versiune publică 0.66.173 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.173) · [Licență AGPLv3](LICENSE)
+**Versiune publică 0.66.174 · Android 12+ ARM64 · Test** · [Descărcări și sume SHA-256](https://github.com/lwxifer10000/Messenger-/releases/tag/v0.66.174) · [Licență AGPLv3](LICENSE)
 
 Messenger oferă conversații prin Wi-Fi local, Bluetooth și stații compatibile Meshtastic. SimpleX este serviciul principal de relee pentru mesajele și invitațiile de apel prin internet, pe Wi-Fi și date mobile.
 
-[APK public 0.66.173 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.173/Messenger-v0.66.173-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.173.md)
+[APK public 0.66.174 Android ARM64](https://github.com/lwxifer10000/Messenger-/releases/download/v0.66.174/Messenger-v0.66.174-arm64-v8a.apk) · [Detalii și limite](VERSIUNE-0.66.174.md)
 
 ## Setări în versiunea de dezvoltare
 
@@ -18,9 +18,9 @@ Profilul, confidențialitatea și aspectul rămân în partea de sus. În Comuni
 
 Pentru actualizare, deschide Setări → Actualizări și informații → Verifică acum.
 
-## Ce se schimbă în 0.66.173
+## Ce se schimbă în 0.66.174
 
-GPS local continuu, hartă stradală offline opțională, carduri de locație și setări reorganizate. [Detalii și limite](VERSIUNE-0.66.173.md)
+Remedieri pentru apeluri directe, preluarea mesajelor prin Nostr, radar și harta live. Gestionarea hărții stradale offline se află în Setări → Sistem. [Detalii și limite](VERSIUNE-0.66.174.md)
 
 ## Ce se schimbă în 0.66.159
 

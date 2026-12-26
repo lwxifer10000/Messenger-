@@ -134,6 +134,7 @@ class DirectCall {
   bool _started = false;
   bool get started => _started;
   bool closed = false, connected = false;
+  bool _delivering = false;
   int _serial = 0, _seen = 0, _latestPulse = -1;
   int? _session;
   int _ticks = 0, _quiet = 0;
@@ -296,9 +297,10 @@ class DirectCall {
       return false;
     }
     if (packet.serial == _seen) {
-      if (packet.id == _session) _confirm(_seen);
+      if (_seen > 0 && packet.id == _session) _confirm(_seen);
       return false;
     }
+    if (_delivering) return false;
     if (kind == _offer) {
       if (caller || _session != null) return false;
       _session = packet.id;
@@ -306,7 +308,7 @@ class DirectCall {
       return false;
     }
     if (!_started) unawaited(start());
-    _seen = packet.serial;
+    _delivering = true;
     unawaited(_deliver(packet));
     return true;
   }
@@ -319,6 +321,8 @@ class DirectCall {
     })) {
       fail();
     } else if (!closed) {
+      _seen = packet.serial;
+      _delivering = false;
       _confirm(packet.serial);
     }
   }

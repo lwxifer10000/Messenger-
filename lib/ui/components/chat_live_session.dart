@@ -53,6 +53,48 @@ class ChatLiveSession extends ChangeNotifier {
   bool active = false, ready = false, confirmed = false;
   int _readErrors = 0;
   ChatPoint? latest;
+  final _stream = RadarStream();
+  Object? _viewer;
+  bool _nativeReady = false;
+  ChatPoint? _preview;
+  int _previewTick = 0;
+
+  // Display only. Never publish from the foreground preview callback.
+  bool get _usePreview =>
+      _preview != null && (latest == null || _previewTick >= _fixTick);
+  int get localRemainingMs =>
+      (15000 - (_ticks - (_usePreview ? _previewTick : _fixTick))).clamp(
+        0,
+        15000,
+      );
+  ChatPoint? get localPoint => !active || localRemainingMs == 0
+      ? null
+      : (_usePreview ? _preview : latest);
+
+  void followLocal(Object viewer) {
+    if (!active || identical(viewer, _viewer)) return;
+    _viewer = viewer;
+    if (_nativeReady) _watch();
+  }
+
+  void _watch() {
+    unawaited(
+      _stream.start((point) {
+        if (_viewer == null || !_valid) return;
+        _preview = point;
+        _previewTick = _ticks;
+        notifyListeners();
+      }, live: _token),
+    );
+  }
+
+  void unfollowLocal(Object viewer) {
+    if (!identical(_viewer, viewer)) return;
+    _stream.stop();
+    _viewer = null;
+    _preview = null;
+  }
+
   int _lastFix = 0, _generation = 0;
   int get lastFix => _lastFix;
   bool _started = false, _published = false;
@@ -101,7 +143,11 @@ class ChatLiveSession extends ChangeNotifier {
       }
       final expired = latest != null && _ticks - _fixTick > 15000;
       if (expired) latest = null;
-      if (hasListeners && (expired || _end != null)) notifyListeners();
+      final previewExpired = _preview != null && _ticks - _previewTick >= 15000;
+      if (previewExpired) _preview = null;
+      if (hasListeners && (expired || previewExpired || _end != null)) {
+        notifyListeners();
+      }
     });
     unawaited(_begin(minutes == 0 ? null : duration.inMilliseconds));
   }
@@ -140,6 +186,8 @@ class ChatLiveSession extends ChangeNotifier {
         failed('liveUnavailable');
         return;
       }
+      _nativeReady = true;
+      if (_viewer != null) _watch();
       await _sample();
     } catch (e) {
       if (!active) return;
@@ -368,6 +416,7 @@ class ChatLiveSession extends ChangeNotifier {
 
   void stop() {
     if (!active) return;
+    if (_viewer != null) unfollowLocal(_viewer!);
     _elapsed.stop();
     active = ready = false;
     _generation++;

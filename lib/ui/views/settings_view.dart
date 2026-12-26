@@ -17,6 +17,7 @@ import '../components/portraits.dart';
 import '../components/radio_survey.dart';
 import '../components/radio_layout.dart';
 import '../components/radio_atlas.dart';
+import '../components/offline_atlas.dart' show AtlasSettings;
 import '../components/radio_health.dart';
 import '../components/radio_chat.dart';
 import '../components/radio_alerts.dart';
@@ -119,6 +120,7 @@ enum _Panel {
   radio('setRadio', LucideIcons.radioTower),
   power('power_title', LucideIcons.batteryCharging),
   backup('setBackup', LucideIcons.historyClock),
+  atlas('atlasDetails', LucideIcons.foldedMap),
   about('setAbout', LucideIcons.download),
   developer('developer', LucideIcons.channelSliders);
 
@@ -2559,6 +2561,7 @@ class _SettingsViewState extends State<SettingsView> {
       RCard(
         children: [
           _menuItem(_Panel.backup, t('setBackupHint'), first: true),
+          _menuItem(_Panel.atlas, t('atlasAreaHint')),
           if (_android && _mesh.isNative)
             _menuItem(_Panel.power, t(_power.titleKey)),
           _menuItem(
@@ -2658,6 +2661,7 @@ class _SettingsViewState extends State<SettingsView> {
     ],
     _Panel.radio => [_loraCard()],
     _Panel.power => [_powerCard()],
+    _Panel.atlas => [const AtlasSettings()],
     _Panel.backup => [
       BackupCard(
         mesh: widget.mesh,

@@ -68,89 +68,222 @@ class _Area extends ChangeNotifier {
   }
 }
 
-class AtlasDetailAction extends StatelessWidget {
-  const AtlasDetailAction({super.key, required this.center, this.onZoom});
-  final Offset center;
-  final VoidCallback? onZoom;
+/// Managing downloaded data belongs in Settings. Opening any other atlas
+/// only reads the local cache and never starts a download.
+class AtlasSettings extends StatefulWidget {
+  const AtlasSettings({super.key});
+  @override
+  State<AtlasSettings> createState() => _AtlasSettingsState();
+}
+
+class _AtlasSettingsState extends State<AtlasSettings> {
+  AtlasCamera? manual;
+  late AtlasCamera start;
+  late Offset anchor;
+  String? status;
+
+  Future<void> change(_Area area, AtlasIndex? index) async {
+    if (area.busy || area != _area) return;
+    setState(() => status = null);
+    final ok = await area.run(index);
+    if (!mounted || area != _area) return;
+    setState(() {
+      if (ok) manual = null;
+      status = !ok
+          ? 'atlasProblem'
+          : index == null
+          ? 'atlasDeleted'
+          : 'atlasSaved';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final area = _area;
-    if (area == null) return const SizedBox.shrink();
-    return ListenableBuilder(
-      listenable: area,
-      builder: (context, _) {
-        final index = _index(center);
-        final saved = area.tiles.any((e) => e.index == index);
-        if (!area.allowed && !area.exists) return const SizedBox.shrink();
-        Future<void> act() async {
-          final action = await showGeneralDialog<String>(
-            context: context,
-            barrierDismissible: false,
-            barrierColor: const Color(0x00000000),
-            transitionDuration: Duration.zero,
-            pageBuilder: (ctx, _, _) => RSheet(
-              label: t('atlasDetails'),
-              onDismiss: () => Navigator.pop(ctx),
-              children: [
-                RSheetTitle(t('atlasDetails')),
-                RSheetText(t('atlasConsent')),
-                if (saved && onZoom != null)
-                  RBtn(
-                    text: t('atlasZoomIn'),
-                    block: true,
-                    onTap: () => Navigator.pop(ctx, 'zoom'),
+    if (area == null) return panel(null);
+    return ListenableBuilder(listenable: area, builder: (_, _) => panel(area));
+  }
+
+  Widget panel(_Area? area) {
+    final c = context.rc;
+    final tiles = area?.tiles ?? const <AtlasTile>[];
+    final saved = tiles.isEmpty ? null : tiles[tiles.length ~/ 2].index;
+    final camera =
+        manual ??
+        (saved == null
+            ? AtlasCamera.fit([])
+            : AtlasCamera(
+                Offset((saved.x + .5) / tileCount, (saved.y + .5) / tileCount),
+                15,
+              ));
+    final center = camera.center;
+    final lat =
+        360 / math.pi * math.atan(math.exp(math.pi * (1 - 2 * center.dy))) - 90;
+    final lon = center.dx * 360 - 180;
+    final busy = area?.busy == true;
+    final index = _index(center);
+    void move(AtlasCamera next) => setState(() {
+      manual = next;
+      status = null;
+    });
+    return RCard(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RHint(t('atlasAreaChoose')),
+              const SizedBox(height: 12),
+              FutureBuilder<OfflineAtlas>(
+                future: chatAtlas,
+                initialData: cachedChatAtlas,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) return RHint(t('atlasProblem'));
+                  if (!snapshot.hasData) {
+                    return const Center(
+                      child: RSpin(child: Lucide(LucideIcons.refreshCw)),
+                    );
+                  }
+                  return SizedBox(
+                    height: 240,
+                    child: LayoutBuilder(
+                      builder: (_, constraints) {
+                        final mid = constraints.biggest.center(Offset.zero);
+                        return ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: GestureDetector(
+                            key: const ValueKey('atlas-settings-map'),
+                            behavior: HitTestBehavior.opaque,
+                            onScaleStart: (e) {
+                              start = camera;
+                              anchor = e.localFocalPoint - mid;
+                            },
+                            onScaleUpdate: (e) => move(
+                              start.move(
+                                anchor,
+                                e.localFocalPoint - mid,
+                                math.log(math.max(.01, e.scale)) / math.ln2,
+                              ),
+                            ),
+                            onTapUp: (e) => move(
+                              camera.move(
+                                e.localPosition - mid,
+                                Offset.zero,
+                                0,
+                              ),
+                            ),
+                            child: CustomPaint(
+                              painter: AtlasPainter(
+                                snapshot.data!,
+                                camera,
+                                const [],
+                                null,
+                                null,
+                                null,
+                                c,
+                              ),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Center(
+                                    child: Transform.translate(
+                                      offset: const Offset(0, -14),
+                                      child: Lucide(
+                                        locationPin,
+                                        size: 30,
+                                        color: c.actionText,
+                                      ),
+                                    ),
+                                  ),
+                                  Align(
+                                    alignment: Alignment.bottomRight,
+                                    child: Container(
+                                      margin: const EdgeInsets.all(6),
+                                      padding: const EdgeInsets.all(3),
+                                      color: c.surface.withValues(alpha: .9),
+                                      child: Text(
+                                        'Natural Earth · © GeoNames',
+                                        style: TextStyle(
+                                          fontSize: 9,
+                                          color: c.text,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}',
+                      style: rs(context, RipploText.rowLabel),
+                    ),
                   ),
-                if (area.allowed)
-                  RBtn(
-                    text: t('atlasDownload'),
-                    block: true,
-                    onTap: () => Navigator.pop(ctx, 'download'),
-                  ),
-                if (area.exists)
-                  RBtn(
-                    text: t('atlasRemove'),
-                    block: true,
-                    onTap: () => Navigator.pop(ctx, 'delete'),
-                  ),
+                  for (final delta in [-1.0, 1.0])
+                    RIconBtn(
+                      label: t(delta > 0 ? 'atlasZoomIn' : 'atlasZoomOut'),
+                      onTap: () =>
+                          move(camera.move(Offset.zero, Offset.zero, delta)),
+                      child: Text(
+                        delta > 0 ? '+' : '−',
+                        style: TextStyle(fontSize: 22, color: c.actionText),
+                      ),
+                    ),
+                ],
+              ),
+              if (saved != null && manual != null)
                 RBtn(
-                  text: t('cancel'),
+                  kind: RBtnKind.ghost,
+                  icon: LucideIcons.foldedMap,
+                  text: t('atlasShow'),
                   block: true,
-                  onTap: () => Navigator.pop(ctx),
+                  onTap: () => setState(() => manual = null),
+                ),
+              if (status != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: RHint(
+                    t(status!),
+                    color: status == 'atlasProblem' ? c.warn : c.ok,
+                  ),
+                ),
+              if (busy)
+                const Center(child: RSpin(child: Lucide(LucideIcons.refreshCw)))
+              else if (area != null && area.allowed) ...[
+                RHint(t('atlasConsent')),
+                const SizedBox(height: 12),
+                RBtn(
+                  text: t('atlasDownload'),
+                  icon: LucideIcons.download,
+                  block: true,
+                  onTap: () => change(area, index),
+                ),
+              ] else
+                RHint(t('atlasLocalOnly')),
+              if (area != null && area.exists && !busy) ...[
+                const SizedBox(height: 8),
+                RBtn(
+                  text: t('atlasRemove'),
+                  icon: LucideIcons.bin,
+                  kind: RBtnKind.danger,
+                  block: true,
+                  onTap: () => change(area, null),
                 ),
               ],
-            ),
-          );
-          if (!context.mounted || action == null || area != _area) return;
-          if (action == 'zoom') {
-            onZoom?.call();
-            return;
-          }
-          final ok = await area.run(action == 'delete' ? null : index);
-          if (!context.mounted) return;
-          if (!ok) {
-            toast(t('mapFailed'));
-            return;
-          }
-          if (action == 'download') onZoom?.call();
-        }
-
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: context.rc.surface,
-            borderRadius: BorderRadius.circular(16),
+            ],
           ),
-          child: RIconBtn(
-            label: t('atlasDetails'),
-            icon: area.busy
-                ? LucideIcons.refreshCw
-                : saved
-                ? LucideIcons.foldedMap
-                : LucideIcons.download,
-            spin: area.busy,
-            onTap: area.busy ? null : act,
-          ),
-        );
-      },
+        ),
+      ],
     );
   }
 }

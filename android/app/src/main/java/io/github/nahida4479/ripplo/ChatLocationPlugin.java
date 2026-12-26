@@ -49,6 +49,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     private void stopRadar() {
         LocationListener previous = radarListener;
         radarListener = null;
+        LiveLocationService.unwatch(previous);
         radarToken = null;
         if (previous != null && radarManager != null) {
             try { radarManager.removeUpdates(previous); } catch (RuntimeException ignored) {}
@@ -56,15 +57,19 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         radarManager = null;
     }
 
-    private boolean followRadar(String token) {
+    private boolean followRadar(String token, boolean map, String live) {
         stopRadar();
-        if (host == null || token == null || !precise()) return false;
+        if (host == null || token == null || (!precise() && (!map ||
+                host.getActivity().checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED))) return false;
         try {
             radarManager = host.getActivity().getSystemService(LocationManager.class);
-            if (radarManager == null || !radarManager.isProviderEnabled(GPS)) return false;
+            if (radarManager == null) return false;
+            java.util.Set<String> providers = new java.util.HashSet<>();
             radarToken = token;
             radarListener = new LocationListener() {
                 private long last = SystemClock.elapsedRealtimeNanos();
+                private float accuracy = Float.MAX_VALUE;
                 @Override public void onLocationChanged(Location fix) {
                     long at = fix.getElapsedRealtimeNanos();
                     if (radarListener != this || !attached || host == null || at <= last ||
@@ -72,19 +77,38 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                         !fix.hasAccuracy() || !Float.isFinite(fix.getAccuracy()) ||
                         fix.getAccuracy() <= 0 || !(Math.abs(fix.getLatitude()) <= 90) ||
                         !(Math.abs(fix.getLongitude()) <= 180)) return;
+                    if (map && at - last < 3_000_000_000L && fix.getAccuracy() > accuracy * 2) return;
+                    accuracy = fix.getAccuracy();
                     last = at;
                     radarEvents.invokeMethod("position", Arrays.asList(token, fix.getLatitude(),
                         fix.getLongitude(), (double)fix.getAccuracy()));
                 }
+                @Override public void onProviderEnabled(String provider) {
+                    if (this == radarListener) providers.add(provider);
+                }
                 @Override public void onProviderDisabled(String provider) {
-                    if (this == radarListener) {
+                    if (this == radarListener && providers.remove(provider) && providers.isEmpty()) {
                         stopRadar();
                         radarEvents.invokeMethod("disabled", token);
                     }
                 }
             };
-            radarManager.requestLocationUpdates(GPS, 1000L, 0f, radarListener, Looper.getMainLooper());
-            return true;
+            if (live != null) {
+                if (LiveLocationService.watch(live, radarListener)) return true;
+            } else {
+                for (String provider : new String[]{GPS, LocationManager.NETWORK_PROVIDER,
+                        LocationManager.FUSED_PROVIDER}) {
+                    if (GPS.equals(provider) ? !precise() : !map) continue;
+                    try {
+                        if (!radarManager.isProviderEnabled(provider)) continue;
+                        radarManager.requestLocationUpdates(provider, 1000L, 0f, radarListener, Looper.getMainLooper());
+                        providers.add(provider);
+                    } catch (RuntimeException unavailable) { /* Try the remaining providers. */ }
+                }
+                if (!providers.isEmpty()) return true;
+            }
+            stopRadar();
+            return false;
         } catch (RuntimeException unavailable) {
             stopRadar();
             return false;
@@ -251,7 +275,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
             LiveLocationService.stop(token);
             result.success(null);
         } else if ("radarStart".equals(call.method)) {
-            result.success(followRadar(call.argument("token")));
+            result.success(followRadar(call.argument("token"), Boolean.TRUE.equals(call.argument("map")), call.argument("live")));
         } else if ("radarStop".equals(call.method)) {
             if (radarToken != null && radarToken.equals(call.argument("token"))) stopRadar();
             result.success(null);

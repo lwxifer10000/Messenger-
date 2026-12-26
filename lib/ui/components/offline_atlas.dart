@@ -11,7 +11,6 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/app_instances.dart' as api;
 import '../../data/app_database.dart';
 import '../../services/atlas_tiles.dart';
-import '../ui_request_state.dart';
 part 'atlas_detail.dart';
 
 /// Unit Web Mercator world. The short horizontal offset also handles the dateline.
@@ -29,6 +28,11 @@ class AtlasCamera {
   const AtlasCamera(this.center, this.zoom);
   final Offset center;
   final double zoom;
+  @override
+  bool operator ==(Object other) =>
+      other is AtlasCamera && other.center == center && other.zoom == zoom;
+  @override
+  int get hashCode => Object.hash(center, zoom);
   double get pixels => 256 * math.pow(2.0, zoom).toDouble();
   Offset offset(Offset point) =>
       Offset(_wrap(point.dx - center.dx), point.dy - center.dy) * pixels;

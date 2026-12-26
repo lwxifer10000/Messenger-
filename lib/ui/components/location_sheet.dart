@@ -490,8 +490,6 @@ class _LocationBubbleState extends State<LocationBubble>
                 );
               },
             ),
-            if (expanded && supported)
-              AtlasDetailAction(center: projectPoint(point.lat, point.lon)),
             const SizedBox(height: 10),
             DecoratedBox(
               decoration: BoxDecoration(
@@ -1073,16 +1071,6 @@ class _PinMapState extends State<_PinMap> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Positioned(
-                        top: 6,
-                        right: 6,
-                        child: AtlasDetailAction(
-                          center: camera.center,
-                          onZoom: () => setState(
-                            () => camera = AtlasCamera(camera.center, 16),
-                          ),
-                        ),
-                      ),
                       if (!widget.manual)
                         Center(
                           child: Transform.translate(

@@ -221,36 +221,50 @@ abstract class PrivateRoutes {
     bool Function() current,
     Future<bool> Function(Uint8List) receive,
   ) async {
-    final result = await exchange(route, 'read', '', current);
-    final packets = result['packets'];
-    if (packets is! List || packets.length > 8) {
-      throw const FormatException('batch');
-    }
-    if (route == PrivateRoute.nostr && current()) {
-      _inbox.complete(
-        _clock.elapsedMilliseconds,
-        background: _background,
-        active: packets.isNotEmpty,
-      );
-    }
-    for (final item in packets) {
-      if (!current() || _closed) return;
-      if (item is! String || item.length > 18668) {
-        throw const FormatException('packet');
+    final seen = <String>{};
+    final nostr = route == PrivateRoute.nostr;
+    // Bound a burst so one busy mailbox cannot starve the other routes.
+    for (
+      var page = 0;
+      page < (nostr ? 5 : 1) && current() && !_closed;
+      page++
+    ) {
+      var progress = false;
+      final result = await exchange(route, 'read', '', current);
+      final packets = result['packets'];
+      if (packets is! List || packets.length > 8) {
+        throw const FormatException('batch');
       }
-      final bytes = base64Decode(item);
-      if (bytes.isEmpty || bytes.length > 14000) {
-        throw const FormatException('size');
-      }
-      final accepted = await receive(bytes);
-      if (current() && !_closed) {
-        await exchange(
-          route,
-          accepted ? 'consume' : 'defer',
-          sha256.convert(bytes).toString(),
-          current,
+      if (nostr && page == 0 && current()) {
+        _inbox.complete(
+          _clock.elapsedMilliseconds,
+          background: _background,
+          active: packets.isNotEmpty,
         );
       }
+      for (final item in packets) {
+        if (!current() || _closed) return;
+        if (item is! String || item.length > 18668) {
+          throw const FormatException('packet');
+        }
+        final bytes = base64Decode(item);
+        if (bytes.isEmpty || bytes.length > 14000) {
+          throw const FormatException('size');
+        }
+        final digest = sha256.convert(bytes).toString();
+        if (nostr && !seen.add(digest)) continue;
+        final accepted = await receive(bytes);
+        if (current() && !_closed) {
+          await exchange(
+            route,
+            accepted ? 'consume' : 'defer',
+            digest,
+            current,
+          );
+          if (accepted) progress = true;
+        }
+      }
+      if (packets.length < 8 || !progress) break;
     }
   }
 }

@@ -378,15 +378,6 @@ class _AtlasState extends State<RadioAtlas> with WidgetsBindingObserver {
                     child: RSpin(child: Lucide(LucideIcons.refreshCw)),
                   ),
                 Positioned(
-                  left: 8,
-                  top: 8,
-                  child: AtlasDetailAction(
-                    center: camera.center,
-                    onZoom: () =>
-                        setState(() => camera = AtlasCamera(camera.center, 16)),
-                  ),
-                ),
-                Positioned(
                   right: 8,
                   top: 8,
                   child: DecoratedBox(

@@ -13,6 +13,13 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'atlasAreaHint',
+      'atlasAreaChoose',
+      'atlasShow',
+      'atlasDeleted',
+      'atlasSaved',
+      'atlasLocalOnly',
+      'atlasProblem',
       'atlasDetails',
       'atlasDownload',
       'atlasRemove',

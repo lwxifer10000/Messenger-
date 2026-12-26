@@ -145,11 +145,20 @@ void main() {
           'radio',
           'power',
           'backup',
+          'atlas',
           'about',
           'developer',
         ]) {
           await openSettingsPanel(tester, panel);
           expect(tester.takeException(), isNull, reason: panel);
+          if (panel == 'atlas') {
+            final map = find.byKey(const ValueKey('atlas-settings-map'));
+            expect(map, findsOneWidget);
+            expect(find.text(t('atlasDetails')), findsOneWidget);
+            await tester.drag(map, const Offset(45, 0));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+          }
           if (panel == 'about') {
             expect(find.text('0.66.106'), findsOneWidget);
           }

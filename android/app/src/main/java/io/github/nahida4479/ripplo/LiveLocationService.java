@@ -24,10 +24,36 @@ public final class LiveLocationService extends Service implements LocationListen
     private LocationManager gps;
     private Location point, anchor;
     private boolean stationary;
+    private LocationListener preview;
+
+    // All calls run on the main looper. Share the existing GPS registration
+    // without changing the schedule for sending positions to the peer.
+    static boolean watch(String token, LocationListener listener) {
+        if (!healthy(token)) return false;
+        LiveLocationService service = instance;
+        service.preview = listener;
+        try {
+            service.requestFixes(service.stationary);
+            return true;
+        } catch (RuntimeException unavailable) {
+            service.preview = null;
+            return false;
+        }
+    }
+
+    static void unwatch(LocationListener listener) {
+        LiveLocationService service = instance;
+        if (service == null || listener == null || service.preview != listener) return;
+        service.preview = null;
+        if (healthy(service.session)) {
+            try { service.requestFixes(service.stationary); }
+            catch (RuntimeException unavailable) { stop(service.session); }
+        }
+    }
 
     private void requestFixes(boolean idle) {
-        LocationRequest.Builder request = new LocationRequest.Builder(idle ? 8000L : 5000L)
-                .setQuality(idle ? LocationRequest.QUALITY_BALANCED_POWER_ACCURACY :
+        LocationRequest.Builder request = new LocationRequest.Builder(preview != null ? 1000L : idle ? 8000L : 5000L)
+                .setQuality(preview == null && idle ? LocationRequest.QUALITY_BALANCED_POWER_ACCURACY :
                         LocationRequest.QUALITY_HIGH_ACCURACY);
         if (end != Long.MAX_VALUE)
             request.setDurationMillis(Math.max(1L, end - SystemClock.elapsedRealtime()));
@@ -150,6 +176,7 @@ public final class LiveLocationService extends Service implements LocationListen
                 && (point == null || location.getElapsedRealtimeNanos() > point.getElapsedRealtimeNanos()))
         {
             point = new Location(location);
+            if (preview != null) preview.onLocationChanged(point);
             if (anchor == null || anchor.distanceTo(point) > 10f ||
                     (point.hasSpeed() && point.getSpeed() > 1f)) anchor = point;
             boolean idle = point.getElapsedRealtimeNanos() - anchor.getElapsedRealtimeNanos() >= 30000000000L;
@@ -165,6 +192,7 @@ public final class LiveLocationService extends Service implements LocationListen
             try { gps.removeUpdates(this); } catch (RuntimeException ignored) {}
         }
         if (instance == this) instance = null;
+        preview = null;
         point = anchor = null;
         gps = null;
         stopForeground(STOP_FOREGROUND_REMOVE);

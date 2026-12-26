@@ -134,6 +134,7 @@ class _FindFriendViewState extends State<FindFriendView>
   final _heading = LocalCompass();
   bool _all = false;
   bool paused = false;
+  ChatLiveSession? _following;
   ChatLiveSession? get sharing => ChatLiveSession.of(state);
   void _overview() {
     paused = false;
@@ -202,6 +203,7 @@ class _FindFriendViewState extends State<FindFriendView>
         _bluetooth ||
         paused ||
         _waiting ||
+        _timer?.isActive == true ||
         _origin != null ||
         _error != null ||
         (!_all && _chatId == null)) {
@@ -406,6 +408,8 @@ class _FindFriendViewState extends State<FindFriendView>
   }
 
   void _stop() {
+    _following?.unfollowLocal(this);
+    _following = null;
     _stream.stop();
     _timer?.cancel();
     _expiry?.cancel();
@@ -450,16 +454,30 @@ class _FindFriendViewState extends State<FindFriendView>
       _error = null;
     });
     final session = sharing;
+    if (!identical(session, _following)) {
+      _following?.unfollowLocal(this);
+      _following = session;
+      session?.followLocal(this);
+    }
     final fix = session == null
         ? await _gps.read(radar: true)
-        : (point: session.latest, error: 'gpsWaiting');
+        : (point: session.localPoint, error: 'gpsWaiting');
     if (!mounted || token != _session || !_enabled || fix == null) return;
     final point = fix.point;
     final error = fix.error;
     if (point == null && session != null) {
-      _timer?.cancel();
-      setState(() => _waiting = false);
-      _timer = Timer(const Duration(seconds: 2), _locate);
+      setState(() {
+        _timer?.cancel();
+        _expiry?.cancel();
+        _waiting = false;
+        if (_origin != null) {
+          _origin = null;
+          _hasHeading = false;
+          _heading.stop();
+          _syncNorth();
+        }
+      });
+      _timer = Timer(const Duration(seconds: 1), _locate);
       return;
     }
     if (point == null) {
@@ -473,7 +491,11 @@ class _FindFriendViewState extends State<FindFriendView>
       });
       return;
     }
-    _updateOrigin(point);
+    if (session != null && identical(point, _origin)) {
+      _waiting = false;
+    } else {
+      _updateOrigin(point, validMs: session?.localRemainingMs ?? 15000);
+    }
     if (session != null) {
       _timer = Timer(const Duration(seconds: 1), _locate);
       return;
@@ -496,7 +518,7 @@ class _FindFriendViewState extends State<FindFriendView>
     }
   }
 
-  void _updateOrigin(ChatPoint point) {
+  void _updateOrigin(ChatPoint point, {int validMs = 15000}) {
     final start = _origin == null;
     setState(() {
       _origin = point;
@@ -509,7 +531,7 @@ class _FindFriendViewState extends State<FindFriendView>
     if (start) _heading.start(point);
     _timer?.cancel();
     _expiry?.cancel();
-    _expiry = Timer(const Duration(seconds: 15), () {
+    _expiry = Timer(Duration(milliseconds: validMs), () {
       // Keep the new request alive, but hide the old position while waiting.
       if (!mounted || !identical(_origin, point)) return;
       _stream.stop();

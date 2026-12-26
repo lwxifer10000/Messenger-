@@ -289,6 +289,11 @@ class AtlasDownload {
   Future<Uint8List> _get(Uri uri, int limit) async {
     if (!allowed()) throw const FormatException('cancelled');
     final req = await _http.getUrl(uri);
+    // The user can change privacy profiles during connection setup.
+    if (!allowed()) {
+      req.abort();
+      throw const FormatException('cancelled');
+    }
     req.followRedirects = false;
     final response = await req.close();
     if (response.statusCode != 200) {
