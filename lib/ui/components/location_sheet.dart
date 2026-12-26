@@ -52,6 +52,58 @@ const locationPin = LucideData('LocationPin', [
   3,
 ]);
 
+class LocationHeading extends StatelessWidget {
+  const LocationHeading({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.color,
+    this.accuracy,
+    this.distance,
+  });
+  final LucideData icon;
+  final String title;
+  final Color color;
+  final int? accuracy, distance;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(color: color, fontSize: 12);
+    final metrics = [
+      if (distance != null)
+        Text(t('friendDistance', {'distance': '$distance m'}), style: style),
+      if (accuracy != null)
+        Text(
+          '±$accuracy m',
+          semanticsLabel: t('gpsAccuracy', {'meters': accuracy}),
+          style: style,
+        ),
+    ];
+    return Row(
+      children: [
+        Lucide(icon, size: 19, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            style: TextStyle(color: color, fontWeight: FontWeight.w700),
+          ),
+        ),
+        if (metrics.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          Flexible(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: metrics,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// A live fix is shown only while the direct session is current. No map
 /// provider receives a position until the user chooses an external action.
 class LiveMapCard extends StatelessWidget {
@@ -60,12 +112,10 @@ class LiveMapCard extends StatelessWidget {
     super.key,
     required this.outgoing,
     required this.openContacts,
-    this.radar,
   });
   final ChatPoint point;
   final bool outgoing;
   final VoidCallback openContacts;
-  final VoidCallback? radar;
 
   @override
   Widget build(BuildContext context) {
@@ -85,30 +135,14 @@ class LiveMapCard extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                children: [
-                  Lucide(LucideIcons.pulse, size: 19, color: fg),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      t('chatLive'),
-                      style: TextStyle(color: fg, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  if (point.accuracy != null)
-                    Text(
-                      '±${point.accuracy} m',
-                      style: TextStyle(color: fg, fontSize: 12),
-                    ),
-                ],
+              LocationHeading(
+                icon: LucideIcons.pulse,
+                title: t('chatLive'),
+                color: fg,
+                accuracy: point.accuracy,
               ),
               const SizedBox(height: 8),
-              LocationBubble(
-                point,
-                fg,
-                radar: radar,
-                openContacts: openContacts,
-              ),
+              LocationBubble(point, fg, openContacts: openContacts),
             ],
           ),
         ),
@@ -125,10 +159,12 @@ class LocationBubble extends StatefulWidget {
     this.radar,
     this.openContacts,
     this.compact = false,
+    this.heading,
   });
   final VoidCallback? radar;
   final VoidCallback? openContacts;
   final bool compact;
+  final Widget? heading;
   final ChatPoint point;
   final Color color;
   @override
@@ -213,18 +249,6 @@ class _LocationBubbleState extends State<LocationBubble>
         color: white,
         onTap: point.openApp,
       ),
-      if (widget.radar != null)
-        RIconBtn(
-          key: const ValueKey('location-radar'),
-          label: t('radar'),
-          onTap: widget.radar,
-          child: RepaintBoundary(
-            child: CustomPaint(
-              size: const Size.square(32),
-              painter: _Beacon(clock, accent, radar: true),
-            ),
-          ),
-        ),
       RIconBtn(
         label: t('copyPoint'),
         onTap: copy,
@@ -247,6 +271,10 @@ class _LocationBubbleState extends State<LocationBubble>
             : CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.heading case final heading?) ...[
+            heading,
+            const SizedBox(height: 8),
+          ],
           if (widget.compact) ...[
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -357,47 +385,21 @@ class _LocationBubbleState extends State<LocationBubble>
                                                   ),
                                                 ),
                                                 if (widget.openContacts != null)
-                                                  Positioned(
-                                                    top: 4,
-                                                    right: 4,
-                                                    child: RIconBtn(
-                                                      key: const ValueKey(
-                                                        'expand-live-map',
-                                                      ),
+                                                  Positioned.fill(
+                                                    child: Semantics(
+                                                      button: true,
                                                       label: t(
                                                         'openContactsMap',
                                                       ),
-                                                      onTap:
-                                                          widget.openContacts,
-                                                      child: DecoratedBox(
-                                                        decoration:
-                                                            BoxDecoration(
-                                                              color: c.surface
-                                                                  .withValues(
-                                                                    alpha: .95,
-                                                                  ),
-                                                              shape: BoxShape
-                                                                  .circle,
-                                                              border: Border.all(
-                                                                color: c.action
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          .65,
-                                                                    ),
-                                                              ),
-                                                            ),
-                                                        child: Padding(
-                                                          padding:
-                                                              const EdgeInsets.all(
-                                                                8,
-                                                              ),
-                                                          child: Lucide(
-                                                            LucideIcons
-                                                                .enlargeMap,
-                                                            size: 23,
-                                                            color: c.actionText,
-                                                          ),
+                                                      child: GestureDetector(
+                                                        key: const ValueKey(
+                                                          'live-map-surface',
                                                         ),
+                                                        behavior:
+                                                            HitTestBehavior
+                                                                .opaque,
+                                                        onTap:
+                                                            widget.openContacts,
                                                       ),
                                                     ),
                                                   ),
@@ -448,16 +450,17 @@ class _LocationBubbleState extends State<LocationBubble>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    place == null
-                                        ? t('location')
-                                        : t('nearPin', {'place': place}),
-                                    style: TextStyle(
-                                      color: color,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 15,
+                                  if (place != null || widget.heading == null)
+                                    Text(
+                                      place == null
+                                          ? t('location')
+                                          : t('nearPin', {'place': place}),
+                                      style: TextStyle(
+                                        color: color,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 15,
+                                      ),
                                     ),
-                                  ),
                                   Text(
                                     point.coordinates,
                                     style: TextStyle(
@@ -487,6 +490,8 @@ class _LocationBubbleState extends State<LocationBubble>
                 );
               },
             ),
+            if (expanded && supported)
+              AtlasDetailAction(center: projectPoint(point.lat, point.lon)),
             const SizedBox(height: 10),
             DecoratedBox(
               decoration: BoxDecoration(
@@ -809,7 +814,13 @@ class _AttachmentSheetState extends State<AttachmentSheet>
       children: [
         if (widget.locationOnly && widget.radioWarning == null)
           RActionHeader(
-            t(manual ? 'chooseMapPin' : 'currentPoint'),
+            t(
+              manual
+                  ? 'chooseMapPin'
+                  : pos != null && pos.accuracy == null
+                  ? 'pinnedPoint'
+                  : 'currentPoint',
+            ),
             cancel,
             t('close'),
             leading: RIconFrame(manual ? LucideIcons.foldedMap : locationPin),
@@ -819,7 +830,7 @@ class _AttachmentSheetState extends State<AttachmentSheet>
         if (widget.radioWarning case final warning?)
           Text(warning, style: rs(context, RipploText.body, context.rc.warn)),
         if (waiting) ...[
-          const Center(child: _SignalArt(radar: true)),
+          const Center(child: _SignalArt(radar: false)),
           const SizedBox(height: 12),
           RSheetText(t('gpsWaiting')),
         ] else if (pos != null) ...[
@@ -1062,6 +1073,16 @@ class _PinMapState extends State<_PinMap> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: AtlasDetailAction(
+                          center: camera.center,
+                          onZoom: () => setState(
+                            () => camera = AtlasCamera(camera.center, 16),
+                          ),
+                        ),
+                      ),
                       if (!widget.manual)
                         Center(
                           child: Transform.translate(

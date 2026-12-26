@@ -82,7 +82,7 @@ class BridgeCycle {
   final _preferred = <String, String>{};
   String? _network;
   String? _kind;
-  int _misses = 0;
+  final _attempted = <String>{};
   int? _since;
   int _resume = 0;
   int _rounds = 0;
@@ -102,7 +102,7 @@ class BridgeCycle {
       _network = network;
       _resume = 0;
       _rounds = 0;
-      _misses = 0;
+      _attempted.clear();
       _since = null;
     }
     if (time < _resume) return null;
@@ -149,7 +149,7 @@ class BridgeCycle {
     if (port != null && port > 0 && port <= 65535) {
       active = kind;
       _preferred[network] = kind;
-      _misses = 0;
+      _attempted.clear();
       _since = null;
       _rounds = 0;
       return port;
@@ -178,12 +178,24 @@ class BridgeCycle {
       await gateway.stop();
       _since = null;
       final previous = _preferred.remove(network);
-      _kind = previous != null && previous != _kind && kinds.contains(previous)
+      // A preferred bridge can jump backwards in the rotation after a
+      // handover. Count distinct failures, not positions in the list.
+      _attempted.add(kind);
+      final exhausted = kinds.every(_attempted.contains);
+      if (exhausted) _attempted.clear();
+      final index = kinds.indexOf(kind);
+      _kind =
+          previous != null &&
+              previous != kind &&
+              kinds.contains(previous) &&
+              !_attempted.contains(previous)
           ? previous
-          : kinds[(kinds.indexOf(_kind!) + 1) % kinds.length];
-      _misses = (_misses + 1) % kinds.length;
-      _resume = time + (_misses == 0 ? 30000 << _rounds : 3000);
-      if (_misses == 0 && _rounds < 4) _rounds++;
+          : Iterable.generate(
+              kinds.length,
+              (i) => kinds[(index + i + 1) % kinds.length],
+            ).firstWhere((candidate) => !_attempted.contains(candidate));
+      _resume = time + (exhausted ? 30000 << _rounds : 3000);
+      if (exhausted && _rounds < 4) _rounds++;
       return null;
     }
     return null;

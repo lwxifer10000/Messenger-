@@ -126,13 +126,20 @@ void main() {
         tester.view.physicalSize = const Size(640, 1360);
         tester.platformDispatcher.textScaleFactorTestValue = 1.4;
         await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('settings.advanced')), findsNothing);
+        for (final group in [
+          'setCommunication',
+          'setConnection',
+          'setSystem',
+        ]) {
+          expect(find.text(t(group).toUpperCase()), findsOneWidget);
+        }
         for (final panel in [
           'profile',
           'privacy',
           'chats',
           'alerts',
           'calls',
-          'advanced',
           'appearance',
           'network',
           'radio',
@@ -143,25 +150,14 @@ void main() {
         ]) {
           await openSettingsPanel(tester, panel);
           expect(tester.takeException(), isNull, reason: panel);
+          if (panel == 'about') {
+            expect(find.text('0.66.106'), findsOneWidget);
+          }
           if (panel == 'developer') {
             expect(find.text('broadcast'), findsOneWidget);
           }
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
-          if (const {
-            'network',
-            'radio',
-            'power',
-            'about',
-            'developer',
-          }.contains(panel)) {
-            expect(
-              find.byKey(const ValueKey('settings.network')),
-              findsOneWidget,
-            );
-            await tester.binding.handlePopRoute();
-            await tester.pumpAndSettle();
-          }
           expect(find.byKey(_back), findsNothing, reason: panel);
         }
       },

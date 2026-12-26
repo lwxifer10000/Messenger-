@@ -101,6 +101,7 @@ class GpsRequest {
 
   Future<({ChatPoint? point, String error})?> read({
     bool chatPoint = false,
+    bool radar = false,
   }) async {
     if (_owner != null) return (point: null, error: 'gpsUnavailable');
     final token = Object();
@@ -110,7 +111,9 @@ class GpsRequest {
     try {
       final values = await _location.invokeMethod<Object?>(
         'current',
-        chatPoint ? {'chatPoint': true} : null,
+        chatPoint || radar
+            ? {if (chatPoint) 'chatPoint': true, if (radar) 'radar': true}
+            : null,
       );
       if (values case [
         num lat,
@@ -189,5 +192,66 @@ class LocalCompass extends ValueNotifier<double?> {
   void dispose() {
     stop();
     super.dispose();
+  }
+}
+
+/// Foreground-only local positions. A stale event cannot reach a new radar.
+class RadarStream {
+  static const _events = MethodChannel('messenger/radar_gps');
+  static int _next = 0;
+  static String? _owner;
+  String? _token;
+
+  Future<bool> start(ValueChanged<ChatPoint?> update) async {
+    stop();
+    final id = (++_next).toString();
+    _owner = _token = id;
+    _events.setMethodCallHandler((call) async {
+      if (_owner != id || _token != id) return;
+      if (call.method == 'disabled' && call.arguments == id) {
+        update(null);
+      } else if (call.arguments
+          case [String token, num lat, num lon, num accuracy]
+          when call.method == 'position' &&
+              token == id &&
+              accuracy.isFinite &&
+              accuracy > 0) {
+        final point = ChatPoint.checked(
+          lat.toDouble(),
+          lon.toDouble(),
+          accuracy.toDouble(),
+        );
+        if (point != null) update(point);
+      }
+    });
+    try {
+      return await _location.invokeMethod<bool>('radarStart', {'token': id}) ==
+          true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  void stop() {
+    final id = _token;
+    if (id == null) return;
+    _token = null;
+    if (_owner == id) {
+      _owner = null;
+      _events.setMethodCallHandler(null);
+    }
+    unawaited(_end(id));
+  }
+
+  Future<void> _end(String id) async {
+    try {
+      await _location.invokeMethod<void>('radarStop', {'token': id});
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
   }
 }

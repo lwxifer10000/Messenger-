@@ -165,6 +165,11 @@ class FileRawStore extends MemoryRawStore {
 class Db {
   Db(this._raw, this._vault);
 
+  Future<Uint8List> sealAtlas(Uint8List data) =>
+      _vault.seal(data, utf8('messenger:atlas:v1'));
+  Future<Uint8List> openAtlas(Uint8List data) =>
+      _vault.open(data, utf8('messenger:atlas:v1'));
+
   final RawStore _raw;
   final Vault _vault;
 

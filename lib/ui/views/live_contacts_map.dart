@@ -30,6 +30,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
       WidgetsBinding.instance.lifecycleState == null ||
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   final gps = GpsRequest();
+  final positions = RadarStream();
+  int generation = 0;
   final request = RouteRequest();
   final footer = ScrollController();
   void revealDirections() {
@@ -119,6 +121,8 @@ class _LiveContactsMapState extends State<LiveContactsMap>
   }
 
   void stopGPS() {
+    generation++;
+    positions.stop();
     refresh?.cancel();
     refresh = null;
     expiry?.cancel();
@@ -165,8 +169,10 @@ class _LiveContactsMapState extends State<LiveContactsMap>
       locating = true;
       gpsError = null;
     });
-    final fix = await gps.read(chatPoint: true);
-    if (!mounted || fix == null) return;
+    positions.stop();
+    final request = ++generation;
+    final fix = await gps.read(chatPoint: true, radar: true);
+    if (!mounted || request != generation || fix == null) return;
     if (!widget.visible || widget.local?.active == true) {
       setState(stopGPS);
       return;
@@ -182,16 +188,33 @@ class _LiveContactsMapState extends State<LiveContactsMap>
         clearRoute();
         return;
       }
-      refresh = Timer(const Duration(seconds: 6), locate);
-      expiry = Timer(const Duration(seconds: 18), () {
-        if (mounted) {
-          setState(() {
-            own = null;
-            clearRoute();
-          });
-        }
-      });
     });
+    if (own == null) return;
+    void watchdog() {
+      expiry?.cancel();
+      expiry = Timer(const Duration(seconds: 15), () {
+        if (!mounted || request != generation) return;
+        setState(stopGPS);
+        locate();
+      });
+    }
+
+    watchdog();
+    final started = await positions.start((point) {
+      if (!mounted || request != generation) return;
+      if (point == null) {
+        setState(() {
+          stopGPS();
+          gpsError = 'gpsDisabled';
+        });
+        return;
+      }
+      setState(() => own = point);
+      watchdog();
+    });
+    if (!started && mounted && request == generation) {
+      refresh = Timer(const Duration(seconds: 2), locate);
+    }
   }
 
   void focus(String? id) => setState(() {
@@ -371,6 +394,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                           children: [
                             GestureDetector(
                               key: const ValueKey('live-atlas'),
+                              onLongPress: () => focus(null),
                               behavior: HitTestBehavior.opaque,
                               onScaleStart: (d) {
                                 start = camera;
@@ -546,14 +570,6 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-
-                                  _MapAction(
-                                    compact: true,
-                                    icon: LucideIcons.enlargeMap,
-                                    label: t('mapFitAll'),
-                                    onTap: () => focus(null),
-                                  ),
                                 ],
                               ),
                             ),
@@ -568,6 +584,15 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    AtlasDetailAction(
+                                      center: camera.center,
+                                      onZoom: () => setState(
+                                        () => manual = AtlasCamera(
+                                          camera.center,
+                                          16,
+                                        ),
+                                      ),
+                                    ),
                                     for (final delta in [-1.0, 1.0])
                                       RIconBtn(
                                         label: t(
@@ -971,11 +996,7 @@ class _MapAction extends StatelessWidget {
       radius: 17,
       onTap: onTap,
       builder: (context, pressed) {
-        final glyph = Lucide(
-          busy ? LucideIcons.refreshCw : icon,
-          size: 21,
-          color: ink,
-        );
+        final glyph = Lucide(busy ? locationPin : icon, size: 21, color: ink);
         return AnimatedScale(
           scale: pressed ? .94 : 1,
           curve: Curves.easeOutCubic,
@@ -1028,7 +1049,22 @@ class _MapAction extends StatelessWidget {
                     turns: pressed ? -.06 : 0,
                     duration: duration,
                     child: busy
-                        ? RSpin(child: glyph)
+                        ? SizedBox.square(
+                            dimension: 28,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                if (duration != Duration.zero)
+                                  RSpin(
+                                    child: CustomPaint(
+                                      size: const Size.square(28),
+                                      painter: _GpsOrbit(ink),
+                                    ),
+                                  ),
+                                glyph,
+                              ],
+                            ),
+                          )
                         : TweenAnimationBuilder<double>(
                             key: ValueKey(icon),
                             duration: motion(
@@ -1061,4 +1097,25 @@ class _MapAction extends StatelessWidget {
       },
     );
   }
+}
+
+class _GpsOrbit extends CustomPainter {
+  const _GpsOrbit(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ring = (Offset.zero & size).deflate(1);
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 1.6
+      ..color = color.withValues(alpha: .2);
+    canvas.drawOval(ring, pen);
+    for (final start in [0.0, math.pi]) {
+      canvas.drawArc(ring, start, 1.35, false, pen..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GpsOrbit old) => old.color != color;
 }

@@ -3,7 +3,6 @@ package io.github.nahida4479.ripplo.bridge
 import java.io.File
 import java.net.Socket
 import java.security.SecureRandom
-import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
@@ -25,14 +24,15 @@ private class LabTor(dir: File, number: Int): BrambleTor, AutoCloseable {
             throw e
         }
     }
-    override fun briarSocks() = TorPlugin.activePort(control).also { check(it == expected) }
-    override fun publishBriar(port:Int):String=error("Unexpected transport")
-    override fun publishPending(port:Int,blob:ByteArray):String {
-        val key=Base64.getEncoder().encodeToString(blob)
-        return control.addOnion("ED25519-V3:$key", mapOf(80 to "127.0.0.1:$port"),
-            true,false).getValue("onionAddress")
+    override fun briarSocks() = TorRemote.handle(control, TorRemote.POLL, 0, "", null)
+        .toInt().also { check(it == expected) }
+    override fun publishBriar(port: Int): String =
+        TorRemote.handle(control, TorRemote.ADD, port, expected.toString(), null)
+    override fun publishPending(port: Int, blob: ByteArray): String =
+        TorRemote.handle(control, TorRemote.ADD, port, expected.toString(), blob)
+    override fun removeBriar(host: String) {
+        TorRemote.handle(control, TorRemote.DELETE, 0, host, null)
     }
-    override fun removeBriar(host:String) { control.delOnion(host) }
     override fun close()=socket.close()
 }
 
@@ -44,6 +44,8 @@ fun main(args:Array<String>){
     val authors=Array(2){""}
     try {
         LabTor(dir,8).use { left -> LabTor(dir,9).use { right ->
+            BrambleOnion(left).use { check(BrambleOnion.valid(it.host)) }
+            println("PASS service-side Tor control with ephemeral Briar onion")
             // Exercise the standalone check without a chat, a persistent
             // identity, or an artificial delay for descriptor propagation.
             val listener = BramblePending()

@@ -1,6 +1,7 @@
 import '../../services/street_route.dart';
 import '../components/radar.dart' show direction;
-import '../components/location_sensors.dart' show ChatPoint, GpsRequest;
+import '../components/location_sensors.dart'
+    show ChatPoint, GpsRequest, RadarStream;
 import '../components/chat_live_session.dart';
 import 'dart:math' as math;
 import '../components/location_sheet.dart'

@@ -37,6 +37,7 @@ import '../../data/attachment_file_cache.dart';
 import '../../data/app_database.dart' show HistoryCursor, HistorySlice;
 import '../ui_request_state.dart';
 import '../components/location_sheet.dart';
+import '../components/radar.dart' show direction;
 import '../components/composer_panel.dart';
 import '../components/message_receipt.dart';
 import '../components/session_key_badge.dart';
@@ -49,7 +50,6 @@ import '../components/rtc_settings.dart';
 import '../components/chat_video.dart';
 import '../components/chat_media_viewer.dart';
 import '../components/chat_tools.dart';
-import '../components/radar.dart';
 import '../shared_widgets.dart';
 import '../../util/js_compat.dart' as js;
 
@@ -417,48 +417,37 @@ class ChatViewState extends State<ChatView> {
     _results = const [];
     final ticket = ++_searchVersion;
     final cursor = _cursor;
-    final shared = tool == 'shared', radar = tool?.startsWith('radar:') == true;
-    if (cursor == null ||
-        (!shared && !radar && (tool != 'search' || query.isEmpty))) {
+    final shared = tool == 'shared';
+    if (cursor == null || (!shared && (tool != 'search' || query.isEmpty))) {
       return;
     }
     bool current() => mounted && ticket == _searchVersion && !cursor.closed;
-    _searchTimer = Timer(
-      Duration(milliseconds: shared || radar ? 0 : 240),
-      () async {
-        try {
-          final rows = await cursor.matches(
-            (r) {
-              if (r['unsent'] == true || r['reaction'] != null) return false;
-              final change = chat?.change(r['id'] as String);
-              if (change?['op'] == 'hide') return false;
-              final text = (change?['value'] ?? r['text']) as String?;
-              if (radar) {
-                return r['att'] == null && ChatPoint.parse(text) != null;
-              }
-              if (shared) {
-                return r['from'] != 'system' &&
-                    (r['att'] != null || ChatLink.scan(text ?? '').isNotEmpty);
-              }
-              return text != null &&
-                  meshPixels(text) == null &&
-                  text.toLowerCase().contains(query);
-            },
-            radar
-                ? cursor.length
-                : shared
-                ? sharedLimit + 1
-                : 40,
-            current: current,
-          );
-          if (current()) {
-            setState(() => _results = [for (final r in rows) Msg(st.map(r))]);
-          }
-        } catch (_) {
-          if (current()) toast(t('historyFailed'));
+    _searchTimer = Timer(Duration(milliseconds: shared ? 0 : 240), () async {
+      try {
+        final rows = await cursor.matches(
+          (r) {
+            if (r['unsent'] == true || r['reaction'] != null) return false;
+            final change = chat?.change(r['id'] as String);
+            if (change?['op'] == 'hide') return false;
+            final text = (change?['value'] ?? r['text']) as String?;
+            if (shared) {
+              return r['from'] != 'system' &&
+                  (r['att'] != null || ChatLink.scan(text ?? '').isNotEmpty);
+            }
+            return text != null &&
+                meshPixels(text) == null &&
+                text.toLowerCase().contains(query);
+          },
+          shared ? sharedLimit + 1 : 40,
+          current: current,
+        );
+        if (current()) {
+          setState(() => _results = [for (final r in rows) Msg(st.map(r))]);
         }
-      },
-    );
+      } catch (_) {
+        if (current()) toast(t('historyFailed'));
+      }
+    });
   }
 
   int sharedLimit = 30;
@@ -1664,7 +1653,7 @@ class ChatViewState extends State<ChatView> {
       replyTo = null;
     });
     try {
-      await api.sendText(id, point.message, reply?.id);
+      await api.core.sendLocation(id, point.message, point.accuracy, reply?.id);
     } catch (e) {
       if (!mounted) return;
       setState(() => replyTo ??= reply);
@@ -2632,14 +2621,6 @@ class ChatViewState extends State<ChatView> {
               onViewed: _viewedMedia,
               close: () => setState(_closeViewer),
             ),
-          if (tool?.startsWith('radar:') == true)
-            ChatRadar(
-              _catalog,
-              st,
-              tool!.substring(6),
-              () => showTool(null),
-              localSession: ChatLiveSession.of(st),
-            ),
           if (_xfPending.isNotEmpty && tool == 'xftpConfirm')
             RSheet(
               label: t('xftpConfirm'),
@@ -2827,15 +2808,6 @@ class ChatViewState extends State<ChatView> {
                   ],
                 ),
               ),
-            ),
-          if (tool == 'liveRadar')
-            ChatRadar(
-              const [],
-              st,
-              id,
-              () => showTool(null),
-              livePeer: id,
-              localSession: sharing,
             ),
           if (tool == 'location')
             AttachmentSheet(
@@ -3377,7 +3349,6 @@ class ChatViewState extends State<ChatView> {
                 key: ValueKey('live-in-$id'),
                 openContacts: () => showTool('liveMapIn'),
                 outgoing: false,
-                radar: () => showTool('liveRadar'),
               ),
             );
           }
@@ -3396,7 +3367,6 @@ class ChatViewState extends State<ChatView> {
                     point,
                     outgoing: true,
                     openContacts: () => showTool('liveMapOut'),
-                    radar: () => showTool('liveRadar'),
                   );
                 },
               ),
@@ -3967,8 +3937,36 @@ class ChatViewState extends State<ChatView> {
         ? ChatPoint.parse(m.text)
         : null;
     if (point != null) {
+      final fix = m['pointFix'];
+      final session = ChatLiveSession.of(st);
+      Widget heading() {
+        final here = session?.active == true ? session?.latest : null;
+        return LocationHeading(
+          icon: fix == 0 ? LucideIcons.foldedMap : locationPin,
+          title: t(
+            fix == 0
+                ? 'pinnedPoint'
+                : fix is int
+                ? 'currentPoint'
+                : 'location',
+          ),
+          color: fg,
+          accuracy: fix is int && fix > 0 ? fix : null,
+          distance: here == null ? null : direction(here, point).meters.round(),
+        );
+      }
+
       kids.add(
-        LocationBubble(point, fg, radar: () => showTool('radar:${m.id}')),
+        LocationBubble(
+          point,
+          fg,
+          heading: session == null
+              ? heading()
+              : ListenableBuilder(
+                  listenable: session,
+                  builder: (_, _) => heading(),
+                ),
+        ),
       );
     }
     if (m['buzz'] == true &&

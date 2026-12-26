@@ -478,6 +478,29 @@ void main() {
       expect(gate.stops, 3);
     },
   );
+  test('handover tries each enabled transport once before cooldown', () async {
+    final gate = _Gateway()..failure = 'tor_config';
+    final cycle = BridgeCycle();
+    Future<int?> poll(int time, String network) =>
+        cycle.poll(gate, time, web, network: network, snowflake: true);
+    await poll(0, 'wifi');
+    gate.failure = null;
+    gate.port = 9150;
+    await poll(3000, 'wifi');
+    expect(cycle.active, 'obfs4');
+    gate.failure = 'tor_config';
+    await poll(4000, 'cellular');
+    gate.failure = null;
+    await poll(7000, 'cellular');
+    expect(cycle.active, 'snowflake');
+    gate.attempts.clear();
+    gate.failure = 'tor_config';
+    for (final t in [8000, 11000, 14000, 43999]) {
+      await poll(t, 'wifi');
+    }
+    expect(gate.attempts, ['snowflake', 'obfs4', 'webtunnel']);
+  });
+
   test('public bridges require no private bridge', () async {
     final gate = _Gateway();
     final cycle = BridgeCycle();

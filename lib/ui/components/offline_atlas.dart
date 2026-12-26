@@ -6,6 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import '../shared_widgets.dart';
 import '../../translations.dart';
 import 'location_sheet.dart';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
+import '../../core/app_instances.dart' as api;
+import '../../data/app_database.dart';
+import '../../services/atlas_tiles.dart';
+import '../ui_request_state.dart';
+part 'atlas_detail.dart';
 
 /// Unit Web Mercator world. The short horizontal offset also handles the dateline.
 Offset projectPoint(double lat, double lon) {
@@ -26,7 +33,7 @@ class AtlasCamera {
   Offset offset(Offset point) =>
       Offset(_wrap(point.dx - center.dx), point.dy - center.dy) * pixels;
   AtlasCamera move(Offset start, Offset end, double delta) {
-    final level = (zoom + delta).clamp(-0.5, 17.0);
+    final level = (zoom + delta).clamp(-0.5, 20.0);
     final next =
         center + start / pixels - end / (256 * math.pow(2, level).toDouble());
     return AtlasCamera(Offset(next.dx % 1, next.dy.clamp(0, 1)), level);
@@ -205,7 +212,9 @@ class AtlasPainter extends CustomPainter {
     this.trails,
     this.c, {
     this.chatPin = false,
-  });
+    this.detail,
+  }) : super(repaint: _area);
+  final List<AtlasTile>? detail;
   final bool chatPin;
   final OfflineAtlas atlas;
   final AtlasCamera camera;
@@ -219,6 +228,11 @@ class AtlasPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final bounds = Offset.zero & size;
     final mid = size.center(Offset.zero);
+    final tiles = detail ?? _area?.tiles ?? const <AtlasTile>[];
+    final camera =
+        chatPin && tiles.any((tile) => tile.index == _index(this.camera.center))
+        ? AtlasCamera(this.camera.center, 14.5 + (this.camera.zoom - 7.5) * 1.6)
+        : this.camera;
     final scale = camera.pixels;
     Offset screen(Offset p) => mid + camera.offset(p);
     final water = c.light ? const Color(0xffbadbf3) : const Color(0xff102e48);
@@ -306,6 +320,16 @@ class AtlasPainter extends CustomPainter {
     ) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), pen);
     }
+    final streets = _drawArea(
+      canvas,
+      bounds,
+      camera,
+      tiles,
+      c,
+      water,
+      land,
+      river,
+    );
     if (trails != null) {
       pen
         ..color = c.warn
@@ -402,6 +426,20 @@ class AtlasPainter extends CustomPainter {
       }
       busy.add(Rect.fromCircle(center: at, radius: 10));
     }
+    if (streets.isNotEmpty) {
+      busy.add(Rect.fromLTWH(0, size.height - 50, size.width, 50));
+      final names = <String>{};
+      for (final item in streets) {
+        if (busy.length > 65) break;
+        if (item.priority != 4 && !names.add(item.name)) continue;
+        label(
+          item.name,
+          item.at,
+          item.priority == 3 ? c.actionText : c.text,
+          c.surface.withValues(alpha: .88),
+        );
+      }
+    }
     for (final p in atlas._places) {
       if (p.zoom > camera.zoom + 0.4) break;
       if ((p.point.dy - camera.center.dy).abs() * scale > mid.dy) continue;
@@ -465,6 +503,7 @@ class AtlasPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(AtlasPainter old) =>
+      old.detail != detail ||
       old.chatPin != chatPin ||
       old.camera != camera ||
       old.pins != pins ||

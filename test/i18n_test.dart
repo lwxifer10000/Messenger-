@@ -13,10 +13,15 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'atlasDetails',
+      'atlasDownload',
+      'atlasRemove',
+      'atlasConsent',
       'bk_reverted',
       'bk_restart',
       'openMapApp',
       'chooseMapPin',
+      'pinnedPoint',
       'fileLimit',
       'nearPin',
       'livePeople',
@@ -240,8 +245,6 @@ void main() {
       'setPersonal',
       'setConnection',
       'setSystem',
-      'setAdvanced',
-      'setAdvancedHint',
       'setPrivacyHint',
       'setChats',
       'setChatsHint',

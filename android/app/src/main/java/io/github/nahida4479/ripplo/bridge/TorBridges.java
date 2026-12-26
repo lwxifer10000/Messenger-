@@ -14,12 +14,11 @@ final class TorBridges {
     private Controller controller;
     private String running;
 
-    boolean matches(String kind, net.freehaven.tor.control.TorControlConnection control)
-            throws java.io.IOException {
-        if (kind.isEmpty()) return running == null;
-        if (!kind.equals(running)) return false;
-        return verifiedTransport(kind, controller.port(kind),
-            control.getConf(java.util.Arrays.asList("UseBridges", "ClientTransportPlugin")));
+    int listener(String kind) {
+        if (kind.isEmpty()) return running == null ? 0 : -1;
+        if (!kind.equals(running)) return -1;
+        long port = controller.port(kind);
+        return port > 0 && port <= 65535 ? (int) port : -1;
     }
 
     static boolean verifiedTransport(String kind, long port, List<ConfigEntry> entries) {

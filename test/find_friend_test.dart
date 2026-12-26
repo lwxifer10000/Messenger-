@@ -101,9 +101,13 @@ void main() {
           'accuracy': 3,
         }, ts);
     fix(0, 44.001);
+    String? streamId;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       c,
     ) async {
+      if (c.method == 'radarStart') {
+        streamId = (c.arguments as Map)['token'] as String;
+      }
       if (c.method == 'current') return [44, 26, 4];
       return true;
     });
@@ -122,6 +126,18 @@ void main() {
     Finder distance(int meters) =>
         find.text(t('friendDistance', {'distance': '$meters m'}));
     expect(distance(111), findsOneWidget);
+    expect(streamId, isNotNull);
+    for (final lat in [44.0005, 44.0]) {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'messenger/radar_gps',
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('position', [streamId, lat, 26.0, 4.0]),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(distance(lat == 44.0 ? 111 : 56), findsOneWidget);
+    }
     fix(1000, 44.002);
     await tester.pumpAndSettle();
     expect(distance(222), findsOneWidget);
@@ -289,16 +305,17 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(t('northFixed')), findsOneWidget);
-      expect(calls, ['startCompass', 'current', 'startCompass']);
+      expect(calls, ['startCompass', 'current', 'startCompass', 'radarStart']);
       expect(find.text(t('compass')), findsNothing);
       expect(tester.widget<FriendDial>(find.byType(FriendDial)).radar, isTrue);
       await tester.pump(const Duration(seconds: 5));
-      expect(calls, ['startCompass', 'current', 'startCompass', 'current']);
+      expect(calls, ['startCompass', 'current', 'startCompass', 'radarStart']);
       await tester.tap(find.text(t('friendList')));
       await tester.pumpAndSettle();
       expect(calls.last, 'stopCompass');
       await tester.pump(const Duration(seconds: 33));
-      expect(calls.length, 5);
+      expect(calls, contains('radarStop'));
+      expect(calls.length, 6);
       expect(list.length, count);
     },
   );

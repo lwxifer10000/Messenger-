@@ -51,4 +51,49 @@ public class TorProgressTest {
         assertNull(TorPlugin.progressPercent("WARN OTHER PROGRESS=95"));
         assertNull(TorPlugin.progressPercent(null));
     }
+
+    private static final class Control extends net.freehaven.tor.control.TorControlConnection {
+        int socks = 9150;
+        int publications;
+        int removals;
+        Control() { super(new java.io.StringReader(""), new java.io.StringWriter()); }
+        @Override public List<ConfigEntry> getConf(java.util.Collection<String> keys) {
+            return List.of(new ConfigEntry("UseBridges", "1"),
+                new ConfigEntry("ClientTransportPlugin", "obfs4 socks5 127.0.0.1:31000"));
+        }
+        @Override public java.util.Map<String, String> getInfo(java.util.Collection<String> keys) {
+            return java.util.Map.of("status/circuit-established", "1", "net/listeners/socks",
+                "\"127.0.0.1:" + socks + "\"");
+        }
+        @Override public java.util.Map<String, String> addOnion(java.util.Map<Integer,String> ports,
+                boolean discard, boolean detach) {
+            assertEquals(java.util.Map.of(443, "127.0.0.1:8123"), ports);
+            assertTrue(discard);
+            assertFalse(detach);
+            publications++;
+            return java.util.Map.of("onionAddress", HOST);
+        }
+        @Override public void delOnion(String host) { removals++; }
+    }
+    private static final String HOST = "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx";
+
+    @Test public void remoteControlRefusesStalePortsAndMalformedOnions() throws Exception {
+        Control c = new Control();
+        assertEquals("-1", TorRemote.handle(null, TorRemote.POLL, 31000, "obfs4", null));
+        assertEquals("-2", TorRemote.handle(c, TorRemote.POLL, 31001, "obfs4", null));
+        assertEquals("9150", TorRemote.handle(c, TorRemote.POLL, 31000, "obfs4", null));
+        assertEquals(HOST, TorRemote.handle(c, TorRemote.ADD, 8123, "9150", null));
+        assertThrows(java.io.IOException.class,
+            () -> TorRemote.handle(c, TorRemote.ADD, 8123, "9150", new byte[63]));
+        c.socks++;
+        assertThrows(java.io.IOException.class,
+            () -> TorRemote.handle(c, TorRemote.ADD, 8123, "9150", null));
+        assertThrows(java.io.IOException.class,
+            () -> TorRemote.handle(null, TorRemote.ADD, 8123, "9150", null));
+        assertEquals(1, c.publications);
+        assertThrows(java.io.IOException.class,
+            () -> TorRemote.handle(c, TorRemote.DELETE, 0, HOST + "\n", null));
+        TorRemote.handle(c, TorRemote.DELETE, 0, HOST, null);
+        assertEquals(1, c.removals);
+    }
 }

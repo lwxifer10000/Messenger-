@@ -40,6 +40,56 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         this.locationEnded = locationEnded;
     }
     private MethodChannel events;
+    private MethodChannel radarEvents;
+    private LocationManager radarManager;
+    private LocationListener radarListener;
+    private String radarToken;
+    private boolean radarFirst;
+
+    private void stopRadar() {
+        LocationListener previous = radarListener;
+        radarListener = null;
+        radarToken = null;
+        if (previous != null && radarManager != null) {
+            try { radarManager.removeUpdates(previous); } catch (RuntimeException ignored) {}
+        }
+        radarManager = null;
+    }
+
+    private boolean followRadar(String token) {
+        stopRadar();
+        if (host == null || token == null || !precise()) return false;
+        try {
+            radarManager = host.getActivity().getSystemService(LocationManager.class);
+            if (radarManager == null || !radarManager.isProviderEnabled(GPS)) return false;
+            radarToken = token;
+            radarListener = new LocationListener() {
+                private long last = SystemClock.elapsedRealtimeNanos();
+                @Override public void onLocationChanged(Location fix) {
+                    long at = fix.getElapsedRealtimeNanos();
+                    if (radarListener != this || !attached || host == null || at <= last ||
+                        !NavigationReadings.fresh(last, at, SystemClock.elapsedRealtimeNanos()) ||
+                        !fix.hasAccuracy() || !Float.isFinite(fix.getAccuracy()) ||
+                        fix.getAccuracy() <= 0 || !(Math.abs(fix.getLatitude()) <= 90) ||
+                        !(Math.abs(fix.getLongitude()) <= 180)) return;
+                    last = at;
+                    radarEvents.invokeMethod("position", Arrays.asList(token, fix.getLatitude(),
+                        fix.getLongitude(), (double)fix.getAccuracy()));
+                }
+                @Override public void onProviderDisabled(String provider) {
+                    if (this == radarListener) {
+                        stopRadar();
+                        radarEvents.invokeMethod("disabled", token);
+                    }
+                }
+            };
+            radarManager.requestLocationUpdates(GPS, 1000L, 0f, radarListener, Looper.getMainLooper());
+            return true;
+        } catch (RuntimeException unavailable) {
+            stopRadar();
+            return false;
+        }
+    }
     private long requestedAt;
     private MethodCall launch;
     private String owned;
@@ -111,11 +161,13 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     @Override public void onAttachedToEngine(FlutterPluginBinding binding) {
         channel = new MethodChannel(binding.getBinaryMessenger(), "messenger/chat_location");
         attached = true;
+        radarEvents = new MethodChannel(binding.getBinaryMessenger(), "messenger/radar_gps");
         events = new MethodChannel(binding.getBinaryMessenger(), "messenger/live_events");
         channel.setMethodCallHandler(this);
     }
 
     @Override public void onDetachedFromEngine(FlutterPluginBinding binding) {
+        stopRadar();
         stopCompass();
         finish("cancelled", null);
         attached = false;
@@ -129,6 +181,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
     }
 
     @Override public void onDetachedFromActivity() {
+        stopRadar();
         stopCompass();
         finish("cancelled", null);
         host.removeRequestPermissionsResultListener(this);
@@ -197,6 +250,11 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
             if (launch != null && token != null && token.equals(launch.argument("token"))) finish("cancelled", null);
             LiveLocationService.stop(token);
             result.success(null);
+        } else if ("radarStart".equals(call.method)) {
+            result.success(followRadar(call.argument("token")));
+        } else if ("radarStop".equals(call.method)) {
+            if (radarToken != null && radarToken.equals(call.argument("token"))) stopRadar();
+            result.success(null);
         } else if ("stopCompass".equals(call.method)) {
             stopCompass();
             result.success(null);
@@ -224,6 +282,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
         } else {
             requestedAt = SystemClock.elapsedRealtime();
             launch = "liveStart".equals(call.method) ? call : null;
+            radarFirst = launch == null && Boolean.TRUE.equals(call.argument("radar"));
             chatPoint = launch == null && Boolean.TRUE.equals(call.argument("chatPoint"));
             pending = result;
             if (authorized()) {
@@ -300,7 +359,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                 return;
             }
             started = SystemClock.elapsedRealtimeNanos();
-            timer.postDelayed(this, 45000);
+            timer.postDelayed(this, radarFirst || chatPoint ? 12000 : 45000);
             // Keep radar/radio GPS-only. A one-off chat pin can also use
             // Android's configured providers, including approximate access.
             if (precise()) subscribe(GPS);
@@ -308,7 +367,7 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                 subscribe(LocationManager.NETWORK_PROVIDER);
                 subscribe(LocationManager.FUSED_PROVIDER);
             }
-            if (chatPoint) {
+            if (chatPoint || radarFirst) {
                 for (String provider : new java.util.ArrayList<>(providers)) {
                     Location cached;
                     try {
@@ -352,11 +411,11 @@ public final class ChatLocationPlugin implements FlutterPlugin, ActivityAware,
                 !location.hasAccuracy() || !NavigationReadings.prefer(location.getAccuracy(), stamp,
                 best == null ? Float.POSITIVE_INFINITY : best.getAccuracy(),
                 best == null ? 0 : best.getElapsedRealtimeNanos())) return;
-        // The original 45 s deadline remains in force. A poor first fix
+        // The original request deadline remains in force. A poor first fix
         // opens one short refinement window, never a rolling timeout.
         if (best == null) timer.postDelayed(this, chatPoint ? 900 : NavigationReadings.REFINE_MS);
         best = new Location(location);
-        if (best.getAccuracy() <= (chatPoint ? 25 : NavigationReadings.GOOD_FIX_METRES)) finish(null, best);
+        if (radarFirst || best.getAccuracy() <= (chatPoint ? 25 : NavigationReadings.GOOD_FIX_METRES)) finish(null, best);
     }
 
     @Override public void onProviderDisabled(String provider) {

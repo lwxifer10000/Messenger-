@@ -16,6 +16,7 @@ import '../components/friend_dial.dart';
 import '../components/chat_live_session.dart';
 import '../components/bluetooth_radar.dart';
 import '../components/location_sheet.dart';
+import '../components/location_sensors.dart' show RadarStream;
 import '../components/radar.dart' show direction;
 import '../shared_widgets.dart';
 import '../ui_request_state.dart';
@@ -129,6 +130,7 @@ class _FindFriendViewState extends State<FindFriendView>
     with WidgetsBindingObserver {
   Core get _core => widget.core ?? api.core;
   final _gps = GpsRequest();
+  final _stream = RadarStream();
   final _heading = LocalCompass();
   bool _all = false;
   bool paused = false;
@@ -404,6 +406,7 @@ class _FindFriendViewState extends State<FindFriendView>
   }
 
   void _stop() {
+    _stream.stop();
     _timer?.cancel();
     _expiry?.cancel();
     if (_waiting || _origin != null || _heading.active) {
@@ -440,6 +443,7 @@ class _FindFriendViewState extends State<FindFriendView>
       final pin = _defaultPin(chat, _chatPins(chat));
       if (pin != null) _select(pin);
     }
+    _stream.stop();
     final token = ++_session;
     setState(() {
       _waiting = true;
@@ -447,7 +451,7 @@ class _FindFriendViewState extends State<FindFriendView>
     });
     final session = sharing;
     final fix = session == null
-        ? await _gps.read()
+        ? await _gps.read(radar: true)
         : (point: session.latest, error: 'gpsWaiting');
     if (!mounted || token != _session || !_enabled || fix == null) return;
     final point = fix.point;
@@ -469,6 +473,30 @@ class _FindFriendViewState extends State<FindFriendView>
       });
       return;
     }
+    _updateOrigin(point);
+    if (session != null) {
+      _timer = Timer(const Duration(seconds: 1), _locate);
+      return;
+    }
+    final following = await _stream.start((next) {
+      if (!mounted || token != _session || !_enabled || paused || _bluetooth) {
+        return;
+      }
+      if (next == null) {
+        setState(() {
+          _stop();
+          _error = 'gpsDisabled';
+        });
+      } else {
+        _updateOrigin(next);
+      }
+    });
+    if (!following && mounted && token == _session && _enabled) {
+      _timer = Timer(const Duration(seconds: 1), _locate);
+    }
+  }
+
+  void _updateOrigin(ChatPoint point) {
     final start = _origin == null;
     setState(() {
       _origin = point;
@@ -480,17 +508,18 @@ class _FindFriendViewState extends State<FindFriendView>
     });
     if (start) _heading.start(point);
     _timer?.cancel();
-    _timer = Timer(const Duration(seconds: 5), _locate);
     _expiry?.cancel();
     _expiry = Timer(const Duration(seconds: 15), () {
       // Keep the new request alive, but hide the old position while waiting.
       if (!mounted || !identical(_origin, point)) return;
+      _stream.stop();
       setState(() {
         _origin = null;
         _hasHeading = false;
         _heading.stop();
         _syncNorth();
       });
+      if (!_waiting) _locate();
     });
   }
 

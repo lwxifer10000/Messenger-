@@ -861,6 +861,88 @@ void main() {
       }
     },
   );
+  testWidgets('map distance is local and disappears after sharing stops', (
+    tester,
+  ) async {
+    final sc = scene('chat-messages');
+    final message = sc.state
+        .msgs(sc.id!)!
+        .lastWhere((m) => m.att == null && m.text != null);
+    message.text = 'geo:44.00100,26.00000';
+    message['pointFix'] = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async => call.method == 'liveStart' ? true : [44.0, 26.0, 6],
+    );
+    final session = ChatLiveSession(
+      state: sc.state,
+      peer: 'other',
+      allowed: () => true,
+      now: () => 1000,
+      failed: fail,
+      publish: (_, _) async => true,
+    );
+    addTearDown(session.dispose);
+    session.start(15);
+    await tester.pump();
+    await pumpScreen(
+      tester,
+      ChatView(id: sc.id!, state: sc.state, live: false),
+      theme: Brightness.light,
+      scene: sc,
+    );
+    await tester.pumpAndSettle();
+    final distance = find.text(t('friendDistance', {'distance': '111 m'}));
+    expect(distance, findsOneWidget);
+    session.stop();
+    await tester.pumpAndSettle();
+    expect(distance, findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  for (final fix in [0, 12]) {
+    testWidgets(
+      'static map header and three actions without radar for fix $fix',
+      (tester) async {
+        final sc = scene('chat-messages');
+        final message = sc.state
+            .msgs(sc.id!)!
+            .lastWhere((m) => m.att == null && m.text != null);
+        message.text = 'geo:44.42680,26.10250';
+        message['pointFix'] = fix;
+        await pumpScreen(
+          tester,
+          ChatView(id: sc.id!, state: sc.state, live: false),
+          theme: Brightness.dark,
+          scene: sc,
+        );
+        await tester.pumpAndSettle();
+        final title = find.text(t(fix == 0 ? 'pinnedPoint' : 'currentPoint'));
+        expect(title, findsOneWidget);
+        expect(
+          tester.getBottomLeft(title).dy,
+          lessThan(
+            tester
+                .getTopLeft(find.byKey(const ValueKey('location-preview')))
+                .dy,
+          ),
+        );
+        expect(find.text('±12 m'), fix == 0 ? findsNothing : findsOneWidget);
+        expect(find.bySemanticsLabel(t('radar')), findsNothing);
+        expect(find.byKey(const ValueKey('location-radar')), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(LocationBubble),
+            matching: find.byType(RIconBtn),
+          ),
+          findsNWidgets(3),
+        );
+        for (final action in ['openMap', 'openMapApp', 'copyPoint']) {
+          expect(find.bySemanticsLabel(t(action)), findsOneWidget);
+        }
+      },
+    );
+  }
   testWidgets('chat renders a map action and opens the attachment menu', (
     tester,
   ) async {
@@ -878,7 +960,8 @@ void main() {
     expect(find.bySemanticsLabel(t('openMap')), findsOneWidget);
     expect(find.text('openstreetmap.org'), findsNothing);
     expect(find.byKey(const ValueKey('expand-live-map')), findsNothing);
-    expect(find.byKey(const ValueKey('location-radar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('location-radar')), findsNothing);
+    expect(find.bySemanticsLabel(t('copyPoint')), findsOneWidget);
     expect(find.bySemanticsLabel(t('openMapApp')), findsOneWidget);
     expect(find.text('44.42680,26.10250'), findsOneWidget);
     expect(

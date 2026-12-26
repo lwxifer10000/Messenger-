@@ -228,6 +228,7 @@ mixin _Msgs on _Base {
       if (m['askRead'] == true && state.settings.readReceipts) 'askRead': true,
       'id': m.id,
       'text': m.text,
+      if (m['pointFix'] case final int fix) 'pointFix': fix,
       if (m['buzz'] == true && m.text == buzzText) 'buzz': true,
       if (m['reaction'] is int) 'reaction': m['reaction'],
       'ts': m.ts,
@@ -457,6 +458,28 @@ mixin _Msgs on _Base {
     return _queueText(chatId, text, re);
   }
 
+  // Keep the original geo: text for older clients. Zero denotes a manual
+  // pin, positive values are GPS uncertainty in metres. Absence is unknown.
+  Future<Msg> sendLocation(
+    String chatId,
+    String text,
+    int? accuracy,
+    String? replyTo,
+  ) {
+    if (!text.startsWith('geo:') || text.length > 80) {
+      throw RipploError('invalidPoint');
+    }
+    final re = truthy(replyTo) ? localRef(chatId, replyTo!) : null;
+    return _queueText(
+      chatId,
+      text,
+      re,
+      pointFix: accuracy == null
+          ? 0
+          : (accuracy > 0 && accuracy <= 100000 ? accuracy : null),
+    );
+  }
+
   Future<Msg> sendBuzz(String peer) async {
     final c = contactOf(peer);
     if (!consented(c) ||
@@ -483,12 +506,14 @@ mixin _Msgs on _Base {
     Map<String, Object?>? re, {
     int? reaction,
     bool buzz = false,
+    int? pointFix,
   }) async {
     final session = _delivery;
     final o = newOutgoing(chatId, {
       'text': text,
       're': ?re,
       if (buzz) 'buzz': true,
+      'pointFix': ?pointFix,
       'reaction': ?reaction,
     });
     await _commitOutgoing(
@@ -1089,6 +1114,13 @@ mixin _Msgs on _Base {
         }
         await receive(
           {
+            if (m['pointFix'] case final int fix
+                when fix >= 0 &&
+                    fix <= 100000 &&
+                    reaction == null &&
+                    text.length <= 80 &&
+                    text.startsWith('geo:'))
+              'pointFix': fix,
             if (m['buzz'] == true &&
                 text == buzzText &&
                 reaction == null &&

@@ -307,7 +307,7 @@ void main() {
       );
       await tester.tap(find.text(t('chatLive')));
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel(t('mapFitAll')), findsOneWidget);
+      expect(find.bySemanticsLabel(t('mapFitAll')), findsNothing);
       expect(find.bySemanticsLabel(t('mapMe')), findsOneWidget);
       if (variant == 'dark') animate(tester);
       int frame = 0;
@@ -396,8 +396,22 @@ void main() {
         wrap: (child) => RepaintBoundary(key: key, child: child),
       );
       await tester.pumpAndSettle();
-      final expand = find.byKey(const ValueKey('expand-live-map'));
+      expect(find.byKey(const ValueKey('expand-live-map')), findsNothing);
+      expect(find.byKey(const ValueKey('location-radar')), findsNothing);
+      for (final action in ['openMap', 'openMapApp', 'copyPoint']) {
+        expect(find.bySemanticsLabel(t(action)), findsOneWidget);
+      }
+      final expand = find.byKey(const ValueKey('live-map-surface'));
       expect(expand, findsOneWidget);
+      final height = tester.getSize(expand).height;
+      final coordinates = find.text('45.89780,27.10050');
+      await tester.tap(coordinates);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(expand).height, greaterThan(height));
+      expect(find.byType(LiveContactsMap), findsNothing);
+      await tester.tap(coordinates);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(expand).height, height);
       animate(tester);
       for (var i = 0; i < (frames.isEmpty ? 2 : 40); i++) {
         if (i == 19) fix(10);

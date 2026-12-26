@@ -111,7 +111,6 @@ Color _stageColor(RipploColors c, String? s) => switch (s) {
 enum _Panel {
   calls('setCalls', LucideIcons.phone),
   alerts('setAlerts', LucideIcons.bell),
-  advanced('setAdvanced', LucideIcons.radioTower),
   profile('profile', LucideIcons.pencil),
   privacy('security', LucideIcons.shieldCheck),
   chats('setChats', LucideIcons.messageCircle),
@@ -605,22 +604,34 @@ class _SettingsViewState extends State<SettingsView> {
                       }),
                       builder: (_, _) => ConstrainedBox(
                         constraints: const BoxConstraints(minHeight: 52),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Row(
                           children: [
-                            Text(
-                              p?.name ?? '',
-                              style: rs(context, RipploText.rowLabel),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              p?.ripploId ?? '',
-                              style: monoStyle(
-                                context,
-                                RipploText.rowHint,
-                                c.text2,
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    p?.name ?? '',
+                                    style: rs(context, RipploText.rowLabel),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    p?.ripploId ?? '',
+                                    style: monoStyle(
+                                      context,
+                                      RipploText.rowHint,
+                                      c.text2,
+                                    ),
+                                  ),
+                                ],
                               ),
+                            ),
+                            const SizedBox(width: 8),
+                            Lucide(
+                              LucideIcons.pencil,
+                              size: 22,
+                              color: c.actionText,
                             ),
                           ],
                         ),
@@ -634,15 +645,6 @@ class _SettingsViewState extends State<SettingsView> {
                       onSubmitted: (_) => _saveName(),
                     ),
             ),
-            if (_draft == null)
-              RIconBtn(
-                icon: LucideIcons.pencil,
-                label: t('changeName'),
-                onTap: () => setState(() {
-                  _draft = p?.name ?? '';
-                  _draftCtl.text = _draft!;
-                }),
-              ),
           ],
         ),
         if (_draft != null)
@@ -1909,8 +1911,7 @@ class _SettingsViewState extends State<SettingsView> {
     ],
   );
 
-  Widget _about(RipploState s) {
-    final cur = s.update.current.isEmpty ? '–' : s.update.current;
+  Widget _about() {
     return RCard(
       children: [
         RRow(
@@ -1918,7 +1919,6 @@ class _SettingsViewState extends State<SettingsView> {
           children: [
             RIconFrame(LucideIcons.messageCircle),
             _twoLine(context, 'Messenger', t('tagline')),
-            _val(cur),
           ],
         ),
         RRow(
@@ -2544,19 +2544,29 @@ class _SettingsViewState extends State<SettingsView> {
       RCard(
         children: [
           _menuItem(_Panel.chats, t('setChatsHint'), first: true),
-          _menuItem(_Panel.alerts, t('alertMenuHint')),
           _menuItem(_Panel.calls, t('relayOnly')),
+          _menuItem(_Panel.alerts, t('alertMenuHint')),
+        ],
+      ),
+      SectionHead(t('setConnection')),
+      RCard(
+        children: [
+          _menuItem(_Panel.network, t('setNetworkHint'), first: true),
+          if (_loraShown) _menuItem(_Panel.radio, t('setRadioHint')),
         ],
       ),
       SectionHead(t('setSystem')),
       RCard(
         children: [
           _menuItem(_Panel.backup, t('setBackupHint'), first: true),
+          if (_android && _mesh.isNative)
+            _menuItem(_Panel.power, t(_power.titleKey)),
           _menuItem(
-            _Panel.advanced,
-            update ? t('setNew') : t('setAdvancedHint'),
+            _Panel.about,
+            update ? t('setNew') : 'Messenger ${s.update.current}'.trim(),
             highlight: update,
           ),
+          if (s.settings.dev) _menuItem(_Panel.developer, t('setDevHint')),
         ],
       ),
     ];
@@ -2624,31 +2634,6 @@ class _SettingsViewState extends State<SettingsView> {
         ],
       ),
     ],
-    _Panel.advanced => [
-      SectionHead(t('setConnection')),
-      RCard(
-        children: [
-          _menuItem(_Panel.network, t('setNetworkHint'), first: true),
-          if (_loraShown) _menuItem(_Panel.radio, t('setRadioHint')),
-          if (_android && _mesh.isNative)
-            _menuItem(_Panel.power, t(_power.titleKey)),
-        ],
-      ),
-      SectionHead(t('setSystem')),
-      RCard(
-        children: [
-          _menuItem(
-            _Panel.about,
-            s.update.available && !s.fromPlay
-                ? t('setNew')
-                : 'Messenger ${s.update.current}'.trim(),
-            highlight: s.update.available && !s.fromPlay,
-            first: true,
-          ),
-          if (s.settings.dev) _menuItem(_Panel.developer, t('setDevHint')),
-        ],
-      ),
-    ],
     _Panel.chats => _chats(s),
     _Panel.network => [
       _network(s),
@@ -2685,7 +2670,7 @@ class _SettingsViewState extends State<SettingsView> {
       SectionHead(t('updates')),
       _updates(s),
       SectionHead(t('about')),
-      _about(s),
+      _about(),
     ],
     _Panel.developer => [if (s.settings.dev) _developer(s)],
   };
@@ -2696,16 +2681,6 @@ class _SettingsViewState extends State<SettingsView> {
     builder: (context, _) {
       final panel = _panel;
       final home = panel == null;
-      final parent =
-          const {
-            _Panel.network,
-            _Panel.power,
-            _Panel.radio,
-            _Panel.about,
-            _Panel.developer,
-          }.contains(panel)
-          ? _Panel.advanced
-          : null;
       // The app guard can dismiss the sheet before our callback is invoked.
       final covered = ui.hasSheet;
       final page = RPage(
@@ -2721,7 +2696,7 @@ class _SettingsViewState extends State<SettingsView> {
                     key: const ValueKey('settings.back'),
                     icon: LucideIcons.chevronLeft,
                     label: t('back'),
-                    onTap: () => _visit(parent),
+                    onTap: () => _visit(null),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -2740,7 +2715,7 @@ class _SettingsViewState extends State<SettingsView> {
       return PopScope(
         canPop: home,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !home && !covered && !ui.hasSheet) _visit(parent);
+          if (!didPop && !home && !covered && !ui.hasSheet) _visit(null);
         },
         child: SettingsStyle(
           child: GestureDetector(
@@ -2748,7 +2723,7 @@ class _SettingsViewState extends State<SettingsView> {
                 ? null
                 : (d) {
                     if (!ui.hasSheet && (d.primaryVelocity ?? 0) > 400) {
-                      _visit(parent);
+                      _visit(null);
                     }
                   },
             child: TweenAnimationBuilder<double>(

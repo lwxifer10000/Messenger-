@@ -248,7 +248,7 @@ Invitațiile permit text opțional în câmpul standard al protocolului Briar. D
 
 #### Repetarea laboratorului
 
-Sunt necesare Tor și tor-gencert, Dart, JDK 21, clasele JVM ale punții Bramble, TorPlugin, biblioteca de control net.freehaven din sursele Tor Android fixate de tool/simplex/tor.sh și dependențele lor (inclusiv android.jar și flutter.jar). Include aceste clase atât la compilare, cât și în LAB_CLASSPATH. Compilează tool/private_routes/BriarTorLab.kt în același modul Kotlin cu clasele Bramble sau cu opțiunea -Xfriend-paths către directorul compilat. Din rădăcina proiectului, cu variabilele de mediu pentru directorul binarelor și classpath-ul complet, rulează comanda de mai jos.
+Sunt necesare Tor și tor-gencert, Dart, JDK 21, clasele JVM ale punții Bramble, TorPlugin, TorRemote, MessengerTorService, TorBridges, biblioteca de control net.freehaven din sursele Tor Android fixate de tool/simplex/tor.sh și dependențele lor (inclusiv android.jar și flutter.jar). Include aceste clase atât la compilare, cât și în LAB_CLASSPATH. Compilează tool/private_routes/BriarTorLab.kt în același modul Kotlin cu clasele Bramble sau cu opțiunea -Xfriend-paths către directorul compilat. Din rădăcina proiectului, cu variabilele de mediu pentru directorul binarelor și classpath-ul complet, rulează comanda de mai jos.
 
 ```sh
 python3 -B tool/private_routes/tor_lab.py "$TOR_BIN_DIR" "$LAB_CLASSPATH"
@@ -347,3 +347,9 @@ Proba Linux de 120 de secunde a atins 2% pentru obfs4 cu 48 de erori SOCKS și 1
 Scriptul check_briar_sync.sh compilează și PrivateMessageValidator din sursele oficiale Briar, cu cititorul BDF și encoderul de metadate asociate. CheckBriarValidator trimite prin BrambleChat text UTF-8, text temporar și un atașament sintetic la MAX_IMAGE_SIZE cu antet temporar. Validatorul citește cele patru înregistrări și respinge o înregistrare invalidă de control. Limita imaginii emise de Briar este 32.668 de octeți. Proba separată de 32 KiB verifică limita corpului BSP, inclusiv descriptorul. Aceste teste nu acoperă aplicația oficială instalată, persistența pe telefon sau decodarea imaginii sintetice.
 
 După restaurarea unui istoric neordonat, un POST de grup folosește ca predecesor cel mai recent JOIN sau POST anterior al aceluiași autor. Fragmentele de fișier nu sunt predecesori valizi. Extensia Messenger pentru fișiere de grup rezervă separat loc pentru cele 35 de fragmente ale unui fișier de 1 MiB sosit înainte de JOIN și pentru 32 de postări. Acest test nu atestă transferul fișierelor de grup cu aplicația oficială Briar.
+
+### Izolarea motorului Tor pe Android
+
+Serviciul intern MessengerTorService rulează în procesul privat `:tor`. Pluginul Flutter păstrează ciclul de viață al punților. Serviciul acceptă prin Binder doar cereri de la același UID pentru verificarea portului și a configurației, progres și administrarea adreselor Onion. Publicarea verifică din nou portul SOCKS înainte de ADD_ONION. La pierderea serviciului se invalidează conexiunea curentă.
+
+În laborator, BriarTorLab folosește TorRemote.handle pentru comenzile transmise către cele două instanțe Tor. Proba nu exercită transportul Binder Android. Pe telefon, verificați separat oprirea după conectare, revenirea din fundal și repornirea după pierderea procesului Tor. Procesul principal trebuie să rămână activ, iar profilul privat să nu treacă pe transport direct. Repetați cu fiecare tip de punte și confirmați schimbul cu aplicația oficială Briar pe un al doilea dispozitiv. Nu atașați configurația punții sau jurnale brute la raport.

@@ -29,15 +29,6 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
     private String onion;
     private int onionPort;
 
-    // Called only on the peer routes IO dispatcher. Never start a second Tor instance.
-    private TorService activeBriarTor() {
-        Connection current = binding;
-        TorService service = current == null ? null : current.service;
-        if (service == null || service.getTorControlConnection() == null)
-            throw new IllegalStateException("Tor inactive");
-        return service;
-    }
-
     // Read the current control connection, never TorService's static port
     // cache, which can still refer to the previous bridge after a rebind.
     static int verifiedPort(String established, String listeners) {
@@ -56,51 +47,43 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
         return verifiedPort(info.get("status/circuit-established"), info.get("net/listeners/socks"));
     }
 
-    private int checkedBriarPort(Connection current,
-            net.freehaven.tor.control.TorControlConnection control) throws IOException {
-        if (control == null) throw new IllegalStateException("Tor inactive");
-        int port = activePort(control);
-        if (port == 0 || current == null || binding != current || current.verifiedSocks != port ||
-                current.service == null || current.service.getTorControlConnection() != control)
+    private Connection activeConnection() {
+        Connection current = binding;
+        if (current == null || current.service == null || current.verifiedSocks == 0)
+            throw new IllegalStateException("Tor inactive");
+        return current;
+    }
+
+    private int checkedBriarPort(Connection current) throws IOException {
+        int port = current.service.poll(current.kind, current.listener);
+        if (port <= 0 || binding != current || current.verifiedSocks != port)
             throw new IllegalStateException("Tor unavailable");
         return port;
     }
 
     @Override public int briarSocks() {
-        try {
-            Connection current = binding;
-            return checkedBriarPort(current, activeBriarTor().getTorControlConnection());
-        } catch (IOException e) { throw new IllegalStateException(e); }
+        try { return checkedBriarPort(activeConnection()); }
+        catch (IOException e) { throw new IllegalStateException(e); }
     }
 
-    // Publish through the exact control connection whose bridge and SOCKS
-    // listener were verified. A rebind must never redirect an in-flight call.
-    private net.freehaven.tor.control.TorControlConnection checkedBriarControl() throws IOException {
-        Connection current = binding;
-        var control = activeBriarTor().getTorControlConnection();
-        checkedBriarPort(current, control);
-        return control;
+    private String publishPeer(int port, byte[] key) {
+        try {
+            Connection current = activeConnection();
+            String host = current.service.publish(port, checkedBriarPort(current), key);
+            if (binding != current || host == null) throw new IllegalStateException("Tor stopped");
+            return host;
+        } catch (IOException e) { throw new IllegalStateException(e); }
     }
 
     @Override public String publishPending(int port, byte[] blob) {
-        try {
-            if (blob.length != 64) throw new IllegalArgumentException();
-            var control = checkedBriarControl();
-            control.setDebugging((java.io.PrintWriter) null);
-            return control.addOnion("ED25519-V3:" + java.util.Base64.getEncoder().encodeToString(blob),
-                java.util.Collections.singletonMap(80, "127.0.0.1:" + port), true, false).get("onionAddress");
-        } catch (IOException e) { throw new IllegalStateException(e); }
+        if (blob == null || blob.length != 64) throw new IllegalArgumentException();
+        return publishPeer(port, blob);
     }
 
-    @Override public String publishBriar(int port) {
-        try {
-            return checkedBriarControl().addOnion(
-                java.util.Collections.singletonMap(443, "127.0.0.1:" + port), true, false).get("onionAddress");
-        } catch (IOException e) { throw new IllegalStateException(e); }
-    }
+    @Override public String publishBriar(int port) { return publishPeer(port, null); }
 
     @Override public void removeBriar(String host) {
-        try { activeBriarTor().getTorControlConnection().delOnion(host); }
+        try { activeConnection().service.delOnion(host); }
         catch (IOException | IllegalStateException e) {
             android.util.Log.w("Messenger", "Bramble onion control unavailable");
         }
@@ -108,19 +91,17 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
 
     private void publish(int port, MethodChannel.Result result) {
         final Connection current = binding;
-        final TorService service = current == null ? null : current.service;
+        final TorRemote service = current == null ? null : current.service;
         if (port < 1 || port > 65535 || service == null) { result.success(null); return; }
         worker.execute(() -> {
             try {
-                var control = service.getTorControlConnection();
-                checkedBriarPort(current, control);
+                int socks = checkedBriarPort(current);
                 if (onion != null && onionPort != port) {
-                    control.delOnion(onion);
+                    service.delOnion(onion);
                     onion = null;
                 }
                 if (onion == null) {
-                    onion = control.addOnion(java.util.Collections.singletonMap(
-                        443, "127.0.0.1:" + port), true, false).get("onionAddress");
+                    onion = service.publish(port, socks, null);
                     onionPort = port;
                 }
                 String address = onion;
@@ -133,10 +114,16 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
 
     private final class Connection implements ServiceConnection {
         final long since = SystemClock.elapsedRealtime();
-        volatile TorService service;
+        final String kind;
+        final int listener;
+        Connection(String kind, int listener) {
+            this.kind = kind;
+            this.listener = listener;
+        }
+        volatile TorRemote service;
         volatile int verifiedSocks;
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
-            if (binding == this) service = ((TorService.LocalBinder) binder).getService();
+            if (binding == this) service = new TorRemote(binder);
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             if (binding == this) release();
@@ -189,12 +176,11 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
 
     private void progress(MethodChannel.Result result) {
         final Connection current = binding;
-        final TorService service = current == null ? null : current.service;
+        final TorRemote service = current == null ? null : current.service;
         if (service == null) { result.success(null); return; }
         worker.execute(() -> {
             try {
-                Integer value = progressPercent(service.getTorControlConnection()
-                    .getInfo("status/bootstrap-phase"));
+                Integer value = service.progress();
                 main.post(() -> result.success(binding == current ? value : null));
             } catch (IOException | RuntimeException error) {
                 main.post(() -> result.success(null));
@@ -209,10 +195,12 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
             if (preparing) { result.success(null); return; }
             preparing = true;
             worker.execute(() -> {
+                final int listener;
                 try {
                     // TorService reads this private torrc before starting libtor.
                     // Override both fixed-port defaults. Never expose a LAN listener.
                     String config = bridges.prepare(app, kind, line);
+                    listener = bridges.listener(kind);
                     Files.write(TorService.getTorrc(app).toPath(), (
                         config + "SocksPort auto IsolateSOCKSAuth\nHTTPTunnelPort 0\n" +
                         "SafeLogging 1\nClientOnly 1\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -227,9 +215,9 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
                 main.post(() -> {
                     if (request != generation) { result.success(null); return; }
                     preparing = false;
-                    Connection next = new Connection();
+                    Connection next = new Connection(kind, listener);
                     try {
-                        if (app.bindService(new Intent(app, TorService.class), next, Context.BIND_AUTO_CREATE)) {
+                        if (app.bindService(new Intent(app, MessengerTorService.class), next, Context.BIND_AUTO_CREATE)) {
                             binding = next;
                             result.success(null);
                             return;
@@ -245,8 +233,8 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
             });
             return;
         }
-        TorService tor = current.service;
-        if (tor == null || tor.getTorControlConnection() == null) {
+        TorRemote tor = current.service;
+        if (tor == null) {
             current.verifiedSocks = 0;
             if (SystemClock.elapsedRealtime() - current.since > 45000) release();
             result.success(null);
@@ -254,9 +242,19 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
         }
         worker.execute(() -> {
             try {
-                var control = tor.getTorControlConnection();
+                int port = kind.equals(current.kind)
+                    ? tor.poll(kind, current.listener) : TorRemote.MISMATCH;
+                if (port == TorRemote.STARTING) {
+                    current.verifiedSocks = 0;
+                    main.post(() -> {
+                        if (request == generation && SystemClock.elapsedRealtime() - current.since > 45000)
+                            release();
+                        result.success(null);
+                    });
+                    return;
+                }
                 // Waiting for bootstrap cannot repair a stale plugin port.
-                if (!bridges.matches(kind, control)) {
+                if (port == TorRemote.MISMATCH) {
                     current.verifiedSocks = 0;
                     main.post(() -> {
                         if (request != generation) { result.success(null); return; }
@@ -265,7 +263,6 @@ public final class TorPlugin implements FlutterPlugin, BrambleTor {
                     });
                     return;
                 }
-                int port = activePort(control);
                 current.verifiedSocks = port;
                 boolean ready = port != 0;
                 // After bootstrap the running client has read torrc. Minimize
