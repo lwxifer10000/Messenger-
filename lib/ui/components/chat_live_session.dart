@@ -74,6 +74,10 @@ class ChatLiveSession extends ChangeNotifier {
   void followLocal(Object viewer) {
     if (!active || identical(viewer, _viewer)) return;
     _viewer = viewer;
+    if (latest != null && (_preview == null || _previewTick < _fixTick)) {
+      _preview = latest;
+      _previewTick = _fixTick;
+    }
     if (_nativeReady) _watch();
   }
 
@@ -304,6 +308,12 @@ class ChatLiveSession extends ChangeNotifier {
           sampleAt -
           (value is List && value.length == 4 ? value.last as int : 0);
       _fixTick = started - (sampleAt - _lastFix);
+      // A missed transport sample must not reveal an older preview. Keep
+      // the original measurement time so the local pin still expires.
+      if (_viewer != null && (_preview == null || _previewTick < _fixTick)) {
+        _preview = point;
+        _previewTick = _fixTick;
+      }
       // A slow route needs a newer sensor sample. Do not refresh the
       // timestamp of an old fix or queue it beyond its original lifetime.
       if (!_deferred && _slowMs > 0 && _ticks - _fixTick + _slowMs >= 15000) {

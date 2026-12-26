@@ -1067,6 +1067,7 @@ const Map<String, String> _en = {
   'mapNear': 'Within GPS accuracy',
   'mapRoute': 'Driving directions',
   'mapRoad': 'By road',
+  'mapChanged': 'GPS data changed. Confirm the updated route.',
   'mapConsent':
       'OSRM will receive both positions and your IP address for this route. Only continue with the other person’s permission.',
   'mapFailed': 'Route unavailable. Straight-line distance is still shown.',
@@ -2602,6 +2603,7 @@ const Map<String, String> _ro = {
   'mapNear': 'În limita preciziei GPS',
   'mapRoute': 'Traseu auto',
   'mapRoad': 'Pe șosea',
+  'mapChanged': 'Datele GPS s-au schimbat. Confirmă traseul actualizat.',
   'mapConsent':
       'OSRM va primi ambele poziții și adresa ta IP pentru acest traseu. Continuă doar cu acordul celeilalte persoane.',
   'mapFailed':

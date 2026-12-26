@@ -21,7 +21,13 @@ import '../components/radar.dart' show direction;
 import '../shared_widgets.dart';
 import '../ui_request_state.dart';
 
-typedef SharedPin = ({String from, String name, ChatPoint point, int time});
+typedef SharedPin = ({
+  String from,
+  String name,
+  ChatPoint point,
+  int time,
+  String? liveIdentity,
+});
 
 /// One latest explicit geo message per participant, scoped to the chosen
 /// conversation. Never infer a bearing from Bluetooth or network quality.
@@ -48,7 +54,13 @@ List<SharedPin> sharedPins(RipploState state, Chat chat) {
         : chat.type == 'group'
         ? groupMemberName(state, chat, from)
         : state.contact(from)?.name ?? chat.name;
-    entries[from] = (from: from, name: name, point: point, time: m.ts);
+    entries[from] = (
+      from: from,
+      name: name,
+      point: point,
+      time: m.ts,
+      liveIdentity: null,
+    );
   }
   return entries.values.toList()..sort((a, b) => b.time.compareTo(a.time));
 }
@@ -80,6 +92,7 @@ List<SharedPin> livePins(
         name: c.name.isEmpty ? chat.name : c.name,
         point: point,
         time: fix.timestamp,
+        liveIdentity: fix.identity,
       ));
     }
   }
@@ -154,7 +167,8 @@ class _FindFriendViewState extends State<FindFriendView>
 
   bool _bluetooth = false, _hasHeading = false, _visible = true;
   String? _chatId, _error;
-  ({String from, int time})? _selected;
+  ({String from, int time, String? liveIdentity})? _selected;
+  int _streamFailures = 0;
   ChatPoint? _origin;
   bool _waiting = false,
       _loading = false,
@@ -256,7 +270,11 @@ class _FindFriendViewState extends State<FindFriendView>
   }
 
   void _select(SharedPin pin) {
-    _selected = (from: pin.from, time: pin.time);
+    _selected = (
+      from: pin.from,
+      time: pin.time,
+      liveIdentity: pin.liveIdentity,
+    );
   }
 
   // Use the same point for display and selection. Once a live fix has
@@ -292,7 +310,7 @@ class _FindFriendViewState extends State<FindFriendView>
     setState(() {
       _bluetooth = false;
       _chatId = chat.id;
-      _selected = (from: chat.id, time: 0);
+      _selected = (from: chat.id, time: 0, liveIdentity: null);
       _error = null;
       _loadFailed = false;
       _loading = widget.live;
@@ -379,7 +397,11 @@ class _FindFriendViewState extends State<FindFriendView>
         // After a newer pin is displayed, never silently go backwards if
         // the member retracts it. An explicit tap can still select an old pin.
         for (final p in _chatPins(chat)) {
-          if (p.from == choice.from && p.time > choice.time) _select(p);
+          if (p.from == choice.from &&
+              choice.liveIdentity == null &&
+              (p.liveIdentity != null || p.time > choice.time)) {
+            _select(p);
+          }
         }
       }
     }
@@ -414,6 +436,7 @@ class _FindFriendViewState extends State<FindFriendView>
   }
 
   void _stop() {
+    _streamFailures = 0;
     _following?.unfollowLocal(this);
     _following = null;
     _stream.stop();
@@ -523,8 +546,14 @@ class _FindFriendViewState extends State<FindFriendView>
         _updateOrigin(next, validMs: 15000 - next.ageMs);
       }
     });
-    if (!following && mounted && token == _session && _enabled) {
-      _timer = Timer(const Duration(seconds: 1), _locate);
+    if (!mounted || token != _session || !_enabled) return;
+    if (following) {
+      _streamFailures = 0;
+    } else {
+      const delays = [2, 4, 8, 16, 30];
+      final delay = delays[_streamFailures];
+      if (_streamFailures < delays.length - 1) _streamFailures++;
+      _timer = Timer(Duration(seconds: delay), _locate);
     }
   }
 
@@ -551,7 +580,7 @@ class _FindFriendViewState extends State<FindFriendView>
         _heading.stop();
         _syncNorth();
       });
-      if (!_waiting) _locate();
+      if (!_waiting && _timer?.isActive != true) _locate();
     });
   }
 
@@ -683,7 +712,15 @@ class _FindFriendViewState extends State<FindFriendView>
     final target = choice == null
         ? (_all && _origin == null ? null : _defaultPin(chat, pins))
         : pins
-              .where((p) => p.from == choice.from && p.time >= choice.time)
+              // Live samples expire in LivePositions on a monotonic clock.
+              // Never compare their projected wall time with an old selection.
+              .where(
+                (p) =>
+                    p.from == choice.from &&
+                    (choice.liveIdentity != null
+                        ? p.liveIdentity == choice.liveIdentity
+                        : p.liveIdentity != null || p.time >= choice.time),
+              )
               .firstOrNull;
     final missing =
         choice != null &&

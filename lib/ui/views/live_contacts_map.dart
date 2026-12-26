@@ -54,6 +54,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
   Timer? refresh, expiry;
   ChatPoint? own;
   String? gpsError;
+  bool routeChanged = false;
   bool locating = false, consent = false, fetching = false, failed = false;
   String? selected, selectedIdentity;
   bool needsSelection = false;
@@ -117,6 +118,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     route = null;
     from = to = null;
     peerKey = null;
+    routeChanged = false;
     consent = fetching = failed = false;
   }
 
@@ -252,11 +254,23 @@ class _LiveContactsMapState extends State<LiveContactsMap>
     final local = widget.local;
     final current = local?.active == true ? local?.localPoint : own;
     if (fresh == null ||
-        fresh.time != target.time ||
-        !identical(current, origin) ||
-        direction(origin, fresh.point).meters <=
-            (origin.accuracy ?? 0) + (fresh.point.accuracy ?? 0)) {
+        fresh.liveIdentity != target.liveIdentity ||
+        current == null ||
+        direction(current, fresh.point).meters <=
+            (current.accuracy ?? 0) + (fresh.point.accuracy ?? 0)) {
       setState(clearRoute);
+      return;
+    }
+    if (current.lat != origin.lat ||
+        current.lon != origin.lon ||
+        current.accuracy != origin.accuracy ||
+        fresh.point.lat != target.point.lat ||
+        fresh.point.lon != target.point.lon ||
+        fresh.point.accuracy != target.point.accuracy) {
+      setState(() {
+        routeChanged = true;
+        revealDirections();
+      });
       return;
     }
     final token = ++revision;
@@ -821,6 +835,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
                         onTap: fetching
                             ? null
                             : () => setState(() {
+                                routeChanged = false;
                                 consent = !consent;
                                 if (consent) revealDirections();
                               }),
@@ -850,6 +865,7 @@ class _LiveContactsMapState extends State<LiveContactsMap>
             ],
           ),
           if (consent && target != null && me != null) ...[
+            if (routeChanged) RHint(t('mapChanged')),
             RHint(t('mapConsent')),
             Row(
               children: [

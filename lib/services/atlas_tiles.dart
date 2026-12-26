@@ -27,6 +27,17 @@ List<AtlasIndex> areaTiles(AtlasIndex center) => [
         (x: (center.x + dx) % tileCount, y: center.y + dy),
 ];
 
+/// Existing encrypted bundles contain row-major tile indices. A clipped
+/// polar area has two rows, with its center on the outer row.
+AtlasIndex? savedAreaCenter(List<AtlasIndex> indices) {
+  if (indices.isEmpty) return null;
+  if (indices.length == 6) {
+    if (indices.first.y == 0) return indices[1];
+    if (indices.last.y == tileCount - 1) return indices[4];
+  }
+  return indices[indices.length ~/ 2];
+}
+
 // Bounded reader for the protobuf subset used by Mapbox Vector Tiles.
 class _Reader {
   _Reader(this.bytes);

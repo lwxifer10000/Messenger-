@@ -134,7 +134,7 @@ class _AtlasSettingsState extends State<AtlasSettings> {
   Widget panel(_Area? area) {
     final c = context.rc;
     final tiles = area?.tiles ?? const <AtlasTile>[];
-    final saved = tiles.isEmpty ? null : tiles[tiles.length ~/ 2].index;
+    final saved = savedAreaCenter([for (final tile in tiles) tile.index]);
     final camera =
         manual ??
         (saved == null

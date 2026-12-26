@@ -232,10 +232,9 @@ extension _PrivateDelivery on MobileFallback {
     int epoch,
   ) async {
     final link = binding.link;
-    bool current() =>
-        epoch == _epoch &&
-        identical(binding, _private[id]) &&
-        _configuredPrivate(id);
+    bool attached() =>
+        identical(binding, _private[id]) && _configuredPrivate(id);
+    bool current() => epoch == _epoch && attached();
     final failed = <String>[];
     var online = false;
     try {
@@ -305,7 +304,7 @@ extension _PrivateDelivery on MobileFallback {
         _core.resendFor(id);
       }
     } finally {
-      if (link.endPoll(online) && current() && _allowed && !_offlineIdle) {
+      if (link.endPoll(online) && attached() && _allowed && !_offlineIdle) {
         fire(sync());
       }
     }

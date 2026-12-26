@@ -142,7 +142,7 @@ abstract class PrivateRoutes {
     );
   }
 
-  bool _pendingWake = false;
+  bool _pendingWake = false, _retriedWake = false;
   void wakeNostr() {
     if (!routes.contains(PrivateRoute.nostr)) return;
     if (polling) _pendingWake = true;
@@ -154,13 +154,19 @@ abstract class PrivateRoutes {
   int _readFailures = 0;
   bool endPoll(bool online) {
     polling = false;
+    // A wake can race a failed read from the previous network. Coalesce
+    // wakes, allowing one immediate retry before ordinary failure backoff.
+    final resume = _pendingWake && !_closed && (online || !_retriedWake);
+    _pendingWake = false;
+    if (online) _retriedWake = false;
+    if (resume) {
+      _retriedWake = !online;
+      _readFailures = 0;
+      wakeNostr();
+      return true;
+    }
     if (online) {
       _readFailures = 0;
-      if (_pendingWake && !_closed) {
-        _pendingWake = false;
-        wakeNostr();
-        return true;
-      }
     } else {
       _readFailures = min(_readFailures + 1, 5);
       pollAt = max(
@@ -170,7 +176,6 @@ abstract class PrivateRoutes {
             _random.nextInt(5000),
       );
     }
-    _pendingWake = false;
     return false;
   }
 

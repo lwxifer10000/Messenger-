@@ -117,6 +117,7 @@ class DirectCall {
     required this.send,
     required this.event,
     this.localOnDemand = false,
+    this.scopedAck = true,
     this.retiredOffers = const {},
     this.canResume,
     this.channel = const MethodChannel('messenger/directRtc'),
@@ -128,6 +129,7 @@ class DirectCall {
   final void Function(String, Object?) event;
   final MethodChannel channel;
   final bool localOnDemand;
+  final bool scopedAck;
   final bool Function()? canResume;
   final Set<int> retiredOffers;
   int? get offerId => _session;
@@ -279,7 +281,11 @@ class DirectCall {
       fail(notify: false, stage: 'peer');
       return true;
     }
-    if (kind == _ack && b.length == 4) {
+    if (kind == _ack) {
+      if (b.length != (scopedAck ? 12 : 4)) return false;
+      if (scopedAck && ByteData.sublistView(b).getInt64(4) != _session) {
+        return false;
+      }
       final pending = _wait;
       if (pending == null ||
           pending.isCompleted ||
@@ -328,7 +334,13 @@ class DirectCall {
   }
 
   void _confirm(int n) {
-    unawaited(send(Uint8List.fromList([directTag, _ack, n >> 8, n & 255])));
+    // Serial numbers restart on media recovery within the same call.
+    final ack = Uint8List(scopedAck ? 12 : 4)
+      ..[0] = directTag
+      ..[1] = _ack;
+    final view = ByteData.sublistView(ack)..setUint16(2, n);
+    if (scopedAck) view.setInt64(4, _session!);
+    unawaited(send(ack).catchError((_) => false));
   }
 
   void tick() {
