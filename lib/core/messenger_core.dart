@@ -2215,7 +2215,7 @@ abstract class _Base {
     );
     unsubs.add(mesh.on('loraReach', (e) => onLoraReach('${e['dest']}')));
     unsubs.add(mesh.on('opened', (rec) => enqueue(() => handleOpened(rec))));
-    if (Platform.isAndroid || relayDial != null) {
+    if (!mobile.supported && (Platform.isAndroid || relayDial != null)) {
       state.removeListener(_scheduleRelays);
       state.addListener(_scheduleRelays);
       _scheduleRelays();
@@ -2236,7 +2236,7 @@ abstract class _Base {
     fire(flushUnsends());
     logTimer?.cancel();
     logTimer = Timer.periodic(const Duration(seconds: 60), (_) {
-      if (Platform.isAndroid || relayDial != null) {
+      if (!mobile.supported && (Platform.isAndroid || relayDial != null)) {
         if (_relayMembers.length !=
             (_buses.firstOrNull?.contacts.length ?? 0)) {
           _stopRelays();

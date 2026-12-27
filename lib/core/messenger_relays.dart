@@ -20,7 +20,8 @@ extension _AutoRelays on _Base {
       }.contains(internet.path);
 
   void _scheduleRelays() {
-    if (_relayTimer != null || _delivery.closed) return;
+    if (_relayTimer != null || _delivery.closed || mobile.supported) return;
+    if (_relayMembers.isEmpty && !_relayNetwork) return;
     _relayTimer = Timer(const Duration(milliseconds: 300), () {
       _relayTimer = null;
       fire(_syncRelays());
