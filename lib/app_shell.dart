@@ -294,6 +294,7 @@ Widget _view(RipploApp a, String location, Key key) {
         live: a.live,
         lock: a.lock,
         openChat: router.chat,
+        openProfile: router.contact,
       );
     case '/settings':
       return SettingsView(

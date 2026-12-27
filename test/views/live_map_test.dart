@@ -140,7 +140,7 @@ void main() {
           accent: '#42e0ff',
           wrap: (child) => RepaintBoundary(key: key, child: child),
         );
-        await tester.tap(find.text(t(radar ? 'friendNearby' : 'chatLive')));
+        await tester.tap(find.byKey(ValueKey(radar ? 'people.radar' : 'people.map')));
         await tester.pumpAndSettle();
         expect(gps, radar ? 1 : 0);
         if (!radar) await tester.tap(find.text(t('mapMe')));
@@ -256,11 +256,11 @@ void main() {
         scene: sc,
         theme: Brightness.dark,
       );
-      await tester.tap(find.text(t('friendNearby')));
+      await tester.tap(find.byKey(const ValueKey('people.radar')));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 6));
       expect(session.active, isTrue);
-      await tester.tap(find.text(t('chatLive')));
+      await tester.tap(find.byKey(const ValueKey('people.map')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('my-live-dot')), findsOneWidget);
       expect(extra, 0);
@@ -305,7 +305,7 @@ void main() {
         accent: variant == 'dark' ? '#42e0ff' : '#ac75ff',
         wrap: (child) => RepaintBoundary(key: key, child: child),
       );
-      await tester.tap(find.text(t('chatLive')));
+      await tester.tap(find.byKey(const ValueKey('people.map')));
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel(t('mapFitAll')), findsNothing);
       expect(find.bySemanticsLabel(t('mapMe')), findsOneWidget);

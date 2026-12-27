@@ -1319,11 +1319,15 @@ class _SettingsViewState extends State<SettingsView> {
                           ? relay.reconnect
                           : null,
                     ),
+              meshPeers: [
+                for (final peer in _state.people)
+                  if (!_state.hidesChat(peer.id)) (peer.name, peer.hops),
+              ],
               links: [
                 for (final n in _state.neighbors)
                   (
                     name: _nodeName(n),
-                    medium: n.lora ? 'LoRa' : _linkLabel(n),
+                    medium: n.lora ? 'LoRa' : _diagnosticLinks(n),
                     speed: n.kbps > 0 ? _kbps(n) : '',
                     latency: n.rttMs,
                     radio: n.lora,
@@ -2820,4 +2824,36 @@ Future<String?> _pickHex(BuildContext context, String current) {
       ),
     ),
   );
+}
+
+const Map<String, String> _medium = {
+  'ble': 'BLE',
+  'lan': 'LAN',
+  'wifi_direct': 'Wi-Fi Direct',
+  'wifi-direct': 'Wi-Fi Direct',
+  'wifidirect': 'Wi-Fi Direct',
+  'aware': 'Wi-Fi Aware',
+  'wifi-aware': 'Wi-Fi Aware',
+  'multipeer': 'Multipeer',
+  'l2cap': 'BLE',
+  'lora': 'LoRa',
+};
+
+String _mediumName(Object? m) => _medium['$m'.toLowerCase()] ?? '$m';
+
+String _linkName(Object? l) =>
+    isCodedLink(l) ? 'BLE Coded' : _mediumName(l is Map ? l['medium'] : null);
+
+String _diagnosticLinks(Neighbor n) {
+  final links = n['links'];
+  final active = links is List && links.isNotEmpty
+      ? links.map(_linkName).toSet()
+      : {_linkLabel(n)};
+  final seen = n['seen'];
+  return [
+    ...active,
+    if (seen is List)
+      for (final name in seen.map(_mediumName).toSet().difference(active))
+        '$name (${t('nearby')})',
+  ].join(' · ');
 }

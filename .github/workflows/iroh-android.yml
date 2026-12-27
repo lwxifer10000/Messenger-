@@ -46,8 +46,8 @@ jobs:
             ~/.cargo/git/db
             build/iroh_flutter/jniLibs/release/arm64-v8a/libirohdart_ffi.so
           key: iroh-arm64-v1-${{ steps.rust.outputs.toolchain }}-${{ hashFiles('pubspec.lock','android/app/build.gradle','android/build.gradle','android/gradle.properties') }}
-          # Test 2 changes the app name and suffix only. Reuse Test 1 only for this exact input set.
-          restore-keys: ${{ hashFiles('pubspec.lock','android/app/build.gradle','android/build.gradle','android/gradle.properties') == '63acea20a039a67cb9d7c3ea51fad2ebcc7ff423dec9ca630ad95363547d0cf5' && format('iroh-arm64-v1-{0}-ae52ee2a7b0a3bb937da5ba76c79eabf76bfb755a006c3c3b321bcb7a66f65fa', steps.rust.outputs.toolchain) || '' }}
+          # Test 3 changes the app name and suffix only. Reuse Test 2 only for this exact input set.
+          restore-keys: ${{ hashFiles('pubspec.lock','android/app/build.gradle','android/build.gradle','android/gradle.properties') == 'a761bd7c7ee335942547b1705379d9971df8b0f8b8bd303963a2e388f029c647' && format('iroh-arm64-v1-{0}-63acea20a039a67cb9d7c3ea51fad2ebcc7ff423dec9ca630ad95363547d0cf5', steps.rust.outputs.toolchain) || '' }}
       - name: Validate cached ARM64 output before skipping Cargo
         run: |
           so=build/iroh_flutter/jniLibs/release/arm64-v8a/libirohdart_ffi.so
@@ -106,7 +106,7 @@ jobs:
           flutter analyze --no-pub
       - name: Build ARM64 and verify native integration
         run: |
-          time flutter build apk --release --build-name=0.66.183 --build-number=6783 --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_SMP=true
+          time flutter build apk --release --build-name=0.66.184 --build-number=6784 --flavor full --target-platform android-arm64 --no-pub --dart-define=MESSENGER_SMP=true
           apk=build/app/outputs/flutter-apk/app-full-release.apk
           unzip -tq "$apk"
           unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libirohdart_ffi.so
@@ -148,7 +148,7 @@ jobs:
 
   prerelease:
     needs: [integration, verify]
-    if: github.repository == 'lwxifer10000/Messenger-' && github.ref == 'refs/heads/lab/messenger-test-182' && github.event.head_commit.message == 'Publish Messenger Iroh 0.66.183 test 2 for ARM64'
+    if: github.repository == 'lwxifer10000/Messenger-' && github.ref == 'refs/heads/lab/messenger-test-182' && github.event.head_commit.message == 'Publish Messenger Iroh 0.66.184 test 3 for ARM64'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -166,14 +166,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=iroh-0.66.183-test2
-          apk=Messenger-Iroh-0.66.183-test2-arm64-v8a.apk
+          tag=iroh-0.66.184-test3
+          apk=Messenger-Iroh-0.66.184-test3-arm64-v8a.apk
           sha256sum --check SHA256SUMS.txt
           test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
           cat > notes.md <<'END'
-          Versiune de test pentru Android 12 sau mai nou, ARM64. Se instalează separat sub numele **Messenger Test 2**. Datele din versiunea stabilă și din Test 1 rămân separate. Folosiți profiluri și mesaje de test. Semnătura este temporară și nu actualizează versiunea stabilă.
+          Versiune de test pentru Android 12 sau mai nou, ARM64. Se instalează separat sub numele **Messenger Test 3**. Datele din versiunea stabilă și din Test 1 și Test 2 rămân separate. Folosiți profiluri și mesaje de test. Semnătura este temporară și nu actualizează versiunea stabilă.
 
-          Setări compacte cu opt categorii, submeniuri, mărimea textului, protecția capturilor de ecran și acces la notificările Android pentru mesaje și apeluri.
+          Agenda Contacte are căutare locală, favorite prin apăsare lungă, acces la profil prin fotografie și butoane de apel audio și video. Radarul și harta live se deschid din antet. Butonul + include cererile de contact, codul QR și linkurile.
 
           Asociați două dispozitive, verificați contactele și activați SimpleX pe ambele. Pentru Iroh, porniți sesiunea din profilul contactului pe ambele telefoane în 60 de secunde. Conexiunea directă dezvăluie adresele IP contactului. În profilul maxim Iroh este oprit. În acest APK, SimpleX înlocuiește MQTT. Mesajele pot fi recuperate cât timp sunt păstrate de releu, după ce acesta a acceptat mesajul.
 
@@ -184,7 +184,7 @@ jobs:
           cat SHA256SUMS.txt CERTIFICATE.txt >> notes.md
           gh release create "$tag" "$apk" SHA256SUMS.txt CERTIFICATE.txt \
             --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Messenger Iroh 0.66.183 · Test 2 · ARM64" --notes-file notes.md
+            --title "Messenger Iroh 0.66.184 · Test 3 · ARM64" --notes-file notes.md
           mkdir check
           gh release download "$tag" --pattern "$apk" --dir check
           cmp "$apk" "check/$apk"
