@@ -747,6 +747,18 @@ class MeshBridge
     ),
   );
 
+  Future<bool> screenShield([bool? value]) async {
+    final result = _map(await _call('screenShield', {
+      if (value != null) 'write': true,
+      'enabled': ?value,
+    }));
+    return result['enabled'] == true;
+  }
+
+  Future<void> notificationOptions(String channel) async {
+    await _call('notificationOptions', {'channel': channel});
+  }
+
   @override
   Future<void> radioNotificationSettings() async {
     await _call('radioAlerts', {'settings': true});
