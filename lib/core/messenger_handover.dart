@@ -68,6 +68,7 @@ extension _Handover on _Base {
   }
 
   void _routesChanged() {
+    _stopQuic();
     _stopRelays();
     if (Platform.isAndroid || relayDial != null) _scheduleRelays();
     if (internet.radioOnly) {

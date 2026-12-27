@@ -28,3 +28,16 @@ jobs:
           dart analyze
           dart run iroh_quic:setup
           timeout 60 dart run probe.dart
+      - name: Validate opt-in handshakes
+        run: |
+          sed 's@package:iroh_flutter/iroh_flutter.dart@package:iroh_quic/iroh_quic.dart@' lib/routing/iroh_link.dart > "$RUNNER_TEMP/iroh/link.dart"
+          cp tool/iroh/session.dart.in "$RUNNER_TEMP/iroh/session.dart"
+          cd "$RUNNER_TEMP/iroh"
+          dart analyze
+          timeout 45 dart run session.dart
+      - name: Check Android application wiring
+        if: always()
+        run: |
+          flutter pub get
+          git diff -- pubspec.lock
+          flutter analyze --no-pub

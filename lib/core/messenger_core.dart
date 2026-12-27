@@ -1,4 +1,5 @@
 import '../routing/direct_peer.dart';
+import '../routing/iroh_link.dart';
 import '../routing/mqtt_relay.dart';
 import 'live_position.dart' show LiveClock;
 import 'xftp_receipt.dart';
@@ -283,13 +284,64 @@ abstract class _Base {
       _peers[id]?.any((link) => !link.connected && !link.closed) == true;
   bool canPairDirect(String id) =>
       (_peers[id]?.length ?? 0) < 2 && !p2pPending(id);
+  final _quic = <String, IrohSession>{};
+  bool quicOpen(String id) => _quic.containsKey(id);
+  bool quicReady(String id) => _quic[id]?.link?.connected == true;
+  bool canQuic(String id) {
+    final peer = contactOf(id);
+    return peer != null && peer.ik != null && !peer.conflict &&
+        peer.identityVerified && consented(peer) &&
+        !_delivery.closed && !_suspendTraffic && state.ready &&
+        !state.devCrypto && !state.insecureStorage && !state.settings.maximum &&
+        !internet.radioOnly && internet.validated &&
+        internet.path != InternetPath.none && mobile.available(id);
+  }
+
+  void stopQuic(String id) => _quic[id]?.close();
+
+  void startQuic(String id) {
+    if (!canQuic(id) || quicOpen(id)) return;
+    final peer = contactOf(id)!;
+    final key = peer.ik!;
+    final generation = internet.generation;
+    final session = _delivery;
+    late final IrohSession channel;
+    bool valid() => identical(session, _delivery) &&
+        identical(channel, _quic[id]) &&
+        identical(peer, contactOf(id)) && key == peer.ik &&
+        generation == internet.generation && canQuic(id);
+    channel = IrohSession(
+      valid,
+      (body) => mobile._post(id, body, needed: valid),
+      (link, bytes) => _acceptSealed(peer, key, link, bytes),
+      () {
+        if (channel.closed) {
+          if (identical(_quic[id], channel)) _quic.remove(id);
+          if (channel.link != null) session.peerLost(channel.link!);
+        }
+        if (!session.closed) state.touch();
+      },
+    );
+    _quic[id] = channel;
+    state.touch();
+    fire(channel.start());
+  }
+
+  void _stopQuic() {
+    for (final channel in _quic.values.toList()) {
+      channel.close();
+    }
+  }
+
   void disconnectPeer(String id) {
+    stopQuic(id);
     for (final link in _peers.remove(id) ?? <DirectPeer>[]) {
       link.close();
     }
   }
 
   void _stopPeers() {
+    _stopQuic();
     for (final id in _peers.keys.toList()) {
       disconnectPeer(id);
     }
