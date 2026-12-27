@@ -19,7 +19,7 @@ def inspect(path):
         missing = required - {Path(e.filename).name for e in libs}
         if missing:
             raise ValueError(f'Missing libraries {missing}')
-        if not any('webrtc' in e.filename for e in libs):
+        if 'lib/arm64-v8a/liblkjingle_peerconnection_so.so' not in names:
             raise ValueError('Missing WebRTC')
         saved = sum(e.file_size - e.compress_size for e in libs)
         if saved <= 0:

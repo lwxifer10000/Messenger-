@@ -82,9 +82,9 @@ jobs:
           unzip -tq "$apk"
           unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libirohdart_ffi.so
 
+          find build/iroh_flutter -name libirohdart_ffi.so -exec sha256sum {} +
           python3 tool/inspect_iroh.py "$apk"
           python3 tool/check_no_telephony.py build/app/intermediates/packaged_manifests/fullRelease/processFullReleaseManifestForPackage/AndroidManifest.xml "$apk"
-          find build/iroh_flutter -name libirohdart_ffi.so -exec sha256sum {} +
       - name: Android release unit tests
         working-directory: android
         run: ./gradlew -Ptarget-platform=android-arm64 :app:testFullReleaseUnitTest
