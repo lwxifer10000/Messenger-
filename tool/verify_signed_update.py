@@ -53,7 +53,7 @@ def check_elf(stream, name, *, abi="arm64-v8a"):
 def describe(apk):
     cert = subprocess.check_output(
         ["apksigner", "verify", "--verbose", "--print-certs", str(apk)], text=True)
-    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$", cert, re.M)
+    signers = re.findall(r"^(?:V[0-9.]+ )?Signer(?: #\d+)?:? certificate SHA-256 digest: ([0-9a-f]{64})$", cert, re.M)
     require(len(signers) == 1, "Expected one verified APK signer")
     info = subprocess.check_output(["aapt2", "dump", "badging", str(apk)], text=True)
     package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", info, re.M)
@@ -106,7 +106,13 @@ def verify(previous, candidate):
         require(len(names) == len(z.namelist()), "Duplicate ZIP entries")
         require(z.testzip() is None, "Corrupt ZIP entry")
         require("classes.dex" in names, "Missing application dex")
-        removed = {"libsimplex.so", "libtor.so", "libgojni.so", "libnostr_sdk_ffi.so", "libjnidispatch.so"}
+        removed = {"libgojni.so", "libnostr_sdk_ffi.so", "libjnidispatch.so"}
+        if build >= 6785:
+            require({"lib/arm64-v8a/" + lib for lib in
+                    ("libsimplex.so", "libtor.so", "libirohdart_ffi.so")} <= names,
+                    "Missing release transports")
+        else:
+            removed.update({"libsimplex.so", "libtor.so"})
         require(not any(name.split('/')[-1] in removed for name in names), "Legacy transport packaged")
         required = {"lib/arm64-v8a/" + lib for lib in LIBS}
         if build <= 6714:

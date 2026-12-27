@@ -35,7 +35,10 @@ android {
     defaultConfig {
         applicationId "org.meshchat.messenger"
         manifestPlaceholders += [appLabel: "Messenger"]
-        if (irohTest) {
+        if (System.getenv('MESSENGER_STABLE_SEPARATE') == 'true') {
+            if (irohTest || ripploDev) throw new GradleException("Conflicting release variants")
+            applicationIdSuffix ".stable"
+        } else if (irohTest) {
             applicationIdSuffix ".iroh4.dev"
             manifestPlaceholders.appLabel = "Messenger Test 4"
         } else if (ripploDev) {
@@ -61,9 +64,8 @@ android {
             excludes += ['libsignal_jni*.dylib', 'signal_jni*.dll']
         }
         jniLibs {
-            // Load aligned libraries from the APK without a second extracted copy.
-            // Test APK trades a smaller download for native extraction on install.
-            useLegacyPackaging = irohTest
+            // Compress large native transports for distribution. Android extracts them on install.
+            useLegacyPackaging = irohTest || withTor
             if (System.getenv("MESSENGER_SMP") != "true") {
                 excludes += ["**/libsimplex.so", "**/libtor.so"]
             }
