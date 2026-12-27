@@ -1,0 +1,69 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:iroh_quic/iroh_quic.dart';
+import 'sealed_link.dart';
+
+/// Bind the endpoint id through an authenticated contact channel first.
+/// A relay, IP address or unverified caller cannot supply the expected id.
+final class IrohLink implements SealedLink {
+  static const protocol = 'messenger/sealed/1';
+  static const maxBytes = 128 * 1024;
+  final Connection _connection;
+  final bool Function() _allowed;
+  bool _closed = false;
+  bool _reading = false;
+
+  IrohLink(this._connection, EndpointId expected, this._allowed) {
+    if (_connection.remoteId != expected ||
+        String.fromCharCodes(_connection.alpn) != protocol ||
+        !_allowed()) {
+      close();
+      throw StateError('Unverified or disallowed Iroh connection');
+    }
+    unawaited(_connection.closed().then<void>((_) => _closed = true,
+        onError: (Object _) { _closed = true; }));
+  }
+
+  @override
+  bool get connected => !_closed && _allowed();
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _connection.close();
+  }
+
+  @override
+  Future<bool> send(Uint8List sealed) async {
+    if (!connected || sealed.isEmpty || sealed.length > maxBytes) return false;
+    try {
+      final stream = await _connection.openUni().timeout(const Duration(seconds: 8));
+      if (!connected) {
+        close();
+        return false;
+      }
+      await stream.writeAll(sealed).timeout(const Duration(seconds: 12));
+      await stream.finish();
+      return connected;
+    } catch (_) {
+      close();
+      return false;
+    }
+  }
+
+  Future<void> listen(Future<void> Function(Uint8List) receive) async {
+    if (_reading) throw StateError('Receiver already running');
+    _reading = true;
+    try {
+      while (connected) {
+        final stream = await _connection.acceptUni();
+        if (!connected) return;
+        final data = await stream.readToEnd(maxBytes).timeout(const Duration(seconds: 12));
+        if (!connected || data.isEmpty) return;
+        await receive(data);
+      }
+    } finally {
+      close();
+    }
+  }
+}

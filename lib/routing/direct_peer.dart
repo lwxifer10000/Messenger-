@@ -8,12 +8,10 @@ import 'package:crypto/crypto.dart' show Hmac, sha256;
 import '../crypto/database_vault.dart';
 import '../util/byte_encoding.dart';
 
-export 'delivery_plan.dart';
+import 'sealed_link.dart';
 
-abstract interface class SealedLink {
-  bool get connected;
-  Future<bool> send(Uint8List sealed);
-}
+export 'delivery_plan.dart';
+export 'sealed_link.dart';
 
 /// One invitation, one contact, one connection. No hostname resolution,
 /// discovery, forwarding, STUN, TURN or third-party signalling.

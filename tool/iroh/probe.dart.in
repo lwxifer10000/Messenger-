@@ -1,0 +1,38 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:iroh_quic/iroh_quic.dart';
+import 'link.dart';
+
+Future<void> main() async {
+  await Iroh.init();
+  final protocol = IrohLink.protocol.codeUnits;
+  final a = await Endpoint.bind(relayMode: RelayMode.disabled);
+  final b = await Endpoint.bind(alpns: [protocol], relayMode: RelayMode.disabled);
+  try {
+    final accepting = b.accept();
+    final ab = await a.connect(b.addr, protocol);
+    final ba = (await accepting)!;
+    var allowed = true;
+    final sender = IrohLink(ab, b.id, () => allowed);
+    final receiver = IrohLink(ba, a.id, () => allowed);
+    final got = Completer<Uint8List>();
+    final reading = receiver.listen((bytes) async {
+      got.complete(bytes);
+      allowed = false;
+    });
+    if (await sender.send(Uint8List(0)) ||
+        await sender.send(Uint8List(IrohLink.maxBytes + 1))) {
+      throw StateError('Invalid frame accepted');
+    }
+    await sender.send(Uint8List.fromList([7, 11, 42]));
+    final frame = await got.future.timeout(const Duration(seconds: 10));
+    await reading;
+    if (frame.join(',') != '7,11,42' || await sender.send(frame)) {
+      throw StateError('Delivery or revocation failed');
+    }
+    sender.close();
+    print('Local QUIC, frame limits and revocation passed.');
+  } finally {
+    await Future.wait([a.close(), b.close()]);
+  }
+}
