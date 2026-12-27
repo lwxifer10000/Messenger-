@@ -202,6 +202,8 @@ const Map<String, String> _en = {
   'callsAudio': 'Voice',
   'callsIn': 'Incoming',
   'callsOut': 'Outgoing',
+  'olderCalls': 'Load older calls',
+  'callNoMatch': 'No matching calls',
   'callsEmpty': 'No recent calls here',
   'callsRetry': 'Reload call history',
   'callsError': 'Could not load calls',
@@ -1138,7 +1140,7 @@ const Map<String, String> _en = {
   'mapRoad': 'By road',
   'mapChanged': 'GPS data changed. Confirm the updated route.',
   'mapConsent':
-      'OSRM will receive both positions and your IP address for this route. Only continue with the other person’s permission.',
+      'Online route. OSRM will receive both positions and your IP address for this route. Only continue with the other person’s permission.',
   'mapFailed': 'Route unavailable. Straight-line distance is still shown.',
   'routeRight': 'Turn right',
   'routeSlightLeft': 'Bear left',
@@ -1792,6 +1794,8 @@ const Map<String, String> _ro = {
   'callsAudio': 'Audio',
   'callsIn': 'Primit',
   'callsOut': 'Efectuat',
+  'olderCalls': 'Încarcă apelurile mai vechi',
+  'callNoMatch': 'Niciun apel nu corespunde filtrelor',
   'callsEmpty': 'Niciun apel recent în această listă',
   'callsRetry': 'Reîncarcă istoricul apelurilor',
   'callsError': 'Apelurile nu au putut fi încărcate',
@@ -2748,7 +2752,7 @@ const Map<String, String> _ro = {
   'mapRoad': 'Pe șosea',
   'mapChanged': 'Datele GPS s-au schimbat. Confirmă traseul actualizat.',
   'mapConsent':
-      'OSRM va primi ambele poziții și adresa ta IP pentru acest traseu. Continuă doar cu acordul celeilalte persoane.',
+      'Traseu online. OSRM va primi ambele poziții și adresa ta IP pentru acest traseu. Continuă doar cu acordul celeilalte persoane.',
   'mapFailed':
       'Traseu indisponibil. Distanța în linie dreaptă rămâne vizibilă.',
   'routeRight': 'La dreapta',

@@ -62,9 +62,21 @@ class _CallsViewState extends State<CallsView> {
   }
 
   int generation = 0;
+  int historyLimit = 200;
+  bool more = false;
   Future<List<HistoryRow>>? load() {
     final request = ++generation;
-    return db?.recentCalls(current: () => mounted && request == generation);
+    final limit = historyLimit;
+    bool valid() => mounted && request == generation;
+    return db?.recentCalls(
+      current: valid,
+      limit: limit + 1,
+      historyPeers: limit == 200 ? null : widget.state.contacts.keys
+          .where((id) => !widget.state.hidesChat(id)).toList(),
+    ).then((rows) {
+      if (valid()) more = limit == 200 ? rows.length >= 200 : rows.length > limit;
+      return rows.take(limit).toList();
+    });
   }
 
   void bind() {
@@ -73,6 +85,8 @@ class _CallsViewState extends State<CallsView> {
         : widget.core?.dbOrNull;
     if (identical(db, next)) return;
     db?.callRevision.removeListener(refresh);
+    historyLimit = 200;
+    more = false;
     db = next;
     db?.callRevision.addListener(refresh);
     records = load();
@@ -88,7 +102,7 @@ class _CallsViewState extends State<CallsView> {
     super.dispose();
   }
 
-  Future<void> redial(String peer) async {
+  Future<void> redial(String peer, {bool choose = false}) async {
     final core = widget.core;
     final storage = db;
     if (core == null ||
@@ -104,13 +118,39 @@ class _CallsViewState extends State<CallsView> {
         ModalRoute.of(context)?.isCurrent != false;
     dialing = true;
     try {
+      var video = false;
+      if (choose) {
+        final selection = await showGeneralDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          barrierColor: const Color(0x00000000),
+          transitionDuration: Duration.zero,
+          pageBuilder: (ctx, _, _) => RSheet(
+            label: t('callsRedial'),
+            onDismiss: () => Navigator.pop(ctx),
+            children: [
+              RSheetTitle(t('callsRedial')),
+              RBtn(text: t('videoCall'), block: true, onTap: () => Navigator.pop(ctx, true)),
+              RBtn(text: t('audioCall'), block: true, onTap: () => Navigator.pop(ctx, false)),
+              RBtn(text: t('cancel'), block: true, kind: RBtnKind.ghost, onTap: () => Navigator.pop(ctx)),
+            ],
+          ),
+        );
+        if (selection == null || !mounted || !valid()) return;
+        video = selection;
+      }
+      if (!mounted) return;
       if (core.needsCallConsent(peer)) {
         if (!await confirmPrivacy(context, 'directNotice') || !valid()) return;
         await core.saveSettings({'directConsent': true});
       }
       if (valid()) {
         if (picking) reset();
-        await core.startCall(peer);
+        if (video) {
+          await core.startVideoCall(peer);
+        } else {
+          await core.startCall(peer);
+        }
       }
     } catch (e) {
       if (valid()) {
@@ -216,7 +256,7 @@ class _CallsViewState extends State<CallsView> {
             icon: LucideIcons.phone,
             size: 22,
             label: "${t('callsRedial')} ${peer.name}",
-            onTap: () => redial(peer.id),
+            onTap: () => redial(peer.id, choose: call['video'] == true),
           ),
       ],
     );
@@ -367,7 +407,22 @@ class _CallsViewState extends State<CallsView> {
               items.add(row(record, peer));
             }
           }
-          if (items.isEmpty) items.add(REmpty(t('callsEmpty')));
+          final filtered = filter != filters.first || query.trim().isNotEmpty;
+          if (items.isEmpty) {
+            items.add(REmpty(t(filtered ? 'callNoMatch' : 'callsEmpty')));
+            if (filtered) {
+              items.add(RBtn(text: t('callsAll'), onTap: () {
+                filter = filters.first;
+                reset();
+              }));
+            }
+          }
+          if (more || (filtered && historyLimit == 200 && widget.core != null)) {
+            items.add(RBtn(text: t('olderCalls'), onTap: () {
+              historyLimit += 200;
+              refresh();
+            }));
+          }
         }
         return PopScope(
           canPop: !picking && !searching,

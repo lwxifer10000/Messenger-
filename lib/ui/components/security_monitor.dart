@@ -124,7 +124,7 @@ class _Monitor extends StatelessWidget {
     final ready = online ? ids.where(core.p2pConnected).length : 0;
     final smp = online && !incomplete && core.mobile.supported;
     final viaSmp = smp ? ids.where(core.mobile.available).length : 0;
-    final viaMqtt = online && !incomplete && !smp
+    final viaMqtt = online && !incomplete
         ? ids.where(core.relayConnected).length
         : 0;
     final tor = smp && prefs.maximum;
@@ -192,14 +192,18 @@ class _Monitor extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    Tooltip(
+                      message: evidence.missing ? t('trMissing')
+                          : verified != ids.length && !critical ? t('unverifiedWarning')
+                          : incomplete && !critical ? t('monitorWait') : summary,
+                      child: Text(
                       summary,
                       style: rs(
                         context,
                         RipploText.rowLabel,
                         color,
                       ).copyWith(fontWeight: FontWeight.w700),
-                    ),
+                    )),
                     if (group) RHint(t('monitorLocal')),
                     const SizedBox(height: 6),
                     GestureDetector(onTap: profile, child: evidence),
@@ -291,9 +295,9 @@ class _Monitor extends StatelessWidget {
             if (smp || viaMqtt > 0)
               row(
                 LucideIcons.shieldCheck,
-                smp ? 'SimpleX SMP' : 'MQTT',
-                count(smp ? viaSmp : viaMqtt),
-                t(smp ? 'smpGuide' : 'encryptedRelay'),
+                viaMqtt > 0 ? 'MQTT' : 'SimpleX SMP',
+                count(viaMqtt > 0 ? viaMqtt : viaSmp),
+                t(viaMqtt > 0 ? 'encryptedRelay' : 'smpGuide'),
                 viaSmp + viaMqtt > 0 ? info : c.text2,
               ),
             if (tor)

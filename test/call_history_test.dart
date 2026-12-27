@@ -59,6 +59,10 @@ void main() {
     expect(rows.length, 200);
     expect(rows.first['id'], 'record203');
     expect(rows.last['id'], 'record4');
+    final older = await db.recentCalls(historyPeers: ['peer'], limit: 400);
+    expect(older.length, 204);
+    expect(older.last['id'], 'record0');
+    expect(older.map((r) => r['id']).toSet(), hasLength(204));
     expect(await db.hasMsg('record0'), isTrue);
     expect(await db.recentCalls(current: () => false), isEmpty);
     await db.close();
@@ -120,7 +124,10 @@ void main() {
           (w) => w is RIconBtn && w.icon == LucideIcons.phone,
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text(t('videoCall')), findsOneWidget);
+      await tester.tap(find.text(t('audioCall')));
+      await tester.pumpAndSettle();
       expect(prompts, 1);
       expect(ui.toastText, t('err_call_mic'));
       expect(core.state.call, isNull);
@@ -178,7 +185,7 @@ void main() {
         expect(find.textContaining('1:05'), findsOneWidget);
         await db.delMsg('record2');
         await tester.pumpAndSettle();
-        expect(find.text(t('callsEmpty')), findsOneWidget);
+        expect(find.text(t('callNoMatch')), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('calls.filters')));
         await tester.pumpAndSettle();
         await tester.tap(find.text(t('callsAudio')));

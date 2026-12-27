@@ -290,35 +290,67 @@ class Db {
     callRevision.value++;
   });
 
-  Future<List<HistoryRow>> recentCalls({bool Function()? current}) async {
+  // The bounded index is the fast path. Older calls still live in the
+  // encrypted conversation history, including after a legacy restore.
+  Future<List<HistoryRow>> recentCalls({
+    bool Function()? current,
+    Iterable<String>? historyPeers,
+    int limit = 200,
+  }) async {
     final rows = <HistoryRow>[];
-    final ids = await _callIds();
-    if (current?.call() == false) return [];
-    _shownCalls
-      ..clear()
-      ..addAll(ids);
-    for (final id in ids) {
-      if (current?.call() == false) return [];
-      final row = await get('messages', id);
+    void collect(Object? row, String id) {
       if (row is! HistoryRow ||
           row['id'] != id ||
           row['from'] != 'system' ||
           row['chatId'] is! String ||
           row['ts'] is! int ||
-          (row['ts'] as int).abs() > 8640000000000000) {
-        continue;
-      }
+          (row['ts'] as int).abs() > 8640000000000000 ||
+          deleting.contains(id)) return;
       final call = row['callRecord'];
       if (call is! Map ||
           !const {'in', 'out'}.contains(call['dir']) ||
           call['reason'] is! String ||
           call['ms'] is! int ||
-          call['video'] is! bool) {
-        continue;
-      }
+          call['video'] is! bool) return;
       rows.add(row);
     }
-    rows.sort((a, b) => (b['ts'] as int).compareTo(a['ts'] as int));
+    void trim() {
+      rows.sort((a, b) {
+        final time = (b['ts'] as int).compareTo(a['ts'] as int);
+        return time != 0 ? time : (b['id'] as String).compareTo(a['id'] as String);
+      });
+      if (rows.length > limit) rows.length = limit;
+    }
+    final ids = await _callIds();
+    if (current?.call() == false) return [];
+    _shownCalls
+      ..clear()
+      ..addAll(ids);
+    for (var start = 0; start < ids.length; start += 12) {
+      if (current?.call() == false) return [];
+      final batch = ids.skip(start).take(12).toList();
+      final values = await Future.wait(batch.map((id) => get('messages', id)));
+      for (var i = 0; i < batch.length; i++) {
+        collect(values[i], batch[i]);
+      }
+    }
+    if (historyPeers != null) {
+      final indexed = ids.toSet();
+      for (final peer in historyPeers.toSet()) {
+        if (current?.call() == false) return [];
+        await for (final page in _pages(peer)) {
+          if (current?.call() == false) return [];
+          for (final row in page) {
+            final id = row['id'];
+            if (id is String && !indexed.contains(id)) collect(row, id);
+          }
+          if (rows.length > limit + 128) trim();
+        }
+      }
+    }
+    if (current?.call() == false) return [];
+    trim();
+    _shownCalls.addAll(rows.map((r) => r['id'] as String));
     return rows;
   }
 

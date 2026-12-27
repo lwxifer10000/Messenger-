@@ -8,8 +8,6 @@ extension _AutoRelays on _Base {
       !state.devCrypto &&
       !state.insecureStorage &&
       mesh.isNative &&
-      !profileBusy &&
-      !profileIncomplete &&
       (state.settings['publicRelays'] == true ||
           (!mobile.supported && state.settings['publicRelays'] == null)) &&
       !mobile._enabled &&

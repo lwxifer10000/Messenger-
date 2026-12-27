@@ -4247,7 +4247,7 @@ class ChatViewState extends State<ChatView> {
                         width: kIconBtn,
                         height: kIconBtn,
                         child: Pressable(
-                          label: t('cancel'),
+                          label: "${t('cancel')} · ${i + 1}/${staged.length}",
                           onTap: () =>
                               setState(() => staged.removeAt(i).release()),
                           builder: (context, pressed) => Align(
