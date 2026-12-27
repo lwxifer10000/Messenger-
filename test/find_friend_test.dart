@@ -117,7 +117,7 @@ void main() {
       theme: Brightness.dark,
       scene: sc,
     );
-    await tester.tap(find.text('Radar'));
+    await tester.tap(find.byKey(const ValueKey('people.radar')));
     await tester.pumpAndSettle();
     expect(find.text('${t("livePeople")} · 1'), findsOneWidget);
     expect(find.text('Start compass'), findsNothing);
@@ -145,7 +145,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(distance(222), findsNothing);
     expect(tester.widget<FriendDial>(find.byType(FriendDial)).pins, isEmpty);
-    await tester.tap(find.text(t('friendList')));
+    await tester.tap(find.byKey(const ValueKey('people.back')));
     await tester.pumpAndSettle();
     sc.state.livePositions.clear();
   });
@@ -171,7 +171,7 @@ void main() {
         scene: sc,
         theme: Brightness.dark,
       );
-      await tester.tap(find.text('Radar'));
+      await tester.tap(find.byKey(const ValueKey('people.radar')));
       await tester.pumpAndSettle();
       Finder distance(int meters) =>
           find.text(t('friendDistance', {'distance': '$meters m'}));
@@ -213,7 +213,7 @@ void main() {
       scene: sc,
       theme: Brightness.dark,
     );
-    await tester.tap(find.text('Radar'));
+    await tester.tap(find.byKey(const ValueKey('people.radar')));
     await tester.pumpAndSettle();
     expect(find.text(t('gpsDisabled')), findsOneWidget);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -295,7 +295,7 @@ void main() {
         scene: sc,
       );
       expect(find.byType(TextField), findsNothing);
-      await tester.tap(find.text('Radar'));
+      await tester.tap(find.byKey(const ValueKey('people.radar')));
       await tester.pumpAndSettle();
       expect(find.text('Start compass'), findsNothing);
       expect(find.text('Share live · 15 min'), findsNothing);
@@ -310,7 +310,7 @@ void main() {
       expect(tester.widget<FriendDial>(find.byType(FriendDial)).radar, isTrue);
       await tester.pump(const Duration(seconds: 5));
       expect(calls, ['startCompass', 'current', 'startCompass', 'radarStart']);
-      await tester.tap(find.text(t('friendList')));
+      await tester.tap(find.byKey(const ValueKey('people.back')));
       await tester.pumpAndSettle();
       expect(calls.last, 'stopCompass');
       await tester.pump(const Duration(seconds: 33));
@@ -342,7 +342,7 @@ void main() {
       theme: Brightness.dark,
       scene: sc,
     );
-    await tester.tap(find.text(t('friendNearby')));
+    await tester.tap(find.byKey(const ValueKey('people.radar')));
     await tester.pumpAndSettle();
     expect(find.text('Start compass'), findsNothing);
     expect(find.text('Share live · 15 min'), findsNothing);
@@ -382,7 +382,7 @@ void main() {
         theme: Brightness.light,
         scene: sc,
       );
-      await tester.tap(find.text(t('friendNearby')));
+      await tester.tap(find.byKey(const ValueKey('people.radar')));
       await tester.pumpAndSettle();
       expect(find.text('Start compass'), findsNothing);
       expect(find.text('Share live · 15 min'), findsNothing);
@@ -428,7 +428,7 @@ void main() {
         scene: sc,
         theme: Brightness.dark,
       );
-      await tester.tap(find.text('Radar'));
+      await tester.tap(find.byKey(const ValueKey('people.radar')));
       await tester.pumpAndSettle();
       expect(find.text('Start compass'), findsNothing);
       expect(find.text('Share live · 15 min'), findsNothing);
@@ -506,7 +506,7 @@ void main() {
         scene: sc,
         theme: Brightness.dark,
       );
-      await tester.tap(find.text('Radar'));
+      await tester.tap(find.byKey(const ValueKey('people.radar')));
       await tester.pumpAndSettle();
       expect(find.text('Start compass'), findsNothing);
       expect(find.text('Share live · 15 min'), findsNothing);
