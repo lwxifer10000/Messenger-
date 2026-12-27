@@ -19,6 +19,8 @@ keytool -genkeypair -alias iroh-test -keyalg RSA -keysize 3072 -validity 3650 \
   -dname "CN=Messenger Iroh Disposable Test"
 apksigner sign --ks "$work/test.p12" --ks-pass env:TEST_PASS --ks-key-alias iroh-test \
   --v4-signing-enabled false --out "dist/$file" "$source_apk"
+keytool -exportcert -alias iroh-test -keystore "$work/test.p12" -storepass:env TEST_PASS -file "$work/cert.der"
+cert=$(sha256sum "$work/cert.der" | cut -d' ' -f1)
 unset TEST_PASS
 apksigner verify --verbose --print-certs "dist/$file" | tee "$work/signer"
 zipalign -c -P 16 4 "dist/$file"
@@ -42,4 +44,5 @@ if payload(sys.argv[1]) != payload(sys.argv[2]):
 PY
 cd dist
 sha256sum "$file" | tee SHA256SUMS.txt
-grep '^Signer #1 certificate SHA-256 digest:' "$work/signer" > CERTIFICATE.txt
+grep -Fq "certificate SHA-256 digest: $cert" "$work/signer"
+printf 'Test certificate SHA-256: %s\n' "$cert" > CERTIFICATE.txt
