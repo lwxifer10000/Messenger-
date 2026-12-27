@@ -50,11 +50,24 @@ def check_elf(stream, name, *, abi="arm64-v8a"):
     require(loads, f"No loadable segments: {name}")
 
 
+def signer_digest(verified_output):
+    # Parse only after apksigner verify has returned a successful exit code.
+    counts = re.findall(r"^Number of signers: (.*)$", verified_output, re.M)
+    require(not counts or counts == ["1"], "Expected one verified APK signer")
+    lines = [line for line in verified_output.splitlines()
+             if "certificate SHA-256 digest:" in line]
+    require(len(lines) == 1, "Missing or ambiguous certificate digest")
+    match = re.fullmatch(
+        r"(Signer #1|V3\.[012] Signer:) certificate SHA-256 digest: ([0-9a-f]{64})",
+        lines[0])
+    require(match and (counts or match[1] == "Signer #1"), "Unsupported signer format")
+    return match[2]
+
+
 def describe(apk):
     cert = subprocess.check_output(
         ["apksigner", "verify", "--verbose", "--print-certs", str(apk)], text=True)
-    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$", cert, re.M)
-    require(len(signers) == 1, "Expected one verified APK signer")
+    signer = signer_digest(cert)
     info = subprocess.check_output(["aapt2", "dump", "badging", str(apk)], text=True)
     package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", info, re.M)
     require(package and package[1] == APP, "Unexpected application ID")
@@ -63,7 +76,7 @@ def describe(apk):
     permissions = set(re.findall(r"^uses-permission(?:-sdk-\d+)?: name='([^']+)'", info, re.M))
     require(permissions, "Cannot read permissions")
     require(not {p.split(".")[-1] for p in permissions} & BLOCKED, "Carrier or contacts permission")
-    return signers[0], int(package[2]), package[3], permissions
+    return signer, int(package[2]), package[3], permissions
 
 
 def review_permissions(old_build, build, previous, current):
