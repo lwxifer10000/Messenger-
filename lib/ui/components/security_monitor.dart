@@ -1,379 +1,5 @@
 part of 'session_key_badge.dart';
 
-const _paths = {
-  DeliveryPath.simplex: ('SimpleX', LucideIcons.simplexChat),
-  DeliveryPath.nostr: ('Nostr', LucideIcons.nostrRelays),
-  DeliveryPath.briar: ('Briar', LucideIcons.bramblePeers),
-};
-
-const _profiles = {
-  SecurityProfile.performance: 'Performance',
-  SecurityProfile.balanced: 'Balanced',
-  SecurityProfile.maximum: 'Maximum Privacy',
-};
-
-class _ProfileTile extends StatelessWidget {
-  const _ProfileTile({
-    super.key,
-    required this.profile,
-    required this.stacked,
-    required this.selected,
-    required this.applied,
-    required this.onTap,
-  });
-  final SecurityProfile profile;
-  final bool stacked, selected, applied;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.rc;
-    final ink = selected ? c.actionText : c.text;
-    final duration = motion(context, kMotion);
-    final icon = switch (profile) {
-      SecurityProfile.performance => LucideIcons.radioTower,
-      SecurityProfile.balanced => LucideIcons.shieldCheck,
-      SecurityProfile.maximum => LucideIcons.lock,
-    };
-    return Pressable(
-      selected: selected,
-      onTap: onTap,
-      radius: 16,
-      builder: (context, pressed) {
-        final emblem = AnimatedScale(
-          duration: duration,
-          curve: kMotionCurve,
-          scale: pressed
-              ? .9
-              : selected
-              ? 1.06
-              : 1,
-          child: AnimatedContainer(
-            duration: duration,
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: selected ? c.action : c.surface,
-            ),
-            alignment: Alignment.center,
-            child: Lucide(
-              icon,
-              size: 18,
-              color: selected ? c.onAction : c.text2,
-            ),
-          ),
-        );
-        final title = Text(
-          _profiles[profile]!,
-          textAlign: stacked ? TextAlign.start : TextAlign.center,
-          style: rs(
-            context,
-            RipploText.rowHint,
-            c.text,
-          ).copyWith(fontWeight: FontWeight.w600, fontSize: 13, height: 1.2),
-        );
-        final mark = applied
-            ? Lucide(LucideIcons.check, size: 15, color: c.actionText)
-            : null;
-        return AnimatedContainer(
-          duration: duration,
-          curve: kMotionCurve,
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: EdgeInsets.symmetric(
-            horizontal: stacked ? 12 : 4,
-            vertical: stacked ? 7 : 10,
-          ),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? ink.withValues(alpha: .68) : c.divider,
-            ),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color.alphaBlend(
-                  c.action.withValues(
-                    alpha: pressed
-                        ? .24
-                        : selected
-                        ? .16
-                        : 0,
-                  ),
-                  c.surface2,
-                ),
-                Color.alphaBlend(
-                  c.action.withValues(alpha: selected ? .035 : 0),
-                  c.surface,
-                ),
-              ],
-            ),
-          ),
-          child: stacked
-              ? Row(
-                  children: [
-                    emblem,
-                    const SizedBox(width: 12),
-                    Expanded(child: title),
-                    ?mark,
-                  ],
-                )
-              : Stack(
-                  alignment: Alignment.topCenter,
-                  children: [
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [emblem, const SizedBox(height: 8), title],
-                    ),
-                    if (mark != null) Positioned(top: 0, right: 1, child: mark),
-                  ],
-                ),
-        );
-      },
-    );
-  }
-}
-
-class SecurityProfiles extends StatefulWidget {
-  const SecurityProfiles(this.core, {super.key});
-  final Core core;
-  @override
-  State<SecurityProfiles> createState() => _ProfilesState();
-}
-
-class _ProfilesState extends State<SecurityProfiles> {
-  SecurityProfile? selection;
-  String? error;
-  bool saving = false;
-  bool? bridgeChoice, onionChoice, snowChoice;
-  bool get snowflake => snowChoice ?? widget.core.state.settings.torSnowflake;
-  bool get bridges => bridgeChoice ?? widget.core.state.settings.torBridges;
-  bool get onion => onionChoice ?? widget.core.state.settings.torOnion;
-  Future<void> configure(
-    SecurityProfile choice, [
-    DeliveryPath? path,
-    bool? on,
-  ]) async {
-    if (saving) return;
-    setState(() {
-      saving = true;
-      error = null;
-    });
-    try {
-      await widget.core.mobile.configureProfile(choice, path: path, on: on);
-    } catch (_) {
-      if (mounted) setState(() => error = 'saveFailed');
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  Future<void> apply(SecurityProfile choice) async {
-    if (saving) return;
-    final core = widget.core;
-    if (core.dbOrNull == null || core.profileBusy) {
-      setState(() => error = 'privacyBusy');
-      return;
-    }
-    setState(() {
-      saving = true;
-      error = null;
-    });
-    try {
-      await core.changeSecurityProfile(
-        choice,
-        bridges: bridges,
-        snowflake: snowflake,
-        onion: onion,
-      );
-      if (mounted) {
-        setState(() {
-          selection = null;
-          bridgeChoice = null;
-          snowChoice = null;
-          onionChoice = null;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => error = 'saveFailed');
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final current = widget.core.state.settings.profile;
-    final choice = selection ?? current;
-    final c = context.rc;
-    return RCard(
-      pad: true,
-      children: [
-        RLabel(t('monitorProfile')),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: LayoutBuilder(
-            builder: (context, bounds) {
-              final stacked =
-                  bounds.maxWidth <
-                  3 * MediaQuery.textScalerOf(context).scale(88) + 16;
-              final tiles = [
-                for (final p in SecurityProfile.values)
-                  _ProfileTile(
-                    key: ValueKey('profile-${p.name}'),
-                    profile: p,
-                    stacked: stacked,
-                    selected: choice == p,
-                    applied: current == p && !widget.core.profileIncomplete,
-                    onTap: saving
-                        ? null
-                        : () => setState(() {
-                            selection = p;
-                            error = null;
-                          }),
-                  ),
-              ];
-              if (stacked) {
-                return Column(children: gapped(tiles, 6, vertical: true));
-              }
-              return IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: gapped([
-                    for (final tile in tiles) Expanded(child: tile),
-                  ], 8),
-                ),
-              );
-            },
-          ),
-        ),
-        RHint(t('monitor_${choice.name}')),
-        if (widget.core.dbOrNull != null && widget.core.mobile.supported) ...[
-          for (final e in _paths.entries)
-            REntry(
-              e.value.$2,
-              e.value.$1,
-              trailing: RSwitch(
-                key: ValueKey('route-${choice.name}-${e.key.name}'),
-                label: '${_profiles[choice]} · ${e.value.$1}',
-                value: widget.core.mobile.protocolOn(choice, e.key),
-                onChanged: saving ? null : (v) => configure(choice, e.key, v),
-              ),
-            ),
-          if (choice == current &&
-              widget.core.mobile.simplexOn &&
-              !widget.core.mobile.enrolled)
-            RBtn(
-              text: t('mobileTerms'),
-              kind: RBtnKind.ghost,
-              onTap: saving
-                  ? null
-                  : () async {
-                      try {
-                        await enableSimplexRelay(context);
-                      } catch (_) {
-                        if (mounted) setState(() => error = 'mobileError');
-                      }
-                    },
-            ),
-          RBtn(
-            text: t('routeReset'),
-            kind: RBtnKind.ghost,
-            onTap: saving ? null : () => configure(choice),
-          ),
-        ],
-        if (choice == SecurityProfile.maximum &&
-            widget.core.torGateway != null) ...[
-          RHint(t('torConsent')),
-          REntry(
-            LucideIcons.messageCircle,
-            'Tor Onion P2P',
-            trailing: RSwitch(
-              key: const ValueKey('tor-onion'),
-              value: onion,
-              label: 'Tor Onion P2P',
-              onChanged: (v) {
-                if (!saving) setState(() => onionChoice = v);
-              },
-            ),
-          ),
-          RHint(t('onionHint')),
-          REntry(
-            LucideIcons.lock,
-            t('bridgeLabel'),
-            trailing: RSwitch(
-              key: const ValueKey('tor-bridges'),
-              value: bridges,
-              label: t('bridgeLabel'),
-              onChanged: (v) {
-                if (!saving) setState(() => bridgeChoice = v);
-              },
-            ),
-          ),
-          RHint(t('bridgeHint')),
-          if (bridges) ...[
-            REntry(
-              LucideIcons.radioTower,
-              'Snowflake',
-              trailing: RSwitch(
-                key: const ValueKey('tor-snowflake'),
-                value: snowflake,
-                label: 'Snowflake',
-                onChanged: (v) {
-                  if (!saving) setState(() => snowChoice = v);
-                },
-              ),
-            ),
-            RHint(t('snowConsent')),
-          ],
-          if (widget.core.dbOrNull != null &&
-              widget.core.mobile.activeBridge != null)
-            RHint('Tor · ${widget.core.mobile.activeBridge}'),
-          if (current == choice &&
-              widget.core.state.settings.torSmp &&
-              widget.core.dbOrNull != null)
-            RHint(
-              t(_torStatus(widget.core)),
-              color:
-                  (widget.core.mobile.torReady ||
-                      widget.core.mobile.privateTorReady)
-                  ? c.actionText
-                  : c.warn,
-            ),
-        ],
-        if (choice != current ||
-            widget.core.profileIncomplete ||
-            (choice == SecurityProfile.maximum &&
-                (bridges != widget.core.state.settings.torBridges ||
-                    onion != widget.core.state.settings.torOnion ||
-                    (bridges &&
-                        snowflake !=
-                            widget.core.state.settings.torSnowflake)))) ...[
-          if (current == SecurityProfile.maximum && choice != current)
-            RHint(t('monitorResume'), color: c.warn),
-          RBtn(
-            text: t('monitorApply'),
-            block: true,
-            onTap: saving ? null : () => apply(choice),
-          ),
-        ],
-        if (error != null) RHint(t(error!), color: c.danger),
-      ],
-    );
-  }
-}
-
-String _torStatus(Core core) =>
-    !core.mobile.enabled &&
-        !(core.mobile.briarTor && core.mobile.automaticRoutes)
-    ? 'torDisabled'
-    : core.mobile.offline || core.internet.radioOnly
-    ? 'net_offline'
-    : core.mobile.torReady || core.mobile.privateTorReady
-    ? 'torReady'
-    : 'torWaiting';
-
 class _Monitor extends StatelessWidget {
   const _Monitor({
     required this.core,
@@ -409,14 +35,8 @@ class _Monitor extends StatelessWidget {
     final verified = peers
         .where((p) => p?.identityVerified == true && p?.conflict == false)
         .length;
-    final torPending =
-        state.settings.torSmp &&
-        core.dbOrNull != null &&
-        !core.mobile.torReady &&
-        !core.mobile.privateTorReady;
     final critical = conflict || core.profileIncomplete;
     final warnings = [
-      torPending,
       core.profileIncomplete,
       conflict,
       !conflict && verified != ids.length,
@@ -501,9 +121,7 @@ class _Monitor extends StatelessWidget {
     final prefs = state.settings;
     final known = flags.where((v) => v & 32 != 0).length;
     final online = core.dbOrNull != null && state.ready;
-    final ready = online ? ids.where(core.mobile.available).length : 0;
-    final adaptive = online && core.mobile.supported;
-    final attempt = adaptive && !group ? core.mobile.lastAttempt(id) : null;
+    final ready = online ? ids.where(core.p2pConnected).length : 0;
     final queued = state.outbox.values
         .where((m) => m.chatId == id && m.waiting)
         .length;
@@ -531,75 +149,14 @@ class _Monitor extends StatelessWidget {
       String value,
       String detail,
       Color tone,
-    ) => _Detail(icon, name, value, detail, tone);
-    RouteSample sample(DeliveryPath path) {
-      final m = core.mobile;
-      final enabled = m.protocolOn(prefs.profile, path);
-      final eligible = ids
-          .where(
-            (peer) =>
-                enabled &&
-                m.eligible(peer, path) &&
-                (!group ||
-                    path == DeliveryPath.simplex ||
-                    (path == DeliveryPath.briar &&
-                        m.privateRoutes(peer)?.contains('briar') == true) ||
-                    (path == DeliveryPath.nostr && m.nostrGroups(peer))),
-          )
-          .toList();
-      return (
-        enabled: enabled,
-        eligible: eligible.length,
-        checked: eligible.where((peer) => m.recentlyChecked(peer, path)).length,
-        receiptMs: !enabled || group ? null : m.receiptMs(id, path),
-        failed: path == DeliveryPath.simplex && m.failed,
-        degraded: ids.any(
-          (peer) => m.cooling(peer, path) || m.impaired(peer, path),
-        ),
-      );
-    }
-
-    RouteDiagnostic diagnose() => RouteDiagnostic(
-      profile: prefs.profile,
-      network: core.internet.path,
-      radioOnly: core.internet.radioOnly,
-      offline: core.mobile.offline,
-      incomplete: core.profileIncomplete,
-      torReady: core.mobile.privateTorReady,
-      simplexTor: prefs.torSmp,
-      simplexReady: core.mobile.torReady,
-      bridge: core.mobile.activeBridge,
-      peers: ids.length,
-      queued: queued,
-      attempt: attempt,
-      samples: {for (final path in DeliveryPath.values) path: sample(path)},
+    ) => _Detail(
+      icon,
+      name,
+      value,
+      detail,
+      tone,
+      showHint: name == t('peerTitle'),
     );
-    final diagnostics = adaptive ? diagnose() : null;
-    Widget routeRow(DeliveryPath path) {
-      final (label, icon) = _paths[path]!;
-      final s = diagnostics!.samples[path]!;
-      final reason = diagnostics.finding(path);
-      final tone = switch (reason) {
-        RouteFinding.disabled => c.text2,
-        RouteFinding.checked => c.ok,
-        RouteFinding.checking => info,
-        RouteFinding.partial || RouteFinding.degraded => c.warn,
-        _ => c.danger,
-      };
-      return _Detail(
-        icon,
-        label,
-        !s.enabled ? t('monitorOff') : count(s.eligible),
-        [
-          t('diag_${reason.name}'),
-          if (s.checked > 0) '${t('routeChecked')} · ${count(s.checked)}',
-          if (s.receiptMs != null) '${t('routeReceipt')} · ${s.receiptMs} ms',
-        ].join(' · '),
-        tone,
-        showHint: true,
-      );
-    }
-
     return RSheet(
       label: t('monitorTitle'),
       onDismiss: close!,
@@ -650,7 +207,6 @@ class _Monitor extends StatelessWidget {
         if (chat?.recoveringAuthority == true)
           RHint(t('recoverHint'), color: c.warn),
         const SizedBox(height: 10),
-        SecurityProfiles(core),
         RSection(t('monitorChecks')),
         RCard(
           children: [
@@ -711,68 +267,20 @@ class _Monitor extends StatelessWidget {
         RSection(t('monitorTransport')),
         RCard(
           children: [
-            if (adaptive) ...[
-              row(
-                LucideIcons.messageCircle,
-                t('routeEngine'),
-                '$queued',
-                [
-                  _profiles[prefs.profile]!,
-                  t('routeQueue'),
-                  if (prefs.maximum) 'Tor · Fail closed',
-                  if (attempt != null)
-                    '${t('routeAttempt')} · ${_paths[attempt.path]!.$1}',
-                  if (attempt?.fallback == true) t('routeFailover'),
-                ].join(' · '),
-                core.mobile.allOff
-                    ? c.text2
-                    : queued > 0
-                    ? c.warn
-                    : info,
-              ),
-              for (final path in DeliveryPath.values) routeRow(path),
-            ] else
-              row(
-                LucideIcons.messageCircle,
-                'SimpleX SMP',
-                count(ready),
-                t(
-                  prefs.torSmp
-                      ? 'torConsent'
-                      : prefs.maximum
-                      ? 'monitorPaused'
-                      : 'monitorSmp',
-                ),
-                ready > 0 ? info : c.text2,
-              ),
-            if (prefs.torSmp && online)
-              row(
-                LucideIcons.lock,
-                core.mobile.activeBridge == null
-                    ? 'Tor'
-                    : 'Tor · ${core.mobile.activeBridge}',
-                t(
-                  (core.mobile.torReady || core.mobile.privateTorReady)
-                      ? 'torReady'
-                      : 'monitorOff',
-                ),
-                t('torHint'),
-                (core.mobile.torReady || core.mobile.privateTorReady)
-                    ? info
-                    : c.warn,
-              ),
-            if (prefs.torOnion && online)
-              row(
-                LucideIcons.messageCircle,
-                'Tor Onion P2P',
-                t(
-                  core.mobile.onionAvailable
-                      ? 'monitorReadyOnion'
-                      : 'monitorWait',
-                ),
-                t('onionHint'),
-                core.mobile.onionAvailable ? info : c.warn,
-              ),
+            row(
+              LucideIcons.wifi,
+              t('peerTitle'),
+              count(ready),
+              t('peerOrder'),
+              ready > 0 ? c.ok : c.text2,
+            ),
+            row(
+              LucideIcons.messageCircle,
+              t('peerWaiting'),
+              '$queued',
+              t('peerHelp'),
+              queued > 0 ? c.warn : c.text2,
+            ),
             if (wifi > 0)
               row(
                 LucideIcons.wifi,
@@ -808,7 +316,7 @@ class _Monitor extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        if (diagnostics != null) ...[
+        if (online) ...[
           RSection(t('diagTitle')),
           RHint(t('diagPrivacy')),
           RBtn(
@@ -817,7 +325,9 @@ class _Monitor extends StatelessWidget {
             block: true,
             onTap: () async {
               try {
-                await copySensitive(diagnostics.report());
+                await copySensitive(
+                  'P2P $ready / ${ids.length} · Wi-Fi $wifi · Bluetooth $bluetooth · LoRa $radio · ${t("peerWaiting")} $queued',
+                );
                 if (context.mounted) toast(t('diagCopied'));
               } catch (_) {
                 if (context.mounted) toast(t('diagError'));

@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
-import 'package:ripplo/simplex/native.dart';
+import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 
 import 'core_msgs_test.dart' show waitFor, pause, nodes;

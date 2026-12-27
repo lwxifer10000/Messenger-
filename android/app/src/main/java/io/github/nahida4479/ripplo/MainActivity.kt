@@ -74,7 +74,19 @@ class MainActivity : FlutterFragmentActivity() {
             val pending = PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
             return RemoteAction(Icon.createWithResource(this, icon), label, label, pending)
         }
+        // Enter only after the explicit lock and session checks below.
+        val rect = android.graphics.Rect()
+        val visible = window.decorView.getGlobalVisibleRect(rect)
         return PictureInPictureParams.Builder().setAspectRatio(Rational(1, 1))
+            .setAutoEnterEnabled(false)
+            .apply {
+                if (visible && !rect.isEmpty) {
+                    val side = minOf(rect.width(), rect.height())
+                    val left = rect.centerX() - side / 2
+                    val top = rect.centerY() - side / 2
+                    setSourceRectHint(android.graphics.Rect(left, top, left + side, top + side))
+                }
+            }
             .setActions(listOf(
                 action(if (muted) "unmute" else "mute", mic,
                     if (muted) android.R.drawable.ic_btn_speak_now else android.R.drawable.ic_lock_silent_mode),
@@ -149,10 +161,6 @@ class MainActivity : FlutterFragmentActivity() {
         private var retained: EngineHost? = null
         private fun installPlugins(flutterEngine: FlutterEngine, mesh: RipploMeshPlugin) {
             flutterEngine.plugins.add(mesh)
-            val torPlugin = io.github.nahida4479.ripplo.bridge.TorPlugin()
-            flutterEngine.plugins.add(torPlugin)
-            flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.NostrPlugin(torPlugin::nostrGateway))
-            flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.PeerRoutesPlugin(torPlugin))
             flutterEngine.plugins.add(io.github.nahida4479.ripplo.calls.RtcBridge())
             flutterEngine.plugins.add(ChatLocationPlugin { locationEnded() })
             flutterEngine.plugins.add(io.github.nahida4479.ripplo.bridge.ChatDocuments())

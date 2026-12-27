@@ -181,7 +181,7 @@ internal class ChatDocuments : FlutterPlugin, ActivityAware,
                     require(size in 1..104857600L)
                     val dest = XftpFile.attachment(ctx.noBackupFilesDir, requireNotNull(call.argument<String>("localId")))
                     dest.parentFile!!.mkdirs()
-                    check(dest.parentFile!!.usableSpace > XftpFile.wireSize(size) + 32L * 1024 * 1024)
+                    check(android.os.StatFs(dest.parentFile!!.path).availableBytes > XftpFile.wireSize(size) + 32L * 1024 * 1024)
                     check(dest.createNewFile())
                     temp = dest
                     val secret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }

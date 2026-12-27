@@ -140,17 +140,26 @@ mixin _Contacts on _Base {
   }
 
   @override
-  Future<void> processOpened(Opened r, bool silent, {int? localArrival}) async {
+  Future<void> processOpened(
+    Opened r,
+    bool silent, {
+    int? localArrival,
+    DirectPeer? reply,
+  }) async {
     silentNow = silent;
     try {
-      await processOpenedInner(r, localArrival: localArrival);
+      await processOpenedInner(r, localArrival: localArrival, reply: reply);
     } finally {
       silentNow = false;
     }
   }
 
   @override
-  Future<void> processOpenedInner(Opened r, {int? localArrival}) async {
+  Future<void> processOpenedInner(
+    Opened r, {
+    int? localArrival,
+    DirectPeer? reply,
+  }) async {
     final ids = deriveIds(r.ik);
     final f = ids.ripploId;
     if (hex(ids.tag) != r.tag || f == me.id) return;
@@ -221,7 +230,7 @@ mixin _Contacts on _Base {
     }
     if (m?['t'] == 'locationV1') {
       if (!fromLora && pinned == b64(r.ik)) {
-        await _positionInput(f, m!, local: true);
+        await _positionInput(f, m!, local: true, reply: reply);
       }
       return;
     }
@@ -421,12 +430,12 @@ mixin _Contacts on _Base {
             saved['reaction'] != m['reaction']) {
           return;
         }
-        fire(_confirmSaved(c, 'm/$mid'));
+        fire(_confirmSaved(c, 'm/$mid', reply: reply));
       } else if (kind == 'group' &&
           g is String &&
           chatOf(g)?['owner'] == f &&
           (await db.get('chats', g) as Map?)?['owner'] == f) {
-        fire(_confirmSaved(c, 'g/$g'));
+        fire(_confirmSaved(c, 'g/$g', reply: reply));
       }
     }
     if (!fromLora &&

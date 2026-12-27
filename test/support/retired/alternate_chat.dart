@@ -3,9 +3,9 @@ import 'dart:io';
 import 'dart:convert';
 import 'alternate_call.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:ripplo/simplex/account.dart' show simplexSupported;
+import 'dart:ffi' show Abi;
 import 'package:ripplo/simplex/chat.dart';
-import 'package:ripplo/simplex/native.dart';
+import 'native_simplex.dart';
 import 'legacy_vault.dart';
 import 'package:ripplo/core/diagnostic_log.dart';
 
@@ -18,7 +18,9 @@ class AlternateChat {
   final bool Function() allowed;
   final Future<SimplexChat> Function(Notebook) open;
   static Future<SimplexChat> _native(Notebook book) async {
-    if (!simplexSupported) throw StateError('unsupported');
+    if (!Platform.isAndroid || Abi.current() != Abi.androidArm64) {
+      throw StateError('unsupported');
+    }
     final key = await book.alternateAccount();
     final root = await getApplicationSupportDirectory();
     final dir = Directory('${root.path}/private-smp/${key.scope}');

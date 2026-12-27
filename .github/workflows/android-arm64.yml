@@ -41,7 +41,7 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.1'
-      - name: Check toolchain and prepare verified SimpleX library
+      - name: Check toolchain and prepare dependencies
         if: steps.previous.outputs.reused != 'true'
         run: |
           # Use the Central mirror before the default endpoint on shared runners.
@@ -68,10 +68,7 @@ jobs:
           }
           GROOVY
           bash tool/verify_android.sh --check-tools
-          bash tool/simplex/android.sh &
-          native=$!
           flutter pub get --enforce-lockfile
-          wait "$native"
       - name: Compile full Release for ARM64 without signing credentials
         if: steps.previous.outputs.reused != 'true'
         run: |

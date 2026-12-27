@@ -8,9 +8,6 @@ def ripploKeystore = System.getenv('RIPPLO_KEYSTORE_FILE')
 def ripploDev = System.getenv('RIPPLO_DEV_BUILD') == 'true'
 
 android {
-    sourceSets.main.java.srcDir("tor-generated/java")
-    sourceSets.main.assets.srcDir("tor-generated/assets")
-    sourceSets.main.jniLibs.srcDir("tor-generated/jni")
     namespace = "io.github.nahida4479.ripplo"
     testOptions {
         unitTests.returnDefaultValues = true
@@ -18,11 +15,13 @@ android {
     def ciNdk = System.getenv("ANDROID_NDK_LATEST_HOME")
     if (ciNdk) {
         ndkPath = ciNdk
-        ndkVersion = new File(ciNdk).name
+        def metadata = new Properties()
+        new File(ciNdk, "source.properties").withInputStream { metadata.load(it) }
+        ndkVersion = metadata.getProperty("Pkg.Revision").trim()
     } else {
         ndkVersion = flutter.ndkVersion
     }
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId "org.meshchat.messenger"
         manifestPlaceholders += [appLabel: "Messenger"]
@@ -31,14 +30,12 @@ android {
             manifestPlaceholders += [appLabel: "Messenger Dev"]
         }
         minSdk = 31
-        targetSdk = 36
+        targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         ndk {
-            // Flutter populates the set before this block. Only ARM64 has
-            // the bundled SimpleX engine, including on debug builds.
             abiFilters.clear()
-            abiFilters 'arm64-v8a'
+            abiFilters.addAll(rootProject.ext.messengerAbis)
         }
     }
     compileOptions {
@@ -52,10 +49,10 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
-            keepDebugSymbols += ["**/libtor.so", "**/libgojni.so", "**/libnostr_sdk_ffi.so", "**/libjnidispatch.so"]
+            excludes += ["**/libsimplex.so", "**/libtor.so", "**/libgojni.so", "**/libnostr_sdk_ffi.so", "**/libjnidispatch.so"]
             // Exclude other ABIs from transitive AARs before merging and
-            // stripping. The Messenger release includes only arm64-v8a.
-            excludes += ['**/mips/*.so', '**/mips64/*.so', '**/armeabi/*.so', '**/armeabi-v7a/*.so', '**/x86/*.so', '**/x86_64/*.so']
+            // stripping. The selected 64-bit ABIs are filtered by ndk above.
+            excludes += ['**/mips/*.so', '**/mips64/*.so', '**/armeabi/*.so', '**/armeabi-v7a/*.so', '**/x86/*.so']
             excludes += ['**/libsignal_jni*.dylib', '**/signal_jni*.dll', '**/libsignal_jni_testing.so', '*.dylib', '*.dll', 'libsignal_jni*.dylib', 'signal_jni*.dll']
         }
     }
@@ -104,10 +101,8 @@ flutter {
 }
 
 dependencies {
-    implementation "org.bouncycastle:bcprov-jdk15to18:1.87"
-    implementation "org.rust-nostr:nostr-sdk:0.44.8"
-    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1"
-    implementation files("tor-generated/iptproxy.jar")
+    testImplementation "org.bouncycastle:bcprov-jdk15to18:1.87"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
     implementation "androidx.localbroadcastmanager:localbroadcastmanager:1.1.0"
     constraints {
         // Minimum fixed Android version for GHSA-xxph-c9ww-hj94. Do not
@@ -116,7 +111,7 @@ dependencies {
     }
     // Standalone WebRTC, using the prefixed build from the LiveKit Android SDK.
     implementation "io.github.webrtc-sdk:android-prefixed:150.7871.10"
-    implementation "androidx.core:core-ktx:1.17.0"
+    implementation "androidx.core:core-ktx:1.18.0"
     implementation "androidx.appcompat:appcompat:1.7.1"
     implementation "org.signal:libsignal-android:0.108.5"
     implementation "androidx.biometric:biometric:1.1.0"

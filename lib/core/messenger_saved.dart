@@ -84,9 +84,22 @@ extension _SavedDelivery on _Base {
     _delivery.savedReceipts++;
   }
 
-  Future<void> _confirmSaved(Contact peer, String key) async {
+  Future<void> _confirmSaved(
+    Contact peer,
+    String key, {
+    DirectPeer? reply,
+  }) async {
     final session = _delivery;
     if (session.closed || !consented(peer) || peer.conflict) return;
+    if (reply != null &&
+        await _peerSend(
+          peer,
+          {'t': 'savedV1', 'key': key},
+          () => !session.closed,
+          selected: reply,
+        )) {
+      return;
+    }
     final local = fromLora ? null : _localLink(peer.id);
     final via = fromLora ? 'radio' : local?.node;
     final packet = await buildPacket(peer, {'t': 'savedV1', 'key': key}, true);
@@ -156,18 +169,24 @@ extension _SavedDelivery on _Base {
     Future<TxResult> Function() send, {
     required bool Function() active,
     bool retry = false,
+    bool probe = true,
+    DirectPeer? connection,
   }) async {
     final q = _delivery;
     final k = (peer.id, key);
     if (q.saved.containsKey(k)) return txFail;
     final done = q.saved[k] = Completer<bool>();
+    if (connection != null) {
+      (q.peerReceipts[connection] ??= {}).add(done);
+    }
     try {
       for (var attempt = 0; attempt < (retry ? 2 : 1); attempt++) {
         if (q.closed || !active()) return txFail;
         final result = await send();
         if (q.closed || !active()) return txFail;
         if (!result.ok) return result;
-        final local = key.startsWith('m/') && _localLink(peer.id) != null;
+        final local =
+            probe && key.startsWith('m/') && _localLink(peer.id) != null;
         if (local && attempt == 0) {
           // Bluetooth can acknowledge a packet before the reverse channel
           // is writable. Request proof before retrying the whole message.
@@ -196,7 +215,163 @@ extension _SavedDelivery on _Base {
       return txFail;
     } finally {
       q.saved.remove(k);
+      final waits = q.peerReceipts[connection];
+      if (waits != null && waits.remove(done) && waits.isEmpty) {
+        q.peerReceipts.remove(connection);
+      }
     }
+  }
+
+  // The membership update must precede the first group message and
+  // follow the same pinned connections, including during a handover.
+  Future<TxResult> _routePeerPacket(
+    Contact c,
+    String key,
+    Map<String, Object?> body,
+    bool Function() active, {
+    Msg? msg,
+  }) async {
+    final to = c.id;
+    final session = _delivery;
+    bool valid() =>
+        active() &&
+        !session.closed &&
+        !_suspendTraffic &&
+        !c.conflict &&
+        consented(c) &&
+        (msg == null ? true : msg.undelivered?.contains(to) == true);
+
+    // Re-read the live paths after each unsuccessful attempt. Android may
+    // switch networks or add a second medium for the same mesh node.
+    final used = <Object>{};
+    (String, String?, DirectPeer?)? nextRoute() {
+      final local = state.settings.nearbyOff ? null : _localLink(to);
+      final node = local?.node;
+      final links = local?['links'];
+      final media = {
+        if (local != null) local.medium,
+        if (links is List)
+          for (final link in links)
+            if (link is Map) link['medium'],
+      };
+      DirectPeer? next(bool cellular) => _peers[to]
+          ?.where(
+            (p) => p.connected && p.cellular == cellular && !used.contains(p),
+          )
+          .firstOrNull;
+      final wifiPeer = next(false);
+      final mobilePeer = next(true);
+      final path = messagePaths(
+        wifiPeer: wifiPeer != null,
+        mobilePeer: mobilePeer != null,
+        localWifi: media.any(
+          const {'wifi-direct', 'wifi-aware', 'lan', 'wifi', 'aware'}.contains,
+        ),
+        bluetooth: media.any(const {'ble', 'l2cap', 'bluetooth'}.contains),
+        radio:
+            _hasRadio &&
+            !state.settings.nearbyOff &&
+            !state.settings.directMesh,
+        radioOnly: internet.radioOnly,
+      ).where((path) => !used.contains(path)).firstOrNull;
+      if (path == null) return null;
+      final selected = path == 'p2pMobile'
+          ? mobilePeer
+          : path == 'p2pWifi'
+          ? wifiPeer
+          : null;
+      return (path, node, selected);
+    }
+
+    while (valid() && used.length < 5) {
+      final route = nextRoute();
+      if (route == null) return txFail;
+      final (path, node, selected) = route;
+      used.add(selected ?? path);
+      final wireless = path == 'meshtastic';
+      final direct = path == 'p2pWifi' || path == 'p2pMobile';
+      Future<TxResult> attempt() async {
+        if (!valid()) return txFail;
+        if (direct) {
+          final peer = selected;
+          if (peer == null || !peer.connected) return txFail;
+          final sent = await _peerSend(
+            c,
+            {...body, 'savedV1': true},
+            valid,
+            selected: peer,
+          );
+          return (ok: sent, hops: null, error: false);
+        }
+        if (!wireless && (_localLink(to)?.node != node || internet.radioOnly)) {
+          return txFail;
+        }
+        final packet = await buildPacket(c, {
+          ...body,
+          if (c['savedV1'] == true) 'savedV1': true,
+        }, wireless && c.cardAck);
+        if (!valid() ||
+            wireless &&
+                (packet.length > _radioLimit || state.settings.directMesh)) {
+          return txFail;
+        }
+        final id = pktId(packet);
+        // The authenticated storage receipt can arrive before (or instead
+        // of) the mesh ACK. Release only this attempt, never another peer's.
+        final proof = session.saved[(to, key)];
+        if (proof != null) {
+          unawaited(
+            proof.future.then((stored) {
+              if (stored &&
+                  !session.closed &&
+                  identical(session.saved[(to, key)], proof)) {
+                settle(id, (ok: true, hops: null, error: false));
+              }
+            }),
+          );
+        }
+        if (wireless) {
+          // A new connection can arrive during sealing or while waiting for
+          // the station ACK. Only an untried route for this peer can preempt.
+          bool fasterRoute() =>
+              valid() && !internet.radioOnly && nextRoute() != null;
+          if (!_hasRadio || fasterRoute()) return txFail;
+          session.radioAt[to] = now();
+          session.radioAttempts[id] = fasterRoute;
+          try {
+            return await transmit(packet, null, 'radio');
+          } finally {
+            session.radioAttempts.remove(id);
+          }
+        }
+        if (internet.radioOnly || _localLink(to)?.node != node) return txFail;
+        return transmit(packet, tm('localAck'), '$path/$node');
+      }
+
+      final result = direct || c['savedV1'] == true
+          ? await _withSaved(
+              c,
+              key,
+              attempt,
+              active: active,
+              probe: false,
+              connection: selected,
+            )
+          : await attempt();
+      if (result.ok) {
+        if (msg == null) return result;
+        msg['deliveryRoute'] = path;
+        if (msg.chatId != to) {
+          final previous = msg['groupRoutes'];
+          msg['groupRoutes'] = {
+            if (previous is Map) ...previous,
+            to: {'route': path},
+          };
+        }
+        return result;
+      }
+    }
+    return txFail;
   }
 
   Future<TxResult> _sendSavedText(
@@ -222,6 +397,9 @@ extension _SavedDelivery on _Base {
         _currentRecipient(msg, to) &&
         (!automatic || !msg.retryPaused);
     if (!active()) return txFail;
+    if (!mobile.supported && mesh.isNative && body['t'] == 'msg') {
+      return _routePeerPacket(c, 'm/${msg.id}', body, active, msg: msg);
+    }
     // SMP has its own persistent receipt protocol. A local fallback still
     // negotiates savedV1. Compact radio frames carry only the receipt flag.
     final ask = c['savedV1'] == true && body['t'] == 'msg';
@@ -287,6 +465,12 @@ extension _SavedDelivery on _Base {
             if (!active()) return false;
             Future<TxResult> send() async {
               if (mobile.allOff || _suspendTraffic) return txFail;
+              if (await _peerSend(peer, {
+                ...Map<String, Object?>.from(body),
+                'savedV1': true,
+              }, active)) {
+                return (ok: true, hops: null, error: false);
+              }
               if (state.settings.maximum ||
                   !_direct(id) &&
                       (mobile.available(id) || mobile._canUsePrivate(id))) {
@@ -311,7 +495,14 @@ extension _SavedDelivery on _Base {
             }
 
             try {
-              final result = peer['savedV1'] == true
+              final result = !mobile.supported && mesh.isNative
+                  ? await _routePeerPacket(
+                      peer,
+                      'g/${chat.id}',
+                      Map<String, Object?>.from(body),
+                      active,
+                    )
+                  : p2pConnected(id) || peer['savedV1'] == true
                   ? await _withSaved(peer, 'g/${chat.id}', send, active: active)
                   : await send();
               if (!active() || !result.ok) return false;

@@ -37,7 +37,7 @@ internal object PrivateMedia {
         val file = temp(ctx, if (video) ".mp4" else ".jpg")
         try {
             if (video) {
-                require(file.usableSpace > size + 32L * 1024 * 1024)
+                require(android.os.StatFs(file.path).availableBytes > size + 32L * 1024 * 1024)
                 remux(ctx, uri, file)
             } else {
                 val source = if (uri.scheme == "file") ImageDecoder.createSource(File(requireNotNull(uri.path)))

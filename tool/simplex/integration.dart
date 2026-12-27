@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:ripplo/simplex/chat.dart';
-import 'package:ripplo/simplex/native.dart';
+import '../../test/support/retired/native_simplex.dart';
 
 Future<T> until<T>(Future<T?> Function() get) async {
   for (var n = 0; n < 100; n++) {

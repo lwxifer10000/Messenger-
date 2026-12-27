@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.transport.lora
 
+import androidx.core.content.edit
 import android.content.Context
 import android.util.Base64
 import io.github.nahida4479.ripplo.mesh.Shared
@@ -14,16 +15,16 @@ internal class RadioPreferences(private val ctx: Context) {
 
     init {
         synchronized(store) {
-            val edit = store.edit()
-            for (field in listOf("own", "ownName", "lastTcp", "lastTcpName")) {
-                val legacy = store.getString(field, null) ?: continue
-                if (!store.contains("v1-" + field)) {
-                    val value = runCatching { seal(field, legacy) }.getOrNull() ?: continue
-                    edit.putString("v1-" + field, value)
+            store.edit {
+                for (field in listOf("own", "ownName", "lastTcp", "lastTcpName")) {
+                    val legacy = store.getString(field, null) ?: continue
+                    if (!store.contains("v1-" + field)) {
+                        val value = runCatching { seal(field, legacy) }.getOrNull() ?: continue
+                        putString("v1-" + field, value)
+                    }
+                    remove(field)
                 }
-                edit.remove(field)
             }
-            edit.apply()
         }
     }
 
@@ -33,11 +34,11 @@ internal class RadioPreferences(private val ctx: Context) {
     }.getOrNull()
 
     fun save(vararg values: Pair<String, String?>) = synchronized(store) {
-        val edit = store.edit()
-        for ((field, value) in values) {
-            val sealed = value?.let { runCatching { seal(field, it) }.getOrNull() }
-            edit.remove(field).putString("v1-" + field, sealed)
+        store.edit {
+            for ((field, value) in values) {
+                val sealed = value?.let { runCatching { seal(field, it) }.getOrNull() }
+                remove(field).putString("v1-" + field, sealed)
+            }
         }
-        edit.apply()
     }
 }

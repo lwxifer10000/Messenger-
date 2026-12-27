@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.transport.lora
 
+import androidx.core.content.edit
 import android.content.Context
 import io.github.nahida4479.ripplo.bridge.RipploMeshPlugin
 import io.github.nahida4479.ripplo.platform.Notifier
@@ -55,7 +56,7 @@ internal object RadioAlerts {
     @Synchronized fun configure(ctx: Context, value: JSONObject?): JSONObject {
         val policy = value?.let { AlertPolicy.parse(it) } ?: read(ctx)
         if (value != null) {
-            prefs(ctx).edit().putString("policy",policy.json().toString()).apply()
+            prefs(ctx).edit { putString("policy",policy.json().toString()) }
             Notifier.cancelRadio(ctx)
         }
         return policy.json().put("enabled",Notifier.radioEnabled(ctx))

@@ -15,7 +15,6 @@ import '../ui_request_state.dart';
 import '../shared_widgets.dart';
 import '../../util/qr_multipart_codec.dart';
 import 'qr_scanner.dart';
-import 'relay_consent.dart';
 
 typedef ScannerBuilder =
     Widget Function(ValueChanged<String> onCode, VoidCallback onError);
@@ -184,11 +183,7 @@ class _AddContactSheetState extends State<AddContactSheet>
         }
         _close();
       } else {
-        final online = parseRemoteInvite(text) != null;
-        if (online && !await _ensureRelay()) {
-          _busy = false;
-          return;
-        }
+        if (parseRemoteInvite(text) != null) throw RipploError('bad_link');
         final c = await api.addContactFromLink(text, via);
         unawaited(HapticFeedback.lightImpact());
         toast(t('added'));
@@ -222,43 +217,16 @@ class _AddContactSheetState extends State<AddContactSheet>
     }
   }
 
-  Future<bool> _ensureRelay() async {
-    final relay = api.core.mobile;
-    if (!relay.supported ||
-        _state.devCrypto ||
-        _state.insecureStorage ||
-        relay.offline ||
-        api.core.internet.radioOnly) {
-      throw RipploError('invite_network');
-    }
-    if (!relay.enabled) await enableSimplexRelay(context, invitation: true);
-    return mounted &&
-        identical(_seen, ui.add) &&
-        relay.enabled &&
-        relay == api.core.mobile;
-  }
-
-  Future<void> _share({bool install = false, bool local = false}) async {
+  Future<void> _share({bool install = false}) async {
     if (_sharing) return;
     setState(() => _sharing = true);
     try {
       final String text;
       if (install) {
         text = 'Messenger · Android 12+ ARM64\n$projectUrl/releases';
-      } else if (local || widget.inviteLink != null) {
-        text =
-            '${t('inviteShareText')}\n${shareInviteLink(widget.inviteLink?.call() ?? api.myInviteLink())}';
       } else {
-        if (!await _ensureRelay()) return;
-        final relay = api.core.mobile;
-        final url = await relay.createInvite();
-        if (!mounted || !identical(_seen, ui.add)) {
-          await relay.revokeInvites(ticket: parseRemoteInvite(url)!.ticket);
-          return;
-        }
-        // Once Android displays the share sheet, a dismissal can also
-        // mean the user copied the link. Keep it until explicit revocation.
-        text = '${t('inviteShareText')}\n$url';
+        text =
+            '${t("inviteShareText")}\n${shareInviteLink(widget.inviteLink?.call() ?? api.myInviteLink())}';
       }
       final result = await SharePlus.instance.share(
         ShareParams(title: 'Messenger', text: text),
@@ -509,7 +477,7 @@ class _AddContactSheetState extends State<AddContactSheet>
         ),
         const SizedBox(height: 5),
         Text(
-          t('inviteHint'),
+          t('peerLocal'),
           textAlign: TextAlign.center,
           style: rs(context, RipploText.rowHint, c.text2),
         ),
@@ -526,13 +494,6 @@ class _AddContactSheetState extends State<AddContactSheet>
                     ? null
                     : () => setState(() => _confirmRevoke = true),
               ),
-            REntry(
-              LucideIcons.users,
-              t('inviteLocal'),
-              subtitle: RHint(t('inviteLocalHint')),
-              opens: true,
-              onTap: () => _share(local: true),
-            ),
             REntry(
               LucideIcons.download,
               t('inviteInstall'),
@@ -688,7 +649,7 @@ class _AddContactSheetState extends State<AddContactSheet>
         const SizedBox(height: 12),
         if (contact != null) ...[
           if (contact.online) ...[
-            RHint(t('smpJoinHint')),
+            RHint(t('peerLocal')),
             const SizedBox(height: 10),
           ],
           RCard(

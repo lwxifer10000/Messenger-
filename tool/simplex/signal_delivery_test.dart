@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/mesh/mesh_packet.dart';
-import 'package:ripplo/simplex/native.dart';
+import '../../test/support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show hex, unhex, random;
 
 import '../../test/core_msgs_test.dart' hide main;

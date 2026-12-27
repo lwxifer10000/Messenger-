@@ -1,7 +1,3 @@
-import 'simplex_test.dart' show Mailbox;
-import 'internet_routes_test.dart' show StableMesh;
-import 'package:ripplo/data/app_database.dart' show MemoryRawStore;
-import 'package:ripplo/simplex/tor.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -112,7 +108,6 @@ void main() {
     bool group = false,
     bool light = false,
     bool expand = true,
-    bool tor = false,
     String name = 'Mara',
   }) async {
     sc = scene(group ? 'chat-group' : 'chat-empty');
@@ -122,7 +117,6 @@ void main() {
     core = Core(
       mesh: mesh,
       state: state,
-      torGateway: tor ? const AndroidTor() : null,
     );
     if (!group) {
       final peer = state.contact(sc.id!)!;
@@ -201,7 +195,7 @@ void main() {
   }
 
   testWidgets(
-    'monitor explains evidence and previews a global policy without silently changing it',
+    'monitor explains Signal evidence and direct routing without profiles',
     (tester) async {
       await chat(tester, group: true);
       expect(find.text(t('monitorLocal')), findsOneWidget);
@@ -211,82 +205,12 @@ void main() {
       await tester.tap(tile);
       await tester.pumpAndSettle();
       expect(find.text(t('monitorSignal')), findsOneWidget);
-      final choice = find.byKey(const ValueKey('profile-maximum'));
-      await tester.ensureVisible(choice);
-      await tester.pumpAndSettle();
-      await tester.tap(choice);
-      await tester.pumpAndSettle();
-      expect(find.text(t('monitor_maximum')), findsOneWidget);
-      expect(find.text(t('monitorApply')), findsOneWidget);
-      expect(core.state.settings.maximum, false);
+      expect(find.byKey(const ValueKey('profile-maximum')), findsNothing);
+      expect(find.text(t('peerTitle')), findsOneWidget);
+      expect(find.text('SimpleX SMP'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
-
-  testWidgets(
-    'profile controls are independent before Apply and can be reset',
-    (tester) async {
-      final app = Core(
-        mesh: StableMesh(),
-        raw: MemoryRawStore(),
-        mobileFactory: () async => Mailbox(),
-        notifier: (_) {},
-      );
-      await tester.runAsync(() async {
-        await app.init();
-        await app.createProfile('Ana');
-      });
-      try {
-        await pumpScreen(
-          tester,
-          SingleChildScrollView(child: SecurityProfiles(app)),
-          theme: Brightness.dark,
-        );
-        Finder toggle(String profile) =>
-            find.byKey(ValueKey('route-$profile-nostr'));
-        expect(tester.widget<RSwitch>(toggle('balanced')).value, true);
-        await tester.tap(find.byKey(const ValueKey('profile-maximum')));
-        await tester.pumpAndSettle();
-        await tester.tap(toggle('maximum'));
-        await tester.pumpAndSettle();
-        expect(tester.widget<RSwitch>(toggle('maximum')).value, false);
-        expect(app.mobile.nostrEnabled, true);
-        await tester.tap(find.text(t('routeReset')));
-        await tester.pumpAndSettle();
-        expect(tester.widget<RSwitch>(toggle('maximum')).value, true);
-        expect(app.state.settings.maximum, false);
-      } finally {
-        await tester.runAsync(app.close);
-      }
-    },
-  );
-
-  testWidgets('Maximum preview requires Tor without a separate switch', (
-    tester,
-  ) async {
-    await chat(tester, tor: true);
-    final choice = find.byKey(const ValueKey('profile-maximum'));
-    await tester.ensureVisible(choice);
-    await tester.pumpAndSettle();
-    await tester.tap(choice);
-    await tester.pumpAndSettle();
-    final toggle = find.byKey(const ValueKey('tor-smp'));
-    expect(toggle, findsNothing);
-    expect(find.text(t('torConsent')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tor-onion')), findsOneWidget);
-    final bridges = find.byKey(const ValueKey('tor-bridges'));
-    await tester.ensureVisible(bridges);
-    await tester.pumpAndSettle();
-    await tester.tap(bridges);
-    await tester.pumpAndSettle();
-    expect(find.text(t('webHint')), findsNothing);
-    expect(find.textContaining('webtunnel …'), findsNothing);
-    expect(find.text(t('snowConsent')), findsOneWidget);
-    expect(core.state.settings.torSnowflake, false);
-    expect(find.byKey(const ValueKey('tor-snowflake')), findsOneWidget);
-    expect(core.state.settings.torBridges, false);
-    expect(core.state.settings.torSmp, false);
-    expect(tester.takeException(), isNull);
-  });
   for (final theme in [Brightness.dark, Brightness.light]) {
     testWidgets('capsule colors, frame and live transitions on ${theme.name}', (
       tester,

@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.mesh
 
+import io.github.nahida4479.ripplo.commitChanges
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -47,7 +48,7 @@ internal object Shared {
             if (pending.accepted) {
                 // A crash after the decision may interrupt either preference
                 // write. Both writes are repeatable and the journal stays put.
-                check(prefs.edit().putString("dbkey", pending.key).commit())
+                check(prefs.commitChanges { putString("dbkey", pending.key) })
                 BackupEngine(ctx).record(pending.backup, true)
                 rawDb(ctx).finishRestore()
             } else {
@@ -64,9 +65,10 @@ internal object Shared {
             RestorePolicy.finish(ctx.filesDir, committed, adopt = {
                 if (backup != null) BackupEngine(ctx).record(backup, true)
             }) {
-                val ed = prefs.edit().remove(NEXT_KEY).remove(NEXT_MARKER).remove(NEXT_BACKUP)
-                if (committed) ed.putString("dbkey", wrapped)
-                check(ed.commit())
+                check(prefs.commitChanges {
+                    remove(NEXT_KEY).remove(NEXT_MARKER).remove(NEXT_BACKUP)
+                    if (committed) putString("dbkey", wrapped)
+                })
             }
             reset()
         } else {
@@ -178,7 +180,7 @@ internal object Shared {
         if (stored == null) {
             val key = ByteArray(32)
             SecureRandom().nextBytes(key)
-            check(sp.edit().putString(slot, wrapDbKey(key)).commit())
+            check(sp.commitChanges { putString(slot, wrapDbKey(key)) })
             return key
         }
         return unwrapDbKey(stored)

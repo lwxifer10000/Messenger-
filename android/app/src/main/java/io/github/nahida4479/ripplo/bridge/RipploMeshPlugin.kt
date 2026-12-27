@@ -1,5 +1,7 @@
 package io.github.nahida4479.ripplo.bridge
 
+import io.github.nahida4479.ripplo.commitChanges
+import androidx.core.net.toUri
 import androidx.core.content.edit
 import io.github.nahida4479.ripplo.data.BackupExport
 import io.github.nahida4479.ripplo.data.BackupJobService
@@ -803,7 +805,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private fun requestFullScreen(call: Call) {
         if (Build.VERSION.SDK_INT >= 34) {
             try {
-                activity?.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.packageName)))
+                activity?.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, ("package:" + context.packageName).toUri()))
             } catch (ignored: RuntimeException) {
             }
         }
@@ -1856,7 +1858,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             backupJob(call) {
                 val sp = backup().prefs()
                 val old = sp.getString("folder", null)
-                check(sp.edit().clear().commit())
+                check(sp.commitChanges { clear() })
                 BackupJobService.sync(context)
                 releaseFolder(old)
                 null
@@ -1868,7 +1870,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
         if (uri == null) return
         try {
             context.contentResolver.releasePersistableUriPermission(
-                Uri.parse(uri),
+                uri.toUri(),
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
         } catch (ignored: RuntimeException) {
@@ -1948,9 +1950,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             } catch (e: SecurityException) {
                 throw backupFailure(e)
             }
-            val change = sp.edit().putString("folder", tree.toString()).putString("folderName", name)
-            if (old != tree.toString()) change.remove("managedBackup").remove("managedName").remove("lastAt")
-            check(change.commit())
+            check(sp.commitChanges {
+                putString("folder", tree.toString()).putString("folderName", name)
+                if (old != tree.toString()) remove("managedBackup").remove("managedName").remove("lastAt")
+            })
             BackupJobService.sync(context)
             if (old != null && old != tree.toString()) releaseFolder(old)
             JSONObject().put("folder", name)
@@ -2006,12 +2009,10 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             backupProgress("checking")
             BackupRotation.publish(null, { uri }, { checkNotNull(cr.openInputStream(it)) },
                 digest.digest(), {
-                    val change = sp.edit()
                     // A separate manual copy must not defer the daily one.
                     if (sp.getString("folder", null) == null) {
-                        change.putLong("lastAt", System.currentTimeMillis()).remove("lastError")
-                    }
-                    change.commit()
+                        sp.commitChanges { putLong("lastAt", System.currentTimeMillis()).remove("lastError") }
+                    } else true
                 }, {})
             exporter().created(exporter().displayName(uri) ?: backupName(), size)
 
@@ -2120,12 +2121,12 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             return
         }
         try {
-            activity?.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
-        } catch (e: RuntimeException) {
-            try {
-                activity?.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            } catch (ignored: RuntimeException) {
-            }
+            activity?.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        } catch (_: android.content.ActivityNotFoundException) {
+            runCatching { activity?.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                ("package:" + ctx.packageName).toUri())) }
+        } catch (_: SecurityException) {
+            // Device policy may block access to system settings.
         }
         call.resolve()
     }
@@ -2141,11 +2142,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private fun states(): JSONObject {
         val bt = granted(Manifest.permission.BLUETOOTH_SCAN) &&
             granted(Manifest.permission.BLUETOOTH_ADVERTISE) && granted(Manifest.permission.BLUETOOTH_CONNECT)
-        val wifi = if (Build.VERSION.SDK_INT >= 33) {
-            granted(Manifest.permission.NEARBY_WIFI_DEVICES)
-        } else {
-            granted(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
+        val wifi = permissionStrings("wifi").all(::granted)
         val notif = if (Build.VERSION.SDK_INT >= 33) {
             granted(Manifest.permission.POST_NOTIFICATIONS)
         } else {
@@ -2180,8 +2177,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             Manifest.permission.BLUETOOTH_ADVERTISE,
             Manifest.permission.BLUETOOTH_CONNECT,
         )
-        "wifi" -> if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-        "wifiLegacy" -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        "wifi" -> WifiPermissions.required(Build.VERSION.SDK_INT)
         "notifications" -> if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
         "microphone" -> arrayOf(Manifest.permission.RECORD_AUDIO)
         else -> emptyArray()
@@ -2190,24 +2186,24 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
     private fun requestPermissions(call: Call) {
         val s = states()
         val aliases = ArrayList<String>()
-        val ed = context.getSharedPreferences("ripplo_perm", Context.MODE_PRIVATE).edit()
-        if (s.getString("bluetooth") != "granted") {
-            aliases.add("bluetooth")
-            ed.putBoolean("bluetooth", true)
+        context.getSharedPreferences("ripplo_perm", Context.MODE_PRIVATE).edit {
+            if (s.getString("bluetooth") != "granted") {
+                aliases.add("bluetooth")
+                putBoolean("bluetooth", true)
+            }
+            if (s.getString("wifi") != "granted") {
+                aliases.add("wifi")
+                putBoolean("wifi", true)
+            }
+            if (Build.VERSION.SDK_INT >= 33 && s.getString("notifications") != "granted") {
+                aliases.add("notifications")
+                putBoolean("notifications", true)
+            }
+            if (s.getString("microphone") != "granted") {
+                aliases.add("microphone")
+                putBoolean("microphone", true)
+            }
         }
-        if (s.getString("wifi") != "granted") {
-            aliases.add(if (Build.VERSION.SDK_INT >= 33) "wifi" else "wifiLegacy")
-            ed.putBoolean("wifi", true)
-        }
-        if (Build.VERSION.SDK_INT >= 33 && s.getString("notifications") != "granted") {
-            aliases.add("notifications")
-            ed.putBoolean("notifications", true)
-        }
-        if (s.getString("microphone") != "granted") {
-            aliases.add("microphone")
-            ed.putBoolean("microphone", true)
-        }
-        ed.apply()
         if (aliases.isEmpty()) {
             call.resolve(s)
             return
@@ -2225,7 +2221,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
 
     private fun setAutoUpdate(call: Call) {
         val on = call.getBoolean("enabled", true)
-        context.getSharedPreferences(UpdateEngine.PREFS, Context.MODE_PRIVATE).edit().putBoolean("auto", on).apply()
+        context.getSharedPreferences(UpdateEngine.PREFS, Context.MODE_PRIVATE).edit { putBoolean("auto", on) }
         if (on) UpdateJobService.schedule(context) else UpdateJobService.cancel(context)
         call.resolve()
     }
@@ -2244,7 +2240,7 @@ internal class RipploMeshPlugin(private val resumingInbox: Boolean = false) :
             if (!prompt) return call.reject("install_permission")
             if (pending.containsKey(REQ_INSTALL_SOURCE)) return call.reject("busy")
             val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:" + context.packageName))
+                ("package:" + context.packageName).toUri())
             return launch(call, intent, REQ_INSTALL_SOURCE)
         }
         if (installCall != null || !UpdateEngine.busy.compareAndSet(false, true)) {

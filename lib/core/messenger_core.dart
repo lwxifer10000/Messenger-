@@ -1,3 +1,4 @@
+import '../routing/direct_peer.dart';
 import 'live_position.dart' show LiveClock;
 import 'xftp_receipt.dart';
 import '../routing/private_routes.dart';
@@ -260,6 +261,135 @@ class DiscoverRound {
 }
 
 abstract class _Base {
+  final _peers = <String, List<DirectPeer>>{};
+  DirectPeer? _peer(String id, {bool? cellular}) => _peers[id]
+      ?.where(
+        (link) =>
+            link.connected && (cellular == null || link.cellular == cellular),
+      )
+      .firstOrNull;
+  bool p2pConnected(String id) => _peer(id) != null;
+  bool p2pPending(String id) =>
+      _peers[id]?.any((link) => !link.connected && !link.closed) == true;
+  bool canPairDirect(String id) =>
+      (_peers[id]?.length ?? 0) < 2 && !p2pPending(id);
+  void disconnectPeer(String id) {
+    for (final link in _peers.remove(id) ?? <DirectPeer>[]) {
+      link.close();
+    }
+  }
+
+  void _stopPeers() {
+    for (final id in _peers.keys.toList()) {
+      disconnectPeer(id);
+    }
+  }
+
+  Future<String> pairDirect(
+    String id, {
+    InternetAddress? host,
+    String? token,
+  }) async {
+    final c = contactOf(id);
+    if (c == null || c.ik == null || !canPairDirect(id)) {
+      throw StateError('contact');
+    }
+    final ik = c.ik!;
+    final session = _delivery;
+    bool authorized() =>
+        identical(session, _delivery) &&
+        !session.closed &&
+        !_suspendTraffic &&
+        state.ready &&
+        !state.devCrypto &&
+        !state.insecureStorage &&
+        !internet.radioOnly &&
+        identical(c, contactOf(id)) &&
+        c.ik == ik &&
+        c.identityVerified &&
+        consented(c);
+    if (!authorized()) throw StateError('unavailable');
+    late final DirectPeer link;
+    link = DirectPeer(
+      authorized: authorized,
+      changed: () {
+        if (link.closed) {
+          session.peerLost(link);
+          final list = _peers[id];
+          if (list != null && list.remove(link) && list.isEmpty) {
+            _peers.remove(id);
+          }
+        }
+        if (session.closed) return;
+        state.touch();
+        if (link.connected) {
+          resendFor(id);
+          fire(_sendReads(id));
+        }
+      },
+      receive: (payload) async {
+        enqueue(() async {
+          if (!link.connected) return;
+          final r = await mesh.signalOpen(payload);
+          if (!link.connected || b64(r.ik) != ik || r.tag != hex(tagOf(c))) {
+            return;
+          }
+          final body = jsonDecode(unutf8(r.plaintext));
+          if (body is! Map) return;
+          if (body['t'] == 'fileState' || body['t'] == 'fileCheck') {
+            await _transferOpened(r, reply: link);
+            return;
+          }
+          if (body['t'] == 'peerChunk1') {
+            final bytes = unb64(body['data'] as String);
+            if (bytes.length > chunkSize + 64) return;
+            await onChunk(
+              decodePacket(
+                encodePacket(
+                  type: PacketType.data,
+                  dest: me.tag,
+                  payload: bytes,
+                ),
+              ),
+            );
+            return;
+          }
+          await processOpened(r, false, reply: link);
+        });
+        await queue;
+      },
+    );
+    (_peers[id] ??= []).add(link);
+    try {
+      final key = await mesh.signalProof(
+        unb64(ik),
+        utf8('Messenger/direct/invite/v1/contact-bound'),
+        host != null ? me.tag : tagOf(c),
+        host != null ? tagOf(c) : me.tag,
+      );
+      if (host != null) return await link.invite(host, key);
+      await link.join(token!.trim(), key);
+      return '';
+    } catch (_) {
+      link.close();
+      rethrow;
+    }
+  }
+
+  Future<bool> _peerSend(
+    Contact c,
+    Map<String, Object?> body,
+    bool Function() active, {
+    DirectPeer? selected,
+  }) async {
+    final link = selected ?? _peer(c.id, cellular: false) ?? _peer(c.id);
+    if (link == null || !link.connected || !active()) return false;
+    final packet = await buildPacket(c, body);
+    return active() &&
+        link.connected &&
+        await link.send(decodePacket(packet).payload);
+  }
+
   _Base({
     required this.mesh,
     this.dbName = 'ripplo',
@@ -530,8 +660,7 @@ abstract class _Base {
       state.settings.autoAttachments &&
       !state.insecureStorage &&
       _activeContact(peer);
-  bool hasPositionRoute(String id) =>
-      _localLink(id) != null || mobile.available(id);
+  bool hasPositionRoute(String id) => _reachable(id);
 
   bool canSharePosition(String id) => _activeContact(id);
   bool _activeContact(String id) {
@@ -561,7 +690,12 @@ abstract class _Base {
 
   final _positionAcks = <(String, String, String), Completer<void>>{};
 
-  Future<void> _positionInput(String id, Map body, {bool local = false}) async {
+  Future<void> _positionInput(
+    String id,
+    Map body, {
+    bool local = false,
+    DirectPeer? reply,
+  }) async {
     if (!canSharePosition(id)) return;
     final identity = contactOf(id)!.ik!;
     final offset = await _liveClockOffset();
@@ -576,6 +710,15 @@ abstract class _Base {
     final token = body['receipt'];
     if (!local || token is! String || token.length != 32) return;
     if (!accepted && !state.livePositions.matches(id, identity, body, now())) {
+      return;
+    }
+    if (reply != null &&
+        await _peerSend(
+          contactOf(id)!,
+          {'t': 'locationAckV1', 'receipt': token},
+          () => canSharePosition(id) && contactOf(id)?.ik == identity,
+          selected: reply,
+        )) {
       return;
     }
     final link = _localLink(id);
@@ -628,7 +771,41 @@ abstract class _Base {
       },
     };
     final nearby = _localLink(id);
-    if (nearby != null) {
+    Future<bool> directPosition(DirectPeer? link) async {
+      if (link == null || !allowed()) return false;
+      final token = hex(random(16));
+      final key = (id, identity, token);
+      final ack = _positionAcks[key] = Completer<void>();
+      try {
+        if (!await _peerSend(
+          contactOf(id)!,
+          {...body, 'receipt': token},
+          allowed,
+          selected: link,
+        )) {
+          return false;
+        }
+        await ack.future.timeout(const Duration(seconds: 2));
+        if (!allowed()) return false;
+        onConfirmed?.call();
+        return true;
+      } on TimeoutException {
+        return false;
+      } finally {
+        _positionAcks.remove(key);
+      }
+    }
+
+    final bluetooth = const {
+      'ble',
+      'l2cap',
+      'bluetooth',
+    }.contains(nearby?.medium);
+    if (await directPosition(_peer(id, cellular: false))) return true;
+    if (bluetooth && await directPosition(_peer(id, cellular: true))) {
+      return true;
+    }
+    if (nearby != null && allowed()) {
       // Only a sealed, identity-bound acknowledgment counts as local receipt.
       final token = hex(random(16));
       final key = (id, identity, token);
@@ -663,6 +840,9 @@ abstract class _Base {
           _positionAcks.remove(key);
         }
       }
+    }
+    if (!bluetooth && await directPosition(_peer(id, cellular: true))) {
+      return true;
     }
     if (!allowed() || !mobile.available(id)) return false;
     var submitted = false;
@@ -1632,6 +1812,40 @@ abstract class _Base {
         }
       }
     }
+    if (!mobile.supported &&
+        settings is Map &&
+        settings.containsKey('securityProfile')) {
+      final prefs = state.settings;
+      if (prefs.maximum) {
+        for (final k in [
+          'privateAlerts',
+          'hidden',
+          'relayOnly',
+          'directMesh',
+        ]) {
+          prefs[k] = true;
+        }
+        for (final k in [
+          'readReceipts',
+          'autoAttachments',
+          'autoVideoPreview',
+          'autoUpdate',
+          'buzzAlerts',
+        ]) {
+          prefs[k] = false;
+        }
+      }
+      for (final k in [
+        'securityProfile',
+        'torSmp',
+        'torOnion',
+        'torBridges',
+        'torSnowflake',
+      ]) {
+        prefs.remove(k);
+      }
+      await db.put('kv', 'settings', {...prefs});
+    }
     // Visibility is a short-lived grant. Never recover one from disk.
     if (mesh is MeshBridge) state.settings.hidden = true;
     state.contacts = {
@@ -1967,7 +2181,9 @@ abstract class _Base {
     unsubs.add(
       mesh.on('radioOnly', (e) {
         internet.restrictToRadio(e['enabled'] == true);
-        if (internet.radioOnly) rtc._cancel();
+        if (internet.radioOnly) {
+          rtc._cancel();
+        }
         mobile._network();
       }),
     );
@@ -2012,6 +2228,7 @@ abstract class _Base {
   }
 
   Future<void> close() async {
+    _stopPeers();
     for (final timer in _inboxRetries.values) {
       timer.cancel();
     }
@@ -2157,7 +2374,10 @@ abstract class _Base {
       // A returning known node can be available before its new hello card.
       final missing = <String>{
         for (final m in state.outbox.values)
-          if (m.att != null && m.waiting && !m.unsent && !m.retryPaused)
+          if ((m.att != null || mesh.isNative && !mobile.supported) &&
+              m.waiting &&
+              !m.unsent &&
+              !m.retryPaused)
             ...(m.undelivered ?? const []).whereType<String>(),
       };
       for (final id in missing) {
@@ -2298,8 +2518,10 @@ abstract class _Base {
       return Future.value(txFail);
     }
     if (state.settings.directMesh && pkt[1] == PacketType.data) {
-      via = _privateHop(pkt);
-      if (via == null || mesh is! RoutedMesh) return Future.value(txFail);
+      final hop = _privateHop(pkt);
+      if (hop == null || via == 'radio') return Future.value(txFail);
+      if (via != 'localWifi/$hop' && via != 'bluetooth/$hop') via = hop;
+      if (mesh is! RoutedMesh) return Future.value(txFail);
     }
     final id = pktId(pkt);
     final done = Completer<TxResult>();
@@ -2308,7 +2530,7 @@ abstract class _Base {
       onAckTimeout?.call();
     });
     waits[id] = (done: done, timer: timer);
-    if (via != null) _firstHops[id] = via;
+    if (via != null) _firstHops[id] = via.split('/').last;
     final transport = mesh;
     Future.sync(
       () => via != null && transport is RoutedMesh
@@ -2890,6 +3112,7 @@ abstract class _Base {
     await db.del('relays', id);
     await _deleteChat(id);
     final c = contactOf(id);
+    disconnectPeer(id);
     state.contacts.remove(id);
     await db.del('contacts', id);
     await bluetoothReferences?.forget(id);
@@ -2940,6 +3163,9 @@ abstract class _Base {
     bool onion = false,
     String webTunnel = '',
   }) async {
+    if (mesh.isNative && !mobile.supported) {
+      throw UnsupportedError('Security profiles retired');
+    }
     final tor = profile == SecurityProfile.maximum;
     bridges = tor && bridges;
     snowflake = bridges && snowflake;
@@ -3211,8 +3437,17 @@ abstract class _Base {
 
   Future<void> onSealed(Uint8List payload, {bool durable = false});
   Future<void> handleOpened(Map<String, Object?> rec);
-  Future<void> processOpened(Opened r, bool silent, {int? localArrival});
-  Future<void> processOpenedInner(Opened r, {int? localArrival});
+  Future<void> processOpened(
+    Opened r,
+    bool silent, {
+    int? localArrival,
+    DirectPeer? reply,
+  });
+  Future<void> processOpenedInner(
+    Opened r, {
+    int? localArrival,
+    DirectPeer? reply,
+  });
   Future<void> onOpenFailed(Object e);
   Future<Contact> addContact({
     required String id,

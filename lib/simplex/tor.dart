@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'onion.dart';
 
 /// The native service reports only its own loopback listener after bootstrap.
 /// No user-supplied host, fixed port or direct fallback is accepted.
@@ -15,36 +16,8 @@ abstract interface class TorBinding {
   Future<int?> bindingId(int verifiedPort);
 }
 
-class AndroidTor implements TorExtensions, TorProgress, TorBinding {
-  @override
-  Future<int?> bindingId(int verifiedPort) => _channel
-      .invokeMethod<int>('binding', verifiedPort)
-      .timeout(const Duration(seconds: 2));
-
-  @override
-  Future<int?> bootstrapProgress() => _channel
-      .invokeMethod<int>('progress')
-      .timeout(const Duration(seconds: 2));
-
-  const AndroidTor();
-  @override
-  Future<int?> bridge(String kind, String line) => _channel
-      .invokeMethod<int>('bridge', {'kind': kind, 'line': line})
-      .timeout(const Duration(seconds: 6));
-  @override
-  Future<String?> publish(int port) => _channel
-      .invokeMethod<String>('onion', port)
-      .timeout(const Duration(seconds: 6));
-  static const _channel = MethodChannel('messenger/tor');
-  @override
-  Future<int?> poll() =>
-      _channel.invokeMethod<int>('poll').timeout(const Duration(seconds: 6));
-  @override
-  Future<void> stop() =>
-      _channel.invokeMethod<void>('stop').timeout(const Duration(seconds: 6));
-}
-
 abstract interface class TorExtensions implements TorGateway {
+  LegacyLink createLink(LegacyReceiver receive);
   Future<int?> bridge(String kind, String line);
   Future<String?> publish(int port);
 }

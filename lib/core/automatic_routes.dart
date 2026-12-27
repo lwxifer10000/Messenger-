@@ -149,6 +149,7 @@ extension AutomaticRoutes on MobileFallback {
       !autoExcluded(id);
 
   bool _pairLocally(String id) =>
+      supported &&
       !_tor &&
       !_core.state.settings.maximum &&
       !_core.state.settings.nearbyOff &&

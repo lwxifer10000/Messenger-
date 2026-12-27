@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.bridge
 
+import androidx.core.net.toUri
 import android.app.Activity
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
@@ -98,7 +99,7 @@ internal class MovieDialog(activity: Activity, title: String, close: String) :
                 isAllCaps = false
                 text = label
                 textSize = 15f
-                setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0))
+                setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL))
                 setTextColor(if (primary) 0xff9edfff.toInt() else Color.WHITE)
                 setPadding(context.dp(6), context.dp(8), context.dp(6), context.dp(8))
                 minimumHeight = context.dp(48)
@@ -244,7 +245,7 @@ internal class EmbeddedPlayer : FlutterPlugin, ActivityAware {
         modal.body.addView(web, -1, -1)
         modal.body.addView(progress, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         modal.playbackActions(close, page) {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(site)).addCategory(Intent.CATEGORY_BROWSABLE)
+            val intent = Intent(Intent.ACTION_VIEW, site.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
             try {
                 a.startActivity(intent)
                 modal.dismiss()

@@ -12,7 +12,7 @@ internal object ChatPhoto {
         val dir = File(context.cacheDir, "chat-photos").apply { mkdirs() }
         val cutoff = System.currentTimeMillis() - 24 * 3600000L
         dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
-        check(dir.usableSpace > size + 48L * 1024 * 1024)
+        check(android.os.StatFs(dir.path).availableBytes > size + 48L * 1024 * 1024)
         return File.createTempFile("in-", ".img", dir)
     }
 

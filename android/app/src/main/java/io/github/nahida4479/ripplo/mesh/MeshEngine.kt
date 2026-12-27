@@ -1,5 +1,8 @@
 package io.github.nahida4479.ripplo.mesh
 
+import io.github.nahida4479.ripplo.bridge.WifiPermissions
+import androidx.core.content.edit
+import io.github.nahida4479.ripplo.commitChanges
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -27,7 +30,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-internal class MeshEngine private constructor(internal val ctx: Context) : Router.Host {
+internal class MeshEngine private constructor(internal val ctx: android.app.Application) : Router.Host {
     interface Listener {
         fun onPacket(packet: ByteArray, from: String)
         fun onNeighbor(node: String, up: Boolean, medium: String, kbps: Long)
@@ -66,6 +69,8 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         val wifi = if (android.os.Build.VERSION.SDK_INT >= 33)
             android.Manifest.permission.NEARBY_WIFI_DEVICES else android.Manifest.permission.ACCESS_FINE_LOCATION
         if (granted(wifi)) add("wifi-direct")
+        if (android.os.Build.VERSION.SDK_INT >= 37 &&
+            granted(WifiPermissions.LOCAL_NETWORK)) add("lan")
     }
 
     private var lastGranted = grantedRadios()
@@ -178,7 +183,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             synchronized(this) {
                 if (generation == resumeGeneration && running && background() && self.contentEquals(selfTag)) {
                     val sealed = sealResume(self)
-                    if (sealed != null && prefs.edit().putString("sealedTag", sealed).remove("pendingTag").commit()) {
+                    if (sealed != null && prefs.commitChanges { putString("sealedTag", sealed).remove("pendingTag") }) {
                         authenticatedTag = self.copyOf()
                     } else {
                         retryResume(self, generation, attempt + 1)
@@ -319,7 +324,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             resumeRetry?.cancel(false)
             authenticatedTag = null
             setHello("", true)
-            prefs.edit().remove("selfTag").remove("sealedTag").remove("pendingTag").remove("helloCard").apply()
+            prefs.edit { remove("selfTag").remove("sealedTag").remove("pendingTag").remove("helloCard") }
             ctx.stopService(Intent(ctx, MeshService::class.java))
         }
     }
@@ -685,6 +690,21 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
             link.kbps = maxOf(1L, link.pingBits / ms)
         }
         emitBest(node)
+    }
+
+    override fun sendOn(to: String, p: Packet, medium: String): Boolean {
+        if (nearbyOff || loraOnly || p.type != Packet.DATA || to == RADIO_NODE) return false
+        val bytes = p.encode()
+        val sent = sortedLinks(to).any { link ->
+            val allowed = when (medium) {
+                "localWifi" -> link.medium in setOf("wifi-direct", "wifi-aware", "lan", "aware", "wifi")
+                "bluetooth" -> link.medium in setOf("ble", "l2cap", "bluetooth")
+                else -> false
+            }
+            allowed && link.send(bytes)
+        }
+        if (sent) touchWake()
+        return sent
     }
 
     override fun send(to: String, p: Packet): Boolean {
@@ -1093,7 +1113,7 @@ internal class MeshEngine private constructor(internal val ctx: Context) : Route
         @JvmStatic
         @Synchronized
         fun get(ctx: Context): MeshEngine =
-            instance ?: MeshEngine(ctx.applicationContext).also { instance = it }
+            instance ?: MeshEngine(ctx.applicationContext as android.app.Application).also { instance = it }
 
         internal fun nominalKbps(medium: String): Long = when (medium) {
             "lan", "wifi-aware", "wifi-direct" -> 20000

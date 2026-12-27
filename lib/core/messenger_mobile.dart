@@ -1195,7 +1195,7 @@ class MobileFallback {
   BridgeCycle _cycle = BridgeCycle();
   String? get activeBridge => torReady ? _cycle.active : null;
   bool get onionAvailable => torReady && _onion?.ready == true;
-  OnionLink? _onion;
+  LegacyLink? _onion;
   int _onionAttempts = 0, _onionConfirmed = 0, _onionFallbacks = 0;
   void _closeOnion() {
     _onion?.close();
@@ -1204,8 +1204,8 @@ class MobileFallback {
 
   Future<void> _listenOnion(TorExtensions gateway) async {
     if (_onion?.closed == true) _closeOnion();
-    late final OnionLink link;
-    link = _onion ??= OnionLink((id, payload) async {
+    late final LegacyLink link;
+    link = _onion ??= gateway.createLink((id, payload) async {
       final epoch = _epoch;
       bool current() =>
           epoch == _epoch &&

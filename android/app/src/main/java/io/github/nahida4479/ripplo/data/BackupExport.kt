@@ -1,5 +1,7 @@
 package io.github.nahida4479.ripplo.data
 
+import io.github.nahida4479.ripplo.commitChanges
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -99,7 +101,7 @@ internal class BackupExport(
 
     fun writeToFolder(folder: String, metadata: JSONObject): JSONObject {
         val cr = context.contentResolver
-        val tree = Uri.parse(folder)
+        val tree = folder.toUri()
         val treeId = DocumentsContract.getTreeDocumentId(tree)
         val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
         val sp = backup().prefs()
@@ -150,8 +152,8 @@ internal class BackupExport(
                 }
             }, { checkNotNull(cr.openInputStream(it)) }, sum.digest(), { uri ->
                 check(!cancelled())
-                recorded = sp.edit().putString("managedBackup", uri.toString()).putString("managedName", name)
-                    .remove("lastError").putLong("lastAt", System.currentTimeMillis()).commit()
+                recorded = sp.commitChanges { putString("managedBackup", uri.toString()).putString("managedName", name)
+                    .remove("lastError").putLong("lastAt", System.currentTimeMillis()) }
                 recorded
             }, { previous ->
                 if (oldName != null && previous.authority == tree.authority &&

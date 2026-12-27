@@ -4,6 +4,9 @@ import '../../translations.dart';
 import '../shared_widgets.dart';
 
 String? routeName(Object? code) => switch (code) {
+  'p2pWifi' => 'P2P · Wi-Fi',
+  'p2pMobile' => 'P2P · ${t("routeMobile")}',
+  'meshtastic' => 'LoRa · Meshtastic',
   'mobile' => t('routeMobile'),
   'smp' => 'SimpleX',
   'session' => 'Session',

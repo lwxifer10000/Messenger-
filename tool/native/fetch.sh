@@ -29,7 +29,9 @@ fetch org/signal/libsignal-client/0.108.5/libsignal-client-0.108.5.jar
 fetch io/github/webrtc-sdk/android-prefixed/150.7871.10/android-prefixed-150.7871.10.aar
 fetch com/android/tools/r8/9.3.16/r8-9.3.16.jar
 fetch androidx/biometric/biometric/1.1.0/biometric-1.1.0.aar
-fetch androidx/core/core/1.17.0/core-1.17.0.aar
+fetch androidx/core/core/1.18.0/core-1.18.0.aar
+fetch androidx/core/core-ktx/1.18.0/core-ktx-1.18.0.aar
+fetch org/bouncycastle/bcprov-jdk15to18/1.87/bcprov-jdk15to18-1.87.jar
 fetch androidx/fragment/fragment/1.8.9/fragment-1.8.9.aar
 fetch androidx/activity/activity/1.10.1/activity-1.10.1.aar
 fetch androidx/lifecycle/lifecycle-common-jvm/2.8.7/lifecycle-common-jvm-2.8.7.jar

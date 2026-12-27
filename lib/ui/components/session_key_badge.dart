@@ -1,13 +1,10 @@
-import '../../routing/route_diagnostic.dart';
 import '../../services/private_clipboard.dart';
 import '../ui_request_state.dart' show toast;
-import '../../routing/delivery_speed.dart';
-import 'relay_consent.dart';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/app_state.dart' show Chat, Contact, SecurityProfile;
+import '../../core/app_state.dart' show Chat, Contact;
 import '../../core/messenger_core.dart';
 import '../../crypto/contact_card_codec.dart' show deriveIds;
 import '../../translations.dart';

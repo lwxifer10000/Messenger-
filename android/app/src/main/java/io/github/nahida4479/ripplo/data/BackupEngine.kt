@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.data
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
@@ -78,7 +79,7 @@ internal class BackupEngine(ctx: Context) {
         if (folder != null) {
             try {
                 ctx.contentResolver.releasePersistableUriPermission(
-                    android.net.Uri.parse(folder),
+                    folder.toUri(),
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
                         android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )

@@ -45,14 +45,46 @@ extension _Handover on _Base {
     return c.loraAt > 0 && age >= 0 && age < _recentRadio;
   }
 
+  Future<void> _checkPeerAddresses() async {
+    final session = _delivery;
+    final generation = internet.generation;
+    final snapshot = {
+      for (final links in _peers.values)
+        for (final link in links) link: ?link.boundAddress,
+    };
+    if (snapshot.isEmpty) return;
+    try {
+      final addresses = await DirectPeer.addresses();
+      if (session.closed || generation != internet.generation) return;
+      for (final entry in snapshot.entries) {
+        if (entry.key.boundAddress == entry.value &&
+            !addresses.contains(entry.value)) {
+          entry.key.close();
+        }
+      }
+    } on SocketException {
+      // An interface enumeration failure does not prove a link was lost.
+    }
+  }
+
   void _routesChanged() {
+    if (internet.radioOnly) {
+      _stopPeers();
+    } else if (_peers.isNotEmpty) {
+      fire(_checkPeerAddresses());
+    }
     state.touch();
     _considerRadio();
     _resumeRadioAttempts();
   }
 
   // A station returning is not evidence that every peer is reachable.
-  // Allow one recent, confirmed contact one queued text after a grace period.
+  // The serverless sender can try a confirmed peer for the first time.
+  // Limit each station wake to one eligible text, even without radio history.
+  bool _radioCandidate(Contact peer) => mesh.isNative && !mobile.supported
+      ? !state.settings.nearbyOff && !state.settings.directMesh
+      : _recent(peer);
+
   void _considerRadio() {
     final q = _delivery;
     if (q.closed ||
@@ -61,8 +93,9 @@ extension _Handover on _Base {
         state.outbox.isEmpty) {
       return;
     }
-    q.radioGrace = Timer(Duration(milliseconds: tm('radioGrace')), () {
+    void checkQueue({required bool defer}) {
       q.radioGrace = null;
+      int? delay;
       if (q.closed || !_hasRadio) return;
       final rows =
           state.outbox.values
@@ -84,18 +117,37 @@ extension _Handover on _Base {
           if (c == null ||
               !c.cardAck ||
               truthy(c.request) ||
-              !_recent(c) ||
+              !_radioCandidate(c) ||
               _reachable(id) ||
               mobile._privateWaiting(id, m) ||
-              q.active.contains(id) ||
-              now() - (q.radioAt[id] ?? 0) < tm('resend')) {
+              q.active.contains(id)) {
+            continue;
+          }
+          final remaining = tm('resend') - (now() - (q.radioAt[id] ?? 0));
+          if (remaining > 0) {
+            if (defer && mesh.isNative && !mobile.supported) {
+              delay = min(delay ?? tm('resend'), remaining);
+            }
             continue;
           }
           resendFor(id, radio: true);
           return;
         }
       }
-    });
+      // A brief outage may end before the resend limit expires. Preserve
+      // that wake once and recheck all permissions, routes and queue state.
+      if (delay != null) {
+        q.radioGrace = Timer(
+          Duration(milliseconds: delay),
+          () => checkQueue(defer: false),
+        );
+      }
+    }
+
+    q.radioGrace = Timer(
+      Duration(milliseconds: tm('radioGrace')),
+      () => checkQueue(defer: true),
+    );
   }
 
   Future<TxResult> _routeMessage(

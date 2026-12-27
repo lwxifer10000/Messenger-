@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:ripplo/simplex/onion.dart';
+import '../../test/support/retired/onion_link.dart';
 
 // Run only against the isolated TestingTorNetwork created by the lab.
 Future<void> main(List<String> args) async {

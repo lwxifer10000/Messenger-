@@ -5,7 +5,7 @@ import 'package:ripplo/core/call_audio_engine.dart';
 import 'call_audio_test.dart' show loadSystemOpus;
 import 'dart:async' show Completer;
 import 'dart:convert';
-import 'package:ripplo/simplex/native.dart';
+import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 import 'package:image/image.dart' as img;
 import 'support/fixtures.dart' show fixturePng;

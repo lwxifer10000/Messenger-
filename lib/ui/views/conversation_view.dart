@@ -1450,7 +1450,8 @@ class ChatViewState extends State<ChatView> {
         : statusLabel(m);
     final icon = switch (route == null ? null : m['deliveryRoute']) {
       'bluetooth' => LucideIcons.bluetooth,
-      'localWifi' || 'wifi' => LucideIcons.wifi,
+      'localWifi' || 'wifi' || 'p2pWifi' => LucideIcons.wifi,
+      'p2pMobile' || 'meshtastic' || 'radio' => LucideIcons.radioTower,
       _ => delivered ? LucideIcons.checkCheck : LucideIcons.historyClock,
     };
     Widget capsule(

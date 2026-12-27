@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
 import 'package:ripplo/simplex/chat.dart';
-import 'package:ripplo/simplex/native.dart';
+import '../../test/support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 
 import '../../test/core_msgs_test.dart' show nodes, waitFor;

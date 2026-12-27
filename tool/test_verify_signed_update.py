@@ -40,6 +40,12 @@ class ElfAlignment(unittest.TestCase):
         for align in (16384, 65536):
             check_elf(BytesIO(library(align)), "valid.so")
 
+    def test_architecture_is_explicit(self):
+        check_elf(BytesIO(library(arch=62)), "desktop.so", abi="x86_64")
+        for abi in ("x86_64", "unknown"):
+            with self.assertRaises(ValueError):
+                check_elf(BytesIO(library()), "arm.so", abi=abi)
+
     def test_invalid_load_or_header(self):
         for case in (library(4096), library(32767), library(address=1), library(arch=62),
                      library(kind=0), library()[:-1], b""):

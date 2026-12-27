@@ -78,7 +78,11 @@ internal class SessionPinSource(value: String, private val root: File) {
             val file = AtomicFile(File(root,"guard-$node.proof"))
             val prior = if (file.baseFile.exists()) file.readFully() else null
             validate(proof,System.currentTimeMillis()/1000,prior?.let(::verify),prior.contentEquals(raw))
-            if (!prior.contentEquals(raw)) RouteIdentity.write(file,raw)
+            if (!prior.contentEquals(raw)) {
+                val stream = file.startWrite()
+                try { stream.write(raw); file.finishWrite(stream) }
+                catch (e: Exception) { file.failWrite(stream); throw e }
+            }
         }
         next = tick + 900000
         cached = proof

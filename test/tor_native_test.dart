@@ -1,8 +1,10 @@
+import 'package:ripplo/simplex/onion.dart';
+import 'support/retired/onion_link.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/app_state.dart';
-import 'package:ripplo/simplex/native.dart';
+import 'support/retired/native_simplex.dart';
 import 'package:ripplo/simplex/tor.dart';
 import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 
@@ -12,6 +14,9 @@ import 'simplex_test.dart' show LocalEngine, pair, path;
 // A rejecting SOCKS endpoint, never a public relay. Any direct connection
 // to the working lab SMP server would violate the selected policy.
 class _Gate implements TorExtensions {
+  @override
+  LegacyLink createLink(LegacyReceiver receive) => OnionLink(receive);
+
   final services = <String, int>{};
   @override
   Future<int?> bridge(String kind, String line) async => port;

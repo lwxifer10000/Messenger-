@@ -52,6 +52,9 @@ public final class LiveLocationService extends Service implements LocationListen
     }
 
     private void requestFixes(boolean idle) {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            throw new SecurityException("Precise location permission revoked");
+        }
         LocationRequest.Builder request = new LocationRequest.Builder(preview != null ? 1000L : idle ? 8000L : 5000L)
                 .setQuality(preview == null && idle ? LocationRequest.QUALITY_BALANCED_POWER_ACCURACY :
                         LocationRequest.QUALITY_HIGH_ACCURACY);

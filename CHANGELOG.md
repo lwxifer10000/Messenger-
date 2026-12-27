@@ -1,5 +1,9 @@
 # Istoric Messenger
 
+n## 0.66.180 · Android ARM64 · 6780 · Test
+
+Rutare P2P prin Wi-Fi, date mobile, Bluetooth și LoRa Meshtastic. [Modificări și compatibilitate](VERSIUNE-0.66.180.md)
+
 ## 0.66.179 · Android ARM64 · 6779 · Test
 
 - În conversație, deschide monitorul de securitate și derulează la Transporturi. Diagnosticul local distinge între un protocol oprit, o rețea neconfirmată, lipsa unei rute eligibile, așteptarea Tor și o verificare recentă. Raportul se copiază numai la cerere și exclude numele, mesajele, adresele și cheile.

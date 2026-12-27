@@ -12,7 +12,7 @@ import 'package:ripplo/crypto/contact_card_codec.dart';
 import 'package:ripplo/util/js_compat.dart' as clock;
 import 'package:ripplo/data/app_database.dart';
 import 'package:ripplo/simplex/chat.dart';
-import 'package:ripplo/simplex/native.dart';
+import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart'
     show hex, random, b64url, unb64url;
 import 'package:crypto/crypto.dart' as digest;

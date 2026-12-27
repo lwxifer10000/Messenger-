@@ -1,3 +1,12 @@
+// Match native libraries to the requested Flutter snapshots. Keep the
+// existing ARM64 distribution as the default when Gradle runs standalone.
+def targets = providers.gradleProperty("target-platform").orElse("android-arm64").get().split(",")
+def architectures = ["android-arm64": "arm64-v8a", "android-x64": "x86_64"]
+ext.messengerAbis = targets.collect { architectures[it.trim()] }.findAll { it }.toSet()
+if (messengerAbis.isEmpty()) {
+    throw new GradleException("Messenger requires android-arm64 or android-x64")
+}
+
 allprojects {
     repositories {
         google()
@@ -17,14 +26,16 @@ subprojects { Project p ->
     // the app's filters. Keep all native builds on the same ABI.
     if (p.name in ['jni', 'opus_flutter_android']) {
         p.pluginManager.withPlugin('com.android.library') {
-            p.extensions.getByName('android').defaultConfig.ndk.abiFilters.add('arm64-v8a')
+            def filters = p.extensions.getByName('android').defaultConfig.ndk.abiFilters
+            filters.clear()
+            filters.addAll(rootProject.ext.messengerAbis)
         }
     }
     if (!p.state.executed) {
         p.afterEvaluate {
             def ext = p.extensions.findByName('android')
             if (ext != null) {
-                ext.compileSdk = 36
+                ext.compileSdk = 37
             }
         }
     }

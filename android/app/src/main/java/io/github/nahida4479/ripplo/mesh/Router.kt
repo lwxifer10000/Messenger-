@@ -5,6 +5,7 @@ import io.github.nahida4479.ripplo.transport.lora.LoraLink
 internal class Router(private val host: Host, private val selfTag: ByteArray) {
     interface Host {
         fun send(to: String, p: Packet): Boolean
+        fun sendOn(to: String, p: Packet, medium: String): Boolean = false
         fun neighbors(): List<String>
         fun deliver(p: Packet, from: String)
         // Choose one recipient (UI or inbox) before acknowledging local DATA.
@@ -80,7 +81,10 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
                 // A local direct choice overrides an old learned route. Never
                 // fan out a pinned send if its link vanished during encryption.
                 val outgoing = fromSelf && p.type == Packet.DATA
-                val choice = if (outgoing) via else null
+                val pin = if (outgoing) via?.substringBefore('/')?.takeIf {
+                    it == "localWifi" || it == "bluetooth"
+                } else null
+                val choice = if (outgoing) via?.substringAfter('/') else null
                 val forced = if (outgoing) host.onlyVia() else null
                 // A concurrent switch to radio-only must not redirect local
                 // data (especially file chunks) onto the radio.
@@ -102,7 +106,10 @@ internal class Router(private val host: Host, private val selfTag: ByteArray) {
                     }
                     else -> nb.filter { it != from }
                 }
-                for (target in targets) if (host.send(target, q)) r.pending.add(target)
+                for (target in targets) {
+                    val sent = if (pin == null) host.send(target, q) else host.sendOn(target, q, pin)
+                    if (sent) r.pending.add(target)
+                }
                 if (r.pending.isEmpty() && r.learned != null) {
                     // A cached hop refused the frame before queueing it. Only
                     // unpinned local alternatives may take this same attempt.

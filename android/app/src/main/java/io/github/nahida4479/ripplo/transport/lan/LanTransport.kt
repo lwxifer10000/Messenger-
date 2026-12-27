@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.transport.lan
 
+import io.github.nahida4479.ripplo.bridge.WifiPermissions
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -36,6 +37,10 @@ internal class LanTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, e
     private var discListener: NsdManager.DiscoveryListener? = null
 
     override fun name(): String = "lan"
+
+    override fun readyToStart(): Boolean = android.os.Build.VERSION.SDK_INT < 37 ||
+        ctx.checkSelfPermission(WifiPermissions.LOCAL_NETWORK) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
 
     override fun startImpl() {
         val n = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager?

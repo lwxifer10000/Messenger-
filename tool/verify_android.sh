@@ -23,7 +23,6 @@ if json.load(sys.stdin)["frameworkRevision"] != "ae9b586f34a8443573f82ef57c3bf91
     sys.exit("Use Flutter 3.50.1")'
 [[ "${1-}" == --check-tools ]] && exit 0
 flutter pub get --enforce-lockfile
-bash tool/simplex/android.sh
 dart format --output=none --set-exit-if-changed .
 dart analyze lib test tool
 flutter test --no-pub
@@ -32,6 +31,7 @@ flutter build apk --release --flavor full --target-platform android-arm64 --no-p
 out=build/app/outputs/flutter-apk
 apk="$out/app-full-release.apk"
 test -s "$apk"
+python3 tool/check_native_abis.py "$apk" arm64-v8a
 (cd android && ./gradlew --no-daemon -Ptarget-platform=android-arm64 :app:testFullReleaseUnitTest :app:lintFullRelease)
 (cd android && ./gradlew --no-daemon -Ptarget-platform=android-arm64 :app:dependencies --configuration fullReleaseRuntimeClasspath) > "$out/runtime.txt"
 if grep -q ' FAILED' "$out/runtime.txt"; then exit 1; fi

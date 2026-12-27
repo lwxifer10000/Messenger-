@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.calls
 
+import androidx.core.graphics.toColorInt
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
@@ -59,7 +60,7 @@ class CallActivity : Activity() {
         val root = LinearLayout(this)
         root.setOrientation(LinearLayout.VERTICAL)
         root.setGravity(Gravity.CENTER_HORIZONTAL)
-        root.setBackgroundColor(Color.parseColor("#101418"))
+        root.setBackgroundColor("#101418".toColorInt())
         val pad = (24 * density).toInt()
         root.setPadding(pad, pad * 3, pad, pad * 2)
         val name = TextView(this)
@@ -69,7 +70,7 @@ class CallActivity : Activity() {
         name.setGravity(Gravity.CENTER)
         val sub = TextView(this)
         sub.setText(R.string.incoming_call)
-        sub.setTextColor(Color.parseColor("#9AA4AE"))
+        sub.setTextColor("#9AA4AE".toColorInt())
         sub.setTextSize(16f)
         sub.setGravity(Gravity.CENTER)
         sub.setPadding(0, pad / 2, 0, 0)
@@ -108,7 +109,7 @@ class CallActivity : Activity() {
         b.setTextColor(Color.WHITE)
         b.setAllCaps(false)
         val bg = GradientDrawable()
-        bg.setColor(Color.parseColor(color))
+        bg.setColor(color.toColorInt())
         bg.setCornerRadius(999f)
         b.setBackground(bg)
         return b

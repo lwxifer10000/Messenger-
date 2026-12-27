@@ -114,11 +114,11 @@ extension _Reads on _Base {
         bool current() =>
             active() && _ids(chat, 'pendingReads').toSet().containsAll(ids);
         final body = <String, Object?>{'t': 'readV1', 'ids': ids};
-        var sent = false;
+        var sent = await _peerSend(c, body, current);
         // A peer reachable over BLE can have no Internet at all. Use the
         // authenticated direct path before queueing a read on its SMP inbox.
         final link = _localLink(peer);
-        if (link != null && current()) {
+        if (!sent && link != null && current()) {
           final pkt = await buildPacket(c, body, true);
           if (current() && _localLink(peer)?.node == link.node) {
             sent = (await transmit(pkt, 5000, link.node)).ok;

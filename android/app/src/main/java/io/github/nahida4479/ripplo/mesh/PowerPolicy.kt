@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.mesh
 
+import androidx.core.content.edit
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -34,7 +35,7 @@ internal class PowerPolicy(private val ctx: Context, private val onChange: () ->
     fun setMode(m: String) {
         if (m != ALWAYS && m != BALANCED && m != SAVER) return
         mode = m
-        prefs.edit().putString("mode", m).apply()
+        prefs.edit { putString("mode", m) }
         onChange()
     }
 

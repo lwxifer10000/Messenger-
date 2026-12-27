@@ -15,20 +15,18 @@ render public/icon.svg 512 public/icon_android.png
 for spec in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
   IFS=: read -r d s a <<<"$spec"
   out="$RES/mipmap-$d"; mkdir -p "$out"
-  render public/icon.svg "$s" "$out/ic_launcher.png"
-  magick "$out/ic_launcher.png" \( -size "${s}x${s}" xc:none -fill white \
-    -draw "circle $((s/2)),$((s/2)) $((s/2)),0" \) -alpha set -compose DstIn -composite \
-    "$out/ic_launcher_round.png"
   render public/icon_android_foreground.svg "$a" "$out/ic_launcher_foreground.png"
   render public/icon_android_background.svg "$a" "$out/ic_launcher_background.png"
 done
 
+mkdir -p "$RES/mipmap-anydpi"
 for f in ic_launcher ic_launcher_round; do
-  cat > "$RES/mipmap-anydpi-v26/$f.xml" <<'XML'
+  cat > "$RES/mipmap-anydpi/$f.xml" <<'XML'
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@mipmap/ic_launcher_background"/>
     <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+    <monochrome android:drawable="@drawable/ic_stat_ripplo"/>
 </adaptive-icon>
 XML
 done

@@ -1,3 +1,4 @@
+import 'package:ripplo/simplex/onion.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -5,10 +6,13 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ripplo/core/messenger_core.dart';
-import 'package:ripplo/simplex/onion.dart';
+import 'support/retired/onion_link.dart';
 import 'package:ripplo/simplex/tor.dart';
 
 class _Gateway implements TorExtensions {
+  @override
+  LegacyLink createLink(LegacyReceiver receive) => OnionLink(receive);
+
   int stops = 0;
   int? port;
   String? failure;

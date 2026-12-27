@@ -158,7 +158,7 @@ class SimplexChat {
   }
 
   Stream<void>? get activity =>
-      _transport is NativeSimplex ? _transport.activity : null;
+      _transport is ActivityTransport ? _transport.activity : null;
 
   Future<bool> changed() => _transport.drain();
 

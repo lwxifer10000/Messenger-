@@ -1,9 +1,11 @@
+import 'package:ripplo/simplex/onion.dart';
+import 'support/retired/onion_link.dart';
 import 'dart:async';
 import 'dart:convert' as codec;
 import 'dart:io';
 import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 import 'package:ripplo/simplex/chat.dart';
-import 'package:ripplo/simplex/native.dart';
+import 'support/retired/native_simplex.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:ripplo/core/app_state.dart' show SecurityProfile;
 import 'package:ripplo/simplex/tor.dart' show TorExtensions, TorBinding;
@@ -93,6 +95,9 @@ class _TorMailbox extends SimplexChat {
 }
 
 class _LocalTor implements TorExtensions, TorBinding {
+  @override
+  LegacyLink createLink(LegacyReceiver receive) => OnionLink(receive);
+
   int generation = 0;
   int polls = 0;
   bool bound = true;

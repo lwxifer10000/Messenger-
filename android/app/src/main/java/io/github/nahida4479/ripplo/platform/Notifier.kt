@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.platform
 
+import androidx.core.content.edit
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -101,7 +102,7 @@ internal object Notifier {
                 if (notice.id == CHAT_ID && notice.tag?.startsWith("messenger.chat.") == true &&
                     notice.notification.bubbleMetadata != null) nm.cancel(notice.tag, notice.id)
             }
-            prefs.edit().remove("enabled").apply()
+            prefs.edit { remove("enabled") }
         } catch (_: RuntimeException) { Diag.w("Conversation shortcut cleanup deferred") }
     }
 

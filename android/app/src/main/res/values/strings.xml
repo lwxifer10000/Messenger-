@@ -2,8 +2,6 @@
 <resources>
     <string name="app_name" translatable="false">Messenger</string>
     <string name="title_activity_main" translatable="false">Messenger</string>
-    <string name="package_name" translatable="false">io.github.nahida4479.ripplo</string>
-    <string name="custom_url_scheme" translatable="false">io.github.nahida4479.ripplo</string>
     <string name="channel_relay">Mesh relay</string>
     <string name="channel_messages">Messages</string>
     <string name="channel_updates">Updates</string>
@@ -23,10 +21,4 @@
     <string name="updated_text">Messenger was updated. Tap to open.</string>
     <string name="voice_active">Ongoing call</string>
     <string name="voice_hangup">End call</string>
-    <string name="bubble_unavailable">Open Messenger to check your session or private notification settings.</string>
-    <string name="bubble_reply">Reply</string>
-    <string name="bubble_send">Send</string>
-    <string name="bubble_open">Open in Messenger</string>
-    <string name="bubble_queued">Queued in Messenger</string>
-    <string name="bubble_failed">Could not reply. Open the chat.</string>
 </resources>

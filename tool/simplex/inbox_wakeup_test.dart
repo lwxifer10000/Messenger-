@@ -3,7 +3,7 @@
 // in-memory pair fixture. See signal_delivery_test.dart for JVM libsignal.
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ripplo/simplex/native.dart';
+import '../../test/support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show hex, random;
 
 import '../../test/core_msgs_test.dart' show nodes, waitFor;

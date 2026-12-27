@@ -29,6 +29,21 @@ const Map<String, String> _en = {
       'Remove {name}? Each device stops sending after it receives the decision. Earlier copies remain.',
   'monitorFailed':
       'Profile change incomplete. Reapply the profile before sending.',
+  'peerTitle': 'Direct P2P',
+  'peerLocal':
+      'Exchange contact details privately, then verify the contact and open their profile for a direct invitation.',
+  'peerOrder':
+      'Wi-Fi → Mobile data → Bluetooth → LoRa / Meshtastic. Direct connections expose your IP to the contact.',
+  'peerHelp':
+      'Both phones must be online. Choose a reachable address and send the code privately. Your contact can see your IP.',
+  'peerHost': 'Choose address and copy invitation',
+  'peerPaste': 'Invitation code',
+  'peerJoin': 'Connect directly',
+  'peerStop': 'Close connection or invitation',
+  'peerError': 'Check the code, network and verified identity.',
+  'peerActive': 'Connected · Signal encryption',
+  'peerCopied': 'Invitation copied · Single use · 5 minutes',
+  'peerWaiting': 'Pending messages',
   'monitorTitle': 'Security monitor',
   'monitorChecks': 'Session security',
   'monitorIdentity': 'Verified identities',
@@ -463,7 +478,7 @@ const Map<String, String> _en = {
   'netFailed': 'Could not save. Check the contact and try again.',
   'netDelivered': 'Delivered via Internet',
   'netSettings':
-      'Enable SimpleX in the contact profile for internet messaging.',
+      'Exchange a direct P2P invitation in the verified contact profile.',
   'outTitle': 'Pending messages',
   'outInfo':
       'Messenger retries when your contact is reachable again. Pause stops automatic retries. Tap a conversation to open it.',
@@ -1003,7 +1018,7 @@ const Map<String, String> _en = {
   'documentSave': 'Save a copy',
   'documentSaved': 'Copy saved',
   'streamBusy': 'Another transfer is in progress',
-  'streamRoute': 'Connect locally or check SimpleX and WebRTC on both phones.',
+  'streamRoute': 'Connect both devices locally for this transfer.',
   'streamWifi': 'Files over 2 GB need a direct Wi-Fi connection.',
   'streamDirect':
       'Your contact can see your IP address. Data charges may apply.',
@@ -1594,6 +1609,21 @@ const Map<String, String> _ro = {
       'Elimini persoana {name}? Fiecare telefon oprește trimiterea când primește decizia. Copiile anterioare rămân.',
   'monitorFailed':
       'Schimbare incompletă. Aplică din nou profilul înainte de trimitere.',
+  'peerTitle': 'P2P direct',
+  'peerLocal':
+      'Schimbă datele de contact în privat, apoi verifică identitatea și deschide profilul contactului pentru invitația directă.',
+  'peerOrder':
+      'Wi-Fi → Date mobile → Bluetooth → LoRa / Meshtastic. Contactul îți poate vedea IP-ul la conectarea directă.',
+  'peerHelp':
+      'Ambele telefoane trebuie să fie online. Alege o adresă accesibilă și trimite codul în privat. Contactul îți poate vedea IP-ul.',
+  'peerHost': 'Alege adresa și copiază invitația',
+  'peerPaste': 'Cod de invitație',
+  'peerJoin': 'Conectează direct',
+  'peerStop': 'Închide conexiunea sau invitația',
+  'peerError': 'Verifică invitația, rețeaua și identitatea verificată.',
+  'peerActive': 'Conectat · Criptare Signal',
+  'peerCopied': 'Invitație copiată · O utilizare · 5 minute',
+  'peerWaiting': 'Mesaje în așteptare',
   'monitorTitle': 'Monitor de securitate',
   'monitorChecks': 'Securitatea sesiunilor',
   'monitorIdentity': 'Identități verificate',
@@ -2034,8 +2064,7 @@ const Map<String, String> _ro = {
   'net_retry': 'Releu indisponibil · se reîncearcă',
   'netFailed': 'Nu am putut salva. Verifică datele contactului și reîncearcă.',
   'netDelivered': 'Livrat prin internet',
-  'netSettings':
-      'Activează SimpleX în profilul contactului pentru mesaje prin internet.',
+  'netSettings': 'Schimbă o invitație P2P în profilul contactului verificat.',
   'outTitle': 'Mesaje în așteptare',
   'outInfo':
       'Messenger reîncearcă atunci când contactul revine în rețea. Pauza oprește retrimiterea automată. Atinge o conversație pentru a o deschide.',
@@ -2588,8 +2617,7 @@ const Map<String, String> _ro = {
   'documentSave': 'Salvează o copie',
   'documentSaved': 'Copie salvată',
   'streamBusy': 'Ai deja un transfer în curs',
-  'streamRoute':
-      'Conectează-te local sau verifică SimpleX și WebRTC pe ambele telefoane.',
+  'streamRoute': 'Conectează local ambele telefoane pentru acest transfer.',
   'streamWifi':
       'Pentru fișiere de peste 2 GB ai nevoie de o conexiune Wi-Fi directă.',
   'streamDirect': 'Contactul îți poate vedea adresa IP. Datele pot fi taxate.',

@@ -81,6 +81,15 @@ class _DeliveryQueue {
   final sending = <String, Future<void>>{};
   final checks = <String, _TransferCheck>{};
   final saved = <(String, String), Completer<bool>>{};
+  final peerReceipts = <DirectPeer, Set<Completer<bool>>>{};
+
+  void peerLost(DirectPeer link) {
+    for (final waiter
+        in peerReceipts.remove(link) ?? const <Completer<bool>>{}) {
+      if (!waiter.isCompleted) waiter.complete(false);
+    }
+  }
+
   int localChecks = 0, savedReceipts = 0;
   final rosters = <(String, String), Future<bool>>{};
   final expiry = <String, Timer>{};
@@ -103,6 +112,7 @@ class _DeliveryQueue {
     expiry.clear();
     declines.clear();
     saved.clear();
+    peerReceipts.clear();
     rosters.clear();
     for (final timer in readTimers.values) {
       timer.cancel();
@@ -843,7 +853,8 @@ mixin _Msgs on _Base {
           (m) =>
               !m.attachmentMissing &&
               _eligible(m, id, false) &&
-              (_direct(id) ||
+              (p2pConnected(id) ||
+                  _direct(id) ||
                   (_canRelay(m) &&
                       !mobile.pending(m, id) &&
                       !mobile._privateWaiting(id, m))),
@@ -943,7 +954,8 @@ mixin _Msgs on _Base {
         } else if (!radio) {
           if (_reachable(id)) {
             _retryLater(id, step);
-          } else if (contactOf(id) case final peer? when _recent(peer)) {
+          } else if (contactOf(id) case final peer?
+              when _radioCandidate(peer)) {
             // The previous grace timer may have fired while still sending.
             _considerRadio();
           }
@@ -980,6 +992,7 @@ mixin _Msgs on _Base {
       }
       if (!radio &&
           !_direct(id) &&
+          !p2pConnected(id) &&
           !_canRelay(m) &&
           !mobile._mediaCandidate(id, m)) {
         continue;

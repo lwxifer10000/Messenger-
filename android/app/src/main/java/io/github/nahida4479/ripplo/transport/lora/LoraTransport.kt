@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.transport.lora
 
+import androidx.core.content.edit
 import android.content.Context
 import io.github.nahida4479.ripplo.mesh.MeshEngine
 import io.github.nahida4479.ripplo.platform.Diag
@@ -441,7 +442,7 @@ internal class LoraTransport(ctx: Context, engine: MeshEngine) : Transport(ctx, 
     fun setAuto(on: Boolean) {
         synchronized(recovery) {
             if (on == auto()) return
-            prefs.edit().putBoolean("auto", on).apply()
+            prefs.edit { putBoolean("auto", on) }
             // Automatic Wi-Fi discovery is independent of the selected station.
             if (own() == null) reset(running) else null
         }?.end()

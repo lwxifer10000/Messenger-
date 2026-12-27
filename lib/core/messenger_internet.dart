@@ -3,7 +3,8 @@ part of 'messenger_core.dart';
 extension _Internet on _Base {
   bool _canRelay(Msg m) =>
       m.att == null && m.text != null && meshPixels(m.text!) == null;
-  bool _reachable(String id) => _direct(id) || mobile.available(id);
+  bool _reachable(String id) =>
+      p2pConnected(id) || _direct(id) || mobile.available(id);
 
   Future<bool> _hasSavedText(String id, String mid) async {
     final local = '$id.$mid';

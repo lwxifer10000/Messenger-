@@ -14,6 +14,8 @@ class HandoverTest {
     private var forced: String? = null
     private val router = Router(object : Router.Host {
         override fun send(to: String, p: Packet): Boolean = sent.add(to) && to !in refused
+        override fun sendOn(to: String, p: Packet, medium: String): Boolean =
+            sent.add("$medium/$to") && medium !in refused
         override fun neighbors(): List<String> = links
         override fun onlyVia(): String? = forced
         override fun deliver(p: Packet, from: String) { received.add(p.type) }
@@ -39,6 +41,18 @@ class HandoverTest {
     }
 
     private fun message() = Packet.make(Packet.DATA, ByteArray(16) { 1 }, byteArrayOf(1))
+
+    @Test
+    fun refusedWifiDoesNotSilentlySendViaBluetoothOrRadio() {
+        refused.add("localWifi")
+        assertEquals(0, router.onPacket(message(), Router.SELF, "localWifi/peer"))
+        assertEquals(listOf("localWifi/peer"), sent)
+        assertEquals(1, router.onPacket(message(), Router.SELF, "bluetooth/peer"))
+        assertEquals(listOf("localWifi/peer", "bluetooth/peer"), sent)
+        forced = radio
+        assertEquals(0, router.onPacket(message(), Router.SELF, "bluetooth/peer"))
+        assertEquals(2, sent.size)
+    }
 
     @Test
     fun directSupersedesCachedRadioAndNeverFloods() {

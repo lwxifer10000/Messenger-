@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.update
 
+import androidx.core.content.edit
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -319,17 +320,17 @@ internal object UpdateEngine {
             // Preview updates must be selected by the user in Messenger.
             if (r.preview || !canInstall(ctx)) {
                 if (r.tag != sp.getString("notified", "")) {
-                    sp.edit().putString("notified", r.tag).apply()
+                    sp.edit { putString("notified", r.tag) }
                     Notifier.updateAvailable(ctx, r.tag)
                 }
                 return
             }
             apply(ctx, r.apkUrl, r.sha, null, null)
-            sp.edit().putString("attempted", tag).apply()
+            sp.edit { putString("attempted", tag) }
         } catch (e: Exception) {
             if (tag != null && e.message != "foreground") {
                 val fails = if (tag == sp.getString("failTag", "")) sp.getInt("fails", 0) + 1 else 1
-                sp.edit().putString("failTag", tag).putInt("fails", fails).apply()
+                sp.edit { putString("failTag", tag).putInt("fails", fails) }
             }
         } finally {
             busy.set(false)

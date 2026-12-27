@@ -1,5 +1,6 @@
 package io.github.nahida4479.ripplo.data
 
+import androidx.core.content.edit
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
@@ -37,13 +38,13 @@ class BackupJobService : JobService() {
                         val version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
                         val meta = JSONObject().put("created", now).put("app", version)
                         BackupExport(ctx, cancelled::get).writeToFolder(folder, meta)
-                        prefs.edit().remove("jobFailures").apply()
+                        prefs.edit { remove("jobFailures") }
                     } catch (e: Exception) {
                         if (!cancelled.get()) {
                             val failures = prefs.getInt("jobFailures", 0)
                             retry = e !is BackupFormat.BackupException && BackupRotation.retryWrite(e, failures)
-                            prefs.edit().putString("lastError", if (e is SecurityException) "permission" else "storage")
-                                .putInt("jobFailures", if (retry) failures + 1 else 0).apply()
+                            prefs.edit { putString("lastError", if (e is SecurityException) "permission" else "storage")
+                                .putInt("jobFailures", if (retry) failures + 1 else 0) }
                         }
                     }
                 }
@@ -93,7 +94,7 @@ class BackupJobService : JobService() {
         private fun scheduleFailed(ctx: Context) {
             android.util.Log.w("Messenger", "Automatic backup scheduling unavailable")
             runCatching {
-                BackupEngine(ctx).prefs().edit().putString("lastError", "failed").apply()
+                BackupEngine(ctx).prefs().edit { putString("lastError", "failed") }
             }
         }
     }

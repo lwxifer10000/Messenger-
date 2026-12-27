@@ -23,7 +23,7 @@ import 'support/fixtures.dart' show fixturePng;
 import 'package:ripplo/simplex/rtc.dart';
 import 'package:ripplo/simplex/chat.dart';
 import 'simplex_test.dart' show Mailbox, LocalEngine;
-import 'package:ripplo/simplex/native.dart';
+import 'support/retired/native_simplex.dart';
 import 'package:ripplo/util/byte_encoding.dart' show random, hex;
 
 class _LoopRtc implements RtcLink {

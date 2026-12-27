@@ -7,7 +7,7 @@ import 'group_calls_test.dart' show GroupTestAudio;
 import 'support/retired/alternate_call.dart';
 import 'package:ripplo/simplex/chat.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ripplo/simplex/native.dart';
+import 'support/retired/native_simplex.dart';
 import 'support/retired/alternate_chat.dart';
 import 'support/retired/legacy_vault.dart';
 import 'package:ripplo/crypto/database_vault.dart';

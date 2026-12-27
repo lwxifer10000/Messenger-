@@ -75,9 +75,51 @@ extension _Transfers on _Base {
         _suspendTraffic) {
       return null;
     }
-    final n = _localLink(id);
+    final n = state.settings.nearbyOff ? null : _localLink(id);
+    if (_peer(id, cellular: false) != null) {
+      return (via: 'p2pWifi', medium: 'p2pWifi');
+    }
+    if (n != null &&
+        const {
+          'wifi',
+          'wifi-aware',
+          'wifi-direct',
+          'aware',
+          'lan',
+        }.contains(n.medium)) {
+      return (via: n.node, medium: n.medium);
+    }
+    if (_peer(id, cellular: true) != null) {
+      return (via: 'p2pMobile', medium: 'p2pMobile');
+    }
+
     if (n != null) return (via: n.node, medium: n.medium);
     return directOnly ? null : (via: 'local', medium: 'mesh');
+  }
+
+  bool _isPeerRoute(_FileRoute route) =>
+      route.via == 'p2pWifi' || route.via == 'p2pMobile';
+  Future<TxResult> _sendFileFrame(
+    String id,
+    _FileRoute route,
+    Uint8List packet,
+    int timeout,
+  ) async {
+    if (!_isPeerRoute(route)) return transmit(packet, timeout, route.via);
+    final link = _peer(id, cellular: route.via == 'p2pMobile');
+    final c = contactOf(id);
+    if (link == null || c == null) return txFail;
+    final data = decodePacket(packet).payload;
+    // Control records are already Signal sealed. Wrap encrypted chunks in
+    // Signal too, so no unverified frame can allocate storage on this path.
+    final sealed = data.first == _transferTag
+        ? data.sublist(1)
+        : await _sealFor(
+            c,
+            utf8(jsonEncode({'t': 'peerChunk1', 'data': b64(data)})),
+          );
+    final sent = await link.send(sealed);
+    return (ok: sent, hops: null, error: false);
   }
 
   Future<TxResult> _sendAttachmentTo(
@@ -141,7 +183,7 @@ extension _Transfers on _Base {
       if (current == null) return txFail;
       if (current.via != 'local') directOnly = true;
       final window = switch (current.medium) {
-        'ble' => 1,
+        'ble' || 'p2pWifi' || 'p2pMobile' => 1,
         'l2cap' => 2,
         _ => chunkWindow,
       };
@@ -155,14 +197,15 @@ extension _Transfers on _Base {
           }
           final index = next++;
           if (stored.contains(index)) continue;
-          final r = await transmit(
+          final r = await _sendFileFrame(
+            rid,
+            current,
             encodePacket(
               type: PacketType.data,
               dest: dest,
               payload: chunkPayload(enc.id, enc.ct, index, total),
             ),
             tm('chunkAck'),
-            current.via,
           );
           if (!r.ok || !active()) {
             interrupted = true;
@@ -191,13 +234,24 @@ extension _Transfers on _Base {
         continue;
       }
 
-      final result = await _routeMessage(
-        m,
-        rid,
-        body,
-        radio: false,
-        automatic: directOnly,
-      );
+      final TxResult result = _isPeerRoute(current)
+          ? (
+              ok: await _peerSend(
+                peer,
+                body,
+                active,
+                selected: _peer(rid, cellular: current.via == 'p2pMobile'),
+              ),
+              hops: null,
+              error: false,
+            )
+          : await _routeMessage(
+              m,
+              rid,
+              body,
+              radio: false,
+              automatic: directOnly,
+            );
       if (!active()) return txFail;
       // The descriptor may have arrived even when its transport ACK was lost.
       // Only a sealed storage receipt can complete this recipient.
@@ -209,7 +263,12 @@ extension _Transfers on _Base {
         directOnly: directOnly,
       );
       if (!active() || receipt == null) return txFail;
-      if (receipt.complete) return (ok: true, hops: result.hops, error: false);
+      if (receipt.complete) {
+        if (result.ok && _isPeerRoute(current)) {
+          m['deliveryRoute'] = current.via;
+        }
+        return (ok: true, hops: result.hops, error: false);
+      }
       // A transport ACK can precede a failed write on the receiving phone.
       // Repair one partial file, but never loop on an unavailable disk.
       if (repaired ||
@@ -261,7 +320,7 @@ extension _Transfers on _Base {
       final packetId = pktId(packet);
       q.checks[key] = (via: route.via, packet: packetId, answer: answer);
       try {
-        final r = await transmit(packet, tm('fileCheck'), route.via);
+        final r = await _sendFileFrame(rid, route, packet, tm('fileCheck'));
         if (r.ok || answer.isCompleted) {
           final result = await answer.future.timeout(
             Duration(milliseconds: tm('fileCheck')),
@@ -382,6 +441,11 @@ extension _Transfers on _Base {
     final q = _delivery;
     if (q.closed || payload.length < 2) return;
     final opened = await mesh.signalOpen(Uint8List.sublistView(payload, 1));
+    await _transferOpened(opened);
+  }
+
+  Future<void> _transferOpened(Opened opened, {DirectPeer? reply}) async {
+    final q = _delivery;
     final ids = deriveIds(opened.ik);
     final f = ids.ripploId;
     final peer = contactOf(f);
@@ -456,6 +520,10 @@ extension _Transfers on _Base {
       'complete': complete,
     });
     if (!q.closed && !internet.radioOnly && identical(contactOf(f), peer)) {
+      if (reply != null) {
+        await reply.send(decodePacket(response).payload.sublist(1));
+        return;
+      }
       fire(transmit(response, tm('fileCheck'), _localLink(f)?.node ?? 'local'));
     }
   }

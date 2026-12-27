@@ -13,6 +13,19 @@ void main() {
 
   test('key sets match apart from plural categories', () {
     const newKeys = {
+      'peerActive',
+      'peerCopied',
+      'peerError',
+      'peerHelp',
+      'peerHost',
+      'peerJoin',
+      'peerLocal',
+      'peerOrder',
+      'peerPaste',
+      'peerStop',
+      'peerTitle',
+      'peerWaiting',
+
       'routeReset',
       'routeEngine',
       'diagTitle',
