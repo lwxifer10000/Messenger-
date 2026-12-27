@@ -59,15 +59,18 @@ class RouteDiagnostic {
     if (offline || network == InternetPath.none) return RouteFinding.offline;
     if (path == DeliveryPath.simplex &&
         (simplexTor || profile == SecurityProfile.maximum) &&
-        !simplexReady)
+        !simplexReady) {
       return RouteFinding.tor;
-    if (profile == SecurityProfile.maximum && !torReady)
+    }
+    if (profile == SecurityProfile.maximum && !torReady) {
       return RouteFinding.tor;
+    }
     if (s.failed) return RouteFinding.failed;
     if (s.degraded) return RouteFinding.degraded;
     if (s.eligible == 0) return RouteFinding.unavailable;
-    if (s.eligible < peers || (s.checked > 0 && s.checked < s.eligible))
+    if (s.eligible < peers || (s.checked > 0 && s.checked < s.eligible)) {
       return RouteFinding.partial;
+    }
     return s.checked > 0 ? RouteFinding.checked : RouteFinding.checking;
   }
 

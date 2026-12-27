@@ -34,7 +34,14 @@ unzip -p "$tmp/pt.aar" jni/arm64-v8a/libgojni.so > "$tmp/libgojni.so"
 echo "f71ffd6231fa31e9a344e94c409e5776cb8a82087f438d4ee61bee5b2307cb83  $tmp/libgojni.so" | sha256sum -c -
 install -m644 "$tmp/libgojni.so" "$out/jni/arm64-v8a/libgojni.so"
 unzip -p "$tmp/pt.aar" classes.jar > "$out/iptproxy.jar"
-curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 \
-  https://raw.githubusercontent.com/guardianproject/orbot/f7de56a76c579bafd2a38816f9b70c6a807f5512/app/src/main/assets/builtin-bridges.json -o "$tmp/bridges.json"
+# Same immutable Orbot revision and mandatory checksum on both endpoints.
+revision=f7de56a76c579bafd2a38816f9b70c6a807f5512
+asset=app/src/main/assets/builtin-bridges.json
+if ! curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 \
+  "https://raw.githubusercontent.com/guardianproject/orbot/$revision/$asset" -o "$tmp/bridges.json"; then
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 \
+    -H 'Accept: application/vnd.github.raw+json' \
+    "https://api.github.com/repos/guardianproject/orbot/contents/$asset?ref=$revision" -o "$tmp/bridges.json"
+fi
 echo "4bda5015e91f28695f9924a4659f2d09cfa6237f7efae3f51b67963c38ad1332  $tmp/bridges.json" | sha256sum -c -
 install -D -m644 "$tmp/bridges.json" "$out/assets/tor-bridges.json"
