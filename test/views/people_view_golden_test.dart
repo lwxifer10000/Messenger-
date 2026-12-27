@@ -77,6 +77,13 @@ void main() {
       scene: sc,
     );
     expect(find.text('Bob'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is RIconBtn && w.icon == LucideIcons.plus,
+      ),
+      findsNothing,
+    );
+    expect(find.text(t('addContact')), findsOneWidget);
     expect(find.byKey(const ValueKey('people.add')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('people.add')));
     await tester.pumpAndSettle();

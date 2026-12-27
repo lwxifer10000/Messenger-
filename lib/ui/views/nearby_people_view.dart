@@ -438,7 +438,7 @@ class _PeopleViewState extends State<PeopleView> {
     onTap: () => _switch(mode),
   );
 
-  Widget _header(int count) {
+  Widget _header() {
     if (_mode != 0) {
       return Row(
         children: [
@@ -497,40 +497,6 @@ class _PeopleViewState extends State<PeopleView> {
           ),
           _tool(1),
           _tool(2),
-          const SizedBox(width: 4),
-          Stack(
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: context.rc.action,
-                  shape: BoxShape.circle,
-                ),
-                child: RIconBtn(
-                  key: const ValueKey('people.add'),
-                  icon: LucideIcons.plus,
-                  label: t('addContact'),
-                  color: context.rc.onAction,
-                  onTap: () => _add(count),
-                ),
-              ),
-              if (count > 0)
-                Positioned(
-                  right: 1,
-                  top: 1,
-                  child: IgnorePointer(
-                    child: Container(
-                      width: 11,
-                      height: 11,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: context.rc.ok,
-                        border: Border.all(width: 2, color: context.rc.bg),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
         ],
       ),
     );
@@ -622,7 +588,18 @@ class _PeopleViewState extends State<PeopleView> {
       .replaceAll(RegExp('[șş]'), 's')
       .replaceAll(RegExp('[țţ]'), 't');
 
-  List<Widget> _directory(List<Contact> all) {
+  Widget _requests(int count) => RCard(
+    children: [
+      REntry(
+        LucideIcons.users,
+        "${t('requests')} · $count",
+        opens: true,
+        onTap: () => _switch(3),
+      ),
+    ],
+  );
+
+  List<Widget> _directory(List<Contact> all, int pending) {
     final q = _fold(_query.trim());
     final list =
         all
@@ -654,6 +631,7 @@ class _PeopleViewState extends State<PeopleView> {
           ),
         ),
         REmpty(t(q.isEmpty ? 'noContacts' : 'noResults')),
+        if (q.isEmpty && pending > 0) _requests(pending),
         if (q.isEmpty)
           Center(
             child: RBtn(
@@ -666,6 +644,7 @@ class _PeopleViewState extends State<PeopleView> {
       ];
     }
     return [
+      if (pending > 0 && q.isEmpty) _requests(pending),
       if (favorites.isNotEmpty && q.isEmpty) ...[
         RSection(_tr('Favorite', 'Favorites')),
         SingleChildScrollView(
@@ -711,7 +690,40 @@ class _PeopleViewState extends State<PeopleView> {
           ),
         ),
       ],
-      RSection('${_tr('Toate contactele', 'All contacts')} · ${list.length}'),
+      Row(
+        children: [
+          Expanded(
+            child: RSection(
+              '${_tr('Toate contactele', 'All contacts')} · ${list.length}',
+            ),
+          ),
+          if (!_searching)
+            Flexible(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Pressable(
+                  key: const ValueKey('people.add'),
+                  onTap: () => _add(pending),
+                  builder: (_, pressed) => Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 13,
+                      horizontal: 4,
+                    ),
+                    child: Text(
+                      t('addContact'),
+                      textAlign: TextAlign.end,
+                      style: rs(
+                        context,
+                        RipploText.labelLarge,
+                        pressed ? context.rc.text2 : context.rc.actionText,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
       for (var i = 0; i < list.length; i++)
         Container(
           decoration: BoxDecoration(
@@ -752,7 +764,7 @@ class _PeopleViewState extends State<PeopleView> {
         keepClearOfBars: true,
         fadeEdges: false,
         lazy: _mode == 0,
-        fixedHeader: _header(pending.length),
+        fixedHeader: _header(),
         children: switch (_mode) {
           1 => [
             FindFriendView(
@@ -839,7 +851,7 @@ class _PeopleViewState extends State<PeopleView> {
                 ],
               ),
           ],
-          _ => _directory(all),
+          _ => _directory(all, pending.length),
         },
       );
       return PopScope(
