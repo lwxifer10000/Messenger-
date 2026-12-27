@@ -1,8 +1,13 @@
 import 'dart:async';
+
 import 'package:flutter/services.dart' show MethodChannel;
+
 import 'call_overlay.dart' show groupPipAction, callInPip;
+
 import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
+
 import '../../core/messenger_core.dart';
 import '../../core/call_archive.dart';
 import '../../core/group_media.dart';
@@ -242,6 +247,35 @@ class _GroupOverlayState extends State<GroupOverlay> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: calls,
     builder: (context, _) {
+      if (calls.away) {
+        return SafeArea(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: RTabBar.clearance(context) + 8),
+              child: Material(
+                color: context.rc.surface,
+                borderRadius: BorderRadius.circular(20),
+                child: Wrap(
+                  children: [
+                    RBtn(
+                      text: locale.value == 'ro'
+                          ? 'Reintră în apel'
+                          : 'Rejoin call',
+                      onTap: calls.rejoin,
+                    ),
+                    RBtn(
+                      text: t('gcLeave'),
+                      kind: RBtnKind.danger,
+                      onTap: calls.leave,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
       final group = calls.group;
       if (group == null) {
         return mini == null
@@ -504,6 +538,15 @@ class _GroupOverlayState extends State<GroupOverlay> {
                                 size: 24,
                               ),
                             ),
+                          if (calls.candidate == null && !calls.requested)
+                            RBtn(
+                              sm: true,
+                              kind: RBtnKind.ghost,
+                              text: locale.value == 'ro'
+                                  ? 'Pauză · 2 min'
+                                  : 'Pause · 2 min',
+                              onTap: calls.stepOut,
+                            ),
                           if (calls.canAdd && candidates.isNotEmpty)
                             RBtn(
                               sm: true,
@@ -555,7 +598,11 @@ class _GroupOverlayState extends State<GroupOverlay> {
   );
 }
 
-Future<void> recordings(BuildContext context, Core core, {Set<String>? ids}) async {
+Future<void> recordings(
+  BuildContext context,
+  Core core, {
+  Set<String>? ids,
+}) async {
   final calls = core.groupCalls, store = calls.archive;
   if (store == null || calls.busy || core.state.call != null) return;
   try {
@@ -570,7 +617,11 @@ Future<void> recordings(BuildContext context, Core core, {Set<String>? ids}) asy
     try {
       var unreadable = false;
       final files = await store.list(onUnreadable: (_) => unreadable = true);
-      files.removeWhere((f) => core.state.hidesChat(f.group) || (ids != null && !ids.contains(f.id)));
+      files.removeWhere(
+        (f) =>
+            core.state.hidesChat(f.group) ||
+            (ids != null && !ids.contains(f.id)),
+      );
       if (context.mounted && store == calls.archive) {
         if (unreadable) toast(t('gcArchiveError'));
         await showGeneralDialog<void>(
@@ -686,11 +737,12 @@ class _LibraryState extends State<_Library> {
                     widget.core.chatOf(info.group)?.name ?? t('gcLibrary'),
                   ),
                   Text(
-                    DateTime.fromMillisecondsSinceEpoch(
-                      info.created,
-                    ).toString().substring(0, 16),
+                    DateTime.fromMillisecondsSinceEpoch(info.created)
+                        .toString()
+                        .substring(0, 16),
                   ),
-                  Text('${(info.size / 1048576).toStringAsFixed(1)} MB · ${locale.value == "ro" ? "Expiră" : "Expires"} ${DateTime.fromMillisecondsSinceEpoch(info.expires).toString().substring(0, 16)}',
+                  Text(
+                    '${(info.size / 1048576).toStringAsFixed(1)} MB · ${locale.value == "ro" ? "Expiră" : "Expires"} ${DateTime.fromMillisecondsSinceEpoch(info.expires).toString().substring(0, 16)}',
                   ),
                 ],
               ),

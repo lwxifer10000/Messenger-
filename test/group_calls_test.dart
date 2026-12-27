@@ -701,6 +701,16 @@ void main() {
             await x.camera();
             await waitFor(() => y.image(a.id) == null);
           }
+          y.stepOut();
+          expect(y.away,isTrue);
+          expect(y.muted,isTrue);
+          voices[1].say(97);
+          await pause(80);
+          expect(voices[0].played, isNot(contains(97)));
+          y.rejoin();
+          expect(y.away,isFalse);
+          expect(y.muted,isTrue);
+          y.mute();
           if (size == 4) {
             rooms.last.leave();
             await waitFor(

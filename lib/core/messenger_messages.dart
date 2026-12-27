@@ -1084,7 +1084,7 @@ mixin _Msgs on _Base {
 
   Future<void> sendActivity(String chatId, String activity) async {
     if (state.settings['hideActivity'] == true || state.settings.maximum ||
-        state.hidesChat(chatId)) return;
+        state.hidesChat(chatId)) { return; }
     final ts = now();
     if (activity == 'typing' && ts - (lastTyping[chatId] ?? 0) < tm('typing')) return;
     List<String> recips;

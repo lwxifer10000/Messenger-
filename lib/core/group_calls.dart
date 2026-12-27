@@ -183,7 +183,10 @@ class GroupCalls extends ChangeNotifier {
       !requested &&
       _room!.members.length == 3 &&
       _room!.peers.length == 2;
+  Timer? _breakTimer;
+  bool get away => _breakTimer != null;
   bool get canRequest =>
+      !away &&
       candidate == null &&
       host &&
       live &&
@@ -594,7 +597,7 @@ class GroupCalls extends ChangeNotifier {
         };
       }
       await mic.start((frames) {
-        if (!r.muted && r.live && _valid(r)) {
+        if (!away && !r.muted && r.live && _valid(r)) {
           _broadcast(r, 0, packFrames(frames));
         }
       });
@@ -678,6 +681,10 @@ class GroupCalls extends ChangeNotifier {
             'admit',
             'refuse',
             'no',
+            'ask',
+            'go',
+            'stop',
+            'yes',
           }.contains(action)) {
         return;
       }
@@ -843,6 +850,7 @@ class GroupCalls extends ChangeNotifier {
       r.finished.add(token);
       if (r.request == token) stopRecording();
     } else if (action == 'ask' &&
+        !away &&
         candidate == null &&
         r.complete &&
         from == r.members.first &&
@@ -985,7 +993,7 @@ class GroupCalls extends ChangeNotifier {
   }
 
   void _broadcast(_Room r, int kind, Uint8List data) {
-    if (!_valid(r) || !r.live) return;
+    if (!_valid(r) || !r.live || (away && kind < 2)) return;
     final id = unhex(r.id);
     final seq = r.serial++;
     _save(r, r.self, kind, data);
@@ -1178,7 +1186,11 @@ class GroupCalls extends ChangeNotifier {
       }
       // Preserve timing and ACK fields. Only tag media produced in the
       // active, unanimously approved recording epoch.
-      if (epoch != null && epoch == r.request && approved && r.announced && data.first <= 3 &&
+      if (epoch != null &&
+          epoch == r.request &&
+          approved &&
+          r.announced &&
+          data.first <= 3 &&
           ByteData.sublistView(data).getUint32(1) == 0x4d534701) {
         data = concat([data, unhex(epoch)]);
         data[4] = 2;
@@ -1338,10 +1350,7 @@ class GroupCalls extends ChangeNotifier {
         // Acknowledge local receipt even when the internet copy arrived
         // first. The normal replay guard still protects playback.
         if (kind == 9 && plain.length == 18 && plain[1] == 0) {
-          routes.acknowledgeAudio(
-            ByteData.sublistView(plain).getUint64(2),
-            at,
-          );
+          routes.acknowledgeAudio(ByteData.sublistView(plain).getUint64(2), at);
           return;
         }
         if (kind == 0 &&
@@ -1356,10 +1365,7 @@ class GroupCalls extends ChangeNotifier {
         }
         if (!r.video && (kind == 1 || kind == 8)) return;
         if (kind == 8 && plain.length == 18 && plain[1] == 0) {
-          routes.acknowledge(
-            ByteData.sublistView(plain).getUint64(2),
-            at,
-          );
+          routes.acknowledge(ByteData.sublistView(plain).getUint64(2), at);
           return;
         }
         // A duplicate from the local link may arrive after WebRTC won
@@ -1456,6 +1462,11 @@ class GroupCalls extends ChangeNotifier {
       }
       // Hold only dual-path speech briefly so a repaired packet can
       // precede the next local batch. Commit replay state at playout.
+      if (away && kind < 2) {
+        r.seq[key] = frame.seq;
+        r.last[peer] = ms;
+        return;
+      }
       if (kind == 0 && _adaptive(r, peer)) {
         final routes = r.routes[peer]!;
         final queue = routes.pendingAudio;
@@ -1472,6 +1483,7 @@ class GroupCalls extends ChangeNotifier {
           }
           r.seq[key] = seq;
           r.last[peer] = r.clock.elapsedMilliseconds;
+          if (away) return;
           if (vote != null && vote == r.request) _save(r, peer, kind, payload);
           if (_core.mesh.isNative) {
             await r.player.play(r.members.indexOf(peer), payload);
@@ -1481,9 +1493,7 @@ class GroupCalls extends ChangeNotifier {
         };
         // Keep the normal delay on fast links, allowing a late repair
         // before the next batch advances the replay watermark.
-        final hold = stamped
-            ? (plain[16] + plain[15] + 10).clamp(95, 465)
-            : 95;
+        final hold = stamped ? (plain[16] + plain[15] + 10).clamp(95, 465) : 95;
         // The backup already spent part of this budget in transit.
         // Do not wait a second full window after it arrives.
         final remaining = max(0, hold - transitDelay);
@@ -1496,8 +1506,10 @@ class GroupCalls extends ChangeNotifier {
       }
       r.seq[key] = frame.seq;
       r.last[peer] = r.clock.elapsedMilliseconds;
-      if ((kind == 2 || kind == 3) && r.announced &&
-          vote != r.request && (r.host || peer == r.members.first)) {
+      if ((kind == 2 || kind == 3) &&
+          r.announced &&
+          vote != r.request &&
+          (r.host || peer == r.members.first)) {
         stopRecording();
       }
       if (kind == 2) return;
@@ -1567,7 +1579,26 @@ class GroupCalls extends ChangeNotifier {
     }
   }
 
+  void stepOut() {
+    final r = _room;
+    if (r == null || !live || away || r.opening || candidate != null) return;
+    stopRecording();
+    if (!r.muted) mute();
+    if (cameraOn) fire(camera());
+    r.frames.clear();
+    _breakTimer = Timer(const Duration(minutes: 2), leave);
+    notifyListeners();
+  }
+
+  void rejoin() {
+    if (!away) return;
+    _breakTimer?.cancel();
+    _breakTimer = null;
+    notifyListeners();
+  }
+
   void mute() {
+    if (away) return;
     final r = _room;
     if (r == null) return;
     r.muted = !r.muted;
@@ -1577,7 +1608,7 @@ class GroupCalls extends ChangeNotifier {
 
   Future<void> camera({bool flip = false}) async {
     final r = _room;
-    if (r == null || !r.live || !r.video || r.opening) return;
+    if (away || r == null || !r.live || !r.video || r.opening) return;
     r.opening = true;
     try {
       if (cameraOn) {
@@ -1660,6 +1691,8 @@ class GroupCalls extends ChangeNotifier {
     if (r == null) return;
     if (!r.host) _notice(0);
     stopRecording();
+    _breakTimer?.cancel();
+    _breakTimer = null;
     _old.add(r.id);
     if (_old.length > 128) _old.remove(_old.first);
     _clearProposal(r);

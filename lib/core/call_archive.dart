@@ -6,7 +6,13 @@ import 'dart:typed_data';
 import '../crypto/database_vault.dart';
 import '../util/byte_encoding.dart';
 
-typedef RecordingInfo = ({String id, String group, int created, int expires, int size});
+typedef RecordingInfo = ({
+  String id,
+  String group,
+  int created,
+  int expires,
+  int size,
+});
 typedef RecordedFrame = ({int ms, int source, bool video, Uint8List bytes});
 
 /// Private, encrypted segments. Only a complete, authenticated stream is
@@ -68,13 +74,9 @@ class CallArchive {
   }
 
   Future<(RecordingInfo, Vault)> _read(RandomAccessFile f, String id) async {
-    final h =
-        jsonDecode(
-              unutf8(
-                await master.open(await _block(f), utf8('group-call/$id')),
-              ),
-            )
-            as Map;
+    final h = jsonDecode(
+      unutf8(await master.open(await _block(f), utf8('group-call/$id'))),
+    ) as Map;
     if (h['v'] != 1 || !days.contains(h['days'])) {
       throw const FormatException('version');
     }

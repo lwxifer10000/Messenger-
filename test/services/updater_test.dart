@@ -109,6 +109,22 @@ void main() {
     expect(ui.confirm, isNull);
   });
 
+  test(
+    'download size belongs to selected APK and notes omit metadata',
+    () async {
+      final item = release(
+        digest: 'sha256:$hex',
+        body: '<!-- internal -->Changes\nAPK SHA-256: abc',
+      );
+      (item['assets'] as List).first['size'] = 34567;
+      respond = (_) => item;
+      await make().checkUpdate();
+      expect(state.update['downloadSize'], 34567);
+      expect(state.update['notes'], 'Changes');
+      expect(state.update['verified'], isFalse);
+    },
+  );
+
   test('checkUpdate sets state and prompts', () async {
     await make().checkUpdate();
     expect(state.update.available, isTrue);
@@ -331,29 +347,26 @@ void main() {
     },
   );
 
-  test(
-    'other repositories, wrong versions, drafts and incomplete APKs are skipped',
-    () async {
-      respond = (_) => [
-        release(
-          digest: 'sha256:$hex',
-          url: apk.replaceAll('lwxifer10000', 'other'),
-        ),
-        release(digest: 'sha256:$hex', url: apk.replaceFirst('1.2.3', '2.3.4')),
-        {...release(digest: 'sha256:$hex'), 'draft': true},
-        {
-          ...branchRelease(),
-          'prerelease': false,
-          'body': '[APK]($raw.001)\n$hex  Messenger-v1.2.3.apk',
-        },
-        release(),
-      ];
-      await make().checkUpdate();
-      expect(state.update.available, isFalse);
-      expect(state.update.apkUrl, isNull);
-      expect(ui.confirm, isNull);
-    },
-  );
+  test('other repositories, wrong versions, drafts and incomplete APKs are skipped', () async {
+    respond = (_) => [
+      release(
+        digest: 'sha256:$hex',
+        url: apk.replaceAll('lwxifer10000', 'other'),
+      ),
+      release(digest: 'sha256:$hex', url: apk.replaceFirst('1.2.3', '2.3.4')),
+      {...release(digest: 'sha256:$hex'), 'draft': true},
+      {
+        ...branchRelease(),
+        'prerelease': false,
+        'body': '[APK]($raw.001)\n$hex  Messenger-v1.2.3.apk',
+      },
+      release(),
+    ];
+    await make().checkUpdate();
+    expect(state.update.available, isFalse);
+    expect(state.update.apkUrl, isNull);
+    expect(ui.confirm, isNull);
+  });
 
   test('empty feed revokes a previous offer and its open prompt', () async {
     final updater = make();

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../simplex/rtc.dart';
 import '../../core/messenger_core.dart' show SimplexCalls;
 import '../ui_request_state.dart';
@@ -21,6 +22,8 @@ Future<void> showRtcSettings(
       pageBuilder: (context, _, _) => RtcSettings(
         requireRelay: rtc.requireRelay,
         initial: rtc.options(id),
+        networkRevision: () => rtc.networkRevision,
+        remember: (revision) => rtc.rememberRelay(id, revision),
         apply: (options) => rtc.configure(id, options),
       ),
     );
@@ -34,8 +37,12 @@ class RtcSettings extends StatefulWidget {
     super.key,
     required this.initial,
     required this.apply,
+    this.networkRevision,
+    this.remember,
     this.requireRelay = false,
   });
+  final int Function()? networkRevision;
+  final ValueChanged<int>? remember;
   final bool requireRelay;
   final RtcOptions? initial;
   final Future<void> Function(RtcOptions?) apply;
@@ -54,6 +61,8 @@ class _RtcSettingsState extends State<RtcSettings> {
   String? error;
   bool checking = false;
   bool? verified;
+  int? checkedOn;
+  Stopwatch? checkedAt;
   @override
   void initState() {
     super.initState();
@@ -92,6 +101,8 @@ class _RtcSettingsState extends State<RtcSettings> {
       error = null;
     });
     try {
+      checkedOn = widget.networkRevision?.call();
+      checkedAt = Stopwatch()..start();
       final ok = await AndroidRtcLink.checkRelay(relayOptions());
       if (mounted &&
           input[0] == host.text &&
@@ -127,6 +138,12 @@ class _RtcSettingsState extends State<RtcSettings> {
     try {
       final settings = disable ? null : relayOptions();
       await widget.apply(settings);
+      if (settings != null &&
+          verified == true &&
+          checkedOn != null &&
+          checkedAt!.elapsed < const Duration(seconds: 30)) {
+        widget.remember?.call(checkedOn!);
+      }
       if (mounted) Navigator.of(context).pop();
     } on FormatException {
       if (mounted) setState(() => error = 'rtcInvalid');
@@ -221,51 +238,51 @@ class _RtcSettingsState extends State<RtcSettings> {
         RHint(t('rtcRelayHint')),
         RCard(
           children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: gapped(
-                    [
-                      RHint(t('rtcPrivacyHint')),
-                      RField(
-                        controller: host,
-                        enabled: !busy,
-                        hint: 'turns:turn.example.org:5349',
-                        keyboardType: TextInputType.url,
-                        maxLength: 261,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: gapped(
+                  [
+                    RHint(t('rtcPrivacyHint')),
+                    RField(
+                      controller: host,
+                      enabled: !busy,
+                      hint: 'turns:turn.example.org:5349',
+                      keyboardType: TextInputType.url,
+                      maxLength: 261,
+                    ),
+                    RField(
+                      controller: user,
+                      enabled: !busy,
+                      hint: t('rtcUser'),
+                      maxLength: 256,
+                    ),
+                    RField(
+                      controller: password,
+                      enabled: !busy,
+                      hint: t('rtcPassword'),
+                      obscure: true,
+                      maxLength: 512,
+                    ),
+                    RBtn(
+                      text: t(checking ? 'rtcChecking' : 'rtcCheck'),
+                      icon: LucideIcons.pulse,
+                      kind: RBtnKind.ghost,
+                      block: true,
+                      onTap: busy ? null : checkRelay,
+                    ),
+                    if (verified != null)
+                      RHint(
+                        t(verified! ? 'rtcVerified' : 'rtcUnverified'),
+                        color: verified! ? c.ok : c.warn,
                       ),
-                      RField(
-                        controller: user,
-                        enabled: !busy,
-                        hint: t('rtcUser'),
-                        maxLength: 256,
-                      ),
-                      RField(
-                        controller: password,
-                        enabled: !busy,
-                        hint: t('rtcPassword'),
-                        obscure: true,
-                        maxLength: 512,
-                      ),
-                      RBtn(
-                        text: t(checking ? 'rtcChecking' : 'rtcCheck'),
-                        icon: LucideIcons.pulse,
-                        kind: RBtnKind.ghost,
-                        block: true,
-                        onTap: busy ? null : checkRelay,
-                      ),
-                      if (verified != null)
-                        RHint(
-                          t(verified! ? 'rtcVerified' : 'rtcUnverified'),
-                          color: verified! ? c.ok : c.warn,
-                        ),
-                    ],
-                    10,
-                    vertical: true,
-                  ),
+                  ],
+                  10,
+                  vertical: true,
                 ),
               ),
+            ),
           ],
         ),
         option(

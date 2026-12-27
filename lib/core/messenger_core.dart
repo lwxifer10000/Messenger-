@@ -653,9 +653,9 @@ abstract class _Base {
       'from': 'system',
       'callRecord': {
         if (group) 'group': true,
-        if (participants != null) 'participants': participants,
+        'participants': ?participants,
         if (clips != null && clips.isNotEmpty) 'clips': clips,
-        if (route != null) 'route': route,
+        'route': ?route,
         'dir': direction,
         'reason': reason,
         'ms': ms,

@@ -1,4 +1,6 @@
+import '../components/rtc_settings.dart';
 import '../components/group_call.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_state.dart';
@@ -69,20 +71,29 @@ class _CallsViewState extends State<CallsView> {
     final request = ++generation;
     final limit = historyLimit;
     bool valid() => mounted && request == generation;
-    return db?.recentCalls(
-      current: valid,
-      limit: limit + 1,
-      historyPeers: limit == 200 ? null : {...widget.state.contacts.keys, for(final g in widget.state.chats) g.id}
-          .where((id) => !widget.state.hidesChat(id)).toList(),
-    ).then((rows) {
-      if (valid()) more = limit == 200 ? db?.fullCallIndex == true : rows.length > limit;
-      return rows.take(limit).toList();
-    });
+    return db
+        ?.recentCalls(
+          current: valid,
+          limit: limit + 1,
+          historyPeers: limit == 200
+              ? null
+              : {
+                  ...widget.state.contacts.keys,
+                  for (final g in widget.state.chats) g.id,
+                }.where((id) => !widget.state.hidesChat(id)).toList(),
+        )
+        .then((rows) {
+          if (valid())
+            more = limit == 200
+                ? db?.fullCallIndex == true
+                : rows.length > limit;
+          return rows.take(limit).toList();
+        });
   }
 
   void bind() {
     final next = widget.core?.dbOrNull;
-    if (db != null && !identical(db,next)) selected.clear();
+    if (db != null && !identical(db, next)) selected.clear();
     if (identical(db, next)) return;
     db?.callRevision.removeListener(refresh);
     historyLimit = 200;
@@ -93,16 +104,24 @@ class _CallsViewState extends State<CallsView> {
   }
 
   @override
-  void initState(){
+  void initState() {
     super.initState();
     scroll.addListener(nextPage);
   }
-  void nextPage(){
-    if(!mounted||picking||!more||!scroll.hasClients||scroll.position.extentAfter>320)return;
-    more=false;
-    historyLimit+=200;
+
+  void nextPage() {
+    if (!mounted ||
+        picking ||
+        !more ||
+        !scroll.hasClients ||
+        scroll.position.extentAfter > 320) {
+      return;
+    }
+    more = false;
+    historyLimit += 200;
     refresh();
   }
+
   void refresh() => setState(() {
     records = load();
   });
@@ -114,7 +133,11 @@ class _CallsViewState extends State<CallsView> {
     super.dispose();
   }
 
-  Future<void> redial(String peer, {bool choose = false, bool video = false}) async {
+  Future<void> redial(
+    String peer, {
+    bool choose = false,
+    bool video = false,
+  }) async {
     final core = widget.core;
     final storage = db;
     if (core == null ||
@@ -130,7 +153,6 @@ class _CallsViewState extends State<CallsView> {
         ModalRoute.of(context)?.isCurrent != false;
     dialing = true;
     try {
-
       if (choose) {
         final selection = await showGeneralDialog<bool>(
           context: context,
@@ -142,9 +164,22 @@ class _CallsViewState extends State<CallsView> {
             onDismiss: () => Navigator.pop(ctx),
             children: [
               RSheetTitle(t('callsRedial')),
-              RBtn(text: t('videoCall'), block: true, onTap: () => Navigator.pop(ctx, true)),
-              RBtn(text: t('audioCall'), block: true, onTap: () => Navigator.pop(ctx, false)),
-              RBtn(text: t('cancel'), block: true, kind: RBtnKind.ghost, onTap: () => Navigator.pop(ctx)),
+              RBtn(
+                text: t('videoCall'),
+                block: true,
+                onTap: () => Navigator.pop(ctx, true),
+              ),
+              RBtn(
+                text: t('audioCall'),
+                block: true,
+                onTap: () => Navigator.pop(ctx, false),
+              ),
+              RBtn(
+                text: t('cancel'),
+                block: true,
+                kind: RBtnKind.ghost,
+                onTap: () => Navigator.pop(ctx),
+              ),
             ],
           ),
         );
@@ -155,7 +190,7 @@ class _CallsViewState extends State<CallsView> {
       if (valid()) {
         if (picking) reset();
         if (core.chatOf(peer)?.type == 'group') {
-          await pickParticipants(context,core,peer,video);
+          await pickParticipants(context, core, peer, video);
         } else if (video) {
           await core.startVideoCall(peer);
         } else {
@@ -178,69 +213,163 @@ class _CallsViewState extends State<CallsView> {
     _ => true,
   };
 
-  final selected = <String,String>{};
+  final selected = <String, String>{};
   final scroll = ScrollController();
-  bool get ro => locale.value=='ro';
-  DateTime stamp(HistoryRow r)=>DateTime.fromMillisecondsSinceEpoch(r['ts'] as int);
-  int age(DateTime time){
-    final now=DateTime.now();
-    return DateTime.utc(now.year,now.month,now.day).difference(DateTime.utc(time.year,time.month,time.day)).inDays;
+  bool get ro => locale.value == 'ro';
+  DateTime stamp(HistoryRow r) =>
+      DateTime.fromMillisecondsSinceEpoch(r['ts'] as int);
+  int age(DateTime time) {
+    final now = DateTime.now();
+    return DateTime.utc(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime.utc(time.year, time.month, time.day)).inDays;
   }
-  String day(DateTime time)=>switch(age(time)){
-      0=>ro?'Astăzi':'Today',
-      1=>ro?'Ieri':'Yesterday',
-      >=2 && <7=>ro?'Ultimele 7 zile':'Last 7 days',
-      _=>ro?'Anterior':'Earlier',
+
+  String day(DateTime time) => switch (age(time)) {
+    0 => ro ? 'Astăzi' : 'Today',
+    1 => ro ? 'Ieri' : 'Yesterday',
+    >= 2 && < 7 => ro ? 'Ultimele 7 zile' : 'Last 7 days',
+    _ => ro ? 'Anterior' : 'Earlier',
+  };
+  void erase(Map<String, String> rows) {
+    final core = widget.core;
+    final storage = db;
+    if (core == null || storage == null) return;
+    ui.confirm = ConfirmRequest(
+      title: t('delete'),
+      text: ro
+          ? 'Ștergi ${rows.length} apeluri din istoricul local?'
+          : 'Delete ${rows.length} calls from local history?',
+      ok: t('delete'),
+      danger: true,
+      onOk: () async {
+        for (final entry in rows.entries) {
+          if (!mounted || !identical(storage, core.dbOrNull)) return;
+          if (!widget.state.hidesChat(entry.value))
+            await core.removeMessage(entry.value, entry.key);
+        }
+        if (mounted) reset();
+      },
+    );
+  }
+
+  Future<void> details(
+    List<HistoryRow> rows,
+    String id,
+    String name,
+    bool group,
+  ) async {
+    final core = widget.core;
+    final storage = db;
+    if (core == null || storage == null || widget.state.hidesChat(id)) return;
+    final clips = <String>{
+      for (final r in rows)
+        ...(((r['callRecord'] as Map)['clips'] as List?) ?? [])
+            .whereType<String>(),
     };
-  void erase(Map<String,String> rows){
-    final core=widget.core;
-    final storage=db;
-    if(core==null || storage==null)return;
-    ui.confirm=ConfirmRequest(title:t('delete'),text:ro?'Ștergi ${rows.length} apeluri din istoricul local?':'Delete ${rows.length} calls from local history?',ok:t('delete'),danger:true,onOk:()async{
-      for(final entry in rows.entries){
-        if(!mounted||!identical(storage,core.dbOrNull))return;
-        if(!widget.state.hidesChat(entry.value)) await core.removeMessage(entry.value,entry.key);
-      }
-      if(mounted)reset();
-    });
+    final access = group ? null : core.callAccess(id);
+    final action = await showGeneralDialog<String>(
+      context: context,
+      pageBuilder: (ctx, _, _) {
+        void done(String key) => Navigator.pop(ctx, key);
+        return RSheet(
+          label: name,
+          onDismiss: () => Navigator.pop(ctx),
+          children: [
+            RSheetTitle(name),
+            if (!group)
+              Text(
+                core.rtc.checkedRecently(id)
+                    ? (ro ? 'TURN testat recent' : 'TURN tested recently')
+                    : access?.local == true
+                    ? (ro ? 'Disponibil local' : 'Local connection available')
+                    : core.rtc.options(id) == null
+                    ? (ro ? 'TURN neconfigurat' : 'TURN not configured')
+                    : (ro ? 'TURN configurat' : 'TURN configured'),
+              ),
+            if (!group && core.rtc.supported && core.mobile.paired(id))
+              RBtn(
+                text: 'TURN',
+                block: true,
+                kind: RBtnKind.ghost,
+                onTap: () => done('turn'),
+              ),
+            RBtn(text: t('chats'), block: true, onTap: () => done('chat')),
+            if (group || core.canCall(widget.state.contact(id))) ...[
+              RBtn(
+                text: t('audioCall'),
+                block: true,
+                onTap: () => done('audio'),
+              ),
+              RBtn(
+                text: t('videoCall'),
+                block: true,
+                onTap: () => done('video'),
+              ),
+            ],
+            if (clips.isNotEmpty)
+              RBtn(
+                text: t('gcLibrary'),
+                block: true,
+                onTap: () => done('clips'),
+              ),
+            for (final r in rows)
+              ListTile(
+                title: Text(stamp(r).toString().split('.').first),
+                subtitle: Text(describe(r)),
+                trailing: RIconBtn(
+                  icon: LucideIcons.bin,
+                  label: t('delete'),
+                  onTap: () => done('del:${r['id']}'),
+                ),
+              ),
+            RBtn(
+              text: t('cancel'),
+              block: true,
+              kind: RBtnKind.ghost,
+              onTap: () => Navigator.pop(ctx),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted ||
+        action == null ||
+        !identical(storage, core.dbOrNull) ||
+        widget.state.hidesChat(id)) {
+      return;
+    }
+    if (action == 'turn') await showRtcSettings(context, core.rtc, id);
+    if (action == 'chat') widget.openChat(id);
+    if (action == 'clips') await recordings(context, core, ids: clips);
+    if (action == 'audio' || action == 'video')
+      await redial(id, video: action == 'video');
+    if (action.startsWith('del:')) erase({action.substring(4): id});
   }
-  Future<void> details(List<HistoryRow> rows,String id,String name,bool group) async{
-    final core=widget.core;
-    final storage=db;
-    if(core==null||storage==null||widget.state.hidesChat(id))return;
-    final clips=<String>{for(final r in rows) ...(((r['callRecord'] as Map)['clips'] as List?)??[]).whereType<String>()};
-    final access=group?null:core.callAccess(id);
-    final action=await showGeneralDialog<String>(context:context,pageBuilder:(ctx,_,_){
-      void done(String key)=>Navigator.pop(ctx,key);
-      return RSheet(label:name,onDismiss:()=>Navigator.pop(ctx),children:[
-        RSheetTitle(name),
-        if(!group) Text(access?.local==true?(ro?'Disponibil local':'Local connection available'):core.rtc.options(id)==null?(ro?'TURN neconfigurat':'TURN not configured'):(ro?'TURN configurat':'TURN configured')),
-        RBtn(text:t('chats'),block:true,onTap:()=>done('chat')),
-        if(group||core.canCall(widget.state.contact(id))) ...[
-          RBtn(text:t('audioCall'),block:true,onTap:()=>done('audio')),
-          RBtn(text:t('videoCall'),block:true,onTap:()=>done('video')),
-        ],
-        if(clips.isNotEmpty) RBtn(text:t('gcLibrary'),block:true,onTap:()=>done('clips')),
-        for(final r in rows) ListTile(title:Text(stamp(r).toString().split('.').first),subtitle:Text(describe(r)),trailing:RIconBtn(icon:LucideIcons.bin,label:t('delete'),onTap:()=>done('del:${r['id']}'))),
-        RBtn(text:t('cancel'),block:true,kind:RBtnKind.ghost,onTap:()=>Navigator.pop(ctx)),
-      ]);
-    });
-    if(!mounted||action==null||!identical(storage,core.dbOrNull)||widget.state.hidesChat(id))return;
-    if(action=='chat')widget.openChat(id);
-    if(action=='clips')await recordings(context,core,ids:clips);
-    if(action=='audio'||action=='video')await redial(id,video:action=='video');
-    if(action.startsWith('del:'))erase({action.substring(4):id});
+
+  String describe(HistoryRow r) {
+    final call = r['callRecord'] as Map;
+    return [
+      t(call['dir'] == 'in' ? 'callsIn' : 'callsOut'),
+      t(call['video'] == true ? 'videoCall' : 'audioCall'),
+      if (call['reason'] != 'ended') t('call_${call['reason']}'),
+      fmtDur(call['ms'] as int),
+      if (call['route'] != null) call['route'],
+    ].join(' · ');
   }
-  String describe(HistoryRow r){
-    final call=r['callRecord'] as Map;
-    return [t(call['dir']=='in'?'callsIn':'callsOut'),t(call['video']==true?'videoCall':'audioCall'),if(call['reason']!='ended')t('call_${call['reason']}'),fmtDur(call['ms'] as int),if(call['route']!=null)call['route']].join(' · ');
-  }
-  Widget row(List<HistoryRow> rows, String id,String name,Contact? peer) {
-    final record=rows.first;
-    final chosen=rows.any((r)=>selected.containsKey(r['id']));
-    void toggle()=>setState((){
-      for(final r in rows){
-        if(chosen){selected.remove(r['id']);}else{selected[r['id'] as String]=id;}
+
+  Widget row(List<HistoryRow> rows, String id, String name, Contact? peer) {
+    final record = rows.first;
+    final chosen = rows.any((r) => selected.containsKey(r['id']));
+    void toggle() => setState(() {
+      for (final r in rows) {
+        if (chosen) {
+          selected.remove(r['id']);
+        } else {
+          selected[r['id'] as String] = id;
+        }
       }
     });
     final call = record['callRecord'] as Map;
@@ -259,8 +388,8 @@ class _CallsViewState extends State<CallsView> {
     final detail = [
       if (missed) t('call_missed') else t(incoming ? 'callsIn' : 'callsOut'),
       if (!missed && call['reason'] != 'ended') t('call_${call['reason']}'),
-      if(rows.length>1)'×${rows.length}',
-      if(age(time)>1)date,
+      if (rows.length > 1) '×${rows.length}',
+      if (age(time) > 1) date,
       clock,
       if (call['ms'] != 0 || call['reason'] == 'ended')
         fmtDur(call['ms'] as int),
@@ -271,13 +400,23 @@ class _CallsViewState extends State<CallsView> {
       children: [
         Expanded(
           child: InkWell(
-            onTap: selected.isNotEmpty ? toggle : ()=>details(rows,id,name,peer==null),
-            onLongPress:toggle,
+            onTap: selected.isNotEmpty
+                ? toggle
+                : () => details(rows, id, name, peer == null),
+            onLongPress: toggle,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Row(
                 children: [
-                  if(chosen) SizedBox(width:48,child:Lucide(LucideIcons.check,color:c.actionText)) else if(peer!=null) Avatar(name:name,photo:peer.avatar,size:48) else groupAvatar(name,call),
+                  if (chosen)
+                    SizedBox(
+                      width: 48,
+                      child: Lucide(LucideIcons.check, color: c.actionText),
+                    )
+                  else if (peer != null)
+                    Avatar(name: name, photo: peer.avatar, size: 48)
+                  else
+                    groupAvatar(name, call),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(
@@ -326,7 +465,8 @@ class _CallsViewState extends State<CallsView> {
             ),
           ),
         ),
-        if (selected.isEmpty && (peer==null || widget.core?.canCall(peer) == true))
+        if (selected.isEmpty &&
+            (peer == null || widget.core?.canCall(peer) == true))
           RIconBtn(
             icon: LucideIcons.phone,
             size: 22,
@@ -337,17 +477,47 @@ class _CallsViewState extends State<CallsView> {
     );
   }
 
-  Widget groupAvatar(String name,Map call){
-    final peers=[for(final id in (call['participants'] as List? ?? []).whereType<String>()) if(!widget.state.hidesChat(id)&&widget.state.contact(id)!=null)widget.state.contact(id)!];
-    if(peers.length<2)return Avatar(name:name,size:48);
-    return SizedBox(width:48,height:48,child:Stack(children:[for(var i=0;i<2;i++)Positioned(top:i*14.0,left:i*14.0,child:Avatar(name:peers[i].name,photo:peers[i].avatar,size:34))]));
+  Widget groupAvatar(String name, Map call) {
+    final peers = [
+      for (final id
+          in (call['participants'] as List? ?? []).whereType<String>())
+        if (!widget.state.hidesChat(id) && widget.state.contact(id) != null)
+          widget.state.contact(id)!,
+    ];
+    if (peers.length < 2) return Avatar(name: name, size: 48);
+    return SizedBox(
+      width: 48,
+      height: 48,
+      child: Stack(
+        children: [
+          for (var i = 0; i < 2; i++)
+            Positioned(
+              top: i * 14.0,
+              left: i * 14.0,
+              child: Avatar(
+                name: peers[i].name,
+                photo: peers[i].avatar,
+                size: 34,
+              ),
+            ),
+        ],
+      ),
+    );
   }
+
   Widget header(BuildContext context) {
-    if(selected.isNotEmpty)return RHdr(children:[
-      RIconBtn(icon:LucideIcons.x,label:t('cancel'),onTap:reset),
-      Expanded(child:Text('${selected.length}')),
-      RIconBtn(icon:LucideIcons.bin,label:t('delete'),onTap:()=>erase(Map.of(selected))),
-    ]);
+    if (selected.isNotEmpty)
+      return RHdr(
+        children: [
+          RIconBtn(icon: LucideIcons.x, label: t('cancel'), onTap: reset),
+          Expanded(child: Text('${selected.length}')),
+          RIconBtn(
+            icon: LucideIcons.bin,
+            label: t('delete'),
+            onTap: () => erase(Map.of(selected)),
+          ),
+        ],
+      );
     final c = context.rc;
     final profile = widget.state.profile;
     return RHdr(
@@ -390,8 +560,12 @@ class _CallsViewState extends State<CallsView> {
             ),
           ),
         ],
-        if(!picking&&!searching&&widget.core?.groupCalls.archive!=null)
-          RIconBtn(icon:LucideIcons.lock,label:t('gcLibrary'),onTap:()=>recordings(context,widget.core!)),
+        if (!picking && !searching && widget.core?.groupCalls.archive != null)
+          RIconBtn(
+            icon: LucideIcons.lock,
+            label: t('gcLibrary'),
+            onTap: () => recordings(context, widget.core!),
+          ),
         if (!picking)
           PopupMenuButton<String>(
             key: const ValueKey('calls.filters'),
@@ -459,9 +633,22 @@ class _CallsViewState extends State<CallsView> {
       builder: (context, snapshot) {
         final items = <Widget>[];
         if (picking) {
-          for(final group in widget.state.chats){
-            if (group.type!='group'||widget.state.hidesChat(group.id)||!group.name.toLowerCase().contains(query.trim().toLowerCase())) continue;
-            items.add(ListTile(leading:Avatar(name:group.name,size:44), title:Text(group.name),subtitle:Text(t('chats')),onTap:()=>redial(group.id,choose:true)));
+          for (final group in widget.state.chats) {
+            if (group.type != 'group' ||
+                widget.state.hidesChat(group.id) ||
+                !group.name.toLowerCase().contains(
+                  query.trim().toLowerCase(),
+                )) {
+              continue;
+            }
+            items.add(
+              ListTile(
+                leading: Avatar(name: group.name, size: 44),
+                title: Text(group.name),
+                subtitle: Text(t('chats')),
+                onTap: () => redial(group.id, choose: true),
+              ),
+            );
           }
           final peers = [
             for (final id in widget.state.contacts.keys)
@@ -479,7 +666,7 @@ class _CallsViewState extends State<CallsView> {
                   color: context.rc.text,
                   size: 22,
                 ),
-                onTap: () => redial(peer.id,choose:true),
+                onTap: () => redial(peer.id, choose: true),
               ),
             );
           }
@@ -487,44 +674,68 @@ class _CallsViewState extends State<CallsView> {
         } else if (snapshot.hasError) {
           items.add(REmpty(t('callsError')));
           items.add(RBtn(text: t('callsRetry'), onTap: refresh));
-        } else if (!snapshot.hasData && snapshot.connectionState == ConnectionState.waiting) {
+        } else if (!snapshot.hasData &&
+            snapshot.connectionState == ConnectionState.waiting) {
           items.add(const Center(child: CircularProgressIndicator()));
         } else {
-          final rows=snapshot.data??const <HistoryRow>[];
+          final rows = snapshot.data ?? const <HistoryRow>[];
           String? section;
-          for(var i=0;i<rows.length;){
-            final record=rows[i++];
-            final id=record['chatId'] as String;
-            final peer=widget.state.contact(id);
-            final group=widget.core?.chatOf(id);
-            final name=peer?.name??group?.name??'';
-            final call=record['callRecord'] as Map;
-            if(widget.state.hidesChat(id)||(peer==null&&group?.type!='group')||!name.toLowerCase().contains(query.trim().toLowerCase())||!matches(call))continue;
-            final run=[record];
-            while(i<rows.length&&rows[i]['chatId']==id&&age(stamp(rows[i]))==age(stamp(record))){
-              final next=rows[i]['callRecord'] as Map;
-              if(['video','reason','dir'].any((k)=>next[k]!=call[k]))break;
+          for (var i = 0; i < rows.length;) {
+            final record = rows[i++];
+            final id = record['chatId'] as String;
+            final peer = widget.state.contact(id);
+            final group = widget.core?.chatOf(id);
+            final name = peer?.name ?? group?.name ?? '';
+            final call = record['callRecord'] as Map;
+            if (widget.state.hidesChat(id) ||
+                (peer == null && group?.type != 'group') ||
+                !name.toLowerCase().contains(query.trim().toLowerCase()) ||
+                !matches(call)) {
+              continue;
+            }
+            final run = [record];
+            while (i < rows.length &&
+                rows[i]['chatId'] == id &&
+                age(stamp(rows[i])) == age(stamp(record))) {
+              final next = rows[i]['callRecord'] as Map;
+              if (['video', 'reason', 'dir'].any((k) => next[k] != call[k])) {
+                break;
+              }
               run.add(rows[i++]);
             }
-            final label=day(stamp(record));
-            if(section!=label){section=label;items.add(RSection(label));}
-            items.add(row(run,id,name,peer));
+            final label = day(stamp(record));
+            if (section != label) {
+              section = label;
+              items.add(RSection(label));
+            }
+            items.add(row(run, id, name, peer));
           }
           final filtered = filter != filters.first || query.trim().isNotEmpty;
           if (items.isEmpty) {
             items.add(REmpty(t(filtered ? 'callNoMatch' : 'callsEmpty')));
             if (filtered) {
-              items.add(RBtn(text: t('callsAll'), onTap: () {
-                filter = filters.first;
-                reset();
-              }));
+              items.add(
+                RBtn(
+                  text: t('callsAll'),
+                  onTap: () {
+                    filter = filters.first;
+                    reset();
+                  },
+                ),
+              );
             }
           }
-          if (more || (filtered && historyLimit == 200 && widget.core != null)) {
-            items.add(RBtn(text: t('olderCalls'), onTap: () {
-              historyLimit += 200;
-              refresh();
-            }));
+          if (more ||
+              (filtered && historyLimit == 200 && widget.core != null)) {
+            items.add(
+              RBtn(
+                text: t('olderCalls'),
+                onTap: () {
+                  historyLimit += 200;
+                  refresh();
+                },
+              ),
+            );
           }
         }
         return PopScope(
@@ -536,7 +747,7 @@ class _CallsViewState extends State<CallsView> {
             fit: StackFit.expand,
             children: [
               RPage(
-                controller:scroll,
+                controller: scroll,
                 lazy: true,
                 keepClearOfBars: true,
                 fadeEdges: false,

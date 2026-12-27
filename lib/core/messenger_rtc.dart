@@ -100,10 +100,28 @@ class SimplexCalls {
   Future<void> _forget(String peer) async {
     _cancel(peer);
     await _core.db.del('kv', '$_root/$peer');
+    _checks.remove(peer);
     _options.remove(peer);
   }
 
+  final _checks = <String, (int, Stopwatch)>{};
+  int get networkRevision => _core.internet.generation;
+  void rememberRelay(String peer, int revision) {
+    if (revision == networkRevision && options(peer) != null) {
+      _checks[peer] = (revision, Stopwatch()..start());
+    }
+  }
+
+  bool checkedRecently(String peer) {
+    final check = _checks[peer];
+    return check != null &&
+        check.$1 == networkRevision &&
+        check.$2.elapsed < const Duration(minutes: 5) &&
+        options(peer) != null;
+  }
+
   Future<void> configure(String peer, RtcOptions? value) async {
+    _checks.remove(peer);
     if (value == null) {
       _cancel(peer);
       _options[peer] = null;
@@ -493,18 +511,27 @@ class SimplexCalls {
     }
 
     String? pendingLocal;
-    bool sendable() => current() && !stale() && !s.connected &&
-        s.revision == 0 && _core.state.call?.id == s.id;
+    bool sendable() =>
+        current() &&
+        !stale() &&
+        !s.connected &&
+        s.revision == 0 &&
+        _core.state.call?.id == s.id;
     void finishIce(String extra) {
       if (!sendable()) return;
       if (!s.posted) {
         pendingLocal = extra;
         return;
       }
-      fire(_post(s.peer, {
-        'id': s.id, 'k': 'iceFinal', 'sdp': extra,
-      }, needed: sendable));
+      fire(
+        _post(s.peer, {
+          'id': s.id,
+          'k': 'iceFinal',
+          'sdp': extra,
+        }, needed: sendable),
+      );
     }
+
     if (revision == 0 && s.incremental && link is AndroidRtcLink) {
       link.onFinalIce = finishIce;
     }
@@ -720,8 +747,11 @@ class SimplexCalls {
     if (s == null || s.peer != peer || s.id != id) return;
     if (kind == 'iceFinal') {
       final extra = msg['sdp'];
-      if (s.revision != 0 || s.connected || extra is! String ||
-          !validRtcSdp(extra) || _core.state.call?.id != id) {
+      if (s.revision != 0 ||
+          s.connected ||
+          extra is! String ||
+          !validRtcSdp(extra) ||
+          _core.state.call?.id != id) {
         return;
       }
       final current = s.link;
