@@ -420,6 +420,7 @@ extension _SavedDelivery on _Base {
     if (!active()) return txFail;
     final direct = _quic[to]?.link;
     if (direct != null && direct.connected && !radio && msg.chatId == to &&
+        group != null && group.type == 'direct' && !group.vaultHidden &&
         body['t'] == 'msg' && _canRelay(msg) && msg['deliveryRoute'] == null) {
       final result = await _withSaved(
         c,

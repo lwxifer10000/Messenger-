@@ -22,7 +22,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
-          cache-dependency-path: android/app/build.gradle
+          cache-dependency-path: |
+            android/app/build.gradle
+            pubspec.lock
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
         with:
           channel: stable
@@ -30,10 +32,29 @@ jobs:
           cache: true
       - name: Resolve Android adapter in isolation
         run: |
-          if ! grep -q '^  iroh_flutter:' pubspec.lock; then
-            flutter pub get
-            git diff -- pubspec.lock
-          fi
+          # Use the Central mirror before the default endpoint on shared runners.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat >"$HOME/.gradle/init.d/messenger-central.gradle" <<'GROOVY'
+          beforeSettings { settings ->
+              settings.dependencyResolutionManagement.repositories {
+                  google()
+                  maven { url = new URI('https://maven-central.storage-download.googleapis.com/maven2/') }
+              }
+              settings.pluginManagement.repositories {
+                  google()
+                  maven { url = new URI('https://maven-central.storage-download.googleapis.com/maven2/') }
+                  gradlePluginPortal()
+              }
+          }
+          beforeProject { project ->
+              // Flutter's included Gradle build forbids project repositories.
+              if (project.gradle.parent != null) return
+              [project.buildscript.repositories, project.repositories].each { repos ->
+                  repos.google()
+                  repos.maven { url = project.uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+              }
+          }
+          GROOVY
           flutter pub get --enforce-lockfile
           bash tool/simplex/smp.sh
           bash tool/simplex/tor_core.sh

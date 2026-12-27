@@ -2,7 +2,7 @@ name: Iroh local transport check
 on:
   workflow_dispatch:
   push:
-    branches: ['lab/messenger-iroh-*']
+    branches: ['lab/messenger-iroh-*', 'lab/messenger-quic-*']
 permissions:
   contents: read
 jobs:
@@ -38,6 +38,6 @@ jobs:
       - name: Check Android application wiring
         if: always()
         run: |
-          flutter pub get
-          git diff -- pubspec.lock
+          flutter pub get --enforce-lockfile
           flutter analyze --no-pub
+          flutter test --no-pub -j 2 test/production_routes_test.dart test/delivery_plan_test.dart test/tor_policy_test.dart test/direct_peer_test.dart

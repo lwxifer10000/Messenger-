@@ -134,7 +134,7 @@ final class IrohSession {
       't': 'iroh1',
       'addr': base64Encode(addr.encode()),
       'at': DateTime.now().millisecondsSinceEpoch,
-      if (echo != null) 'echo': echo,
+      'echo': ?echo,
     });
   }
 
@@ -158,13 +158,17 @@ final class IrohSession {
     final at = body['at'];
     if (ep == null || !allowed || _connecting || encoded is! String ||
         encoded.length > 1024 || at is! int ||
-        (DateTime.now().millisecondsSinceEpoch - at).abs() > 60000) return;
+        (DateTime.now().millisecondsSinceEpoch - at).abs() > 60000) {
+      return;
+    }
     try {
       final remote = EndpointAddr.decode(base64Decode(encoded));
       final mine = ep.id.toZ32();
       final other = remote.id.toZ32();
       if (mine == other || remote.relayUrls.isNotEmpty ||
-          remote.ipAddrs.length > 16) return;
+          remote.ipAddrs.length > 16) {
+        return;
+      }
       final ips = remote.ipAddrs.where(_valid).toList();
       if (ips.isEmpty) return;
       final echo = body['echo'];
